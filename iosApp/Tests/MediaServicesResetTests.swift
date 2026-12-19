@@ -682,7 +682,12 @@ final class MediaServicesResetTests: XCTestCase {
         let epoch = model.activeVividLoadEpoch
         await postReset()
         let task = try XCTUnwrap(model.protocolV3ReplanTask)
-        while model.activeVividLoadEpoch == epoch, model.protocolV3ReplanTask != nil { await Task.yield() }
+        // The phase this test is about: the new engine has its epoch and
+        // hasn't finished opening.
+        try await wait("the rebuild starts opening its new engine") {
+            model.activeVividLoadEpoch != epoch || model.protocolV3ReplanTask == nil
+        }
+        XCTAssertNotNil(model.protocolV3ReplanTask, "the rebuild is still running")
         XCTAssertNotEqual(model.activeVividLoadEpoch, epoch)
         XCTAssertNil(model.establishedVividLoadEpoch)
         let position = try XCTUnwrap(rebuildPositions(player.recorder).first)
@@ -704,7 +709,7 @@ final class MediaServicesResetTests: XCTestCase {
         // As a fresh load does for as long as its task runs.
         model.freshLoadOwnsFailureHandling = true
         let load = Task { @MainActor in try await self.open(file, in: model) }
-        while model.activeVividLoadEpoch == nil { await Task.yield() }
+        try await waitForStartup(of: load, in: model)
         XCTAssertNil(model.establishedVividLoadEpoch, "the load is still opening")
 
         await postReset()
@@ -878,7 +883,9 @@ final class MediaServicesResetTests: XCTestCase {
         gate.isOpen = true
         await settleRebuild(model)
         XCTAssertEqual(gate.opened.count, 2, "the engine the first built is dead too")
-        XCTAssertEqual(gate.opened[0], gate.opened[1], accuracy: 0.001)
+        let first = try XCTUnwrap(gate.opened.first)
+        let second = try XCTUnwrap(gate.opened.dropFirst().first, "the second rebuild opens")
+        XCTAssertEqual(first, second, accuracy: 0.001)
         XCTAssertFalse(model.mediaServicesRebuildPending)
 
         // Nothing loops without a new reset.
@@ -1063,6 +1070,239 @@ final class MediaServicesResetTests: XCTestCase {
         XCTAssertFalse(player.controller.shouldPlayWhenReady, "and nothing plays")
     }
 
+    // MARK: Seeks during a rebuild
+
+    /// The dead engine's clock can still report where it was after the
+    /// rebuild has taken a seek. That sample doesn't move the player off the
+    /// seek's target, so the new engine opens at the target.
+    func testALateSampleFromTheDeadEngineDoesNotMoveTheSeekARebuildTook() async throws {
+        let player = try await openPlayer(playing: false)
+        let model = player.model
+        try await seek(model, to: 24)
+        let gate = standInRebuild(for: model, open: true)
+        let epoch = try XCTUnwrap(model.activeVividLoadEpoch)
+        // Put off (the title is at its end), so the seek starts the rebuild.
+        model.hasReachedEndOfFile = true
+        await postReset()
+        XCTAssertTrue(model.mediaServicesRebuildPending)
+
+        XCTAssertTrue(model.commitSeek(to: 12, source: "test"))
+        XCTAssertEqual(model.resetRebuildSeek?.target, 12)
+        // Before the rebuild's task has run: the old engine's sample.
+        model.handleVividEvent(.init(epoch: epoch, event: .playerTime(24)))
+        XCTAssertEqual(model.currentTime, 12, "the dead engine's clock doesn't move the player")
+        await settleRebuild(model)
+
+        XCTAssertEqual(gate.opened, [12], "the new engine opens at the seek's target")
+        XCTAssertNil(model.resetRebuildSeek, "the rebuild gives the seek up when it ends")
+    }
+
+    /// A seek outside the stream, made while the rebuild runs, is queued as
+    /// a reanchor behind it. A later seek the stream can reach takes its
+    /// place, instead of being overtaken by it once the new engine is open.
+    func testALaterSeekReplacesAReanchorQueuedBehindTheRebuild() async throws {
+        let player = try await openSiloPlayer(canSeekAnywhere: true, reanchors: true, hlsOffset: 600)
+        let model = player.model
+        model.duration = 630
+        model.currentTime = 610
+        let gate = standInRebuild(for: model)
+        await postReset()
+        try await wait("the rebuild opens") { gate.opened.count == 1 }
+
+        // Before the stream's origin: needs a new plan, and the rebuild is
+        // busy, so it waits its turn.
+        model.commitSeek(to: 30, source: "test")
+        try await wait("the seek is queued behind the rebuild") {
+            model.pendingProtocolV3SeekReanchorPosition == 30
+        }
+        // Then one inside the stream.
+        model.commitSeek(to: 615, source: "test")
+        XCTAssertEqual(model.pendingProtocolV3SeekReanchorPosition, 615, "the latest seek takes the queued one's place")
+
+        gate.isOpen = true
+        await settleRebuild(model)
+        XCTAssertNil(model.pendingProtocolV3SeekReanchorPosition)
+        XCTAssertEqual(replanClassifications(player.recorder), [], "no plan is asked for at the earlier target")
+        XCTAssertEqual(model.currentTime, 615)
+    }
+
+    /// The rebuild queued a seek outside the stream as a reanchor, and its
+    /// load then failed after disposing the engine, which clears that queue.
+    /// Retry and the saved position still get the seek's target.
+    func testAFailedRebuildKeepsTheSeekItQueuedForRetry() async throws {
+        let player = try await openSiloPlayer(canSeekAnywhere: true, reanchors: true, hlsOffset: 600)
+        let model = player.model
+        model.duration = 630
+        model.currentTime = 610
+        let message = "The selected subtitle is missing from this file."
+        var openedAt: [Double] = []
+        model.debugMediaServicesRebuildLoader = { [weak model] position in
+            openedAt.append(position)
+            // As a load does that finds its selected subtitle missing: the
+            // engine is disposed, which clears the queued reanchor, and then
+            // the load fails.
+            XCTAssertEqual(model?.pendingProtocolV3SeekReanchorPosition, 30, "the seek was queued as a reanchor")
+            _ = model?.disposeVividPlayback()
+            XCTAssertNil(model?.pendingProtocolV3SeekReanchorPosition)
+            model?.currentTime = 0
+            throw PlaybackErrorInfo(kind: .softwarePipelineFailed, message: message)
+        }
+
+        // The reset and, before its rebuild has run, the viewer's seek.
+        hold.mediaServicesWereReset()
+        XCTAssertNotNil(model.protocolV3ReplanTask)
+        model.commitSeek(to: 30, source: "test")
+        await settleRebuild(model)
+
+        XCTAssertEqual(openedAt, [610], "the stream can't reach the target, so it opens where it was")
+        XCTAssertEqual(model.error, message)
+        XCTAssertEqual(model.currentTime, 30, "Retry resumes at the seek's target")
+        model.debugFreshLoadInterceptor = { _, _ in true }
+        player.recorder.freshResumePosition = nil
+        model.retry()
+        XCTAssertEqual(player.recorder.freshResumePosition, 30)
+    }
+
+    /// A seek committed while the replacement engine starts reaches no
+    /// engine when a second reset kills that start. The retry opens at the
+    /// seek's target, and its outcome reaches the latest-playback record.
+    func testASeekDuringReplacementStartupSurvivesASecondReset() async throws {
+        let player = try await openPlayer(playing: false)
+        let model = player.model
+        try await seek(model, to: 6)
+        var starts = 0
+        player.controller.debugBeforeLoadCommit = { [weak model] in
+            let model = try XCTUnwrap(model)
+            starts += 1
+            if starts == 1 {
+                model.commitSeek(to: 20, source: "test")
+                VividPlaybackHold.shared.mediaServicesWereReset()
+                throw RebuildFailed()
+            }
+        }
+        defer { player.controller.debugBeforeLoadCommit = nil }
+        await postReset()
+        await settleRebuild(model)
+
+        XCTAssertEqual(starts, 2)
+        XCTAssertEqual(player.controller.activeSpec?.vividStartPosition ?? 0, 20, accuracy: 0.5)
+        XCTAssertEqual(player.controller.engine.clock.currentTime, 20, accuracy: 1)
+        XCTAssertNil(model.error)
+        XCTAssertFalse(model.mediaServicesRebuildPending)
+        try await assertStaysPaused(player.controller)
+        if PlaybackSessionRecorder.isEnabled {
+            let rebuilds = PlaybackSessionRecorder.shared.latest()?.totals.mediaServicesRebuilds
+            XCTAssertEqual(rebuilds?["rebuilt"], 1, "the retry's record has the outcome")
+            XCTAssertNotNil(rebuilds?["started"])
+        }
+    }
+
+    // MARK: The dead engine
+
+    /// While a reset waits (here for a load in flight), the engine it killed
+    /// can't newly end the title, however near the end the playhead is.
+    func testAnEndFromTheDeadEngineNearTheEndDoesNotCompleteTheTitle() async throws {
+        let player = try await openPlayer()
+        let model = player.model
+        let epoch = try XCTUnwrap(model.activeVividLoadEpoch)
+        model.freshLoadOwnsFailureHandling = true
+        await postReset()
+        XCTAssertTrue(model.mediaServicesRebuildPending)
+        XCTAssertTrue(player.controller.activeLoadPredatesMediaServicesReset)
+        model.currentTime = 28
+        let entries = player.recorder.entries
+
+        model.handleVividEvent(.init(epoch: epoch, event: .ended))
+
+        XCTAssertFalse(model.hasReachedEndOfFile, "the dead engine's end isn't the title's")
+        XCTAssertEqual(model.currentTime, 28)
+        XCTAssertFalse(model.showNextUpScreen)
+        XCTAssertEqual(player.recorder.entries, entries, "nothing is completed or reported for it")
+        model.freshLoadOwnsFailureHandling = false
+    }
+
+    /// A readiness wait that runs out isn't a timeout when a reset killed
+    /// the engine during its last sleep: it is given up as cancelled, so the
+    /// pending rebuild answers.
+    func testAReadinessWaitThatRunsOutUnderAResetIsCancelledNotTimedOut() async throws {
+        let player = try await openPlayer()
+        let model = player.model
+        let generation = model.streamLoadGeneration
+        // With no reset, running out of time is the timeout it always was.
+        do {
+            try await model.waitForRecoveredPlayback(generation: generation, afterConnectionDrop: true, timeout: 0)
+            XCTFail("a wait with no time left should throw")
+        } catch let failure as PlaybackErrorInfo {
+            XCTAssertEqual(failure.kind, .vodSourceFailed)
+        }
+
+        model.freshLoadOwnsFailureHandling = true
+        await postReset()
+        XCTAssertTrue(model.mediaServicesRebuildPending)
+        do {
+            try await model.waitForRecoveredPlayback(generation: generation, afterConnectionDrop: true, timeout: 0)
+            XCTFail("a wait with no time left should throw")
+        } catch is CancellationError {
+        }
+        model.freshLoadOwnsFailureHandling = false
+    }
+
+    /// A replan made for a reset has no working engine to go back to. One
+    /// that is abandoned with nothing taking its place ends at Retry.
+    func testAResetReanchorAbandonedWithNoSuccessorEndsAtRetry() async throws {
+        let player = try await openSiloPlayer(canSeekAnywhere: false, reanchors: true)
+        let model = player.model
+        let old = try XCTUnwrap(model.openedSource)
+        let plan = PlaybackEndFixtures.plan(sessionId: siloSessionId, durationSeconds: 40, timelineOffset: 10)
+        var session = old.prepared.session
+        session.timelineOffsetSeconds = 10
+        player.recorder.resetPlayback = PreparedPlayback(
+            watchDetail: old.prepared.watchDetail, selectedVersion: old.prepared.selectedVersion, session: session,
+            protocolV3: .init(playbackAttemptId: "apple:fixture-attempt", planAttemptId: "apple-plan:second",
+                              planAttemptKey: plan.planAttemptKey,
+                              outputContextId: ApplePlaybackV3Capabilities.snapshot().outputContextId,
+                              serverFeatures: [PlaybackProtocolV3.planFeature, PlaybackProtocolV3.seekReanchorFeature],
+                              plan: plan))
+        // The replacement opens, and its transition then can't be committed
+        // (this bridge holds none), with nothing else taking over: the test
+        // stops standing in for the commit once the new engine is loading.
+        player.controller.debugBeforeLoadCommit = { [recorder = player.recorder] in
+            recorder.resetPlayback = nil
+        }
+        defer { player.controller.debugBeforeLoadCommit = nil }
+
+        await postReset()
+        await settleRebuild(model)
+        player.recorder.resetPlayback = nil
+
+        XCTAssertEqual(replanClassifications(player.recorder), ["seek_reanchor"])
+        XCTAssertNotNil(model.error, "the viewer is offered Retry")
+        XCTAssertFalse(terminalErrors(player.recorder).isEmpty)
+        XCTAssertFalse(model.mediaServicesRebuildPending)
+    }
+
+    func testATrackIdIsOnlyKeptForTheSameFileOfTheSameItem() async throws {
+        let player = try await openPlayer(playing: false)
+        let source = try XCTUnwrap(player.model.openedSource)
+        let prepared = source.prepared
+        XCTAssertTrue(source.isSameFile(as: prepared))
+
+        let otherVersion = FileVersion(fileId: 43, fileName: "reset-fixture-4k.mkv", resolution: nil,
+                                       codecVideo: nil, codecAudio: "pcm", hdr: false, container: "mkv",
+                                       fileSize: 1_000, duration: 30, bitrate: 768_000, videoTracks: nil,
+                                       audioTracks: nil, subtitleTracks: nil, chapters: nil)
+        XCTAssertFalse(source.isSameFile(as: PreparedPlayback(
+            watchDetail: prepared.watchDetail, selectedVersion: otherVersion, session: prepared.session)))
+
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let otherItem = try decoder.decode(WatchDetail.self, from: Data("""
+            {"content_id":"another-item","type":"movie","title":"Another item"}
+            """.utf8))
+        XCTAssertFalse(source.isSameFile(as: PreparedPlayback(
+            watchDetail: otherItem, selectedVersion: prepared.selectedVersion, session: prepared.session)))
+    }
+
     // MARK: Silo plans
 
     func testMissingCommittedSessionNeverReusesStoredRequest() async throws {
@@ -1215,8 +1455,16 @@ final class MediaServicesResetTests: XCTestCase {
             starts.append(origin)
             return true
         }
+        // With a next episode to go to, so it is the hold that stops the
+        // load and not a missing successor
+        // (`testNextUpLoadsItsSuccessorOnceTheHoldAfterARebuildHasEnded`
+        // shows the same fixture loading it).
+        let offline = model.offlinePlaybackContext
+        try giveNextEpisode(to: model)
         model.playNextEpisode(startOrigin: .automatic)
-        XCTAssertEqual(starts, [])
+        XCTAssertEqual(starts, [], "the hold refuses Next Up's own start")
+        model.nextUpEpisode = nil
+        model.offlinePlaybackContext = offline
         model.debugFreshLoadInterceptor = nil
         try await open(player.file, in: model)
         try await settle()
@@ -1246,8 +1494,8 @@ final class MediaServicesResetTests: XCTestCase {
         let audio = try XCTUnwrap(model.audioTracks.last)
         model.selectAudio(audio)
         XCTAssertGreaterThanOrEqual(model.subtitleTracks.count, 2)
-        let subtitle = model.subtitleTracks[1]
-        let second = model.subtitleTracks[0]
+        let second = try XCTUnwrap(model.subtitleTracks.first)
+        let subtitle = try XCTUnwrap(model.subtitleTracks.dropFirst().first, "the fixture has two subtitle rows")
         model.selectSubtitle(subtitle)
         model.selectSecondarySubtitle(second)
         model.userVolume = 0.4
@@ -1282,6 +1530,30 @@ final class MediaServicesResetTests: XCTestCase {
         try await assertStaysPaused(controller)
     }
     #endif
+
+    /// The other half of the automatic Next Up check above: the same
+    /// fixture does load its next episode once nothing holds it, so there
+    /// it was the hold that stopped the load.
+    func testNextUpLoadsItsSuccessorOnceTheHoldAfterARebuildHasEnded() async throws {
+        let player = try await openPlayer()
+        let model = player.model
+        await postReset()
+        await settleRebuild(model)
+        var starts: [String] = []
+        model.debugFreshLoadInterceptor = { request, _ in
+            starts.append(request.contentId)
+            return true
+        }
+        try giveNextEpisode(to: model)
+
+        model.playNextEpisode(startOrigin: .automatic)
+        XCTAssertEqual(starts, [], "held: nothing loads")
+
+        hold.end()
+        try giveNextEpisode(to: model)
+        model.playNextEpisode(startOrigin: .automatic)
+        XCTAssertEqual(starts, ["reset-fixture-2"], "not held: the next episode loads")
+    }
 
     func testRebuiltEngineAppliesAudioSettings() async throws {
         let settings = PlayerSettings.shared
@@ -1503,6 +1775,48 @@ final class MediaServicesResetTests: XCTestCase {
         XCTAssertEqual(totals.mediaServicesResets, 2)
         XCTAssertEqual(totals.localHolds, ["media_services_reset": 1, "media_services_reset_while_paused": 1])
         XCTAssertEqual(totals.mediaServicesRebuilds, ["started": 2, "rebuilt": 2])
+    }
+
+    /// A reanchor's stream has another address, so its load begins a new
+    /// record that replaces the one that saw the reset. The reset's outcomes
+    /// go on in it, and another title's record still takes none.
+    func testARebuildThatBeginsANewRecordTakesItsOutcomesAlong() throws {
+        try XCTSkipUnless(PlaybackSessionRecorder.isEnabled)
+        let recorder = PlaybackSessionRecorder.shared
+        recorder.begin(matchContentEnabled: false)
+        defer { recorder.end(reason: "stopped") }
+        let sawTheReset = recorder.sessionID
+        recorder.mediaServicesReset()
+        recorder.mediaServicesRebuild("reanchor_requested", sessionID: sawTheReset)
+
+        // The replacement opens: a new record.
+        recorder.end(reason: "replaced")
+        recorder.begin(matchContentEnabled: false)
+        recorder.mediaServicesRebuild("reanchored", sessionID: sawTheReset)
+        XCTAssertNil(recorder.latest()?.totals.mediaServicesRebuilds, "not until the rebuild is known to go on here")
+        recorder.continueMediaServicesRebuild(from: sawTheReset)
+        recorder.mediaServicesRebuild("reanchored", sessionID: sawTheReset)
+        XCTAssertEqual(recorder.latest()?.totals.mediaServicesRebuilds, ["reanchor_requested": 1, "reanchored": 1])
+        // Asked again for the same record: nothing is counted twice.
+        recorder.continueMediaServicesRebuild(from: sawTheReset)
+        XCTAssertEqual(recorder.latest()?.totals.mediaServicesRebuilds, ["reanchor_requested": 1, "reanchored": 1])
+
+        // A second reset fails the replacement as it starts, which ends its
+        // record; the retry begins another, and the outcomes follow.
+        recorder.end(reason: "failed_software_pipeline_failed")
+        recorder.mediaServicesRebuild("started", sessionID: sawTheReset)
+        recorder.begin(matchContentEnabled: false)
+        recorder.continueMediaServicesRebuild(from: sawTheReset)
+        recorder.mediaServicesRebuild("rebuilt", sessionID: sawTheReset)
+        XCTAssertEqual(
+            recorder.latest()?.totals.mediaServicesRebuilds,
+            ["reanchor_requested": 1, "reanchored": 1, "started": 1, "rebuilt": 1])
+
+        // Another title's record.
+        recorder.end(reason: "replaced")
+        recorder.begin(matchContentEnabled: false)
+        recorder.mediaServicesRebuild("rebuilt", sessionID: sawTheReset)
+        XCTAssertNil(recorder.latest()?.totals.mediaServicesRebuilds)
     }
 
     // MARK: Fixtures
@@ -1742,10 +2056,49 @@ final class MediaServicesResetTests: XCTestCase {
     private func command(_ name: String, admin: Bool) throws -> PlaybackRealtimeCommandEnvelope {
         let issuer = admin ? #","issued_by":{"kind":"admin"}"# : ""
         let message = #"{"type":"command","command_id":"c-\#(name)","session_id":"\#(sessionId)","name":"\#(name)"\#(issuer)}"#
+        // A fixture the parser refuses is a failure, never a skip: the
+        // assertions after it would otherwise go unrun.
         guard case .command(let parsed)? = parsePlaybackRealtimeInboundMessage(Data(message.utf8)) else {
-            throw XCTSkip("The command should parse")
+            XCTFail("The \(name) command fixture should parse as a command")
+            throw RebuildFailed()
         }
         return parsed
+    }
+
+    /// Gives the player a next episode on the server, as a stream's Next Up
+    /// has, so `playNextEpisode` has somewhere to go.
+    private func giveNextEpisode(to model: PlayerViewModel) throws {
+        let next = try JSONDecoder().decode(EpisodeListItem.self, from: Data(
+            #"{"contentId":"reset-fixture-2","seasonNumber":1,"episodeNumber":2,"title":"The next one"}"#.utf8
+        ))
+        model.offlinePlaybackContext = nil
+        model.nextUpEpisode = PlayerNextUpEpisode(episode: next, seriesId: "reset-series", seriesTitle: "Reset series")
+    }
+
+    /// Waits, for ten seconds at most, until `load` has given the player its
+    /// load epoch. A load that ends first is reported with its error, as it
+    /// never got that far, and a load still running when the wait gives up
+    /// is cancelled.
+    private func waitForStartup(
+        of load: Task<Void, Error>, in model: PlayerViewModel, file: StaticString = #filePath, line: UInt = #line
+    ) async throws {
+        let finished = Task { @MainActor in await load.result }
+        defer { finished.cancel() }
+        var ended: Result<Void, Error>?
+        let watcher = Task { @MainActor in ended = await finished.value }
+        defer { watcher.cancel() }
+        let deadline = Date().addingTimeInterval(10)
+        while model.activeVividLoadEpoch == nil, ended == nil, Date() < deadline {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        if model.activeVividLoadEpoch != nil { return }
+        load.cancel()
+        if case .failure(let error)? = ended {
+            XCTFail("the load ended before it started opening: \(error)", file: file, line: line)
+        } else {
+            XCTFail("the load never started opening", file: file, line: line)
+        }
+        throw RebuildFailed()
     }
 
     private func wait(

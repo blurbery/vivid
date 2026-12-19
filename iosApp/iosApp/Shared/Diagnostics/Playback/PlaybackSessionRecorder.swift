@@ -33,6 +33,12 @@ final class PlaybackSessionRecorder {
     /// Changes with each session, so a late background read can't land on
     /// the next video's record.
     private(set) var sessionID = 0
+    /// The record a reset's rebuild went on in, when its replacement began a
+    /// new one: outcomes recorded against `from` go to `to`.
+    private var rebuildContinuation: (from: Int, to: Int)?
+    /// The rebuild outcomes recorded for the latest reset, by the record
+    /// that saw it.
+    private var rebuildOutcomes: (resetSessionID: Int, outcomes: [String])?
     /// What the player last said it output, and the range of the picture
     /// under any Dolby Vision. Kept so the reported output can be worked out
     /// again when the display's formats arrive after the video format.
@@ -204,10 +210,34 @@ final class PlaybackSessionRecorder {
     /// Recording only, like the holds.
     func mediaServicesReset() { accumulator?.mediaServicesReset(at: now) }
 
-    /// A delayed outcome belongs only to the record that saw the reset.
+    /// A delayed outcome belongs only to the record that saw the reset, or
+    /// to the record the reset's own rebuild went on in
+    /// (`continueMediaServicesRebuild`).
     func mediaServicesRebuild(_ outcome: String, sessionID: Int) {
-        guard sessionID == self.sessionID else { return }
+        let continued = rebuildContinuation.flatMap { $0.from == sessionID ? $0.to : nil }
+        guard (continued ?? sessionID) == self.sessionID else { return }
+        // Kept as well as counted: a replacement that begins a new record
+        // takes the reset's outcomes so far with it.
+        if rebuildOutcomes?.resetSessionID != sessionID { rebuildOutcomes = (sessionID, []) }
+        rebuildOutcomes?.outcomes.append(outcome)
         accumulator?.mediaServicesRebuild(outcome, at: now)
+    }
+
+    /// The rebuild after the reset that record `sessionID` saw has opened
+    /// its replacement. That began a new record when the stream's address
+    /// changed (a Silo reanchor, a fresh session) or the old record had
+    /// ended with its engine, and a new record replaces the old one on
+    /// disk. The reset's outcomes so far are counted again in the new
+    /// record, and those still to come go to it. A replacement that kept
+    /// the same record changes nothing. The count of resets stays with the
+    /// record that saw the reset.
+    func continueMediaServicesRebuild(from sessionID: Int) {
+        guard accumulator != nil else { return }
+        let current = rebuildContinuation.flatMap { $0.from == sessionID ? $0.to : nil } ?? sessionID
+        guard current != self.sessionID else { return }
+        rebuildContinuation = (from: sessionID, to: self.sessionID)
+        guard let kept = rebuildOutcomes, kept.resetSessionID == sessionID else { return }
+        for outcome in kept.outcomes { accumulator?.mediaServicesRebuild(outcome, at: now) }
     }
 
     /// A once-a-second sample of the player's cumulative counters. Nil means

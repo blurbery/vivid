@@ -722,6 +722,12 @@ class PlayerViewModel {
     /// flight, or the title had ended.
     @ObservationIgnored var mediaServicesRebuildPending = false
     @ObservationIgnored var resetRebuildInFlight = false
+    /// Set while a reset rebuild's task runs. Its target is the latest seek
+    /// accepted since the rebuild took a seek or began: the rebuild opens
+    /// there (or queues it as a reanchor), a rebuild that fails keeps it for
+    /// Retry, and clock samples from the engine the reset killed don't move
+    /// the player off it.
+    @ObservationIgnored var resetRebuildSeek: ResetRebuildSeek?
     @ObservationIgnored var resetRouteCheckPending = false
     @ObservationIgnored var mediaServicesResetSessionID = 0
     /// Whether the device has a network path, read while a reopen waits.

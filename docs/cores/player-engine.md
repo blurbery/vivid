@@ -406,6 +406,7 @@ Vivid answers in two steps, and neither of them plays anything.
 The rebuild works like the reopen after a dropped connection: one at a time, behind the loading spinner, and a failure of the rebuilt load is the rebuild's to answer.
 It has no allowance to spend and waits for no network.
 The position is the player's own, read again just before the new load starts, and never the dead engine's.
+A seek the rebuild was given, and any made while it runs, is kept apart from that engine's clock (`PlayerViewModel.resetRebuildSeek`): a late clock sample from the dead engine is dropped instead of moving the player off the target, and the new engine opens there.
 With no reset, none of this code does anything.
 
 - A Silo plan opens the committed plan again with the credential the account holds now.
@@ -421,6 +422,7 @@ The viewer's choices come back through the same steps a reopen uses.
 - The audio track that was playing is asked for again by its place in the file, and a Silo stream that carries only the chosen track still carries it.
 - The subtitle comes back whatever its kind: one of the file's own, a server's subtitle file, a download's, a Silo file or stored subtitle picked on the device, an OpenSubtitles file with its offset, a second subtitle, and a Silo translation that is still running or finished.
   Off stays off.
+  A second subtitle is only put back in the same file of the same item: when a reanchor or the next route adopts another version, the id would name an unrelated track there, so it is dropped.
   On Emby and Jellyfin, an embedded track chosen after a quality change takes precedence over the subtitle file carried by the earlier request.
   A reset keeps stored subtitles Silo announced after the plan opened, including a finished translation.
   If a translation finishes while the new engine opens, the 20-second timeout waits for both the selection to return and the stored subtitle fetch to finish before it can remove an empty live track.
@@ -435,9 +437,12 @@ What it leaves alone, and what it waits for:
 
 - A fresh load, replan, same-route reload or reopen that is in flight when the reset arrives is left to finish.
   If the reset interrupts engine startup and the load fails, Vivid tries the same source again at its requested position and checks the hold again.
-  A reopen waiting for playback to settle hands control back to the reset as soon as it sees that its engine predates the reset.
+  A seek committed during that startup reached no engine, so the retry opens at its target instead, or queues it as a reanchor when the stream can't reach it.
+  A reopen waiting for playback to settle hands control back to the reset as soon as it sees that its engine predates the reset, and checks once more when its 12 seconds run out, so a reset during the last moment isn't taken for a readiness timeout.
   A load that finishes on an engine started after the reset needs no further rebuild.
   An early end the dead engine reported in the meantime is dropped with it.
+  While a reset is still waiting, the dead engine can't newly end the title either, however near the end the playhead is: completion and Next Up don't run for it, and the rebuild opens where the player was.
+  An end the player had already taken before the reset stays as it is.
 - A newer load (Next Up, a queued title, a Prism group's title, a seek that reloads, a quality change, a hand-off) cancels a rebuild and owns the outcome, including the position.
 - A second reset during a rebuild is answered when that rebuild ends, with one more rebuild.
   If the second reset stops the new engine opening, Vivid tries the same source and position again.
@@ -446,6 +451,7 @@ What it leaves alone, and what it waits for:
   Keep Watching plays the last ten seconds on a new engine.
   A seek alone rebuilds at the requested time and leaves playback held.
   If the seek falls outside the stream, even before the start of a Silo HLS playlist, Vivid asks for a new plan or reloads at the requested time.
+  A seek outside the stream that arrives while a rebuild runs is queued as a reanchor behind it, and a later seek takes the queued one's place (`commitSeek`), so the earlier target can't overtake it once the new engine has opened.
 - The Retry screen, a player that is closing and a session torn down in the background are not rebuilt.
   Retry and the Play that restores a torn-down session each build a new engine themselves.
 - On iPhone and iPad an engaged AirPlay video hand-off ends as it does when the receiver's item fails, because the receiver's player is dead too.
@@ -467,10 +473,12 @@ What it leaves alone, and what it waits for:
 
 A rebuild that fails takes the ordinary failure path (`handlePlaybackError`).
 An Emby or Jellyfin stream or a download ends at Retry, or at a new session when the server says the old one has gone, and a Silo plan whose rebuilt stream wouldn't open ends at Retry as well.
-The position is put back to where playback was before the failure is handled, so Retry resumes in place, and the resume point saved on the way out, the final progress report when the player closes and a transfer to another device all carry that position.
+The position is put back to where playback was before the failure is handled, or to the latest seek target the rebuild was given or had queued, even when the failed load had already disposed its engine and cleared that queue.
+Retry then resumes there, and the resume point saved on the way out, the final progress report when the player closes and a transfer to another device all carry that position.
+A reanchor or next-route replan made for a reset that is abandoned with nothing taking its place ends at Retry as well, because the engine the reset killed can't be gone back to.
 
 Vivid releases the saved source and its headers when the load ends or another load replaces it.
-The reset and each step of the rebuild go into the [latest playback](../app-design.md#latest-playback) record.
+The reset and each step of the rebuild go into the [latest playback](../app-design.md#latest-playback) record, and follow the rebuild into the new record its replacement begins when the stream's address changes or the earlier record had ended.
 The simulator can't restart its media services, so the tests post the notification to an engine that still works.
 What a real reset does to Lucid's teardown, to Picture in Picture and to an AirPlay receiver has not been tested on devices.
 

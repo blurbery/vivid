@@ -472,7 +472,13 @@ extension PlayerViewModel {
                             resetSource: resetSource,
                             onCommitted: resetSecondary.map { secondary in
                                 { [weak self] in
-                                    guard let self else { return }
+                                    // Only for the file the pick was made
+                                    // in: the next route may be another
+                                    // version, with an unrelated track
+                                    // under the same id.
+                                    guard let self, let opened = self.openedSource?.prepared,
+                                          opened.selectedVersion.fileId == request.preferredFileId,
+                                          opened.watchDetail.contentId == request.contentId else { return }
                                     self.selectedSecondarySubtitleId = secondary
                                     self.applySecondarySubtitleTrackSelection(secondary)
                                 }

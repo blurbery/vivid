@@ -556,19 +556,24 @@ extension PlayerViewModel {
     /// Gives the reopened source up to 12 seconds to show it plays: ready,
     /// and moving (or settled, if paused). An engine failure that arrives
     /// first is thrown instead.
-    func waitForRecoveredPlayback(generation: UInt64, afterConnectionDrop: Bool) async throws {
+    func waitForRecoveredPlayback(
+        generation: UInt64, afterConnectionDrop: Bool, timeout: TimeInterval = 12
+    ) async throws {
         let engine = vividPlaybackController.engine
-        let giveUpAt = ProcessInfo.processInfo.systemUptime + 12
+        let giveUpAt = ProcessInfo.processInfo.systemUptime + timeout
         var readiness = VividAuthenticationRecoveryReadiness()
-        while ProcessInfo.processInfo.systemUptime < giveUpAt {
+        // A newer load owns the outcome, or a media services reset killed
+        // this engine: give up the reopen as cancelled, so the pending
+        // rebuild replaces it before a stale failure or readiness timeout
+        // wins, and nothing counts it as recovered.
+        func requireStillRecovering() throws {
             try requireCurrentStreamLoad(generation)
-            // A media services reset killed this engine: give up the reopen
-            // as cancelled, so the pending rebuild replaces it before a stale
-            // failure or readiness timeout wins, and nothing counts it as
-            // recovered.
             if mediaServicesRebuildPending, vividPlaybackController.activeLoadPredatesMediaServicesReset {
                 throw CancellationError()
             }
+        }
+        while ProcessInfo.processInfo.systemUptime < giveUpAt {
+            try requireStillRecovering()
             if let failure = engine.errorInfo { throw failure }
             let ready: Bool
             if let player = engine.currentAVPlayer {
@@ -587,6 +592,9 @@ extension PlayerViewModel {
             if settled { return }
             try await Task.sleep(nanoseconds: 100_000_000)
         }
+        // Asked once more: a reset or a newer load during the last sleep
+        // isn't a readiness timeout.
+        try requireStillRecovering()
         let message = afterConnectionDrop
             ? "Playback did not resume after reconnecting the media source."
             : "Playback did not resume after renewing authentication."
@@ -865,8 +873,10 @@ extension PlayerViewModel {
                 if generation == self.streamLoadGeneration {
                     undo.apply(to: self)
                     // An initial route handed off to recovery has no
-                    // working source to resume if its replacement is lost.
-                    if self.pendingQueueEntry != nil, !self.isDisposed {
+                    // working source to resume if its replacement is lost,
+                    // and nor has a replan made for a media services reset,
+                    // whose old engine the reset killed. Both end at Retry.
+                    if self.pendingQueueEntry != nil || resetSource != nil, !self.isDisposed {
                         self.finalizeTerminalPlaybackError(message)
                     }
                 }
@@ -1023,8 +1033,16 @@ extension PlayerViewModel {
         #endif
         guard committed else { throw CancellationError() }
         markProtocolV3VividLoadCommitted()
-        if resetSource != nil, !isDisposed, generation == streamLoadGeneration {
-            applySecondarySubtitleTrackSelection(selectedSecondarySubtitleId)
+        if let resetSource, !isDisposed, generation == streamLoadGeneration {
+            // A track id kept from before the reset names the same track
+            // only in the same file of the same item. A replan that adopted
+            // another version has an unrelated track under that id.
+            if resetSource.isSameFile(as: replacement) {
+                applySecondarySubtitleTrackSelection(selectedSecondarySubtitleId)
+            } else {
+                selectedSecondarySubtitleId = nil
+                applySecondarySubtitleTrackSelection(nil)
+            }
         }
         onCommit()
         if completesQualitySwitch {

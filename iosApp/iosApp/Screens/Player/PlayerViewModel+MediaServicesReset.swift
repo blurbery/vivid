@@ -41,6 +41,21 @@ extension PlayerViewModel {
         var restoringSubtitles = false
         var waitingForResetTranslation = false
         var deferredSeek: (position: Double, requiresReplan: Bool)?
+
+        /// Whether `other` is the same file of the same item, which is what
+        /// makes a track id kept from this source name the same track there.
+        func isSameFile(as other: PreparedPlayback) -> Bool {
+            prepared.watchDetail.contentId == other.watchDetail.contentId
+                && prepared.selectedVersion.fileId == other.selectedVersion.fileId
+        }
+    }
+
+    /// The seek a reset rebuild owns while its task runs.
+    struct ResetRebuildSeek {
+        /// The stream generation of the rebuild it belongs to.
+        let generation: UInt64
+        /// The latest seek target accepted, nil when no seek was made.
+        var target: Double?
     }
 
     private enum MediaServicesRebuildError: Error {
@@ -138,6 +153,7 @@ extension PlayerViewModel {
         resetRebuildInFlight = true
 
         if let seek = source.deferredSeek, seekRequiresReplan == nil { currentTime = seek.position }
+        let carriesSeek = seekRequiresReplan != nil || source.deferredSeek != nil
         let needsReplan = seekRequiresReplan ?? source.deferredSeek?.requiresReplan ?? false
         openedSource?.deferredSeek = nil
         let startPosition = currentTime.isFinite ? max(0, currentTime) : 0
@@ -202,6 +218,9 @@ extension PlayerViewModel {
         progressTask = nil
         showRecoveryLoading()
         let generation = streamLoadGeneration
+        // From here the seek this rebuild was given, and any made while it
+        // runs, is kept apart from the dead engine's clock.
+        resetRebuildSeek = ResetRebuildSeek(generation: generation, target: carriesSeek ? startPosition : nil)
         // Failures of the rebuilt load belong to this task, as with the
         // reopens (`handleVividFailure` checks this). The dead engine's own
         // are dropped with it.
@@ -217,6 +236,13 @@ extension PlayerViewModel {
             var failure: PlaybackErrorInfo?
             defer {
                 defer { self.recoverPendingUnexpectedEnd() }
+                // Read before it is given up below: the latest seek accepted
+                // while this rebuild ran. The queued reanchor alone isn't
+                // enough, as a load that fails after disposing its engine
+                // has already cleared it.
+                let latestSeekTarget = self.resetRebuildSeek?.generation == generation
+                    ? self.resetRebuildSeek?.target : nil
+                if self.resetRebuildSeek?.generation == generation { self.resetRebuildSeek = nil }
                 if self.authenticationReloadGeneration == generation {
                     self.authenticationReloadGeneration = nil
                 }
@@ -228,9 +254,10 @@ extension PlayerViewModel {
                         // The failed load reported no position worth
                         // keeping, so Retry, the final progress report and
                         // a hand-off all see where playback was, or the
-                        // seek target the rebuild queued.
+                        // latest seek target the rebuild was given or queued.
                         if self.seekTargetTime == nil {
-                            self.currentTime = self.pendingProtocolV3SeekReanchorPosition ?? position
+                            self.currentTime = latestSeekTarget
+                                ?? self.pendingProtocolV3SeekReanchorPosition ?? position
                         }
                         self.handlePlaybackError(failure.message, failure: failure)
                     } else {
@@ -277,6 +304,28 @@ extension PlayerViewModel {
         return true
     }
 
+    /// Where a load that replaces a dead engine opens for a seek target
+    /// accepted meanwhile. A target the stream can reach, or one for a
+    /// source with no seek window to respect, is where it opens. A target
+    /// outside the stream would clamp to the stream's origin if opened
+    /// there, so nil is returned for the load to keep the position it had,
+    /// and the target is queued as a reanchor, sent once the new engine has
+    /// opened. That seek's own task is dropped: its answer would come from
+    /// the dead engine for a load this one replaces.
+    func positionForRebuild(seekTarget: Double, timeline: PlaybackTimelineMapper?, isProtocolV3: Bool) -> Double? {
+        let latest = max(0, seekTarget)
+        if let timeline, case .local = timeline.seekDisposition(forSourceTime: latest) {
+            // The latest seek wins over a reanchor an earlier one queued.
+            pendingProtocolV3SeekReanchorPosition = nil
+            return latest
+        }
+        if timeline == nil || !isProtocolV3 { return latest }
+        seekReplanTask?.cancel()
+        seekReplanTask = nil
+        pendingProtocolV3SeekReanchorPosition = latest
+        return nil
+    }
+
     /// The body of a rebuild, run inside its task. `position` ends as the
     /// source position the load was opened at. Throws `CancellationError`
     /// once a newer load has made it pointless.
@@ -321,26 +370,15 @@ extension PlayerViewModel {
         guard !hasReachedEndOfFile else { throw MediaServicesRebuildError.titleEnded }
 
         // Read again at the last moment, from the player and never from the
-        // dead engine: a seek made meanwhile has already moved it. A seek
-        // outside the opened stream would clamp to the stream's origin if
-        // opened here, so the rebuild keeps the position it had and queues
-        // the target as a reanchor, sent once the new engine has opened. The
-        // seek's own task is dropped: its answer would come from the dead
-        // engine for a load this one replaces.
-        if currentTime.isFinite {
-            let latest = max(0, currentTime)
-            if let timeline = vividPlaybackController.activeSpec?.timeline,
-               case .local = timeline.seekDisposition(forSourceTime: latest) {
-                position = latest
-                // The latest seek wins over a reanchor an earlier one queued.
-                pendingProtocolV3SeekReanchorPosition = nil
-            } else if vividPlaybackController.activeSpec == nil || prepared.protocolV3 == nil {
-                position = latest
-            } else {
-                seekReplanTask?.cancel()
-                seekReplanTask = nil
-                pendingProtocolV3SeekReanchorPosition = latest
-            }
+        // dead engine: a seek made meanwhile has already moved it, and the
+        // latest one accepted is kept apart from that engine's clock, whose
+        // late samples could otherwise put the player back where it was.
+        let latest = resetRebuildSeek?.target ?? currentTime
+        if latest.isFinite, let opensAt = positionForRebuild(
+            seekTarget: latest, timeline: vividPlaybackController.activeSpec?.timeline,
+            isProtocolV3: prepared.protocolV3 != nil
+        ) {
+            position = opensAt
         }
         // The new engine opens at that seek's target, so the seek has
         // nothing left to land. Left in place, its filter would take the new

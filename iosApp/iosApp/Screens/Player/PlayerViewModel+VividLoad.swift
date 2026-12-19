@@ -103,6 +103,11 @@ extension PlayerViewModel {
         let resetsAtStartup = vividPlaybackController.mediaServicesResets
         do {
             try await vividPlaybackController.finishLoad(loadEpoch)
+            // A rebuild's replacement that began a new latest-playback
+            // record takes the reset's remaining outcomes with it.
+            if resetSource != nil {
+                PlaybackSessionRecorder.shared.continueMediaServicesRebuild(from: mediaServicesResetSessionID)
+            }
         } catch {
             directStartWatchTask?.cancel()
             directStartWatchTask = nil
@@ -117,12 +122,25 @@ extension PlayerViewModel {
                 resetRebuildInFlight = true
                 if pendingUnexpectedEndEpoch == loadEpoch { pendingUnexpectedEndEpoch = nil }
                 openedSource?.addedSubtitles.append(contentsOf: addedSubtitles)
-                if seekTargetTime == nil { currentTime = resumeSourcePosition ?? movieTime(for: prepared.session) }
+                // A seek committed while this engine was starting reached no
+                // engine, and its own answer is dropped with this epoch. The
+                // retry opens at its target, or queues it as a reanchor when
+                // the stream can't reach it.
+                var retryPosition = resumeSourcePosition
+                if let target = seekTargetTime ?? resetRebuildSeek?.target {
+                    if let opensAt = positionForRebuild(
+                        seekTarget: target, timeline: spec.timeline, isProtocolV3: prepared.protocolV3 != nil
+                    ) {
+                        retryPosition = opensAt
+                    }
+                } else {
+                    currentTime = resumeSourcePosition ?? movieTime(for: prepared.session)
+                }
                 PlaybackSessionRecorder.shared.mediaServicesRebuild("started", sessionID: mediaServicesResetSessionID)
                 return try await loadVivid(
                     prepared: prepared, streamRequest: streamRequest,
                     expectedStreamLoadGeneration: expectedStreamLoadGeneration,
-                    resumeSourcePosition: resumeSourcePosition,
+                    resumeSourcePosition: retryPosition,
                     shouldPlayWhenReady: vividPlaybackController.shouldPlayWhenReady,
                     startOrigin: startOrigin, resetSource: openedSource
                 )

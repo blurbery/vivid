@@ -277,6 +277,12 @@ extension PlayerViewModel {
             seekTargetTime = nil
             return true
         }
+        // The latest seek owns whatever an earlier one left waiting: a
+        // reanchor queued behind a replan or a reset rebuild takes this
+        // target instead of overtaking it once the new engine has opened,
+        // and so does a rebuild still on its way to opening.
+        if pendingProtocolV3SeekReanchorPosition != nil { pendingProtocolV3SeekReanchorPosition = clampedTarget }
+        if resetRebuildSeek != nil { resetRebuildSeek?.target = clampedTarget }
 
         // Taken now, before the seek is issued. A `.requiresReplan` answer
         // that arrives after another item started loading would otherwise

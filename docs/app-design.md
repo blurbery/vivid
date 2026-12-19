@@ -1128,8 +1128,10 @@ None of them changes played time, warm-up, the other totals or the timeline, and
   For a Silo stream that has to start again at the playback position, `reanchor_requested` means Vivid asked Silo to reanchor the stream.
   Only a committed plan records `reanchored`.
   A fresh session on a server without reanchoring support records neither step.
-  A new recording, including one started by a changed stream URL, never receives the previous recording's delayed results.
-  A rebuild whose load the engine failed ends the record first, so it shows as `started` with a failed ending and no later step.
+  A new recording never receives another recording's delayed results, with one exception: the recording the reset's own rebuild goes on in.
+  When the replacement's stream has another address (a reanchor, a fresh session), or the earlier recording had ended with its engine, the replacement begins a new recording, which counts the reset's steps so far again and takes the later ones, such as `reanchored` or `rebuilt`.
+  `mediaServicesResets` stays with the recording that saw the reset.
+  A rebuild whose load the engine failed ends the record first, so with no retry it shows as `started` with a failed ending and no later step.
   All three fields are left out of a record that saw no reset, so such a record reads exactly as it did before they existed.
 
 Lucid's passthrough `AVPlayer` has a `timeControlStatus` and a reason for waiting, which would say directly that its clock is parked, but the engine only writes the status to its verbose log, which release builds don't request, so the record doesn't have them yet.

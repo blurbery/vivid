@@ -17,10 +17,20 @@ extension PlayerViewModel {
             switch scopedEvent.event {
             case .failure, .transportRestoreFailed: return
             case .playerTime where openedSource?.deferredSeek != nil: return
-            case .ended where !PlayerNextUpCompletionPolicy.isConfirmedEnd(currentTime: currentTime, duration: duration):
-                return
+            // The dead engine can't newly end the title, however near the
+            // end the playhead is: completion and Next Up would run for an
+            // end nobody watched. An end the player had already taken before
+            // the reset stays as it is.
+            case .ended where !hasReachedEndOfFile: return
             default: break
             }
+        }
+        // A reset rebuild owns the latest seek target until its new engine
+        // takes over, so a late clock sample from the engine the reset
+        // killed mustn't move the player off it.
+        if resetRebuildSeek?.target != nil, case .playerTime = scopedEvent.event,
+           vividPlaybackController.activeLoadPredatesMediaServicesReset {
+            return
         }
         switch scopedEvent.event {
         case .state(let state):
