@@ -133,7 +133,9 @@ Settings headings remain white at 50 points on Apple TV (40 at the original desi
 The player retains Vivid’s controls across both Lucid platform integrations.
 On Apple TV, its slim timeline has round subtitle and sliders controls above it, remaining time below, and no separate rewind/play/forward button cluster.
 Loading uses four staggered white bouncing dots at screen centre, with static dots for Reduce Motion.
-Every Apple TV page that loads shows these dots at the same full size as Choose for me (12-point dots), including detail pages, grids, Calendar, Settings and sign-in; only the dots inside a first-run button and over a profile avatar being added stay compact so they fit.
+On Apple TV, detail pages, grids, Calendar, Settings and sign-in use the same 12-point loading dots as Choose for me.
+When you pull to refresh Home, the pill above the rows uses 6-point dots.
+The dots inside a first-run button and over a profile picture while the profile is being added stay compact so they fit.
 Next Up has a top-right mini-player, bottom-left actions and no On Deck shelf on Apple TV.
 The mini-player is the way back to the episode: moving up from the actions puts a white ring around it and Select returns to full screen.
 Menu on Next Up closes the player.
