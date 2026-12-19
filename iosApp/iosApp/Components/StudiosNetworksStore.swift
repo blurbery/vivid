@@ -424,10 +424,13 @@ final class StudiosNetworksStore {
         if let saved = await Self.readSavedArtwork(scope), loadedScope == scope,
            saved.librarySavedAt == openLibrary(scope)?.meta("savedAt") {
             freshArtwork = (scope, saved)
+            // The rows take them too, in case the results were saved before
+            // them. Only in memory: this runs again on the next launch.
+            results = Self.withArtwork(saved, in: results)
             // Grids and movie pages already open read their titles again.
             movieLookupRevision &+= 1
         }
-        let expiry = await artworkExpiry(in: cached.results, library: openLibrary(scope), scope)
+        let expiry = await artworkExpiry(in: results, library: openLibrary(scope), scope)
         guard loadedScope == scope else { return }
         artworkExpiresAt = expiry
         // Brands added since the results were saved have nothing to show
@@ -631,8 +634,10 @@ final class StudiosNetworksStore {
     private func refreshArtwork(_ scope: Scope) async {
         noteArtworkRefresh(scope)
         guard beginGuardedLoad(scope) else { return }
-        var finished = false
-        defer { endGuardedLoad(scope, finished: finished) }
+        // Never counted as finished: a poster refresh working says nothing
+        // about whether a library read can, so it leaves any reads cut short
+        // counted (see `guardedStart`).
+        defer { endGuardedLoad(scope, finished: false) }
         let librarySavedAt = openLibrary(scope)?.meta("savedAt")
         do {
             async let movies = Self.readArtwork(.movie)
@@ -662,15 +667,18 @@ final class StudiosNetworksStore {
             // Links that still lapse straight away won't be helped by asking
             // again in 15 minutes.
             let stalled = artworkHasLapsed
+            let count = links.links.count
             noteArtworkRefresh(scope, stalled: stalled,
-                               persists: Self.artworkCooldownPersists(stalled: stalled, linkCount: links.links.count))
-            await Self.saveArtwork(links, scope)
+                               persists: Self.artworkCooldownPersists(stalled: stalled, linkCount: count, saved: false))
+            let saved = await Self.saveArtwork(links, scope)
             try Task.checkCancellation()
             guard loadedScope == scope else { return }
+            // Only links actually saved serve the next launch, so only then
+            // does the cooldown hold across it.
+            if saved, !stalled { noteArtworkRefresh(scope) }
             await Self.write(StudioNetworkResultsFile(savedAt: resultsSavedAt ?? Date(), results: refreshed,
                                                       revision: resultsSavedRevision, missesTrending: resultsMissTrending),
                              scope.cacheURL("results"))
-            finished = true
         } catch {
             // Keep the current results. The next visit after the cooldown
             // tries again, and the daily refresh reads the library anyway.
@@ -730,28 +738,35 @@ final class StudiosNetworksStore {
     }
 
     /// Whether the cooldown a finished poster refresh started is kept for
-    /// the next launch. Only a refresh that brought good links but too many
-    /// to save doesn't keep it: the next launch has none of them, only the
-    /// library file's expired ones, so it refreshes straight away instead.
-    /// A refresh that brought no signed links keeps it, since asking again
-    /// on every launch wouldn't bring any either, and so does one that
-    /// stalled.
-    nonisolated static func artworkCooldownPersists(stalled: Bool, linkCount: Int) -> Bool {
-        stalled || linkCount <= maxSavedArtworkLinks
+    /// the next launch. Only a refresh that brought good links the next
+    /// launch can't restore doesn't keep it, because there were too many to
+    /// save or saving them failed: that launch has only the library file's
+    /// expired links, so it refreshes straight away instead. A refresh that
+    /// brought no signed links keeps it, since asking again on every launch
+    /// wouldn't bring any either, and so does one that stalled.
+    nonisolated static func artworkCooldownPersists(stalled: Bool, linkCount: Int, saved: Bool) -> Bool {
+        stalled || linkCount == 0 || saved
     }
 
     /// Saves a poster refresh's links so they serve after a relaunch, when
     /// there are few enough to be a small write, or with nil or too many
     /// removes the saved ones.
-    private nonisolated static func saveArtwork(_ links: StudioArtworkLinks?, _ scope: Scope) async {
-        guard let url = scope.cacheURL("artwork") else { return }
-        await Task.detached(priority: .utility) {
+    @discardableResult
+    private nonisolated static func saveArtwork(_ links: StudioArtworkLinks?, _ scope: Scope) async -> Bool {
+        guard let url = scope.cacheURL("artwork") else { return false }
+        return await Task.detached(priority: .utility) {
             guard let links, savesArtworkLinks(count: links.links.count),
                   let data = try? JSONEncoder().encode(links) else {
                 try? FileManager.default.removeItem(at: url)
-                return
+                return false
             }
-            try? data.write(to: url, options: .atomic)
+            do {
+                try data.write(to: url, options: .atomic)
+                return true
+            } catch {
+                try? FileManager.default.removeItem(at: url)
+                return false
+            }
         }.value
     }
 

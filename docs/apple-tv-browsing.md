@@ -237,14 +237,14 @@ Keep looking continues a search that paused after a batch, and Start Over repeat
   Rebuilding the index for every poster refresh wrote the whole library to disk several times a day, past iOS's limit of 1 GB of disk writes a day.
   When there are 5,000 signed links or fewer (about 2 MB), they're also saved, so they still serve after a relaunch; a library with more keeps them in memory only, and after a relaunch a poster refresh reads them again straight away.
   They're dropped once a library read replaces the index, or when the profile's files are removed.
-  A poster refresh that's still reading when a library read replaces the index, or when the profile is switched, changes nothing.
+  A poster refresh that's still reading when a library read replaces the index, or when the profile is switched, changes nothing, and so does one that stops at the page limit before reading every title.
   A poster refresh only swaps links: titles the server has tagged or removed since reach the rows and All in Your Library with the daily refresh.
   The daily refresh doesn't reuse a library index saved before server tags were read, but it does reuse one from the last day whose posters have lapsed, and a poster refresh then fetches their links.
   When the saved posters have expired or are about to by the daily refresh, they take the fresh library read's links as soon as it finishes, before TMDb is matched, so they don't stay blurred if matching is slow or fails.
   If a poster refresh fails, the posters keep their links until a visit after the 15-minute cooldown tries again.
   If one succeeds but the earliest signed poster link it brings still expires within 15 minutes, as a server handing out a stale link or a clock far ahead would, the next waits three hours instead, until a library read succeeds.
   Both cooldowns are saved, so relaunching the app doesn't skip them.
-  The one exception is a refresh that worked but brought more links than are saved: the next launch has none of them, so it refreshes without waiting.
+  The one exception is a refresh that worked but whose links weren't saved, because there were too many or the save failed: the next launch has none of them, so it refreshes without waiting.
   Results matched by an earlier version are matched again on the next load, keeping the saved row while it works.
   Emby and Jellyfin poster URLs don't expire, so they skip this.
   Account removal deletes the profile's cached files.
@@ -266,6 +266,7 @@ Keep looking continues a search that paused after a batch, and Start Over repeat
   A saved row stays on Home; with no saved row, the settings page shows the load failed with Try Again, which starts it again.
   An app update also starts it again, and so does a day passing since the last one was cut short; if that one is cut short too, loads stop again.
   Only the process that was running the load counts, and a load cut short while Vivid is in the background (closed by the system or crashed there), or while the player is open (when the load is waiting), doesn't count.
+  A poster refresh counts when it's cut short, but one that finishes doesn't clear the count, because it doesn't show that a library read can finish.
 - Search uses the saved library index too, matching titles on the device with typos, spacing and punctuation allowed, so the library is read even when Show on Home is off.
   Titles brand matching can't key, with neither a TMDb ID nor a year or whose keys another title already holds (such as a second copy of a film), are kept in it for Search.
   See [Search matching](server-connections.md#library-index).

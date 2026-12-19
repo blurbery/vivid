@@ -303,16 +303,30 @@ final class StudiosNetworksStoreTests: XCTestCase {
         XCTAssertFalse(StudiosNetworksStore.savesArtworkLinks(count: most + 1), "Too many to be a small write")
         XCTAssertFalse(StudiosNetworksStore.savesArtworkLinks(count: 0))
         // Saved links serve the next launch, so its cooldown still holds.
-        XCTAssertTrue(StudiosNetworksStore.artworkCooldownPersists(stalled: false, linkCount: most))
+        XCTAssertTrue(StudiosNetworksStore.artworkCooldownPersists(stalled: false, linkCount: most, saved: true))
+        // Links the next launch can't restore, too many to save or a save
+        // that failed, would leave it waiting out the cooldown on the
+        // library file's expired ones.
+        XCTAssertFalse(StudiosNetworksStore.artworkCooldownPersists(stalled: false, linkCount: most + 1, saved: false))
+        XCTAssertFalse(StudiosNetworksStore.artworkCooldownPersists(stalled: false, linkCount: 10, saved: false))
         // A refresh that brought no signed links wouldn't bring any on the
         // next launch either.
-        XCTAssertTrue(StudiosNetworksStore.artworkCooldownPersists(stalled: false, linkCount: 0))
-        // Links kept in memory only are gone after a relaunch, which would
-        // wait out the cooldown on the library file's expired ones.
-        XCTAssertFalse(StudiosNetworksStore.artworkCooldownPersists(stalled: false, linkCount: most + 1))
+        XCTAssertTrue(StudiosNetworksStore.artworkCooldownPersists(stalled: false, linkCount: 0, saved: false))
         // A stalled refresh waits its three hours whatever it brought.
-        XCTAssertTrue(StudiosNetworksStore.artworkCooldownPersists(stalled: true, linkCount: most + 1))
-        XCTAssertTrue(StudiosNetworksStore.artworkCooldownPersists(stalled: true, linkCount: 0))
+        XCTAssertTrue(StudiosNetworksStore.artworkCooldownPersists(stalled: true, linkCount: most + 1, saved: false))
+        XCTAssertTrue(StudiosNetworksStore.artworkCooldownPersists(stalled: true, linkCount: 0, saved: false))
+    }
+
+    func testATitleReadTwiceKeepsOnlyItsLaterLinksExpiry() throws {
+        let soon = "https://silo.example.com/api/v2/artwork/a.webp?exp=1790000600&sig=1"
+        let later = "https://silo.example.com/api/v2/artwork/a.webp?exp=1790007200&sig=2"
+        var links = StudioArtworkLinks()
+        links.note(try item("a", "A", year: 2020, poster: soon))
+        links.note(try item("a", "A", year: 2020, poster: later))
+        links.settleExpiry()
+        XCTAssertEqual(links.links["a"]?.poster, later)
+        XCTAssertEqual(links.earliestExpiry, Date(timeIntervalSince1970: 1_790_007_200),
+                       "The link it no longer holds doesn't count")
     }
 
     func testWithArtworkSwapsLinksAndKeepsEveryTitle() throws {

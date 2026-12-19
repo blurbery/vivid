@@ -120,12 +120,19 @@ struct StudioArtworkLinks: Codable, Sendable, Equatable {
     /// links saved for an older file are never used with a newer one.
     var librarySavedAt: String?
 
-    /// Records one title's links from a library page.
+    /// Records one title's links from a library page. A title read twice,
+    /// as when it moves between pages during the read, keeps the later
+    /// links; `settleExpiry()` then drops the earlier ones' expiry.
     mutating func note(_ item: BrowseItem) {
         let posterExpiry = item.posterUrl.flatMap(SiloAPICompatibility.artworkExpiry)
         if let posterExpiry { earliestExpiry = min(earliestExpiry ?? posterExpiry, posterExpiry) }
         guard posterExpiry != nil || item.backdropUrl.flatMap(SiloAPICompatibility.artworkExpiry) != nil else { return }
         links[item.contentId] = Links(poster: item.posterUrl, backdrop: item.backdropUrl)
+    }
+
+    /// Sets `earliestExpiry` from the links kept, once a read is complete.
+    mutating func settleExpiry() {
+        earliestExpiry = links.values.lazy.compactMap { $0.poster.flatMap(SiloAPICompatibility.artworkExpiry) }.min()
     }
 
     /// Adds another type's read.
@@ -321,13 +328,22 @@ extension StudiosNetworksStore {
     /// wrote the whole library to disk several times a day, enough to pass
     /// iOS's daily disk-write limit. Every title's signed links are kept,
     /// since Search, brand grids and collection rows can show any of them.
+    /// A read that stops at the page limit throws, like a library read that
+    /// isn't saved as complete, so the titles it didn't reach don't keep
+    /// expired links behind a refresh counted as done.
     nonisolated static func readArtwork(_ media: StudioLibraryDatabase.Media) async throws -> StudioArtworkLinks {
         var links = StudioArtworkLinks()
-        try await readLibraryPages(media, from: 0, report: { _, _ in }) { result, _, _ in
+        var isComplete = false
+        try await readLibraryPages(media, from: 0, report: { _, _ in }) { result, _, more in
             for entry in result.items { links.note(entry.item) }
+            isComplete = !more
         }
+        guard isComplete else { throw IncompleteArtworkRead() }
+        links.settleExpiry()
         return links
     }
+
+    struct IncompleteArtworkRead: Error {}
 
     /// Reads one type's library pages in title order from `start`, handing
     /// each page to `save` in order with the offset it ends at and whether
