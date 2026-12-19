@@ -9,7 +9,7 @@ Vivid's own build pipeline for Lucid Engine's media libraries. It builds every l
 
 > [!IMPORTANT]
 > The app links these builds: both platform specs pin release [`0.3.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.3.0) of the Swift package, which serves them, every library built from its upstream source, with Rust's prebuilt standard library inside libdovi as the one exception (see [Publishing the package](#publishing-the-package) and [Lucid Engine](player-engine.md#builds)).
-> The [workflow](../../.github/workflows/lucid-engine.yml) runs the pipeline on pushes to `main`, `experiment/lucid-engine-build` and the engine implementers' `experiment/lucid-engine-*` branches that change `engine/` or the workflow, and on pull requests that do.
+> The [workflow](../../.github/workflows/lucid-engine.yml) runs the pipeline on pushes to `main`, `experiment/lucid-engine-build` and the engine implementers' `experiment/lucid-engine-*` branches that change `engine/` or the workflow, and builds on a pull request that changes them or that it can't compare with its base commit (see [Running it](#running-it)).
 > Upstream mpv has no `avfoundation` video output.
 > Vivid's own engine patches are all in the series: the audio output (mpv `0010` to `0019`), the video output (mpv `0020` to `0025`), the decoder work (FFmpeg `0010` to `0012`, mpv `0040`) and libass's event render cache (libass `0001`, `0002` and `0010`).
 > They pass the host tests here, but the device checks of the patch specification (9.5, 12.7 and 13.7) have not been run yet.

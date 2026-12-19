@@ -725,7 +725,7 @@ Release [`v0.3.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.3.0)
     <tr><th align="left">Code</th><th align="left" width="10000">Licence</th></tr>
   </thead>
   <tbody>
-    <tr><td>Vivid's mpv patches (<code>0002</code>, <code>0010</code> to <code>0017</code>, <code>0020</code> to <code>0025</code>, <code>0040</code>) and FFmpeg patches (<code>0001</code>, <code>0002</code>, <code>0010</code> to <code>0012</code>)</td><td>LGPL-2.1-or-later (engine 1.3)</td></tr>
+    <tr><td>Vivid's mpv patches (<code>0002</code>, <code>0010</code> to <code>0019</code>, <code>0020</code> to <code>0025</code>, <code>0040</code>) and FFmpeg patches (<code>0001</code>, <code>0002</code>, <code>0010</code> to <code>0012</code>)</td><td>LGPL-2.1-or-later (engine 1.3)</td></tr>
     <tr><td>mpv <code>0001</code></td><td>Upstream mpv commit <code>1388a453</code>, unchanged, with its upstream attribution</td></tr>
     <tr><td>libass <code>0001</code> and <code>0002</code></td><td>Upstream libass changes, unchanged, with their upstream attribution (ISC)</td></tr>
     <tr><td>libass <code>0010</code></td><td>ISC, like libass</td></tr>

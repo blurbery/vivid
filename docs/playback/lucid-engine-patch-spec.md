@@ -576,7 +576,7 @@ Notes:
   Since commit `546e11f`, Vivid's `0002` builds `osdep/utils-mac.c` whenever `cocoa` is off, so the helper exists on all four slices, and the pipeline's link checks (8.5) show that Libmpv links.
   Write the AO patch on top of that `0002`.
   The AO must still log the frozen verbose line `notification name: %s` (2.9) with the notification's full name, on iOS and tvOS, in the order 3.3.1 and 3.3.3 give.
-  The pipeline's check for that format (8.5) and the 27-string check (8.6) only prove the format string exists, so a device or unit test must also check the printed name.
+  The pipeline's check for that format (8.5) and the 28-string check (8.6) only prove the format string exists, so a device or unit test must also check the printed name.
 
 ## 3. Audio output
 
@@ -1361,7 +1361,7 @@ Five things come before the table at every evaluation, in this order:
 1. A player that reports waiting to play, at the first evaluation after one whose player did not, is an event (below).
 2. A stream is ending when the sink has read mpv's end of file or the end of file is the newest frame in mpv's queue.
    When the stream is not ending, the end-of-stream request is cleared.
-3. An event window does not run while the hold is set, at the first evaluation after it was, while the system pause is latched, or while the sink is not running (mpv has the output paused or stopped, or the app was suspended: more than 1 s since the last evaluation): the window's start is moved on by the time since the last evaluation, at that evaluation or at mpv's `start` or unpause (after a latched pause however short it was), so the window has as long left afterwards as it had before.
+3. An event window does not run while the hold is set, at the first evaluation after it was, while the system pause is latched, or while the sink is not running (mpv has the output paused or stopped, or the app was suspended: more than 1 s since the last evaluation): the window's start is moved on by the time since the last evaluation, at that evaluation or at mpv's `start` or unpause (after a latched pause however short it was; a new item, which has had no evaluation yet, has no gap to add), so the window has as long left afterwards as it had before.
 4. The hold is an event at every evaluation that finds it set, and at the first one that finds it cleared.
 5. If the event wait is on and its window has run out, the next window begins at this evaluation, with its own request unmade.
 
@@ -3799,6 +3799,7 @@ The cases are in the order of `engine/tests/ao_avfoundation_vectors.c`, and each
 | S7 | parked 60 s at the delivered duration, then 60 s with 1 s − 1 ns delivered past the clock | nothing |
 | S8 | parked 60 s with 0.2 s delivered past the clock, then with exactly 1 s | nothing until 2 s after the last evaluation with less than 1 s; then one request |
 | S9 | parked 3 s (request made), then `reset` and `start`; the new item's clock stays at 0 for 1.9 s, engages, then parks | the watch's state is cleared; the new item gets rate 1 once when primed, no seek and no fallback before it engages; its own request 2 s into its park |
+| S9b | half an hour into the process, a route change, parked 2.15 s (request made), a seek (`reset`, `start`), the new item engages and parks | the window still ends 15 s after the route change, not half an hour later: a new item has no last evaluation, so the seek adds no gap to it; the next window's request comes about 2 s after the window ends |
 | S10 | parked 3 s (request made), then `reset` and the AO is closed, as a speed change away from 1x does; a new AO plays 30 s and parks 1.95 s | the old AO never falls back and leaves no block; the new AO: nothing |
 | S11 | parked; evaluations 1 s + 1 ns apart ten times, then at 600 s and 3600 s; then at 3601 s and 3602 s | nothing until 3602 s, which is 2 s of evaluations no more than 1 s apart; then one request |
 | S12 | ordinary grace 5; parked | request at 5 s, fallback at 10 s |
