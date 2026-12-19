@@ -468,6 +468,7 @@ What it leaves alone, and what it waits for:
   Until the replacement takes over, Vivid ignores the dead engine's clock and any new end it reports.
   Even near the end, the title stays incomplete and Next Up waits for the replacement to reach the end.
   An end the player had already taken before the reset stays as it is.
+  A rewind that rebuilds the engine drops a Play left at the end, but keeps a Play pressed with the seek, including Keep Watching.
 - A newer load (Next Up, a queued title, a Prism group's title, a seek that reloads, a quality change, a hand-off) cancels a rebuild and owns the outcome, including the position.
 - A second reset during a rebuild is answered when that rebuild ends, with one more rebuild.
   If the second reset stops the new engine opening, Vivid tries the same source and position again.

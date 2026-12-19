@@ -267,6 +267,38 @@ final class MediaServicesResetTests: XCTestCase {
         }
     }
 
+    func testRewindAfterResetDropsPlayLeftAtTheEnd() async throws {
+        let player = try await playerWithPlayLeftAtEndAfterReset()
+        XCTAssertTrue(player.model.commitSeek(to: 5, source: "prism"))
+        await settleRebuild(player.model)
+        XCTAssertEqual(rebuildPositions(player.recorder), [5])
+        XCTAssertFalse(player.controller.shouldPlayWhenReady)
+        try await assertStaysPaused(player.controller)
+    }
+
+    func testKeepWatchingAfterResetReplacesPlayLeftAtTheEnd() async throws {
+        let player = try await playerWithPlayLeftAtEndAfterReset()
+        XCTAssertTrue(player.model.keepWatchingCurrentEpisode())
+        await settleRebuild(player.model)
+        XCTAssertEqual(rebuildPositions(player.recorder), [20])
+        try await wait("Keep Watching plays the replacement") { player.controller.engine.state == .playing }
+    }
+
+    private func playerWithPlayLeftAtEndAfterReset() async throws -> Player {
+        let player = try await openPlayer()
+        let model = player.model
+        model.commitSeek(to: 29)
+        try await wait("the title ends") { model.hasReachedEndOfFile && player.controller.engine.state == .ended }
+        await postReset()
+        XCTAssertTrue(model.mediaServicesRebuildPending)
+        XCTAssertTrue(hold.isHeld)
+        player.controller.play()
+        try await wait("Play reaches the ended engine") { player.controller.engine.holdsPlayPressedAtEnd }
+        XCTAssertFalse(hold.isHeld)
+        XCTAssertTrue(player.controller.shouldPlayWhenReady)
+        return player
+    }
+
     func testPlainSeekAfterResetAtEndRebuildsPaused() async throws {
         let player = try await openPlayer(playing: false)
         let model = player.model

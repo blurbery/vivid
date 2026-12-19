@@ -649,6 +649,23 @@ final class VividPlaybackController {
         return request.playWasWaiting || transport.intent != request.intent
     }
 
+    /// A reset can replace the engine instead of seeking it. Both paths
+    /// must settle the play intent before the replacement reads it.
+    @discardableResult
+    func preparePlayForSeek(_ request: SeekRequest?) -> Bool {
+        // A rewind from the end lands paused and waits for Play, and a
+        // Play pressed at the end and left there doesn't survive it: the
+        // engine drops that one. The request to play kept here goes too,
+        // so a reload, a hand-off or a speed change made while the
+        // rewind waits doesn't start playback. A Play pressed with the
+        // seek plays on from it.
+        let keepsPlay = playBelongs(to: request)
+        if engine.state == .ended || engine.holdsPlayPressedAtEnd, !keepsPlay {
+            playOrigin = nil
+        }
+        return keepsPlay
+    }
+
     func seek(toSourceTime sourceSeconds: Double, request: SeekRequest? = nil) async -> SeekResult {
         #if os(iOS)
         if handOffEngaged {
@@ -672,16 +689,7 @@ final class VividPlaybackController {
             return .completed(sourceSeconds: landed)
         }
         #endif
-        // A rewind from the end lands paused and waits for Play, and a
-        // Play pressed at the end and left there doesn't survive it: the
-        // engine drops that one. The request to play kept here goes too,
-        // so a reload, a hand-off or a speed change made while the
-        // rewind waits doesn't start playback. A Play pressed with the
-        // seek plays on from it.
-        let keepsPlay = playBelongs(to: request)
-        if engine.state == .ended || engine.holdsPlayPressedAtEnd, !keepsPlay {
-            playOrigin = nil
-        }
+        let keepsPlay = preparePlayForSeek(request)
         guard let timeline = activeSpec?.timeline else {
             return .requiresReplan(sourceSeconds: max(0, sourceSeconds))
         }
