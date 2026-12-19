@@ -242,4 +242,100 @@ extension VividCloudPreferenceTests {
         XCTAssertEqual(layout.orderedSectionIds, ["new"])
         XCTAssertNil(HomeLayoutSync.afterSignIn(previous, reset: reset, signIn: .distantPast, writer: "phone"))
     }
+
+    func testATrendingFilterChangedAfterCaptureBeatsTheVaultsCopy() {
+        let key = CalendarTrendingFilterStore.defaultsKey(serverId: "server", profileId: "profile")
+        let name = "defaults|" + key
+        let other = "defaults|vivid.libraryRowOrder.v1.server.profile"
+        let captured = [
+            name: VividCloudPreference(value: Data([1]), modifiedAt: Date(timeIntervalSince1970: 100), writer: "phone"),
+            other: VividCloudPreference(value: Data([1]), modifiedAt: Date(timeIntervalSince1970: 100), writer: "phone"),
+        ]
+        let remote = [
+            name: VividCloudPreference(value: Data([2]), modifiedAt: Date(timeIntervalSince1970: 200), writer: "tv"),
+            other: VividCloudPreference(value: Data([2]), modifiedAt: Date(timeIntervalSince1970: 200), writer: "tv"),
+        ]
+        let now = Date(timeIntervalSince1970: 300)
+        func merged(_ current: Data?, edited: Bool = false) -> [String: VividCloudPreference] {
+            let keys: Set<String> = [key, String(other.dropFirst(9))]
+            let baseline = VividCloudPreferencePolicy.Capture(entries: captured, keys: keys, editCount: { _ in 3 })
+            let local = VividCloudPreferencePolicy.refreshingTrendingFilters(
+                captured, captured: baseline, keys: keys, writer: "phone", now: now,
+                editCount: { _ in edited ? 5 : 3 }
+            ) { _ in current }
+            return VividCloudPreferencePolicy.merge(local, remote)
+        }
+        // Changed while the sync waited: the edit wins, dated now.
+        XCTAssertEqual(merged(Data([3]))[name], VividCloudPreference(value: Data([3]), modifiedAt: now, writer: "phone"))
+        // Cleared while the sync waited: the clear wins too.
+        XCTAssertEqual(merged(nil)[name], VividCloudPreference(value: nil, modifiedAt: now, writer: "phone"))
+        // Untouched since the capture: the vault's newer filter still wins.
+        XCTAssertEqual(merged(Data([1]))[name], remote[name])
+        // Changed and changed back while the sync waited: the viewer's final
+        // choice still wins, though it equals what was captured.
+        XCTAssertEqual(merged(Data([1]), edited: true)[name],
+                       VividCloudPreference(value: Data([1]), modifiedAt: now, writer: "phone"))
+        // Only the Trending filter is read again.
+        XCTAssertEqual(merged(Data([3]))[other], remote[other])
+    }
+
+    func testFilterEditDuringFetchSurvivesRecaptureAndAConflictRetry() {
+        let key = CalendarTrendingFilterStore.defaultsKey(serverId: "server", profileId: "profile")
+        let name = "defaults|" + key
+        let original = VividCloudPreference(value: Data([1]), modifiedAt: Date(timeIntervalSince1970: 100), writer: "phone")
+        let remote = VividCloudPreference(value: Data([2]), modifiedAt: Date(timeIntervalSince1970: 200), writer: "tv")
+        let first = VividCloudPreferencePolicy.Capture(entries: [name: original], keys: [key], editCount: { _ in 3 })
+        // Two edits during the fetch returned the filter to its original bytes.
+        var entries = first.entries
+        for time in [300.0, 400.0] {
+            let captured = VividCloudPreferencePolicy.Capture(
+                entries: entries, keys: [key], baseline: first, editCount: { _ in 5 })
+            let now = Date(timeIntervalSince1970: time)
+            let local = VividCloudPreferencePolicy.refreshingTrendingFilters(
+                captured.entries, captured: captured, keys: [key], writer: "phone", now: now,
+                editCount: { _ in 5 }, read: { _ in original.value })
+            entries = VividCloudPreferencePolicy.merge(local, [name: remote])
+            XCTAssertEqual(entries[name]?.value, original.value)
+            XCTAssertEqual(entries[name]?.modifiedAt, now)
+        }
+    }
+
+    func testBackgroundCaptureDoesNotConsumeAnEditBackToTheOriginalFilter() {
+        let key = CalendarTrendingFilterStore.defaultsKey(serverId: "server", profileId: "profile")
+        let name = "defaults|" + key
+        let original = VividCloudPreference(value: Data([1]), modifiedAt: Date(timeIntervalSince1970: 100), writer: "phone")
+        let remote = VividCloudPreference(value: Data([2]), modifiedAt: Date(timeIntervalSince1970: 200), writer: "tv")
+        var edits = 0
+        func capture() -> VividCloudPreferencePolicy.Capture {
+            .init(entries: [name: original], keys: [key], editCount: { _ in edits })
+        }
+        let active = capture()
+        edits += 2
+        let background = capture()
+        func winner(_ baseline: VividCloudPreferencePolicy.Capture) -> Data? {
+            let local = VividCloudPreferencePolicy.refreshingTrendingFilters(
+                background.entries, captured: baseline, keys: [key], writer: "phone", now: Date(timeIntervalSince1970: 300),
+                editCount: { _ in edits }, read: { _ in original.value })
+            return VividCloudPreferencePolicy.merge(local, [name: remote])[name]?.value
+        }
+        XCTAssertEqual(winner(active), original.value)
+        XCTAssertEqual(winner(background), remote.value, "No further edits since the second capture")
+    }
+
+    func testAStoreIsToldWhatChangedEvenWhenALaterStepThrows() {
+        var told = 0
+        XCTAssertThrowsError(try VividCloudPreferencePolicy.notifying({ told += 1 }) { changed in
+            changed = true
+            throw ServerRegistryError.persistenceFailed
+        })
+        XCTAssertEqual(told, 1)
+        XCTAssertThrowsError(try VividCloudPreferencePolicy.notifying({ told += 1 }) { _ in
+            throw ServerRegistryError.persistenceFailed
+        })
+        XCTAssertEqual(told, 1)
+        XCTAssertEqual(VividCloudPreferencePolicy.notifying({ told += 1 }) { changed in changed = true; return 7 }, 7)
+        XCTAssertEqual(told, 2)
+        XCTAssertEqual(VividCloudPreferencePolicy.notifying({ told += 1 }) { _ in 7 }, 7)
+        XCTAssertEqual(told, 2)
+    }
 }

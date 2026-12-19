@@ -215,7 +215,7 @@ Vivid doesn't create Silo profiles; Add Profile adds a saved server account, or 
     <tr><td>Cold launch with multiple accounts</td><td>Show the saved-account selector. Selecting a signed-in card reuses its stored session.</td></tr>
     <tr><td>Return after fifteen minutes in the background</td><td>Show the selector through the Vivid animation when multiple accounts exist, or require entry for a PIN-protected account. Shorter returns keep the current account.</td></tr>
     <tr><td>Manual Sign Out</td><td>Keep the card, clear its saved session, and return through the animation to selection. That signed-out state syncs through iCloud, so the account requires credentials on its next sign-in on other devices too.</td></tr>
-    <tr><td>Delete Profile</td><td>Open the card's account settings, choose Delete Profile, then confirm. Remove that Vivid account connection across iCloud devices, signing out locally if it is active. Remove its saved server only when no other saved account uses it. The actual server, server user and media library are not deleted.</td></tr>
+    <tr><td>Delete Profile</td><td>Open the card's account settings, choose Delete Profile, then confirm. Remove that Vivid account connection across iCloud devices, signing out locally if it is active. Vivid clears that profile's Studios &amp; Networks index, saved results and artwork links. Remove its saved server only when no other saved account uses it. The actual server, server user and media library are not deleted.</td></tr>
     <tr><td>Remove Server</td><td>Remove the saved server and every linked profile from Vivid across iCloud devices, including their saved Home metadata and associated artwork. Offline devices apply the deletion on their next successful sync. Accounts and media on the actual server are unchanged.</td></tr>
     <tr><td>Rename Server</td><td>In Settings > Servers, select the Server row to name the server for the profile you're using. The name shows under that profile's picture, instead of “Emby”, “Jellyfin” or the Silo server's name, and in the Server row while that profile is active. Other profiles on the same server keep their own label. Leaving the name blank or choosing Use Server Name goes back to the usual labels: “Emby”, “Jellyfin” or the Silo server's name under the profile, and the server's own name in the Server row. The name is part of the saved profile, so it syncs with it through iCloud and stays through sign-ins. An older Vivid build that changes the profile drops it. Nothing changes on the actual server.</td></tr>
     <tr><td>Addresses</td><td>In Settings > Servers, select Addresses to see every address of the server for the profile you're using, with the one in use ticked. Add Address adds another address the same server answers at; remove an extra address by swiping it on iPhone and iPad or selecting it on Apple TV. On Apple TV, Menu while an address is being checked stops the check and goes back. The main address can't be removed. The list is part of the saved server, so it syncs through iCloud to every device with a profile on that server. See <a href="#extra-server-addresses">Extra server addresses</a>.</td></tr>
@@ -634,7 +634,8 @@ Search finds titles whatever their spacing and punctuation, and with a typo or t
 ### Library index
 
 Vivid first matches the query on the device, against every movie and series in the library index that [Studios & Networks](apple-tv-browsing.md#studios--networks) saves when it reads the library.
-It keeps only each title's name, year, type and ID in memory and reads the matches' details from the saved index, so a library of hundreds of thousands of titles fits.
+The search index in memory holds each title's name, year, type and ID.
+Vivid reads the matches' details from the saved library and applies any [refreshed artwork links](apple-tv-browsing.md#studios--networks) for that index.
 That read happens for every signed-in account and profile, whether or not the row is shown, and Emby and Jellyfin keep one per native user.
 The index ignores case, accents, spacing and punctuation, so a title split anywhere still matches, and "&" matches "and".
 A query of five to eight letters and digits can have one typo (a wrong, missing, extra or swapped letter) and a longer one two, measured from the start of a word in the title (`spidrman`).
@@ -827,6 +828,11 @@ Shared preferences and connections belong to the matching server account and vie
 They include the order of the Library tab's row of libraries, saved per server and profile and synced the same way as Home sections.
 Another device picks a new order up on its next launch or when the app returns to the foreground, not live; the last change wins, and a library added later appears at the end.
 Syncing that order between devices has not been tested.
+The Calendar's Trending filter syncs per server and profile, while the lists stay on the device.
+Before fetching iCloud records, Vivid notes each filter's local edit count.
+It captures the preferences again after each fetch, keeping the original counts through save conflicts.
+After applying account changes, Vivid reads each remaining filter again before merging.
+A different value since the latest capture or a changed count since the first gives the local filter a fresh timestamp, even if the viewer changed it back.
 A second Silo account has its own settings; an Emby account does not inherit a Silo account’s keys or settings.
 Plugin reads and edits pause while the active server/profile does not match the selected saved account.
 Unowned legacy global TMDb credentials and TV layout choices are not copied into a newly selected account.

@@ -1,4 +1,5 @@
 import SQLite3
+import Synchronization
 import XCTest
 #if os(tvOS)
 @testable import VividTV
@@ -107,6 +108,95 @@ final class StudioLibraryDatabaseTests: XCTestCase {
         try eager.add([entry(try item("1", "Dune", year: 2021))], media: .movie, progress: .init(offset: 1, isDone: true))
         let eagerReader = try StudioLibraryDatabase(url: eager.url, writable: false)
         XCTAssertEqual(eagerReader.titleCount, 1, "A batch past its interval is committed with the page that ends it")
+    }
+
+    /// Pages of `count` movies each, with IDs that carry on from `first`.
+    private func page(_ count: Int, from first: Int) throws -> [StudioLibraryDatabase.Entry] {
+        try (first..<first + count).map { entry(try item("m\($0)", "Film \($0)", year: 2000)) }
+    }
+
+    func testABatchIsCommittedOnceItHasGrownEnough() throws {
+        let url = folder.appendingPathComponent("i.sqlite")
+        let library = try StudioLibraryDatabase(url: url, writable: true, commitInterval: 0, commitGrowth: 0.5,
+                                                maxBatchAge: 3_600)
+        let reader = try StudioLibraryDatabase(url: url, writable: false)
+        try library.add(try page(8, from: 0), media: .movie, progress: .init(offset: 8, isDone: false))
+        XCTAssertEqual(reader.titleCount, 8, "An empty file takes the first batch straight away")
+
+        try library.add(try page(2, from: 8), media: .movie, progress: .init(offset: 10, isDone: false))
+        XCTAssertEqual(reader.titleCount, 8, "2 more titles on 8 isn't half as many again")
+        // Titles already added don't count: this page offers 3 and adds 1.
+        try library.add(try page(3, from: 8), media: .movie, progress: .init(offset: 11, isDone: false))
+        XCTAssertEqual(reader.titleCount, 8, "3 more titles on 8 still isn't")
+        XCTAssertEqual(library.titleCount, 11)
+        try library.add(try page(1, from: 11), media: .movie, progress: .init(offset: 12, isDone: false))
+        XCTAssertEqual(reader.titleCount, 12, "4 more titles on 8 is, so the batch is committed")
+        XCTAssertEqual(reader.progress(.movie), .init(offset: 12, isDone: false))
+
+        // The batch count starts again, against the 12 now committed.
+        try library.add(try page(5, from: 12), media: .movie, progress: .init(offset: 17, isDone: false))
+        XCTAssertEqual(reader.titleCount, 12)
+        try library.add(try page(1, from: 17), media: .movie, progress: .init(offset: 18, isDone: true))
+        XCTAssertEqual(reader.titleCount, 18)
+    }
+
+    private final class BatchClock: Sendable {
+        let time = Mutex(Date(timeIntervalSince1970: 0))
+    }
+
+    func testAnOldBatchIsCommittedHoweverLittleItAdds() throws {
+        let url = folder.appendingPathComponent("j.sqlite")
+        let clock = BatchClock()
+        let library = try StudioLibraryDatabase(url: url, writable: true, commitInterval: 0, commitGrowth: 0.5,
+                                                maxBatchAge: 60, now: { clock.time.withLock { $0 } })
+        let reader = try StudioLibraryDatabase(url: url, writable: false)
+        try library.add(try page(100, from: 0), media: .movie, progress: .init(offset: 100, isDone: false))
+        XCTAssertEqual(reader.titleCount, 100)
+
+        try library.add(try page(1, from: 100), media: .movie, progress: .init(offset: 101, isDone: false))
+        XCTAssertEqual(reader.titleCount, 100, "A young batch that adds little waits")
+        clock.time.withLock { $0.addTimeInterval(61) }
+        try library.add(try page(1, from: 101), media: .movie, progress: .init(offset: 102, isDone: false))
+        XCTAssertEqual(reader.titleCount, 102, "Past its greatest age, the batch is committed with the next page")
+    }
+
+    func testAResumedReadCountsTheTitlesAlreadySaved() throws {
+        let url = folder.appendingPathComponent("k.sqlite")
+        do {
+            let library = try StudioLibraryDatabase(url: url, writable: true)
+            try library.add(try page(8, from: 0), media: .movie, progress: .init(offset: 8, isDone: false))
+        }
+        let resumed = try StudioLibraryDatabase(url: url, writable: true, commitInterval: 0, commitGrowth: 0.5,
+                                                maxBatchAge: 3_600)
+        let reader = try StudioLibraryDatabase(url: url, writable: false)
+        XCTAssertEqual(reader.titleCount, 8)
+        try resumed.add(try page(3, from: 8), media: .movie, progress: .init(offset: 11, isDone: false))
+        XCTAssertEqual(reader.titleCount, 8, "3 more titles on the 8 saved before isn't half as many again")
+        try resumed.add(try page(1, from: 11), media: .movie, progress: .init(offset: 12, isDone: false))
+        XCTAssertEqual(reader.titleCount, 12)
+    }
+
+    func testAnUndonePageDoesNotCountTowardsTheNextCommit() throws {
+        let url = folder.appendingPathComponent("l.sqlite")
+        let library = try StudioLibraryDatabase(url: url, writable: true, commitInterval: 0, commitGrowth: 0.5,
+                                                maxBatchAge: 3_600)
+        let reader = try StudioLibraryDatabase(url: url, writable: false)
+        try library.add(try page(8, from: 0), media: .movie, progress: .init(offset: 8, isDone: false))
+        XCTAssertEqual(reader.titleCount, 8)
+        // A stray details row where the thirteenth title's will go makes its
+        // page fail after adding two titles.
+        var raw: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(url.path, &raw), SQLITE_OK)
+        XCTAssertEqual(sqlite3_exec(raw, "INSERT INTO blobs (id, item) VALUES (13, x'00')", nil, nil, nil), SQLITE_OK)
+        sqlite3_close(raw)
+
+        try library.add(try page(2, from: 8), media: .movie, progress: .init(offset: 10, isDone: false))
+        XCTAssertThrowsError(try library.add(try page(4, from: 100), media: .movie, progress: .init(offset: 14, isDone: false)))
+        XCTAssertEqual(library.titleCount, 10, "The failed page is undone")
+        try library.add(try page(1, from: 10), media: .movie, progress: .init(offset: 11, isDone: false))
+        XCTAssertEqual(reader.titleCount, 8, "The batch has saved 3 titles, and the 2 undone don't make it 5")
+        try library.add(try page(1, from: 11), media: .movie, progress: .init(offset: 12, isDone: false))
+        XCTAssertEqual(reader.titleCount, 12, "The fourth saved title brings the batch to half as many again")
     }
 
     func testAFailedPageLeavesTheRestOfItsBatch() throws {
