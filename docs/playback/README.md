@@ -352,6 +352,7 @@ Vivid plays through Lucid Engine rather than `AVPlayer`, so it can't use `AVPlay
   It still takes the group's speed and follows a group pause.
   Drift correction leaves a held device alone.
   The group's new title still loads on a held device, but it opens paused and the hold stays.
+  The group's Play isn't applied to that title even if the call ends before its first picture, until the viewer's own action there or a new state from the group.
   So does a renewal after a stopped session, and any reload a seek causes on a stream that can't reach the target, such as a Silo stream outside its seek window, whoever made the seek.
   Keep Watching after the end, Play Now and a pick from the queue are the viewer's own and end the hold at the press, so what follows runs as with no hold.
   A title a held device moves on to by itself (an intro's film, say) is announced to the group paused, even when the hold began after the title was prepared and before it was announced, and the viewer's Play there then starts the group.

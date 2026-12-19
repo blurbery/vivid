@@ -287,7 +287,9 @@ final class PlayerLoadHoldTests: XCTestCase {
         let controller: VividPlaybackController = model.vividPlaybackController
 
         let load = Task { @MainActor in try await self.open(file, in: model) }
-        while model.activeVividLoadEpoch == nil { await Task.yield() }
+        let opening = Date().addingTimeInterval(10)
+        while model.activeVividLoadEpoch == nil, Date() < opening { await Task.yield() }
+        XCTAssertNotNil(model.activeVividLoadEpoch, "the load starts opening")
         XCTAssertNil(model.establishedVividLoadEpoch, "the load is still opening")
         hold.holdUntilPlay()
         try await load.value
@@ -305,7 +307,9 @@ final class PlayerLoadHoldTests: XCTestCase {
         hold.holdUntilPlay()
 
         let load = Task { @MainActor in try await self.open(file, in: model) }
-        while model.activeVividLoadEpoch == nil { await Task.yield() }
+        let opening = Date().addingTimeInterval(10)
+        while model.activeVividLoadEpoch == nil, Date() < opening { await Task.yield() }
+        XCTAssertNotNil(model.activeVividLoadEpoch, "the load starts opening")
         XCTAssertFalse(controller.shouldPlayWhenReady)
         // The Play button, a gesture, the keyboard and the Siri Remote.
         model.togglePlayPause()

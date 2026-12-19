@@ -151,6 +151,12 @@ struct PrismSyncEngine: Sendable {
     /// the player settled at the group's position, or the viewer seeks or
     /// the title changes.
     private(set) var positionIsBehindGroup = false
+    /// The group's title was asked for while this device was held, so it
+    /// opens paused. Its Play stays unapplied even if the hold ends before
+    /// the title has opened (a call that ends before the first picture), as
+    /// a group action from during the hold isn't kept for later. The
+    /// viewer's own action here, or a new state from the group, ends it.
+    private(set) var groupPlayHeldForLoadingTitle = false
     /// The title most recently asked of the host, so a load isn't asked
     /// for twice.
     private(set) var requestedTitle: PrismTitle?
@@ -281,6 +287,7 @@ struct PrismSyncEngine: Sendable {
         _ intent: PrismLocalIntent, snapshot: PrismPlayerSnapshot, now: Double
     ) -> [PrismEffect] {
         guard let base = baseState(snapshot: snapshot, now: now) else { return [] }
+        groupPlayHeldForLoadingTitle = false
         var next = base
         let expected = base.position(atSenderTime: now)
         // The player's own position only counts while it shows the group's
@@ -472,6 +479,8 @@ struct PrismSyncEngine: Sendable {
         groupState = adopted
         stateSource = (peer, incoming.anchorTime)
         correctiveSeeks = 0
+        // A new group action, after the hold or not, is applied as it comes.
+        groupPlayHeldForLoadingTitle = false
         return reconcile(snapshot: snapshot, now: now)
     }
 
@@ -486,6 +495,7 @@ struct PrismSyncEngine: Sendable {
             // Another title is another position. No title at all is the
             // same one reloading, still behind until it's seen in step.
             if snapshot.title != nil { positionIsBehindGroup = false }
+            if snapshot.isLocallyHeld, group.isPlaying { groupPlayHeldForLoadingTitle = true }
             if let requestedTitle, requestedTitle.isSameContent(as: group.title) { return [] }
             requestedTitle = group.title
             return [.loadTitle(group.title)]
@@ -493,7 +503,7 @@ struct PrismSyncEngine: Sendable {
         // The player shows the group's title, so a later move away from it
         // (and back) may ask for a load again.
         requestedTitle = nil
-        if snapshot.isLocallyHeld, group.isPlaying {
+        if snapshot.isLocallyHeld || groupPlayHeldForLoadingTitle, group.isPlaying {
             // Held paused: the group's Play and position aren't applied, now
             // or when the hold clears. The viewer's Play starts the player
             // and drift correction brings it into step. The group's speed is

@@ -1566,6 +1566,48 @@ final class PrismSyncEngineTests: XCTestCase {
         XCTAssertFalse(commands(effects).contains(.play), "Nothing plays after the call by itself")
     }
 
+    func testAGroupTitleLoadedDuringACallStaysPausedIfTheCallEndsBeforeItsPicture() throws {
+        // The group moves to another title and plays while this device is
+        // held for a call, so the title opens paused here.
+        var engine = engineInAGroupPlayingFrom100()
+        let effects = engine.handle(
+            message(state(counter: 2, origin: "A", title: Self.otherMovie, position: 0, anchor: 120)),
+            from: "A", snapshot: snapshot(position: 120, playing: false, held: true), now: 120
+        )
+        XCTAssertEqual(loadedTitles(effects), [Self.otherMovie])
+        XCTAssertTrue(engine.groupPlayHeldForLoadingTitle)
+
+        // The call ends before the title's first picture; then it opens.
+        let opened = snapshot(title: Self.otherMovie, position: 0, playing: false)
+        for now in [125.0, 126, 127] {
+            XCTAssertFalse(commands(engine.tick(snapshot: opened, now: now)).contains(.play), "\(now)")
+        }
+        // The first picture's reapply.
+        engine.markPendingApply()
+        XCTAssertFalse(commands(engine.tick(snapshot: opened, now: 128)).contains(.play))
+
+        // The viewer's own Play ends it; the group already plays, so nothing is sent.
+        _ = engine.handleLocalIntent(.play, snapshot: opened, now: 129)
+        XCTAssertFalse(engine.groupPlayHeldForLoadingTitle)
+    }
+
+    func testANewGroupStateAfterTheCallIsAppliedToATitleLoadedDuringIt() throws {
+        var engine = engineInAGroupPlayingFrom100()
+        _ = engine.handle(
+            message(state(counter: 2, origin: "A", title: Self.otherMovie, position: 0, anchor: 120)),
+            from: "A", snapshot: snapshot(position: 120, playing: false, held: true), now: 120
+        )
+        let opened = snapshot(title: Self.otherMovie, position: 0, playing: false)
+        _ = engine.tick(snapshot: opened, now: 125)
+        // Someone in the group seeks after the call: a new group action.
+        let effects = engine.handle(
+            message(state(counter: 3, origin: "A", title: Self.otherMovie, position: 30, anchor: 130)),
+            from: "A", snapshot: opened, now: 130
+        )
+        XCTAssertFalse(engine.groupPlayHeldForLoadingTitle)
+        XCTAssertTrue(commands(effects).contains(.play), "A group action after the call is applied")
+    }
+
     func testDriftCorrectionLeavesAHeldPlayerAlone() {
         // A skip in the Picture in Picture window can still be landing, so
         // the model reads playing, when the hold begins.
