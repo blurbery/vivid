@@ -20,13 +20,15 @@ update_avsync_before_frame() now computes
 time_frame = ao_get_delay() - mpctx->delay / video_speed with a count that
 has forgotten the queue: video waits until all of it has played and then
 runs fast until it has caught up. With an output that queues 0.2 s this
-is a blip. The AVFoundation output queues 2 s and its renderer takes more
-ahead of its clock, and the picture stood for 3.4 to 3.7 s.
+is a blip. The AVFoundation output asks for a 2 s device buffer, as
+upstream's does, and its renderer takes more ahead of its clock, and the
+picture stood for 3.4 to 3.7 s.
 
-mp_option_run_callback() now skips the rebuild for a write of audio-spdif
-when it cannot change the decoder: the active track has a decoder, that
-decoder is not a passthrough one (its name does not begin "spdif_"), the
-chain is not on the PCM fallback of a failed passthrough attempt
+mp_option_change_callback() now takes UPDATE_AD off a write of
+audio-spdif that it runs at once when the write cannot change the
+decoder: the active track has a decoder, its demuxer is not a timeline,
+that decoder is not a passthrough one (its name does not begin "spdif_"),
+the chain is not on the PCM fallback of a failed passthrough attempt
 (spdif_failed, which a rebuild retries), and select_spdif_codec() finds
 no passthrough decoder for the track's codec in the new list. It logs one
 verbose line instead. Nothing is reset, so nothing is lost: the decoder,
@@ -35,10 +37,25 @@ the filters, the output, its queue and the A/V sync count all stay.
 Everything else rebuilds as before: a write that adds the track's codec
 to the list or removes it, any write while the passthrough decoder runs
 or after a fallback, the other UPDATE_AD options (ad, the ad-lavc
-options), a chain without a track (lavfi-complex), and an update that was
-coalesced with others (config files and input commands), which may stand
-for another UPDATE_AD option. A later track switch, file or output reload
-builds its decoder from the option's current value, as always.
+options) and a chain without a track (lavfi-complex).
+
+So does a track that comes from a timeline (EDL, CUE sheet, ordered
+chapters; track->demuxer->desc is demuxer_desc_timeline). Only that
+demuxer marks packets as segmented, and for those the decoder wrapper
+changes codec and decoder at a segment boundary by itself, on its own
+thread with ad-queue-enable, while the track's codec goes on describing
+the first segment. The test would then judge a codec that is no longer
+the one being decoded.
+
+So does every queued callback (writes from config files and from
+input-commands). mp_option_change_callback() keeps one queued callback
+per set of flags, so the one that runs may stand for a write of another
+UPDATE_AD option that it replaced, and co->coalesce may have been cleared
+by a later write before it runs. The test is therefore made only where
+the write runs at once, never in mp_option_run_callback().
+
+A later track switch, file or output reload builds its decoder from the
+option's current value, as always.
 
 Applies to mpv v0.41.0.
 
@@ -53,29 +70,37 @@ diff --git a/player/command.c b/player/command.c
 index 0000000000..0000000000 100644
 --- a/player/command.c
 +++ b/player/command.c
-@@ -7893,6 +7893,37 @@
-         struct mp_option_callback callback = {.co = co, .flags = flags};
-         MP_TARRAY_APPEND(mpctx, mpctx->option_callbacks, mpctx->num_option_callbacks, callback);
-     }
-+}
+@@ -7850,7 +7850,47 @@
+     print_track_list(mpctx, "Track switched:");
+     mp_wakeup_core(mpctx);
+ }
 +
++extern const demuxer_desc_t demuxer_desc_timeline;
+ 
 +// Whether a write of audio-spdif leaves the playing audio decoder as it is.
 +// That is the case when the active track is decoded to PCM, not as the
 +// fallback from a failed passthrough attempt, and the new list does not name
 +// its codec: a rebuilt chain would select the same decoder, build the same
 +// filters and keep the same AO. Rebuilding it anyway zeroes mpctx->delay
 +// while the kept AO still holds the audio queued before the write, and video
-+// then waits for all of it to play. An update that was coalesced with others
-+// may stand for another UPDATE_AD option, so it always rebuilds.
++// then waits for all of it to play.
 +static bool audio_spdif_keeps_decoder(struct MPContext *mpctx,
 +                                      struct m_config_option *co)
 +{
-+    if (!co || co->coalesce || !co->data || strcmp(co->name, "audio-spdif") != 0)
++    if (!co->data || strcmp(co->name, "audio-spdif") != 0)
 +        return false;
 +
 +    struct ao_chain *ao_c = mpctx->ao_chain;
 +    struct track *track = ao_c ? ao_c->track : NULL;
 +    if (!track || !track->dec || !track->stream || ao_c->spdif_failed)
++        return false;
++
++    // A timeline (EDL, CUE sheet, ordered chapters) is the one source of
++    // segmented packets. With those the decoder wrapper changes codec and
++    // decoder at a segment boundary by itself, on its own thread if it has
++    // one, and the stream's codec goes on describing the first segment. Only
++    // the player thread writes the codec read below for any other demuxer.
++    if (!track->demuxer || track->demuxer->desc == &demuxer_desc_timeline)
 +        return false;
 +
 +    struct mp_codec_params *c = track->stream->codec;
@@ -88,22 +113,22 @@ index 0000000000..0000000000 100644
 +    bool keeps = !spdif->num_entries;
 +    talloc_free(spdif);
 +    return keeps;
- }
- 
- void mp_option_run_callback(struct MPContext *mpctx, struct mp_option_callback *callback)
-@@ -8005,8 +8036,13 @@
-         mpctx->demuxer_changed = true;
- 
-     if (flags & UPDATE_AD && mpctx->ao_chain) {
--        uninit_audio_chain(mpctx);
--        reinit_audio_chain(mpctx);
-+        if (audio_spdif_keeps_decoder(mpctx, co)) {
++}
++
+ void mp_option_change_callback(void *ctx, struct m_config_option *co, uint64_t flags,
+                                bool self_update)
+ {
+@@ -7869,6 +7909,13 @@
+     // Run these immediately.
+     if (co && !co->coalesce) {
+         struct mp_option_callback callback = {.co = co, .flags = flags};
++        // Only a write that runs here can keep the audio chain: a queued
++        // callback may stand for another UPDATE_AD option it replaced.
++        if (flags & UPDATE_AD && audio_spdif_keeps_decoder(mpctx, co)) {
 +            MP_VERBOSE(mpctx, "audio-spdif leaves the audio decoder as it is; "
 +                       "keeping the audio chain\n");
-+        } else {
-+            uninit_audio_chain(mpctx);
-+            reinit_audio_chain(mpctx);
++            callback.flags &= ~(uint64_t)UPDATE_AD;
 +        }
+         mp_option_run_callback(mpctx, &callback);
+         return;
      }
- 
-     if (flags & UPDATE_VD && mpctx->vo_chain) {

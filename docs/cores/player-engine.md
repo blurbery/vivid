@@ -267,7 +267,7 @@ Checked against the mpv 0.41.0 source and Vivid's patches:
 - `audio-delay` never touches the audio output or its samples.
   mpv only reschedules video against its audio clock (`mpctx->delay` in mpv's `player/command.c` and `player/video.c`).
 - A change during playback does no reset, reinitialisation or seek.
-- Vivid's audio output patches (mpv `0012` to `0016`) never read it, so the AirPlay anchor, grace and recovery logic and the bounded tvOS PCM look-ahead are unaffected.
+- Vivid's audio output patches (mpv `0012` to `0018`) never read it, so the AirPlay anchor, grace and recovery logic and the bounded tvOS PCM look-ahead are unaffected.
 - Both timing modes of Vivid's video output (the host clock on tvOS, media time on iOS) follow mpv's schedule, so the delay applies once.
 
 Consequences:
@@ -292,7 +292,9 @@ The adapter ignores a value it already has, and each load still reads the saved 
 - When the last one turns off at 1x, `af` and `volume-gain` are cleared first and `audio-spdif` then returns to `ac3,eac3`.
 - Only when that `audio-spdif` write swaps the output, which is on an AC-3 or E-AC-3 track, does the adapter queue `seek 0 relative+exact` just before it, the same pattern as a speed change.
 - Nothing seeks when the track is already decoded: at a speed other than 1x, with another enhancement already on, or when only the boost level changes. The one exception is the change after a failed one, which writes `audio-spdif` again and so seeks on an AC-3 or E-AC-3 track.
-- On any other codec at 1x, `audio-spdif` is still written, as a speed change does, so mpv rebuilds its decoder and filters but keeps the output, and nothing seeks.
+- On any other codec at 1x, `audio-spdif` is still written, as a speed change does, and nothing seeks.
+  With Lucid Engine releases up to `0.3.0`, which the app links today, mpv rebuilds its decoder and filters but keeps the output, so the picture stands for about as long as the output's queue.
+  From mpv patch `0019`, not yet in a release, a write that cannot change the playing decoder keeps the audio chain as it is ([engine 6.9](../playback/lucid-engine-patch-spec.md#69-mpv-an-audio-spdif-write-that-leaves-the-decoder-as-it-is-playercommandc)).
 
 The writes queue behind any speed change in the same serial task, because both write `audio-spdif` and each is planned from the state the one before it leaves.
 The plan is made when the queued change runs, not when it is asked for, from the enhancement and speed Lucid last took in full and the track playing at that moment, so an audio track switch or a failed earlier change can't leave it planned for the wrong output.
