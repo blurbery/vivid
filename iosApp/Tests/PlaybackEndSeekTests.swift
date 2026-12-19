@@ -16,6 +16,9 @@ import XCTest
 final class PlaybackEndSeekTests: XCTestCase {
     private final class EndCount {
         var value = 0
+        var playing = false
+        var furthestPlayingTime = 0.0
+        var lastEndPlayingTime = 0.0
     }
 
     /// Where the rewinds go, leaving most of the two-second picture to play.
@@ -75,7 +78,18 @@ final class PlaybackEndSeekTests: XCTestCase {
         defer { window.isHidden = true; window.rootViewController = nil }
         let ends = EndCount()
         controller.onEvent = { scoped in
-            if case .ended = scoped.event { ends.value += 1 }
+            switch scoped.event {
+            case .state(let state):
+                ends.playing = state == .playing
+            case .playerTime(let time) where ends.playing:
+                ends.furthestPlayingTime = max(ends.furthestPlayingTime, time)
+            case .ended:
+                ends.value += 1
+                ends.lastEndPlayingTime = ends.furthestPlayingTime
+                ends.furthestPlayingTime = 0
+            default:
+                break
+            }
         }
         controller.setMuted(true)
         defer { controller.stop() }
@@ -162,13 +176,10 @@ final class PlaybackEndSeekTests: XCTestCase {
             file: file, line: line
         )
         XCTAssertTrue(controller.shouldPlayWhenReady, "The request to play is kept", file: file, line: line)
-        try await wait("Playback carries on from the seek", file: file, line: line) {
-            engine.state == .playing && engine.currentTime > landed + 0.5
-        }
-        XCTAssertFalse(controller.isPaused, file: file, line: line)
         try await wait("The next end is reported", file: file, line: line) {
             engine.state == .ended && ends.value == 2
         }
+        XCTAssertGreaterThan(ends.lastEndPlayingTime, landed + 0.5, file: file, line: line)
     }
 
     /// Presses Play and checks the clock runs on to the title's next end.
@@ -177,12 +188,12 @@ final class PlaybackEndSeekTests: XCTestCase {
         file: StaticString = #filePath, line: UInt = #line
     ) async throws {
         let engine = controller.engine
+        ends.furthestPlayingTime = 0
         controller.play()
-        try await wait("Play carries on", file: file, line: line) { engine.currentTime > landed + 0.5 }
-        XCTAssertFalse(controller.isPaused, file: file, line: line)
         try await wait("The next end is reported", file: file, line: line) {
             engine.state == .ended && ends.value == expectedEnds
         }
+        XCTAssertGreaterThan(ends.lastEndPlayingTime, landed + 0.5, file: file, line: line)
     }
 
     func testReplanDropsOnlyThePlayLeftAtTheEnd() async throws {
