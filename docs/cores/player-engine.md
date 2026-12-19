@@ -519,6 +519,8 @@ A reanchor or next-route replan made for a reset that is abandoned with nothing 
 
 Vivid releases the saved source and its headers when the load ends or another load replaces it.
 The reset and each step of the rebuild go into the [latest playback](../app-design.md#latest-playback) record, and follow the rebuild into the new record its replacement begins when the stream's address changes or the earlier record had ended.
+The record includes reset counts, recovery outcomes and the times of recent steps.
+Apple TV omits these details from its summary but includes them when the viewer sends the record.
 If several resets share a recording, its totals include them all, but only the latest reset's steps follow it into a new recording.
 The simulator can't restart its media services, so the tests post the notification to an engine that still works.
 What a real reset does to Lucid's teardown, to Picture in Picture and to an AirPlay receiver has not been tested on devices.
