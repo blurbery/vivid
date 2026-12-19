@@ -99,6 +99,19 @@ final class AudioInterruptionTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(400))
     }
 
+    /// After `settle()`: the engine hasn't started, and it comes to rest
+    /// paused. A seek still landing (a busy simulator, say) reads `seeking`
+    /// for a moment, which isn't playing.
+    private func assertStaysPaused(
+        _ controller: VividPlaybackController, _ message: String = "",
+        file: StaticString = #filePath, line: UInt = #line
+    ) async throws {
+        XCTAssertNotEqual(controller.engine.state, .playing, message, file: file, line: line)
+        try await wait("Comes to rest paused. \(message)", file: file, line: line) {
+            controller.engine.state == .paused
+        }
+    }
+
     // MARK: Reading the notifications
 
     func testInterruptionNotificationsAreRead() {
@@ -178,7 +191,7 @@ final class AudioInterruptionTests: XCTestCase {
                 try await self.settle()
                 XCTAssertTrue(controller.isLocallyHeld, "The end of the interruption doesn't end the hold")
                 XCTAssertFalse(controller.shouldPlayWhenReady, "shouldResume=\(shouldResume)")
-                XCTAssertEqual(controller.engine.state, .paused, "shouldResume=\(shouldResume)")
+                try await self.assertStaysPaused(controller, "shouldResume=\(shouldResume)")
                 XCTAssertEqual(activations.value, round, "Only Play asks for the session")
                 // Nor does a pause.
                 controller.pause()
@@ -243,7 +256,7 @@ final class AudioInterruptionTests: XCTestCase {
             controller.audioSessionChanged(.interruptionEnded)
             XCTAssertFalse(controller.isLocallyHeld, "It paused nothing, so nothing is held once it ends")
             try await self.settle()
-            XCTAssertEqual(controller.engine.state, .paused)
+            try await self.assertStaysPaused(controller)
             XCTAssertEqual(activations.value, 0)
 
             controller.audioSessionChanged(.personalOutputLost)
@@ -313,7 +326,7 @@ final class AudioInterruptionTests: XCTestCase {
             controller.pause()
             XCTAssertTrue(controller.isLocallyHeld)
             try await self.settle()
-            XCTAssertEqual(controller.engine.state, .paused)
+            try await self.assertStaysPaused(controller)
             XCTAssertEqual(activations.value, 0)
 
             controller.play()
@@ -335,7 +348,7 @@ final class AudioInterruptionTests: XCTestCase {
                 XCTAssertTrue(controller.isLocallyHeld, "The call ending mustn't play on the speaker")
                 try await self.settle()
                 XCTAssertTrue(controller.isLocallyHeld, "lossFirst=\(lossFirst)")
-                XCTAssertEqual(controller.engine.state, .paused, "lossFirst=\(lossFirst)")
+                try await self.assertStaysPaused(controller, "lossFirst=\(lossFirst)")
 
                 controller.play()
                 XCTAssertFalse(controller.isLocallyHeld)
@@ -412,7 +425,7 @@ final class AudioInterruptionTests: XCTestCase {
 
             controller.audioSessionChanged(.interruptionEnded)
             try await self.settle()
-            XCTAssertEqual(controller.engine.state, .paused)
+            try await self.assertStaysPaused(controller)
             XCTAssertTrue(controller.isLocallyHeld, "The end of the interruption doesn't end the hold")
             XCTAssertEqual(activations.value, 0)
 
@@ -445,7 +458,7 @@ final class AudioInterruptionTests: XCTestCase {
             await seek.value
             try await self.wait("The seek lands paused") { controller.engine.state == .paused }
             try await self.settle()
-            XCTAssertEqual(controller.engine.state, .paused, "Nothing plays on the speaker after the seek")
+            try await self.assertStaysPaused(controller, "Nothing plays on the speaker after the seek")
             XCTAssertTrue(controller.isLocallyHeld)
         }
     }
