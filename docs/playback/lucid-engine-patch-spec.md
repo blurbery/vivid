@@ -4873,7 +4873,7 @@ Run them once with the app as it is, which pauses mpv for an interruption or a l
     Expect no `compressed clock stalled` line and no fallback: an event by itself brings no request, which needs a clock that stands for 2 s, and the event wait ends once the clock has played for 500 ms after the change.
     Record any warning that follows a route change after which sound went on, with the heartbeat and item-status lines around it.
 89. **The time-control line** (3.4.15): play an AC-3 and an E-AC-3 passthrough title on iPhone, iPad and Apple TV: start, pause for ten seconds, resume, seek twice, and play to the end.
-    Vivid's adapter keeps only the log lines it recognises, and a Release build prints none to the console, so until the app reads this line, capture every libmpv log message at warning level with a Debug build or an instrumented build, in the foreground (messages logged in the background are dropped too).
+    Vivid's adapter keeps only the log lines it recognises: in a Debug build as in a Release build, it drops this line before anything records or prints it, because it matches none of its patterns or fault substrings. So until the app reads this line, capture the raw `MPV_EVENT_LOG_MESSAGE` events at warning level before the adapter filters them, with an instrumented build of either configuration, in the foreground (messages logged in the background are dropped too).
     Repeat the check with a Release build once the app records the line.
     Record every `time control:` line with the action it followed.
     Expect a handful of lines for each title (the host measurement of 3.4.15 logged six), no line while nothing changes, every line matching the pattern of 2.9, and no fault recorded for any of them.
