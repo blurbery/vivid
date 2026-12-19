@@ -79,19 +79,68 @@ struct LegacyStudioNetworkResultsFile: Decodable {
 /// library index, so the page never searches the server.
 struct LibraryMovieLookup: Sendable {
     let library: StudioLibraryDatabase
+    /// Signed poster links newer than the saved library's.
+    var artwork: StudioArtworkLinks? = nil
 
     /// By TMDb ID first, then by exact title and year from a movie the server
     /// lists without a TMDb ID.
     func movie(tmdbId: Int, titles: [String], year: Int?) -> SimilarPosterItem? {
-        if let found = library.item(media: .movie, key: String(tmdbId)) { return SimilarPosterItem(item: found) }
+        if let found = library.item(media: .movie, key: String(tmdbId)) { return poster(found) }
         guard let year else { return nil }
         for title in titles {
             let key = StudiosNetworksStore.titleKey(title, year: year)
             if let found = library.lookup(media: .movie, key: key), found.tmdbId == nil {
-                return SimilarPosterItem(item: found.item)
+                return poster(found.item)
             }
         }
         return nil
+    }
+
+    private func poster(_ item: BrowseItem) -> SimilarPosterItem {
+        SimilarPosterItem(item: artwork?.applied(to: item) ?? item)
+    }
+}
+
+/// Signed artwork links from a library read that only refreshed them, used
+/// in place of the saved library's older ones, so a poster refresh never
+/// rewrites the library file. Only signed links are kept, a few hundred
+/// bytes a title, and Emby, Jellyfin and unsigned links are never held.
+struct StudioArtworkLinks: Codable, Sendable, Equatable {
+    struct Links: Codable, Sendable, Equatable {
+        let poster: String?
+        let backdrop: String?
+    }
+
+    var links: [String: Links] = [:]
+    /// When the first signed poster link in the whole library stops working,
+    /// the same thing the library file's `posterExpiry` records. nil when
+    /// none is signed.
+    var earliestExpiry: Date?
+    /// The `savedAt` of the library file these links are newer than, so
+    /// links saved for an older file are never used with a newer one.
+    var librarySavedAt: String?
+
+    /// Records one title's links from a library page.
+    mutating func note(_ item: BrowseItem) {
+        let posterExpiry = item.posterUrl.flatMap(SiloAPICompatibility.artworkExpiry)
+        if let posterExpiry { earliestExpiry = min(earliestExpiry ?? posterExpiry, posterExpiry) }
+        guard posterExpiry != nil || item.backdropUrl.flatMap(SiloAPICompatibility.artworkExpiry) != nil else { return }
+        links[item.contentId] = Links(poster: item.posterUrl, backdrop: item.backdropUrl)
+    }
+
+    /// Adds another type's read.
+    mutating func merge(_ other: StudioArtworkLinks) {
+        links.merge(other.links) { _, new in new }
+        if let expiry = other.earliestExpiry { earliestExpiry = min(earliestExpiry ?? expiry, expiry) }
+    }
+
+    /// The title with its fresh links, or as it was when none were read.
+    func applied(to item: BrowseItem) -> BrowseItem {
+        guard let fresh = links[item.contentId] else { return item }
+        var item = item
+        item.posterUrl = fresh.poster
+        item.backdropUrl = fresh.backdrop
+        return item
     }
 }
 
@@ -255,6 +304,40 @@ extension StudiosNetworksStore {
         into library: StudioLibraryDatabase,
         report: @MainActor (String, Int) -> Void
     ) async throws {
+        let offset = library.progress(media)?.offset ?? 0
+        if library.progress(media)?.isDone == true {
+            await report(media.rawValue, offset)
+            return
+        }
+        try await readLibraryPages(media, from: offset, report: report) { result, end, more in
+            try library.add(result.items.map { StudioLibraryDatabase.Entry(item: $0.item, tmdbId: $0.tmdbId) },
+                            media: media, progress: .init(offset: end, isDone: !more))
+        }
+    }
+
+    /// Reads every library title of one type again for its current signed
+    /// artwork links only, writing nothing to disk. Silo's links last a few
+    /// hours, and rebuilding the library file each time just to get them
+    /// wrote the whole library to disk several times a day, enough to pass
+    /// iOS's daily disk-write limit. Every title's signed links are kept,
+    /// since Search, brand grids and collection rows can show any of them.
+    nonisolated static func readArtwork(_ media: StudioLibraryDatabase.Media) async throws -> StudioArtworkLinks {
+        var links = StudioArtworkLinks()
+        try await readLibraryPages(media, from: 0, report: { _, _ in }) { result, _, _ in
+            for entry in result.items { links.note(entry.item) }
+        }
+        return links
+    }
+
+    /// Reads one type's library pages in title order from `start`, handing
+    /// each page to `save` in order with the offset it ends at and whether
+    /// more follow.
+    private nonisolated static func readLibraryPages(
+        _ media: StudioLibraryDatabase.Media,
+        from start: Int,
+        report: @MainActor (String, Int) -> Void,
+        save: (StudioNetworkIndexPage, _ endingAt: Int, _ more: Bool) throws -> Void
+    ) async throws {
         let type = media.rawValue
         // One four-hour allowance for the player across the whole read.
         let playerDeadline = Date().addingTimeInterval(playerWaitLimit)
@@ -264,21 +347,13 @@ extension StudiosNetworksStore {
                 "sort": "title", "order": "asc", "match": "all", "include_total": total ? "true" : "false",
             ], as: StudioNetworkIndexPage.self)
         }
-        func save(_ result: StudioNetworkIndexPage, endingAt offset: Int, more: Bool) throws {
-            try library.add(result.items.map { StudioLibraryDatabase.Entry(item: $0.item, tmdbId: $0.tmdbId) },
-                            media: media, progress: .init(offset: offset, isDone: !more))
-        }
 
-        var offset = library.progress(media)?.offset ?? 0
-        if library.progress(media)?.isDone == true {
-            await report(type, offset)
-            return
-        }
+        var offset = start
         try await waitWhilePlayerOpen(until: playerDeadline)
         let first = try await page(offset, total: true)
         offset += first.items.count
         var more = first.hasMore == true && !first.items.isEmpty
-        try save(first, endingAt: offset, more: more)
+        try save(first, offset, more)
         await report(type, offset)
 
         // With a total and a full first page, the rest load a few at a time
@@ -300,7 +375,7 @@ extension StudiosNetworksStore {
                 for (pageOffset, result) in pages {
                     let end = pageOffset + result.items.count
                     let pageHasMore = result.hasMore == true && !result.items.isEmpty
-                    try save(result, endingAt: end, more: pageHasMore)
+                    try save(result, end, pageHasMore)
                     offset = end
                     more = pageHasMore
                 }
@@ -315,7 +390,7 @@ extension StudiosNetworksStore {
             let result = try await page(offset, total: false)
             offset += result.items.count
             more = result.hasMore == true && !result.items.isEmpty
-            try save(result, endingAt: offset, more: more)
+            try save(result, offset, more)
             await report(type, offset)
         }
     }

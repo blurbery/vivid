@@ -329,6 +329,29 @@ extension StudiosNetworksStore {
         return updated
     }
 
+    /// The results with a poster refresh's links swapped in. Which titles
+    /// they hold is left to the daily refresh, which reads the whole library:
+    /// a title a refresh didn't see may only have moved between pages while
+    /// it read.
+    nonisolated static func withArtwork(
+        _ fresh: StudioArtworkLinks, in results: [String: StudioNetworkResult]
+    ) -> [String: StudioNetworkResult] {
+        guard !fresh.links.isEmpty else { return results }
+        func refreshed(_ items: [BrowseItem]) -> [BrowseItem] { items.map { fresh.applied(to: $0) } }
+        var updated = results
+        for (id, saved) in results {
+            var result = saved
+            result.movies = refreshed(saved.movies)
+            result.series = refreshed(saved.series)
+            result.recentSeries = refreshed(saved.recentSeries)
+            result.recentMovies = refreshed(saved.recentMovies)
+            result.trendingSeries = saved.trendingSeries.map(refreshed)
+            result.trendingMovies = saved.trendingMovies.map(refreshed)
+            updated[id] = result
+        }
+        return updated
+    }
+
     /// The earliest expiry among signed poster links, or nil when none has one.
     nonisolated static func artworkExpiry(of items: some Sequence<BrowseItem>) -> Date? {
         var earliest: Date?

@@ -230,20 +230,32 @@ Keep looking continues a search that paused after a batch, and Start Over repeat
   Switching to a saved profile doesn't wait.
   Results and the library index are cached on disk per server and profile.
   Home shows the saved row instantly and refreshes in the background once a day, keeping the saved row while it works.
+  An app left open gets the daily refresh too: results more than a day old are refreshed when Home or a brand page appears, and after a refresh that fails, a visit at least three hours later tries again, so a library read that keeps failing late doesn't write most of the library to disk again every few minutes.
   Watched ticks on brand pages come from that saved data, so they can lag by up to a day.
-  Silo signs artwork URLs for a few hours, far less than the saved data lasts, so shortly before the first saved poster URL expires (checked when Home or a brand page appears, including after the app has been left open) Vivid quietly re-reads the library and swaps fresh poster URLs into the saved results without matching with TMDb again.
-  That read also brings in titles the server has tagged since, so on Silo new additions reach All in Your Library within a few hours instead of a day.
-  The daily refresh doesn't reuse a library index whose posters have expired, or one saved before server tags were read.
+  Silo can sign artwork URLs for only a few hours, far less than the saved data lasts, so shortly before the first saved poster URL expires (checked when Home or a brand page appears, including after the app has been left open) Vivid quietly reads the library's pages again for their artwork links alone and swaps fresh poster URLs into the saved results without matching with TMDb again.
+  That poster refresh doesn't rewrite the library index: every title's fresh signed links are kept apart from it, and the saved results, brand grids, Search and collection rows take them in place of the index's older ones.
+  Rebuilding the index for every poster refresh wrote the whole library to disk several times a day, past iOS's limit of 1 GB of disk writes a day.
+  When there are 5,000 signed links or fewer (about 2 MB), they're also saved, so they still serve after a relaunch; a library with more keeps them in memory only, and after a relaunch a poster refresh reads them again straight away.
+  They're dropped once a library read replaces the index, or when the profile's files are removed.
+  A poster refresh that's still reading when a library read replaces the index, or when the profile is switched, changes nothing.
+  A poster refresh only swaps links: titles the server has tagged or removed since reach the rows and All in Your Library with the daily refresh.
+  The daily refresh doesn't reuse a library index saved before server tags were read, but it does reuse one from the last day whose posters have lapsed, and a poster refresh then fetches their links.
   When the saved posters have expired or are about to by the daily refresh, they take the fresh library read's links as soon as it finishes, before TMDb is matched, so they don't stay blurred if matching is slow or fails.
-  If the library read itself fails, the posters keep their links until a visit after the 15-minute cooldown reads the library again.
+  If a poster refresh fails, the posters keep their links until a visit after the 15-minute cooldown tries again.
+  If one succeeds but the earliest signed poster link it brings still expires within 15 minutes, as a server handing out a stale link or a clock far ahead would, the next waits three hours instead, until a library read succeeds.
+  Both cooldowns are saved, so relaunching the app doesn't skip them.
+  The one exception is a refresh that worked but brought more links than are saved: the next launch has none of them, so it refreshes without waiting.
   Results matched by an earlier version are matched again on the next load, keeping the saved row while it works.
   Emby and Jellyfin poster URLs don't expire, so they skip this.
   Account removal deletes the profile's cached files.
   The first load reads the whole library once, which can take a minute or two on a large library (Home stops waiting for it after two minutes); the settings page shows live progress and asks to keep Vivid open.
   The library index is a SQLite database on the device that each page goes into as it arrives, so the read's memory doesn't grow with the size of the library: on a simulated library of about 250,000 titles the whole app stayed under 200 MB throughout.
   A read only replaces the saved library once every page has arrived.
-  Pages are committed together about every 30 seconds, each with how far the read has got, so a read cut short (the app closed, or Apple TV restarted) carries on from the last commit if it starts again within an hour of the read starting, and the new database only replaces the saved one once it's complete, so Search, brand pages and collection rows keep using the last complete read meanwhile.
-  Committing page by page rewrote the database's index pages, and their journal copies, on every page: a read of a large library wrote many times the file's size, enough to pass iOS's limit of 1 GB of disk writes a day.
+  Pages are committed together, each with how far the read has got, so a read cut short (the app closed, or Apple TV restarted) carries on from the last commit if it starts again within an hour of the read starting, and the new database only replaces the saved one once it's complete, so Search, brand pages and collection rows keep using the last complete read meanwhile.
+  As each page arrives, its batch is committed if it's at least 30 seconds old and has added a quarter as many titles as are already saved, or if it's at least 10 minutes old, so commits get further apart as the file grows; a read cut short without closing the file loses what it read since the last commit, usually no more than a fifth of what it had read.
+  Every commit rewrites the database's index pages, and their journal copies, because titles arrive in title order: committing page by page, or every 30 seconds on a slow read of a large library, wrote many times the file's size, enough to pass iOS's limit of 1 GB of disk writes a day.
+  The copies SQLite keeps for each page's savepoint stay in memory rather than a temporary file, which more than halved what a large read wrote.
+  On a simulated read of 150,000 titles, about 320 MB of database, these brought one read from about 1 GB written to about 440 MB.
   The read and the TMDb matching wait while the player is open and carry on when it closes.
   The saved results keep each brand's All in Your Library as title IDs; a brand page reads its titles from the database when it opens.
   Results are written to disk a brand at a time.

@@ -276,6 +276,64 @@ final class StudiosNetworksStoreTests: XCTestCase {
         XCTAssertEqual(refreshed.matchCount, 2)
     }
 
+    func testArtworkLinksKeepOnlySignedLinksAndTheEarliestExpiry() throws {
+        let fresher = "https://silo.example.com/api/v2/artwork/b.webp?exp=1791200000&sig=2"
+        var movies = StudioArtworkLinks()
+        movies.note(try item("a", "A", year: 2020, poster: siloPoster))
+        movies.note(try item("e", "E", year: 2020, poster: embyPoster))
+        movies.note(try item("u", "U", year: 2020))
+        var series = StudioArtworkLinks()
+        series.note(try item("s", "S", year: 2021, type: "series", poster: fresher))
+        movies.merge(series)
+        XCTAssertEqual(Set(movies.links.keys), ["a", "s"])
+        XCTAssertEqual(movies.earliestExpiry, Date(timeIntervalSince1970: 1_791_000_000))
+        XCTAssertEqual(movies.applied(to: try item("s", "S", year: 2021, type: "series", poster: siloPoster)).posterUrl, fresher)
+        let unsigned = try item("e", "E", year: 2020, poster: embyPoster)
+        XCTAssertEqual(movies.applied(to: unsigned), unsigned)
+        // Saved for a relaunch and read back unchanged.
+        movies.librarySavedAt = "1790000000.0"
+        let decoded = try JSONDecoder().decode(StudioArtworkLinks.self, from: JSONEncoder().encode(movies))
+        XCTAssertEqual(decoded, movies)
+    }
+
+    func testLargeLibrariesRefreshPostersStraightAfterARelaunch() {
+        let most = StudiosNetworksStore.maxSavedArtworkLinks
+        XCTAssertEqual(most, 5_000)
+        XCTAssertTrue(StudiosNetworksStore.savesArtworkLinks(count: most))
+        XCTAssertFalse(StudiosNetworksStore.savesArtworkLinks(count: most + 1), "Too many to be a small write")
+        XCTAssertFalse(StudiosNetworksStore.savesArtworkLinks(count: 0))
+        // Saved links serve the next launch, so its cooldown still holds.
+        XCTAssertTrue(StudiosNetworksStore.artworkCooldownPersists(stalled: false, linkCount: most))
+        // A refresh that brought no signed links wouldn't bring any on the
+        // next launch either.
+        XCTAssertTrue(StudiosNetworksStore.artworkCooldownPersists(stalled: false, linkCount: 0))
+        // Links kept in memory only are gone after a relaunch, which would
+        // wait out the cooldown on the library file's expired ones.
+        XCTAssertFalse(StudiosNetworksStore.artworkCooldownPersists(stalled: false, linkCount: most + 1))
+        // A stalled refresh waits its three hours whatever it brought.
+        XCTAssertTrue(StudiosNetworksStore.artworkCooldownPersists(stalled: true, linkCount: most + 1))
+        XCTAssertTrue(StudiosNetworksStore.artworkCooldownPersists(stalled: true, linkCount: 0))
+    }
+
+    func testWithArtworkSwapsLinksAndKeepsEveryTitle() throws {
+        let fresher = "https://silo.example.com/api/v2/artwork/a.webp?exp=1791100000&sig=1"
+        var result = StudioNetworkResult()
+        result.movies = [try item("a", "A", year: 2020, poster: siloPoster), try item("unseen", "Unseen", year: 2020, poster: siloPoster)]
+        result.series = [try item("s", "S", year: 2021, type: "series", poster: embyPoster)]
+        result.trendingMovies = [try item("a", "A", year: 2020, poster: siloPoster)]
+        result.allIDs = ["a", "unseen", "s", "grid"]
+        result.matchCount = 4
+        var links = StudioArtworkLinks()
+        links.note(try item("a", "A", year: 2020, poster: fresher))
+        let refreshed = try XCTUnwrap(StudiosNetworksStore.withArtwork(links, in: ["pixar": result])["pixar"])
+        XCTAssertEqual(refreshed.movies.map(\.posterUrl), [fresher, siloPoster])
+        XCTAssertEqual(refreshed.trendingMovies?.first?.posterUrl, fresher)
+        XCTAssertEqual(refreshed.series.first?.posterUrl, embyPoster)
+        // Which titles a brand holds is left to the daily refresh.
+        XCTAssertEqual(refreshed.allIDs, result.allIDs)
+        XCTAssertEqual(refreshed.matchCount, 4)
+    }
+
     private func tagged(_ id: String, type: String = "series", networks: [String]? = nil, studios: [String]? = nil,
                         genres: [String]? = nil, addedAt: String? = nil, releaseDate: String? = nil,
                         title: String? = nil) throws -> BrowseItem {
