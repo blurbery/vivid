@@ -1230,6 +1230,10 @@ Jellyfin's season lists, and a Jellyfin season's detail when the season may coun
 The one intended difference is that a field of the wrong type in a reply, such as a fractional `CriticRating`, now reads as missing instead of failing the whole page's decode.
 
 `ServerRegistry`, the profile launch preferences and `AuthService` run on the main actor, where SwiftUI reads them, so every change to the saved servers, the active server and the remembered profiles, and every save, happens there, including the steps between awaits in sign-in, profile changes, sign-out and server switches.
+At launch, `ServerRegistry.shared` can create the profile launch preferences and migrate remembered profiles.
+Saving those preferences can trigger a check of the same registry, so Vivid waits until the current main actor job finishes before notifying widgets and Spotlight on iPhone and iPad or Top Shelf on Apple TV.
+It sends one notice for changes saved together, so the check never tries to open the registry while it’s still being initialised.
+When Vivid saves the time it went into the background, it sends that notice immediately so the widgets can update before iOS suspends the app.
 `AuthService`'s network-only work, such as fetching the profile list and probing a server, stays off the main actor.
 Code off the main actor reads the registry's lock-protected snapshots instead.
 The request clients read only the active server ID from them; the address each request goes to comes from `TokenStore`, not from the registry's snapshots.
