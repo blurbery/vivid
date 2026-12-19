@@ -142,7 +142,7 @@ extension PlayerViewModel {
                     expectedStreamLoadGeneration: expectedStreamLoadGeneration,
                     resumeSourcePosition: retryPosition,
                     shouldPlayWhenReady: vividPlaybackController.shouldPlayWhenReady,
-                    startOrigin: startOrigin, resetSource: openedSource
+                    startOrigin: vividPlaybackController.playOrigin ?? .automatic, resetSource: openedSource
                 )
             }
             let resolved = resolveAbandonedVividLoad(

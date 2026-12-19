@@ -39,6 +39,25 @@ final class MediaServicesResetTests: XCTestCase {
         var opened: [Double] = []
     }
 
+    /// Hold the new epoch before the engine opens, even on a fast device.
+    @MainActor
+    private final class StartupGate {
+        private var continuation: CheckedContinuation<Void, Never>?
+        var isWaiting: Bool { continuation != nil }
+
+        func block(_ controller: VividPlaybackController) {
+            controller.debugBeforeEngineLoad = {
+                await withCheckedContinuation { self.continuation = $0 }
+            }
+        }
+
+        func release(_ controller: VividPlaybackController) {
+            controller.debugBeforeEngineLoad = nil
+            continuation?.resume()
+            continuation = nil
+        }
+    }
+
     private struct RebuildFailed: Error {}
 
     private let sessionId = "offline-download-reset"
@@ -680,18 +699,22 @@ final class MediaServicesResetTests: XCTestCase {
         let model = player.model
         try await seek(model, to: 12)
         let epoch = model.activeVividLoadEpoch
+        let gate = StartupGate()
+        gate.block(player.controller)
+        defer { gate.release(player.controller) }
         await postReset()
         let task = try XCTUnwrap(model.protocolV3ReplanTask)
-        // The phase this test is about: the new engine has its epoch and
-        // hasn't finished opening.
-        try await wait("the rebuild starts opening its new engine") {
-            model.activeVividLoadEpoch != epoch || model.protocolV3ReplanTask == nil
+        try await wait("the rebuild reaches the startup barrier") {
+            gate.isWaiting || model.protocolV3ReplanTask == nil
         }
+        XCTAssertTrue(gate.isWaiting)
+        XCTAssertNotNil(model.activeVividLoadEpoch)
         XCTAssertNotNil(model.protocolV3ReplanTask, "the rebuild is still running")
         XCTAssertNotEqual(model.activeVividLoadEpoch, epoch)
         XCTAssertNil(model.establishedVividLoadEpoch)
         let position = try XCTUnwrap(rebuildPositions(player.recorder).first)
         model.cleanup()
+        gate.release(player.controller)
         await task.value
         await model.waitForCleanupCompletion()
         XCTAssertTrue(task.isCancelled)
@@ -708,8 +731,15 @@ final class MediaServicesResetTests: XCTestCase {
         let file = try makeFile()
         // As a fresh load does for as long as its task runs.
         model.freshLoadOwnsFailureHandling = true
+        let gate = StartupGate()
+        gate.block(controller)
         let load = Task { @MainActor in try await self.open(file, in: model) }
-        try await waitForStartup(of: load, in: model)
+        defer {
+            load.cancel()
+            gate.release(controller)
+        }
+        try await waitForStartup(of: load, at: gate)
+        XCTAssertNotNil(model.activeVividLoadEpoch)
         XCTAssertNil(model.establishedVividLoadEpoch, "the load is still opening")
 
         await postReset()
@@ -717,6 +747,7 @@ final class MediaServicesResetTests: XCTestCase {
         XCTAssertTrue(hold.isHeld)
         XCTAssertTrue(model.mediaServicesRebuildPending)
         XCTAssertNil(model.protocolV3ReplanTask, "the load in flight isn't fought")
+        gate.release(controller)
         try await load.value
         try await settle()
         try await assertStaysPaused(controller, "the hold keeps what the load opened paused")
@@ -791,6 +822,31 @@ final class MediaServicesResetTests: XCTestCase {
         XCTAssertNil(model.protocolV3ReplanTask)
         XCTAssertTrue(hold.isHeld)
         try await assertStaysPaused(controller)
+    }
+
+    func testPlayAfterResetDuringStartupSurvivesTheRetry() async throws {
+        let model = makeModel()
+        let controller: VividPlaybackController = model.vividPlaybackController
+        model.freshLoadOwnsFailureHandling = true
+        var attempts = 0
+        controller.debugBeforeLoadCommit = { [weak controller] in
+            attempts += 1
+            if attempts == 1 {
+                VividPlaybackHold.shared.mediaServicesWereReset()
+                XCTAssertTrue(VividPlaybackHold.shared.isHeld)
+                try XCTUnwrap(controller).play()
+                throw RebuildFailed()
+            }
+        }
+        defer { controller.debugBeforeLoadCommit = nil }
+        try await open(makeFile(), in: model, origin: .viewer(hold.viewerStamp()))
+        model.freshLoadOwnsFailureHandling = false
+        model.recoverPendingUnexpectedEnd()
+
+        XCTAssertEqual(attempts, 2)
+        XCTAssertFalse(hold.isHeld)
+        XCTAssertFalse(model.mediaServicesRebuildPending)
+        try await wait("the retry honours the viewer's Play") { controller.engine.state == .playing }
     }
 
     func testPlayThenPauseDuringRebuildStartupLeavesReplacementPaused() async throws {
@@ -2075,28 +2131,23 @@ final class MediaServicesResetTests: XCTestCase {
         model.nextUpEpisode = PlayerNextUpEpisode(episode: next, seriesId: "reset-series", seriesTitle: "Reset series")
     }
 
-    /// Waits, for ten seconds at most, until `load` has given the player its
-    /// load epoch. A load that ends first is reported with its error, as it
-    /// never got that far, and a load still running when the wait gives up
-    /// is cancelled.
+    /// Report a load that fails before reaching the barrier. The caller
+    /// owns cancellation and releases the gate on every exit.
     private func waitForStartup(
-        of load: Task<Void, Error>, in model: PlayerViewModel, file: StaticString = #filePath, line: UInt = #line
+        of load: Task<Void, Error>, at gate: StartupGate, file: StaticString = #filePath, line: UInt = #line
     ) async throws {
-        let finished = Task { @MainActor in await load.result }
-        defer { finished.cancel() }
         var ended: Result<Void, Error>?
-        let watcher = Task { @MainActor in ended = await finished.value }
+        let watcher = Task { @MainActor in ended = await load.result }
         defer { watcher.cancel() }
         let deadline = Date().addingTimeInterval(10)
-        while model.activeVividLoadEpoch == nil, ended == nil, Date() < deadline {
+        while !gate.isWaiting, ended == nil, Date() < deadline {
             try await Task.sleep(for: .milliseconds(5))
         }
-        if model.activeVividLoadEpoch != nil { return }
-        load.cancel()
+        if gate.isWaiting { return }
         if case .failure(let error)? = ended {
-            XCTFail("the load ended before it started opening: \(error)", file: file, line: line)
+            XCTFail("the load failed before reaching the startup barrier: \(error)", file: file, line: line)
         } else {
-            XCTFail("the load never started opening", file: file, line: line)
+            XCTFail("the load never reached the startup barrier", file: file, line: line)
         }
         throw RebuildFailed()
     }

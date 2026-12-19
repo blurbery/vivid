@@ -439,6 +439,7 @@ What it leaves alone, and what it waits for:
 
 - A fresh load, replan, same-route reload or reopen that is in flight when the reset arrives is left to finish.
   If the reset interrupts engine startup and the load fails, Vivid tries the same source again at its requested position and checks the hold again.
+  The retry honours Play pressed after the reset unless the viewer has since paused or another hold has begun.
   A seek committed during that startup reached no engine, so the retry opens at its target instead, or queues it as a reanchor when the stream can't reach it.
   A reopen waiting for playback to settle hands control back to the reset as soon as it sees that its engine predates the reset, and checks once more when its 12 seconds run out, so a reset during the last moment isn't taken for a readiness timeout.
   A load that finishes on an engine started after the reset needs no further rebuild.

@@ -297,6 +297,10 @@ final class VividPlaybackController {
     }
 
     #if DEBUG
+    /// Holds startup after the epoch and reset count are known, before
+    /// the new engine can publish a clock sample.
+    var debugBeforeEngineLoad: (@MainActor () async -> Void)?
+
     /// Simulates events or a startup failure after the core has opened
     /// but before the controller commits this epoch.
     var debugBeforeLoadCommit: (@MainActor () throws -> Void)?
@@ -312,6 +316,13 @@ final class VividPlaybackController {
             // `load` builds a new core, so this engine belongs to the resets
             // seen so far and to none that comes later.
             load.engineBuiltAfterResets = mediaServicesResets
+            #if DEBUG
+            if let debugBeforeEngineLoad {
+                await debugBeforeEngineLoad()
+                try Task.checkCancellation()
+                guard epoch == activeLoadEpoch else { throw CancellationError() }
+            }
+            #endif
             try await engine.load(
                 url: spec.sourceURL,
                 startPosition: spec.vividStartPosition,
