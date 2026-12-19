@@ -12,7 +12,7 @@ Vivid uses GPL-3.0-only with the [Apple distribution permission](LICENSE-APPLE-E
 
 | Component | Version / revision | Licence |
 | --- | --- | --- |
-| Lucid media engine package (`blurbery/lucid-engine`, products `LucidEngine` and `SiloDirect`, release `0.4.0`) | `PACKAGE_COMMIT` | mpv and FFmpeg LGPL-2.1-or-later as built; every library's licence in the package's [NOTICE](https://github.com/blurbery/lucid-engine/blob/PACKAGE_COMMIT/NOTICE); the Silo direct engine's Go components below |
+| Lucid media engine package (`blurbery/lucid-engine`, products `LucidEngine` and `SiloDirect`, release `0.4.0`) | `f2844bc893279511716366720542764b4a9d2658` | mpv and FFmpeg LGPL-2.1-or-later as built; every library's licence in the package's [NOTICE](https://github.com/blurbery/lucid-engine/blob/f2844bc893279511716366720542764b4a9d2658/NOTICE); the Silo direct engine's Go components below |
 | Silo Apple (portions of the app's source, `Silo-Server/silo-apple`), copyright 2026 Silo Media L.L.C. and contributors | `463c140b6a94b910752ddedf7353b28ad98db07a` | AGPL-3.0-or-later with the Silo Apple App Store exception ([text](iosApp/Resources/OpenSourceLicenses/Silo-Apple-AGPL-3.0-or-later.txt)) |
 | CollectionHStack (tvOS Home rows) | `15baaaa759a0e252addae08431c79a49a25e4afc` | MIT |
 | DifferenceKit (CollectionHStack dependency) | 1.3.0, `073b9671ce2b9b5b96398611427a1f929927e428` | Apache-2.0 |
@@ -61,8 +61,8 @@ The Jellyfin logo and icon are artwork by the [Jellyfin project](https://jellyfi
 ## Lucid Engine dependencies (iOS and tvOS)
 
 `iosApp/project-ios.yml` and `iosApp/project.yml` pin [`blurbery/lucid-engine`](https://github.com/blurbery/lucid-engine) at
-`PACKAGE_COMMIT` (release [`0.4.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.4.0), tag `v0.4.0`) and link its
-`LucidEngine` product. Its [`NOTICE`](https://github.com/blurbery/lucid-engine/blob/PACKAGE_COMMIT/NOTICE)
+`f2844bc893279511716366720542764b4a9d2658` (release [`0.4.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.4.0), tag `v0.4.0`) and link its
+`LucidEngine` product. Its [`NOTICE`](https://github.com/blurbery/lucid-engine/blob/f2844bc893279511716366720542764b4a9d2658/NOTICE)
 and `LICENSES` folder list every library it contains, with version, upstream
 commit and licence text, its README describes the release, and its
 `Package.swift` records the URL and SHA-256 checksum of every binary. The

@@ -19,7 +19,7 @@ Where it and a specification differ, the specification wins.
 
 ## The engine the app links
 
-Both app targets pin release [`0.4.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.4.0) of [`blurbery/lucid-engine`](https://github.com/blurbery/lucid-engine) (package commit `PACKAGE_COMMIT`).
+Both app targets pin release [`0.4.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.4.0) of [`blurbery/lucid-engine`](https://github.com/blurbery/lucid-engine) (package commit `f2844bc893279511716366720542764b4a9d2658`).
 It serves exactly what the pipeline built at `06e02d83` in run 50548313906, every library from upstream source apart from the Rust standard library inside libdovi, which comes from the Rust project's pinned `rust-std` archives.
 The media libraries it retains are at the versions of release [`0.1.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.1.0) (package commit `53ebeac`, built at `fcb6782` in run 38458337996), which the app pinned before release [`0.2.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.2.0) (package commit `ea151e9`, built at `29b96e7` in run 48240217850).
 Release `0.2.0` changed only `Libmpv` among the media zips by removing [mpv's C plugin loader](#libmpvs-core).

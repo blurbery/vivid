@@ -675,7 +675,7 @@ See [track and subtitle ownership](../playback/architecture.md#tracks-subtitles-
 
 ## Builds
 
-Both platform specs pin [`blurbery/lucid-engine`](https://github.com/blurbery/lucid-engine) at `PACKAGE_COMMIT`, the commit of its release [`0.4.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.4.0), and link its `LucidEngine` product.
+Both platform specs pin [`blurbery/lucid-engine`](https://github.com/blurbery/lucid-engine) at `f2844bc893279511716366720542764b4a9d2658`, the commit of its release [`0.4.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.4.0), and link its `LucidEngine` product.
 Vivid's [engine pipeline](../../engine) built the package at `06e02d83` in run 50548313906.
 It built mpv 0.41.0, FFmpeg 8.0.1, libass 0.17.5, dav1d, libdovi and their supporting libraries from upstream source with Vivid's patches.
 The one prebuilt part is the Rust standard library inside libdovi, from the Rust project's pinned `rust-std` archives.

@@ -66,7 +66,7 @@ closed-source covered derivatives. Apple system frameworks retain Apple's
 terms.
 
 Lucid media engine (iOS and tvOS)
-  Package: https://github.com/blurbery/lucid-engine/tree/PACKAGE_COMMIT
+  Package: https://github.com/blurbery/lucid-engine/tree/f2844bc893279511716366720542764b4a9d2658
   Lucid Engine 0.4.0 (tag v0.4.0), product LucidEngine. Its README and
   NOTICE list every library with its version, upstream commit and
   licence, and its LICENSES folder holds their texts. Package.swift

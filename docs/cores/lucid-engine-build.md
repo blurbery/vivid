@@ -697,7 +697,7 @@ The Apple TV suite ran 991 tests on the Apple TV 4K simulator, with 3 skipped an
 It failed the same way with release `0.2.0` on the same simulator, which is signed in to a Silo server, and passed when its class ran on its own, so it does not come from the engine change.
 
 Release [`0.4.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.4.0) was published on 20 December 2026 from run [50548313906](https://github.com/blurbery/vivid/actions/runs/50548313906), a push to `main` at `06e02d83`, the merge of round pull request #486.
-The package commit is `PACKAGE_COMMIT`, tagged `v0.4.0`, with `ASSET_COUNT` release assets.
+The package commit is `f2844bc893279511716366720542764b4a9d2658`, tagged `v0.4.0`, with `37` release assets.
 The source tag `lucid-engine-0.4.0-source` in `blurbery/vivid` marks `06e02d83`.
 The tool staged 19 zips (18 media frameworks and `VDC`), `SHA256SUMS` and the five provenance reports in JSON and Markdown.
 The seven corresponding-source assets include the FFmpeg, mpv, FriBidi, libplacebo and uchardet source archives copied byte for byte from release `0.3.0`.
