@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import os
 import SwiftUI
 
 /// What the Calendar's Trending page leaves out or keeps: countries of
@@ -311,6 +312,15 @@ final class CalendarTrendingFilterStore {
 
     private nonisolated static let defaultsKeyPrefix = "vivid.calendarTrendingFilter.v1."
 
+    /// How many times the viewer has changed each key's filter. An iCloud
+    /// sync compares it with its capture, so an edit counts even when it
+    /// ends on the value the sync captured.
+    nonisolated static func editCount(forKey key: String) -> Int {
+        edits.withLock { $0[key] ?? 0 }
+    }
+
+    private nonisolated static let edits = OSAllocatedUnfairLock(initialState: [String: Int]())
+
     /// Whether a defaults key holds some profile's filter.
     nonisolated static func isDefaultsKey(_ key: String) -> Bool {
         key.hasPrefix(defaultsKeyPrefix)
@@ -346,6 +356,7 @@ final class CalendarTrendingFilterStore {
             } else {
                 SharedDefaults.shared.removeObject(forKey: activeKey)
             }
+            Self.edits.withLock { $0[activeKey, default: 0] += 1 }
             revision += 1
         }
     }

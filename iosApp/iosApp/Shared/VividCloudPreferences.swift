@@ -90,18 +90,21 @@ enum VividCloudPreferencePolicy {
 
     /// The Calendar's Trending filter is saved as it's ticked, so one changed
     /// or cleared during the same gap is read again too. It's dated now,
-    /// which lets it beat the remote copy the capture would have lost to. A
-    /// filter that hasn't changed since the capture keeps its entry.
+    /// which lets it beat the remote copy the capture would have lost to.
+    /// `edited` says whether the viewer changed a key's filter since the
+    /// capture, which counts even when the edits end on the captured value.
+    /// A filter nobody has touched since the capture keeps its entry.
     static func refreshingTrendingFilters(
         _ local: [String: VividCloudPreference], captured: [String: VividCloudPreference],
         keys: Set<String>, writer: String, now: Date = Date(),
+        edited: (String) -> Bool = { _ in false },
         read: (String) throws -> Data?
     ) rethrows -> [String: VividCloudPreference] {
         var local = local
         for key in keys where CalendarTrendingFilterStore.isDefaultsKey(key) {
             let name = "defaults|" + key
             let value = try read(key)
-            guard value != captured[name]?.value else { continue }
+            guard value != captured[name]?.value || edited(key) else { continue }
             local[name] = VividCloudPreference(value: value, modifiedAt: now, writer: writer)
         }
         return local
@@ -206,6 +209,8 @@ final class VividCloudPreferences {
     /// The defaults keys the last capture read, so reconcile can tell a
     /// value written since from one that capture never looked at.
     private var capturedDefaultsKeys = Set<String>()
+    /// Each Trending filter's edit count when the last capture read it.
+    private var capturedFilterEdits: [String: Int] = [:]
     private var credentialSyncPending = false
     private static var encoder: JSONEncoder {
         let encoder = JSONEncoder()
@@ -648,6 +653,9 @@ final class VividCloudPreferences {
         let credentials = credentialKeys(accounts: accounts)
         for key in keys { values["defaults|" + key] = try encodedDefault(key) }
         capturedDefaultsKeys = keys
+        capturedFilterEdits = Dictionary(uniqueKeysWithValues: keys.filter(CalendarTrendingFilterStore.isDefaultsKey).map {
+            ($0, CalendarTrendingFilterStore.editCount(forKey: $0))
+        })
         for key in credentials { values["keychain|" + key] = keychain.get(key).map { Data($0.utf8) } }
         if !accounts.isEmpty {
             let order = VividCloudAccountOrder.values(for: accounts)
@@ -740,7 +748,11 @@ final class VividCloudPreferences {
             entries, keys: keys, writer: writer, deletedLayouts: deletedLayouts, read: encodedDefault
         )
         local = try VividCloudPreferencePolicy.refreshingTrendingFilters(
-            local, captured: entries, keys: keys.intersection(capturedDefaultsKeys), writer: writer, read: encodedDefault
+            local, captured: entries, keys: keys.intersection(capturedDefaultsKeys), writer: writer,
+            edited: { [capturedFilterEdits] key in
+                CalendarTrendingFilterStore.editCount(forKey: key) != capturedFilterEdits[key, default: 0]
+            },
+            read: encodedDefault
         )
         var candidates = local.filter { key, value in
             remote[key] == nil || value.modifiedAt != .distantPast ||

@@ -256,9 +256,10 @@ extension VividCloudPreferenceTests {
             other: VividCloudPreference(value: Data([2]), modifiedAt: Date(timeIntervalSince1970: 200), writer: "tv"),
         ]
         let now = Date(timeIntervalSince1970: 300)
-        func merged(_ current: Data?) -> [String: VividCloudPreference] {
+        func merged(_ current: Data?, edited: Bool = false) -> [String: VividCloudPreference] {
             let local = VividCloudPreferencePolicy.refreshingTrendingFilters(
-                captured, captured: captured, keys: [key, String(other.dropFirst(9))], writer: "phone", now: now
+                captured, captured: captured, keys: [key, String(other.dropFirst(9))], writer: "phone", now: now,
+                edited: { _ in edited }
             ) { _ in current }
             return VividCloudPreferencePolicy.merge(local, remote)
         }
@@ -268,6 +269,10 @@ extension VividCloudPreferenceTests {
         XCTAssertEqual(merged(nil)[name], VividCloudPreference(value: nil, modifiedAt: now, writer: "phone"))
         // Untouched since the capture: the vault's newer filter still wins.
         XCTAssertEqual(merged(Data([1]))[name], remote[name])
+        // Changed and changed back while the sync waited: the viewer's final
+        // choice still wins, though it equals what was captured.
+        XCTAssertEqual(merged(Data([1]), edited: true)[name],
+                       VividCloudPreference(value: Data([1]), modifiedAt: now, writer: "phone"))
         // Only the Trending filter is read again.
         XCTAssertEqual(merged(Data([3]))[other], remote[other])
     }
