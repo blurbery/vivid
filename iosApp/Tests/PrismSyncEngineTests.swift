@@ -35,11 +35,12 @@ final class PrismSyncEngineTests: XCTestCase {
         ready: Bool = true,
         buffering: Bool = false,
         rate: Double = 1,
-        canNudge: Bool = true
+        canNudge: Bool = true,
+        held: Bool = false
     ) -> PrismPlayerSnapshot {
         PrismPlayerSnapshot(
             title: title, position: position, isPlaying: playing, isReady: ready,
-            isBuffering: buffering, rate: rate, canNudgeRate: canNudge
+            isBuffering: buffering, rate: rate, canNudgeRate: canNudge, isLocallyHeld: held
         )
     }
 
@@ -1304,6 +1305,268 @@ final class PrismSyncEngineTests: XCTestCase {
 
         let settled = engine.tick(snapshot: snapshot(position: 501.5), now: 201.5)
         XCTAssertEqual(settled, [])
+    }
+
+    // MARK: Held by a call or lost headphones
+
+    /// "B" in step with a group that has played `movie` from 0 since 100.
+    private func engineInAPlayingGroup() -> PrismSyncEngine {
+        joinedEngine(group: state(counter: 1, origin: "A", position: 0, anchor: 100), now: 100)
+    }
+
+    func testAHeldPlayerIsNotStartedByThePlayingGroupDuringOrAfterTheHold() {
+        var engine = engineInAPlayingGroup()
+        // Paused here for a call: the group isn't told and nothing is applied.
+        for now in [110.0, 111, 112] {
+            let effects = engine.tick(snapshot: snapshot(position: 10, playing: false, held: true), now: now)
+            XCTAssertEqual(commands(effects), [], "\(now)")
+            XCTAssertEqual(broadcastStates(effects), [], "\(now)")
+            XCTAssertEqual(loadedTitles(effects), [], "\(now)")
+        }
+        XCTAssertEqual(engine.groupState?.isPlaying, true)
+
+        // The hold clears with the player still paused: the group doesn't
+        // start it, at the next tick or any later one.
+        for now in [113.0, 114, 120, 180] {
+            let effects = engine.tick(snapshot: snapshot(position: 10, playing: false), now: now)
+            XCTAssertEqual(commands(effects), [], "\(now)")
+            XCTAssertEqual(broadcastStates(effects), [], "\(now)")
+        }
+        XCTAssertFalse(engine.hasPendingApply)
+        XCTAssertEqual(engine.groupState?.isPlaying, true)
+    }
+
+    func testAGroupStateArrivingDuringAHoldAppliesItsSpeedOnlyAndLeavesNothingPending() {
+        var engine = engineInAPlayingGroup()
+        let held = snapshot(position: 10, playing: false, held: true)
+        // Someone seeks and changes the speed while this device is on a call.
+        let seek = state(counter: 2, origin: "A", position: 500, anchor: 111, rate: 1.5)
+        let effects = engine.handle(message(seek), from: "A", snapshot: held, now: 111)
+        XCTAssertEqual(commands(effects), [.setRate(1.5)], "No seek and no play")
+        XCTAssertFalse(engine.hasPendingApply)
+
+        let heldAtSpeed = snapshot(position: 10, playing: false, rate: 1.5, held: true)
+        XCTAssertEqual(commands(engine.tick(snapshot: heldAtSpeed, now: 112)), [])
+        // A state at the speed the player already has applies nothing.
+        let again = state(counter: 3, origin: "A", position: 700, anchor: 113, rate: 1.5)
+        XCTAssertEqual(commands(engine.handle(message(again), from: "A", snapshot: heldAtSpeed, now: 113)), [])
+
+        // The hold clears: still paused, and nothing was kept for later.
+        for now in [114.0, 115, 130] {
+            let effects = engine.tick(snapshot: snapshot(position: 10, playing: false, rate: 1.5), now: now)
+            XCTAssertEqual(commands(effects), [], "\(now)")
+        }
+    }
+
+    func testAnApplyPendingWhenTheHoldBeginsIsDropped() {
+        var engine = engineInAPlayingGroup()
+        // The group's state was waiting on the player (a load, say) when the
+        // call came in.
+        engine.markPendingApply()
+        XCTAssertEqual(commands(engine.tick(snapshot: snapshot(position: 10, playing: false, held: true), now: 110)), [])
+        XCTAssertFalse(engine.hasPendingApply)
+        XCTAssertEqual(commands(engine.tick(snapshot: snapshot(position: 10, playing: false), now: 111)), [])
+    }
+
+    func testAHeldPlayerFollowsAGroupPauseAndStaysPausedOnceTheHoldClears() {
+        var engine = engineInAPlayingGroup()
+        let pause = state(counter: 2, origin: "A", playing: false, position: 50, anchor: 111)
+        let effects = engine.handle(
+            message(pause), from: "A", snapshot: snapshot(position: 10, playing: false, held: true), now: 111
+        )
+        XCTAssertEqual(commands(effects), [.seek(to: 50)])
+        XCTAssertEqual(commands(engine.tick(snapshot: snapshot(position: 50, playing: false, held: true), now: 112)), [])
+
+        // The hold clears with the group still paused: nothing plays.
+        for now in [113.0, 114, 120] {
+            XCTAssertEqual(commands(engine.tick(snapshot: snapshot(position: 50, playing: false), now: now)), [], "\(now)")
+        }
+    }
+
+    func testAHeldPlayerStillLoadsTheGroupsNextTitle() {
+        var engine = engineInAPlayingGroup()
+        let next = state(counter: 2, origin: "A", title: otherMovie, position: 0, anchor: 111)
+        let effects = engine.handle(
+            message(next), from: "A", snapshot: snapshot(position: 10, playing: false, held: true), now: 111
+        )
+        XCTAssertEqual(loadedTitles(effects), [otherMovie])
+    }
+
+    func testAHoldDoesNotLoadTheGroupsTitleOverSomethingElse() {
+        var engine = engineInAPlayingGroup()
+        // The viewer left the group's title for something of their own.
+        let own = snapshot(title: otherMovie, position: 10, playing: false, held: true)
+        let effects = engine.tick(snapshot: own, now: 110)
+        XCTAssertEqual(loadedTitles(effects), [])
+        XCTAssertEqual(commands(effects), [])
+        let after = engine.tick(snapshot: snapshot(title: otherMovie, position: 10, playing: false), now: 111)
+        XCTAssertEqual(loadedTitles(after), [])
+        XCTAssertEqual(commands(after), [])
+    }
+
+    func testPlayAfterAHoldSendsNothingAndDriftCorrectionSeeksToTheGroup() {
+        var engine = engineInAPlayingGroup()
+        XCTAssertEqual(commands(engine.tick(snapshot: snapshot(position: 10, playing: false, held: true), now: 110)), [])
+        // The viewer presses Play: the hold is gone and the player plays.
+        let playing = snapshot(position: 10, playing: true)
+        let intent = engine.handleLocalIntent(.play, snapshot: playing, now: 115)
+        XCTAssertEqual(broadcastStates(intent), [], "The group was playing all along")
+        XCTAssertEqual(commands(intent), [.seek(to: 15)], "The player joins the group where it is now")
+        // That seek is given the usual time to land before drift correction.
+        XCTAssertEqual(commands(engine.tick(snapshot: playing, now: 116)), [])
+        // A player that still hasn't moved by then is corrected as before.
+        XCTAssertEqual(commands(engine.tick(snapshot: playing, now: 117)), [.seek(to: 17)])
+    }
+
+    func testAPlayerBackInStepNoLongerCountsAsBehind() {
+        // Held while the group played, then resumed by a Silo administrator
+        // (no Play from the viewer) and brought into step.
+        var engine = engineInAPlayingGroup()
+        _ = engine.tick(snapshot: snapshot(position: 10, playing: false, held: true), now: 110)
+        XCTAssertTrue(engine.positionIsBehindGroup)
+        _ = engine.tick(snapshot: snapshot(position: 20, playing: true), now: 120)
+        XCTAssertFalse(engine.positionIsBehindGroup)
+        // So its own position counts again.
+        XCTAssertEqual(engine.handleLocalIntent(.play, snapshot: snapshot(position: 20, playing: true), now: 121), [])
+    }
+
+    /// "B" in a group that has played `movie` from 100 s since 100, so the
+    /// group is at 160 s at 160.
+    private func engineInAGroupPlayingFrom100() -> PrismSyncEngine {
+        joinedEngine(group: state(counter: 1, origin: "A", position: 100, anchor: 100), now: 100)
+    }
+
+    func testASpeedChangeWhileHeldKeepsTheGroupsPosition() throws {
+        var engine = engineInAGroupPlayingFrom100()
+        // Held at 100 s for a minute while the group played on.
+        let held = snapshot(position: 100, playing: false, rate: 1.5, held: true)
+        let sent = try XCTUnwrap(broadcastStates(engine.handleLocalIntent(.rate(1.5), snapshot: held, now: 160)).first)
+        XCTAssertEqual(sent.position, 160, accuracy: 0.001, "Not the held player's own 100 s")
+        XCTAssertEqual(sent.rate, 1.5)
+        XCTAssertTrue(sent.isPlaying)
+        XCTAssertEqual(sent.anchorTime, 160)
+    }
+
+    func testAPauseWhileHeldKeepsTheGroupsPosition() throws {
+        var engine = engineInAGroupPlayingFrom100()
+        let held = snapshot(position: 100, playing: false, held: true)
+        let sent = try XCTUnwrap(broadcastStates(engine.handleLocalIntent(.pause, snapshot: held, now: 160)).first)
+        XCTAssertEqual(sent.position, 160, accuracy: 0.001, "Not the held player's own 100 s")
+        XCTAssertFalse(sent.isPlaying)
+        XCTAssertEqual(sent.anchorTime, 160)
+    }
+
+    func testAPauseAndThenASpeedChangeWhileHeldKeepTheGroupsPosition() throws {
+        // The held player stays at 100 s after its pause stops the group at
+        // 160 s, so the speed change after it must not rewind everyone.
+        var engine = engineInAGroupPlayingFrom100()
+        let held = snapshot(position: 100, playing: false, held: true)
+        let paused = try XCTUnwrap(broadcastStates(engine.handleLocalIntent(.pause, snapshot: held, now: 160)).first)
+        XCTAssertEqual(paused.position, 160, accuracy: 0.001)
+        let sped = try XCTUnwrap(
+            broadcastStates(engine.handleLocalIntent(.rate(1.5), snapshot: held, now: 170)).first
+        )
+        XCTAssertEqual(sped.position, 160, accuracy: 0.001, "The paused group's position, not the held player's 100 s")
+        XCTAssertFalse(sped.isPlaying)
+        XCTAssertEqual(sped.rate, 1.5)
+    }
+
+    func testDriftCorrectionLeavesAHeldPlayerAlone() {
+        // A skip in the Picture in Picture window can still be landing, so
+        // the model reads playing, when the hold begins.
+        var engine = engineInAGroupPlayingFrom100()
+        for second in 0..<5 {
+            let now = 160 + Double(second) * 2
+            let held = snapshot(position: now + 6, playing: true, held: true)
+            XCTAssertEqual(commands(engine.tick(snapshot: held, now: now)), [], "Corrected at \(now)")
+        }
+        // The same player, not held, is corrected.
+        var unheld = engineInAGroupPlayingFrom100()
+        XCTAssertFalse(commands(unheld.tick(snapshot: snapshot(position: 166, playing: true), now: 160)).isEmpty)
+    }
+
+    func testPlayAfterAPauseFromAHeldPlayerResumesFromTheGroupsPosition() throws {
+        // Held at 100 s while the group reached 160 s. The viewer's Pause
+        // stops the group at 160 s, and the player itself stays at 100 s,
+        // so its Play mustn't rewind everyone to 100 s.
+        var engine = engineInAGroupPlayingFrom100()
+        let held = snapshot(position: 100, playing: false, held: true)
+        let paused = try XCTUnwrap(broadcastStates(engine.handleLocalIntent(.pause, snapshot: held, now: 160)).first)
+        XCTAssertEqual(paused.position, 160, accuracy: 0.001)
+        XCTAssertTrue(engine.positionIsBehindGroup)
+
+        // The Play has already ended the hold by the time Prism hears of it.
+        let released = snapshot(position: 100, playing: false)
+        let effects = engine.handleLocalIntent(.play, snapshot: released, now: 175)
+        let resumed = try XCTUnwrap(broadcastStates(effects).first)
+        XCTAssertEqual(resumed.position, 160, accuracy: 0.001, "The group's pause position, not the player's 100 s")
+        XCTAssertTrue(resumed.isPlaying)
+        XCTAssertEqual(commands(effects), [.seek(to: 160)], "The player itself joins the group there")
+        XCTAssertFalse(engine.positionIsBehindGroup)
+
+        // After that the player's own position counts again.
+        let pausedAgain = try XCTUnwrap(
+            broadcastStates(engine.handleLocalIntent(.pause, snapshot: snapshot(position: 167, playing: true), now: 185)).first
+        )
+        XCTAssertEqual(pausedAgain.position, 167, accuracy: 0.001, "Not the group's 170 s")
+    }
+
+    func testPlayAfterASpeedChangeFromAHeldPlayerOnAPausedGroupResumesFromTheGroupsPosition() throws {
+        var engine = engineInAGroupPlayingFrom100()
+        // Paused here at 120 s, with the group: the positions agree.
+        _ = engine.handleLocalIntent(.pause, snapshot: snapshot(position: 120, playing: true), now: 120)
+        XCTAssertFalse(engine.positionIsBehindGroup)
+
+        // A speed change while held is sent at the group's 120 s, though the
+        // snapshot reads 90 s (the held player was moved back, say).
+        let sped = try XCTUnwrap(broadcastStates(
+            engine.handleLocalIntent(.rate(1.5), snapshot: snapshot(position: 90, playing: false, held: true), now: 130)
+        ).first)
+        XCTAssertEqual(sped.position, 120, accuracy: 0.001)
+        XCTAssertTrue(engine.positionIsBehindGroup)
+
+        let effects = engine.handleLocalIntent(.play, snapshot: snapshot(position: 90, playing: false), now: 140)
+        let resumed = try XCTUnwrap(broadcastStates(effects).first)
+        XCTAssertEqual(resumed.position, 120, accuracy: 0.001, "The paused group's position, not the player's 90 s")
+        XCTAssertEqual(commands(effects), [.seek(to: 120)])
+    }
+
+    func testPlayAfterAHoldWhileTheGroupPlayedJoinsTheGroupWithoutSendingAnything() throws {
+        var engine = engineInAGroupPlayingFrom100()
+        // Held at 100 s for a while as the group plays on.
+        _ = engine.tick(snapshot: snapshot(position: 100, playing: false, held: true), now: 150)
+        XCTAssertTrue(engine.positionIsBehindGroup)
+
+        let effects = engine.handleLocalIntent(.play, snapshot: snapshot(position: 100, playing: false), now: 160)
+        XCTAssertEqual(broadcastStates(effects), [], "The group already plays")
+        XCTAssertEqual(commands(effects), [.seek(to: 160)], "The player joins the group where it is now")
+        XCTAssertFalse(engine.positionIsBehindGroup)
+    }
+
+    func testPlayOnAPlayingGroupWithNoHoldStillSendsAndAppliesNothing() {
+        // As before: a player paused only here (by the sleep timer, say) is
+        // left to drift correction once it plays.
+        var engine = engineInAGroupPlayingFrom100()
+        _ = engine.tick(snapshot: snapshot(position: 100, playing: false), now: 150)
+        XCTAssertFalse(engine.positionIsBehindGroup)
+        XCTAssertEqual(engine.handleLocalIntent(.play, snapshot: snapshot(position: 100, playing: false), now: 160), [])
+    }
+
+    func testASpeedChangeOrPauseWhenNotHeldKeepsThePlayersPosition() throws {
+        // As before the hold existed: a player that isn't held sends its own position.
+        var engine = engineInAGroupPlayingFrom100()
+        let own = snapshot(position: 100, playing: false, rate: 1.5)
+        let sped = try XCTUnwrap(broadcastStates(engine.handleLocalIntent(.rate(1.5), snapshot: own, now: 160)).first)
+        XCTAssertEqual(sped.position, 100)
+        XCTAssertEqual(sped.rate, 1.5)
+        XCTAssertTrue(sped.isPlaying)
+
+        var other = engineInAGroupPlayingFrom100()
+        let paused = try XCTUnwrap(
+            broadcastStates(other.handleLocalIntent(.pause, snapshot: snapshot(position: 100, playing: false), now: 160)).first
+        )
+        XCTAssertEqual(paused.position, 100)
+        XCTAssertFalse(paused.isPlaying)
     }
 
     func testAViewerPausedOnlyHereIsNotCorrected() {
