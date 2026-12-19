@@ -247,6 +247,9 @@ extension VividMPVPlayer {
 
     private func observeEndOfFile(_ reached: Bool) {
         guard reached else {
+            // An end that is called off before it's confirmed wasn't one, so
+            // a Play pressed meanwhile is an ordinary request to play.
+            if state != .ended { playRequestedAtEnd = false }
             cancelEndConfirmation()
             updatePhase()
             return

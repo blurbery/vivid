@@ -69,6 +69,18 @@ With this bridge and Lucid Engine 0.1.0, the complete iOS simulator suite (as a 
 Those results are for release 0.1.0; the app now pins release 0.3.0, whose media libraries differ only in mpv's removed C plugin loader (from 0.2.0) and FFmpeg's added `alimiter` and `acompressor` filters ([Builds](#builds)).
 Playback on physical devices has not been tested with them yet: the device tests of the bridge specification's section 16.3 and of the patch specification's sections 9.5, 12.7 and 13.7 remain to be run.
 
+### The end of a title
+
+With `keep-open=yes`, mpv pauses itself on the last picture at the end of a file, and the title stays loaded so the viewer can rewind from Next Up.
+Play at the end doesn't restart the title: with the pinned mpv, the adapter's unpause was seen to leave mpv paused on the last picture, with no change to `pause` reported, so the adapter still held the request to play.
+A rewind from the end lands paused and waits for Play, whether or not Play was pressed at the end first.
+For that, `VividMPVPlayer.seek(to:)` drops a Play pressed at the end, or in the quarter second before the adapter confirms the end, and writes `pause` ahead of the seek, without waiting for mpv to take it, so mpv is paused before the playhead leaves the end.
+A request to play made before the end, such as playback running into an end that turns out to be false, is left alone, and so is a Play pressed during an end that is called off before it's confirmed.
+Before this, a rewind after Play at the end left the adapter reporting playing over a paused mpv, with the clock on the seek target until a Pause and Play.
+Next Up's Keep Watching still plays, because it presses Play after its rewind.
+The player's own request to play can stay set while the rewind waits, the way it does after a pause from Picture in Picture, so a reload or an AirPlay hand-off that begins then would start playing; this is read from the code and has not been tested.
+`PlaybackEndSeekTests` covers these rewinds in the iOS simulator; none has been tested on devices yet.
+
 ## Audio support
 
 At normal speed, AC-3 and E-AC-3 use compressed output through the Apple AVPlayer resource loader, unless Volume Boost, Enhanced Dialogue or Night Mode is on.

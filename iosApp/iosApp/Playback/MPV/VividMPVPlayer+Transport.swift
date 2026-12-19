@@ -8,12 +8,14 @@ import AVFoundation
 extension VividMPVPlayer {
     func play() {
         wantsPlay = true
+        playRequestedAtEnd = state == .ended || endConfirmationTask != nil
         core?.setProperty("pause", value: "no")
         updatePhase()
     }
 
     func pause() {
         wantsPlay = false
+        playRequestedAtEnd = false
         core?.setProperty("pause", value: "yes")
         updatePhase()
     }
@@ -187,6 +189,17 @@ extension VividMPVPlayer {
     /// if the seek hasn't finished after 15 seconds.
     func seek(to seconds: Double) async {
         guard let core, seconds.isFinite else { return }
+        // Asked to play at the end of a file, mpv was seen to pause itself
+        // again without reporting it, leaving `wantsPlay` true over a paused
+        // mpv. The seek then lands paused, like any rewind from the end, and
+        // the pause is written ahead of it so nothing plays in between. A
+        // request to play made before the end (playback that runs into an
+        // end that isn't confirmed, say) is left alone.
+        if wantsPlay && playRequestedAtEnd {
+            wantsPlay = false
+            core.setProperty("pause", value: "yes")
+        }
+        playRequestedAtEnd = false
         cancelEndConfirmation()
         let token = generation
         seekGeneration &+= 1
