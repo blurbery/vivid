@@ -62,9 +62,9 @@ index 0000000000..0000000000 100644
      v->read_ns = avfao_now(cx->host);
      v->delivered_ns = avfao_cx_delivered(cx);
      v->delivered_bytes = cx->delivered;
-@@ -367,8 +372,34 @@
-     v->source_dry = cx->host->ops->queued_frames(cx->host->ctx) < cx->read_frames;
-     v->eof_queued = cx->host->ops->eof_queued && cx->host->ops->eof_queued(cx->host->ctx);
+@@ -376,8 +381,34 @@
+     }
+     v->source_dry = queued < cx->read_frames;
      v->hold = ops->hold && ops->hold(cx->ctx);
 +}
 +
@@ -97,7 +97,7 @@ index 0000000000..0000000000 100644
  static void diagnostics(struct avfao_cx *cx)
  {
      const struct avfao_cx_ops *ops = cx->ops;
-@@ -385,6 +416,26 @@
+@@ -394,6 +425,26 @@
          cx->last_time_control = time_control;
      }
  
@@ -124,7 +124,7 @@ index 0000000000..0000000000 100644
      bool detail = avfao_in_detail_window(cx->host, cx->trace);
      if (cx->heartbeat % AVFAO_HEARTBEAT_EVERY == 0 ||
          (detail && cx->heartbeat % AVFAO_HEARTBEAT_DETAIL_EVERY == 0))
-@@ -529,6 +580,8 @@
+@@ -538,6 +589,8 @@
              cx->item = true;
              cx->last_status = -1;
              cx->last_time_control = -1;

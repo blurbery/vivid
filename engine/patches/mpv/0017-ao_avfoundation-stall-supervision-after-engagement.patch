@@ -87,7 +87,10 @@ What the watch reads, and why:
   thread, last of all: no player call lies between those samples and the
   action. The evaluation is run again on what was read, and unless it asks
   for the same action the action is dropped, to come up again at a later
-  evaluation. Straight after a request the watch counts the fallback's
+  evaluation. A notification on its way cancels the action; a route
+  change becomes an event only when its own block finds it current. mpv's
+  queue depth and its end of file come from one read under the queue's
+  lock. Straight after a request the watch counts the fallback's
   stall time from a fresh timestamp, keeps each clock's earlier reading, so
   that a clock that moves at the request is a change, and runs one ordinary
   evaluation on everything read again, so that a player that now waits, or
@@ -178,9 +181,9 @@ index 0000000000..0000000000 100644
 +    return atomic_load(&ao->events_) & AO_EVENT_RELOAD;
 +}
 +
-+static bool host_eof_queued(void *ctx)
++static bool host_eof_queued(void *ctx, int64_t *queued_frames)
 +{
-+    return mp_async_queue_ends_with_eof(ao_get_queue(ctx));
++    return mp_async_queue_ends_with_eof(ao_get_queue(ctx), queued_frames);
 +}
 +
  static double host_output_latency(void *ctx)
@@ -376,12 +379,10 @@ index 0000000000..0000000000 100644
  };
  
  static int64_t clamp_fed(const struct avfao_cx *cx, int64_t t)
-@@ -76,8 +104,106 @@
-     if (cx->item && cx->ops->current_time(cx->ctx, &current) && current > position)
-         position = current;
+@@ -78,6 +106,104 @@
      return clamp_fed(cx, position);
-+}
-+
+ }
+ 
 +bool avfao_cx_pacing_clock(const struct avfao_cx *cx, int64_t *ns)
 +{
 +    if (!cx->item)
@@ -473,8 +474,8 @@ index 0000000000..0000000000 100644
 +    }
 +    cx->delivered_ns += cx->iec.burst_ns *
 +                        avfao_window_bursts_through(&cx->win, cx->delivered);
- }
- 
++}
++
 +static bool reload_pending(const struct avfao_cx *cx)
 +{
 +    return cx->host->ops->reload_pending && cx->host->ops->reload_pending(cx->host->ctx);
@@ -535,10 +536,12 @@ index 0000000000..0000000000 100644
      cx->ops->set_rate(cx->ctx, 0);
      cx->ops->timer(cx->ctx, false);
      cx->host->ops->request_reload(cx->host->ctx);
-@@ -201,6 +344,31 @@
+@@ -199,6 +342,40 @@
+         .item_ready = with_status &&
+                       cx->ops->item_status(cx->ctx) == AVFAO_ITEM_READY,
      };
- }
- 
++}
++
 +// What supervision reads on top of the view above: the hold, and the stall
 +// watch's inputs (3.4.16). Nothing here changes the player; it only reads.
 +// The player is asked first, because its getters can take time. What does
@@ -559,15 +562,22 @@ index 0000000000..0000000000 100644
 +    v->delivered_ns = avfao_cx_delivered(cx);
 +    v->delivered_bytes = cx->delivered;
 +    v->eof = cx->eof;
-+    v->source_dry = cx->host->ops->queued_frames(cx->host->ctx) < cx->read_frames;
-+    v->eof_queued = cx->host->ops->eof_queued && cx->host->ops->eof_queued(cx->host->ctx);
++    // The queue's depth and its end of file in one read: a seek clears the
++    // queue, and a full queue from before it with no end of file after it
++    // must not pass for a queue to reload into.
++    int64_t queued = 0;
++    if (cx->host->ops->eof_queued) {
++        v->eof_queued = cx->host->ops->eof_queued(cx->host->ctx, &queued);
++    } else {
++        v->eof_queued = false;
++        queued = cx->host->ops->queued_frames(cx->host->ctx);
++    }
++    v->source_dry = queued < cx->read_frames;
 +    v->hold = ops->hold && ops->hold(cx->ctx);
-+}
-+
+ }
+ 
  static void diagnostics(struct avfao_cx *cx)
- {
-     const struct avfao_cx_ops *ops = cx->ops;
-@@ -261,14 +429,49 @@
+@@ -261,14 +438,49 @@
      }
  }
  
@@ -618,7 +628,7 @@ index 0000000000..0000000000 100644
  void avfao_cx_step(struct avfao_cx *cx)
  {
      if (cx->fallback || !cx->item)
-@@ -302,12 +505,16 @@
+@@ -302,12 +514,16 @@
  enum avfao_serve avfao_cx_serve_request(struct avfao_cx *cx, int64_t offset,
                                          int64_t end, int64_t *len)
  {
@@ -636,7 +646,7 @@ index 0000000000..0000000000 100644
      // mpv starts the AO again, without a reset, when audio arrives after an
      // end of file: clear it before anything can read from mpv.
      if (cx->eof)
-@@ -329,6 +536,8 @@
+@@ -329,6 +545,8 @@
          }
      } else if (cx->st.rate_requested) {
          cx->ops->set_rate(cx->ctx, 1);
@@ -645,7 +655,7 @@ index 0000000000..0000000000 100644
      }
  
      avfao_trace_edge(cx->host, cx->trace, "start", avfao_cx_clock(cx), cx->fed_ns);
-@@ -340,6 +549,14 @@
+@@ -340,6 +558,14 @@
  {
      avfao_trace_edge(cx->host, cx->trace, "reset", avfao_cx_clock(cx), cx->fed_ns);
      cx->playing = false;
@@ -660,7 +670,7 @@ index 0000000000..0000000000 100644
      cx->ops->timer(cx->ctx, false);
      if (cx->item) {
          cx->ops->item_teardown(cx->ctx);
-@@ -360,6 +577,7 @@
+@@ -360,6 +586,7 @@
      }
  
      cx->playing = true;
@@ -1267,7 +1277,7 @@ diff --git a/audio/out/ao_avfoundation_core.h b/audio/out/ao_avfoundation_core.h
 index 0000000000..0000000000 100644
 --- a/audio/out/ao_avfoundation_core.h
 +++ b/audio/out/ao_avfoundation_core.h
-@@ -62,6 +62,12 @@
+@@ -62,6 +62,14 @@
      void (*request_reload)(void *ctx);
      // AVAudioSession outputLatency in seconds, or 0 without a session.
      double (*output_latency)(void *ctx);
@@ -1275,12 +1285,14 @@ index 0000000000..0000000000 100644
 +    // A reload this output requested has not been taken by mpv yet.
 +    bool (*reload_pending)(void *ctx);
 +    // The stream in mpv's AO input queue has ended: its newest frame is an
-+    // end of file.
-+    bool (*eof_queued)(void *ctx);
++    // end of file. *queued_frames gets the frames waiting in that queue,
++    // read with it, so the two describe the same queue (a seek can clear it
++    // between two separate reads).
++    bool (*eof_queued)(void *ctx, int64_t *queued_frames);
  };
  
  struct avfao_host {
-@@ -108,6 +114,39 @@
+@@ -108,6 +116,39 @@
      AVFAO_CODEC_EAC3,
  };
  
@@ -1320,7 +1332,7 @@ index 0000000000..0000000000 100644
  void avfao_block_set(enum avfao_codec codec);
  bool avfao_blocked(enum avfao_codec codec);
  void avfao_block_clear(void);
-@@ -157,6 +196,8 @@
+@@ -157,6 +198,8 @@
      bool manage_session;
      // Name the CoreAudio exclusive output when refusing a format.
      bool suggest_exclusive;
@@ -1832,8 +1844,10 @@ index 0000000000..0000000000 100644
 +// of the player between those samples and the action, and what remains
 +// unseen is only a change after its own sample. Otherwise nothing is done
 +// and nothing more is logged; whatever is still due comes up again at a
-+// later evaluation. A route change that is on its way is a route event at
-+// once. An interruption or a lost route that is on its way only cancels the
++// later evaluation. A route change that is on its way only cancels the
++// action: it becomes an event when its own block runs and finds it current,
++// so one posted before mpv's last start, unpause or reset never starts an
++// event wait. An interruption or a lost route that is on its way only cancels the
 +// action and times the park afresh: the count carries no time, so it may be
 +// one posted before mpv's last start, unpause or reset, which its own block
 +// drops; a fresh one latches the system pause when its block runs. A time
@@ -1846,8 +1860,6 @@ index 0000000000..0000000000 100644
 +    bool due = watch_again(st, cfg, view, ops, ctx) == action;
 +
 +    int pending = ops->pending_events(ctx);
-+    if (pending & AVFAO_PENDING_ROUTE)
-+        watch_event(st, view->now_ns);
 +    if (pending & AVFAO_PENDING_PAUSE)
 +        watch_restart(st, false, 0, view->delivered_bytes, view->now_ns);
 +    return due && !pending;
@@ -2207,7 +2219,7 @@ diff --git a/filters/f_async_queue.c b/filters/f_async_queue.c
 index 0000000000..0000000000 100644
 --- a/filters/f_async_queue.c
 +++ b/filters/f_async_queue.c
-@@ -218,6 +218,16 @@
+@@ -218,6 +218,18 @@
      struct async_queue *q = queue->q;
      mp_mutex_lock(&q->lock);
      int res = q->num_frames;
@@ -2215,12 +2227,14 @@ index 0000000000..0000000000 100644
 +    return res;
 +}
 +
-+bool mp_async_queue_ends_with_eof(struct mp_async_queue *queue)
++bool mp_async_queue_ends_with_eof(struct mp_async_queue *queue, int64_t *samples)
 +{
 +    struct async_queue *q = queue->q;
 +    mp_mutex_lock(&q->lock);
 +    // New frames are inserted at index 0.
 +    bool res = q->num_frames && q->frames[0].type == MP_FRAME_EOF;
++    if (samples)
++        *samples = q->samples_size;
      mp_mutex_unlock(&q->lock);
      return res;
  }
@@ -2228,14 +2242,16 @@ diff --git a/filters/f_async_queue.h b/filters/f_async_queue.h
 index 0000000000..0000000000 100644
 --- a/filters/f_async_queue.h
 +++ b/filters/f_async_queue.h
-@@ -51,6 +51,11 @@
+@@ -51,6 +51,13 @@
  // buffered in the access filters are not included.
  int mp_async_queue_get_frames(struct mp_async_queue *queue);
  
 +// Returns true if the newest frame buffered within the queue itself is an EOF
 +// frame: the stream written to the queue has ended, and nothing has followed
-+// it yet. Frames buffered in the access filters are not looked at.
-+bool mp_async_queue_ends_with_eof(struct mp_async_queue *queue);
++// it yet. Frames buffered in the access filters are not looked at. If samples
++// is not NULL, it is set to mp_async_queue_get_samples(), read under the same
++// lock, so the two describe one state of the queue.
++bool mp_async_queue_ends_with_eof(struct mp_async_queue *queue, int64_t *samples);
 +
  // Create a filter to access the queue, and connect it. It's not allowed to
  // connect an already connected end of the queue. The filter can be freed at
