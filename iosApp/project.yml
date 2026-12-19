@@ -245,6 +245,9 @@ targets:
       - path: Tests/OfflineSkipMarkerTests.swift
       - path: Tests/MobilePlayerControlParityTests.swift
       - path: Tests/VividEndOfStreamConfirmationTests.swift
+      # A rewind from the end of a title lands paused, on Apple TV as on
+      # iPhone and iPad.
+      - path: Tests/PlaybackEndSeekTests.swift
       - path: Tests/PlayerStreamBadgesTests.swift
       # Emby and Jellyfin PlaybackInfo device limits, including Apple TV HD.
       - path: Tests/ServerDeviceProfileTests.swift
