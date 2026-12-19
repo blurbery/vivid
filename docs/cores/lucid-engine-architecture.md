@@ -320,7 +320,8 @@ flowchart LR
   Everything is read again straight before each action, and an action that is no longer due is dropped, so the warning or the error line can appear without its action.
   That step asks the player first and samples the hold, mpv's queue and the notifications that are on their way after it, so no player call lies between those samples and the action; a change that comes after its own sample is taken in by the next evaluation.
   Straight after a request the sink runs one more ordinary evaluation, so a player that begins to wait, a hold or a clock that moves at the request is taken in at once.
-  What the watch does not handle is left as the shipped sink leaves it: a clock that swings or creeps, a player that reports playing over a standing clock, clocks that cannot be read and a park after an event get the request at most, and never the fallback.
+  What the watch does not handle is left as the shipped sink leaves it: a clock that swings, one that creeps by 1 ms or more per comparison but too slowly to count as a change, a player that reports playing over a standing clock, clocks that cannot be read and a park after an event get the request at most, and never the fallback.
+  A creep below 1 ms per comparison counts as still, so it can end in the fallback like a clock that does not move at all.
   A pause, a seek, a slow source and a suspended app are not stalls.
   Nor is the end of a stream, where there is never a fallback and the watch reads nothing from mpv: a tail that stays parked gets one request, and mpv ends the title by its own timing, as it does with the shipped sink.
   Vivid makes a new mpv core for every load, so no next file of mpv's ever waits on a parked output there.
