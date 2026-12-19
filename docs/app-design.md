@@ -355,7 +355,7 @@ Upcoming's month marks days with new episodes and jumps the list to a picked day
 Trending's marks release days for the coming titles its filter shows, not the popular ones that are out already, and narrows Trending to the picked day's coming titles, with Show all to go back.
 Trending's Filter button, at the end of the All, Movies and Series row, leaves out or keeps titles by country of origin and genre, and can hide anime.
 On iPhone and iPad it's a glass capsule with a badge counting the groups that are on; on Apple TV it's a Filter pill that reads Filter · 2 when two are on.
-It opens a native menu: Country and Genre each offer Hide selected or Only show selected above a list to tick, with the ticked ones first, then Hide anime and Clear filters.
+It opens a native menu: Country and Genre each offer Hide or Only show above a list to tick, with the ticked ones first, then Hide anime and Clear filters.
 Ticks keep the menu open, and nothing ticked means no filter.
 The groups combine, so hiding Japan and India while showing only Comedy works, and Bollywood is the country India.
 Anime is Japanese animation, by original language or country of origin, as Studios & Networks counts it, so Japanese live action stays.

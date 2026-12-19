@@ -18,8 +18,8 @@ struct CalendarTrendingFilter: Codable, Hashable, Sendable {
 
         var title: String {
             switch self {
-            case .hide: String(localized: "Hide selected")
-            case .only: String(localized: "Only show selected")
+            case .hide: String(localized: "Hide")
+            case .only: String(localized: "Only show")
             }
         }
     }
@@ -324,7 +324,9 @@ final class CalendarTrendingFilterStore {
             // Setting the same filter again writes nothing, so iCloud has
             // nothing to send.
             guard let activeKey, newValue != filter else { return }
-            if newValue.isActive, let raw = Self.encode(newValue) {
+            // A mode chosen before anything is ticked is kept too, so the
+            // first tick after choosing Only show shows only it.
+            if newValue != CalendarTrendingFilter(), let raw = Self.encode(newValue) {
                 SharedDefaults.shared.set(raw, forKey: activeKey)
             } else {
                 SharedDefaults.shared.removeObject(forKey: activeKey)

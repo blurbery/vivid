@@ -153,6 +153,15 @@ final class CalendarTrendingFilterTests: XCTestCase {
         XCTAssertTrue(read.hidesAnime)
     }
 
+    func testAModeChosenBeforeAnyTickIsKept() throws {
+        var filter = CalendarTrendingFilter()
+        filter.countryMode = .only
+        XCTAssertFalse(filter.isActive)
+        XCTAssertNotEqual(filter, CalendarTrendingFilter())
+        let raw = try XCTUnwrap(CalendarTrendingFilterStore.encode(filter))
+        XCTAssertEqual(CalendarTrendingFilterStore.decode(raw)?.countryMode, .only)
+    }
+
     func testTheSameFilterAlwaysSavesTheSameText() throws {
         var first = CalendarTrendingFilter()
         first.countries = ["US", "JP", "IN", "KR", "GB"]

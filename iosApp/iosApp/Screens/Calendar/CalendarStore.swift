@@ -1114,8 +1114,20 @@ final class CalendarStore {
         if !request.onlyCountries.isEmpty {
             // One read for each country, merged by popularity. TMDb takes
             // one country at a time.
-            let pages = request.onlyCountries.count <= 2 ? 2 : 1
-            let lists = await Self.readEach(request.onlyCountries, media: media, query: query, localized: true, pages: pages)
+            // With hidden genres or anime too, each country reads on, up
+            // to five pages, until its share of the 40 titles is left.
+            let hidesLocally = filter.hidesAnime || (filter.genreMode == .hide && !filter.genres.isEmpty)
+            let pages = hidesLocally ? Self.trendingMaxPages : request.onlyCountries.count <= 2 ? 2 : 1
+            let share = (Self.trendingListSize + request.onlyCountries.count - 1) / request.onlyCountries.count
+            let lists = await Self.readEach(
+                request.onlyCountries, media: media, query: query, localized: true, pages: pages,
+                enough: hidesLocally ? { @Sendable (country: String, results: [TVTMDbStore.DiscoverPage.Result]) -> Bool in
+                    let titles: [TrendingTitle] = results.compactMap { result in
+                        Self.title(Discovered(result: result, countries: [country]), kind: kind)
+                    }
+                    return titles.filter(filter.matches).count >= share
+                } : nil
+            )
             guard lists.contains(where: { $0.read != nil }) else { return nil }
             var merged: [Int: Discovered] = [:]
             for (country, read) in lists {
@@ -1165,7 +1177,7 @@ final class CalendarStore {
         var countries: Set<String> = []
     }
 
-    private static func title(_ found: Discovered, kind: TrendingTitle.Kind) -> TrendingTitle? {
+    nonisolated private static func title(_ found: Discovered, kind: TrendingTitle.Kind) -> TrendingTitle? {
         let item = found.result
         guard let name = item.title ?? item.name, let posterPath = item.posterPath,
               let day = localDay(item.releaseDate ?? item.firstAirDate) else { return nil }
@@ -1189,7 +1201,8 @@ final class CalendarStore {
     /// Reads each country's list, `countryReadsAtOnce` at a time, starting
     /// the next as each one finishes, as Upcoming's lookups do.
     private static func readEach(
-        _ countries: [String], media: String, query: [String: String], localized: Bool, pages: Int
+        _ countries: [String], media: String, query: [String: String], localized: Bool, pages: Int,
+        enough: (@Sendable (String, [TVTMDbStore.DiscoverPage.Result]) -> Bool)? = nil
     ) async -> [(country: String, read: PagesRead?)] {
         var lists: [(country: String, read: PagesRead?)] = []
         var next = 0
@@ -1199,7 +1212,12 @@ final class CalendarStore {
                 let country = countries[next]
                 let countryQuery = countryQuery(query, country)
                 next += 1
-                group.addTask { (country, await discoverPages(media: media, query: countryQuery, localized: localized, pages: pages)) }
+                let until: (@Sendable ([TVTMDbStore.DiscoverPage.Result]) -> Bool)? = enough.map { enough in
+                    { @Sendable results in enough(country, results) }
+                }
+                group.addTask {
+                    (country, await discoverPages(media: media, query: countryQuery, localized: localized, pages: pages, until: until))
+                }
             }
             for _ in 0..<countryReadsAtOnce { start() }
             for await (country, read) in group {
@@ -1210,11 +1228,13 @@ final class CalendarStore {
         return lists
     }
 
-    /// Up to `pages` of TMDb's pages, stopping early at the last one. Nil
+    /// Up to `pages` of TMDb's pages, stopping early at the last one or once
+    /// `until` is satisfied by everything read so far. Nil
     /// when the first page fails; a later page that fails ends the list
     /// there, incomplete.
     private static func discoverPages(
-        media: String, query: [String: String], localized: Bool, pages: Int
+        media: String, query: [String: String], localized: Bool, pages: Int,
+        until: (@Sendable ([TVTMDbStore.DiscoverPage.Result]) -> Bool)? = nil
     ) async -> PagesRead? {
         var read = PagesRead(results: [], isComplete: true)
         for page in 1...max(1, pages) {
@@ -1225,6 +1245,7 @@ final class CalendarStore {
             }
             read.results += result.results
             if (result.totalPages ?? 1) <= page || result.results.isEmpty || Task.isCancelled { break }
+            if let until, until(read.results) { break }
         }
         return read
     }
