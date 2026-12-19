@@ -898,6 +898,40 @@ final class SignedArtworkCacheTests: XCTestCase {
         }
     }
 
+    func testConfirmationOnlyRefreshesTheCopyItChecked() throws {
+        let cache = makePipeline().cache
+        let url = request(Self.signed(1)).storageURL
+        func store(_ body: Data, tag: String) {
+            let token = cache.beginSignedDownload(at: url, scope: scope)
+            defer { cache.endSignedDownload(token) }
+            cache.storeSigned(body, headers: ["Cache-Control": "max-age=60", "ETag": tag],
+                              at: url, scope: scope, unlessRemovedSince: token)
+        }
+
+        let original = Self.bytes(4096)
+        store(original, tag: "\"v1\"")
+        // Pause the first read between fetching the response and looking up its confirmation.
+        let snapshot = try XCTUnwrap(cache.storedResponse(at: url, scope: scope))
+        store(Self.bytes(4096, seed: 2), tag: "\"v2\"")
+        clock.advance(by: 61)
+        let replacement = try XCTUnwrap(cache.signedEntry(at: url, scope: scope))
+        XCTAssertFalse(replacement.isFresh)
+        let token = cache.beginSignedDownload(at: url, scope: scope)
+        defer { cache.endSignedDownload(token) }
+        cache.confirmSigned(replacement, headers: ["Cache-Control": "max-age=3600"],
+                            at: url, scope: scope, unlessRemovedSince: token)
+        let confirmed = try XCTUnwrap(cache.signedEntry(at: url, scope: scope))
+        XCTAssertTrue(confirmed.isFresh)
+        XCTAssertEqual(confirmed.headers["ETag"], "\"v2\"")
+
+        let earlier = try XCTUnwrap(cache.signedEntry(from: snapshot, scope: scope))
+        XCTAssertNotEqual(earlier.copy, confirmed.copy)
+        XCTAssertEqual(earlier.data, original)
+        XCTAssertEqual(earlier.headers["ETag"], "\"v1\"")
+        XCTAssertEqual(earlier.headers["Cache-Control"], "max-age=60")
+        XCTAssertFalse(earlier.isFresh)
+    }
+
     func testLaterNoStoreRemovesTheBodyAnEarlierConfirmationRewrote() throws {
         let cache = makePipeline().cache
         let url = request(Self.signed(1)).storageURL

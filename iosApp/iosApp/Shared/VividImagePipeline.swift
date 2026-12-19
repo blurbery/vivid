@@ -452,10 +452,12 @@ final class VividImageCache: @unchecked Sendable {
     /// The server's latest "not modified" for a signed entry: the headers it
     /// left the entry with, and when it arrived.
     private final class Confirmation {
+        let copy: String
         let headers: [String: String]
         let receivedAt: Date
 
-        init(headers: [String: String], receivedAt: Date) {
+        init(copy: String, headers: [String: String], receivedAt: Date) {
+            self.copy = copy
             self.headers = headers
             self.receivedAt = receivedAt
         }
@@ -780,20 +782,27 @@ final class VividImageCache: @unchecked Sendable {
     // MARK: Signed links
 
     func signedEntry(at storageURL: URL, scope: String) -> SignedEntry? {
-        guard let stored = storedResponse(at: storageURL, scope: scope),
-              let response = stored.response as? HTTPURLResponse, response.statusCode == 200,
+        guard let stored = storedResponse(at: storageURL, scope: scope) else { return nil }
+        return signedEntry(from: stored, scope: scope)
+    }
+
+    /// The body may have been replaced and its replacement confirmed since
+    /// this read took its copy of the stored response.
+    func signedEntry(from stored: CachedURLResponse, scope: String) -> SignedEntry? {
+        guard let response = stored.response as? HTTPURLResponse, response.statusCode == 200,
+              let storageURL = response.url,
               let stamp = response.value(forHTTPHeaderField: VividArtworkFreshness.storedAtHeader).flatMap({ TimeInterval($0) })
         else { return nil }
         var headers = VividArtworkFreshness.headers(VividArtworkFreshness.keptHeaders, of: response)
         var receivedAt = Date(timeIntervalSince1970: stamp)
-        if let confirmation = confirmations.object(forKey: Self.confirmationKey(storageURL, scope: scope)) {
+        let copy = response.value(forHTTPHeaderField: VividArtworkFreshness.copyHeader) ?? ""
+        if let confirmation = confirmations.object(forKey: Self.confirmationKey(storageURL, scope: scope)),
+           confirmation.copy == copy {
             headers = confirmation.headers
             receivedAt = confirmation.receivedAt
         }
         let isFresh = VividArtworkFreshness.isFresh(headers, receivedAt: receivedAt, now: now())
-        return SignedEntry(data: stored.data, headers: headers,
-                           copy: response.value(forHTTPHeaderField: VividArtworkFreshness.copyHeader) ?? "",
-                           isFresh: isFresh)
+        return SignedEntry(data: stored.data, headers: headers, copy: copy, isFresh: isFresh)
     }
 
     /// Keeps a signed link's bytes under its storage link, with `headers`
@@ -883,7 +892,7 @@ final class VividImageCache: @unchecked Sendable {
             || changedDirectives {
             write(entry.data, headers: headers, at: storageURL, scope: scope, preserving: entry.copy)
         } else {
-            confirmations.setObject(Confirmation(headers: headers, receivedAt: now),
+            confirmations.setObject(Confirmation(copy: entry.copy, headers: headers, receivedAt: now),
                                     forKey: Self.confirmationKey(storageURL, scope: scope))
         }
     }
