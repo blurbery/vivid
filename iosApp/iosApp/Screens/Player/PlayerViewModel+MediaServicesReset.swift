@@ -319,9 +319,11 @@ extension PlayerViewModel {
 
         // Read again at the last moment, from the player and never from the
         // dead engine: a seek made meanwhile has already moved it. A seek
-        // outside the opened stream is queued as a reanchor that moves the
-        // new engine once it opens; opening at it here would clamp to the
-        // stream's origin, so the rebuild keeps the position it had.
+        // outside the opened stream would clamp to the stream's origin if
+        // opened here, so the rebuild keeps the position it had and queues
+        // the target as a reanchor, sent once the new engine has opened. The
+        // seek's own task is dropped: its answer would come from the dead
+        // engine for a load this one replaces.
         if currentTime.isFinite {
             let latest = max(0, currentTime)
             if let timeline = vividPlaybackController.activeSpec?.timeline,
@@ -329,6 +331,10 @@ extension PlayerViewModel {
                 position = latest
             } else if vividPlaybackController.activeSpec == nil || prepared.protocolV3 == nil {
                 position = latest
+            } else {
+                seekReplanTask?.cancel()
+                seekReplanTask = nil
+                pendingProtocolV3SeekReanchorPosition = latest
             }
         }
         // The new engine opens at that seek's target, so the seek has
