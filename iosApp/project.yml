@@ -143,6 +143,8 @@ targets:
     platform: tvOS
     sources:
       - path: Tests/ImageDataCoalescingTests.swift
+      # The frozen Settings contract: Apple TV's keys, defaults and screens.
+      - path: Tests/SettingsContractManifestTests.swift
       # Signed artwork links share one disk entry on Apple TV too.
       - path: Tests/SignedArtworkCacheTests.swift
       # Emby and Jellyfin artwork widths, which Apple TV leaves as they are.

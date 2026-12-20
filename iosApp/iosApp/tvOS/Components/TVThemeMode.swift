@@ -17,8 +17,10 @@ enum TVThemeMode: String, CaseIterable, Identifiable {
     private static let legacyKey = "vivid.tv.spotlightGradient"
 
     /// The value until one is chosen, carried over from the old setting.
-    static var defaultValue: TVThemeMode {
-        UserDefaults.standard.object(forKey: legacyKey) as? Bool == false ? .off : .spotlightOnly
+    static var defaultValue: TVThemeMode { defaultValue(in: .standard) }
+
+    static func defaultValue(in defaults: UserDefaults) -> TVThemeMode {
+        defaults.object(forKey: legacyKey) as? Bool == false ? .off : .spotlightOnly
     }
 
     var id: String { rawValue }
