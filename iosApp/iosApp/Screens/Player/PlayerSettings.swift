@@ -746,6 +746,11 @@ extension PlayerSettings {
                 defaults.removeObject(forKey: key)
             }
             defaults.removeObject(forKey: "vivid.playback.skipSource.\(scopeID)")
+            // A later load must not migrate the shared legacy choice back
+            // into this partition. Leave other viewers' migration alone.
+            if defaults.object(forKey: Keys.legacyAutoPlayNextEpisode) != nil {
+                defaults.set(true, forKey: Self.cacheKey(Keys.autoPlayNextEpisode, scopeID: scopeID))
+            }
         }
         remove()
         guard Self.currentScopeIdentifier == scopeID else { return }
@@ -756,8 +761,7 @@ extension PlayerSettings {
 
     func reloadAfterRemoval() {
         loadSavedSettings()
-        // Loading can import the unscoped Next Up choice. Reset it before
-        // forget removes the keys written by the property observers.
+        // Keep the reset even when loading without an active profile.
         autoPlayNextEpisode = true
     }
 }

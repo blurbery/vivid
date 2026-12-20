@@ -13,6 +13,34 @@ final class SiloLocalInterfaceSettingsTests: XCTestCase {
         ]),
     ])
 
+    func testRemovalBetweenReadingAndSavingDoesNotRestoreRows() async throws {
+        let name = "removed-rows-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let silo = SiloLocalInterfaceSettings(defaults: try XCTUnwrap(RemovingDefaults(suiteName: name)))
+        let emby = EmbyLocalPreferences(defaults: try XCTUnwrap(RemovingDefaults(suiteName: name)))
+        let jellyfin = JellyfinLocalPreferences(defaults: try XCTUnwrap(RemovingDefaults(suiteName: name)))
+        let path = ["api", "v1", "settings", "values", "ui.card_presentation"]
+        for key in ["vivid.silo.interface.v1.server.a", "vivid.emby.preferences.server.a",
+                    "vivid.jellyfin.preferences.server.a"] {
+            defaults.set(Data("{}".utf8), forKey: key)
+            do {
+                if key.contains(".silo.") {
+                    _ = try await silo.put(key: .uiCardPresentation, scope: .profileClient,
+                                           value: .object([:]), serverId: "server", profileId: "a")
+                } else if key.contains(".emby.") {
+                    _ = try await emby.apply(storageKey: key, user: "a", method: "PUT",
+                                             path: path, query: [:], body: ["value": "new"])
+                } else {
+                    _ = try await jellyfin.apply(storageKey: key, user: "a", method: "PUT",
+                                                 path: path, query: [:], body: ["value": "new"])
+                }
+                XCTFail("Accepted a write to a removed profile: \(key)")
+            } catch HTTPError.requestIdentityChanged {}
+            XCTAssertNil(defaults.data(forKey: key))
+        }
+    }
+
     func testSiloInterfaceSettingsSaveReadAndClearWithoutTheServer() async throws {
         SettingsStubProtocol.reset(mode: .normal)
         let api = try await makeSiloAPI()
@@ -189,5 +217,20 @@ final class SiloLocalInterfaceSettingsTests: XCTestCase {
             tokenStore: tokenStore,
             localInterfaceSettings: SiloLocalInterfaceSettings(defaults: suite)
         )
+    }
+}
+
+/// Simulates removal just after the actor has obtained the old document.
+private final class RemovingDefaults: UserDefaults {
+    override func data(forKey key: String) -> Data? {
+        let data = super.data(forKey: key)
+        if key.contains(".silo.") {
+            SiloLocalInterfaceSettings.forget(serverId: "server", profileId: "a", defaults: self)
+        } else if key.contains(".emby.") {
+            EmbyLocalPreferences.forget(serverID: "server", userID: "a", defaults: self)
+        } else if key.contains(".jellyfin.") {
+            JellyfinLocalPreferences.forget(serverID: "server", userID: "a", defaults: self)
+        }
+        return data
     }
 }

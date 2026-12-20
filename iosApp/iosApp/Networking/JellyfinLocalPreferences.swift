@@ -97,14 +97,15 @@ actor JellyfinLocalPreferences {
 
     /// Removes every setting kept on this device for a removed user.
     nonisolated static func forget(serverID: String, userID: String, defaults: UserDefaults = .standard) {
-        defaults.removeObject(forKey: storageKey(serverID: serverID, userID: userID))
+        LocalSettingsWrites.forget(storageKey(serverID: serverID, userID: userID), defaults: defaults)
     }
 
     func route(connection: JellyfinConnection, method: String, path: [String], query: [String: String], body: sending [String: Any]) async throws -> sending Any {
+        let generation = LocalSettingsWrites.current
         try await connection.validate()
         guard let account = connection.identity?.account, let user = connection.userID else { throw JellyfinError.signInRequired }
         let storageKey = Self.storageKey(serverID: account.serverId, userID: user)
-        return try apply(storageKey: storageKey, user: user, method: method, path: path, query: query, body: body)
+        return try apply(storageKey: storageKey, user: user, method: method, path: path, query: query, body: body, generation: generation)
     }
 
     /// The account's subtitle and audio settings, for watch details.
@@ -121,8 +122,9 @@ actor JellyfinLocalPreferences {
         return Dictionary(pairs) { _, last in last }
     }
 
-    func apply(storageKey: String, user: String, method: String, path: [String], query: [String: String], body: sending [String: Any]) throws -> sending Any {
-        var rows = try loadRows(storageKey)
+    func apply(storageKey: String, user: String, method: String, path: [String], query: [String: String], body: sending [String: Any],
+               generation: UInt64 = LocalSettingsWrites.current) throws -> sending Any {
+        var rows = try loadRows(storageKey, generation: generation)
         switch path.last {
         case "capabilities":
             return Self.capabilities
@@ -142,7 +144,7 @@ actor JellyfinLocalPreferences {
 
         if method == "DELETE" {
             rows.removeValue(forKey: rowID)
-            try save(rows, storageKey)
+            try save(rows, storageKey, generation: generation)
             return [String: Any]()
         }
         guard method == "PUT" else { throw JellyfinError.unsupportedFeature }
@@ -156,7 +158,7 @@ actor JellyfinLocalPreferences {
         if let device = query["device_id"] { row["device_id"] = device }
         // A null value clears the scope.
         rows[rowID] = value is NSNull ? nil : row
-        try save(rows, storageKey)
+        try save(rows, storageKey, generation: generation)
         return row
     }
 
@@ -187,15 +189,16 @@ actor JellyfinLocalPreferences {
 
     /// The stored rows. Rows for the retired `nav.shortcuts` setting are
     /// dropped, and the store saved without them.
-    private func loadRows(_ storageKey: String) throws -> [String: [String: Any]] {
+    private func loadRows(_ storageKey: String, generation: UInt64) throws -> [String: [String: Any]] {
         let stored = defaults.data(forKey: storageKey)
             .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: [String: Any]] } ?? [:]
         let rows = stored.filter { !$0.key.hasPrefix("nav.shortcuts.") }
-        if rows.count != stored.count { try save(rows, storageKey) }
+        if rows.count != stored.count { try save(rows, storageKey, generation: generation) }
         return rows
     }
 
-    private func save(_ rows: [String: [String: Any]], _ storageKey: String) throws {
-        defaults.set(try JSONSerialization.data(withJSONObject: rows), forKey: storageKey)
+    private func save(_ rows: [String: [String: Any]], _ storageKey: String, generation: UInt64) throws {
+        let data = try JSONSerialization.data(withJSONObject: rows)
+        try LocalSettingsWrites.save(data, for: storageKey, defaults: defaults, generation: generation)
     }
 }

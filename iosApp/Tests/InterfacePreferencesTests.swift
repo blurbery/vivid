@@ -706,6 +706,28 @@ final class InterfacePreferencesTests: XCTestCase {
         XCTAssertEqual(transport.puts.count, 1)
     }
 
+    func testReaddedProfileWaitsForTheRemovedProfilesWrite() async throws {
+        let transport = ScriptedTransport()
+        let release = transport.holdFirstPut()
+        defer { release() }
+        let store = makeStore(freshStorage(), transport, start: .supported)
+        store.setCardPresentation(Self.artwork)
+        try await eventually { transport.putsStarted == 1 }
+        store.forget(serverID: "server", profileID: "profile")
+        XCTAssertFalse(store.isSaving)
+
+        let refresh = Task { await store.refresh() }
+        try await eventually { store.allowsEditing }
+        store.setCardPresentation(Self.compact)
+        XCTAssertTrue(store.isSaving)
+        try await Task.sleep(for: .milliseconds(50))
+        release()
+        await refresh.value
+        try await eventually { transport.putsFinished == 2 && !store.isSaving }
+        XCTAssertEqual(transport.maxPutsInFlight, 1)
+        XCTAssertEqual(store.cardPresentation, Self.compact)
+    }
+
     func testRemovalInvalidatesQueuedWorkEvenIfTheIdentityReturns() async throws {
         let storage = freshStorage()
         let transport = ScriptedTransport()

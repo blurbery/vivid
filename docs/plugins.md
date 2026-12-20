@@ -484,7 +484,9 @@ It never asks for your OpenSubtitles username or password.
 You can queue the same film with different subtitles.
 A later pick for ordinary Play leaves those entries alone.
 Changing profiles, changing the API key or disconnecting invalidates the queued subtitle.</td></tr>
-    <tr><td><strong>Next time you watch</strong></td><td>Vivid remembers the subtitle you chose for each title (your 40 most recent), so it comes back when you play that title again. The Subtitles selector on the movie or episode page lists it as "OpenSubtitles · file name" with a tick, so you can see it's kept. It stays until you choose another subtitle, Off or Auto, or disconnect. Apple TV may clear these to free up space.</td></tr>
+    <tr><td><strong>Next time you watch</strong></td><td>Vivid remembers the subtitle you chose for each title (your 40 most recent), so it comes back when you play that title again. The Subtitles selector on the movie or episode page lists it as "OpenSubtitles · file name" with a tick, so you can see it's kept.
+It stays until you choose another subtitle, Off or Auto, disconnect OpenSubtitles or delete the saved profile.
+Apple TV may clear these to free up space.</td></tr>
   </tbody>
 </table>
 
@@ -501,7 +503,8 @@ This works with Silo, Emby and Jellyfin on iPhone, iPad and Apple TV.
 - Downloaded subtitles stay on your device.
   Nothing is uploaded to your server.
 - Disconnecting removes the key for this server and profile and forgets the subtitle Vivid remembered for each title.
-  Disconnecting on another device, or deleting the saved profile, forgets them on this device too.
+  Disconnecting on another device or deleting the saved profile clears the selection here too.
+  Files can remain on the device if removal fails.
 - Subtitles your Silo server stores for a file (downloaded, uploaded or made by Silo's AI) don't need the plugin.
   They're listed in the Subtitles menus with the file's own tracks.
 

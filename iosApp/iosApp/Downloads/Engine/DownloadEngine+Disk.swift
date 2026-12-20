@@ -137,30 +137,69 @@ extension DownloadEngine {
             return encoder
         }()
 
-        /// The scope's saved state, or the empty state when it has none or it
-        /// can't be read.
-        func load(_ scope: DownloadScope) -> DownloadStoreFile {
-            guard !scope.serverId.isEmpty, !scope.profileId.isEmpty else { return .empty }
-            guard let data = try? Data(contentsOf: Disk.storeFile(scope)) else { return .empty }
+        private let writeData: @Sendable (Data, URL) throws -> Void
+
+        init(writeData: @escaping @Sendable (Data, URL) throws -> Void = { try $0.write(to: $1, options: .atomic) }) {
+            self.writeData = writeData
+        }
+
+        private func read(_ scope: DownloadScope) throws -> DownloadStoreFile {
             do {
+                let data = try Data(contentsOf: Disk.storeFile(scope))
                 var state = try decoder.decode(DownloadStoreFile.self, from: data)
                 state.version = 1
                 return state
-            } catch {
-                log.error("Couldn't read the downloads store: \(error.localizedDescription, privacy: .public)")
+            } catch CocoaError.fileReadNoSuchFile {
                 return .empty
             }
         }
 
+        /// The stop must survive a restart even when store.json cannot be
+        /// updated. Keep only a scoped flag outside the download file.
+        private func stopKey(_ scope: DownloadScope) -> String {
+            "vivid.downloads.pendingStop.\(scope.serverId.utf8.count).\(scope.serverId).\(scope.profileId)"
+        }
+
+        func load(_ scope: DownloadScope) -> DownloadStoreFile {
+            loadForActivation(scope) ?? .empty
+        }
+
+        /// Never reconcile an empty fallback over a file awaiting a pause.
+        func loadForActivation(_ scope: DownloadScope) -> DownloadStoreFile? {
+            guard !scope.serverId.isEmpty, !scope.profileId.isEmpty else { return .empty }
+            let pending = UserDefaults.standard.bool(forKey: stopKey(scope))
+            do {
+                guard pending else { return try read(scope) }
+                var tasks = Set<Int>()
+                return try finishStop(scope, tasks: &tasks)
+            } catch {
+                log.error("Couldn't load the downloads store: \(error.localizedDescription, privacy: .public)")
+                return pending ? nil : .empty
+            }
+        }
+
         /// Stop only this scope's queue, even if another profile is loaded.
-        /// A missing file needs no write. Tagged tasks can still be cancelled.
+        /// Return legacy task IDs even when the write fails.
         func stopForSignOut(_ scope: DownloadScope) -> Set<Int> {
-            var state = load(scope)
-            guard state.waitingDownloads?.isEmpty == false || state.records.values.contains(where: { $0.localStatus.isActive })
-            else { return [] }
-            let tasks = state.stopForSignOut()
-            save(state, to: scope)
+            guard !scope.serverId.isEmpty, !scope.profileId.isEmpty else { return [] }
+            var tasks = Set<Int>()
+            do {
+                _ = try finishStop(scope, tasks: &tasks)
+            } catch {
+                UserDefaults.standard.set(true, forKey: stopKey(scope))
+                log.error("Couldn't pause downloads: \(error.localizedDescription, privacy: .public)")
+            }
             return tasks
+        }
+
+        private func finishStop(_ scope: DownloadScope, tasks: inout Set<Int>) throws -> DownloadStoreFile {
+            var state = try read(scope)
+            if state.waitingDownloads?.isEmpty == false || state.records.values.contains(where: { $0.localStatus.isActive }) {
+                tasks = state.stopForSignOut()
+                try writeData(encoder.encode(state), Disk.storeFile(scope))
+            }
+            UserDefaults.standard.removeObject(forKey: stopKey(scope))
+            return state
         }
 
         /// Writes the scope's state, logging a failure.
@@ -175,8 +214,8 @@ extension DownloadEngine {
         /// The same write, throwing its failure.
         func write(_ state: DownloadStoreFile, to scope: DownloadScope) throws {
             guard !scope.serverId.isEmpty, !scope.profileId.isEmpty else { throw HTTPError.requestIdentityChanged }
-            let data = try encoder.encode(state)
-            try data.write(to: Disk.storeFile(scope), options: .atomic)
+            guard !UserDefaults.standard.bool(forKey: stopKey(scope)) else { throw HTTPError.requestIdentityChanged }
+            try writeData(encoder.encode(state), Disk.storeFile(scope))
         }
 
         func writeManifest(_ manifest: OfflineManifest, to url: URL) {

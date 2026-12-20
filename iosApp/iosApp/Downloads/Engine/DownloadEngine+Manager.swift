@@ -90,7 +90,7 @@ final class DownloadManager {
     @ObservationIgnored var deviceMonitoringSoonRefreshes = false
     /// A pass is sending progress and reading watched state.
     @ObservationIgnored var deviceMonitoringRefreshing = false
-    @ObservationIgnored private var signingOut = false
+    @ObservationIgnored private var scopeActivation = DownloadEngine.ScopeActivation()
     @ObservationIgnored private var holdingEvents = true
     @ObservationIgnored private var heldEvents: [DownloadEngine.TransferEvent] = []
     @ObservationIgnored private var completionHandler: (() -> Void)?
@@ -203,7 +203,7 @@ final class DownloadManager {
     func activateScopeIfNeeded() async -> Bool {
         let serverId = ServerRegistry.shared.activeServerId ?? ""
         let profileId = await TokenStore.shared.getProfileId() ?? ""
-        guard !signingOut else { return false }
+        guard scopeActivation.request() else { return false }
         guard !serverId.isEmpty, !profileId.isEmpty else {
             deactivate()
             releaseHeldEvents()
@@ -239,6 +239,11 @@ final class DownloadManager {
             guard let pending = scopeLoad, pending.scope == target else { break }
             if pending.id == load.id {
                 scopeLoad = nil
+                guard let state else {
+                    deactivate()
+                    releaseHeldEvents()
+                    return false
+                }
                 file = state
                 installedHere = true
                 break
@@ -378,10 +383,19 @@ final class DownloadManager {
     /// records yet. Read its own file after pending saves, never the previous
     /// profile's in-memory task identifiers.
     func clearForSignOut(scope: DownloadScope?) async {
-        signingOut = true
+        scopeActivation.beginSignOut()
         defer {
-            signingOut = false
-            releaseHeldEvents()
+            let replay = scopeActivation.endSignOut()
+            if !scopeActivation.isSigningOut { releaseHeldEvents() }
+            if replay {
+                // Expiry can overlap a new sign-in. Explicit sign-out still
+                // owns the identity transition here, so wait for its tokens
+                // to be cleared before looking up the current viewer again.
+                Task {
+                    guard await HTTPClient.shared.waitForRequestDispatchOpen() else { return }
+                    await onAppActive()
+                }
+            }
         }
         deactivate()
         guard let scope else { return }
@@ -528,15 +542,36 @@ extension DownloadEngine {
         }
     }
 
+    /// Coalesce activations that arrive while sign-out is draining transfers.
+    struct ScopeActivation {
+        private var cleanups = 0
+        private var pending = false
+        var isSigningOut: Bool { cleanups > 0 }
+
+        mutating func beginSignOut() { cleanups += 1 }
+
+        mutating func request() -> Bool {
+            if isSigningOut { pending = true }
+            return !isSigningOut
+        }
+
+        mutating func endSignOut() -> Bool {
+            cleanups -= 1
+            guard !isSigningOut else { return false }
+            defer { pending = false }
+            return pending
+        }
+    }
+
     /// A shared read of one scope's file.
     struct ScopeLoad {
         let scope: DownloadScope
         let id = UUID()
-        let task: Task<DownloadStoreFile, Never>
+        let task: Task<DownloadStoreFile?, Never>
 
         init(_ scope: DownloadScope) {
             self.scope = scope
-            task = Task { await Store.shared.load(scope) }
+            task = Task { await Store.shared.loadForActivation(scope) }
         }
     }
 

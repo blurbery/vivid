@@ -667,7 +667,8 @@ final class UICustomizationPreferences {
             let key = "\(Self.cachePrefix)\(serverID).\(profileID).\(family)"
             editGenerations[key] = nil
             if queuedOperations.removeValue(forKey: key) != nil, queuedOperations.isEmpty {
-                queueTail = nil
+                // The in-flight write still owns its place in the queue.
+                // Edits after a new sign-in must wait for it to finish.
                 isSaving = false
             }
             if loadedKey == key {

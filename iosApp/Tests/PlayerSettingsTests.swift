@@ -3,6 +3,21 @@ import XCTest
 
 @MainActor
 final class PlayerSettingsTests: XCTestCase {
+    func testRemovedScopeCannotImportLegacyAutoplayAgain() throws {
+        let name = "player-autoplay-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let settings = PlayerSettings(defaults: defaults)
+        defaults.set(false, forKey: "player.autoPlayNextEpisode")
+        defaults.set(false, forKey: "player.serverDeviceSettings.removed.autoPlayNext")
+        settings.forget(scopeID: "removed")
+
+        // savedBool only consults the legacy key when this scoped value is absent.
+        XCTAssertEqual(defaults.object(forKey: "player.serverDeviceSettings.removed.autoPlayNext") as? Bool, true)
+        XCTAssertNil(defaults.object(forKey: "player.serverDeviceSettings.other.autoPlayNext"))
+        XCTAssertFalse(defaults.bool(forKey: "player.autoPlayNextEpisode"))
+    }
+
     func testRemovalResetsNextUpEvenWhenALegacyValueIsImported() throws {
         let name = "player-removal-" + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: name))

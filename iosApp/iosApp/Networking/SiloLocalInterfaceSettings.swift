@@ -1,4 +1,35 @@
 import Foundation
+import os
+
+/// Actor isolation serialises edits within a store, but account removal
+/// runs synchronously outside those actors. Guard the final defaults write
+/// and removal together. Only edits for the removed document expire.
+enum LocalSettingsWrites {
+    private struct State {
+        var generation: UInt64 = 0
+        var removed: [String: UInt64] = [:]
+    }
+
+    private static let state = OSAllocatedUnfairLock(initialState: State())
+    // The native adapters learn the user's storage key only after routing.
+    @TaskLocal static var requestGeneration: UInt64?
+    static var current: UInt64 { requestGeneration ?? state.withLock { $0.generation } }
+
+    static func forget(_ key: String, defaults: UserDefaults) {
+        state.withLockUnchecked {
+            $0.generation += 1
+            $0.removed[key] = $0.generation
+            defaults.removeObject(forKey: key)
+        }
+    }
+
+    static func save(_ data: Data, for key: String, defaults: UserDefaults, generation: UInt64) throws {
+        try state.withLockUnchecked {
+            guard generation >= ($0.removed[key] ?? 0) else { throw HTTPError.requestIdentityChanged }
+            defaults.set(data, forKey: key)
+        }
+    }
+}
 
 /// Vivid's interface settings on Silo servers, kept on this device.
 ///
@@ -89,7 +120,8 @@ actor SiloLocalInterfaceSettings {
         scope: SettingScopeIdentity,
         value: SettingJSONValue,
         serverId: String,
-        profileId: String
+        profileId: String,
+        generation: UInt64 = LocalSettingsWrites.current
     ) throws -> StoredSettingValue {
         guard Self.resolutionOrder.contains(scope.scope) else {
             throw SettingsAPIError.scopeNotAllowed(key: key.rawValue, scope: scope.scope)
@@ -103,7 +135,7 @@ actor SiloLocalInterfaceSettings {
         }
         var rows = load(serverId: serverId, profileId: profileId)
         rows[Self.rowId(key, scope.scope)] = value == .null ? nil : value
-        try save(rows, serverId: serverId, profileId: profileId)
+        try save(rows, serverId: serverId, profileId: profileId, generation: generation)
         return StoredSettingValue(
             key: key.rawValue,
             scope: scope.scope,
@@ -124,19 +156,20 @@ actor SiloLocalInterfaceSettings {
         key: SettingKey,
         scope: SettingScopeIdentity,
         serverId: String,
-        profileId: String
+        profileId: String,
+        generation: UInt64 = LocalSettingsWrites.current
     ) throws {
         guard Self.resolutionOrder.contains(scope.scope) else {
             throw SettingsAPIError.scopeNotAllowed(key: key.rawValue, scope: scope.scope)
         }
         var rows = load(serverId: serverId, profileId: profileId)
         guard rows.removeValue(forKey: Self.rowId(key, scope.scope)) != nil else { return }
-        try save(rows, serverId: serverId, profileId: profileId)
+        try save(rows, serverId: serverId, profileId: profileId, generation: generation)
     }
 
     /// Removes every row kept for a removed profile.
     static func forget(serverId: String, profileId: String, defaults: UserDefaults = .standard) {
-        defaults.removeObject(forKey: storageKey(serverId: serverId, profileId: profileId))
+        LocalSettingsWrites.forget(storageKey(serverId: serverId, profileId: profileId), defaults: defaults)
     }
 
     private static func rowId(_ key: SettingKey, _ scope: SettingScope) -> String {
@@ -154,8 +187,9 @@ actor SiloLocalInterfaceSettings {
         return rows
     }
 
-    private func save(_ rows: [String: SettingJSONValue], serverId: String, profileId: String) throws {
+    private func save(_ rows: [String: SettingJSONValue], serverId: String, profileId: String, generation: UInt64) throws {
         let data = try SettingsWireCoding.makeEncoder().encode(rows)
-        defaults.set(data, forKey: Self.storageKey(serverId: serverId, profileId: profileId))
+        try LocalSettingsWrites.save(data, for: Self.storageKey(serverId: serverId, profileId: profileId),
+                                     defaults: defaults, generation: generation)
     }
 }
