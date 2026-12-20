@@ -131,7 +131,7 @@ The EOF confirmation window is bounded; an error arriving after completion or a 
 
 ### Dropped connections
 
-Lucid's own HTTP reader serves plain-HTTP servers on the network, server HLS and transcodes; Vivid's managed reader (direct play from Silo, Emby and Jellyfin over HTTPS, and Silo's direct path) and downloads don't use it.
+Lucid's own HTTP reader serves plain-HTTP servers on the network, server HLS, transcodes and Emby or Jellyfin sources marked as live or still recording; Vivid's managed reader (direct play from Silo, Emby and Jellyfin over HTTPS, and Silo's direct path) and downloads don't use it.
 For a file exactly as the server stores it when Lucid's reader serves it (from a plain-HTTP server, or with the managed reader turned off), it gives a connect or read 30 seconds to stall before it counts as failed (`network-timeout`), instead of mpv's default of a minute, so a connection that dies silently, as on a hand-over from Wi-Fi to cellular, is noticed sooner.
 Server streams keep the minute: a transcoder can take a long time to produce a segment after a start or seek, and FFmpeg's HLS demuxer skips a segment whose open times out rather than failing.
 FFmpeg reconnects a response of known length that drops mid-read at the first byte not yet read, straight away and then after 1, 3 and 7 seconds (`reconnect=1,reconnect_delay_max=7`).

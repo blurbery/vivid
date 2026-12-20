@@ -200,6 +200,7 @@ final class VividManagedStreamReader: NSObject, @unchecked Sendable {
         /// The request now filling this range; callbacks from older ones are
         /// ignored. Zero when none is running.
         var requestID = 0
+        var responseEnd: Int64 = 0
         var task: URLSessionDataTask?
         var state = TaskState.idle
         var attempts = 0
@@ -335,6 +336,7 @@ final class VividManagedStreamReader: NSObject, @unchecked Sendable {
                 head.data.withUnsafeBytes { bytes in
                     destination.copyMemory(from: bytes.baseAddress! + offset, byteCount: copied)
                 }
+                head.stallStarted = nil
                 position += Int64(copied)
                 if wholeResponse {
                     // Release consumed bytes in batches, without retaining a
@@ -350,25 +352,27 @@ final class VividManagedStreamReader: NSObject, @unchecked Sendable {
                 scheduleLocked()
                 return Int64(copied)
             }
+            // Include connection setup and waits for the first byte in the
+            // same deadline as back-off. Only progress on this range resets it.
+            let now = ProcessInfo.processInfo.systemUptime
+            let started = head.stallStarted ?? now
+            head.stallStarted = started
+            let remaining = retry.maxStallSeconds - (now - started)
+            guard remaining > 0 else {
+                cancelLocked(head)
+                head.state = .ended(.fatal)
+                condition.broadcast()
+                Self.logger.error("Managed stream stalled; giving up after \(self.retry.maxStallSeconds, privacy: .public)s")
+                return -1
+            }
             switch head.state {
             case .idle:
                 startLocked(head)
             case .connecting, .streaming:
-                condition.wait(until: Date().addingTimeInterval(1))
-            case .ended(.complete):
-                // A filled range is read above, so this one ended short.
-                head.state = .ended(.transient)
-            case .ended(.fatal):
+                condition.wait(until: Date().addingTimeInterval(remaining))
+            case .ended(.complete), .ended(.fatal):
                 return -1
             case .ended(.transient):
-                let now = ProcessInfo.processInfo.systemUptime
-                let started = head.stallStarted ?? now
-                head.stallStarted = started
-                let remaining = retry.maxStallSeconds - (now - started)
-                guard remaining > 0 else {
-                    Self.logger.error("Managed stream stalled; giving up after \(self.retry.maxStallSeconds, privacy: .public)s")
-                    return -1
-                }
                 head.attempts += 1
                 guard waitForRetryLocked(head, deadline: Date().addingTimeInterval(remaining)) else { return -1 }
                 reconnectCount += 1
@@ -381,7 +385,7 @@ final class VividManagedStreamReader: NSObject, @unchecked Sendable {
                     Self.logger.error("Managed stream credential refused after refresh")
                     return -1
                 }
-                guard refreshLocked(deadline: Date().addingTimeInterval(refreshTimeout)) else { return -1 }
+                guard refreshLocked(deadline: Date().addingTimeInterval(min(refreshTimeout, remaining))) else { return -1 }
                 reconnectCount += 1
                 Self.logger.info("Managed stream credential refreshed; resuming offset=\(head.received, privacy: .public)")
                 for segment in segments where segment.state == .ended(.authentication) { startLocked(segment) }
@@ -605,13 +609,12 @@ final class VividManagedStreamReader: NSObject, @unchecked Sendable {
                 wholeResponse = true
                 segment.end = total ?? Int64.max
             }
-            if let total {
-                adoptTotalLocked(total)
-            } else if let range = contentRange.flatMap(VividManagedStreamResponse.ContentRange.init),
-                      range.end + 1 < segment.end {
-                // Of unknown length and shorter than asked: this may be the
-                // end. The next range starts here and finds out.
-                segment.end = range.end + 1
+            if let total { adoptTotalLocked(total) }
+            if http.statusCode == 206, let range = contentRange.flatMap(VividManagedStreamResponse.ContentRange.init) {
+                // An origin may cap a range below our chunk size. Never use
+                // bytes past the declared end, even if the body is longer.
+                segment.responseEnd = min(segment.end, range.end + 1)
+                if total == nil { segment.end = segment.responseEnd }
             }
             segment.state = .streaming
             return .allow
@@ -703,14 +706,16 @@ final class VividManagedStreamReader: NSObject, @unchecked Sendable {
             return
         }
         // A 206 can extend past the requested end. Keep only the range.
-        let room = Int(segment.end - segment.received)
+        let room = Int(segment.responseEnd - segment.received)
         segment.data.append(data.count > room ? data.prefix(room) : data)
         segment.stallStarted = nil
         segment.attempts = 0
         segment.authAttempts = 0
-        if segment.isFilled, segment.task != nil {
+        if segment.received == segment.responseEnd {
             cancelLocked(segment)
-            segment.state = .ended(.complete)
+            // Ask for a capped response's remainder when Lucid needs it.
+            // Tiny caps must not generate a chain of speculative requests.
+            segment.state = segment.isFilled ? .ended(.complete) : .idle
         }
         condition.broadcast()
     }

@@ -708,6 +708,52 @@ final class ManagedStreamReaderTests: XCTestCase {
         }
     }
 
+    func testStallDeadlineIncludesConnectingRetry() {
+        ScriptedOrigin.respond = { request, index in
+            var reply = self.ranged(request)
+            if index == 0 { reply.dropAfter = 1000 } else { reply.delay = 2 }
+            return reply
+        }
+        let reader = makeReader(retry: VividManagedStreamRetryPolicy(maxStallSeconds: 0.6))
+        XCTAssertTrue(reader.open())
+        let start = ProcessInfo.processInfo.systemUptime
+        XCTAssertNil(readAll(reader))
+        XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - start, 1.5)
+    }
+
+    func testCappedRangeDoesNotDeliverUndeclaredBytes() {
+        file = Data(0..<12)
+        ScriptedOrigin.respond = { request, _ in
+            let start = self.offset(of: request)
+            let end = min(start + 4, self.file.count)
+            return ScriptedOrigin.Reply(headers: ["Content-Range": "bytes \(start)-\(end - 1)/12"],
+                                        body: self.file.subdata(in: start..<end) + Data(repeating: 255, count: 4))
+        }
+        let reader = makeReader()
+        XCTAssertTrue(reader.open())
+        XCTAssertEqual(readAll(reader), file)
+        XCTAssertEqual(ScriptedOrigin.requests.map(offset(of:)), [0, 4, 8])
+        XCTAssertEqual(reader.reconnectCount, 0)
+    }
+
+    @MainActor
+    func testOnlyStableProviderFilesUseManagedRanges() throws {
+        for flag in ["IsInfiniteStream", "IsRecording", "LiveStreamId", "none"] {
+            var media: [String: Any] = ["Id": "file", "SupportsDirectPlay": true]
+            if flag == "LiveStreamId" { media[flag] = "live" } else { media[flag] = true }
+            let offer = try XCTUnwrap(ServerSubtitleBurnIn.Offer(
+                ["MediaSources": [media], "PlaySessionId": "session"], sourceID: "file"))
+            for address in ["https://media.example/file?Static=true", "https://media.example/file",
+                            "http://media.example/file?Static=true"] {
+                let spec = try VividLoadSpec(directURL: XCTUnwrap(URL(string: address)), headers: [:],
+                                             startPosition: 0, audioOnly: false, nativeHLS: !offer.direct,
+                                             isGrowingStream: offer.isGrowingStream, panelIsInHDRMode: false)
+                XCTAssertEqual(spec.options.managedHTTPReader,
+                               flag == "none" && address == "https://media.example/file?Static=true")
+            }
+        }
+    }
+
     func testRangeLimitsAndLoopback() {
         XCTAssertNil(VividManagedStreamResponse.ContentRange("bytes 0-9223372036854775807/*"))
         XCTAssertTrue(VividManagedStreamSource.isEligible(URL(string: "http://[::1]:9123/media")!))

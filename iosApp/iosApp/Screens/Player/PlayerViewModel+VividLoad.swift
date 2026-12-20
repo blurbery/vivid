@@ -347,6 +347,7 @@ extension PlayerViewModel {
             audioOnly: prepared.selectedVersion.codecVideo == nil,
             nativeAudioStreamIndex: prepared.nativeAudioStreamIndex,
             nativeHLS: prepared.nativeHLS,
+            isGrowingStream: prepared.isGrowingStream,
             // A provider with its own quality menu follows Match Content;
             // anything else always matches.
             matchContentEnabled: prepared.nativeQualityOptions == nil ? true : VividDisplayContext.matchContentEnabled,
