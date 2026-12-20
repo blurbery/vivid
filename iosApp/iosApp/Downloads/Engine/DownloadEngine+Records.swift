@@ -7,6 +7,14 @@ struct DownloadScope: Equatable, Sendable {
     let serverId: String
     let profileId: String
 
+    /// The active server and the profile id as saved at this moment, read
+    /// without suspending. Nil when either is missing.
+    @MainActor static func activeNow(defaults: SharedDefaults = .shared) -> DownloadScope? {
+        guard let serverId = ServerRegistry.shared.activeServerId, !serverId.isEmpty,
+              let profileId = defaults.string(forKey: SharedStorage.profileIdKey), !profileId.isEmpty else { return nil }
+        return DownloadScope(serverId: serverId, profileId: profileId)
+    }
+
     /// The active server and the token store's profile, empty when absent.
     @MainActor static func current() async -> DownloadScope {
         let serverId = ServerRegistry.shared.activeServerId ?? ""

@@ -548,9 +548,11 @@ Completed downloads from before this change, including ones the server has since
 Emby and Jellyfin subtitle files keep the server's stream index, so a track has the same ID offline as when streaming.
 Downloads, their artwork and subtitle files remain local to that device and do not sync through the iCloud account vault.
 Downloads belong to the server and profile that made them.
-When the profile changes, Vivid loads that profile's downloads before it shows them, the Used total or Remove All Downloads, and Remove All Downloads removes nothing when the server or profile changed after the confirmation appeared.
+When the profile changes, Vivid loads that profile's downloads before it shows them, the Used total or Remove All Downloads, and Remove All Downloads removes nothing when the active server or profile isn't the one its confirmation was shown for.
 A paused or retried download continues from where it stopped only when the request it was started with still fits Download over Wi-Fi only.
-One started with mobile data allowed starts again from the beginning once the setting is on, and one started on Wi-Fi only stays on Wi-Fi until it finishes.
+One started with mobile data allowed starts again from the beginning once the setting is on.
+One started on Wi-Fi only keeps to Wi-Fi for as long as it continues from where it stopped, and a download that starts again from the beginning follows the setting at that moment.
+Each request follows the Download over Wi-Fi only setting of the profile that is active when it is handed over.
 
 Vivid reports the real playback position from the first frame and leaves partial resume rules to each server, as Silo, Emby and Jellyfin's own apps do.
 Each server decides how far in a position must be before it keeps a resume point.

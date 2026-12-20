@@ -40,29 +40,37 @@ final class DownloadEngineLibraryTests: XCTestCase {
     func testRemoveAllOnlyRemovesTheConfirmedProfilesLoadedDownloads() {
         let ids = ["download-1", "download-2"]
         typealias Check = DownloadEngine.ScopeCheck
+        let a = Self.profileA, b = Self.profileB
 
-        // Loaded and unchanged since the confirmation.
-        let loaded = Check.loadedScope(current: Self.profileA, loading: nil)
-        XCTAssertEqual(loaded, Self.profileA)
-        XCTAssertEqual(Check.removeAllIds(confirmedFor: Self.profileA, loaded: loaded, recordIds: ids), ids)
+        // Loaded, active and unchanged since the confirmation.
+        let loaded = Check.loadedScope(current: a, loading: nil)
+        XCTAssertEqual(loaded, a)
+        XCTAssertEqual(Check.removeAllIds(confirmedFor: a, loaded: loaded, active: a, recordIds: ids), ids)
 
         // The profile changed before the page opened or before the
         // confirmation was accepted, and the new profile's file is loaded.
-        XCTAssertEqual(Check.removeAllIds(confirmedFor: Self.profileA, loaded: Self.profileB, recordIds: ids), [])
+        XCTAssertEqual(Check.removeAllIds(confirmedFor: a, loaded: b, active: b, recordIds: ids), [])
         // The same profile id on another server is another scope.
         let otherServer = DownloadScope(serverId: "server-b", profileId: "profile-a")
-        XCTAssertEqual(Check.removeAllIds(confirmedFor: Self.profileA, loaded: otherServer, recordIds: ids), [])
+        XCTAssertEqual(Check.removeAllIds(confirmedFor: a, loaded: otherServer, active: otherServer, recordIds: ids), [])
 
         // The new profile's file is still being read: nothing is loaded, so
         // nothing is offered or removed for either profile.
-        let loading = Check.loadedScope(current: Self.profileB, loading: Self.profileB)
+        let loading = Check.loadedScope(current: b, loading: b)
         XCTAssertNil(loading)
-        XCTAssertEqual(Check.removeAllIds(confirmedFor: Self.profileA, loaded: loading, recordIds: ids), [])
-        XCTAssertEqual(Check.removeAllIds(confirmedFor: Self.profileB, loaded: loading, recordIds: ids), [])
+        XCTAssertEqual(Check.removeAllIds(confirmedFor: a, loaded: loading, active: b, recordIds: ids), [])
+        XCTAssertEqual(Check.removeAllIds(confirmedFor: b, loaded: loading, active: b, recordIds: ids), [])
+
+        // The profile changed while the confirmed profile's downloads were
+        // still the loaded ones.
+        XCTAssertEqual(Check.removeAllIds(confirmedFor: a, loaded: a, active: b, recordIds: ids), [],
+                       "Another profile became active")
+        XCTAssertEqual(Check.removeAllIds(confirmedFor: a, loaded: a, active: nil, recordIds: ids), [],
+                       "Signed out or no profile")
 
         // Signed out or no profile.
         XCTAssertNil(Check.loadedScope(current: nil, loading: nil))
-        XCTAssertEqual(Check.removeAllIds(confirmedFor: Self.profileA, loaded: nil, recordIds: ids), [])
+        XCTAssertEqual(Check.removeAllIds(confirmedFor: a, loaded: nil, active: nil, recordIds: ids), [])
     }
 
     /// The Used total comes only from the newest scan of the current profile.

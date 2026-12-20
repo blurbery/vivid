@@ -48,8 +48,7 @@ extension DownloadManager {
     /// download then starts again with a request made under the setting.
     private func resumeTransfer(from data: Data, forRecord id: String) -> Int? {
         let resumed = transfers.resume(
-            from: data, description: transferTag(forRecord: id),
-            allowsCellular: !DownloadSettings.shared.wifiOnlyTransfers
+            from: data, description: transferTag(forRecord: id), allowsCellular: transfersMayUseCellular()
         )
         switch resumed {
         case let .started(task):
@@ -113,7 +112,7 @@ extension DownloadManager {
                 throw DownloadError.fileURLUnavailable
             }
             let request = try await DownloadEngine.TransferRequest.make(
-                url: url, allowsCellular: !DownloadSettings.shared.wifiOnlyTransfers, expected: identity
+                url: url, allowsCellular: transfersMayUseCellular(), expected: identity
             )
             guard isCurrent(), var record = file.records[id] else { return }
             record.taskIdentifier = transfers.start(request, description: transferTag(forRecord: id))
@@ -384,6 +383,8 @@ extension DownloadManager {
             file.records[id] = record
             persist()
         } else {
+            // A refused resume starts again from the beginning.
+            if retry.resumeData != nil { record.bytesDownloaded = 0 }
             record.localStatus = .fetchingAssets
             file.records[id] = record
             persist()

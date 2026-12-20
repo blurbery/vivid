@@ -12,9 +12,12 @@ extension DownloadEngine {
         }
 
         /// The downloads Remove All Downloads may delete: every record, only
-        /// when the loaded scope is the one the person confirmed for.
-        static func removeAllIds(confirmedFor scope: DownloadScope, loaded: DownloadScope?, recordIds: [String]) -> [String] {
-            loaded == scope ? recordIds : []
+        /// when the loaded scope and the server and profile active at this
+        /// moment are both the one the person confirmed for.
+        static func removeAllIds(
+            confirmedFor scope: DownloadScope, loaded: DownloadScope?, active: DownloadScope?, recordIds: [String]
+        ) -> [String] {
+            loaded == scope && active == scope ? recordIds : []
         }
     }
 

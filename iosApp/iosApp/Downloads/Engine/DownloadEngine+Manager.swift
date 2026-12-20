@@ -219,12 +219,15 @@ final class DownloadManager {
             deviceMonitoringSoon?.cancel()
             deviceMonitoringSoon = nil
             deviceRetentionDeferred = false
+            // The previous scope's records and total must not show, or be
+            // changed, under this scope while its own file is read. Without
+            // a previous scope the state is empty already, and assigning it
+            // again would end the Live Activity kept from the last launch
+            // before the saved records can claim it.
+            if currentScope != nil { file = .empty }
             currentScope = target
             hasFailedCheck = false
             holdingEvents = true
-            // The previous scope's records and total must not show, or be
-            // changed, under this scope while its own file is read.
-            file = .empty
             storageScans.invalidate()
             bytesOnDisk = 0
         }
@@ -294,18 +297,31 @@ final class DownloadManager {
     }
 
     /// Removes every download of the scope the person confirmed for. Checks
-    /// the active server and profile again first, so nothing is removed when
-    /// either changed since the confirmation was shown. True when it removed.
+    /// the active server and profile again first, so nothing is removed
+    /// unless they are the ones the confirmation was shown for. True when it
+    /// removed.
     @discardableResult
     func removeAllDownloads(confirmedFor scope: DownloadScope) async -> Bool {
         guard await activateScopeIfNeeded() else { return false }
         // No suspension from here: the state checked is the state removed.
+        // The activation above read the profile before it suspended, so the
+        // saved profile is read once more here.
         let ids = DownloadEngine.ScopeCheck.removeAllIds(
-            confirmedFor: scope, loaded: loadedScope, recordIds: Array(file.records.keys)
+            confirmedFor: scope, loaded: loadedScope, active: DownloadScope.activeNow(),
+            recordIds: Array(file.records.keys)
         )
         guard !ids.isEmpty else { return false }
         remove(recordIds: ids)
         return true
+    }
+
+    /// Whether a transfer handed to the session now may use mobile data.
+    /// The active profile's preferences are loaded first, so a profile change
+    /// whose own reload hasn't run yet can't lend the previous profile's
+    /// Download over Wi-Fi only setting.
+    func transfersMayUseCellular() -> Bool {
+        DownloadSettings.shared.reloadForCurrentProfile()
+        return !DownloadSettings.shared.wifiOnlyTransfers
     }
 
     /// Any registration finishing after this fails, and every preparation stops.
