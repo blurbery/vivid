@@ -621,6 +621,8 @@ On 20 December 2026 a Silo server whose media sits on a shared network mount rea
 That evening an Apple TV 4K (3rd generation) on the direct path received a steady 56 Mbit/s with one connection and rebuffered seven times in two and a half minutes.
 After opening, and after a seek outside the ranges already fetched, one range is in flight until Lucid has read 1 MiB in sequence, so the demuxer's probes of the header and the index don't start four ranges each.
 A seek forward into ranges already fetched or on their way keeps them.
+If a capped or interrupted response stops short of the target, the next request starts at the target.
+Only bytes delivered to Lucid reset the stall deadline.
 Vivid retries a transient failure from the first missing byte after 250 ms, doubling the delay up to four seconds.
 It stops retrying a stalled head range after 45 seconds without progress.
 A file of unknown length uses one range at a time and reuses only bytes already received on a forward seek.

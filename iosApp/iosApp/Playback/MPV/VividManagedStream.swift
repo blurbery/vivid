@@ -494,6 +494,12 @@ final class VividManagedStreamReader: NSObject, @unchecked Sendable {
 
     private func startLocked(_ segment: Segment) {
         segment.task?.cancel()
+        // A forward seek may land beyond a capped or interrupted reply.
+        // Skip the gap when the current request has finished.
+        if segment === segments.first, segment.received < position {
+            segment.data.removeAll(keepingCapacity: true)
+            segment.start = position
+        }
         lastRequestID += 1
         var request = URLRequest(url: source.url)
         request.cachePolicy = .reloadIgnoringLocalCacheData
@@ -709,7 +715,6 @@ final class VividManagedStreamReader: NSObject, @unchecked Sendable {
         // A 206 can extend past the requested end. Keep only the range.
         let room = Int(segment.responseEnd - segment.received)
         segment.data.append(data.count > room ? data.prefix(room) : data)
-        segment.stallStarted = nil
         segment.attempts = 0
         segment.authAttempts = 0
         if segment.received == segment.responseEnd {
