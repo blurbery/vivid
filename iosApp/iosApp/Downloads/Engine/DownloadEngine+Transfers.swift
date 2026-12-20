@@ -164,6 +164,20 @@ extension DownloadEngine {
             return await task.cancelByProducingResumeData()
         }
 
+        static func shouldCancel(task: Int, tag: DownloadTaskTag?, for scope: DownloadScope, legacyTasks: Set<Int>) -> Bool {
+            guard let tag else { return legacyTasks.contains(task) }
+            return tag.isScope(serverId: scope.serverId, profileId: scope.profileId)
+        }
+
+        func cancelForSignOut(_ scope: DownloadScope, legacyTasks: Set<Int>) async {
+            for case let task as URLSessionDownloadTask in await session.allTasks {
+                let tag = DownloadTaskTag(taskDescription: task.taskDescription)
+                guard Self.shouldCancel(task: task.taskIdentifier, tag: tag, for: scope, legacyTasks: legacyTasks) else { continue }
+                // Wait for cancellation, but don't keep the partial transfer.
+                _ = await task.cancelByProducingResumeData()
+            }
+        }
+
         func liveIdentifiers() async -> Set<Int> {
             Set(await session.allTasks.map(\.taskIdentifier))
         }

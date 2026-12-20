@@ -152,6 +152,17 @@ extension DownloadEngine {
             }
         }
 
+        /// Stop only this scope's queue, even if another profile is loaded.
+        /// A missing file needs no write. Tagged tasks can still be cancelled.
+        func stopForSignOut(_ scope: DownloadScope) -> Set<Int> {
+            var state = load(scope)
+            guard state.waitingDownloads?.isEmpty == false || state.records.values.contains(where: { $0.localStatus.isActive })
+            else { return [] }
+            let tasks = state.stopForSignOut()
+            save(state, to: scope)
+            return tasks
+        }
+
         /// Writes the scope's state, logging a failure.
         func save(_ state: DownloadStoreFile, to scope: DownloadScope) {
             do {

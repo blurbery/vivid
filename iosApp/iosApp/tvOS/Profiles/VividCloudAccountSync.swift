@@ -211,12 +211,16 @@ final class VividCloudAccountSync {
                     profiles: profileResets, servers: vault.serverTombstones ?? [:], writer: preferences.writer
                 )
                 var homeDeletions = vault.removeDeletedAccounts(writer: preferences.writer)
-                for account in store.accounts
-                where vault.tombstones[VividCloudAccountIdentity.key(for: account)] != nil
-                    && !signedInAfterDeletion(VividCloudAccountIdentity.key(for: account), in: vault) {
-                    try preferences.removeAccountPreferences(
-                        account, deletedAt: vault.tombstones[VividCloudAccountIdentity.key(for: account)]?.deletedAt)
+                // The cards stay in the store until applyCloudVault. Only a
+                // surviving card should keep shared local settings alive.
+                let deleting = Set(store.accounts.map { VividCloudAccountIdentity.key(for: $0) }.filter {
+                    vault.tombstones[$0] != nil && !signedInAfterDeletion($0, in: vault)
+                })
+                for account in store.accounts {
                     let identity = VividCloudAccountIdentity.key(for: account)
+                    guard deleting.contains(identity) else { continue }
+                    try preferences.removeAccountPreferences(
+                        account, deletedAt: vault.tombstones[identity]?.deletedAt, deleting: deleting)
                     homeDeletions[identity, default: [:]].merge(preferences.homeDeletions(for: account)) { _, local in local }
                 }
 

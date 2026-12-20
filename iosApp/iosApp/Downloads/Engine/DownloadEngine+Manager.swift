@@ -90,6 +90,7 @@ final class DownloadManager {
     @ObservationIgnored var deviceMonitoringSoonRefreshes = false
     /// A pass is sending progress and reading watched state.
     @ObservationIgnored var deviceMonitoringRefreshing = false
+    @ObservationIgnored private var signingOut = false
     @ObservationIgnored private var holdingEvents = true
     @ObservationIgnored private var heldEvents: [DownloadEngine.TransferEvent] = []
     @ObservationIgnored private var completionHandler: (() -> Void)?
@@ -202,6 +203,7 @@ final class DownloadManager {
     func activateScopeIfNeeded() async -> Bool {
         let serverId = ServerRegistry.shared.activeServerId ?? ""
         let profileId = await TokenStore.shared.getProfileId() ?? ""
+        guard !signingOut else { return false }
         guard !serverId.isEmpty, !profileId.isEmpty else {
             deactivate()
             releaseHeldEvents()
@@ -362,14 +364,32 @@ final class DownloadManager {
         handOffMode = false
     }
 
-    /// Cancels running transfers and forgets the scope. Files on disk stay.
-    func clearForSignOut() {
-        for record in file.records.values where record.localStatus == .downloading {
-            guard let task = record.taskIdentifier else { continue }
-            intentionalCancels.insert(task)
-            Task { await transfers.cancel(task) }
+    /// Order background completions with saves and sign-out so a late
+    /// read-modify-write cannot put a stopped task back in the queue.
+    func enqueueStoreChange(_ change: @escaping @MainActor () async -> Void) {
+        let previous = saveChain
+        saveChain = Task { @MainActor in
+            await previous?.value
+            await change()
+        }
+    }
+
+    /// A switch may have selected the departing scope without loading its
+    /// records yet. Read its own file after pending saves, never the previous
+    /// profile's in-memory task identifiers.
+    func clearForSignOut(scope: DownloadScope?) async {
+        signingOut = true
+        defer {
+            signingOut = false
+            releaseHeldEvents()
         }
         deactivate()
+        guard let scope else { return }
+        enqueueStoreChange { [transfers] in
+            let tasks = await DownloadEngine.Store.shared.stopForSignOut(scope)
+            await transfers.cancelForSignOut(scope, legacyTasks: tasks)
+        }
+        await saveChain?.value
     }
 
     /// The system's handler for a background session relaunch, called once

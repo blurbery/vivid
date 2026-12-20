@@ -3,6 +3,23 @@ import XCTest
 
 final class VividCloudPreferenceTests: XCTestCase {
     @MainActor
+    func testSharedProfileOnlySurvivesIfAnotherCardRemains() {
+        let profile = UserProfile(id: "profile", name: "viewer", avatarEmoji: nil, hasPin: false, isChild: false, isPrimary: true)
+        func card(_ id: String, server: String = "server") -> TVSavedAccount {
+            TVSavedAccount(id: id, serverID: server, userID: id, username: id, profile: profile, requiresLogin: false)
+        }
+        let a = card("a"), b = card("b"), other = card("c", server: "other")
+        let accounts = [a, b, other]
+        func stillUsed(_ card: TVSavedAccount, deleting: [TVSavedAccount]) -> Bool {
+            VividCloudPreferences.stillUsesProfile(of: card, accounts: accounts,
+                deleting: Set(deleting.map { VividCloudAccountIdentity.key(for: $0) }))
+        }
+        XCTAssertTrue(stillUsed(a, deleting: [a]))
+        XCTAssertFalse(stillUsed(a, deleting: [a, b]))
+        XCTAssertFalse(stillUsed(b, deleting: [a, b]))
+    }
+
+    @MainActor
     func testFailedDeletionDoesNotAdvanceTheLayoutLifetimeDuringRecapture() throws {
         let key = "tvos.homeSections.v2.server.profile"
         let name = "defaults|" + key

@@ -3,6 +3,26 @@ import XCTest
 
 @MainActor
 final class PlayerSettingsTests: XCTestCase {
+    func testRemovalResetsNextUpEvenWhenALegacyValueIsImported() throws {
+        let name = "player-removal-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let settings = PlayerSettings(defaults: defaults)
+        // Exercise the same legacy fallback as tvOS, even on a signed-out test host.
+        let scope = PlayerSettings.currentScopeIdentifier
+        defaults.set(scope, forKey: "player.legacyMigrationOwner")
+        defaults.set(false, forKey: "player.autoPlayNextEpisode")
+        if let scope {
+            defaults.removeObject(forKey: "player.serverDeviceSettings.\(scope).autoPlayNext")
+        } else {
+            // Without a profile the registered bare key shadows the legacy key.
+            defaults.set(false, forKey: "autoPlayNext")
+        }
+        settings.reloadAfterRemoval()
+        XCTAssertTrue(settings.autoPlayNextEpisode)
+        XCTAssertFalse(defaults.bool(forKey: "player.autoPlayNextEpisode"))
+    }
+
     func testCompletionAtNinetyPercent() {
         for duration in [30.0, 60, 1_800, 7_200] {
             XCTAssertFalse(PlaybackCompletionPolicy.isComplete(position: duration * 0.899, duration: duration))

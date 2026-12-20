@@ -748,7 +748,8 @@ final class VividCloudPreferences {
     /// runs for a deletion that arrived through the vault. A watchlist
     /// changed on this device after that time is kept and still sent.
     @discardableResult
-    func removeAccountPreferences(_ account: TVSavedAccount, deletedAt: Date? = nil) throws -> Date {
+    func removeAccountPreferences(_ account: TVSavedAccount, deletedAt: Date? = nil,
+                                  deleting: Set<String> = []) throws -> Date {
         try load()
         let defaults = defaultsKeys(accounts: [account])
         let credentials = credentialKeys(accounts: [account])
@@ -790,7 +791,7 @@ final class VividCloudPreferences {
                 pending.note(TraktTokenVault.key(scope))
             }
         }
-        if !profile.isEmpty { removeLocalState(account, profile: profile) }
+        if !profile.isEmpty { removeLocalState(account, profile: profile, deleting: deleting) }
         if !profile.isEmpty { StudiosNetworksStore.removeCache(server: account.serverID, profile: profile) }
         if !profile.isEmpty { HomeCollectionsStore.removeCache(server: account.serverID, profile: profile) }
         if !profile.isEmpty { HomeSeriesBackdrops.removeCache(server: account.serverID, profile: profile) }
@@ -804,7 +805,7 @@ final class VividCloudPreferences {
     /// menu and card cache with its queued writes, the provider's local
     /// setting rows, sync's own observations, and the player and download
     /// preferences. Safe to run again.
-    private func removeLocalState(_ account: TVSavedAccount, profile: String) {
+    private func removeLocalState(_ account: TVSavedAccount, profile: String, deleting: Set<String>) {
         let plugin = Self.pluginScope(server: account.serverID, user: account.userID, profile: profile)
         OpenSubtitlesSelectionMemory.shared.clear(scope: plugin)
         MDBListSyncStore.forget(scope: plugin)
@@ -814,12 +815,10 @@ final class VividCloudPreferences {
         }
         // Another saved card can use the same server and profile, and
         // these are kept per server and profile, so they stay for it.
-        let stillUsed = TVSavedAccountStore.shared.accounts.contains {
-            $0.id != account.id && $0.serverID == account.serverID && $0.profile?.id == profile
-        }
+        let stillUsed = Self.stillUsesProfile(of: account, accounts: TVSavedAccountStore.shared.accounts, deleting: deleting)
         guard !stillUsed else { return }
         Self.forgetSettingObservations(serverID: account.serverID, profileID: profile)
-        UICustomizationPreferences.forget(serverID: account.serverID, profileID: profile)
+        UICustomizationPreferences.shared.forget(serverID: account.serverID, profileID: profile)
         SiloLocalInterfaceSettings.forget(serverId: account.serverID, profileId: profile)
         // The player and download preferences are kept under the server's
         // main address, which is read here while the server is still saved.
@@ -828,6 +827,13 @@ final class VividCloudPreferences {
                 serverURL: server.url, profileID: profile, deviceID: AppleDeviceIdentity.current.id) else { return }
         PlayerSettings.shared.forget(scopeID: scope)
         DownloadSettings.shared.forget(scope: scope)
+    }
+
+    static func stillUsesProfile(of account: TVSavedAccount, accounts: [TVSavedAccount], deleting: Set<String>) -> Bool {
+        accounts.contains {
+            $0.id != account.id && $0.serverID == account.serverID && $0.profile?.id == account.profile?.id
+                && !deleting.contains(VividCloudAccountIdentity.key(for: $0))
+        }
     }
 
     /// Removes what sync last observed, and any edit mark, for every

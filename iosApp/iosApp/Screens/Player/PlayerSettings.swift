@@ -750,8 +750,15 @@ extension PlayerSettings {
         remove()
         guard Self.currentScopeIdentifier == scopeID else { return }
         // Loading writes each value back, so the keys are removed again.
-        loadSavedSettings()
+        reloadAfterRemoval()
         remove()
+    }
+
+    func reloadAfterRemoval() {
+        loadSavedSettings()
+        // Loading can import the unscoped Next Up choice. Reset it before
+        // forget removes the keys written by the property observers.
+        autoPlayNextEpisode = true
     }
 }
 

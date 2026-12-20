@@ -689,6 +689,48 @@ final class InterfacePreferencesTests: XCTestCase {
 
     // MARK: Removing a profile
 
+    func testRemovalDuringCapabilitiesCannotRestoreAnOfflineEdit() async throws {
+        let storage = freshStorage()
+        let transport = ScriptedTransport()
+        transport.onPut = { _, _, _, _ in throw Self.offline }
+        let store = makeStore(storage, transport, start: .supported)
+        store.setCardPresentation(Self.artwork)
+        try await eventually { !store.isSaving }
+        transport.onCapabilities = {
+            store.forget(serverID: "server", profileID: "profile")
+        }
+        await store.refresh()
+        transport.onCapabilities = nil
+        XCTAssertNil(storage.data(forKey: Self.mobileKey))
+        XCTAssertEqual(store.cardPresentation, .standard)
+        XCTAssertEqual(transport.puts.count, 1)
+    }
+
+    func testRemovalInvalidatesQueuedWorkEvenIfTheIdentityReturns() async throws {
+        let storage = freshStorage()
+        let transport = ScriptedTransport()
+        let release = transport.holdFirstPut()
+        var edits = 0
+        let store = UICustomizationPreferences(
+            storage: storage, transport: transport, activeCacheKey: { Self.mobileKey },
+            activeIdentity: { Self.identity(family: "mobile") }, capabilityState: .supported,
+            noteEdit: { _, _ in edits += 1 }
+        )
+        store.setCardPresentation(Self.artwork)
+        store.resetCardPresentationToInherited()
+        try await eventually { transport.putsStarted == 1 }
+        store.forget(serverID: "server", profileID: "another")
+        XCTAssertTrue(store.isSaving)
+        store.forget(serverID: "server", profileID: "profile")
+        XCTAssertFalse(store.isSaving)
+        store.restoreCachedPreferences()
+        release()
+        try await eventually { transport.putsFinished == 1 && !store.isSaving }
+        XCTAssertEqual(edits, 0)
+        XCTAssertTrue(transport.deletes.isEmpty)
+        XCTAssertNil(storage.data(forKey: Self.mobileKey))
+    }
+
     /// Removing a profile removes its cached menu and cards with the write
     /// still queued for them, in both stores, so adding it again sends
     /// nothing old. Another profile's cache stays.
@@ -705,7 +747,7 @@ final class InterfacePreferencesTests: XCTestCase {
                       "vivid.uiCustomization.other.profile.mobile"]
         for key in others + [Self.tvKey] { storage.set(Data("{}".utf8), forKey: key) }
 
-        UICustomizationPreferences.forget(serverID: "server", profileID: "profile", suite: suite, standard: standard)
+        store.forget(serverID: "server", profileID: "profile")
 
         for defaults in [suite, standard] {
             XCTAssertNil(defaults.data(forKey: Self.mobileKey))
@@ -884,6 +926,7 @@ private final class ScriptedTransport: InterfaceSettingsTransport {
         let identity: HTTPRequestIdentity
     }
 
+    var onCapabilities: (@MainActor () -> Void)?
     var capabilities: SettingsCapabilitiesResult
     var onRead: @MainActor ([SettingKey]) async throws -> EffectiveSettingValuesResponse = { _ in
         EffectiveSettingValuesResponse(settings: [], revision: SettingKey.revision)
@@ -921,7 +964,8 @@ private final class ScriptedTransport: InterfaceSettingsTransport {
     }
 
     func contractCapabilities(requestIdentity: HTTPRequestIdentity) async -> SettingsCapabilitiesResult {
-        capabilities
+        onCapabilities?()
+        return capabilities
     }
 
     func effectiveValues(for keys: [SettingKey], requestIdentity: HTTPRequestIdentity) async throws -> EffectiveSettingValuesResponse {

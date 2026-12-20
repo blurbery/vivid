@@ -274,6 +274,20 @@ struct DownloadStoreFile: Codable, Sendable {
     var pendingServerDeletes: [String]?
     var waitingDownloads: [WaitingDownload]? = nil
 
+    /// Keep the rows so reconciliation cannot rediscover them as new
+    /// downloads. Only an explicit resume should start them again.
+    mutating func stopForSignOut() -> Set<Int> {
+        var tasks = Set<Int>()
+        for (id, var record) in records where record.localStatus.isActive {
+            if let task = record.taskIdentifier { tasks.insert(task) }
+            record.taskIdentifier = nil
+            record.localStatus = .paused
+            records[id] = record
+        }
+        waitingDownloads = nil
+        return tasks
+    }
+
     enum CodingKeys: String, CodingKey {
         case version, records, subscriptions, capability, capabilityFetchedAt, progressQueue, progressCursor
         case localProgress, progressBootstrap, pendingServerDeletes, waitingDownloads

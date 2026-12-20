@@ -807,7 +807,8 @@ To remove one, touch and hold it (press and hold on Apple TV), then choose Remov
 
 Only the text is kept, up to 100 characters, in the app's standard defaults on this device (on Apple TV, for the native tvOS user).
 The list isn't synced through iCloud or sent anywhere, though running a saved search again sends it like any other search, and each saved profile only sees its own.
-Deleting a saved profile removes its searches, and a profile deleted on another device loses them the next time Search opens.
+Deleting a saved profile clears its searches on this device and on other devices when they receive the deletion.
+When Search opens, it also clears any searches left behind for profiles that are no longer saved.
 
 The list is in [RecentSearches](../iosApp/iosApp/Screens/Search/RecentSearches.swift) and is shown by [SearchView](../iosApp/iosApp/Screens/Search/SearchPage.swift).
 `RecentSearchesTests` cover the order, the limit, repeats and that profiles keep their own searches.
@@ -869,7 +870,8 @@ The last five are kept per server and profile, so they stay while another saved 
 The player and download preferences are found by the server's main address, so they are removed only while the server is still saved.
 Downloaded media, Apple TV's shared skip-marker switch and the settings saved without a profile are not touched.
 Disconnecting OpenSubtitles on another device removes the files remembered for that profile here when the disconnect arrives, whether or not the profile is active.
-On iPhone and iPad, a completed sign-out (Sign Out, deleting the active profile, or a sign-out or deletion from another device) cancels the departing account's running downloads and anything it had queued, as an expired session already did.
+On iPhone and iPad, signing out, deleting the active profile or receiving either change from another device stops that profile's transfers.
+Vivid pauses unfinished downloads so they won't restart when you sign back in, and clears episodes still waiting for a free slot on Silo.
 Files already downloaded stay, and switching profiles still lets running downloads finish.
 Removing a server also records a server deletion, so profiles held only on another device are removed when they next sync.
 Vivid resets the saved Home layouts for deleted profiles found only in the vault before dropping their account records.
@@ -1083,7 +1085,8 @@ The chosen file is also kept for that title and file version on this device, for
 While an OpenSubtitles file is the main subtitle, Subtitle Delay (at the top of the iPhone and iPad Subtitles popover, and in the Apple TV subtitle and sync panels) sets that file's own offset, up to 10 seconds either way, and the offset is kept with the remembered file; other subtitles keep the normal delay, and a different file starts at zero.
 Apple TV offers 100 ms steps within 2 seconds and 500 ms steps beyond.
 Apple TV keeps these in Caches, so tvOS may clear them to free space, in which case the title falls back to its normal subtitle choice.
-Choosing another subtitle, Off or Auto forgets it, and disconnecting removes them all.
+Choosing another subtitle, Off or Auto forgets the file for that title.
+Disconnecting OpenSubtitles or deleting the saved profile clears all its remembered subtitles here and on other devices when they sync.
 Live account downloads, subtitle timing and external playback routes still require device verification.
 
 Connect validates the API key and shows Connected without waiting for watchlist work.
