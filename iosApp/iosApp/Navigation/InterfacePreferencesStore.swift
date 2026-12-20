@@ -59,7 +59,8 @@ final class UICustomizationPreferences {
             storage: .shared,
             transport: VividUICustomizationTransport(),
             activeCacheKey: { liveIdentity().map(cacheKey(for:)) },
-            activeIdentity: { liveIdentity() }
+            activeIdentity: { liveIdentity() },
+            noteEdit: { VividCloudPreferences.noteSettingEdit($0, key: $1) }
         )
     }()
 
@@ -80,6 +81,9 @@ final class UICustomizationPreferences {
     @ObservationIgnored private let transport: any InterfaceSettingsTransport
     @ObservationIgnored private let activeCacheKey: @MainActor () -> String?
     @ObservationIgnored private let activeIdentity: @MainActor () -> HTTPRequestIdentity?
+    /// Told once a change or reset the person made is saved, so iCloud sync
+    /// dates it as theirs instead of taking another device's older value.
+    @ObservationIgnored private let noteEdit: @MainActor (HTTPRequestIdentity, SettingKey) -> Void
     @ObservationIgnored private var refreshGeneration = 0
     @ObservationIgnored private var editCount = 0
     @ObservationIgnored private var queueTail: Task<Void, Never>?
@@ -95,12 +99,14 @@ final class UICustomizationPreferences {
         transport: any InterfaceSettingsTransport,
         activeCacheKey: @escaping @MainActor () -> String?,
         activeIdentity: @escaping @MainActor () -> HTTPRequestIdentity?,
-        capabilityState: UICustomizationCapabilityState = .checking
+        capabilityState: UICustomizationCapabilityState = .checking,
+        noteEdit: @escaping @MainActor (HTTPRequestIdentity, SettingKey) -> Void = { _, _ in }
     ) {
         self.storage = storage
         self.transport = transport
         self.activeCacheKey = activeCacheKey
         self.activeIdentity = activeIdentity
+        self.noteEdit = noteEdit
         self.capabilityState = capabilityState
         loadDocument(for: activeCacheKey())
     }
@@ -416,6 +422,7 @@ final class UICustomizationPreferences {
                     write.value, for: key, scope: .profileClient,
                     mutationId: write.mutationId, requestIdentity: context.identity
                 )
+                store.noteEdit(context.identity, key)
                 guard store.isCurrent(context) else { return }
                 if store.pendingWrites[key.rawValue]?.mutationId == write.mutationId {
                     store.pendingWrites[key.rawValue] = nil
@@ -489,6 +496,7 @@ final class UICustomizationPreferences {
     ) async {
         guard pendingDeletes[identity]?.operationId == delete.operationId else { return }
         guard scope == .profileDevice else {
+            noteEdit(context.identity, key)
             pendingDeletes[identity] = nil
             writeDocument()
             setKeyError(key, nil)

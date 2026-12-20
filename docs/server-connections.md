@@ -878,6 +878,17 @@ The Calendar's Trending filter syncs per server and profile, while the lists sta
 Before fetching iCloud records, Vivid notes each filter's local edit count.
 It captures the preferences again after each fetch, keeping the original counts through save conflicts.
 After applying account changes, Vivid reads each remaining filter again before merging.
+Every other synced default is read again at the same point, so one changed or reset while the sync waited is dated then and isn't replaced by another device's value.
+A change that ends on the value the sync first read can't be told from no change, except for the Trending filter, which counts its edits.
+The Tab Bar switches (Downloads, Calendar and swapping Search with Profile) are saved in the standard defaults only, so sync reads that copy first and brings the App Group copy back in step.
+The top menu and card presentation are kept per kind of device: iPhone, iPad and Apple TV each have their own vault entry, named with the device family.
+The entry older builds shared between every kind of device is read once, to seed a family that has no entry yet and no different menu of its own, and is never written again.
+A device's own override of the menu or cards stays on that device: it isn't uploaded as the family's value, and a value from the vault never replaces it.
+A menu or card change is marked when it is saved, so it is dated as an edit even on a profile whose settings this device hasn't read before.
+On Silo the menu and cards are read apart from the server's settings, so they still sync while the Silo server is unreachable or answers with an error.
+A preference that arrives before its saved profile does (for example while the household record can't be read) stays in the vault and out of the device's own ledger until the profile is saved here, then it is applied.
+It is never read as deleted in between.
+A device that holds only some of the saved profiles keeps the others' places in the saved order, and only a move, a new profile or a deletion made on a device changes it.
 A different value since the latest capture or a changed count since the first gives the local filter a fresh timestamp, even if the viewer changed it back.
 A second Silo account has its own settings; an Emby account does not inherit a Silo account’s keys or settings.
 Plugin reads and edits pause while the active server/profile does not match the selected saved account.

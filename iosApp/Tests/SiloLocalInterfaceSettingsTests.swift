@@ -57,6 +57,27 @@ final class SiloLocalInterfaceSettingsTests: XCTestCase {
         XCTAssertEqual(response.value(for: .uiCardPresentation)?.source, .contractDefault)
     }
 
+    /// iCloud sync reads the menu and cards apart from the server's
+    /// settings, so a Silo server that is unreachable or answers 404 no
+    /// longer keeps them from syncing.
+    func testASiloServerErrorStillLetsTheMenuSync() async throws {
+        SettingsStubProtocol.reset(mode: .normal)
+        let api = try await makeSiloAPI()
+        _ = try await api.putValue(key: .navPrimaryMenu, scope: .profileClient, value: Self.menu,
+                                   mutationId: newSettingMutationId())
+        SettingsStubProtocol.reset(mode: .serverTooOld)
+        let keys: [SettingKey] = [.navPrimaryMenu, .uiCardPresentation, .catalogMetadataLanguage]
+
+        let rows = try await VividCloudPreferencePolicy.sharedSettingRows(keys: keys, serverId: Self.siloServerId) {
+            try await api.getEffectiveValues(keys: $0).settings
+        }
+
+        XCTAssertEqual(rows.first { $0.key == SettingKey.navPrimaryMenu.rawValue }?.value, Self.menu)
+        XCTAssertEqual(rows.first { $0.key == SettingKey.navPrimaryMenu.rawValue }?.scope, .profileClient)
+        XCTAssertNotNil(rows.first { $0.key == SettingKey.uiCardPresentation.rawValue })
+        XCTAssertNil(rows.first { $0.key == SettingKey.catalogMetadataLanguage.rawValue })
+    }
+
     func testSiloPlaybackWritesStillGoToTheServer() async throws {
         SettingsStubProtocol.reset(mode: .normal)
         let api = try await makeSiloAPI()

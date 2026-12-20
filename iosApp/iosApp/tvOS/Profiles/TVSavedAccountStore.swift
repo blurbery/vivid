@@ -1126,9 +1126,10 @@ final class TVSavedAccountStore {
         guard !busy else { return false }
         let sorted = VividCloudPreferencePolicy.ordered(accounts.map(\.id), preferred: ids)
         let byID = Dictionary(uniqueKeysWithValues: accounts.map { ($0.id, $0) })
-        let order = VividCloudAccountOrder.values(for: sorted.compactMap { byID[$0] })
+        let ordered = sorted.compactMap { byID[$0] }
+        let order = VividCloudAccountOrder.values(for: ordered)
         do {
-            try VividCloudPreferences.shared.setAccountOrder(legacy: order.legacy, full: order.full)
+            try VividCloudPreferences.shared.setAccountOrder(ordered)
         } catch {
             self.error = String(localized: "Couldn’t save the profile order. Try again.")
             return false

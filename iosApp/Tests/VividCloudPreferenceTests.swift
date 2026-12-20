@@ -339,3 +339,402 @@ extension VividCloudPreferenceTests {
         XCTAssertEqual(told, 2)
     }
 }
+
+// MARK: - Settings sync safety
+
+extension VividCloudPreferenceTests {
+    private func stores() throws -> (suite: UserDefaults, standard: UserDefaults) {
+        let names = ["cloud-prefs-suite-\(UUID().uuidString)", "cloud-prefs-standard-\(UUID().uuidString)"]
+        addTeardownBlock { names.forEach { UserDefaults().removePersistentDomain(forName: $0) } }
+        return (try XCTUnwrap(UserDefaults(suiteName: names[0])), try XCTUnwrap(UserDefaults(suiteName: names[1])))
+    }
+
+    private func entry(_ byte: UInt8?, at time: TimeInterval, writer: String = "phone") -> VividCloudPreference {
+        VividCloudPreference(value: byte.map { Data([$0]) }, modifiedAt: Date(timeIntervalSince1970: time), writer: writer)
+    }
+
+    /// Finding 01. The Tab Bar switches are edited in the standard defaults
+    /// only. After another device's value was written to both stores, the
+    /// App Group copy went stale and the next upload carried it.
+    func testTabBarSwitchChangedAfterARemoteValueIsWhatUploads() throws {
+        let (suite, standard) = try stores()
+        let scope = Data("server|profile".utf8).base64EncodedString()
+        for base in ["vivid.mobile.showCalendarTab", "vivid.mobile.showDownloadsTab", "vivid.mobile.swapMenuUtilities"] {
+            let key = "\(base).profile.\(scope)"
+            XCTAssertTrue(VividCloudPreferencePolicy.isAppStorageDefault(key))
+            // A value from another device is written to both stores.
+            suite.set(true, forKey: key)
+            standard.set(true, forKey: key)
+            // The person flips the switch, then flips it back, then off again.
+            for flipped in [false, true, false] {
+                standard.set(flipped, forKey: key)
+                let read = VividCloudPreferencePolicy.storedDefault(key, suite: suite, standard: standard) as? Bool
+                XCTAssertEqual(read, flipped, base)
+                XCTAssertEqual(suite.object(forKey: key) as? Bool, flipped, "the mirror is repaired")
+            }
+            // Only one store holds it: an older build's value is still read.
+            standard.removeObject(forKey: key)
+            suite.set(true, forKey: key)
+            XCTAssertEqual(VividCloudPreferencePolicy.storedDefault(key, suite: suite, standard: standard) as? Bool, true)
+        }
+        // Every other synced default still reads the App Group copy first.
+        let layout = "tvos.homeCards.v1.server.profile"
+        XCTAssertFalse(VividCloudPreferencePolicy.isAppStorageDefault(layout))
+        suite.set("group", forKey: layout)
+        standard.set("standard", forKey: layout)
+        XCTAssertEqual(VividCloudPreferencePolicy.storedDefault(layout, suite: suite, standard: standard) as? String, "group")
+        XCTAssertEqual(suite.string(forKey: layout), "group")
+    }
+
+    /// Finding 02. Emby and Jellyfin answer every setting on the device, so
+    /// one read is enough. On Silo the server's part may fail without
+    /// taking the on-device menu and cards with it.
+    @MainActor
+    func testSiloServerFailureStillReturnsTheInterfaceRows() async throws {
+        let keys: [SettingKey] = [.navPrimaryMenu, .uiCardPresentation, .catalogMetadataLanguage]
+        func row(_ key: SettingKey) -> EffectiveSettingValue {
+            EffectiveSettingValue(key: key.rawValue, value: .string(key.rawValue), source: .contractDefault)
+        }
+        var asked: [[SettingKey]] = []
+        let offline: ([SettingKey]) async throws -> [EffectiveSettingValue] = { keys in
+            asked.append(keys)
+            guard keys.allSatisfy({ SiloLocalInterfaceSettings.owns($0) }) else { throw URLError(.notConnectedToInternet) }
+            return keys.map(row)
+        }
+        let silo = try await VividCloudPreferencePolicy.sharedSettingRows(keys: keys, serverId: "silo", fetch: offline)
+        XCTAssertEqual(Set(silo.map(\.key)), ["nav.primary_menu", "ui.card_presentation"])
+        XCTAssertEqual(asked.count, 2, "the interface settings are read apart from the server's")
+
+        let online = try await VividCloudPreferencePolicy.sharedSettingRows(keys: keys, serverId: "silo") { $0.map(row) }
+        XCTAssertEqual(Set(online.map(\.key)), Set(keys.map(\.rawValue)))
+
+        // Other providers keep one read, and its failure is still reported.
+        asked = []
+        do {
+            _ = try await VividCloudPreferencePolicy.sharedSettingRows(keys: keys, serverId: "emby:server", fetch: offline)
+            XCTFail("An Emby read that fails must throw")
+        } catch {}
+        XCTAssertEqual(asked, [keys])
+    }
+
+    /// Finding 03. The menu and card entries are named per device family.
+    @MainActor
+    func testMenuAndCardEntriesAreNamedPerDeviceFamily() {
+        for server in ["silo", "emby:server"] {
+            for key in ["nav.primary_menu", "ui.card_presentation"] {
+                let shared = VividCloudPreferences.settingName(serverId: server, profileId: "p", key: key)
+                let names = ["mobile", "tablet", "tv"].map {
+                    VividCloudPreferences.settingName(serverId: server, profileId: "p", key: key, family: $0)
+                }
+                XCTAssertEqual(Set(names + [shared]).count, 4, "\(server) \(key)")
+                // Deleting a profile matches its entries by this prefix.
+                for name in names { XCTAssertTrue(name.hasPrefix(shared + "|")) }
+            }
+            // Settings that follow the profile keep the name they always had.
+            XCTAssertEqual(
+                VividCloudPreferences.settingName(serverId: server, profileId: "p", key: "catalog.metadata_language", family: "tv"),
+                VividCloudPreferences.settingName(serverId: server, profileId: "p", key: "catalog.metadata_language"))
+        }
+        // The names older builds wrote are unchanged, so their data stays readable.
+        XCTAssertEqual(VividCloudPreferences.settingName(serverId: "emby:server", profileId: "p", key: "nav.primary_menu"),
+                       "setting|" + Data("emby:server|p".utf8).base64EncodedString() + "|nav.primary_menu")
+        XCTAssertEqual(VividCloudPreferences.settingName(serverId: "silo", profileId: "p", key: "nav.primary_menu"),
+                       "vivid-setting|" + Data("silo|p".utf8).base64EncodedString() + "|nav.primary_menu")
+    }
+
+    /// Finding 03, the migration. The entry older builds shared between
+    /// every kind of device seeds a family once, and never replaces a
+    /// different menu this device already has.
+    func testSharedMenuEntrySeedsAFamilyOnceAndKeepsADifferentLocalMenu() {
+        let now = Date(timeIntervalSince1970: 500)
+        let phoneMenu = Data([1]), tvMenu = Data([2]), defaultMenu = Data([0])
+        let shared = VividCloudPreference(value: tvMenu, modifiedAt: Date(timeIntervalSince1970: 200), writer: "tv")
+        func capture(_ value: Data, scope: SettingScope?, observed: Data? = nil, entry: VividCloudPreference? = nil,
+                     legacy: (entry: VividCloudPreference?, observed: Data?)?) -> (entry: VividCloudPreference?, observed: Data?) {
+            VividCloudPreferencePolicy.capturedSetting(value: value, scope: scope, observed: observed, edited: false,
+                                                       entry: entry, legacy: legacy, now: now, writer: "me")
+        }
+
+        // An Apple TV that last wrote the shared entry keeps it, date included.
+        let tv = capture(tvMenu, scope: .profileClient, legacy: (shared, tvMenu))
+        XCTAssertEqual(tv.entry, shared)
+
+        // An iPhone whose own menu differs keeps that menu. It gets the
+        // lowest priority, as an untouched menu always has.
+        let phone = capture(phoneMenu, scope: .profileClient, legacy: (shared, phoneMenu))
+        XCTAssertEqual(phone.entry, VividCloudPreference(value: phoneMenu, modifiedAt: .distantPast, writer: "me"))
+        XCTAssertEqual(phone.observed, phoneMenu)
+
+        // An iPhone whose menu changed since the old observation: the edit is dated now.
+        let edited = capture(phoneMenu, scope: .profileClient, legacy: (shared, Data([9])))
+        XCTAssertEqual(edited.entry, VividCloudPreference(value: phoneMenu, modifiedAt: now, writer: "me"))
+
+        // A device with no menu of its own takes the shared one, once.
+        let fresh = capture(defaultMenu, scope: nil, legacy: (shared, nil))
+        XCTAssertEqual(fresh.entry, shared)
+        XCTAssertEqual(fresh.observed, defaultMenu)
+
+        // After that the shared entry is never read again, whatever an
+        // older build on another device writes to it.
+        let later = VividCloudPreference(value: Data([7]), modifiedAt: Date(timeIntervalSince1970: 900), writer: "old-tv")
+        let second = capture(phoneMenu, scope: .profileClient, observed: phoneMenu, entry: phone.entry, legacy: (later, phoneMenu))
+        XCTAssertEqual(second.entry, phone.entry)
+
+        // A removed profile's shared entry seeds nothing.
+        let removed = VividCloudPreference(value: nil, modifiedAt: Date(timeIntervalSince1970: 200), writer: "tv")
+        XCTAssertNil(capture(defaultMenu, scope: nil, legacy: (removed, nil)).entry)
+
+        // Settings that follow the profile have no shared entry to migrate.
+        XCTAssertNil(capture(defaultMenu, scope: nil, legacy: nil).entry)
+    }
+
+    /// Finding 04. A menu changed before this device ever observed it must
+    /// beat an older value from another device.
+    func testAMenuEditedBeforeTheFirstObservationBeatsAnOlderRemoteValue() {
+        let now = Date(timeIntervalSince1970: 500)
+        let name = "setting|scope|nav.primary_menu|mobile"
+        let remote = entry(2, at: 200, writer: "other")
+        func merged(edited: Bool, entry: VividCloudPreference?) -> VividCloudPreference? {
+            let captured = VividCloudPreferencePolicy.capturedSetting(
+                value: Data([1]), scope: .profileClient, observed: nil, edited: edited, entry: entry, now: now, writer: "me")
+            XCTAssertEqual(captured.observed, Data([1]))
+            return VividCloudPreferencePolicy.merge(captured.entry.map { [name: $0] } ?? [:], [name: remote])[name]
+        }
+        let mine = VividCloudPreference(value: Data([1]), modifiedAt: now, writer: "me")
+        // The vault's entry had already arrived for this inactive profile.
+        XCTAssertEqual(merged(edited: true, entry: remote), mine)
+        // Nothing had arrived yet: the edit is still dated, not a bootstrap value.
+        XCTAssertEqual(merged(edited: true, entry: nil), mine)
+        // An untouched installation keeps the lowest priority.
+        XCTAssertEqual(merged(edited: false, entry: remote), remote)
+        XCTAssertEqual(merged(edited: false, entry: nil), remote)
+        // An edit that ends on the value already recorded is still the person's choice.
+        let same = VividCloudPreferencePolicy.capturedSetting(
+            value: Data([2]), scope: .profileClient, observed: Data([2]), edited: true, entry: remote, now: now, writer: "me")
+        XCTAssertEqual(same.entry, VividCloudPreference(value: Data([2]), modifiedAt: now, writer: "me"))
+    }
+
+    /// Finding 04. The mark is kept per server, profile and device family.
+    @MainActor
+    func testASettingEditIsMarkedForItsOwnProfileAndFamily() throws {
+        let (defaults, _) = try stores()
+        let identity = HTTPRequestIdentity(serverId: "emby:server", serverURL: "http://test.invalid", profileId: "p", clientFamily: "tv")
+        VividCloudPreferences.noteSettingEdit(identity, key: .navPrimaryMenu, defaults: defaults)
+        let name = VividCloudPreferences.settingName(serverId: "emby:server", profileId: "p", key: "nav.primary_menu", family: "tv")
+        XCTAssertEqual(defaults.dictionaryRepresentation().keys.filter { $0.hasPrefix("vivid.cloud.edited.") },
+                       ["vivid.cloud.edited." + name])
+    }
+
+    /// Finding E. A device's own override is neither sent as the family's
+    /// value nor replaced by it.
+    func testADeviceOverrideStaysOnItsDevice() {
+        let family = entry(1, at: 100)
+        let observed = Data([1])
+        let captured = VividCloudPreferencePolicy.capturedSetting(
+            value: Data([9]), scope: .profileDevice, observed: observed, edited: false, entry: family, writer: "me")
+        XCTAssertEqual(captured.entry, family, "the override is not recorded as an edit")
+        XCTAssertEqual(captured.observed, observed, "nor as the baseline for the family's value")
+        let unseen = VividCloudPreferencePolicy.capturedSetting(
+            value: Data([9]), scope: .profileDevice, observed: nil, edited: false, entry: nil,
+            legacy: (family, observed), writer: "me")
+        XCTAssertNil(unseen.entry, "an override seeds nothing elsewhere")
+        XCTAssertNil(unseen.observed)
+
+        // Clearing the override reveals the family's unchanged value: no new edit.
+        let revealed = VividCloudPreferencePolicy.capturedSetting(
+            value: Data([1]), scope: .profileClient, observed: captured.observed, edited: false,
+            entry: captured.entry, writer: "me")
+        XCTAssertEqual(revealed.entry, family)
+
+        // A value from the vault is never written to a device's own row.
+        XCTAssertNil(VividCloudPreferencePolicy.settingWriteScope(row: .profileDevice, default: .profileClient))
+        XCTAssertNil(VividCloudPreferencePolicy.settingWriteScope(row: nil, default: .profileDevice))
+        XCTAssertEqual(VividCloudPreferencePolicy.settingWriteScope(row: .profileClient, default: .profile), .profileClient)
+        XCTAssertEqual(VividCloudPreferencePolicy.settingWriteScope(row: nil, default: .profileClient), .profileClient)
+        // A profile row is still rewritten at the setting's own scope, as before.
+        XCTAssertEqual(VividCloudPreferencePolicy.settingWriteScope(row: .profile, default: .profileClient), .profileClient)
+        XCTAssertEqual(VividCloudPreferencePolicy.settingWriteScope(row: .profile, default: .profile), .profile)
+        XCTAssertEqual(VividCloudPreferencePolicy.settingWriteScope(row: .account, default: .profile), .account)
+        XCTAssertNil(VividCloudPreferencePolicy.settingWriteScope(row: .profileLibrary, default: .profile))
+    }
+
+    /// Finding C. Preferences can arrive before the household record that
+    /// holds their profile. They must be written once the profile arrives,
+    /// and never read as deleted in between.
+    func testPreferencesReceivedBeforeTheirProfileAreAppliedWhenItArrives() throws {
+        let names = ["defaults|tvos.homeSections.v2.server.member", "defaults|tvos.homeCards.v1.server.member.captions",
+                     "defaults|vivid.mobile.showCalendarTab.profile.c2VydmVyfG1lbWJlcg==",
+                     "keychain|vivid.cloud.credential.seerr.c2VydmVyfG1lbWJlcg=="]
+        let remote = Dictionary(uniqueKeysWithValues: names.enumerated().map { ($1, entry(UInt8($0 + 1), at: 100, writer: "tv")) })
+        let mine = "defaults|tvos.homeCards.v1.server.owner"
+        let own = [mine: entry(9, at: 50)]
+        func capture(_ ledger: [String: VividCloudPreference], stored: (String) -> Data?) -> [String: VividCloudPreference] {
+            var result = ledger
+            for name in names {
+                result[name] = VividCloudPreferencePolicy.capturedDefault(
+                    stored(name), previous: ledger[name], isHomeLayout: HomeLayoutSync.matches(name),
+                    bootstrap: false, writer: "phone")
+            }
+            return result
+        }
+
+        // First pass: the household record can't be read, so the member isn't saved here.
+        let firstMerge = VividCloudPreferencePolicy.merge(own, remote)
+        XCTAssertEqual(Set(firstMerge.keys), Set(names + [mine]), "the vault keeps every entry")
+        var ledger = VividCloudPreferencePolicy.ledger(firstMerge, local: own) { _ in false }
+        XCTAssertEqual(Set(ledger.keys), [mine])
+
+        // The member signs in here by hand before the record is readable:
+        // nothing is stored for them yet, and that is not a deletion.
+        XCTAssertEqual(capture(ledger) { _ in nil }, ledger)
+
+        // Second pass: the member arrives, and every value is written.
+        let secondMerge = VividCloudPreferencePolicy.merge(ledger, remote)
+        for name in names {
+            XCTAssertTrue(VividCloudPreferencePolicy.installsDefault(
+                try XCTUnwrap(secondMerge[name]), ledger: ledger[name], newlyEligible: true, stored: nil), name)
+        }
+        ledger = VividCloudPreferencePolicy.ledger(secondMerge, local: ledger) { _ in true }
+        XCTAssertEqual(ledger, secondMerge)
+
+        // Third pass: quiet. Nothing is written again and nothing is deleted.
+        XCTAssertEqual(capture(ledger) { remote[$0]?.value }, ledger)
+        for name in names {
+            XCTAssertFalse(VividCloudPreferencePolicy.installsDefault(
+                try XCTUnwrap(ledger[name]), ledger: ledger[name], newlyEligible: false, stored: remote[name]?.value))
+        }
+
+        // A real reset afterwards is still a deletion that travels.
+        let reset = capture(ledger) { $0 == names[1] ? nil : remote[$0]?.value }
+        XCTAssertNil(reset[names[1]]?.value)
+        XCTAssertNotNil(reset[names[1]])
+        XCTAssertGreaterThan(try XCTUnwrap(reset[names[1]]).modifiedAt, try XCTUnwrap(remote[names[1]]).modifiedAt)
+        XCTAssertEqual(reset[names[0]], remote[names[0]])
+    }
+
+    /// Finding C, for a ledger an earlier build already filled before the
+    /// profile was saved here: the missing value is still written.
+    func testAnEntryAnEarlierBuildReceivedTooEarlyIsStillApplied() {
+        let received = entry(1, at: 100, writer: "tv")
+        XCTAssertTrue(VividCloudPreferencePolicy.installsDefault(received, ledger: received, newlyEligible: true, stored: nil))
+        // Not over a value already here, a deletion, or for a profile that was already saved.
+        XCTAssertFalse(VividCloudPreferencePolicy.installsDefault(received, ledger: received, newlyEligible: true, stored: Data([5])))
+        XCTAssertFalse(VividCloudPreferencePolicy.installsDefault(received, ledger: received, newlyEligible: false, stored: nil))
+        let deleted = entry(nil, at: 100, writer: "tv")
+        XCTAssertFalse(VividCloudPreferencePolicy.installsDefault(deleted, ledger: deleted, newlyEligible: true, stored: nil))
+        // Entries this device already kept, and other kinds of entry, stay in the ledger.
+        let kept = ["defaults|gone": received, "accountOrder": received, "setting|x|nav.primary_menu": received,
+                    "homeScope|id": received, "watchlist|x": received]
+        XCTAssertEqual(VividCloudPreferencePolicy.ledger(kept, local: ["defaults|gone": received]) { _ in false }, kept)
+    }
+
+    /// Finding K. A default changed or reset while the merge waited is
+    /// read again, so a newer value from another device can't replace it.
+    func testADefaultChangedWhileTheMergeWaitedBeatsTheVaultsCopy() {
+        let key = "tvos.homeCards.v1.server.profile.captions"
+        let name = "defaults|" + key
+        let tab = "vivid.mobile.showCalendarTab.profile.c2VydmVyfHByb2ZpbGU="
+        let untouched = "tvos.homeSpotlight.v1.server.profile"
+        let keys: Set<String> = [key, tab, untouched]
+        let ledger = Dictionary(uniqueKeysWithValues: keys.map { ("defaults|" + $0, entry(1, at: 100)) })
+        let remote = Dictionary(uniqueKeysWithValues: keys.map { ("defaults|" + $0, entry(2, at: 200, writer: "tv")) })
+        let captured = VividCloudPreferencePolicy.Capture(entries: ledger, keys: keys, editCount: { _ in 0 })
+        let now = Date(timeIntervalSince1970: 300)
+        var stored: [String: Data?] = [key: Data([3]), tab: nil, untouched: Data([1])]
+        func resume(_ ledger: [String: VividCloudPreference], _ captured: VividCloudPreferencePolicy.Capture,
+                    at now: Date) -> [String: VividCloudPreference] {
+            let local = VividCloudPreferencePolicy.refreshingEditedDefaults(
+                ledger, captured: captured, keys: keys, writer: "phone", now: now) { stored[$0] ?? nil }
+            return VividCloudPreferencePolicy.merge(local, remote)
+        }
+        var merged = resume(ledger, captured, at: now)
+        // Changed while the merge waited: the edit wins, dated now.
+        XCTAssertEqual(merged[name], VividCloudPreference(value: Data([3]), modifiedAt: now, writer: "phone"))
+        // Reset to no value while the merge waited: the reset wins too.
+        XCTAssertEqual(merged["defaults|" + tab], VividCloudPreference(value: nil, modifiedAt: now, writer: "phone"))
+        // Untouched since the capture: the vault's newer value still wins.
+        XCTAssertEqual(merged["defaults|" + untouched], remote["defaults|" + untouched])
+        stored[untouched] = Data([2])
+
+        // A second, quiet sync dates nothing again.
+        let quiet = VividCloudPreferencePolicy.Capture(entries: merged, keys: keys, editCount: { _ in 0 })
+        merged = resume(merged, quiet, at: Date(timeIntervalSince1970: 400))
+        XCTAssertEqual(merged[name]?.modifiedAt, now)
+        XCTAssertEqual(merged["defaults|" + tab]?.modifiedAt, now)
+
+        // A value the ledger already holds, such as a cleanup's deletion or
+        // one the defaults observer captured meanwhile, is not dated again.
+        let cleanup = VividCloudPreference(value: nil, modifiedAt: Date(timeIntervalSince1970: 250), writer: "phone")
+        let afterCleanup = VividCloudPreferencePolicy.refreshingEditedDefaults(
+            [name: cleanup], captured: captured, keys: keys, writer: "phone", now: now) { _ in nil }
+        XCTAssertEqual(afterCleanup[name], cleanup)
+
+        // A profile that arrived after the capture wasn't read by it, so
+        // its missing values are not resets.
+        let late = VividCloudPreferencePolicy.refreshingEditedDefaults(
+            [:], captured: .init(entries: [:], keys: [], editCount: { _ in 0 }), keys: keys, writer: "phone", now: now) { _ in Data([8]) }
+        XCTAssertTrue(late.isEmpty)
+    }
+
+    /// Finding N. Two devices that each hold a different eight of nine
+    /// profiles must stop rewriting the order with their own partial list.
+    func testPassiveSyncKeepsProfilesThisDeviceDoesNotHoldInPlace() {
+        let all = (1...9).map { "p\($0)" }
+        func accounts(_ ids: [String], members: Set<String> = []) -> [TVSavedAccount] {
+            ids.map { TVSavedAccount(id: $0, serverID: "server", userID: $0, username: $0, profile: nil,
+                                     requiresLogin: false, siloProfileID: members.contains($0) ? "member" : nil) }
+        }
+        func identities(_ ids: [String], members: Set<String> = []) -> [String] {
+            accounts(ids, members: members).map { VividCloudAccountIdentity.key(for: $0) }
+        }
+        var stored = identities(all)
+        // Alternating syncs from two devices with different subsets converge.
+        for subset in [Array(all.dropLast()), Array(all.dropFirst()), Array(all.dropLast()), Array(all.dropFirst())] {
+            let order = VividCloudAccountOrder.values(for: accounts(subset), storedLegacy: stored, storedFull: nil)
+            XCTAssertEqual(order.legacy, stored, "a passive sync must not rewrite the order")
+            XCTAssertNil(order.full)
+            stored = order.legacy
+        }
+        // One explicit move on the device without p9: p9 keeps its place.
+        let moved = ["p2", "p1"] + all.dropFirst(2).dropLast()
+        stored = VividCloudAccountOrder.values(for: accounts(moved), storedLegacy: stored, storedFull: nil).legacy
+        XCTAssertEqual(stored, identities(["p2", "p1"] + all.dropFirst(2)))
+        // A genuine deletion (the ledger drops the identity) stays deleted.
+        let p3 = identities(["p3"])[0]
+        stored.removeAll { $0 == p3 }
+        let remaining = moved.filter { $0 != "p3" }
+        XCTAssertEqual(VividCloudAccountOrder.values(for: accounts(remaining), storedLegacy: stored, storedFull: nil).legacy, stored)
+        // A profile added here goes last.
+        let added = VividCloudAccountOrder.values(for: accounts(remaining + ["new"]), storedLegacy: stored, storedFull: nil).legacy
+        XCTAssertEqual(added, stored + identities(["new"]))
+        // With nothing stored, the order is this device's own.
+        XCTAssertEqual(VividCloudAccountOrder.values(for: accounts(moved), storedLegacy: nil, storedFull: nil).legacy,
+                       identities(moved))
+    }
+
+    /// Finding N. A device that can't see any household member must not
+    /// delete the order that places them.
+    func testTheHouseholdOrderSurvivesADeviceThatCannotSeeItsMembers() {
+        func account(_ id: String, member: Bool = false) -> TVSavedAccount {
+            TVSavedAccount(id: id, serverID: "server", userID: member ? "owner" : id, username: id, profile: nil,
+                           requiresLogin: false, siloProfileID: member ? id : nil)
+        }
+        let a = account("a"), b = account("b"), kid = account("kid", member: true)
+        let key = VividCloudAccountIdentity.key(for:)
+        let full = [key(a), key(kid), key(b)]
+        // The household record is unreadable: only a and b are saved here.
+        let partial = VividCloudAccountOrder.values(for: [a, b], storedLegacy: [key(a), key(b)], storedFull: full)
+        XCTAssertEqual(partial.full, full)
+        // Moving b first here keeps the member's place.
+        let moved = VividCloudAccountOrder.values(for: [b, a], storedLegacy: [key(a), key(b)], storedFull: full)
+        XCTAssertEqual(moved.legacy, [key(b), key(a)])
+        XCTAssertEqual(moved.full, [key(b), key(kid), key(a)])
+        // With the member saved here, its own order is used as before.
+        XCTAssertEqual(VividCloudAccountOrder.values(for: [kid, a, b], storedLegacy: nil, storedFull: full).full,
+                       [key(kid), key(a), key(b)])
+        // Once the last member is really deleted, the full order goes.
+        XCTAssertNil(VividCloudAccountOrder.values(for: [a, b], storedLegacy: [key(a), key(b)],
+                                                   storedFull: [key(a), key(b)]).full)
+        XCTAssertNil(VividCloudAccountOrder.values(for: [a, b], storedLegacy: nil, storedFull: nil).full)
+    }
+}

@@ -466,6 +466,33 @@ final class InterfacePreferencesTests: XCTestCase {
         XCTAssertFalse(store.isSaving)
     }
 
+    /// iCloud sync is told about a menu or card change only once it is
+    /// saved, and about a reset to the inherited value, so it can date the
+    /// change as the person's own.
+    func testSavedEditsAndResetsAreReportedForSync() async throws {
+        let transport = ScriptedTransport()
+        var online = false
+        transport.onPut = { _, _, _, _ in if !online { throw Self.offline } }
+        var noted: [String] = []
+        let store = UICustomizationPreferences(
+            storage: freshStorage(), transport: transport,
+            activeCacheKey: { Self.tvKey }, activeIdentity: { Self.identity(forKey: Self.tvKey) },
+            capabilityState: .supported,
+            noteEdit: { identity, key in noted.append("\(identity.clientFamily) \(key.rawValue)") }
+        )
+        store.setCardPresentation(Self.artwork)
+        try await eventually { transport.putsFinished == 1 }
+        try await Task.sleep(for: .milliseconds(20))
+        XCTAssertEqual(noted, [], "an edit that wasn't saved is not reported")
+
+        online = true
+        store.setPrimaryMenuItems([.builtin(.home), .builtin(.forYou)])
+        try await eventually { noted == ["tv nav.primary_menu"] }
+
+        store.resetCardPresentationToInherited()
+        try await eventually { noted == ["tv nav.primary_menu", "tv ui.card_presentation"] }
+    }
+
     func testEditAndOutboxAreStoredTogether() async throws {
         let storage = freshStorage()
         let transport = ScriptedTransport()
