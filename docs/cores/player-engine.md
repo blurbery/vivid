@@ -614,12 +614,16 @@ Emby and Jellyfin can redirect media to another HTTPS origin, where Vivid sends 
 Vivid refuses a redirect that repeats the account token in the destination.
 An Emby or Jellyfin credential refusal ends the read without trying Silo's token refresh.
 A Silo token refreshed by progress reporting reaches the live stream without a reload, an expired token is refreshed and the read resumes at the same byte, and a dropped connection reconnects at the first byte not yet received.
+When the registered media URL itself returns HTTP 404 on open or on a range Lucid needs, Vivid keeps that status through a Lucid error or early end.
+A redirected destination, a sidecar or a range discarded before Lucid needs it cannot report the session missing.
 Parallel reads require a known length and a strong ETag on the first range.
 Vivid sends the first strong ETag in `If-Range` on subsequent requests.
 The range Lucid needs can resume if the server omits the tag or returns the weak form of the same tag.
 A request started ahead of Lucid must return the exact strong tag, even if Lucid reaches that range before the response arrives.
-If the tag is missing or weakened, Vivid discards the unverified response, cancels outstanding requests ahead and reads one range at a time for the rest of the stream.
-A different opaque tag value stops playback in either case.
+The final URL after redirects must match the opening response, including the encoded path and query but ignoring the fragment.
+A query can select another file, so even a change to a signed query costs parallel reads.
+If the URL changes or the tag is missing or weakened, Vivid discards the unverified response, cancels outstanding requests ahead and reads one range at a time for the rest of the stream.
+A different opaque tag value on the same resource or on a request Lucid needs stops playback.
 Without a strong opening tag, Vivid requests one range at a time and checks the length and any available tags.
 Those checks can miss a same-length replacement without a reliable tag.
 Vivid fetches the file in closed 8 MiB ranges, up to four at once, and never more than 64 MiB ahead of Lucid, then hands Lucid the bytes in order.

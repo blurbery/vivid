@@ -15,6 +15,22 @@ final class VividManagedStreamSource: @unchecked Sendable {
     private let lock = NSLock()
     private var headers: [String: String]
     private var cancelled = false
+    // Lucid can close a failed reader before delivering end-file. Keep
+    // the refusal on this load, only once open or read actually fails.
+    private var missing = false
+
+    var refusal: PlaybackErrorInfo? {
+        lock.lock(); defer { lock.unlock() }
+        guard missing, !cancelled else { return nil }
+        return PlaybackErrorInfo(kind: .sourceRefused, message: "The media source returned HTTP 404.",
+                                 underlyingCode: 404)
+    }
+
+    fileprivate func setMissing(_ value: Bool) {
+        lock.lock(); defer { lock.unlock() }
+        missing = value
+    }
+
     private var readers: [Weak] = []
     private struct Weak { weak var reader: VividManagedStreamReader? }
 
@@ -56,6 +72,7 @@ final class VividManagedStreamSource: @unchecked Sendable {
     fileprivate func attach(_ reader: VividManagedStreamReader) -> Bool {
         lock.lock(); defer { lock.unlock() }
         guard !cancelled else { return false }
+        missing = false
         readers.removeAll { $0.reader == nil }
         readers.append(Weak(reader: reader))
         return true
@@ -205,6 +222,7 @@ final class VividManagedStreamReader: NSObject, @unchecked Sendable {
         var state = TaskState.idle
         // A seek or read can promote this request before its headers arrive.
         var startedAhead = false
+        var sourceMissing = false
         var retriedAhead = false
         var attempts = 0
         var authAttempts = 0
@@ -267,6 +285,8 @@ final class VividManagedStreamReader: NSObject, @unchecked Sendable {
     }
     private var entityTag: String?
     private var validator: String?
+    private var openingURL: URL?
+
     private var allowsReadAhead = false
     private var cancelled = false
     private var refreshInFlight = false
@@ -318,6 +338,7 @@ final class VividManagedStreamReader: NSObject, @unchecked Sendable {
                 guard waitForRetryLocked(head, deadline: deadline) else { return false }
                 startLocked(head)
             case .ended:
+                if head.sourceMissing { source.setMissing(true) }
                 return false
             case .idle, .connecting:
                 guard condition.wait(until: deadline) || head.state != .connecting else { return false }
@@ -377,6 +398,7 @@ final class VividManagedStreamReader: NSObject, @unchecked Sendable {
             case .connecting, .streaming:
                 condition.wait(until: Date().addingTimeInterval(remaining))
             case .ended(.complete), .ended(.fatal):
+                if head.sourceMissing { source.setMissing(true) }
                 return -1
             case .ended(.transient):
                 head.attempts += 1
@@ -406,6 +428,9 @@ final class VividManagedStreamReader: NSObject, @unchecked Sendable {
         guard !cancelled, !gatewayFailed, !wholeResponse, offset >= 0, offset < Int64.max else { return nil }
         if let totalSize, offset > totalSize { return nil }
         if offset == position { return offset }
+        // Lucid can abandon a failed probe and resume elsewhere. The old
+        // read no longer explains a later end of file.
+        source.setMissing(false)
         // An unknown-length response may end before the requested offset.
         // Only its received bytes are safe to reuse in that case.
         if offset > position, let last = segments.last,
@@ -600,6 +625,24 @@ final class VividManagedStreamReader: NSObject, @unchecked Sendable {
         condition.unlock()
     }
 
+    // A query can select the file. Even a rotating signature must fall
+    // back to sequential reads unless the provider guarantees identity.
+    private static func sameResource(_ lhs: URL?, _ rhs: URL?) -> Bool {
+        guard let lhs, let rhs else { return false }
+        return lhs.absoluteString.prefix { $0 != "#" }.utf8.elementsEqual(
+            rhs.absoluteString.prefix { $0 != "#" }.utf8)
+    }
+
+    private func disableReadAheadLocked() {
+        // Keep If-Range for sequential requests. Cancel outstanding
+        // speculation, including this request if it is now the head.
+        allowsReadAhead = false
+        for pending in segments where pending.startedAhead && pending.task != nil {
+            cancelLocked(pending)
+            pending.state = .idle
+        }
+    }
+
     fileprivate func receive(response: URLResponse, generation: Int) -> URLSession.ResponseDisposition {
         condition.lock(); defer { condition.broadcast(); condition.unlock() }
         guard !cancelled, let segment = segment(for: generation) else { return .cancel }
@@ -620,6 +663,11 @@ final class VividManagedStreamReader: NSObject, @unchecked Sendable {
                 failLocked(segment, .fatal)
                 return .cancel
             }
+            if !acceptedRange { openingURL = http.url }
+            if segment.startedAhead, !Self.sameResource(openingURL, http.url) {
+                disableReadAheadLocked()
+                return .cancel
+            }
             let tag = http.value(forHTTPHeaderField: "ETag")?.trimmingCharacters(in: .whitespaces)
             if let tag {
                 let opaque = Self.opaqueTag(tag)
@@ -637,13 +685,7 @@ final class VividManagedStreamReader: NSObject, @unchecked Sendable {
                 }
             }
             if segment.startedAhead, let validator, tag?.utf8.elementsEqual(validator.utf8) != true {
-                // Keep If-Range for sequential requests. Cancel outstanding
-                // speculation, including this request if it is now the head.
-                allowsReadAhead = false
-                for pending in segments where pending.startedAhead && pending.task != nil {
-                    cancelLocked(pending)
-                    pending.state = .idle
-                }
+                disableReadAheadLocked()
                 return .cancel
             }
             if http.statusCode == 206 {
@@ -674,6 +716,7 @@ final class VividManagedStreamReader: NSObject, @unchecked Sendable {
         case .transient:
             failLocked(segment, .transient)
         case .fatal(let reason):
+            segment.sourceMissing = http.statusCode == 404 && Self.sameResource(http.url, source.url)
             Self.logger.error("Managed stream refused: \(reason, privacy: .public)")
             failLocked(segment, .fatal)
         }

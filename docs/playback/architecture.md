@@ -151,7 +151,12 @@ The address is checked again when a reopen fails, because the route check can st
 Otherwise the reopen is a single attempt: a server that is still refusing connections, or a path that drops packets silently until the reader's timeout, ends at Retry.
 One reopen runs at a time, and another needs 30 seconds of steady playback since the last, so a long film recovers each separate drop while a stream that fails again straight away ends at Retry rather than looping.
 A reopen that doesn't play within 12 seconds of opening ends at Retry with the original failure, unless the server has moved to another address, as above.
-A failure typed as the session's source being gone would renew the session instead, but Lucid reports a source that won't open without its HTTP status, so today that ends at Retry too.
+Lucid's own HTTP reader still reports an open failure without its HTTP status.
+The managed reader preserves HTTP 404 from the session's media URL as `sourceRefused` when opening the file or reading a required range, including a reconnect.
+For an active Emby or Jellyfin session, that failure during playback or a reopen lets Vivid renew the session at the current position.
+A 404 from a redirect destination, sidecar or playlist segment cannot trigger that renewal.
+Silo keeps its own route recovery.
+Vivid only joins a range fetched ahead if its [final URL and strong ETag match the opening response](../cores/player-engine.md#buffering-and-quality).
 A typed connection error, which no source reports today, takes the same reopen with its own allowance (`transientRecoveryBudget`), which also comes back after 30 seconds of steady playback rather than once per load.
 
 A Silo plan that ends early reopens its route as before (a progressive remux is re-anchored instead, and the direct path replans), and server HLS now reopens too.

@@ -463,6 +463,101 @@ final class ManagedStreamReaderTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testSource404() async throws {
+        let model = PlayerViewModel()
+        model.activePlaybackSessionId = "session"
+        for provider in [true, false] {
+            for opening in [true, false] {
+                ScriptedOrigin.reset()
+                ScriptedOrigin.respond = { request, index in
+                    opening || index > 0 ? .init(status: 404) : self.ranged(request)
+                }
+                let player = VividMPVPlayer()
+                let source = VividManagedStreamSource(url: url, headers: [:], isEmbyOrJellyfin: provider) { nil }
+                player.managedSource = source
+                let reader = VividManagedStreamReader(source: source, session: session, chunkSize: 1 << 20)
+                XCTAssertEqual(reader.open(), !opening)
+                if opening {
+                    player.event("end-file", data: ["error": -13], token: player.generation)
+                } else {
+                    XCTAssertNil(readAll(reader))
+                    player.property("eof-reached", value: true, token: player.generation)
+                    try await Task.sleep(for: .milliseconds(400))
+                }
+                XCTAssertTrue(model.isExpiredPlaybackSessionSource(player.errorInfo))
+                reader.cancel()
+            }
+        }
+    }
+
+    func testFailedReconnectDoesNotPoisonPlaybackAfterASeek() {
+        ScriptedOrigin.respond = { request, index in
+            if index == 1 { return .init(status: 404) }
+            var reply = self.ranged(request)
+            if index == 0 { reply.dropAfter = 1024 }
+            return reply
+        }
+        let reader = makeReader()
+        XCTAssertTrue(reader.open())
+        XCTAssertNil(readAll(reader))
+        XCTAssertEqual(reader.source.refusal?.underlyingCode, 404)
+        XCTAssertEqual(reader.seek(to: 0), 0)
+        XCTAssertEqual(readAll(reader), file)
+        XCTAssertNil(reader.source.refusal)
+    }
+
+    @MainActor
+    func testRedirect404() {
+        let target = URL(string: "https://cdn.example/missing")!
+        ScriptedOrigin.respond = { request, _ in
+            request.url == self.url ? .init(redirect: target) : .init(status: 404)
+        }
+        let player = VividMPVPlayer()
+        let source = VividManagedStreamSource(url: url, headers: [:], isEmbyOrJellyfin: true) { nil }
+        player.managedSource = source
+        XCTAssertFalse(VividManagedStreamReader(source: source, session: session).open())
+        player.event("end-file", data: ["error": -13], token: player.generation)
+        XCTAssertEqual(player.errorInfo?.kind, .softwarePipelineFailed)
+    }
+
+    func testOnlyRegisteredMediaURLCanOpenTheSource() throws {
+        let source = VividManagedStreamSource(url: url, headers: [:]) { nil }
+        let media = try XCTUnwrap(VividManagedStreamProtocol.add(source))
+        defer { VividManagedStreamProtocol.remove(media) }
+        XCTAssertTrue(VividManagedStreamProtocol.source(for: media.absoluteString) === source)
+        for name in ["subtitle.vtt", "segment.ts"] {
+            let other = media.deletingLastPathComponent().appendingPathComponent(name)
+            XCTAssertNil(VividManagedStreamProtocol.source(for: other.absoluteString))
+        }
+    }
+
+    func testChangedResource() {
+        let size = 256 << 10
+        let original = URL(string: "https://cdn.example/media?id=1")!
+        for other in ["other.example/media?id=1", "cdn.example/different?id=1",
+                      "cdn.example:8443/media?id=1", "cdn.example/media?id=2"] {
+            ScriptedOrigin.reset()
+            let changed = URL(string: "https://\(other)")!
+            ScriptedOrigin.respond = { request, index in
+                if request.url == self.url { return .init(redirect: index == 2 ? changed : original) }
+                var response = self.ranged(request)
+                if request.url == changed { response.body = Data(repeating: 0xff, count: response.body.count) }
+                return response
+            }
+            let source = VividManagedStreamSource(url: url, headers: [:], isEmbyOrJellyfin: true) { nil }
+            let reader = VividManagedStreamReader(source: source, session: session, window: 2 * size,
+                                                  chunkSize: size, rampBytes: 1)
+            XCTAssertTrue(reader.open())
+            var byte: UInt8 = 0
+            XCTAssertEqual(reader.read(into: &byte, count: 1), 1)
+            Thread.sleep(forTimeInterval: 0.1)
+            XCTAssertEqual(readAll(reader), file.dropFirst())
+            XCTAssertEqual(ScriptedOrigin.requests.filter { $0.url == self.url && offset(of: $0) == size }.count, 2)
+            reader.cancel()
+        }
+    }
+
     func testOpenFailsForAMissingSession() {
         ScriptedOrigin.respond = { _, _ in ScriptedOrigin.Reply(status: 404) }
         XCTAssertFalse(makeReader().open(timeout: 3))

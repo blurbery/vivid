@@ -24,21 +24,22 @@ enum VividManagedStreamProtocol {
 
     static func add(_ source: VividManagedStreamSource) -> URL? {
         let id = UUID().uuidString.lowercased()
-        lock.lock(); sources[id] = source; lock.unlock()
         let ext = source.url.pathExtension
         let name = !ext.isEmpty && ext.allSatisfy { $0.isLetter || $0.isNumber } ? "media.\(ext)" : "media"
-        return URL(string: "\(scheme)://\(id)/\(name)")
+        guard let url = URL(string: "\(scheme)://\(id)/\(name)") else { return nil }
+        lock.lock(); sources[url.absoluteString] = source; lock.unlock()
+        return url
     }
 
     static func remove(_ url: URL?) {
-        guard let id = url?.host else { return }
+        guard let id = url?.absoluteString else { return }
         lock.lock(); sources[id] = nil; lock.unlock()
     }
 
-    fileprivate static func source(for uri: String) -> VividManagedStreamSource? {
-        guard let id = URL(string: uri)?.host else { return nil }
+    // A relative sidecar or segment can share the host, never the source.
+    static func source(for uri: String) -> VividManagedStreamSource? {
         lock.lock(); defer { lock.unlock() }
-        return sources[id]
+        return sources[uri]
     }
 
     // MARK: Open streams
