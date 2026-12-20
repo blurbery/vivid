@@ -325,6 +325,7 @@ Watchlists are account-scoped: Vivid keeps its own per server and user, and sync
 Removing items from Continue Watching is a Silo feature and is not offered for Jellyfin, so Continue Watching follows the server.
 Optional MDBList and Simkl sync reconciles watchlists and exports newly confirmed watches; eligible shared preferences sync through Vivid’s private iCloud vault.
 Playback/subtitle preferences and sync checkpoints remain device-local.
+Deleting the saved profile removes the preferences kept on the device for that server and user.
 Collection browsing is supported; collection editing and Jellyfin realtime events are not implemented.
 Jellyfin users are server accounts, not Silo household viewing profiles.
 

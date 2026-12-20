@@ -639,6 +639,7 @@ Secondary, at 60%, is for credit lines, cast roles, a Home card's second line an
 Tertiary, at 50%, is for facts: the genres, year and runtime on a heading line, a season's episode count and year, air dates, dividers and idle arrows.
 A synopsis is therefore always a clear step apart from the name above it and the facts beside it: an episode card's name, summary and air date are Strong, Body and Tertiary, and a season's synopsis and facts line are Body and Tertiary under its name, which is Primary as the current season.
 Intro & Credit Skipper remains a native toggle, and Episodes ends with the Hide Episode Spoilers toggle described in [Playback](playback/README.md).
+Background Playback also applies to a video that is already playing: turning it off while a video or Picture in Picture is running pauses that video the next time Vivid goes to the background, unless Picture in Picture is still showing it, and never while an AirPlay video hand-off is under way.
 On a Silo server, in a build that carries the direct-connection engine, Streaming ends with a Direct Connections toggle under Background Playback, on by default, with a one-line description under its title like Volume Boost's; see [Silo direct connections](cores/silo.md#direct-connections).
 It is kept for the device rather than for a profile, and Reset Playback Settings turns it back on.
 On an Emby or Jellyfin server, Streaming ends instead with a Cinema Intros toggle, off by default, with the description "Play your server’s trailers and pre-rolls before a movie you start from the beginning."; Apple TV shows the same row at the end of its first Playback group, and [Cinema intros](playback/README.md#cinema-intros) describes what it plays.
@@ -742,7 +743,7 @@ Hiding a Home row removes its row-cache entry, while that section remains eligib
 
 Apple TV Top Shelf shows Continue Watching and Next Up for the current native user’s active saved profile, however many saved profiles or Silo viewing profiles exist.
 It is a full-screen carousel of backgrounds, each with its title, the server's summary when it has one and the time left for a title already started, and falls back to rows of posters when no title has a background.
-The saved profile must be signed in with no PIN, Vivid must still remember the viewing profile (the profile launch behaviour doesn't ask on every launch and its time-away lock hasn't expired), and on Silo the viewing profile must have no PIN.
+The saved profile must be signed in with no PIN, Vivid must still remember the viewing profile (the profile launch behaviour, which only a choice saved by an earlier version can set, doesn't ask on every launch and its time-away lock hasn't expired), and on Silo the viewing profile must have no PIN.
 Anything else shows static Vivid artwork, including a Silo account whose profile list Vivid has not saved yet; the list is saved whenever the app reads it, which every signed-in launch does.
 See [server connections](server-connections.md) for the full rule.
 Silo uses its existing Home endpoint; Emby and Jellyfin fetch their own native resume and Next Up rows.

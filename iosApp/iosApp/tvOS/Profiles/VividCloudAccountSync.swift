@@ -77,10 +77,21 @@ final class VividCloudAccountSync {
         }
     }
 
-    /// Sign-ins still to upload after a sync: anything recorded or updated
-    /// while it ran. Unchanged entries were carried by the uploaded vault.
+    /// Keep sign-ins omitted from the upload or changed while it ran.
     static func resurrections(_ current: [String: Date], afterUploading synced: [String: Date]) -> [String: Date] {
         current.filter { identity, date in synced[identity] != date }
+    }
+
+    /// Only a record that was saved or already up to date acknowledges a
+    /// sign-in. The household record can be unavailable for this whole sync.
+    static func uploadedResurrections(_ started: [String: Date], in vault: VividCloudAccountVault,
+                                      householdAvailable: Bool) -> [String: Date] {
+        started.filter { identity, date in
+            guard let envelope = vault.accounts[identity],
+                  householdAvailable || envelope.account.siloProfileID == nil,
+                  let saved = envelope.authenticatedAt else { return false }
+            return saved >= date
+        }
     }
 
     /// Only an explicit credential entry may revive an account identity that
@@ -175,8 +186,8 @@ final class VividCloudAccountSync {
             var activeSessionWasInvalidated = false
             // Sign-ins recorded before this sync started. Any recorded while it
             // runs stay local for the next sync.
-            let syncedResurrections = loadResurrections()
-            var savedSuccessfully = false
+            let initialSignIns = loadResurrections()
+            var savedSignIns: [String: Date]?
 
             for _ in 0..<Self.saveAttempts {
                 let (record, existingPayload) = try await fetchRecord()
@@ -200,12 +211,16 @@ final class VividCloudAccountSync {
                     profiles: profileResets, servers: vault.serverTombstones ?? [:], writer: preferences.writer
                 )
                 var homeDeletions = vault.removeDeletedAccounts(writer: preferences.writer)
-                for account in store.accounts
-                where vault.tombstones[VividCloudAccountIdentity.key(for: account)] != nil
-                    && !signedInAfterDeletion(VividCloudAccountIdentity.key(for: account), in: vault) {
-                    try preferences.removeAccountPreferences(
-                        account, deletedAt: vault.tombstones[VividCloudAccountIdentity.key(for: account)]?.deletedAt)
+                // The cards stay in the store until applyCloudVault. Only a
+                // surviving card should keep shared local settings alive.
+                let deleting = Set(store.accounts.map { VividCloudAccountIdentity.key(for: $0) }.filter {
+                    vault.tombstones[$0] != nil && !signedInAfterDeletion($0, in: vault)
+                })
+                for account in store.accounts {
                     let identity = VividCloudAccountIdentity.key(for: account)
+                    guard deleting.contains(identity) else { continue }
+                    try preferences.removeAccountPreferences(
+                        account, deletedAt: vault.tombstones[identity]?.deletedAt, deleting: deleting)
                     homeDeletions[identity, default: [:]].merge(preferences.homeDeletions(for: account)) { _, local in local }
                 }
 
@@ -220,21 +235,27 @@ final class VividCloudAccountSync {
                     deletedLayouts.merge(layouts) { current, _ in current }
                 }
                 let previous = vault.preferences ?? [:]
+                let signIns = loadResurrections()
+                let deletedAccounts = vault.tombstones.filter { identity, deletion in
+                    VividCloudDeletionPolicy.tombstoneWins(
+                        deletedAt: deletion.deletedAt, explicitAuthenticationAt: signIns[identity])
+                }.keys
                 let reconciled = try preferences.reconcile(
                     previous, accounts: store.accounts, captured: captured,
-                    deletedLayouts: deletedLayouts, localSignIns: loadResurrections()
+                    deletedLayouts: deletedLayouts, deletedAccounts: Set(deletedAccounts), localSignIns: signIns
                 )
                 vault.preferences = try VividCloudPreferencePolicy.homeUpload(reconciled, previous: previous)
                 applyOrder(from: vault.preferences)
                 if try await upload(vault, record: record, existingPayload: existingPayload, profileState: profileState) {
-                    savedSuccessfully = true
+                    savedSignIns = Self.uploadedResurrections(initialSignIns, in: vault,
+                                                             householdAvailable: profileState != nil)
                     break
                 }
             }
 
-            guard savedSuccessfully else { bootstrapFailed = true; return }
+            guard let savedSignIns else { bootstrapFailed = true; return }
             preferences.startObserving()
-            retireUploadedRecords(syncedResurrections: syncedResurrections)
+            retireUploadedRecords(syncedResurrections: savedSignIns)
             // A profile choice that began during this sync keeps the live session.
             guard store.pendingProfileChoice == nil else { return }
             let restored = await store.restoreActiveCloudSessionIfNeeded()
@@ -273,7 +294,7 @@ final class VividCloudAccountSync {
     /// Puts this device's profiles into the vault where they are newer or
     /// carry a newer sign-in than iCloud's copy.
     private func mergeLocalProfiles(into vault: inout VividCloudAccountVault, resurrections: [String: Date]) {
-        for (identity, var envelope) in store.cloudSnapshot() where vault.tombstones[identity] == nil {
+        for (identity, var envelope) in store.uploadableCloudSnapshot() where vault.tombstones[identity] == nil {
             let existing = vault.accounts[identity]
             envelope.authenticatedAt = [existing?.authenticatedAt, resurrections[identity]].compactMap { $0 }.max()
             if let existing, existing.updatedAt >= envelope.updatedAt,
@@ -347,7 +368,7 @@ final class VividCloudAccountSync {
     }
 
     /// After a successful upload, keeps only the local deletions no sign-in
-    /// has since replaced, and the sign-ins recorded while the sync ran.
+    /// has since replaced, and sign-ins still waiting to be uploaded.
     private func retireUploadedRecords(syncedResurrections: [String: Date]) {
         var retainedTombstones = loadTombstones()
         for identity in loadResurrections().keys {

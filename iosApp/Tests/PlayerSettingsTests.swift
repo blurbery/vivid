@@ -3,6 +3,41 @@ import XCTest
 
 @MainActor
 final class PlayerSettingsTests: XCTestCase {
+    func testRemovedScopeCannotImportLegacyAutoplayAgain() throws {
+        let name = "player-autoplay-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let settings = PlayerSettings(defaults: defaults)
+        defaults.set(false, forKey: "player.autoPlayNextEpisode")
+        defaults.set(false, forKey: "player.serverDeviceSettings.removed.autoPlayNext")
+        settings.forget(scopeID: "removed")
+
+        // savedBool only consults the legacy key when this scoped value is absent.
+        XCTAssertEqual(defaults.object(forKey: "player.serverDeviceSettings.removed.autoPlayNext") as? Bool, true)
+        XCTAssertNil(defaults.object(forKey: "player.serverDeviceSettings.other.autoPlayNext"))
+        XCTAssertFalse(defaults.bool(forKey: "player.autoPlayNextEpisode"))
+    }
+
+    func testRemovalResetsNextUpEvenWhenALegacyValueIsImported() throws {
+        let name = "player-removal-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let settings = PlayerSettings(defaults: defaults)
+        // Exercise the same legacy fallback as tvOS, even on a signed-out test host.
+        let scope = PlayerSettings.currentScopeIdentifier
+        defaults.set(scope, forKey: "player.legacyMigrationOwner")
+        defaults.set(false, forKey: "player.autoPlayNextEpisode")
+        if let scope {
+            defaults.removeObject(forKey: "player.serverDeviceSettings.\(scope).autoPlayNext")
+        } else {
+            // Without a profile the registered bare key shadows the legacy key.
+            defaults.set(false, forKey: "autoPlayNext")
+        }
+        settings.reloadAfterRemoval()
+        XCTAssertTrue(settings.autoPlayNextEpisode)
+        XCTAssertFalse(defaults.bool(forKey: "player.autoPlayNextEpisode"))
+    }
+
     func testCompletionAtNinetyPercent() {
         for duration in [30.0, 60, 1_800, 7_200] {
             XCTAssertFalse(PlaybackCompletionPolicy.isComplete(position: duration * 0.899, duration: duration))
@@ -882,4 +917,57 @@ final class PlayerSettingsHarness {
         settings = PlayerSettings(defaults: defaults)
     }
     deinit { defaults.removePersistentDomain(forName: suiteName) }
+}
+
+extension PlayerSettingsTests {
+    func testRemovalScopeMatchesCurrentScopeIdentifier() {
+        let scope = PlayerSettings.scopeIdentifier(
+            serverURL: ServerRegistry.activeServerURLSnapshot,
+            profileID: AuthService.shared.profileId ?? "",
+            deviceID: AppleDeviceIdentity.current.id
+        )
+        // Keep the test host's identity out of failure messages.
+        XCTAssertTrue(scope == PlayerSettings.currentScopeIdentifier)
+
+        // Check the stored format even when the host is signed out.
+        let server = " https://a.example.invalid\n"
+        let profile = "\tviewer "
+        let device = " device\n"
+        XCTAssertEqual(
+            PlayerSettings.scopeIdentifier(serverURL: server, profileID: profile, deviceID: device),
+            Data("https://a.example.invalid|viewer|device".utf8).base64EncodedString()
+        )
+        XCTAssertNil(PlayerSettings.scopeIdentifier(serverURL: " ", profileID: profile, deviceID: device))
+        XCTAssertNil(PlayerSettings.scopeIdentifier(serverURL: server, profileID: "\n", deviceID: device))
+        XCTAssertNil(PlayerSettings.scopeIdentifier(serverURL: server, profileID: profile, deviceID: "\t"))
+    }
+
+    /// Removing a saved profile removes the player settings kept for its
+    /// server address, profile and device, with iPhone and iPad's
+    /// skip-marker switch. Another profile's settings, the plain keys and
+    /// Apple TV's shared skip-marker switch stay.
+    func testRemovingAProfileForgetsItsPlayerSettings() throws {
+        let name = "player-settings-forget-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        addTeardownBlock { UserDefaults().removePersistentDomain(forName: name) }
+        let a = try XCTUnwrap(PlayerSettings.scopeIdentifier(serverURL: " https://a.example.invalid ", profileID: "a", deviceID: "device"))
+        let b = try XCTUnwrap(PlayerSettings.scopeIdentifier(serverURL: "https://a.example.invalid", profileID: "b", deviceID: "device"))
+        // The partition is the one installed apps already use.
+        XCTAssertEqual(a, Data("https://a.example.invalid|a|device".utf8).base64EncodedString())
+        XCTAssertNil(PlayerSettings.scopeIdentifier(serverURL: "https://a.example.invalid", profileID: " ", deviceID: "device"))
+        let bare = ["player.cinemaIntrosEnabled", "player.hideFutureEpisodeSpoilers", "player.nextUpPromptSeconds"]
+        func keys(_ scope: String) -> [String] {
+            bare.map { "player.serverDeviceSettings.\(scope).\($0)" } + ["vivid.playback.skipSource.\(scope)"]
+        }
+        let kept = keys(b) + bare + ["vivid.playback.skipSource", "vivid.siloDirect.enabled"]
+        // Made first: loading writes the settings of whichever profile the
+        // test host has active, which is neither of these.
+        let settings = PlayerSettings(defaults: defaults)
+        for key in keys(a) + kept { defaults.set("stored", forKey: key) }
+
+        settings.forget(scopeID: a)
+
+        for key in keys(a) { XCTAssertNil(defaults.object(forKey: key), key) }
+        for key in kept { XCTAssertNotNil(defaults.object(forKey: key), key) }
+    }
 }

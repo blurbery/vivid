@@ -922,6 +922,331 @@ final class TVSavedAccountStoreTests: XCTestCase {
         XCTAssertEqual(makeStore(rig).accounts, [kept])
     }
 
+    // MARK: Credential sync safety
+
+    func testOneFailedReadCannotUploadAMissingUnflaggedPIN() throws {
+        let faults = KeychainFaults()
+        let rig = try makeRig(faults: faults)
+        let server = Self.siloServerID()
+        let viewer = account("viewer", serverID: server)
+        try seed([viewer], activeID: viewer.id, in: rig)
+        try saveSession(Self.session("viewer"), for: viewer, in: rig)
+        XCTAssertTrue(rig.keychain.set("pin-record", for: Self.pinAccount(viewer.id)))
+        rig.fakes.servers[server] = Self.entry(server)
+        let store = makeStore(rig)
+        XCTAssertTrue(store.renameServer(for: viewer.id, to: "Lounge"))
+        let identity = Self.identity(viewer)
+        faults.failNextRead(Self.pinAccount(viewer.id))
+        XCTAssertNil(store.uploadableCloudSnapshot()[identity])
+        XCTAssertEqual(store.uploadableCloudSnapshot()[identity]?.pinRecord, "pin-record")
+    }
+
+    func testOnlySignInsCarriedByTheSavedVaultAreRetired() {
+        let server = Self.siloServerID()
+        let viewer = account("viewer", serverID: server)
+        let member = account("member", serverID: server, siloProfileID: "child")
+        let signIns = [Self.identity(viewer): Self.later, Self.identity(member): Self.later]
+        var vault = VividCloudAccountVault()
+        func uploaded(_ householdAvailable: Bool) -> [String: Date] {
+            VividCloudAccountSync.uploadedResurrections(signIns, in: vault, householdAvailable: householdAvailable)
+        }
+        XCTAssertTrue(uploaded(true).isEmpty, "Both profiles were held back")
+        var old = Self.envelope(viewer, session: Self.session("viewer"), changedAt: Self.seededAt)
+        old.authenticatedAt = Self.seededAt
+        vault.accounts[Self.identity(viewer)] = old
+        XCTAssertTrue(uploaded(true).isEmpty, "The previous cloud copy predates the local sign-in")
+        for profile in [viewer, member] {
+            var current = Self.envelope(profile, session: Self.session(profile.username), changedAt: Self.later)
+            current.authenticatedAt = Self.later
+            vault.accounts[Self.identity(profile)] = current
+        }
+        XCTAssertEqual(uploaded(false), [Self.identity(viewer): Self.later])
+        XCTAssertEqual(uploaded(true), signIns)
+    }
+
+    func testLegacySeerrMigrationRequiresAConfirmedEmptyDestination() throws {
+        let faults = KeychainFaults()
+        let rig = try makeRig(faults: faults)
+        let legacy = "vivid.seerr.legacy"
+        let canonical = "vivid.cloud.credential.seerr.test"
+        func migrate() {
+            TVSeerrConnectionStore.migrate(legacy: legacy, canonical: canonical, keychain: rig.keychain)
+        }
+        XCTAssertTrue(rig.keychain.set("legacy", for: legacy))
+        faults.reads = [canonical]
+        migrate()
+        faults.reads = []
+        XCTAssertNil(rig.keychain.get(canonical))
+        XCTAssertEqual(rig.keychain.get(legacy), "legacy")
+        XCTAssertTrue(rig.keychain.set("current", for: canonical))
+        migrate()
+        XCTAssertEqual(rig.keychain.get(canonical), "current")
+        XCTAssertEqual(rig.keychain.get(legacy), "legacy")
+        XCTAssertTrue(rig.keychain.delete(canonical))
+        migrate()
+        XCTAssertEqual(rig.keychain.get(canonical), "legacy")
+        XCTAssertNil(rig.keychain.get(legacy))
+    }
+
+    func testFailedSeerrRollbackCannotBeCapturedAsAConnection() throws {
+        let rig = try makeRig()
+        let key = "vivid.cloud.credential.seerr.test"
+        let pending = PendingCredentialDeletions(defaults: rig.defaults, keychain: rig.keychain)
+        for old in [nil, "previous"] as [String?] {
+            if let old { XCTAssertTrue(rig.keychain.set(old, for: key)) }
+            let previous = old.map { VividCloudPreference(value: Data($0.utf8), modifiedAt: Self.seededAt, writer: "phone") }
+            XCTAssertThrowsError(try VividCloudPreferencePolicy.commitCredential(
+                "rejected", writer: "phone", read: { try rig.keychain.getChecked(key) },
+                write: { $0 == "rejected" && rig.keychain.set($0, for: key) }, delete: { false },
+                rollbackFailed: { pending.note(key, value: $0) },
+                persist: { _ in throw ServerRegistryError.persistenceFailed }))
+            XCTAssertEqual(rig.keychain.get(key), "rejected")
+            let reopened = PendingCredentialDeletions(defaults: rig.defaults, keychain: rig.keychain)
+            let observed = reopened.usable(key).map { Data($0.utf8) }
+            XCTAssertNil(observed)
+            XCTAssertEqual(VividCloudPreferencePolicy.capturedCredential(
+                "keychain|" + key, observed: observed, previous: previous, bootstrap: false, writer: "phone"), previous)
+            reopened.retry()
+            XCTAssertNil(rig.keychain.get(key))
+        }
+    }
+
+    /// Finding B. Renaming a server marks the profile as changed. If its
+    /// session or PIN then can't be read, uploading the profile would tell
+    /// every other device to delete theirs.
+    func testAProfileWhoseCredentialsCannotBeReadIsNotUploaded() async throws {
+        let faults = KeychainFaults()
+        let rig = try makeRig(faults: faults)
+        let server = Self.siloServerID()
+        let viewer = account("viewer", serverID: server, pinEnabled: true)
+        let other = account("other", serverID: server, userID: "2")
+        let signedOut = account("signed-out", serverID: server, userID: "3", requiresLogin: true)
+        try seed([viewer, other, signedOut], activeID: viewer.id, in: rig)
+        for profile in [viewer, other] { try saveSession(Self.session(profile.username), for: profile, in: rig) }
+        XCTAssertTrue(rig.keychain.set("pin-record", for: Self.pinAccount(viewer.id)))
+        rig.fakes.servers[server] = Self.entry(server)
+        let store = makeStore(rig)
+        XCTAssertTrue(store.renameServer(for: viewer.id, to: "Lounge"))
+        let identity = Self.identity(viewer)
+
+        // Each read failing on its own keeps the profile back, and only it.
+        for unreadable in [Self.sessionAccount(viewer.id), Self.pinAccount(viewer.id)] {
+            faults.reads = [unreadable]
+            let snapshot = store.uploadableCloudSnapshot()
+            XCTAssertNil(snapshot[identity], unreadable)
+            XCTAssertEqual(snapshot[Self.identity(other)]?.session?.accessToken, "access-other")
+        }
+        faults.reads = []
+
+        // A session that no longer decodes, or is missing while the profile
+        // still counts as signed in, is held back too. So is a PIN-protected
+        // profile whose PIN record is missing.
+        let session = try XCTUnwrap(rig.keychain.get(Self.sessionAccount(viewer.id)))
+        XCTAssertTrue(rig.keychain.set("{not a session", for: Self.sessionAccount(viewer.id)))
+        XCTAssertNil(store.uploadableCloudSnapshot()[identity])
+        XCTAssertTrue(rig.keychain.delete(Self.sessionAccount(viewer.id)))
+        XCTAssertNil(store.uploadableCloudSnapshot()[identity])
+        XCTAssertTrue(rig.keychain.set(session, for: Self.sessionAccount(viewer.id)))
+        XCTAssertTrue(rig.keychain.delete(Self.pinAccount(viewer.id)))
+        XCTAssertNil(store.uploadableCloudSnapshot()[identity])
+        XCTAssertTrue(rig.keychain.set("pin-record", for: Self.pinAccount(viewer.id)))
+
+        // Once everything reads again the rename goes up, credentials intact.
+        let healthy = try XCTUnwrap(store.uploadableCloudSnapshot()[identity])
+        XCTAssertEqual(healthy.account.serverName, "Lounge")
+        XCTAssertEqual(healthy.session?.accessToken, "access-viewer")
+        XCTAssertEqual(healthy.pinRecord, "pin-record")
+        XCTAssertGreaterThan(healthy.updatedAt, Self.seededAt)
+
+        // A real sign-out, and a profile with no PIN, still upload as they are.
+        let out = try XCTUnwrap(store.uploadableCloudSnapshot()[Self.identity(signedOut)])
+        XCTAssertNil(out.session)
+        XCTAssertNil(out.pinRecord)
+        XCTAssertNil(store.uploadableCloudSnapshot()[Self.identity(other)]?.pinRecord)
+        // Server deletions still see every profile on this device.
+        faults.reads = [Self.sessionAccount(viewer.id)]
+        XCTAssertNotNil(store.cloudSnapshot()[identity])
+    }
+
+    /// Finding J. A profile deleted on another device is removed here even
+    /// when Keychain refuses to delete its session and PIN. The deletion
+    /// must be tried again, including after a restart.
+    func testACredentialKeychainRefusedToDeleteIsRemovedAfterARestart() async throws {
+        let faults = KeychainFaults()
+        let rig = try makeRig(faults: faults)
+        let server = Self.siloServerID()
+        let deleted = account("deleted", serverID: server, pinEnabled: true)
+        let kept = account("kept", serverID: server, userID: "2")
+        try seed([deleted, kept], activeID: kept.id, in: rig)
+        for profile in [deleted, kept] { try saveSession(Self.session(profile.username), for: profile, in: rig) }
+        XCTAssertTrue(rig.keychain.set("pin-record", for: Self.pinAccount(deleted.id)))
+        rig.fakes.servers[server] = Self.entry(server)
+        // A tracker sign-in whose deletion failed is remembered the same way.
+        let tracker = "vivid.simkl.tokens.v1.scope"
+        XCTAssertTrue(rig.keychain.set("tokens", for: tracker))
+        let pending = PendingCredentialDeletions(defaults: rig.defaults, keychain: rig.keychain)
+        faults.deletes = [Self.sessionAccount(deleted.id), Self.pinAccount(deleted.id), tracker]
+        XCTAssertFalse(pending.delete(tracker))
+
+        let store = makeStore(rig)
+        _ = await store.applyCloudVault(Self.vault([], deleting: [deleted]))
+        XCTAssertEqual(store.accounts, [kept])
+        XCTAssertNotNil(rig.keychain.get(Self.sessionAccount(deleted.id)), "Keychain refused the deletion")
+        XCTAssertFalse(pending.isEmpty)
+
+        // Another sync while Keychain still refuses changes nothing.
+        _ = await store.applyCloudVault(Self.vault([]))
+        XCTAssertNotNil(rig.keychain.get(Self.pinAccount(deleted.id)))
+
+        // After a restart Keychain works again.
+        faults.deletes = []
+        let reopened = makeStore(rig)
+        XCTAssertEqual(reopened.accounts, [kept])
+        XCTAssertNil(rig.keychain.get(Self.sessionAccount(deleted.id)))
+        XCTAssertNil(rig.keychain.get(Self.pinAccount(deleted.id)))
+        XCTAssertNil(rig.keychain.get(tracker))
+        XCTAssertTrue(pending.isEmpty)
+        XCTAssertEqual(reopened.savedSession(for: kept)?.accessToken, "access-kept")
+    }
+
+    func testInterruptedTrackerReplacementSurvivesAnUnreadableDeletion() throws {
+        let faults = KeychainFaults()
+        let rig = try makeRig(faults: faults)
+        let scope = "replacement"
+        let key = TraktTokenVault.key(scope)
+        let vault = TraktTokenVault(keychain: rig.keychain, defaults: rig.defaults)
+        let pending = PendingCredentialDeletions(defaults: rig.defaults, keychain: rig.keychain)
+        let tokens = TraktTokens(accessToken: "replacement", refreshToken: "refresh", expiresAt: Self.later)
+
+        // Include the empty records written by earlier builds.
+        for legacy in [true, false] {
+            XCTAssertTrue(rig.keychain.set("old", for: key))
+            faults.reads = [key]
+            faults.deletes = [key]
+            XCTAssertFalse(pending.delete(key))
+            faults.reads = []
+            faults.deletes = []
+            if legacy {
+                rig.defaults.set(try JSONEncoder().encode([key: ""]), forKey: PendingCredentialDeletions.defaultsKey)
+            }
+            let before = try XCTUnwrap(rig.defaults.data(forKey: PendingCredentialDeletions.defaultsKey))
+            XCTAssertNil(pending.usable(key))
+            XCTAssertTrue(vault.write(tokens, scope: scope))
+            // Simulate a restart with the Keychain write but no defaults acknowledgement.
+            rig.defaults.set(before, forKey: PendingCredentialDeletions.defaultsKey)
+            let reopened = PendingCredentialDeletions(defaults: rig.defaults, keychain: rig.keychain)
+            XCTAssertEqual(vault.read(scope: scope)?.accessToken, "replacement")
+            reopened.retry()
+            XCTAssertEqual(vault.read(scope: scope)?.accessToken, "replacement")
+            XCTAssertTrue(reopened.isEmpty)
+        }
+    }
+
+    func testNewTrackerSignInsSurviveRetryAfterAnUnreadableDeletion() throws {
+        let faults = KeychainFaults()
+        let rig = try makeRig(faults: faults)
+        let pending = PendingCredentialDeletions(defaults: rig.defaults, keychain: rig.keychain)
+        let scope = "server|user|profile"
+        let simklKey = SimklSyncStore.tokenKeychainAccount(scope)
+        let traktKey = TraktTokenVault.key(scope)
+        let trakt = TraktTokenVault(keychain: rig.keychain, defaults: rig.defaults)
+
+        func signIn(_ token: String) {
+            let simklTokens = SimklTokens(accessToken: token, refreshToken: token, expiresAt: Self.later, scope: "media:write")
+            let traktTokens = TraktTokens(accessToken: token, refreshToken: token, expiresAt: Self.later)
+            XCTAssertTrue(SimklSyncStore.writeTokens(simklTokens, key: simklKey, rig.keychain, defaults: rig.defaults))
+            XCTAssertTrue(trakt.write(traktTokens, scope: scope))
+        }
+
+        signIn("old")
+        let otherKey = TraktTokenVault.key("server|user|other")
+        XCTAssertTrue(rig.keychain.set("unchanged", for: otherKey))
+        faults.reads = [simklKey, traktKey, otherKey]
+        faults.deletes = faults.reads
+        for key in faults.deletes {
+            XCTAssertFalse(rig.keychain.delete(key))
+            pending.note(key)
+        }
+        faults.reads = []
+        XCTAssertFalse(pending.isEmpty)
+        // A refresh mustn't revive a sign-in that the profile removal cancelled.
+        XCTAssertNil(SimklSyncStore.readTokens(simklKey, rig.keychain, defaults: rig.defaults))
+        XCTAssertNil(trakt.read(scope: scope))
+
+        signIn("new")
+        faults.deletes = []
+        pending.retry()
+        XCTAssertEqual(SimklSyncStore.readTokens(simklKey, rig.keychain, defaults: rig.defaults)?.accessToken, "new")
+        XCTAssertEqual(trakt.read(scope: scope)?.accessToken, "new")
+        XCTAssertNil(rig.keychain.get(otherKey), "An unreadable sign-in that wasn't replaced still needs deleting")
+        XCTAssertTrue(pending.isEmpty)
+    }
+
+    /// Finding J. A sign-out or PIN removal made on another device must end
+    /// use of the old session and PIN here even while Keychain refuses to
+    /// delete them, and a later sign-in must survive the retry.
+    func testACredentialWaitingToBeDeletedIsNeverUsedAndANewerOneIsKept() async throws {
+        let faults = KeychainFaults()
+        let rig = try makeRig(faults: faults)
+        let server = Self.siloServerID()
+        let viewer = account("viewer", serverID: server, pinEnabled: true)
+        try seed([viewer], activeID: nil, in: rig)
+        try saveSession(Self.session("viewer"), for: viewer, in: rig)
+        XCTAssertTrue(rig.keychain.set("pin-record", for: Self.pinAccount(viewer.id)))
+        rig.fakes.servers[server] = Self.entry(server)
+        let store = makeStore(rig)
+        faults.deletes = [Self.sessionAccount(viewer.id), Self.pinAccount(viewer.id)]
+
+        // Signed out and PIN removed on another device.
+        let remote = account("viewer", serverID: server, requiresLogin: true, pinEnabled: false)
+        _ = await store.applyCloudVault(Self.vault([Self.envelope(remote, session: nil, changedAt: Self.later)]))
+        XCTAssertNil(store.savedSession(for: viewer))
+        XCTAssertFalse(store.hasPIN(viewer.id))
+        let uploaded = try XCTUnwrap(store.cloudSnapshot()[Self.identity(viewer)])
+        XCTAssertNil(uploaded.session, "the stale session must not be sent back")
+        XCTAssertNil(uploaded.pinRecord)
+        // Still held after a restart while Keychain keeps refusing.
+        XCTAssertNil(makeStore(rig).savedSession(for: viewer))
+
+        // A newer sign-in arrives under the same name: it is used, and the
+        // retry that follows leaves it alone.
+        let fresh = Self.envelope(viewer, session: Self.session("fresh"), changedAt: Self.later.addingTimeInterval(1),
+                                  pinRecord: "new-pin")
+        _ = await store.applyCloudVault(Self.vault([fresh]))
+        XCTAssertEqual(store.savedSession(for: viewer)?.accessToken, "access-fresh")
+        faults.deletes = []
+        let reopened = makeStore(rig)
+        XCTAssertEqual(reopened.savedSession(for: viewer)?.accessToken, "access-fresh")
+        XCTAssertEqual(rig.keychain.get(Self.pinAccount(viewer.id)), "new-pin")
+        XCTAssertTrue(PendingCredentialDeletions(defaults: rig.defaults, keychain: rig.keychain).isEmpty)
+    }
+
+    /// Finding 10. A profile deleted on another device loses its recent
+    /// searches here at once, not only the next time Search opens.
+    func testADeletionFromICloudForgetsTheProfilesRecentSearches() async throws {
+        let rig = try makeRig()
+        let server = Self.siloServerID()
+        let deleted = account("deleted", serverID: server)
+        let kept = account("kept", serverID: server, userID: "2")
+        try seed([deleted, kept], activeID: kept.id, in: rig)
+        rig.fakes.servers[server] = Self.entry(server)
+        // The store clears the app's own list, so the entries use this
+        // test's unique profile IDs and are removed again whatever happens.
+        addTeardownBlock { @MainActor in
+            RecentSearches.shared.clear(for: deleted.id)
+            RecentSearches.shared.clear(for: kept.id)
+        }
+        RecentSearches.shared.record("gone", for: deleted.id)
+        RecentSearches.shared.record("stays", for: kept.id)
+        let store = makeStore(rig)
+
+        _ = await store.applyCloudVault(Self.vault([], deleting: [deleted]))
+
+        XCTAssertEqual(store.accounts, [kept])
+        XCTAssertEqual(RecentSearches.shared.queries(for: deleted.id), [])
+        XCTAssertEqual(RecentSearches.shared.queries(for: kept.id), ["stays"])
+    }
+
     func testLocalDeletionDuringCloudCleanupBlocksStaleSessionUntilNewSignIn() async throws {
         let rig = try makeRig()
         let server = Self.siloServerID()
@@ -1248,7 +1573,7 @@ final class TVSavedAccountStoreTests: XCTestCase {
 
     /// Defaults suites and a Keychain service made for this test alone,
     /// removed again when it ends.
-    private func makeRig() throws -> Rig {
+    private func makeRig(faults: KeychainFaults? = nil) throws -> Rig {
         let suiteName = "saved-account-store-tests.shared.\(UUID().uuidString)"
         let standardName = "saved-account-store-tests.standard.\(UUID().uuidString)"
         let service = "saved-account-store-tests.\(UUID().uuidString)"
@@ -1262,7 +1587,9 @@ final class TVSavedAccountStoreTests: XCTestCase {
         return Rig(
             defaults: SharedDefaults(suite: suite, standard: standard),
             keychain: SharedKeychain(service: service, accessGroup: nil, usesUserIndependentKeychain: false,
-                                     allowsAppLocalFallback: false),
+                                     allowsAppLocalFallback: false,
+                                     readItem: faults.map { faults in { faults.read($0) } },
+                                     removeItem: faults.map { faults in { faults.remove($0) } }),
             fakes: SavedAccountStoreFakes()
         )
     }
@@ -1415,6 +1742,52 @@ final class TVSavedAccountStoreTests: XCTestCase {
 }
 
 private struct SavedAccountStoreTestFailure: Error {}
+
+/// Makes Keychain refuse to read or delete chosen items, as it does while
+/// the device is locked. Every other call reaches the real Keychain.
+private final class KeychainFaults: @unchecked Sendable {
+    private let lock = NSLock()
+    private var unreadable: Set<String> = []
+    private var undeletable: Set<String> = []
+    private var nextFailure: String?
+
+    func failNextRead(_ account: String) {
+        lock.withLock { nextFailure = account }
+    }
+
+    var reads: Set<String> {
+        get { lock.withLock { unreadable } }
+        set { lock.withLock { unreadable = newValue } }
+    }
+
+    var deletes: Set<String> {
+        get { lock.withLock { undeletable } }
+        set { lock.withLock { undeletable = newValue } }
+    }
+
+    private func shouldFailRead(_ account: String) -> Bool {
+        lock.withLock {
+            if nextFailure == account { nextFailure = nil; return true }
+            return unreadable.contains(account)
+        }
+    }
+
+    func read(_ query: [String: Any]) -> (OSStatus, Data?) {
+        if let account = query[kSecAttrAccount as String] as? String, shouldFailRead(account) {
+            return (errSecInteractionNotAllowed, nil)
+        }
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        return (status, result as? Data)
+    }
+
+    func remove(_ query: [String: Any]) -> OSStatus {
+        if let account = query[kSecAttrAccount as String] as? String, deletes.contains(account) {
+            return errSecInteractionNotAllowed
+        }
+        return SecItemDelete(query as CFDictionary)
+    }
+}
 
 /// Stands in for every shared service the store calls, and notes each call.
 /// Nothing here reaches the server registry, the live session, the launch

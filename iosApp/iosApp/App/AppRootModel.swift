@@ -30,6 +30,12 @@ final class AppRootModel {
     @ObservationIgnored var selectingAccount = { TVSavedAccountStore.shared.showsSelector }
     @ObservationIgnored var selectedAccount = { TVSavedAccountStore.shared.activeAccount?.id }
     #endif
+    /// The player settings this model reloads once the server or profile
+    /// they belong to has changed. On Apple TV nothing else does: without it
+    /// a details page, the theme music and the next player keep the previous
+    /// viewer's quality, spoiler and music choices until Settings is opened.
+    /// Asked for when needed, so the model doesn't create them at launch.
+    @ObservationIgnored var playerSettings: @MainActor () -> PlayerSettings = { .shared }
     /// The saved profile that was active when a link was queued behind the
     /// saved-profile picker. The link opens only if that profile is chosen.
     @ObservationIgnored var pendingDeepLinkAccountID: String?

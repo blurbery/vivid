@@ -135,9 +135,11 @@ extension VividAPI {
         guard !mutationId.isEmpty else {
             throw SettingsAPIError.invalidValue(message: String(localized: "Mutation ID must not be blank."))
         }
+        let generation = LocalSettingsWrites.current
         if let local = try await localInterfaceTarget(for: key, profileId: profileId, requestIdentity: requestIdentity) {
             let stored = try await localInterfaceSettings.put(
-                key: key, scope: scope, value: value, serverId: local.serverId, profileId: local.profileId
+                key: key, scope: scope, value: value, serverId: local.serverId, profileId: local.profileId,
+                generation: generation
             )
             return SettingValueWriteReceipt(value: stored, isIdempotentReplay: false)
         }
@@ -146,14 +148,16 @@ extension VividAPI {
         headers["X-Silo-Mutation-Id"] = mutationId
         do {
             let body = try SettingsWireCoding.makeEncoder().encode(SettingValueWriteRequest(value: value))
-            let response = try await http.requestData(
-                method: "PUT",
-                path: "/api/v1/settings/values/\(key.rawValue)",
-                query: scope.queryItems,
-                body: body,
-                headers: headers,
-                requestIdentity: requestIdentity
-            )
+            let response = try await LocalSettingsWrites.$requestGeneration.withValue(generation) {
+                try await http.requestData(
+                    method: "PUT",
+                    path: "/api/v1/settings/values/\(key.rawValue)",
+                    query: scope.queryItems,
+                    body: body,
+                    headers: headers,
+                    requestIdentity: requestIdentity
+                )
+            }
             let stored = try SettingsWireCoding.makeDecoder().decode(StoredSettingValue.self, from: response.data)
             return SettingValueWriteReceipt(
                 value: stored,
@@ -173,23 +177,27 @@ extension VividAPI {
         profileId: String? = nil,
         requestIdentity: HTTPRequestIdentity? = nil
     ) async throws {
+        let generation = LocalSettingsWrites.current
         if let local = try await localInterfaceTarget(for: key, profileId: profileId, requestIdentity: requestIdentity) {
             try await localInterfaceSettings.delete(
-                key: key, scope: scope, serverId: local.serverId, profileId: local.profileId
+                key: key, scope: scope, serverId: local.serverId, profileId: local.profileId,
+                generation: generation
             )
             return
         }
 
         let headers = try await profileHeaders(explicit: profileId)
         do {
-            _ = try await http.requestData(
-                method: "DELETE",
-                path: "/api/v1/settings/values/\(key.rawValue)",
-                query: scope.queryItems,
-                headers: headers,
-                quietStatuses: [404],
-                requestIdentity: requestIdentity
-            )
+            _ = try await LocalSettingsWrites.$requestGeneration.withValue(generation) {
+                try await http.requestData(
+                    method: "DELETE",
+                    path: "/api/v1/settings/values/\(key.rawValue)",
+                    query: scope.queryItems,
+                    headers: headers,
+                    quietStatuses: [404],
+                    requestIdentity: requestIdentity
+                )
+            }
         } catch {
             throw SettingsAPIError.from(error, key: key.rawValue, scope: scope.scope)
         }

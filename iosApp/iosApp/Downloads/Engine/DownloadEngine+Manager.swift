@@ -90,10 +90,12 @@ final class DownloadManager {
     @ObservationIgnored var deviceMonitoringSoonRefreshes = false
     /// A pass is sending progress and reading watched state.
     @ObservationIgnored var deviceMonitoringRefreshing = false
+    @ObservationIgnored private var scopeActivation = DownloadEngine.ScopeActivation()
     @ObservationIgnored private var holdingEvents = true
     @ObservationIgnored private var heldEvents: [DownloadEngine.TransferEvent] = []
     @ObservationIgnored private var completionHandler: (() -> Void)?
     @ObservationIgnored private var scopeLoad: DownloadEngine.ScopeLoad?
+    @ObservationIgnored private var storageScans = DownloadEngine.StorageScans()
     @ObservationIgnored private var saveChain: Task<Void, Never>?
     @ObservationIgnored private var backgroundHolds = 0
     #if canImport(UIKit)
@@ -202,6 +204,7 @@ final class DownloadManager {
     func activateScopeIfNeeded() async -> Bool {
         let serverId = ServerRegistry.shared.activeServerId ?? ""
         let profileId = await TokenStore.shared.getProfileId() ?? ""
+        guard scopeActivation.request() else { return false }
         guard !serverId.isEmpty, !profileId.isEmpty else {
             deactivate()
             releaseHeldEvents()
@@ -218,9 +221,17 @@ final class DownloadManager {
             deviceMonitoringSoon?.cancel()
             deviceMonitoringSoon = nil
             deviceRetentionDeferred = false
+            // The previous scope's records and total must not show, or be
+            // changed, under this scope while its own file is read. Without
+            // a previous scope the state is empty already, and assigning it
+            // again would end the Live Activity kept from the last launch
+            // before the saved records can claim it.
+            if currentScope != nil { file = .empty }
             currentScope = target
             hasFailedCheck = false
             holdingEvents = true
+            storageScans.invalidate()
+            bytesOnDisk = 0
         }
         var load: DownloadEngine.ScopeLoad
         if let pending = scopeLoad, pending.scope == target {
@@ -237,6 +248,11 @@ final class DownloadManager {
             guard let pending = scopeLoad, pending.scope == target else { break }
             if pending.id == load.id {
                 scopeLoad = nil
+                guard let state else {
+                    deactivate()
+                    releaseHeldEvents()
+                    return false
+                }
                 file = state
                 installedHere = true
                 break
@@ -277,6 +293,42 @@ final class DownloadManager {
         rateSamples = [:]
         transferRates = [:]
         file = .empty
+        storageScans.invalidate()
+        bytesOnDisk = 0
+    }
+
+    /// The scope whose saved state is in memory: nil without a scope and
+    /// while its file is being read.
+    var loadedScope: DownloadScope? {
+        DownloadEngine.ScopeCheck.loadedScope(current: currentScope, loading: scopeLoad?.scope)
+    }
+
+    /// Removes every download of the scope the person confirmed for. Checks
+    /// the active server and profile again first, so nothing is removed
+    /// unless they are the ones the confirmation was shown for. True when it
+    /// removed.
+    @discardableResult
+    func removeAllDownloads(confirmedFor scope: DownloadScope) async -> Bool {
+        guard await activateScopeIfNeeded() else { return false }
+        // No suspension from here: the state checked is the state removed.
+        // The activation above read the profile before it suspended, so the
+        // saved profile is read once more here.
+        let ids = DownloadEngine.ScopeCheck.removeAllIds(
+            confirmedFor: scope, loaded: loadedScope, active: DownloadScope.activeNow(),
+            recordIds: Array(file.records.keys)
+        )
+        guard !ids.isEmpty else { return false }
+        remove(recordIds: ids)
+        return true
+    }
+
+    /// Whether a transfer handed to the session now may use mobile data.
+    /// The active profile's preferences are loaded first, so a profile change
+    /// whose own reload hasn't run yet can't lend the previous profile's
+    /// Download over Wi-Fi only setting.
+    func transfersMayUseCellular() -> Bool {
+        DownloadSettings.shared.reloadForCurrentProfile()
+        return !DownloadSettings.shared.wifiOnlyTransfers
     }
 
     /// Any registration finishing after this fails, and every preparation stops.
@@ -362,14 +414,41 @@ final class DownloadManager {
         handOffMode = false
     }
 
-    /// Cancels running transfers and forgets the scope. Files on disk stay.
-    func clearForSignOut() {
-        for record in file.records.values where record.localStatus == .downloading {
-            guard let task = record.taskIdentifier else { continue }
-            intentionalCancels.insert(task)
-            Task { await transfers.cancel(task) }
+    /// Order background completions with saves and sign-out so a late
+    /// read-modify-write cannot put a stopped task back in the queue.
+    func enqueueStoreChange(_ change: @escaping @MainActor () async -> Void) {
+        let previous = saveChain
+        saveChain = Task { @MainActor in
+            await previous?.value
+            await change()
+        }
+    }
+
+    /// A switch may have selected the departing scope without loading its
+    /// records yet. Read its own file after pending saves, never the previous
+    /// profile's in-memory task identifiers.
+    func clearForSignOut(scope: DownloadScope?) async {
+        scopeActivation.beginSignOut()
+        defer {
+            let replay = scopeActivation.endSignOut()
+            if !scopeActivation.isSigningOut { releaseHeldEvents() }
+            if replay {
+                // Expiry can overlap a new sign-in. Explicit sign-out still
+                // owns the identity transition here, so wait for its tokens
+                // to be cleared before looking up the current viewer again.
+                Task {
+                    guard await HTTPClient.shared.waitForRequestDispatchOpen() else { return }
+                    await onAppActive()
+                }
+            }
         }
         deactivate()
+        guard let scope else { return }
+        enqueueStoreChange { [transfers] in
+            let tasks = await DownloadEngine.Store.shared.stopForSignOut(scope)
+            await transfers.cancelForSignOut(scope, legacyTasks: tasks)
+        }
+        await saveChain?.value
     }
 
     /// The system's handler for a background session relaunch, called once
@@ -422,19 +501,23 @@ final class DownloadManager {
 
     // MARK: Storage usage
 
-    /// Walks the scope's folder off the main actor and publishes the total.
+    /// Walks the scope's folder off the main actor and publishes the total,
+    /// unless the scope changed or a newer scan started meanwhile.
     func refreshStorageUsage() {
         guard let scope = currentScope else {
+            storageScans.invalidate()
             bytesOnDisk = 0
             return
         }
+        let scan = storageScans.begin(scope)
         Task.detached(priority: .utility) {
             let total = DownloadEngine.Disk.bytesUnder(DownloadEngine.Disk.scopeDirectory(scope))
-            await DownloadManager.shared.publishStorage(total)
+            await DownloadManager.shared.publishStorage(total, scan: scan)
         }
     }
 
-    private func publishStorage(_ total: Int64) {
+    private func publishStorage(_ total: Int64, scan: DownloadEngine.StorageScans.Scan) {
+        guard storageScans.accepts(scan, currentScope: currentScope) else { return }
         bytesOnDisk = total
     }
 
@@ -508,15 +591,36 @@ extension DownloadEngine {
         }
     }
 
+    /// Coalesce activations that arrive while sign-out is draining transfers.
+    struct ScopeActivation {
+        private var cleanups = 0
+        private var pending = false
+        var isSigningOut: Bool { cleanups > 0 }
+
+        mutating func beginSignOut() { cleanups += 1 }
+
+        mutating func request() -> Bool {
+            if isSigningOut { pending = true }
+            return !isSigningOut
+        }
+
+        mutating func endSignOut() -> Bool {
+            cleanups -= 1
+            guard !isSigningOut else { return false }
+            defer { pending = false }
+            return pending
+        }
+    }
+
     /// A shared read of one scope's file.
     struct ScopeLoad {
         let scope: DownloadScope
         let id = UUID()
-        let task: Task<DownloadStoreFile, Never>
+        let task: Task<DownloadStoreFile?, Never>
 
         init(_ scope: DownloadScope) {
             self.scope = scope
-            task = Task { await Store.shared.load(scope) }
+            task = Task { await Store.shared.loadForActivation(scope) }
         }
     }
 

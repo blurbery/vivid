@@ -6,20 +6,24 @@ import Observation
 /// server account and profile. Nothing here joins the iCloud vault.
 struct TraktTokenVault {
     let keychain: SharedKeychain
+    private let pendingDeletions: PendingCredentialDeletions
 
-    init(keychain: SharedKeychain = SharedKeychain(audience: .currentUser)) {
+    init(keychain: SharedKeychain = SharedKeychain(audience: .currentUser), defaults: SharedDefaults = .shared) {
         self.keychain = keychain
+        pendingDeletions = PendingCredentialDeletions(defaults: defaults, keychain: keychain)
     }
 
     static func key(_ scope: String) -> String { "vivid.trakt.tokens.v1." + scope }
 
     func read(scope: String) -> TraktTokens? {
-        keychain.get(Self.key(scope)).flatMap { try? JSONDecoder().decode(TraktTokens.self, from: Data($0.utf8)) }
+        pendingDeletions.usable(Self.key(scope))
+            .flatMap { try? JSONDecoder().decode(TraktTokens.self, from: Data($0.utf8)) }
     }
 
     func write(_ tokens: TraktTokens, scope: String) -> Bool {
         guard let data = try? JSONEncoder().encode(tokens), let text = String(data: data, encoding: .utf8) else { return false }
-        return keychain.set(text, for: Self.key(scope))
+        let key = Self.key(scope)
+        return pendingDeletions.save(text, for: key)
     }
 
     func delete(scope: String) -> Bool { keychain.delete(Self.key(scope)) }
@@ -401,20 +405,25 @@ final class TraktSyncStore {
 
     /// Removing a saved account removes its Trakt sign-in and sync state
     /// from this device. Trakt keeps the person's history and watchlist.
-    static func forget(scope: String) {
+    ///
+    /// False when Keychain refused to delete the sign-in, so the caller can
+    /// have the deletion tried again.
+    @discardableResult
+    static func forget(scope: String) -> Bool {
         let vault = TraktTokenVault()
         if let tokens = vault.read(scope: scope) {
             let client = TraktClient()
             Task { await client.revoke(token: tokens.accessToken) }
         }
-        _ = vault.delete(scope: scope)
+        let deleted = vault.delete(scope: scope)
         UserDefaults.standard.removeObject(forKey: checkpointKey(scope))
         removeCache(scope)
-        guard TraktApp.isAvailable, shared.loadedScope == scope else { return }
+        guard TraktApp.isAvailable, shared.loadedScope == scope else { return deleted }
         shared.session?.close()
         shared.session = nil
         shared.loadedScope = nil
         shared.reload()
+        return deleted
     }
 
     // MARK: Changes from Vivid

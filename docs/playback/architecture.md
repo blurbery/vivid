@@ -283,8 +283,8 @@ Local account metadata lives in Vivid defaults and session/PIN material lives in
 `VividCloudAccountSync` merges those records through encrypted CloudKit fields in the user’s private `iCloud.com.blurbery.vivid` container.
 It fetches before writing, retries record-change conflicts and applies deletion tombstones before local snapshots.
 A tombstoned server/user identity can return only after an explicit later authentication.
-The encrypted private iCloud vault syncs saved accounts, sessions, optional Vivid PINs, profile order, shared browsing/navigation/metadata/download preferences and configured Seerr, MDBList and OpenSubtitles credentials.
-Playback and subtitle preferences, downloaded media and metadata/artwork caches remain device-local.
+The encrypted private iCloud vault syncs saved accounts, sessions, optional Vivid PINs, profile order, shared browsing/navigation/metadata preferences and configured Seerr, MDBList and OpenSubtitles credentials.
+Playback, subtitle and download preferences, downloaded media and metadata/artwork caches remain device-local.
 Watched and resume state belongs to the connected media server.
 Optional MDBList sync exports newly completed or explicitly marked watches after the server confirms them, and syncs watchlist additions and removals in both directions.
 It does not import either service’s existing watched history or replace server resume positions.

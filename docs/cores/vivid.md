@@ -71,8 +71,8 @@ Request and range checks live in [check-introdb-client.sh](../../scripts/ci/chec
 ## Mobile implementation
 
 The iPhone/iPad shell shares the private iCloud account vault, first-run preparation, Home metadata caching, TMDb trailers and ratings, Seerr and IntroDB with TV.
-The encrypted private iCloud vault syncs saved accounts, sessions, optional Vivid PINs, profile order, shared browsing/navigation/metadata/download preferences and configured Seerr, MDBList and OpenSubtitles credentials.
-Playback and subtitle preferences, downloaded media and metadata/artwork caches remain device-local.
+The encrypted private iCloud vault syncs saved accounts, sessions, optional Vivid PINs, profile order, shared browsing/navigation/metadata preferences and configured Seerr, MDBList and OpenSubtitles credentials.
+Playback, subtitle and download preferences, downloaded media and metadata/artwork caches remain device-local.
 Watched and resume state belongs to the connected media server.
 Optional MDBList sync exports newly completed or explicitly marked watches after the server confirms them, and syncs watchlist additions and removals in both directions.
 It does not import either service’s existing watched history or replace server resume positions.

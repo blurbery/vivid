@@ -23,6 +23,87 @@ final class VividPlaybackBoundaryTests: XCTestCase {
         XCTAssertFalse(controller.hasActiveLoad)
     }
 
+    // MARK: Background Playback while a video is running
+
+    /// A controller on its own settings, so the test never writes the
+    /// signed-in profile's.
+    private func backgroundPlaybackController() throws -> (controller: VividPlaybackController, settings: PlayerSettings) {
+        let suite = "vivid-background-playback-tests-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let settings = PlayerSettings(defaults: defaults)
+        settings.setBackgroundPlaybackEnabled(true)
+        return (try VividPlaybackController(settings: settings), settings)
+    }
+
+    /// Lets the controller's own reaction to a settings change run.
+    private func waitForBackgroundPlayback(_ expected: Bool, on engine: VividEngine) async {
+        for _ in 0..<200 where engine.backgroundPlaybackEnabled != expected {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+    }
+
+    /// Settings > Playback stays reachable while Picture in Picture plays,
+    /// and the engine only looks at the choice when the app is backgrounded,
+    /// so an edit has to reach the running controller, every time.
+    func testBackgroundPlaybackEditReachesTheRunningPlayer() async throws {
+        let (controller, settings) = try backgroundPlaybackController()
+        defer { controller.stop() }
+        let spec = try VividLoadSpec(directURL: URL(string: "https://example.invalid/video.mp4")!,
+                                    headers: [:], startPosition: 0, audioOnly: false)
+        _ = controller.beginLoad(spec)
+        XCTAssertFalse(controller.engine.pausesWhenBackgrounded)
+
+        settings.setBackgroundPlaybackEnabled(false)
+        await waitForBackgroundPlayback(false, on: controller.engine)
+        XCTAssertTrue(controller.engine.pausesWhenBackgrounded, "The next time the app is backgrounded, this video pauses")
+
+        settings.setBackgroundPlaybackEnabled(true)
+        await waitForBackgroundPlayback(true, on: controller.engine)
+        XCTAssertFalse(controller.engine.pausesWhenBackgrounded, "A second edit is followed too")
+    }
+
+    /// Picture in Picture keeps playing whatever the setting says, and
+    /// turning the setting off doesn't end it.
+    func testBackgroundPlaybackEditLeavesPictureInPictureAlone() async throws {
+        let (controller, settings) = try backgroundPlaybackController()
+        defer { controller.stop() }
+        controller.engine.pictureInPictureActive = true
+        defer { controller.engine.pictureInPictureActive = false }
+
+        settings.setBackgroundPlaybackEnabled(false)
+        await waitForBackgroundPlayback(false, on: controller.engine)
+
+        XCTAssertFalse(controller.engine.backgroundPlaybackEnabled)
+        XCTAssertTrue(controller.engine.pictureInPictureActive)
+        XCTAssertFalse(controller.engine.pausesWhenBackgrounded)
+        controller.engine.pictureInPictureActive = false
+        XCTAssertTrue(controller.engine.pausesWhenBackgrounded, "Once Picture in Picture ends, the setting applies")
+    }
+
+    /// During an AirPlay video hand-off the engine has to stay allowed in the
+    /// background, or leaving the app tears down the receiver's audio session.
+    func testBackgroundPlaybackEditWaitsForAnAirPlayHandOffToEnd() async throws {
+        let (controller, settings) = try backgroundPlaybackController()
+        defer { controller.stop() }
+        controller.debugCommitAirPlayReceiver(at: 12)
+        XCTAssertTrue(controller.isAirPlayHandOffEngaged)
+
+        settings.setBackgroundPlaybackEnabled(false)
+        // Long enough for the controller to have reacted, had it been going to.
+        for _ in 0..<20 { await Task.yield() }
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertTrue(controller.engine.backgroundPlaybackEnabled)
+
+        // Still following edits once the hand-off is over.
+        controller.stop()
+        XCTAssertFalse(controller.isAirPlayHandOffEngaged)
+        XCTAssertFalse(controller.engine.backgroundPlaybackEnabled)
+        settings.setBackgroundPlaybackEnabled(true)
+        await waitForBackgroundPlayback(true, on: controller.engine)
+        XCTAssertTrue(controller.engine.backgroundPlaybackEnabled)
+    }
+
     func testLucidRejectsInPlaceCredentialUpdateWithoutChangingPausedSession() async throws {
         try await assertCredentialUpdatePreservesSession(paused: true)
     }

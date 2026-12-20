@@ -63,6 +63,19 @@ final class MDBListSyncStore {
     /// it's only ever removed.
     private static func importKey(_ scope: String) -> String { "vivid.mdblist.imports.v1." + scope }
 
+    /// Removing a saved profile removes its sync position from this device:
+    /// the history checkpoint, the watchlist baseline and the import records
+    /// older versions left. MDBList keeps the person's history and lists.
+    /// The API key goes through the vault.
+    static func forget(scope: String, defaults: UserDefaults = .standard) {
+        for key in [checkpointKey(scope), watchlistKey(scope), importKey(scope), importKey(scope) + ".ignored"] {
+            defaults.removeObject(forKey: key)
+        }
+        guard shared.loadedScope == scope else { return }
+        shared.loadedScope = nil
+        shared.reload()
+    }
+
     func reload() {
         let current = scope
         let storedCredential = current.flatMap { keychain.get(Self.credentialKey($0)) } ?? ""

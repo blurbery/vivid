@@ -12608,41 +12608,6 @@
         }
       }
     },
-    "App privacy information · Updated 16 December 2026" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Datenschutzinformationen der App · Aktualisiert am 16. Dezember 2026"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Información de privacidad de la app · Actualizada el 16 de diciembre de 2026"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Confidentialité de l’app · Mise à jour le 16 décembre 2026"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Appのプライバシー情報 · 2026年12月16日更新"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "App 隐私信息 · 更新于 2026 年 12 月 16 日"
-          }
-        }
-      }
-    },
     "App privacy information · Updated 18 November 2026" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -12709,6 +12674,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "App 隐私信息 · 更新于 2026 年 10 月 19 日"
+          }
+        }
+      }
+    },
+    "App privacy information · Updated 20 December 2026" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Datenschutzinformationen der App · Aktualisiert am 20. Dezember 2026"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Información de privacidad de la app · Actualizada el 20 de diciembre de 2026"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confidentialité de l’app · Mise à jour le 20 décembre 2026"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appのプライバシー情報 · 2026年12月20日更新"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App 隐私信息 · 更新于 2026 年 12 月 20 日"
           }
         }
       }
@@ -89738,37 +89738,37 @@
         }
       }
     },
-    "Your key is stored in Keychain and syncs through Vivid’s encrypted iCloud vault for the matching server account and profile. Downloads use OpenSubtitles’ quota. The subtitle you choose stays on this device for that title (your 40 most recent), so it comes back when you resume, until you choose another, Off or Auto, or disconnect. Apple TV may clear it to free space. Nothing is uploaded to your media server." : {
+    "Your key is stored in Keychain and syncs through Vivid’s encrypted iCloud vault for the matching server account and profile. Downloads use OpenSubtitles’ quota. The subtitle you choose stays on this device for that title (your 40 most recent), so it comes back when you resume, until you choose another subtitle, Off or Auto, disconnect OpenSubtitles or delete the saved profile. Apple TV may clear it to free space. Nothing is uploaded to your media server." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dein Schlüssel wird im Schlüsselbund gespeichert und über den verschlüsselten iCloud-Tresor von Vivid für den passenden Server-Account und das passende Profil synchronisiert. Downloads zählen zum OpenSubtitles-Kontingent. Der gewählte Untertitel bleibt für diesen Titel auf diesem Gerät (deine 40 neuesten), damit er beim Fortsetzen wieder da ist, bis du einen anderen, „Aus“ oder „Auto“ wählst oder die Verbindung trennst. Apple TV kann ihn löschen, um Speicherplatz freizugeben. Nichts wird auf deinen Medienserver hochgeladen."
+            "value" : "Dein Schlüssel wird im Schlüsselbund gespeichert und über den verschlüsselten iCloud-Tresor von Vivid für den passenden Server-Account und das passende Profil synchronisiert. Downloads zählen zum OpenSubtitles-Kontingent. Der gewählte Untertitel bleibt für diesen Titel auf diesem Gerät (deine 40 neuesten), damit er beim Fortsetzen wieder da ist, bis du einen anderen Untertitel, „Aus“ oder „Auto“ wählst, die Verbindung zu OpenSubtitles trennst oder das gespeicherte Profil löschst. Apple TV kann ihn löschen, um Speicherplatz freizugeben. Nichts wird auf deinen Medienserver hochgeladen."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tu clave se guarda en el Llavero y se sincroniza a través de la bóveda cifrada de iCloud de Vivid para la cuenta del servidor y el perfil correspondientes. Las descargas consumen la cuota de OpenSubtitles. El subtítulo que elijas se queda en este dispositivo para ese título (tus 40 más recientes), así que vuelve cuando reanudes, hasta que elijas otro, Desactivado o Auto, o te desconectes. Apple TV puede borrarlo para liberar espacio. No se sube nada a tu servidor multimedia."
+            "value" : "Tu clave se guarda en el Llavero y se sincroniza a través de la bóveda cifrada de iCloud de Vivid para la cuenta del servidor y el perfil correspondientes. Las descargas consumen la cuota de OpenSubtitles. El subtítulo que elijas se queda en este dispositivo para ese título (tus 40 más recientes), así que vuelve cuando reanudes, hasta que elijas otro subtítulo, Desactivado o Auto, desconectes OpenSubtitles o elimines el perfil guardado. Apple TV puede borrarlo para liberar espacio. No se sube nada a tu servidor multimedia."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Votre clé est stockée dans le trousseau et se synchronise via le coffre iCloud chiffré de Vivid pour le compte du serveur et le profil correspondants. Les téléchargements sont décomptés du quota OpenSubtitles. Le sous-titre que vous choisissez reste sur cet appareil pour ce titre (vos 40 plus récents), afin d’être rétabli lorsque vous reprenez la lecture, jusqu’à ce que vous en choisissiez un autre, Désactivé ou Auto, ou que vous vous déconnectiez. L’Apple TV peut l’effacer pour libérer de l’espace. Rien n’est envoyé à votre serveur multimédia."
+            "value" : "Votre clé est stockée dans le trousseau et se synchronise via le coffre iCloud chiffré de Vivid pour le compte du serveur et le profil correspondants. Les téléchargements sont décomptés du quota OpenSubtitles. Le sous-titre que vous choisissez reste sur cet appareil pour ce titre (vos 40 plus récents), afin d’être rétabli lorsque vous reprenez la lecture, jusqu’à ce que vous en choisissiez un autre, Désactivé ou Auto, que vous déconnectiez OpenSubtitles ou que vous supprimiez le profil enregistré. L’Apple TV peut l’effacer pour libérer de l’espace. Rien n’est envoyé à votre serveur multimédia."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "キーはキーチェーンに保存され、一致するサーバアカウントとプロフィールについて、Vividの暗号化されたiCloud保管庫を通じて同期されます。ダウンロードにはOpenSubtitlesの割り当てが使われます。選択した字幕はそのタイトル用にこのデバイスに保存され（最新の40件まで）、別の字幕、「オフ」、「自動」を選ぶか接続を解除するまで、再開時に復元されます。Apple TVは空き領域を確保するためにこれを消去する場合があります。メディアサーバには何もアップロードされません。"
+            "value" : "キーはキーチェーンに保存され、一致するサーバアカウントとプロフィールについて、Vividの暗号化されたiCloud保管庫を通じて同期されます。ダウンロードにはOpenSubtitlesの割り当てが使われます。選択した字幕はそのタイトル用にこのデバイスに保存され（最新の40件まで）、別の字幕、「オフ」、「自動」を選ぶか、OpenSubtitlesとの接続を解除するか、保存したプロフィールを削除するまで、再開時に復元されます。Apple TVは空き領域を確保するためにこれを消去する場合があります。メディアサーバには何もアップロードされません。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "你的密钥存储在钥匙串中，并通过 Vivid 的加密 iCloud 保险库为匹配的服务器账户和个人资料同步。下载会占用 OpenSubtitles 的配额。你选择的字幕会针对该作品保留在此设备上（最近 40 个），因此继续播放时会自动恢复，直到你选择其他字幕、“关闭”或“自动”，或断开连接。Apple TV 可能会清除它以释放空间。不会向你的媒体服务器上传任何内容。"
+            "value" : "你的密钥存储在钥匙串中，并通过 Vivid 的加密 iCloud 保险库为匹配的服务器账户和个人资料同步。下载会占用 OpenSubtitles 的配额。你选择的字幕会针对该作品保留在此设备上（最近 40 个），因此继续播放时会自动恢复，直到你选择其他字幕、“关闭”或“自动”，断开 OpenSubtitles 连接或删除已保存的个人资料。Apple TV 可能会清除它以释放空间。不会向你的媒体服务器上传任何内容。"
           }
         }
       }

@@ -144,11 +144,28 @@ extension DownloadEngine {
             return task.taskIdentifier
         }
 
-        func resume(from data: Data, description: String?) -> Int {
+        /// Continues a transfer from its resume data, which carries the
+        /// request the transfer was started with. That request is refused,
+        /// and its task cancelled unstarted, when it allows mobile data and
+        /// the Wi-Fi only setting no longer does.
+        func resume(from data: Data, description: String?, allowsCellular: Bool) -> Resumed {
             let task = session.downloadTask(withResumeData: data)
+            let saved = [task.originalRequest, task.currentRequest].compactMap { $0?.allowsCellularAccess }
+            let savedAllowsCellular: Bool? = saved.isEmpty ? nil : saved.contains(true)
+            guard TransferRequest.mayResume(requestAllowsCellular: savedAllowsCellular, allowsCellular: allowsCellular) else {
+                task.cancel()
+                return .refused(task: task.taskIdentifier)
+            }
             task.taskDescription = description
             task.resume()
-            return task.taskIdentifier
+            return .started(task: task.taskIdentifier)
+        }
+
+        enum Resumed: Equatable, Sendable {
+            case started(task: Int)
+            /// The saved request no longer fits the Wi-Fi only setting. The
+            /// task was cancelled and the download starts again.
+            case refused(task: Int)
         }
 
         func cancel(_ identifier: Int) async {
@@ -162,6 +179,20 @@ extension DownloadEngine {
                 return nil
             }
             return await task.cancelByProducingResumeData()
+        }
+
+        static func shouldCancel(task: Int, tag: DownloadTaskTag?, for scope: DownloadScope, legacyTasks: Set<Int>) -> Bool {
+            guard let tag else { return legacyTasks.contains(task) }
+            return tag.isScope(serverId: scope.serverId, profileId: scope.profileId)
+        }
+
+        func cancelForSignOut(_ scope: DownloadScope, legacyTasks: Set<Int>) async {
+            for case let task as URLSessionDownloadTask in await session.allTasks {
+                let tag = DownloadTaskTag(taskDescription: task.taskDescription)
+                guard Self.shouldCancel(task: task.taskIdentifier, tag: tag, for: scope, legacyTasks: legacyTasks) else { continue }
+                // Wait for cancellation, but don't keep the partial transfer.
+                _ = await task.cancelByProducingResumeData()
+            }
         }
 
         func liveIdentifiers() async -> Set<Int> {
@@ -183,6 +214,14 @@ extension DownloadEngine {
             }
             try Task.checkCancellation()
             return try build(url: url, allowsCellular: allowsCellular, identity: current)
+        }
+
+        /// Whether a transfer may continue from resume data whose request was
+        /// built with `requestAllowsCellular` (nil when it can't be read).
+        /// A request limited to Wi-Fi always may. One that allows mobile
+        /// data may only while the setting still allows it.
+        static func mayResume(requestAllowsCellular: Bool?, allowsCellular: Bool) -> Bool {
+            allowsCellular || requestAllowsCellular == false
         }
 
         static func build(url: URL, allowsCellular: Bool, identity: CapturedOrdinaryRequestAuth) throws -> URLRequest {

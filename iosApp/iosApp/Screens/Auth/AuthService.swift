@@ -505,6 +505,18 @@ final class AuthService {
             await client.endIdentityTransition(lease)
             return false
         }
+        #if os(iOS)
+        // The identity transition owns this profile until its tokens go.
+        // The downloads manager may still be loading it after a switch.
+        let departingScope: DownloadScope?
+        if let serverID = serverID ?? account?.serverId, let profileId = profileId ?? captured?.profileId,
+           !serverID.isEmpty, !profileId.isEmpty {
+            departingScope = DownloadScope(serverId: serverID, profileId: profileId)
+        } else {
+            departingScope = nil
+        }
+        await DownloadManager.shared.clearForSignOut(scope: departingScope)
+        #endif
         if let serverID {
             await shared.signOut(serverId: serverID)
         } else {
