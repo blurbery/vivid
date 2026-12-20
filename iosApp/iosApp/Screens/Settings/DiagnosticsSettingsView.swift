@@ -384,10 +384,14 @@ private struct DiagnosticsSendButton: View {
 
     var body: some View {
         DiagnosticsSendRow(title: title, status: status, disabled: reports.isEmpty, action: send)
-            // A finished result describes what was sent. Once the reports or
-            // the note change, it no longer does; a send in flight keeps its
-            // status and its guard until it finishes.
-            .onChange(of: reports) { clearFinishedStatus() }
+            // A finished result describes what was sent. It goes once there's
+            // something new and unsent, or the note changes. The refresh after
+            // a successful send only adds reports that are already sent, so the
+            // reference stays to quote. A send in flight keeps its status and
+            // its guard until it finishes.
+            .onChange(of: reports) { _, new in
+                if !AppHealthSendState.unsent(in: new).isEmpty { clearFinishedStatus() }
+            }
             .onChange(of: note) { clearFinishedStatus() }
     }
 
