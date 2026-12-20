@@ -70,21 +70,31 @@ extension PhoneSavedProfilesScreen {
         var body: some View {
             List {
                 header.settingsPageHeaderRow()
-                if isNew { serverSection }
-                accountSection
-                if codeSignIn.isActive { codeSection }
-                if isActive, provider == .silo, let account { householdSection(account) }
-                if isActive, let accountID { pinSection(accountID) }
-                if let accountID { removalSection(accountID) }
-                if let message {
-                    Text(message).font(.footnote).foregroundStyle(.secondary)
+                Group {
+                    if isNew {
+                        serverSection
+                    } else {
+                        Section {
+                            LabeledContent("Server", value: requestURL)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            if let profileName = account?.siloProfileName {
+                                LabeledContent("Profile", value: profileName)
+                            }
+                        }
+                    }
+                    accountSection
+                    if codeSignIn.isActive { codeSection }
+                    if isActive, provider == .silo, let account { householdSection(account) }
+                    if isActive, let accountID { pinSection(accountID) }
+                    if let message {
+                        Text(message).font(.footnote).foregroundStyle(.secondary)
+                    }
+                    if let accountID { removalSection(accountID) }
                 }
-                VividCopyrightFooter()
-                    .frame(maxWidth: .infinity)
-                    .listRowBackground(Color.clear)
+                .settingsFormRows()
             }
-            .settingsListChrome()
-            .navigationTitle("")
+            .settingsFormChrome()
             .onAppear(perform: prepare)
             .task {
                 // A saved server with extra addresses is signed in to at the
@@ -201,26 +211,19 @@ extension PhoneSavedProfilesScreen {
                     TextField("Server address", text: $address)
                         .keyboardType(.URL)
                         .textContentType(.URL)
-                } else {
-                    LabeledContent("Server", value: registeredAddress ?? address)
-                }
-                if let profileName = account?.siloProfileName {
-                    LabeledContent("Profile", value: profileName)
                 }
                 // A server that takes no passwords only offers Device Sign-In.
                 if passwordSignIn {
-                    if account?.siloProfileName != nil {
-                        LabeledContent("Username") {
-                            TextField("Username", text: $username)
-                                .multilineTextAlignment(.trailing)
-                                .textContentType(.username)
-                        }
-                    } else {
-                        TextField("Username", text: $username)
+                    LabeledContent("Username") {
+                        TextField("Username", text: $username, prompt: Text("Required"))
+                            .multilineTextAlignment(.trailing)
                             .textContentType(.username)
                     }
-                    SecureField("Password", text: $password)
-                        .textContentType(.password)
+                    LabeledContent("Password") {
+                        SecureField("Password", text: $password, prompt: provider == .silo ? Text("Required") : Text("Optional"))
+                            .multilineTextAlignment(.trailing)
+                            .textContentType(.password)
+                    }
                     Button(submitTitle, action: submit)
                         .disabled(submitDisabled)
                 }
@@ -248,22 +251,25 @@ extension PhoneSavedProfilesScreen {
             let service = codeSignIn.service
             return Section {
                 if let code = codeSignIn.code {
-                    LabeledContent(service.codeTitle) {
-                        Text(verbatim: code)
-                            .font(.system(.title2, design: .monospaced, weight: .semibold))
-                            .textSelection(.enabled)
-                            .speechSpellsOutCharacters()
-                    }
+                    SettingsApprovalCode(instruction: "Approve this sign-in with the code", code: code)
                 }
                 if let status = codeSignIn.status {
-                    HStack(spacing: 12) {
-                        VividLoadingDots(compact: true)
-                        Text(status).foregroundStyle(.secondary)
+                    LabeledContent("Status") {
+                        if case .waiting = codeSignIn.phase {
+                            Text("Waiting for approval")
+                        } else {
+                            HStack(spacing: 12) {
+                                VividLoadingDots(compact: true)
+                                Text(status)
+                            }
+                        }
                     }
                 }
                 if let approval = codeSignIn.approval {
                     // Closing the page doesn't end the sign-in.
-                    Button("Open Approval Page Again") { approvalBrowser.open(approval.page) }
+                    Button { approvalBrowser.open(approval.page) } label: {
+                        SettingsExternalAction(title: "Open Approval Page Again")
+                    }
                 }
                 if let failure = codeSignIn.failure {
                     Text(failure).foregroundStyle(.secondary)
@@ -291,23 +297,38 @@ extension PhoneSavedProfilesScreen {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.vertical, 6)
                 case .results:
-                    if !household.profiles.isEmpty {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(alignment: .top, spacing: 14) {
-                                ForEach(household.profiles) { profile in
-                                    Button { Task { await household.choose(profile, for: account) } } label: {
-                                        SiloHouseholdTile(profile: profile, account: account,
-                                                          isAdding: household.addingID == profile.id)
-                                    }
-                                    .buttonStyle(.plain)
-                                    .foregroundStyle(.white)
-                                    .disabled(household.addingID != nil)
+                    Button("Search Again") { Task { await household.search(for: account) } }
+                    ForEach(household.profiles) { profile in
+                        HStack(spacing: 12) {
+                            Text(profile.name)
+                            if profile.hasPin { Image(systemName: "lock.fill").font(.caption) }
+                            Spacer()
+                            if household.addingID == profile.id {
+                                VividLoadingDots(compact: true)
+                            } else {
+                                Button { Task { await household.choose(profile, for: account) } } label: {
+                                    Text("Add")
+                                        .font(.subheadline.weight(.medium))
+                                        .padding(.horizontal, 16)
+                                        .frame(minHeight: 34)
+                                        .background(Color.secondary.opacity(0.3), in: Capsule())
+                                        .frame(minHeight: 44)
+                                        .contentShape(Rectangle())
                                 }
+                                .buttonStyle(.plain)
+                                .disabled(household.addingID != nil)
                             }
-                            .padding(.vertical, 6)
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                    // The search returns only missing profiles. Show the saved
+                    // members of this same Silo login alongside its results.
+                    ForEach(store.accounts) { member in
+                        if member.id != account.id, member.serverID == account.serverID,
+                           member.userID == account.userID, let name = member.siloProfileName {
+                            LabeledContent { Text("Added") } label: { Text(verbatim: name) }
                         }
                     }
-                    Button("Search Again") { Task { await household.search(for: account) } }
                 case .failed:
                     Button("Try Again") { Task { await household.search(for: account) } }
                 }
@@ -325,16 +346,31 @@ extension PhoneSavedProfilesScreen {
             Binding(get: { household.pinProfile }, set: { household.pinProfile = $0 })
         }
 
+        private func pinDigits(_ binding: Binding<String>) -> Binding<String> {
+            Binding(get: { binding.wrappedValue }, set: { input in
+                binding.wrappedValue = String(input.filter { $0.isASCII && $0.isNumber }.prefix(4))
+            })
+        }
+
+        @ViewBuilder
         private func pinSection(_ id: String) -> some View {
             let hasPIN = store.hasPIN(id)
             // Offered once the profile has a PIN, on a device with Face ID
             // or Touch ID set up.
             let biometricKind = hasPIN ? store.availableBiometricKind : nil
-            return Section {
-                SecureField("New PIN", text: $newPIN).keyboardType(.numberPad)
-                SecureField("Confirm PIN", text: $confirmPIN).keyboardType(.numberPad)
+            Section {
+                LabeledContent("New PIN") {
+                    SecureField("New PIN", text: pinDigits($newPIN), prompt: Text("4 digits"))
+                        .multilineTextAlignment(.trailing)
+                        .keyboardType(.numberPad)
+                }
+                LabeledContent("Confirm PIN") {
+                    SecureField("Confirm PIN", text: pinDigits($confirmPIN), prompt: Text("4 digits"))
+                        .multilineTextAlignment(.trailing)
+                        .keyboardType(.numberPad)
+                }
                 Button(hasPIN ? "Change PIN" : "Set PIN") { savePIN(id) }
-                    .disabled(store.busy)
+                    .disabled(store.busy || newPIN.count != 4 || newPIN != confirmPIN)
                 if hasPIN {
                     Button("Remove PIN") {
                         if store.removePIN(id) {
@@ -344,7 +380,11 @@ extension PhoneSavedProfilesScreen {
                         }
                     }
                 }
-                if let biometricKind {
+            } header: {
+                PhoneSettingsSectionHeader("PIN Protection")
+            }
+            if let biometricKind {
+                Section {
                     Toggle(biometricKind.unlockTitle, isOn: Binding(get: { biometricUnlockOn }, set: { isOn in
                         if isOn {
                             // On once the PIN is typed on the pad.
@@ -353,11 +393,7 @@ extension PhoneSavedProfilesScreen {
                             store.disableBiometricUnlock(id)
                         }
                     }))
-                }
-            } header: {
-                PhoneSettingsSectionHeader("PIN Protection")
-            } footer: {
-                if let biometricKind {
+                } footer: {
                     Text("\(biometricKind.name) can open this profile on this device without typing its PIN. Changing the PIN on another device turns this off.")
                 }
             }

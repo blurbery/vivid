@@ -1,8 +1,7 @@
 #if os(iOS)
 import SwiftUI
 
-/// Settings > General > Downloads: Wi-Fi only, monitoring defaults (every
-/// server type), cleanup and storage.
+/// Settings > Downloads for the active profile and server.
 struct DownloadsSettingsView: View {
     @State private var showsRemoveAll = false
     /// The server and profile whose downloads the confirmation was shown for.
@@ -12,86 +11,99 @@ struct DownloadsSettingsView: View {
     init() {}
 
     private var manager: DownloadManager { .shared }
+    private var profile: String {
+        HomeSettingsCopy.profile ?? String(localized: "Profile")
+    }
+    private var server: String {
+        TVSavedAccountStore.shared.activeAccount?.serverLabel
+            ?? ServerRegistry.shared.activeServer?.displayName ?? String(localized: "Media server")
+    }
 
     var body: some View {
         @Bindable var settings = DownloadSettings.shared
-        Form {
-            SettingsPageHeader(
-                title: "Downloads",
-                subtitle: "Wi-Fi, cleanup, and storage preferences.",
-                systemImage: "arrow.down.circle.fill"
-            )
-            .settingsPageHeaderRow()
-            Section {
-                Toggle("Download over Wi-Fi only", isOn: $settings.wifiOnlyTransfers)
-                    .tint(Color.vividAccent)
-            } header: {
-                Text("Downloads")
-            } footer: {
-                Text("You choose the version and quality each time you download.")
+        let scope = HomeSettingsCopy.local
+        HomeSettingsContent(header: SettingsPageHeader(title: "Downloads", subtitle: "Wi-Fi, cleanup, and storage preferences.",
+                                                       systemImage: "arrow.down.circle.fill")) {
+            HomeSettingsGroup(footer: HomeSettingsCopy.footer(
+                String(localized: "You choose the version and quality each time you download."), scope
+            )) {
+                Toggle("Download over Wi-Fi Only", isOn: $settings.wifiOnlyTransfers)
+                    .homeSettingsRow()
             }
-            // These defaults feed the monitoring sheet. Emby and Jellyfin keep
-            // a number of unwatched episodes, which Silo's rules don't use.
-            Section {
-                if MediaServerProvider.active.monitorsSeriesOnDevice {
-                    Picker("Episodes to Keep", selection: $settings.monitoringKeepUnwatchedByDefault) {
-                        ForEach(
-                            DownloadEngine.DeviceMonitoring.keepChoices(including: settings.monitoringKeepUnwatchedByDefault),
-                            id: \.self
-                        ) { count in
-                            Text("Next \(count) Unwatched").tag(count)
-                        }
+            seriesSection(scope: scope)
+            HomeSettingsGroup(heading: PhoneSettingsSectionHeader("Clean-Up"), footer: HomeSettingsCopy.footer(
+                String(localized: "When off, the Downloads tab suggests freeing up space by removing items you’ve finished watching."),
+                scope
+            )) {
+                Toggle("Keep Watched Downloads", isOn: $settings.keepsWatchedDownloads)
+                    .homeSettingsRow()
+            }
+            storageSection
+        }
+    }
+
+    private func seriesSection(scope: String?) -> some View {
+        @Bindable var settings = DownloadSettings.shared
+        let monitors = MediaServerProvider.active.monitorsSeriesOnDevice
+        let keep = settings.monitoringKeepUnwatchedByDefault
+        let limit = settings.monitoringLimitGBByDefault
+        let limitLabel = limit == 0 ? String(localized: "Unlimited") : String(localized: "\(limit) GB")
+        return HomeSettingsGroup(heading: PhoneSettingsSectionHeader("New Series Downloads"), footer: HomeSettingsCopy.footer(
+            String(localized: "For series you start downloading from now on."), scope
+        )) {
+            if monitors {
+                PlaybackSettingsMenu(title: "Episodes to Keep", value: String(localized: "Next \(keep) Unwatched"),
+                                     selection: $settings.monitoringKeepUnwatchedByDefault, divided: false) {
+                    ForEach(DownloadEngine.DeviceMonitoring.keepChoices(including: keep), id: \.self) { count in
+                        Text("Next \(count) Unwatched").tag(count)
                     }
                 }
-                Toggle("Delete watched episodes", isOn: $settings.monitoringDeletesWatchedByDefault)
-                    .tint(Color.vividAccent)
-                Stepper(value: $settings.monitoringLimitGBByDefault, in: 0...1000, step: 5) {
-                    if settings.monitoringLimitGBByDefault == 0 {
-                        Text("Storage limit: Unlimited")
-                    } else {
-                        Text("Storage limit: \(settings.monitoringLimitGBByDefault) GB")
-                    }
-                }
-            } header: {
-                Text("Series Monitoring Defaults")
             }
-            Section {
-                Toggle("Keep watched downloads", isOn: $settings.keepsWatchedDownloads)
-                    .tint(Color.vividAccent)
-            } header: {
-                Text("Cleanup")
-            } footer: {
-                Text("When off, the Downloads tab suggests freeing up space by removing items you've finished watching.")
+            Toggle("Delete Watched Episodes", isOn: $settings.monitoringDeletesWatchedByDefault)
+                .homeSettingsRow(divided: monitors)
+            Stepper(value: $settings.monitoringLimitGBByDefault, in: 0...1000, step: 5) {
+                LabeledContent("Storage Limit") {
+                    Text(verbatim: limitLabel).foregroundStyle(SettingsStagePalette.secondary)
+                }
             }
-            Section {
-                HStack {
-                    Text("Used")
-                    Spacer()
-                    Text(verbatim: DownloadScreens.byteText(manager.bytesOnDisk))
-                        .foregroundStyle(Color.vividSecondaryText)
+            .accessibilityLabel("Storage Limit")
+            .accessibilityValue(Text(verbatim: limitLabel))
+            .homeSettingsRow(divided: true)
+        }
+    }
+
+    private var storageSection: some View {
+        let device = HomeSettingsCopy.device
+        let footer = String(localized: "Downloaded files are stored on this \(device). Used counts \(profile)’s downloads from \(server) only.")
+        return HomeSettingsGroup(heading: PhoneSettingsSectionHeader("Storage"), footer: footer) {
+            LabeledContent("Used") {
+                Text(verbatim: DownloadScreens.byteText(manager.bytesOnDisk)).foregroundStyle(SettingsStagePalette.secondary)
+            }
+            .homeSettingsRow()
+            // Offered only once this profile's own downloads are loaded.
+            if let loaded = manager.loadedScope, !manager.records.isEmpty {
+                Button(role: .destructive) {
+                    removeAllScope = loaded
+                    showsRemoveAll = true
+                } label: {
+                    Text("Remove All Downloads")
+                        .foregroundStyle(.red)
+                        .frame(maxWidth: .infinity)
+                        .homeSettingsRow(divided: true)
                 }
-                // Offered only once this profile's own downloads are loaded.
-                if let scope = manager.loadedScope, !manager.records.isEmpty {
-                    Button("Remove All Downloads", role: .destructive) {
-                        removeAllScope = scope
-                        showsRemoveAll = true
+                .buttonStyle(SettingsPanelRowStyle())
+                .confirmationDialog("Remove all downloaded files?", isPresented: $showsRemoveAll, titleVisibility: .visible) {
+                    Button("Remove All", role: .destructive) {
+                        guard let scope = removeAllScope else { return }
+                        Task { await manager.removeAllDownloads(confirmedFor: scope) }
                     }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("This removes \(profile)’s downloads from this \(device).")
                 }
-            } header: {
-                Text("Storage")
             }
         }
-        .settingsListChrome()
-        .navigationTitle("")
-        .navigationBarTitleDisplayMode(.inline)
-        .vividToolbarColorSchemeDark()
-        .confirmationDialog("Remove all downloaded files?", isPresented: $showsRemoveAll, titleVisibility: .visible) {
-            Button("Remove All", role: .destructive) {
-                guard let scope = removeAllScope else { return }
-                Task { await manager.removeAllDownloads(confirmedFor: scope) }
-            }
-            Button("Cancel", role: .cancel) {}
-        }
+        .onChange(of: manager.currentScope) { showsRemoveAll = false }
         // This page can open before the Downloads tab has loaded the
         // profile's downloads, and the profile can change while it is open.
         .task(id: profileID) {

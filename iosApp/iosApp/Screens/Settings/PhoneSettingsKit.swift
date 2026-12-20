@@ -2,7 +2,7 @@
 import SwiftUI
 import UIKit
 
-/// The icon, title and subtitle at the top of a settings page.
+/// The title at the top of a settings page.
 struct SettingsPageHeader: View {
     private let title: Text
     private let subtitle: Text
@@ -29,37 +29,15 @@ struct SettingsPageHeader: View {
         self.imageName = imageName
     }
 
+    /// The title alone: the approved design drops the icon tile and the
+    /// line under it. The icon and subtitle are still accepted so pages
+    /// keep their descriptions for search and Apple TV.
     var body: some View {
-        HStack(alignment: .center, spacing: 14) {
-            icon
-            VStack(alignment: .leading, spacing: 3) {
-                title
-                    .vividFont(size: 30, weight: .bold, design: .rounded)
-                    .foregroundStyle(Color.vividOnSurface)
-                subtitle
-                    .font(.subheadline)
-                    .foregroundStyle(Color.vividSecondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
-    }
-
-    private var icon: some View {
-        let shape = RoundedRectangle(cornerRadius: 12)
-        return Group {
-            if let imageName {
-                Image(imageName).resizable().scaledToFit().frame(width: 24, height: 24)
-            } else {
-                Image(systemName: systemImage).font(.title3)
-            }
-        }
-        .foregroundStyle(.white.opacity(0.85))
-        .frame(width: 48, height: 48)
-        .background(Color(red: 0.12, green: 0.13, blue: 0.15), in: shape)
-        .overlay(shape.strokeBorder(.white.opacity(0.12), lineWidth: 1))
-        .accessibilityHidden(true)
+        title
+            .vividFont(size: 30, weight: .bold, design: .rounded)
+            .foregroundStyle(Color.vividOnSurface)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -127,6 +105,7 @@ extension View {
 /// settles in one pass.
 private struct SettingsReadingColumn: ViewModifier {
     @State private var width: CGFloat = 0
+    @Environment(\.settingsContentInset) private var contentInset
 
     func body(content: Content) -> some View {
         if UIDevice.current.userInterfaceIdiom == .pad {
@@ -136,7 +115,8 @@ private struct SettingsReadingColumn: ViewModifier {
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
                 .background(VividAppBackdrop())
         } else {
-            content
+            // Beside the iPhone Duo's landscape sidebar.
+            content.safeAreaPadding(.leading, contentInset)
         }
     }
 }

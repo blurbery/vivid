@@ -1,31 +1,44 @@
 #if os(tvOS)
 import SwiftUI
 
-/// The Apple TV settings pages, in rail order.
+/// The Apple TV settings pages.
 enum TVSettingsCategory: String, CaseIterable, Identifiable {
     case general
+    case home
     case playback
     case subtitles
     case server
-    case plugins
+    /// Requests: My Requests and the Seerr connection.
     case seerr
+    case plugins
+    /// Home Cache, which opens from Home and isn't on the rail.
     case metadata
     case diagnostics
     case about
 
     var id: String { rawValue }
+
+    /// The rail, top to bottom: General and Home, what plays, where it
+    /// comes from, then the app itself.
+    static let railGroups: [[TVSettingsCategory]] = [
+        [.general, .home],
+        [.playback, .subtitles],
+        [.server, .seerr, .plugins],
+        [.diagnostics, .about],
+    ]
 }
 
 extension TVSettingsCategory {
     fileprivate var title: String {
         switch self {
         case .general: String(localized: "General")
+        case .home: String(localized: "Home")
         case .playback: String(localized: "Playback")
         case .subtitles: String(localized: "Subtitles")
         case .server: String(localized: "Servers")
         case .plugins: String(localized: "Plugins")
-        case .seerr: "Seerr"
-        case .metadata: String(localized: "Metadata")
+        case .seerr: String(localized: "Requests")
+        case .metadata: String(localized: "Home Cache")
         case .diagnostics: String(localized: "Diagnostics")
         case .about: String(localized: "About")
         }
@@ -34,6 +47,7 @@ extension TVSettingsCategory {
     fileprivate var railDescription: String {
         switch self {
         case .general: String(localized: "App and navigation")
+        case .home: String(localized: "Spotlight, Home sections, studios and collections.")
         case .playback: String(localized: "Quality, audio and episodes")
         case .subtitles: String(localized: "Language and appearance")
         case .server: String(localized: "Connection and version")
@@ -45,9 +59,26 @@ extension TVSettingsCategory {
         }
     }
 
+    /// What the pane beside the list says while this page's row has focus.
+    fileprivate var paneDescription: String {
+        switch self {
+        case .general: String(localized: "Language, posters and the tab bar.")
+        case .home: String(localized: "Spotlight, Home sections, studios and collections.")
+        case .playback: String(localized: "Quality, audio, theme music and episodes.")
+        case .subtitles: String(localized: "Subtitle language and how subtitles look.")
+        case .server: String(localized: "Server name, addresses and saved servers.")
+        case .seerr: String(localized: "Your requests, and the Seerr connection.")
+        case .plugins: String(localized: "TMDb, OpenSubtitles and watchlist services.")
+        case .metadata: String(localized: "Home rows saved on this device so Home opens quickly.")
+        case .diagnostics: String(localized: "Playback reports, kept on this device for up to 14 days.")
+        case .about: String(localized: "Version, licences and privacy.")
+        }
+    }
+
     fileprivate var pageDescription: String {
         switch self {
         case .general: String(localized: "App-level options for this Apple TV.")
+        case .home: String(localized: "Spotlight, Home sections, studios and collections.")
         case .playback: String(localized: "Streaming quality, audio and episode behavior for this Apple TV.")
         case .subtitles: String(localized: "Language, behavior, and on-screen appearance.")
         case .server: String(localized: "The media server this Apple TV is connected to.")
@@ -62,7 +93,6 @@ extension TVSettingsCategory {
     /// An asset for categories drawn with Vivid's own icon, else nil.
     fileprivate var assetIcon: String? {
         switch self {
-        case .seerr: "SeerrSettingsIcon"
         case .about: "AboutInfoIcon"
         default: nil
         }
@@ -71,13 +101,15 @@ extension TVSettingsCategory {
     fileprivate var symbol: String {
         switch self {
         case .general: "gearshape"
+        case .home: "house"
         case .playback: "play.rectangle"
         case .subtitles: "captions.bubble"
         case .server: "server.rack"
+        case .seerr: "tray.and.arrow.down"
         case .plugins: "puzzlepiece.extension"
         case .metadata: "internaldrive"
         case .diagnostics: "stethoscope"
-        case .seerr, .about: ""
+        case .about: ""
         }
     }
 }
@@ -88,6 +120,7 @@ struct TVSettingsView: View {
     private let category: TVSettingsCategory?
 
     @State private var model = TVSettingsViewModel()
+    @State private var unsentReports = 0
     @State private var selectedCategory: TVSettingsCategory = .general
     /// The row this page returns focus to.
     @State private var preferredFocus: Focus = .top
@@ -105,13 +138,36 @@ struct TVSettingsView: View {
     var body: some View {
         ZStack {
             SettingsBackdrop()
-            if let category {
-                categoryPage(category)
-            } else {
-                railPage
+            // The pane: 640 by 820, 88 points in and 170 down, never focusable.
+            TVSettingsContextPane()
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .padding(.leading, 88)
+                .padding(.top, 170)
+                .ignoresSafeArea()
+            Group {
+                if let category {
+                    categoryPage(category)
+                } else {
+                    railPage
+                }
             }
+            // The list: 1,015 points wide, its trailing edge 88 points in.
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+            .padding(.trailing, 88 - TVSettingsLayout.scaled(24))
+            .ignoresSafeArea(edges: .horizontal)
+            .environment(\.tvSettingsHasPane, true)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .onChange(of: focus) { _, newFocus in
+            if case .rail(let page) = newFocus { showInPane(page) }
+        }
+        .onAppear {
+            let page = category ?? selectedCategory
+            TVSettingsPaneModel.shared.pageSymbol = page.assetIcon == nil ? page.symbol : nil
+            TVSettingsPaneModel.shared.pageAsset = page.assetIcon
+            TVSettingsPaneModel.shared.page = category?.rawValue
+            showInPane(page)
+        }
         .tint(.white)
         .environment(\.colorScheme, .dark)
         .focusScope(pageScope)
@@ -119,6 +175,11 @@ struct TVSettingsView: View {
             if let newFocus, !newFocus.isRail { preferredFocus = newFocus }
         }
         .task { await model.load() }
+        .task {
+            unsentReports = await Task.detached(priority: .utility) {
+                AppHealthSendState.unsent(in: AppHealthStore.shared.reports()).count
+            }.value
+        }
     }
 
     // MARK: Rail
@@ -127,10 +188,6 @@ struct TVSettingsView: View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: TVSettingsLayout.scaled(6)) {
                 railOverview
-                Spacer(minLength: TVSettingsLayout.scaled(12))
-                VividCopyrightFooter()
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, TVSettingsLayout.scaled(10))
             }
             .frame(maxHeight: .infinity, alignment: .top)
             .padding(.bottom, TVSettingsLayout.scaled(24))
@@ -152,19 +209,27 @@ struct TVSettingsView: View {
         .onExitCommand { router.switchTab(to: .home) }
     }
 
+    /// Puts a page's symbol, name and summary in the pane.
+    private func showInPane(_ page: TVSettingsCategory) {
+        TVSettingsPaneModel.shared.show(symbol: page.assetIcon == nil ? page.symbol : nil, asset: page.assetIcon,
+                                        title: Text(verbatim: page.title), detail: Text(verbatim: page.paneDescription),
+                                        key: "page." + page.rawValue)
+    }
+
     private var railOverview: some View {
-        VStack(alignment: .leading, spacing: TVSettingsLayout.scaled(8)) {
+        VStack(alignment: .leading, spacing: 0) {
             TVSettingsPageHeader(title: "Settings")
-                .padding(.bottom, TVSettingsLayout.scaled(16))
-            VStack(alignment: .leading, spacing: TVSettingsLayout.scaled(8)) {
-                TVSettingsSectionHeader("PROFILES", topInset: 0)
-                TVSettingsProfileSection()
-                    .padding(.bottom, TVSettingsLayout.scaled(12))
-            }
-            VStack(alignment: .leading, spacing: TVSettingsLayout.scaled(8)) {
-                TVSettingsSectionHeader("SETTINGS", topInset: 0)
-                TVSettingsGroup {
-                    ForEach(TVSettingsCategory.allCases) { categoryRow($0) }
+                .padding(.bottom, 22)
+            // The profiles, then the pages in four panels. No headings.
+            TVSettingsProfileSection()
+                .padding(.bottom, 30)
+            VStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: 30) {
+                    ForEach(TVSettingsCategory.railGroups, id: \.self) { group in
+                        TVSettingsGroup {
+                            ForEach(group) { categoryRow($0) }
+                        }
+                    }
                 }
             }
         }
@@ -172,19 +237,19 @@ struct TVSettingsView: View {
 
     private func categoryRow(_ category: TVSettingsCategory) -> some View {
         Button { open(category) } label: {
-            HStack(spacing: TVSettingsLayout.scaled(16)) {
+            HStack(spacing: 24) {
                 categoryIcon(category)
-                VStack(alignment: .leading, spacing: TVSettingsLayout.scaled(2)) {
-                    Text(category.title)
-                        .font(.tvSettings(25, weight: .medium))
-                    Text(category.railDescription)
-                        .font(.tvSettings(19))
-                        .opacity(0.7)
-                        .lineLimit(1)
-                }
+                Text(category.title)
+                    .font(.system(size: 33, weight: .medium))
+                    .lineLimit(1)
                 Spacer(minLength: 0)
+                if category == .diagnostics, unsentReports > 0 {
+                    Text("\(unsentReports) new")
+                        .font(.system(size: 30))
+                        .opacity(0.68)
+                }
                 Image(systemName: "chevron.right")
-                    .font(.tvSettings(17, weight: .semibold))
+                    .font(.system(size: 22, weight: .semibold))
                     .opacity(0.5)
             }
         }
@@ -224,8 +289,7 @@ struct TVSettingsView: View {
     private func categoryPage(_ category: TVSettingsCategory) -> some View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: TVSettingsLayout.scaled(8)) {
-                TVSettingsPageHeader(title: category.title, subtitle: category.pageDescription)
-                    .icon(category.assetIcon.map(TVSettingsHeaderIcon.asset) ?? .symbol(category.symbol))
+                TVSettingsPageHeader(title: category.title)
                 pane(category)
                     .padding(.top, TVSettingsLayout.scaled(18))
             }
@@ -259,11 +323,12 @@ struct TVSettingsView: View {
     private func pane(_ category: TVSettingsCategory) -> some View {
         switch category {
         case .general: GeneralPane(focus: $focus)
+        case .home: HomePane(focus: $focus)
         case .playback: PlaybackPane(model: model, focus: $focus)
         case .subtitles: SubtitlesPane(model: model, focus: $focus)
         case .server: ServersPane(model: model, focus: $focus)
-        case .plugins: PluginsSettingsView()
         case .seerr: TVSeerrSettingsPane()
+        case .plugins: PluginsSettingsView()
         case .metadata: TVHomeMetadataSettingsPane()
         case .diagnostics: TVDiagnosticsSettingsPane()
         case .about: EmptyView()
@@ -273,6 +338,7 @@ struct TVSettingsView: View {
     private static func initialFocus(for category: TVSettingsCategory, followsDevice: Bool) -> Focus {
         switch category {
         case .general: .generalLanguage
+        case .home: .spotlight
         case .subtitles where followsDevice: .useDeviceSettings
         default: .top
         }
@@ -285,7 +351,8 @@ extension TVSettingsView {
         case rail(TVSettingsCategory)
         /// The first row of a page.
         case top
-        case generalLanguage, theme, spotlight, homeSections, collections, customiseTabBar
+        case generalLanguage, customiseTabBar
+        case spotlight, homeSections, collections, homeCache
         case audioLanguage, boostLevel, themeMusicVolume, showNextUp
         case backupLanguage, behavior, useDeviceSettings
         case fontSize, fontColor, backgroundStyle, backgroundOpacity, backgroundColor, position
@@ -318,20 +385,12 @@ extension TVSettingsView {
         var body: some View {
             let account = renamableAccount
             VStack(alignment: .leading, spacing: TVSettingsLayout.scaled(8)) {
-                TVSettingsSectionHeader("ACTIVE SERVER")
                 TVSettingsGroup {
                     if let account {
                         Button { renaming = account } label: {
-                            HStack(spacing: TVSettingsLayout.scaled(16)) {
-                                TVSettingsRowLabel(title: "Server")
-                                Text(account.serverName ?? model.serverDisplayName)
-                                    .font(.tvSettings(24))
-                                    .opacity(0.68)
-                                    .lineLimit(1)
-                                Image(systemName: "chevron.right")
-                                    .font(.tvSettings(18, weight: .semibold))
-                                    .opacity(0.55)
-                            }
+                            TVSettingsValueLabel(title: Text("Server"),
+                                                 value: Text(verbatim: account.serverName ?? model.serverDisplayName), link: true)
+                                .tvSettingsControl("Server", detail: "The name this profile sees for the server.")
                         }
                         .buttonStyle(TVSettingsPaneRowStyle())
                         .accessibilityHint("Rename this server for this profile")
@@ -340,18 +399,21 @@ extension TVSettingsView {
                         TVSettingsInfoRow(title: "Server",
                                           value: model.serverDisplayName.isEmpty ? String(localized: "Not configured") : model.serverDisplayName)
                     }
+                }
+                if let account {
+                    TVSettingsFooter("Only \(account.displayName) sees this server name.")
+                }
+                TVSettingsGroup {
                     if let account {
                         Button { addressesServerID = account.serverID } label: {
-                            HStack(spacing: TVSettingsLayout.scaled(16)) {
+                            HStack(spacing: 14) {
                                 TVSettingsRowLabel(title: "Addresses")
                                 Text(verbatim: model.serverAddress)
-                                    .font(.tvSettings(24))
-                                    .opacity(0.68)
-                                    .lineLimit(1)
+                                    .font(.tvSettings(24)).lineLimit(1).minimumScaleFactor(0.7).opacity(0.68)
                                 Image(systemName: "chevron.right")
-                                    .font(.tvSettings(18, weight: .semibold))
-                                    .opacity(0.55)
+                                    .font(.system(size: 26, weight: .semibold)).opacity(0.68)
                             }
+                            .tvSettingsControl("Addresses", detail: "The addresses Vivid tries, and the one in use.")
                         }
                         .buttonStyle(TVSettingsPaneRowStyle())
                         .focused(focus, equals: .addresses)
@@ -359,20 +421,13 @@ extension TVSettingsView {
                         TVSettingsInfoRow(title: "Address", value: model.serverAddress)
                     }
                     Button { router.navigate(to: .serverList) } label: {
-                        HStack(spacing: TVSettingsLayout.scaled(16)) {
-                            TVSettingsRowLabel(title: "Manage Servers")
-                            Spacer(minLength: 0)
-                            Image(systemName: "chevron.right")
-                                .font(.tvSettings(18, weight: .semibold))
-                                .opacity(0.55)
-                        }
+                        TVSettingsValueLabel(title: Text("Manage Servers"), link: true)
+                            .tvSettingsControl("Manage Servers", detail: "Switch, add or remove servers.")
                     }
                     .buttonStyle(TVSettingsPaneRowStyle())
                     .focused(focus, equals: account == nil ? .top : .manageServers)
                 }
-                if account != nil {
-                    TVSettingsFooter("Select Server to rename it for this profile.")
-                }
+                .padding(.top, 20)
             }
             .navigationDestination(item: $renaming) { RenameServerPage(account: $0) }
             .navigationDestination(item: $addressesServerID) { ServerAddressesPage(serverID: $0) }
@@ -392,41 +447,40 @@ extension TVSettingsView {
             _name = State(initialValue: account.serverName ?? "")
         }
 
-        private var address: String { ServerRegistry.shared.entry(with: account.serverID)?.url ?? "" }
         private var defaultName: String { account.defaultServerLabel }
 
         var body: some View {
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: TVSettingsLayout.scaled(8)) {
-                    TVSettingsPageHeader(title: Text("Rename Server"), subtitle: Text(address))
-                        .icon(.symbol("server.rack"))
-                        .padding(.horizontal, TVSettingsLayout.scaled(24))
-                        .padding(.bottom, TVSettingsLayout.scaled(18))
+                    TVSettingsPageHeader(title: "Rename Server")
                     TVSettingsGroup {
-                        TVSettingsFieldRow(title: "Name",
-                                           detail: "Shown for this profile only, under its profile picture and on the Servers page. Leave it blank to show “\(defaultName)”.") {
+                        TVSettingsInlineField(title: "Name") {
                             TextField(defaultName, text: $name)
                                 .textFieldStyle(.plain)
                         }
+                    }
+                    TVSettingsGroup {
                         Button { rename(to: name) } label: { TVSettingsRowLabel(title: "Save") }
                             .buttonStyle(TVSettingsPaneRowStyle())
                         if !(account.serverName ?? "").isEmpty {
                             Button { rename(to: nil) } label: {
-                                TVSettingsRowLabel(title: "Use Server Name",
-                                                   detail: "Show “\(defaultName)” for this profile again.")
+                                TVSettingsRowLabel(title: "Use Server Name")
                             }
                             .buttonStyle(TVSettingsPaneRowStyle())
                         }
                     }
+                    .padding(.top, 20)
+                    TVSettingsFooter("Only \(account.displayName) sees this name. Leave it blank to use the server’s own name.")
                     if failed {
                         TVSettingsFooter(String(localized: "Couldn’t rename the server. Try again."))
                     }
                 }
-                .frame(maxWidth: TVSettingsLayout.contentWidth, alignment: .leading)
+                .frame(maxWidth: 1200, alignment: .leading)
                 .padding(.horizontal, TVSettingsLayout.scaled(24))
                 .padding(.vertical, TVSettingsLayout.scaled(48))
                 .frame(maxWidth: .infinity)
             }
+            .environment(\.tvSettingsHasPane, false)
             .tvSettingsPageSurface()
         }
 

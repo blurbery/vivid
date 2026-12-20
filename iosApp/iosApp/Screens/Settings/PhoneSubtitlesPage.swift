@@ -2,151 +2,147 @@
 import SwiftUI
 
 extension SettingsView {
-    /// Settings > Subtitles: which embedded subtitles play, and how they
-    /// look.
     struct SubtitlesPage: View {
+        let model: SettingsViewModel
+
+        private var appearanceLabel: String {
+            if model.followsDeviceCaptions { return String(localized: "Device") }
+            if model.usesCustomSubtitleAppearance { return String(localized: "Custom") }
+            return String(localized: "Default")
+        }
+
+        var body: some View {
+            HomeSettingsContent(header: SettingsPageHeader(title: "Subtitles", subtitle: "", systemImage: "captions.bubble")) {
+                HomeSettingsGroup {
+                    Toggle(isOn: Binding(get: { model.followsDeviceCaptions }, set: { follows in
+                        model.followsDeviceCaptions = follows
+                        Task { model.setFollowsDeviceCaptions(follows) }
+                    })) {
+                        described("Use Device Settings",
+                                  "Follow the subtitle language and style set in Accessibility on this device.")
+                    }
+                    .homeSettingsRow()
+                }
+                languageSection
+                HomeSettingsGroup {
+                    Toggle(isOn: Binding(get: { model.replaysSubtitlesOnSkipBack },
+                                         set: { model.replaysSubtitlesOnSkipBack = $0 })) {
+                        described("Show Subtitles on Skip Back",
+                                  "When subtitles are off, skipping back up to a minute shows them until playback returns to where you were.")
+                    }
+                    .homeSettingsRow()
+                }
+                HomeSettingsGroup(heading: PhoneSettingsSectionHeader("Appearance"), footer: HomeSettingsCopy.local) {
+                    NavigationLink {
+                        SubtitleAppearancePage(model: model)
+                    } label: {
+                        SettingsPanelRow(title: Text("Appearance"), value: Text(verbatim: appearanceLabel),
+                                         separatorInset: nil) { EmptyView() }
+                    }
+                    .buttonStyle(SettingsPanelRowStyle())
+                }
+            }
+            .subtitleFilm(model)
+        }
+
+        private var languageSection: some View {
+            HomeSettingsGroup(heading: PhoneSettingsSectionHeader("Language"), footer: HomeSettingsCopy.local) {
+                languageLink("Language", unset: String(localized: "No preference"), options: model.subtitleLanguageOptions,
+                             selection: Binding(get: { model.editorSubtitleLanguage }, set: { model.editorSubtitleLanguage = $0 }))
+                    .subtitleDisabled(model.followsDeviceCaptions)
+                languageLink("Backup Language", unset: String(localized: "None"), options: model.backupLanguageOptions, divided: true,
+                             selection: Binding(get: { model.subtitleBackupLanguage }, set: { model.subtitleBackupLanguage = $0 }))
+                    .subtitleDisabled(model.followsDeviceCaptions || !model.backupApplies)
+                SubtitleMenu(title: "Show Subtitles", divided: true, selection: Binding(get: { model.subtitleMode }, set: { model.subtitleMode = $0 })) {
+                    ForEach(SubtitleMode.allCases, id: \.self) { Text(verbatim: $0.displayLabel).tag($0.rawValue) }
+                }
+                .subtitleDisabled(model.followsDeviceCaptions)
+                Toggle("Show Forced Subtitles", isOn: Binding(get: { model.showsForcedSubtitles },
+                                                              set: { model.showsForcedSubtitles = $0 }))
+                    .subtitleDisabled(model.followsDeviceCaptions || model.subtitleMode == SubtitleMode.off.rawValue)
+                    .homeSettingsRow(divided: true)
+            }
+        }
+
+        private func languageLink(_ title: LocalizedStringKey, unset: String, options: [PlaybackLanguageOption],
+                                  divided: Bool = false, selection: Binding<String>) -> some View {
+            let choices = [(value: PlaybackPrefSentinel.none, label: unset)] + options.map { (value: $0.code, label: $0.label) }
+            let value = choices.first { $0.value == selection.wrappedValue }?.label ?? unset
+            return NavigationLink {
+                OptionPage(title: title, options: choices, selection: selection.wrappedValue) { selection.wrappedValue = $0 }
+                    .subtitleFilm(model)
+            } label: {
+                SettingsPanelRow(title: Text(title), value: Text(verbatim: value), separatorInset: divided ? 16 : nil) { EmptyView() }
+            }
+            .buttonStyle(SettingsPanelRowStyle())
+        }
+
+        private func described(_ title: LocalizedStringKey, _ detail: LocalizedStringKey) -> some View {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                Text(detail).font(.caption).foregroundStyle(SettingsStagePalette.secondary)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    struct SubtitleAppearancePage: View {
         let model: SettingsViewModel
         @State private var opacityDraft: Double?
 
-        /// Appearance controls apply only with a custom appearance that
-        /// isn't following the device.
-        private var editsAppearance: Bool { model.usesCustomSubtitleAppearance && !model.followsDeviceCaptions }
         private var appearance: SubtitleAppearance { model.subtitleAppearance }
         private var usesBox: Bool { appearance.backgroundStyle == .box }
 
+        /// Project a drag onto the sample without writing the preference until release.
+        private var preview: SubtitleAppearance {
+            var sample = model.effectiveSubtitleAppearance
+            if model.editsAppearance, usesBox, let opacityDraft {
+                sample.backgroundOpacity = Int(opacityDraft.rounded(.down))
+            }
+            return sample
+        }
+
         var body: some View {
-            List {
-                SettingsPageHeader(title: "Subtitles", subtitle: "Language, behavior, and on-screen appearance.",
-                                   systemImage: "captions.bubble", tint: .pink)
-                    .settingsPageHeaderRow()
-                embeddedSection
-                replaySection
-                Section {
-                    SubtitleAppearancePreview(appearance: model.effectiveSubtitleAppearance)
-                        .listRowInsets(EdgeInsets())
-                } header: {
-                    PhoneSettingsSectionHeader("Appearance")
-                } footer: {
-                    if editsAppearance && appearance.isLowLegibilityRisk {
-                        Text("Low contrast \u{2014} dark text without a box or outline can be hard to read.")
-                            .foregroundStyle(Color.vividError)
-                    }
+            HomeSettingsContent(header: SettingsPageHeader(title: "Appearance", subtitle: "", systemImage: "captions.bubble")) {
+                HomeSettingsGroup {
+                    Toggle("Custom Appearance", isOn: Binding(get: { model.usesCustomSubtitleAppearance }, set: { custom in
+                        model.usesCustomSubtitleAppearance = custom
+                        Task { await model.setUsesCustomSubtitleAppearance(custom) }
+                    }))
+                    .subtitleDisabled(model.followsDeviceCaptions)
+                    .homeSettingsRow()
                 }
-                sourceSection
                 textSection
                 backgroundSection
-                Section {
-                    Picker("Position", selection: appearanceValue(\.position)) {
+                HomeSettingsGroup(heading: PhoneSettingsSectionHeader("Position"), footer: HomeSettingsCopy.local) {
+                    SubtitleMenu(title: "Position", selection: appearanceValue(\.position)) {
                         ForEach(SubtitlePositionPreset.allCases) { Text(verbatim: $0.label).tag($0) }
                     }
-                    .pickerStyle(.navigationLink)
-                    .foregroundStyle(Color.vividOnSurface)
-                } header: {
-                    Text("Layout").foregroundStyle(Color.vividSecondaryText)
+                    .subtitleDisabled(!model.editsAppearance)
                 }
-                .disabled(!editsAppearance)
-                .opacity(editsAppearance ? 1 : 0.45)
             }
-            .settingsListChrome()
-            .navigationTitle("")
-            .vividNavigationTitleDisplayMode(.inline)
-            .vividToolbarColorSchemeDark()
-        }
-
-        private var embeddedSection: some View {
-            Section {
-                Picker("Language", selection: Binding(get: { model.editorSubtitleLanguage },
-                                                      set: { model.editorSubtitleLanguage = $0 })) {
-                    Text("No preference").tag(PlaybackPrefSentinel.none)
-                    ForEach(model.subtitleLanguageOptions) { Text(verbatim: $0.label).tag($0.code) }
-                }
-                Picker("Backup Language", selection: Binding(get: { model.subtitleBackupLanguage },
-                                                             set: { model.subtitleBackupLanguage = $0 })) {
-                    Text("None").tag(PlaybackPrefSentinel.none)
-                    ForEach(model.backupLanguageOptions) { Text(verbatim: $0.label).tag($0.code) }
-                }
-                .disabled(!model.backupApplies)
-                Picker("Behavior", selection: Binding(get: { model.subtitleMode }, set: { model.subtitleMode = $0 })) {
-                    ForEach(SubtitleMode.allCases, id: \.self) { Text(verbatim: $0.displayLabel).tag($0.rawValue) }
-                }
-                Toggle("Show Forced Subtitles", isOn: Binding(get: { model.showsForcedSubtitles },
-                                                              set: { model.showsForcedSubtitles = $0 }))
-                    .tint(.white)
-                    .disabled(model.subtitleMode == SubtitleMode.off.rawValue)
-            } header: {
-                PhoneSettingsSectionHeader("Embedded Subtitles")
-            } footer: {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(model.followsDeviceCaptions
-                         ? "Language, display behavior, forced captions, and CC/SDH preference follow this device's Accessibility settings."
-                         : "Selects matching subtitles embedded in the media. Backup Language is used when full subtitles would play but the title has none in your language. Preferences are saved on this device for the current profile.")
-                }
-                .foregroundStyle(Color.vividSecondaryText)
-            }
-            .pickerStyle(.navigationLink)
-            .foregroundStyle(Color.vividOnSurface)
-            .disabled(model.followsDeviceCaptions)
-        }
-
-        private var replaySection: some View {
-            Section {
-                Toggle("Show Subtitles on Skip Back", isOn: Binding(get: { model.replaysSubtitlesOnSkipBack },
-                                                                    set: { model.replaysSubtitlesOnSkipBack = $0 }))
-                    .tint(.white)
-            } footer: {
-                Text("When subtitles are off, skipping back up to a minute shows them until playback returns to where you were.")
-                    .foregroundStyle(Color.vividSecondaryText)
-            }
-            .foregroundStyle(Color.vividOnSurface)
-        }
-
-        private var sourceSection: some View {
-            Section {
-                Toggle("Use Device Settings", isOn: Binding(get: { model.followsDeviceCaptions }, set: { follows in
-                    model.followsDeviceCaptions = follows
-                    Task { model.setFollowsDeviceCaptions(follows) }
-                }))
-                .tint(.white)
-                Toggle("Custom Appearance", isOn: Binding(get: { model.usesCustomSubtitleAppearance }, set: { custom in
-                    model.usesCustomSubtitleAppearance = custom
-                    Task { await model.setUsesCustomSubtitleAppearance(custom) }
-                }))
-                .tint(.white)
-                .disabled(model.followsDeviceCaptions)
-            } footer: {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(model.followsDeviceCaptions
-                         ? "Following this device's caption language, display behavior, CC/SDH preference, font, colors, opacity, edges, size, and caption window from Accessibility \u{2192} Subtitles & Captioning."
-                         : model.usesCustomSubtitleAppearance
-                         ? "Saved in Vivid for this profile on this device."
-                         : "Using Vivid’s default appearance. Turn on Custom Appearance to adjust it.")
-                    Text("Appearance controls apply to text subtitles. Styled ASS and image-based subtitles retain their authored appearance and placement.")
-                }
-                .foregroundStyle(Color.vividSecondaryText)
-            }
-            .foregroundStyle(Color.vividOnSurface)
+            .subtitleFilm(model, preview: preview)
         }
 
         private var textSection: some View {
-            Section {
-                Picker("Font Size", selection: appearanceValue(\.fontSize)) {
+            let warning = model.editsAppearance && preview.isLowLegibilityRisk
+                ? String(localized: "Low contrast: dark text without a box or outline can be hard to read.") : nil
+            return HomeSettingsGroup(heading: PhoneSettingsSectionHeader("Text"), footer: warning) {
+                SubtitleMenu(title: "Size", selection: appearanceValue(\.fontSize)) {
                     ForEach(SubtitleFontSizePreset.allCases) { Text(verbatim: $0.label).tag($0) }
                 }
-                .pickerStyle(.navigationLink)
-                .foregroundStyle(Color.vividOnSurface)
-                ColourPicker(title: "Font Color", options: SubtitleAppearance.fontColors, hex: appearance.fontColor) { hex in
+                .subtitleDisabled(!model.editsAppearance)
+                ColourSwatches(options: SubtitleAppearance.fontColors, hex: appearance.fontColor) { hex in
                     change { $0.fontColor = hex }
                 }
-            } header: {
-                Text("Text").foregroundStyle(Color.vividSecondaryText)
+                .subtitleDisabled(!model.editsAppearance)
+                .homeSettingsRow(divided: true)
             }
-            .disabled(!editsAppearance)
-            .opacity(editsAppearance ? 1 : 0.45)
         }
 
         private var backgroundSection: some View {
-            Section {
-                Picker("Style", selection: Binding(get: { appearance.backgroundStyle }, set: { style in
+            HomeSettingsGroup(heading: PhoneSettingsSectionHeader("Background")) {
+                SubtitleMenu(title: "Style", selection: Binding(get: { appearance.backgroundStyle }, set: { style in
                     change {
                         $0.backgroundStyle = style
                         if style == .box && $0.backgroundOpacity == 0 {
@@ -156,38 +152,33 @@ extension SettingsView {
                 })) {
                     ForEach(SubtitleBackgroundStylePreset.selectableCases) { Text(verbatim: $0.label).tag($0) }
                 }
-                .pickerStyle(.navigationLink)
-                .foregroundStyle(Color.vividOnSurface)
+                .subtitleDisabled(!model.editsAppearance)
                 opacityRow
-                    .disabled(!usesBox)
-                    .opacity(usesBox ? 1 : 0.45)
-                ColourPicker(title: "Color", options: SubtitleAppearance.backgroundColors, hex: appearance.backgroundColor) { hex in
+                    .subtitleDisabled(!model.editsAppearance || !usesBox)
+                    .homeSettingsRow(divided: true)
+                ColourSwatches(options: SubtitleAppearance.backgroundColors, hex: appearance.backgroundColor) { hex in
                     change { $0.backgroundColor = hex }
                 }
-                .disabled(!usesBox)
-                .opacity(usesBox ? 1 : 0.45)
-            } header: {
-                Text("Background").foregroundStyle(Color.vividSecondaryText)
+                .subtitleDisabled(!model.editsAppearance || !usesBox)
+                .homeSettingsRow(divided: true)
             }
-            .disabled(!editsAppearance)
-            .opacity(editsAppearance ? 1 : 0.45)
         }
 
         private var opacityRow: some View {
             let value = opacityDraft ?? Double(appearance.backgroundOpacity)
             return HStack(spacing: 12) {
-                Text("Opacity").foregroundStyle(Color.vividOnSurface)
+                Text("Opacity")
                 Slider(value: Binding(get: { value }, set: { opacityDraft = $0 }), in: 0...100, step: 5, onEditingChanged: { editing in
                     guard !editing, let draft = opacityDraft else { return }
                     opacityDraft = nil
-                    let opacity = Int(draft.rounded(.down))
-                    change { $0.backgroundOpacity = opacity }
+                    guard model.editsAppearance, usesBox else { return }
+                    change { $0.backgroundOpacity = Int(draft.rounded(.down)) }
                 })
                 .tint(.white)
                 Text((value / 100).formatted(.percent.precision(.fractionLength(0))))
                     .monospacedDigit()
-                    .foregroundStyle(Color.vividSecondaryText)
-                    .frame(minWidth: 44, alignment: .trailing)
+                    .foregroundStyle(SettingsStagePalette.secondary)
+                    .frame(minWidth: 46, alignment: .trailing)
             }
             .accessibilityElement(children: .combine)
             .accessibilityLabel("Background Opacity")
@@ -198,8 +189,7 @@ extension SettingsView {
             Binding(get: { appearance[keyPath: keyPath] }, set: { value in change { $0[keyPath: keyPath] = value } })
         }
 
-        /// Saves a copy of the appearance with one change, unless nothing
-        /// changed.
+        /// Keep player-only fields such as font family and outline intact.
         private func change(_ edit: (inout SubtitleAppearance) -> Void) {
             var updated = appearance
             edit(&updated)
@@ -209,37 +199,85 @@ extension SettingsView {
         }
     }
 
-    /// A colour choice with a swatch beside each name.
-    struct ColourPicker: View {
-        let title: LocalizedStringKey
+    private struct ColourSwatches: View {
         let options: [(hex: String, label: String)]
         let hex: String
         let choose: (String) -> Void
 
-        /// The matching option, ignoring case. A colour that matches none
-        /// selects nothing in the list.
-        private var selection: String {
-            options.first { $0.hex.lowercased() == hex.lowercased() }?.hex ?? hex.lowercased()
+        private var selection: Int? {
+            options.firstIndex { $0.hex.lowercased() == hex.lowercased() }
         }
 
         var body: some View {
-            Picker(selection: Binding(get: { selection }, set: { choose($0) })) {
-                ForEach(options.indices, id: \.self) { index in
-                    let option = options[index]
-                    HStack(spacing: 10) {
-                        Circle()
-                            .fill(Color(hex: option.hex))
-                            .frame(width: 22, height: 22)
-                            .overlay(Circle().stroke(Color.vividSecondaryText.opacity(0.35), lineWidth: 1))
-                        Text(verbatim: option.label)
+            VStack(alignment: .leading, spacing: 4) {
+                LabeledContent("Colour", value: selection.map { options[$0].label } ?? hex)
+                FlowLayout(spacing: 2) {
+                    ForEach(options.indices, id: \.self) { index in
+                        let option = options[index]
+                        Button { choose(option.hex) } label: {
+                            Circle()
+                                .fill(Color(hex: option.hex))
+                                .overlay(Circle().strokeBorder(.white.opacity(0.22), lineWidth: 1))
+                                .frame(width: 28, height: 28)
+                                .frame(width: 40, height: 40)
+                                .overlay {
+                                    if index == selection {
+                                        Circle().inset(by: 1).strokeBorder(.white, lineWidth: 2)
+                                    }
+                                }
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(Text(verbatim: option.label))
+                        .accessibilityAddTraits(index == selection ? .isSelected : [])
                     }
-                    .tag(option.hex)
                 }
-            } label: {
-                Text(title).foregroundStyle(Color.vividOnSurface)
+                .padding(.horizontal, -6)
             }
-            .pickerStyle(.navigationLink)
         }
+    }
+}
+
+private extension SettingsViewModel {
+    var editsAppearance: Bool { usesCustomSubtitleAppearance && !followsDeviceCaptions }
+}
+
+private struct SubtitleMenu<Selection: Hashable, Choices: View>: View {
+    let title: LocalizedStringKey
+    var divided = false
+    let selection: Binding<Selection>
+    @ViewBuilder let choices: Choices
+
+    var body: some View {
+        LabeledContent(title) {
+            Picker(title, selection: selection) { choices }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .tint(SettingsStagePalette.secondary)
+        }
+        .homeSettingsRow(divided: divided)
+    }
+}
+
+private extension View {
+    /// All four destinations share the same pinned sample and note priority.
+    func subtitleFilm(_ model: SettingsViewModel, preview: SubtitleAppearance? = nil) -> some View {
+        let sample = preview ?? model.effectiveSubtitleAppearance
+        let note: String?
+        if model.followsDeviceCaptions {
+            note = String(localized: "Device settings", comment: "The subtitle preview follows the device’s Accessibility settings")
+        } else if model.subtitleMode == SubtitleMode.off.rawValue {
+            note = String(localized: "Subtitles off", comment: "The viewer has turned off subtitles")
+        } else if model.editsAppearance && sample.isLowLegibilityRisk {
+            note = String(localized: "Low contrast")
+        } else {
+            note = nil
+        }
+        return settingsFilmStage(.subtitles(sample, note: note))
+    }
+
+    func subtitleDisabled(_ disabled: Bool) -> some View {
+        self.disabled(disabled).opacity(disabled ? 0.45 : 1)
     }
 }
 #endif

@@ -137,18 +137,21 @@ struct TVHomeCollectionsSettingsView: View {
     /// Carousels whose posters have loaded. Focus adds the carousels around
     /// it, and loaded ones stay loaded, so scrolling back never blanks them.
     @State private var artworkCarousels = Set(0...4)
-    /// Done, the preview and Reset. Each carousel tracks its own focus, so
+    /// Show on Home, the preview and Reset. Each carousel tracks its own focus, so
     /// moving along one redraws only that carousel.
     @FocusState private var focus: Target?
     @Environment(\.dismiss) private var dismiss
 
-    private enum Target: Hashable { case done, slot(String), reset }
+    private enum Target: Hashable { case show, retry, slot(String), reset }
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var moveAnimation: Animation? { reduceMotion ? nil : .easeInOut(duration: 0.2) }
     private let previewSpacing: CGFloat = TVSettingsLayout.scaled(24)
     /// Room around the clipped preview for a focused poster's lift.
     private let gutter: CGFloat = TVSettingsLayout.scaled(24)
     private var previewWidth: CGFloat {
-        (TVSettingsLayout.contentWidth - previewSpacing * 6) / 7
+        (TVSettingsLayout.homePickerWidth - previewSpacing * 6) / 7
     }
 
     private var subtitle: String {
@@ -162,22 +165,10 @@ struct TVHomeCollectionsSettingsView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: TVSettingsLayout.scaled(28)) {
-                TVSettingsPageHeader(title: Text("Collections"), subtitle: Text(subtitle)) {
-                    Button("Done") { dismiss() }
-                        .buttonStyle(TVHomeSectionsControlButtonStyle())
-                        .focused($focus, equals: .done)
-                }
-                .icon(.symbol("square.stack.3d.up"))
-                statusContent
-            }
-            .frame(maxWidth: TVSettingsLayout.contentWidth, alignment: .leading)
-            .padding(.horizontal, TVSettingsLayout.scaled(72))
-            .padding(.vertical, TVSettingsLayout.scaled(36))
+        TVHomePickerPage(title: "Collections", note: subtitle) {
+            statusContent
         }
-        .tvSettingsPageSurface()
-        .defaultFocus($focus, .done)
+        .defaultFocus($focus, store.status == .failed ? .retry : .show)
         .task { await store.loadIfNeeded(force: true) }
         .onExitCommand {
             if movingID != nil { movingID = nil } else { dismiss() }
@@ -196,8 +187,13 @@ struct TVHomeCollectionsSettingsView: View {
                     .padding(.vertical, TVSettingsLayout.scaled(28))
             }
         case .failed:
-            Button("Try Again") { Task { await store.loadIfNeeded(force: true) } }
-                .buttonStyle(TVHomeSectionsControlButtonStyle())
+            TVSettingsGroup {
+                Button { Task { await store.loadIfNeeded(force: true) } } label: {
+                    TVSettingsRowLabel(title: "Try Again")
+                }
+                .buttonStyle(TVSettingsPaneRowStyle())
+                .focused($focus, equals: .retry)
+            }
         case .needsAccount:
             EmptyView()
         }
@@ -209,23 +205,33 @@ struct TVHomeCollectionsSettingsView: View {
             TVSettingsToggleRow(title: "Show on Home", isOn: store.isEnabled) {
                 store.setEnabled(!store.isEnabled)
             }
+            .focused($focus, equals: .show)
         }
+        .disabled(movingID != nil)
 
         if !store.collections.isEmpty {
-            TVSettingsSectionHeader("PREVIEW")
+            TVSettingsSectionHeader("PREVIEW", topInset: 19)
             preview
             TVSettingsFooter(movingID == nil
                 ? "Press and hold a poster to rearrange. Changes save automatically."
                 : "Move left or right, then press centre to drop. Press Play/Pause to remove.")
 
-            TVSettingsSectionHeader("ALL COLLECTIONS")
+            TVSettingsSectionHeader("ALL COLLECTIONS", topInset: 19)
             pickCarousels
-            TVSettingsFooter("Select a collection to add it to Home or remove it. Up to \(HomeCollectionsStore.maxPicks) can be chosen. Automatic shows the \(HomeCollectionsStore.maxPicks) server collections with the most titles.")
+            TVSettingsFooter("Select a collection to add it to Home or remove it. Up to \(HomeCollectionsStore.maxPicks) can be chosen.")
 
-            Button("Reset to Automatic") { store.resetToAutomatic() }
-                .buttonStyle(TVHomeSectionsControlButtonStyle())
-                .focused($focus, equals: .reset)
-                .frame(maxWidth: .infinity)
+            TVSettingsGroup {
+                Button { store.resetToAutomatic() } label: { TVSettingsRowLabel(title: "Reset to Automatic") }
+                    .buttonStyle(TVSettingsPaneRowStyle())
+                    .focused($focus, equals: .reset)
+            }
+            .padding(.top, 20)
+            .disabled(movingID != nil)
+            TVSettingsFooter(TVSettingsScope.footer(
+                String(localized: "Automatic shows the \(HomeCollectionsStore.maxPicks) server collections with the most titles."),
+                TVSettingsScope.synced))
+        } else {
+            TVSettingsFooter(TVSettingsScope.synced)
         }
     }
 
@@ -289,12 +295,12 @@ struct TVHomeCollectionsSettingsView: View {
                 .contentMargins(gutter, for: .scrollContent)
                 .padding(-gutter)
                 .focusSection()
-                .animation(.easeInOut(duration: 0.2), value: store.picks)
+                .animation(moveAnimation, value: store.picks)
                 // Moving a picked-up poster doesn't move focus, so the focus
                 // engine won't scroll; keep the poster in view as it travels.
                 .onChange(of: store.picks) { _, _ in
                     guard let movingID else { return }
-                    withAnimation(.easeInOut(duration: 0.2)) { proxy.scrollTo(movingID) }
+                    withAnimation(moveAnimation) { proxy.scrollTo(movingID) }
                 }
             }
         }
@@ -306,7 +312,7 @@ struct TVHomeCollectionsSettingsView: View {
         let isMoving = movingID == id
         // One button for both states. Swapping it for another view when the
         // poster is picked up tears down the focused view, and focus falls
-        // back to Done before the poster can move.
+        // back to the first control before the poster can move.
         return Button { if isMoving { movingID = nil } } label: {
             TVHomeCollectionPoster(collection: entry.collection, width: previewWidth)
                 .opacity(movingID != nil && !isMoving ? 0.8 : 1)
@@ -356,7 +362,7 @@ private struct TVCollectionPickCarousel: View, Equatable {
     private static let spacing: CGFloat = TVSettingsLayout.scaled(20)
     /// Room around the clipped strip for a focused poster's lift.
     private static let gutter: CGFloat = TVSettingsLayout.scaled(24)
-    static let posterWidth: CGFloat = (TVSettingsLayout.contentWidth - spacing * 7) / 8
+    static let posterWidth: CGFloat = (TVSettingsLayout.homePickerWidth - spacing * 7) / 8
 
     /// The closures are left out: they never change what the carousel shows.
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
@@ -393,7 +399,7 @@ private struct TVCollectionPickCarousel: View, Equatable {
         }
         .buttonStyle(.card)
         .focused($focused, equals: entry.id)
-        .opacity(unavailable ? 0.4 : 1)
+        .opacity(unavailable ? 0.45 : 1)
         .accessibilityLabel(spokenName(entry.collection.name, isPicked: isPicked, unavailable: unavailable))
     }
 

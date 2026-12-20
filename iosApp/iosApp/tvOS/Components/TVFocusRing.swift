@@ -1,7 +1,7 @@
 #if os(tvOS)
 import SwiftUI
 
-/// The ring around a focused card: plain white on the base theme, and an
+/// The ring around a focused card: plain white on the black canvas, and an
 /// artwork's own hue while Theme Mode is Adaptive.
 ///
 /// Put it in an overlay inside the card button's label, so it lifts with the
