@@ -398,9 +398,10 @@ final class VividManagedStreamReader: NSObject, @unchecked Sendable {
         guard !cancelled, !wholeResponse, offset >= 0, offset < Int64.max else { return nil }
         if let totalSize, offset > totalSize { return nil }
         if offset == position { return offset }
-        if offset > position, let last = segments.last, offset < last.end {
-            // Forward into a range already fetched or on its way: keep it and
-            // the ranges after it.
+        // An unknown-length response may end before the requested offset.
+        // Only its received bytes are safe to reuse in that case.
+        if offset > position, let last = segments.last,
+           offset < (totalSize == nil ? last.received : last.end) {
             while let head = segments.first, head.end <= offset {
                 cancelLocked(head)
                 segments.removeFirst()

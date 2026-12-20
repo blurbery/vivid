@@ -623,7 +623,7 @@ After opening, and after a seek outside the ranges already fetched, one range is
 A seek forward into ranges already fetched or on their way keeps them.
 Vivid retries a transient failure from the first missing byte after 250 ms, doubling the delay up to four seconds.
 It stops retrying a stalled head range after 45 seconds without progress.
-A file of unknown length uses one range at a time.
+A file of unknown length uses one range at a time and reuses only bytes already received on a forward seek.
 When a 206 response extends beyond the requested range, Vivid keeps only the range and ends the request.
 If the server ignores the first range and returns the whole file with a 200, Vivid reads that response sequentially without seeking.
 The reader pauses the transfer and waits for space when its buffer fills, on a session private to that reader.

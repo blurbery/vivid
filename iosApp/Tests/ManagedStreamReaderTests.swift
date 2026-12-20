@@ -708,6 +708,31 @@ final class ManagedStreamReaderTests: XCTestCase {
         }
     }
 
+    func testSeekBeyondShortUnknownLengthResponseRequestsTarget() {
+        file = Data(repeating: 42, count: 1_000_000)
+        ScriptedOrigin.respond = { request, _ in
+            let start = self.offset(of: request)
+            if start >= self.file.count {
+                return ScriptedOrigin.Reply(status: 416, headers: ["Content-Range": "bytes */1000000"])
+            }
+            let end = min(start + 100_000, self.file.count)
+            var reply = ScriptedOrigin.Reply(headers: ["Content-Range": "bytes \(start)-\(end - 1)/*"],
+                                             body: self.file.subdata(in: start..<end))
+            if start == 0 {
+                reply.headers["Content-Range"] = "bytes 0-999999/*"
+                reply.dropAfter = 100_000
+            }
+            return reply
+        }
+        let reader = makeReader()
+        XCTAssertTrue(reader.open())
+        var byte: UInt8 = 0
+        XCTAssertEqual(reader.read(into: &byte, count: 1), 1)
+        XCTAssertEqual(reader.seek(to: 800_000), 800_000)
+        XCTAssertEqual(readAll(reader), file.suffix(200_000))
+        XCTAssertEqual(ScriptedOrigin.requests.map(offset(of:)), [0, 800_000, 900_000, 1_000_000])
+    }
+
     func testStallDeadlineIncludesConnectingRetry() {
         ScriptedOrigin.respond = { request, index in
             var reply = self.ranged(request)
