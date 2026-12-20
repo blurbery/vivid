@@ -174,6 +174,47 @@ enum VividCloudPreferencePolicy {
         return VividCloudPreference(value: ProviderWatchlistPolicy.encoded(merged),
                                     modifiedAt: later.modifiedAt, writer: later.writer)
     }
+    /// Credentials a passive capture never deletes: MDBList, OpenSubtitles
+    /// and Seerr. Reading one as missing can be Keychain being unavailable,
+    /// so only the explicit connect and disconnect record a change of them.
+    static func isPluginCredential(_ name: String) -> Bool {
+        name.hasPrefix("keychain|vivid.mdblist.key.v1.") ||
+        name.hasPrefix("keychain|vivid.opensubtitles.key.v1.") ||
+        name.hasPrefix("keychain|vivid.cloud.credential.seerr.")
+    }
+
+    /// What the ledger holds for one credential after reading it here.
+    static func capturedCredential(
+        _ name: String, observed: Data?, previous: VividCloudPreference?,
+        bootstrap: Bool, now: Date = Date(), writer: String
+    ) -> VividCloudPreference? {
+        guard isPluginCredential(name) else {
+            return capturedDefault(observed, previous: previous, isHomeLayout: false, bootstrap: bootstrap, now: now, writer: writer)
+        }
+        return capturedPluginCredential(observed, previous: previous, modifiedAt: bootstrap ? .distantPast : now, writer: writer)
+    }
+
+    /// Saves or removes a plugin credential and records it for the vault as
+    /// one step. Nothing is touched when the current value can't be read:
+    /// the rollback after a failed ledger save needs it, and without it
+    /// that rollback would delete a credential it merely couldn't see.
+    static func commitCredential(
+        _ value: String?, now: Date = Date(), writer: String,
+        read: () throws -> String?, write: (String) -> Bool, delete: () -> Bool,
+        persist: (VividCloudPreference) throws -> Void
+    ) throws -> VividCloudPreference {
+        let oldValue = try read()
+        let written = value.map(write) ?? delete()
+        guard written else { throw ServerRegistryError.persistenceFailed }
+        let entry = VividCloudPreference(value: value.map { Data($0.utf8) }, modifiedAt: now, writer: writer)
+        do { try persist(entry) }
+        catch {
+            if let oldValue { _ = write(oldValue) } else { _ = delete() }
+            throw error
+        }
+        return entry
+    }
+
     /// A missing local credential is not an explicit disconnect. Keep the
     /// last known value so an update or unavailable Keychain cannot erase it.
     static func capturedPluginCredential(_ observed: Data?, previous: VividCloudPreference?,
@@ -725,8 +766,15 @@ final class VividCloudPreferences {
         for key in defaults { SharedDefaults.shared.removeObject(forKey: key) }
         // Simkl's and Trakt's sign-ins are per device and never in the vault, so they're removed here.
         if !profile.isEmpty {
-            SimklSyncStore.forget(scope: Self.pluginScope(server: account.serverID, user: account.userID, profile: profile))
-            TraktSyncStore.forget(scope: Self.pluginScope(server: account.serverID, user: account.userID, profile: profile))
+            let scope = Self.pluginScope(server: account.serverID, user: account.userID, profile: profile)
+            // A sign-in Keychain wouldn't delete is tried again on later syncs.
+            let pending = PendingCredentialDeletions(keychain: keychain)
+            if !SimklSyncStore.forget(scope: scope) {
+                pending.note(SimklSyncStore.tokenKeychainAccount(scope))
+            }
+            if !TraktSyncStore.forget(scope: scope) {
+                pending.note(TraktTokenVault.key(scope))
+            }
         }
         if !profile.isEmpty { StudiosNetworksStore.removeCache(server: account.serverID, profile: profile) }
         if !profile.isEmpty { HomeCollectionsStore.removeCache(server: account.serverID, profile: profile) }
@@ -741,12 +789,16 @@ final class VividCloudPreferences {
             for alias in aliases { _ = keychain.delete(alias) }
             return
         }
-        if keychain.get(key) == nil {
+        // A key that can't be read right now is not a missing one: copying
+        // an older alias over it, or deleting the aliases, waits for a read.
+        var current: String?
+        do { current = try keychain.getChecked(key) } catch { return }
+        if current == nil {
             for alias in aliases {
-                if let value = keychain.get(alias), keychain.set(value, for: key) { break }
+                if let value = keychain.get(alias), keychain.set(value, for: key) { current = value; break }
             }
         }
-        if keychain.get(key) != nil {
+        if current != nil {
             for alias in aliases { _ = keychain.delete(alias) }
         }
     }
@@ -816,16 +868,14 @@ final class VividCloudPreferences {
         try load()
         let name = "keychain|" + key
         let previous = entries[name]
-        let oldValue = keychain.get(key)
-        let written = value.map { keychain.set($0, for: key) } ?? keychain.delete(key)
-        guard written else { throw ServerRegistryError.persistenceFailed }
-        entries[name] = VividCloudPreference(value: value.map { Data($0.utf8) },
-                                             modifiedAt: Date(), writer: writer)
-        do { try persist() }
-        catch {
+        do {
+            entries[name] = try VividCloudPreferencePolicy.commitCredential(
+                value, writer: writer,
+                read: { try keychain.getChecked(key) }, write: { keychain.set($0, for: key) },
+                delete: { keychain.delete(key) },
+                persist: { entries[name] = $0; try persist() })
+        } catch {
             entries[name] = previous
-            if let oldValue { _ = keychain.set(oldValue, for: key) }
-            else { _ = keychain.delete(key) }
             throw error
         }
         credentialSyncPending = true
@@ -857,11 +907,6 @@ final class VividCloudPreferences {
         schedule()
     }
 
-    private func isPluginCredential(_ name: String) -> Bool {
-        name.hasPrefix("keychain|vivid.mdblist.key.v1.") ||
-        name.hasPrefix("keychain|vivid.opensubtitles.key.v1.")
-    }
-
     func capture(accounts: [TVSavedAccount], baseline: VividCloudPreferencePolicy.Capture? = nil) throws -> VividCloudPreferencePolicy.Capture {
         let started = DispatchTime.now()
         defer { Self.recordSlowCapture(milliseconds: LaunchTimeline.milliseconds(since: started)) }
@@ -881,11 +926,9 @@ final class VividCloudPreferences {
         var changed = false
         for key in eligible {
             let value = values[key]
-            if isPluginCredential(key) {
-                let observation = VividCloudPreferencePolicy.capturedPluginCredential(
-                    value, previous: entries[key],
-                    modifiedAt: capturedOnce ? Date() : .distantPast, writer: writer
-                )
+            if key.hasPrefix("keychain|") {
+                let observation = VividCloudPreferencePolicy.capturedCredential(
+                    key, observed: value, previous: entries[key], bootstrap: !capturedOnce, writer: writer)
                 if entries[key] != observation { entries[key] = observation; changed = true }
                 continue
             }

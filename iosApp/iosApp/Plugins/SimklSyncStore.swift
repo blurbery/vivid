@@ -259,20 +259,28 @@ final class SimklSyncStore {
 
     /// Removing a saved account removes its Simkl sign-in and sync state
     /// from this device. Simkl keeps the person's history and lists.
-    static func forget(scope: String) {
+    ///
+    /// False when Keychain refused to delete the sign-in, so the caller can
+    /// have the deletion tried again.
+    @discardableResult
+    static func forget(scope: String) -> Bool {
         let keychain = SharedKeychain(audience: .currentUser)
         if let tokens = readTokens(tokenKey(scope), keychain) {
             let client = SimklClient()
             Task { await client.revoke(token: tokens.refreshToken) }
         }
-        _ = keychain.delete(tokenKey(scope))
+        let deleted = keychain.delete(tokenKey(scope))
         UserDefaults.standard.removeObject(forKey: checkpointKey(scope))
         removeCache(scope)
         if shared.loadedScope == scope {
             shared.loadedScope = nil
             shared.reload()
         }
+        return deleted
     }
+
+    /// The Keychain account holding a scope's sign-in.
+    static func tokenKeychainAccount(_ scope: String) -> String { tokenKey(scope) }
 
     // MARK: Changes from Vivid
 

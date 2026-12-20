@@ -667,7 +667,10 @@ final class TVSeerrConnectionStore {
     private var key: String {
         let legacy = "vivid.seerr.\(scope)"
         guard let canonical = VividCloudPreferences.activeCredentialKey("seerr") else { return legacy }
-        if keychain.get(canonical) == nil, let value = keychain.get(legacy), keychain.set(value, for: canonical) {
+        // Only when the new key is known to be empty: one that can't be read
+        // right now must not be replaced by the older copy.
+        if case .some(.none) = try? keychain.getChecked(canonical),
+           let value = keychain.get(legacy), keychain.set(value, for: canonical) {
             _ = keychain.delete(legacy)
         }
         return canonical
@@ -710,23 +713,23 @@ final class TVSeerrConnectionStore {
         let client = try TVSeerrClient(configuration: config)
         try await client.authenticate()
         guard start == identity else { throw CancellationError() }
+        // Saved and recorded for the vault in one step, like the other
+        // plugin credentials: sync never infers a change from what it reads.
         guard let value = String(data: try JSONEncoder().encode(config), encoding: .utf8),
-              keychain.set(value, for: key) else {
+              (try? VividCloudPreferences.shared.setPluginCredential(value, for: key)) != nil else {
             throw TVSeerrError(message: String(localized: "Couldn't securely save this connection."))
         }
         clients = [config.id: client]
         revision += 1
-        VividCloudPreferences.shared.schedule()
     }
 
     func disconnect() throws {
         guard VividCloudPreferences.matchingActiveAccount != nil else { throw CancellationError() }
-        guard keychain.delete(key) else {
+        guard (try? VividCloudPreferences.shared.setPluginCredential(nil, for: key)) != nil else {
             throw TVSeerrError(message: String(localized: "Couldn't remove the saved connection."))
         }
         clients.removeAll()
         revision += 1
-        VividCloudPreferences.shared.schedule()
     }
 
     func search(_ query: String) async throws -> RequestMediaPage {

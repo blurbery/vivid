@@ -278,7 +278,7 @@ final class VividCloudAccountSync {
     /// Puts this device's profiles into the vault where they are newer or
     /// carry a newer sign-in than iCloud's copy.
     private func mergeLocalProfiles(into vault: inout VividCloudAccountVault, resurrections: [String: Date]) {
-        for (identity, var envelope) in store.cloudSnapshot() where vault.tombstones[identity] == nil {
+        for (identity, var envelope) in store.uploadableCloudSnapshot() where vault.tombstones[identity] == nil {
             let existing = vault.accounts[identity]
             envelope.authenticatedAt = [existing?.authenticatedAt, resurrections[identity]].compactMap { $0 }.max()
             if let existing, existing.updatedAt >= envelope.updatedAt,

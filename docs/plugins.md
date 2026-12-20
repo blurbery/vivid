@@ -275,6 +275,8 @@ This works with Silo, Emby and Jellyfin on iPhone, iPad and Apple TV.
 - It never moves a title Simkl already has as Watching, Completed, On Hold or Dropped back to Plan to Watch, and never removes a title you've watched any of.
 - Ratings, rewatches, live "now watching" scrobbling and custom lists aren't synced.
 - Disconnecting keeps your history and lists on Simkl.
+- Deleting the saved profile removes the sign-in from this device.
+  If Keychain can't delete it then, Vivid tries again at the next launch or sync.
 
 ### If something goes wrong
 
@@ -377,6 +379,8 @@ This works with Silo, Emby and Jellyfin on iPhone, iPad and Apple TV.
 - Marking something unwatched doesn't remove it from Trakt.
 - Ratings, rewatches, live "now watching" scrobbling, check-ins, collections and custom lists aren't synced.
 - Disconnecting keeps your history and watchlist on Trakt.
+- Deleting the saved profile removes the sign-in from this device.
+  If Keychain can't delete it then, Vivid tries again at the next launch or sync.
 
 ### If something goes wrong
 

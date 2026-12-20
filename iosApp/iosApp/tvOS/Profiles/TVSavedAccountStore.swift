@@ -60,6 +60,9 @@ final class TVSavedAccountStore {
     private var unlockedID: String?
     private let defaults: SharedDefaults
     private let keychain: SharedKeychain
+    /// Sessions and PINs whose deletion Keychain refused, tried again at
+    /// launch and on each iCloud sync.
+    private let pendingDeletions: PendingCredentialDeletions
     private let collaborators: Collaborators
     private let listKey = SharedStorage.savedAccountsKey
     private let activeKey = SharedStorage.activeSavedAccountKey
@@ -139,7 +142,9 @@ final class TVSavedAccountStore {
          collaborators: Collaborators = .live) {
         self.defaults = defaults
         self.keychain = keychain
+        pendingDeletions = PendingCredentialDeletions(defaults: defaults, keychain: keychain)
         self.collaborators = collaborators
+        pendingDeletions.retry()
         if let data = defaults.data(forKey: listKey),
            let values = try? JSONDecoder().decode([TVSavedAccount].self, from: data) {
             accounts = values
@@ -204,14 +209,32 @@ final class TVSavedAccountStore {
 
     /// Keychain items hold their JSON as a UTF-8 string.
     private func readJSON<Value: Decodable>(_ type: Value.Type, from key: String) -> Value? {
-        guard let string = keychain.get(key), let data = string.data(using: .utf8) else { return nil }
+        guard let string = stored(key), let data = string.data(using: .utf8) else { return nil }
         return try? JSONDecoder().decode(type, from: data)
     }
 
     private func writeJSON<Value: Encodable>(_ value: Value, to key: String) -> Bool {
         guard let data = try? JSONEncoder().encode(value),
               let string = String(data: data, encoding: .utf8) else { return false }
-        return keychain.set(string, for: key)
+        return save(string, to: key)
+    }
+
+    /// A session or PIN item's value. One still waiting to be deleted reads
+    /// as missing, so a credential another device removed is never used.
+    private func stored(_ key: String) -> String? {
+        pendingDeletions.usable(key)
+    }
+
+    private func save(_ value: String, to key: String) -> Bool {
+        guard keychain.set(value, for: key) else { return false }
+        pendingDeletions.settle(key)
+        return true
+    }
+
+    /// Deletes an item for a change that has already happened elsewhere, so
+    /// it can't be refused. A failed deletion is remembered and retried.
+    private func remove(_ key: String) {
+        pendingDeletions.delete(key)
     }
 
     private func persist() {
@@ -266,7 +289,7 @@ final class TVSavedAccountStore {
     }
 
     func hasPIN(_ id: String) -> Bool {
-        accounts.first { $0.id == id }?.pinEnabled == true || keychain.get(pinKey(id)) != nil
+        accounts.first { $0.id == id }?.pinEnabled == true || stored(pinKey(id)) != nil
     }
 
     func needsLogin(_ account: TVSavedAccount) -> Bool { account.requiresLogin || session(account.id) == nil }
@@ -400,6 +423,7 @@ final class TVSavedAccountStore {
             return
         }
         guard let raw = try keychain.getChecked(sessionKey(account.id)),
+              !pendingDeletions.blocks(sessionKey(account.id), value: raw),
               let data = raw.data(using: .utf8),
               let saved = try? JSONDecoder().decode(TVSavedAccountSession.self, from: data) else { return }
         try await AuthService.shared.restoreTVAccount(saved, serverID: account.serverID, accountID: account.userID)
@@ -831,7 +855,7 @@ final class TVSavedAccountStore {
                 if let previous = unfinished.previous {
                     try? saveSession(previous, id: unfinished.id)
                 } else {
-                    _ = keychain.delete(sessionKey(unfinished.id))
+                    remove(sessionKey(unfinished.id))
                 }
             }
             if quickConnect != nil {
@@ -1164,7 +1188,7 @@ final class TVSavedAccountStore {
                 account: account,
                 session: session(account.id),
                 server: server,
-                pinRecord: keychain.get(pinKey(account.id)),
+                pinRecord: stored(pinKey(account.id)),
                 updatedAt: modificationDates[account.id] ?? .distantPast
             )
             let identity = VividCloudAccountIdentity.key(for: account)
@@ -1174,10 +1198,38 @@ final class TVSavedAccountStore {
         return snapshot
     }
 
+    /// The profiles to upload. A session or PIN that can't be read right now
+    /// must not be uploaded as missing: another device would take the newer
+    /// record and delete its own good copy. A profile whose session or PIN
+    /// read fails, whose session can't be decoded, or whose record says
+    /// signed in or PIN-protected with nothing stored, is left out, so
+    /// iCloud keeps its copy and the next sync tries again.
+    func uploadableCloudSnapshot() -> [String: VividCloudAccountEnvelope] {
+        cloudSnapshot().filter { _, envelope in hasCompleteCredentials(envelope) }
+    }
+
+    private func hasCompleteCredentials(_ envelope: VividCloudAccountEnvelope) -> Bool {
+        let account = envelope.account
+        do {
+            let session = try keychain.getChecked(sessionKey(account.id))
+            _ = try keychain.getChecked(pinKey(account.id))
+            let waiting = pendingDeletions.blocks(sessionKey(account.id), value: session)
+            // The envelope holds what decoded, so a stored session that
+            // didn't decode shows as a difference here.
+            if session != nil, !waiting, envelope.session == nil { return false }
+            if !account.requiresLogin, envelope.session == nil { return false }
+            if account.pinEnabled == true, envelope.pinRecord == nil { return false }
+            return true
+        } catch {
+            return false
+        }
+    }
+
     /// Applies a merged vault: deletions first, then newer or new profiles,
     /// then picks an active profile if none is, and signs out of a deleted
     /// or invalidated active session.
     func applyCloudVault(_ vault: VividCloudAccountVault) async -> VividCloudApplyResult {
+        pendingDeletions.retry()
         let previousActiveID = activeID
         var result = VividCloudApplyResult()
         for identity in vault.tombstones.keys {
@@ -1242,8 +1294,8 @@ final class TVSavedAccountStore {
             }
         }
         for account in matching {
-            _ = keychain.delete(sessionKey(account.id))
-            _ = keychain.delete(pinKey(account.id))
+            remove(sessionKey(account.id))
+            remove(pinKey(account.id))
             #if os(iOS)
             biometricUnlock.disable(for: account.id)
             #endif
@@ -1290,20 +1342,20 @@ final class TVSavedAccountStore {
         if let saved = envelope.session {
             guard (try? saveSession(saved, id: localID)) != nil else { return }
         } else {
-            _ = keychain.delete(sessionKey(localID))
+            remove(sessionKey(localID))
         }
         #if os(iOS)
         // A PIN set or removed on another device ends Face ID and Touch ID
         // unlock here: the PIN kept for it no longer opens the profile.
-        if Self.pinChanged(from: keychain.get(pinKey(localID)), to: envelope.pinRecord) {
+        if Self.pinChanged(from: stored(pinKey(localID)), to: envelope.pinRecord) {
             biometricUnlock.disable(for: localID)
             biometricUnlockRevision += 1
         }
         #endif
         if let pin = envelope.pinRecord {
-            guard keychain.set(pin, for: pinKey(localID)) else { return }
+            guard save(pin, to: pinKey(localID)) else { return }
         } else {
-            _ = keychain.delete(pinKey(localID))
+            remove(pinKey(localID))
         }
         guard collaborators.saveServer(envelope.server) != nil else { return }
         if let existingIndex { accounts[existingIndex] = imported } else { accounts.append(imported) }

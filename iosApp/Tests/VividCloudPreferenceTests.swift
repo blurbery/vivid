@@ -831,3 +831,91 @@ extension VividCloudPreferenceTests {
         XCTAssertNil(VividCloudAccountOrder.values(for: [a, b], storedLegacy: nil, storedFull: nil).full)
     }
 }
+
+// MARK: - Credential sync safety
+
+extension VividCloudPreferenceTests {
+    /// Finding 12. Keychain can be unreadable for a moment. Reading the
+    /// Seerr connection as missing then must not become a disconnect that
+    /// every other device applies.
+    @MainActor
+    func testASeerrConnectionThatCannotBeReadIsNotADisconnect() throws {
+        let name = "keychain|" + VividCloudPreferences.credentialKey("seerr", server: "server", profile: "profile")
+        let saved = VividCloudPreference(value: Data("connection".utf8), modifiedAt: Date(timeIntervalSince1970: 10), writer: "phone")
+        let now = Date(timeIntervalSince1970: 20)
+        XCTAssertTrue(VividCloudPreferencePolicy.isPluginCredential(name))
+        let captured = VividCloudPreferencePolicy.capturedCredential(
+            name, observed: nil, previous: saved, bootstrap: false, now: now, writer: "tv")
+        XCTAssertEqual(captured, saved)
+        XCTAssertEqual(VividCloudPreferencePolicy.merge([name: try XCTUnwrap(captured)], [name: saved])[name], saved)
+        // The device then restores its copy from the ledger.
+        XCTAssertTrue(VividCloudPreferencePolicy.needsCredentialRestore(saved, stored: nil))
+        // Never configured: still no entry.
+        XCTAssertNil(VividCloudPreferencePolicy.capturedCredential(name, observed: nil, previous: nil, bootstrap: false, writer: "tv"))
+        // A connection saved by an earlier build is still picked up.
+        XCTAssertEqual(
+            VividCloudPreferencePolicy.capturedCredential(name, observed: saved.value, previous: nil, bootstrap: false, now: now, writer: "tv"),
+            VividCloudPreference(value: saved.value, modifiedAt: now, writer: "tv"))
+
+        // MDBList and OpenSubtitles keep the same protection.
+        for plugin in ["keychain|vivid.mdblist.key.v1.scope", "keychain|vivid.opensubtitles.key.v1.scope"] {
+            XCTAssertEqual(VividCloudPreferencePolicy.capturedCredential(
+                plugin, observed: nil, previous: saved, bootstrap: false, now: now, writer: "tv"), saved)
+        }
+        // The retired TMDb key is still recorded as gone once it is deleted.
+        let tmdb = "keychain|" + VividCloudPreferences.credentialKey("tmdb", server: "server", profile: "profile")
+        XCTAssertEqual(
+            VividCloudPreferencePolicy.capturedCredential(tmdb, observed: nil, previous: saved, bootstrap: false, now: now, writer: "tv"),
+            VividCloudPreference(value: nil, modifiedAt: now, writer: "tv"))
+    }
+
+    /// Finding 12. Connecting and disconnecting are recorded as they
+    /// happen, so a real disconnect still reaches the other devices.
+    func testAnExplicitSeerrDisconnectStillTravelsAndCanBeUndone() throws {
+        let name = "keychain|vivid.cloud.credential.seerr.scope"
+        let saved = VividCloudPreference(value: Data("old".utf8), modifiedAt: Date(timeIntervalSince1970: 10), writer: "phone")
+        var stored: String? = "old"
+        var persisted: [VividCloudPreference] = []
+        func commit(_ value: String?, at time: TimeInterval, readFails: Bool = false, saveFails: Bool = false) throws -> VividCloudPreference {
+            try VividCloudPreferencePolicy.commitCredential(
+                value, now: Date(timeIntervalSince1970: time), writer: "phone",
+                read: {
+                    if readFails { throw KeychainReadFailure(status: errSecInteractionNotAllowed) }
+                    return stored
+                },
+                write: { stored = $0; return true }, delete: { stored = nil; return true },
+                persist: {
+                    if saveFails { throw ServerRegistryError.persistenceFailed }
+                    persisted.append($0)
+                })
+        }
+
+        // Keychain can't be read: nothing is written, deleted or recorded.
+        XCTAssertThrowsError(try commit(nil, at: 20, readFails: true))
+        XCTAssertEqual(stored, "old")
+        // Before the fix, the failed ledger save then rolled back to "no
+        // credential", deleting the one it couldn't read.
+        XCTAssertThrowsError(try commit("new", at: 20, readFails: true, saveFails: true))
+        XCTAssertEqual(stored, "old")
+        XCTAssertTrue(persisted.isEmpty)
+
+        // The ledger can't be saved: the credential is put back.
+        XCTAssertThrowsError(try commit(nil, at: 20, saveFails: true))
+        XCTAssertEqual(stored, "old")
+
+        // A disconnect that succeeds is a dated deletion that beats the saved copy.
+        let disconnected = try commit(nil, at: 30)
+        XCTAssertNil(stored)
+        XCTAssertEqual(disconnected, VividCloudPreference(value: nil, modifiedAt: Date(timeIntervalSince1970: 30), writer: "phone"))
+        XCTAssertEqual(VividCloudPreferencePolicy.merge([name: disconnected], [name: saved])[name], disconnected)
+        // A later capture that reads nothing keeps the deletion as it is.
+        XCTAssertEqual(VividCloudPreferencePolicy.capturedCredential(
+            name, observed: nil, previous: disconnected, bootstrap: false, writer: "phone"), disconnected)
+
+        // Connecting again beats the deletion.
+        let reconnected = try commit("new", at: 40)
+        XCTAssertEqual(stored, "new")
+        XCTAssertEqual(VividCloudPreferencePolicy.merge([name: reconnected], [name: disconnected])[name], reconnected)
+        XCTAssertEqual(persisted, [disconnected, reconnected])
+    }
+}

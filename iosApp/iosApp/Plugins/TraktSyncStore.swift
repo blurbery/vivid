@@ -401,20 +401,25 @@ final class TraktSyncStore {
 
     /// Removing a saved account removes its Trakt sign-in and sync state
     /// from this device. Trakt keeps the person's history and watchlist.
-    static func forget(scope: String) {
+    ///
+    /// False when Keychain refused to delete the sign-in, so the caller can
+    /// have the deletion tried again.
+    @discardableResult
+    static func forget(scope: String) -> Bool {
         let vault = TraktTokenVault()
         if let tokens = vault.read(scope: scope) {
             let client = TraktClient()
             Task { await client.revoke(token: tokens.accessToken) }
         }
-        _ = vault.delete(scope: scope)
+        let deleted = vault.delete(scope: scope)
         UserDefaults.standard.removeObject(forKey: checkpointKey(scope))
         removeCache(scope)
-        guard TraktApp.isAvailable, shared.loadedScope == scope else { return }
+        guard TraktApp.isAvailable, shared.loadedScope == scope else { return deleted }
         shared.session?.close()
         shared.session = nil
         shared.loadedScope = nil
         shared.reload()
+        return deleted
     }
 
     // MARK: Changes from Vivid

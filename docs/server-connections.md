@@ -893,6 +893,13 @@ It is never read as deleted in between.
 A device that holds only some of the saved profiles keeps the others' places, even when moving a newly added profile.
 A device with no saved profiles leaves the order for older builds and the order that includes household members untouched during capture.
 When a profile is deleted, Vivid removes it from the winning order without changing the date of the last move.
+Seerr, MDBList and OpenSubtitles connections change in the vault only when someone connects or disconnects.
+A connection Keychain can't return is never taken as a disconnect, and connecting or disconnecting does nothing when the current value can't be read first.
+A saved profile is left out of a sync's upload while its session or PIN can't be read, its session can't be decoded, or it counts as signed in or PIN-protected with nothing stored, so iCloud keeps its copy and other devices keep their session and PIN.
+The next sync tries again.
+When a profile is deleted, signed out or loses its PIN on another device and Keychain refuses to delete the session or PIN here, Vivid keeps the item's Keychain name and a SHA-256 digest of its value in the app's defaults, stops using the item, and deletes it at the next launch or sync that can.
+A Simkl or Trakt sign-in that can't be deleted with its profile is retried the same way.
+A newer sign-in or PIN saved under the same name is used and kept.
 A different value since the latest capture or a changed count since the first gives the local filter a fresh timestamp, even if the viewer changed it back.
 A second Silo account has its own settings; an Emby account does not inherit a Silo account’s keys or settings.
 Plugin reads and edits pause while the active server/profile does not match the selected saved account.

@@ -221,6 +221,7 @@ struct SharedKeychain {
     let usesUserIndependentKeychain: Bool
     let allowsAppLocalFallback: Bool
     private let readItem: (([String: Any]) -> (OSStatus, Data?))?
+    private let removeItem: (([String: Any]) -> OSStatus)?
 
     init(
         service: String = SharedStorage.keychainService,
@@ -228,7 +229,8 @@ struct SharedKeychain {
         audience: KeychainAudience = .currentUser,
         usesUserIndependentKeychain: Bool = SharedStorage.usesUserIndependentKeychain,
         allowsAppLocalFallback: Bool = SharedStorage.allowsAppLocalFallback,
-        readItem: (([String: Any]) -> (OSStatus, Data?))? = nil
+        readItem: (([String: Any]) -> (OSStatus, Data?))? = nil,
+        removeItem: (([String: Any]) -> OSStatus)? = nil
     ) {
         self.service = service
         self.accessGroup = accessGroup
@@ -236,6 +238,7 @@ struct SharedKeychain {
         self.usesUserIndependentKeychain = usesUserIndependentKeychain
         self.allowsAppLocalFallback = allowsAppLocalFallback
         self.readItem = readItem
+        self.removeItem = removeItem
     }
 
     func withAudience(_ audience: KeychainAudience) -> SharedKeychain {
@@ -245,7 +248,8 @@ struct SharedKeychain {
             audience: audience,
             usesUserIndependentKeychain: usesUserIndependentKeychain,
             allowsAppLocalFallback: allowsAppLocalFallback,
-            readItem: readItem
+            readItem: readItem,
+            removeItem: removeItem
         )
     }
 
@@ -423,7 +427,9 @@ struct SharedKeychain {
     }
 
     private func deleteItem(_ account: String, group: String?) -> OSStatus {
-        SecItemDelete(itemQuery(account, group: group) as CFDictionary)
+        let query = itemQuery(account, group: group)
+        if let removeItem { return removeItem(query) }
+        return SecItemDelete(query as CFDictionary)
     }
 }
 
