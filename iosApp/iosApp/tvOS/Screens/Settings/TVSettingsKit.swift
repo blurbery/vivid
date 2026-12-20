@@ -235,11 +235,6 @@ final class TVSettingsPaneModel {
     var pageAsset: String?
     /// The page on show, which decides the picture for most of its rows.
     var page: String?
-    /// A picture a page draws for itself, such as Subtitles > Appearance's
-    /// preview of the style being edited, in place of the row's own.
-    var pictureOverride: TVSettingsPanePictureKind?
-    /// True when the page wants the picture alone, without the row's words.
-    var hidesWords = false
 
     func show(_ info: TVSettingsRowInfo) {
         content = Content(symbol: pageSymbol, asset: pageAsset, title: info.title, detail: info.detail, key: info.key)
@@ -249,22 +244,55 @@ final class TVSettingsPaneModel {
         content = Content(symbol: symbol, asset: asset, title: title, detail: detail, key: key)
     }
 
-    /// The Settings pages on screen that keep the pane beside their list.
-    /// The shell draws one pane for all of them, so it stays where it is
-    /// while one of those pages opens another.
-    private(set) var hosts: Set<UUID> = []
+    /// A picture a page draws for itself, such as Subtitles > Appearance's
+    /// live preview of the style being edited, in place of the row's own.
+    struct Override: Equatable {
+        var picture: TVSettingsPanePictureKind
+        /// The picture alone, without the focused row's words.
+        var hidesWords: Bool
+    }
+
+    /// The Settings pages on screen that keep the pane beside their list,
+    /// in the order they came on. The shell draws one pane for all of them,
+    /// so it stays where it is while one of those pages opens another.
+    private(set) var hosts: [UUID] = []
+    private var overrides: [UUID: Override] = [:]
+
+    /// The override of the page that came on last, which is the one in view.
+    var activeOverride: Override? { hosts.last.flatMap { overrides[$0] } }
 
     func setHost(_ id: UUID, onScreen: Bool) {
         guard hosts.contains(id) != onScreen else { return }
-        if onScreen { hosts.insert(id) } else { hosts.remove(id) }
+        if onScreen { hosts.append(id) } else { hosts.removeAll { $0 == id } }
+    }
+
+    /// Each page owns its override, so a page leaving late can't clear the
+    /// one a page that has just come on set.
+    func setOverride(_ override: Override?, for id: UUID) {
+        guard overrides[id] != override else { return }
+        overrides[id] = override
+    }
+
+    /// Forgets every page, as when the whole shell goes (a profile switch
+    /// or sign-out), so nothing keeps the pane up over the next one.
+    func resetHosts() {
+        hosts = []
+        overrides = [:]
     }
 }
 
 extension View {
     /// Keeps the shared pane on screen beside this page's list. The page
     /// leaves the pane's 640 points free at its leading side.
-    func tvSettingsPaneHost(_ isActive: Bool = true) -> some View {
-        modifier(TVSettingsPaneHost(isActive: isActive))
+    /// `override` replaces the pane's picture while this page is the one
+    /// in view.
+    @ViewBuilder
+    func tvSettingsPaneHost(_ isActive: Bool = true, override: TVSettingsPaneModel.Override? = nil) -> some View {
+        if isActive {
+            modifier(TVSettingsPaneHost(override: override))
+        } else {
+            self
+        }
     }
 }
 
@@ -273,7 +301,9 @@ extension View {
     /// wide) on the right, where Settings' own pages have it, and shows the
     /// page's picture and summary in the shared pane beside it. For pages
     /// whose rows keep their own descriptions, so the pane stays on the page.
-    func tvSettingsBesidePane(page: String, symbol: String?, asset: String? = nil,
+    /// `key` matches the page's row on the Settings list, so the same words
+    /// don't fade over themselves as the page opens.
+    func tvSettingsBesidePane(page: String, key: String? = nil, symbol: String?, asset: String? = nil,
                               title: Text, detail: Text) -> some View {
         frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
             .padding(.trailing, 88 - TVSettingsLayout.scaled(24))
@@ -284,28 +314,34 @@ extension View {
                 pane.page = page
                 pane.pageSymbol = symbol
                 pane.pageAsset = asset
-                pane.show(symbol: symbol, asset: asset, title: title, detail: detail, key: "page." + page)
+                pane.show(symbol: symbol, asset: asset, title: title, detail: detail, key: key ?? "page." + page)
             }
     }
 }
 
 private struct TVSettingsPaneHost: ViewModifier {
-    let isActive: Bool
+    let override: TVSettingsPaneModel.Override?
     @State private var id = UUID()
 
     func body(content: Content) -> some View {
         content
             .background {
                 TVSettingsPaneHostTracker { onScreen in
-                    TVSettingsPaneModel.shared.setHost(id, onScreen: isActive && onScreen)
+                    TVSettingsPaneModel.shared.setHost(id, onScreen: onScreen)
                 }
                 .frame(width: 0, height: 0)
                 .accessibilityHidden(true)
             }
+            .onChange(of: override, initial: true) { _, override in
+                TVSettingsPaneModel.shared.setOverride(override, for: id)
+            }
             // Backstops for the tracker: a page removed outright, such as
             // on a tab switch, still lets the pane go.
-            .onAppear { TVSettingsPaneModel.shared.setHost(id, onScreen: isActive) }
-            .onDisappear { TVSettingsPaneModel.shared.setHost(id, onScreen: false) }
+            .onAppear { TVSettingsPaneModel.shared.setHost(id, onScreen: true) }
+            .onDisappear {
+                TVSettingsPaneModel.shared.setHost(id, onScreen: false)
+                TVSettingsPaneModel.shared.setOverride(nil, for: id)
+            }
     }
 }
 
@@ -322,6 +358,10 @@ private struct TVSettingsPaneHostTracker: UIViewControllerRepresentable {
 
     func updateUIViewController(_ controller: Controller, context: Context) {
         controller.onChange = onChange
+    }
+
+    static func dismantleUIViewController(_ controller: Controller, coordinator: ()) {
+        controller.onChange(false)
     }
 
     final class Controller: UIViewController {
@@ -383,15 +423,19 @@ struct TVSettingsSharedPane: View {
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { isShown = true }
                 return
             }
-            // One page hands over to the next in either order; wait a
-            // moment so the pane doesn't blink between them.
+            // A push or pop tells both pages in the same turn, so a page
+            // taking over registers before this runs again. Otherwise the
+            // pane goes at once: leaving Settings for Home or Search is
+            // instant, and the pane mustn't linger over them.
             let change = hostChange
             Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(80))
                 guard change == hostChange, model.hosts.isEmpty else { return }
-                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { isShown = false }
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.12)) { isShown = false }
             }
         }
+        // The shell is going (a profile switch or sign-out): start the next
+        // one with no pages left over.
+        .onDisappear { model.resetHosts() }
     }
 }
 
@@ -409,7 +453,7 @@ struct TVSettingsContextPane: View {
     /// The picture for what has focus. A page's own row on the overview
     /// shows that page's picture; a row inside a page shows the one for it.
     private var kind: TVSettingsPanePictureKind? {
-        if let picture = model.pictureOverride { return picture }
+        if let picture = model.activeOverride?.picture { return picture }
         guard let content = model.content else { return nil }
         return content.key.hasPrefix("page.")
             ? TVSettingsPanePictureKind.forRow("", page: String(content.key.dropFirst(5)))
@@ -434,7 +478,7 @@ struct TVSettingsContextPane: View {
                 // The words fade over each other in a space of their own, so
                 // a longer or shorter description never moves the picture.
                 ZStack(alignment: .top) {
-                    if !model.hidesWords {
+                    if model.activeOverride?.hidesWords != true {
                         VStack(spacing: 0) {
                             content.title
                                 .font(.system(size: 38, weight: .semibold))
@@ -459,6 +503,7 @@ struct TVSettingsContextPane: View {
             }
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: model.content)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: model.activeOverride?.hidesWords)
         // The picture stands at one height whatever the words under it: where
         // centring put it beside a two-line description. Six lines still fit.
         .padding(.top, Self.pictureTop)

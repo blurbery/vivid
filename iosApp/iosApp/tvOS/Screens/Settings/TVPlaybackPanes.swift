@@ -366,16 +366,9 @@ extension TVSettingsView {
             .environment(\.tvSettingsHasPane, true)
             .ignoresSafeArea()
             .tvSettingsPageSurface()
-            .tvSettingsPaneHost()
-            .onChange(of: preview, initial: true) { _, picture in
-                TVSettingsPaneModel.shared.pictureOverride = picture
-                TVSettingsPaneModel.shared.hidesWords = followsDevice
-            }
-            .onChange(of: followsDevice) { _, follows in TVSettingsPaneModel.shared.hidesWords = follows }
-            .onDisappear {
-                TVSettingsPaneModel.shared.pictureOverride = nil
-                TVSettingsPaneModel.shared.hidesWords = false
-            }
+            // The pane shows this page's live preview while the page is in
+            // view, and drops it as soon as the page starts to leave.
+            .tvSettingsPaneHost(override: .init(picture: preview, hidesWords: followsDevice))
             .tvSystemAlert("Reset Custom Appearance?", isPresented: $asksToReset,
                            message: "This restores all custom subtitle appearance options to their defaults.",
                            buttons: [

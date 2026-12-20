@@ -370,7 +370,7 @@ private struct TVSettingsProfilesPane: ViewModifier {
 
     func body(content: Content) -> some View {
         if isActive {
-            content.tvSettingsBesidePane(page: "profiles", symbol: "person.2", title: Text("Profiles"),
+            content.tvSettingsBesidePane(page: "profiles", key: "overview.profiles", symbol: "person.2", title: Text("Profiles"),
                                          detail: Text("Switch profiles or arrange them."))
         } else {
             content
