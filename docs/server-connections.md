@@ -169,6 +169,8 @@ The rows appear only when all of these hold; otherwise Top Shelf shows static Vi
 
 - The active saved profile is signed in and has no PIN.
 - Vivid remembers the viewing profile for this server and account, the profile launch behaviour doesn't ask on every launch, its time-away lock hasn't expired, and no profile choice is pending.
+  Settings no longer offers a launch behaviour, and every cold launch that reaches startup routing sets it back to automatic.
+  The two launch checks only matter for a choice saved by an earlier version, which Top Shelf, the widgets and Spotlight still honour until Vivid is next opened.
 - On Silo, the viewing profile has no PIN.
   Vivid saves the account's profile list, and which profiles have a PIN, each time it reads it (on launch, sign-in, profile selection, server switches and Settings alike), and Top Shelf stays static until it has.
   A profile that was chosen with a PIN never appears, even though Vivid itself can reopen it.
@@ -869,8 +871,12 @@ Only entering credentials again after the deletion can deliberately restore that
 A sign-in made while a sync is already running is kept: that sync skips the newly added account, and the next sync retires the deletion.
 Removing the app does not delete the private CloudKit vault or accounts from the user’s other devices; it removes data held by that installation.
 
-The encrypted private iCloud vault syncs saved accounts, their servers' [extra addresses](#extra-server-addresses), sessions, optional Vivid PINs, profile order, shared browsing/navigation/metadata/download preferences, saved Home row names, libraries, filters and sort orders, Home layout and row revision IDs, creation counters, [Emby and Jellyfin watchlists](#emby-and-jellyfin-watchlists) and configured Seerr, MDBList and OpenSubtitles credentials.
+The encrypted private iCloud vault syncs saved accounts, their servers' [extra addresses](#extra-server-addresses), sessions, optional Vivid PINs, profile order, shared browsing/navigation/metadata preferences, saved Home row names, libraries, filters and sort orders, Home layout and row revision IDs, creation counters, [Emby and Jellyfin watchlists](#emby-and-jellyfin-watchlists) and configured Seerr, MDBList and OpenSubtitles credentials.
 Shared preferences and connections belong to the matching server account and viewing profile, not to every account using the same Apple iCloud login.
+Download preferences are not synced.
+The six Downloads settings (Wi-Fi only, episodes to keep, delete watched episodes, storage limit, keep watched downloads and the Downloads sort order) are saved in the device's defaults, per profile, by `DownloadSettings`.
+The settings contract's three `downloads.*` keys are a separate, client-local set that servers don't store and no Vivid control writes, so they stay at their defaults and no row for them reaches the vault.
+The shared-settings capture still asks for them with the other non-playback keys, and would save a stored row if a server ever returned one.
 They include the order of the Library tab's row of libraries, saved per server and profile and synced the same way as Home sections.
 Another device picks a new order up on its next launch or when the app returns to the foreground, not live; the last change wins, and a library added later appears at the end.
 Syncing that order between devices has not been tested.
