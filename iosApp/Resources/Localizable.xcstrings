@@ -12608,41 +12608,6 @@
         }
       }
     },
-    "App privacy information · Updated 16 December 2026" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Datenschutzinformationen der App · Aktualisiert am 16. Dezember 2026"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Información de privacidad de la app · Actualizada el 16 de diciembre de 2026"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Confidentialité de l’app · Mise à jour le 16 décembre 2026"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Appのプライバシー情報 · 2026年12月16日更新"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "App 隐私信息 · 更新于 2026 年 12 月 16 日"
-          }
-        }
-      }
-    },
     "App privacy information · Updated 18 November 2026" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -12709,6 +12674,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "App 隐私信息 · 更新于 2026 年 10 月 19 日"
+          }
+        }
+      }
+    },
+    "App privacy information · Updated 20 December 2026" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Datenschutzinformationen der App · Aktualisiert am 20. Dezember 2026"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Información de privacidad de la app · Actualizada el 20 de diciembre de 2026"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confidentialité de l’app · Mise à jour le 20 décembre 2026"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appのプライバシー情報 · 2026年12月20日更新"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App 隐私信息 · 更新于 2026 年 12 月 20 日"
           }
         }
       }
