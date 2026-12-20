@@ -8,7 +8,7 @@
 
 ---
 
-Vivid's Apple TV Home uses a discovery spotlight above collection-based media rows on the selected app theme described in [App Design](app-design.md#appearance); with Theme Mode set to Spotlight Only and a spotlight on Home, Home's first screen sits on a backdrop in the current slide's colour and the theme returns below it.
+Vivid's Apple TV Home uses a discovery spotlight above collection-based media rows on the black canvas described in [App Design](app-design.md#appearance); with Theme Mode set to Spotlight Only and a spotlight on Home, Home's first screen sits on a backdrop in the current slide's colour and the black canvas returns below it.
 With Adaptive, every root page, and the library, collection and studio or network pages pushed over them, sits on a backdrop in the colour of whatever last had focus.
 The Library tab holds every library with Watchlist, Favourites, Collections and, on Emby and Jellyfin, Playlists, and each library opens on its own page.
 With a movie, series or mixed library, Choose for me opens a single suggestion from Library.
@@ -41,7 +41,7 @@ Keep looking continues a search that paused after a batch, and Start Over repeat
 
 - The spotlight contains at most ten unique items, drawn in turn from up to three selected Home rows.
   New selections start with the first three populated rows.
-  Configure these separately from row visibility in Settings → General → Spotlight.
+  Configure these separately from row visibility in Settings → Home → Spotlight.
 - The spotlight uses separate rounded cards and shows one at a time: the cards either side rest just off screen and only come into view while the carousel slides.
   Each slide is a native focus target in a horizontal scroll view, with a fixed decorative gradient outline around its picture and no focus enlargement or colour glow.
   The system owns directional focus and scrolling.
@@ -70,27 +70,27 @@ Keep looking continues a search that paused after a batch, and Start Over repeat
   Home's scroll starts fast and slows to a stop both ways, so the pull is spread differently by direction: going down the blur builds across 5% to 90% of the scroll and slows to its far end, fading out from 66%, and going up the picture sharpens between 50% and 5%, over the slow end of the scroll.
   The direction is kept per Home feed and set each time Home comes to rest, when the pull is either not showing or fully sharp, so a new feed starts on the way down and reversing in the middle of a scroll plays the same spread back.
   The blur is live but only ever applied to quarter-size images (480 by 270 points), with the card's shape drawn into the copy once, and the radius is zero while the spotlight is at rest.
-  With Theme Mode on Off or Adaptive the rows then sit on the theme or the Adaptive backdrop; with Spotlight Only, the slide-colour backdrop described below scrolls with Home, so at the rows' resting place it is still solid behind the first 110 points of the screen and fades out over the next 520, with the theme below that.
+  With Theme Mode on Off or Adaptive the rows then sit on the black canvas or the Adaptive backdrop; with Spotlight Only, the slide-colour backdrop described below scrolls with Home, so at the rows' resting place it is still solid behind the first 110 points of the screen and fades out over the next 520, with the black canvas below that.
   Once Home's scroll has come to rest on the rows, rotation waits and the pill hides, and the slide gets its full six seconds when focus returns.
   Each card instead carries a small pill tucked under its picture's bottom-right corner, 80 by 6 points, 20 points below the picture and 26 points in from its right edge, that fills over the card's six seconds, so it's clear the spotlight moves on by itself.
   It stops while rotation is paused and carries on from where it was, starts again from empty when the slide changes, and travels with its card.
   Cards before the current one show a full pill and cards after it an empty one, so moving forward the card leaving goes out full and the one arriving comes in empty; moving back, the card leaving empties as it goes.
   Each wait is one linear animation rather than a per-frame update.
   The pill is hidden when there is only one slide and while VoiceOver is on, since the spotlight doesn't rotate then.
-  With Settings > General > Appearance > Theme Mode set to Spotlight Only (the default, Apple TV only), Home's first screen sits on an opaque backdrop in the current slide's colour instead of the theme: nearly black at the bottom left, rising to a dim shade of the colour at the top right, with a matte finish.
+  With Settings > General > Appearance > Theme Mode set to Spotlight Only (the default, Apple TV only), Home's first screen sits on an opaque backdrop in the current slide's colour instead of the black canvas: nearly black at the bottom left, rising to a dim shade of the colour at the top right, with a matte finish.
   The colour is the artwork's main colour rather than a plain average, which mixes hues into a muddy grey: a small copy of the artwork is sorted into 24 hue bins weighted by how colourful each pixel is, the strongest run of three neighbouring bins (about 45 degrees of hue) wins and only its pixels are averaged, and artwork with little colour leans back towards its average so black and white images stay neutral.
   The backdrop keeps that colour saturated all the way into the dark corner, lifts hues that look dim at the same brightness (blue, red and purple) by up to 30% so they match bright ones, and keeps the top right a soft lift rather than a sheen.
   A fixed, faint grain tile sits over it to give the matte look and break up banding; it doesn't animate and fades with the colour.
   A slide with no saved tint has it worked out once, off the main thread, by the same small image load the focus outline's tint uses (the outline uses this colour too), and the backdrop keeps the previous colour until it is ready.
   Tints saved by earlier versions are worked out again.
-  A slide with no artwork, or whose tint can't be worked out, fades the backdrop out to the theme rather than keeping the last slide's colour.
+  A slide with no artwork, or whose tint can't be worked out, fades the backdrop out to the black canvas rather than keeping the last slide's colour.
   A new slide's colour fades in over the old one across 1.6 seconds (at once with Reduce Motion), and only opacity animates.
-  The backdrop is part of the scrolling page: it is solid for the first 1,100 points and fades out over the next 520, which are off screen until Home scrolls, so the theme returns without an edge.
+  The backdrop is part of the scrolling page: it is solid for the first 1,100 points and fades out over the next 520, which are off screen until Home scrolls, so the black canvas returns without an edge.
   Slide changes update only the backdrop, not the Home feed.
-  Theme Mode is a row under Base Theme that opens an Off, Spotlight Only and Adaptive menu.
-  Its one-line description follows the chosen mode: Off says the background stays on the Base Theme, Spotlight Only that it matches the Spotlight's colours, and Adaptive that it matches whatever has focus.
+  Theme Mode is the Appearance group's only row and opens an Off, Spotlight Only and Adaptive menu.
+  The pane explains the selected mode and the footer says it applies to every profile on this Apple TV.
   It replaced an On and Off Spotlight Gradient row, and anyone who had that off starts on Off.
-  Off shows the base theme and looks up no backdrop colour, though the focus outline's tint is still prepared for each slide; Adaptive is described below.
+  Off shows the black canvas and looks up no backdrop colour, though the focus outline's tint is still prepared for each slide; Adaptive is described below.
   A Home without a spotlight has no backdrop.
   The logo, the metadata line and the overview sit on the left under the picture, all starting 100 points from the screen's left edge, the same as the detail pages' logo (their heading sits beside the poster), so the logo flies straight up when a title opens.
   The picture carries no darkening for them.
@@ -127,13 +127,13 @@ Keep looking continues a search that paused after a batch, and Start Over repeat
   Studios & Networks tiles and the tab bar don't change it, so moving from the Spotlight to Studios & Networks keeps the Spotlight's colour.
   The backdrop sits outside the pages, so changing tabs keeps the last colour until something new takes focus, and cards on detail pages and Search don't change it.
   The focused card's ring takes the same colour, brightened so it stands off the backdrop, and a detail page's episode cards, cast photos and trailers keep the colour the page was opened in (see [Apple TV Focus](apple-tv-focus.md)).
-  The pushed browsing pages are the exception: a library page, a collection's page and a studio's or network's page each open already in the colour on show instead of fading in from the base theme, and their posters drive the colour while they are the page on show.
+  The pushed browsing pages are the exception: a library page, a collection's page and a studio's or network's page each open already in the colour on show instead of fading in from the black canvas, and their posters drive the colour while they are the page on show.
   When Home shows and nothing has set a colour yet, such as just after Adaptive is turned on, it starts on the current slide's colour.
   Focus has to rest on a card for 200 ms before its colour is looked up, so moving quickly along a row does no colour work for the cards it passes; the look-up reads the bytes the card already downloaded, makes a 48-pixel thumbnail off the main thread, keeps nothing in the shared decoded-image cache, and is remembered for the session.
   Cards report focus with a plain call and only the backdrop observes the colour, so a focus move never rebuilds a page, row or card, and with Off or Spotlight Only the call returns before doing any work.
   A new colour fades in over the one on screen across 0.9 seconds (at once with Reduce Motion), and one that arrives mid-fade starts from the blend that's showing, so quick moves never snap.
   Only opacity animates.
-  The colour is kept while the player is open and starts again from the theme for a new profile or sign-in.
+  The colour is kept while the player is open and starts again from the black canvas for a new profile or sign-in.
 - Each card's space is 960 points tall (its picture is the top 720) and 120 points narrower than the available viewport, with 60-point gaps that match the side margins, so no neighbouring card shows at rest.
   Server backdrops fill the card without stretching (for an episode, its series background when one is known, the same as Home's Continue Watching and Next Up cards; a card keeps the artwork it was built with), using the existing face/head, person and saliency detection to guide cropping.
   Wide framing can still trim the image, especially with multiple subjects; detection cannot guarantee perfect composition.
@@ -212,13 +212,13 @@ Keep looking continues a search that paused after a batch, and Start Over repeat
   Some brands have fewer than 20 library titles trending anywhere in a given week, such as A24's series or Studio Ghibli, and their rows fill up from popular.
   The rows leave out talk shows (TMDb's Talk genre) and anime (Japanese animation, by original language or country of origin), except on Crunchyroll and Studio Ghibli; All in Your Library still lists them.
   Rows with fewer than six matches are hidden.
-- Settings > General > Studios & Networks has a Show on Home toggle, a live preview and pick grids with match counts.
+- Settings > Home > Studios & Networks has a Show on Home toggle, a live preview and pick grids with match counts.
   Hold Select on a preview tile to pick it up.
   It keeps the normal card focus look while every preview tile wobbles and the others dim slightly, and focus stays on it, so left and right move it and centre places it.
   Press Play/Pause to remove it instead; Menu leaves arrange mode.
   The wobble honours Reduce Motion.
   Six to 20 brands can be picked.
-  While Show on Home is on, Done stays dimmed until the required number are chosen (six, or every brand that matches when fewer than six do), and Menu shows an alert saying how many more to choose (or to turn off Show on Home) instead of leaving, as iPhone and iPad hide Back until then.
+  While Show on Home is on and fewer than the required number are chosen (six, or every brand that matches when fewer than six do), Menu shows an alert saying how many more to choose (or to turn off Show on Home) instead of leaving, as iPhone and iPad hide Back until then; with enough chosen, Menu leaves the page.
   The preview shows six at a time and scrolls sideways, keeping a picked-up tile in view as it moves.
   Tiles that can't be picked (20 are already chosen, or a brand has fewer than six matches) are dimmed but still take focus and do nothing when selected, so every pick grid stays reachable even when none of its brands can be chosen.
   The pick grids aren't lazy, so Down from the networks always reaches the studio tiles instead of skipping to Reset to Automatic, and each row aligns at the top.
@@ -317,7 +317,7 @@ When enabled, Spotlight’s Continue Watching choice includes both sources, inte
   If one Silo library or the personal list fails to load, the others still show, with the previous list's collections from what failed kept.
   That partial list isn't cached or treated as fresh, so the next Home visit reads the server again, and editing choices meanwhile keeps the ones from that library.
   Collections removed from the server drop out of the row.
-- Settings > General > Collections has a Show on Home toggle, a live preview of the chosen posters, the collections A to Z, skipping a leading The, A or An, in carousels of 20 (on Silo, the profile's own collections come first, then the server's, each A to Z), and Reset to Automatic.
+- Settings > Home > Collections has a Show on Home toggle, a live preview of the chosen posters, the collections A to Z, skipping a leading The, A or An, in carousels of 20 (on Silo, the profile's own collections come first, then the server's, each A to Z), and Reset to Automatic.
   Select a poster in a carousel to add it to the row or remove it; up to 20 can be chosen, and once 20 are chosen the others dim and do nothing.
   Hold Select on a preview poster to pick it up: every preview poster wobbles, left and right move it, centre drops it and Play/Pause removes it; Menu leaves arrange mode.
   The wobble honours Reduce Motion.
@@ -332,7 +332,7 @@ When enabled, Spotlight’s Continue Watching choice includes both sources, inte
 
 ## Device metadata cache
 
-Settings → Metadata lists Spotlight and the enabled Home rows, including Continue Watching.
+Settings → Home → Home Cache lists Spotlight and the enabled Home rows, including Continue Watching.
 Each entry has a separate clear-cache button.
 Only enabled Home rows are retained, capped at twenty items per row; the spotlight is capped at ten.
 Disabling a row or receiving refreshed content removes obsolete entries and artwork references.
@@ -499,7 +499,7 @@ The row is its own focus section, meant so that Down from the tabs lands on its 
 Search leaves the row out when nobody matches.
 Below the grid, other saved profiles with matches each get a row headed by their picture, name and server nickname (see [Other saved profiles](server-connections.md#other-saved-profiles)).
 Available to request results, from Silo's own requests or Seerr, use the same seven columns.
-Under them, whenever the account has a request source, a My Requests button styled like a recent search opens [My Requests](server-connections.md#my-requests), which Settings → Seerr opens too.
+Under them, whenever the account has a request source, a My Requests button styled like a recent search opens [My Requests](server-connections.md#my-requests), which Settings → Requests opens too.
 My Requests shows the user's requests seven across as the same cards with a status ribbon; choosing one opens its request page, and pressing and holding a pending request offers Cancel Request, which asks for confirmation.
 Its grid uses the native focus graph, as the request results do.
 A requestable title's page is built from the native movie and series page's parts: the backdrop behind the page, the title pinned in the top-left corner (its logo from TMDb, through the relay, when it has one, and text until that arrives or when there is none), the poster, the heading (Movie, or Series and its number of seasons, then up to two genres and the age rating), the synopsis, which opens the full description, a credit line (Directed by for a movie, Starring for a series), and the technical row with the year, a movie's running time and the TMDb score.
@@ -573,38 +573,49 @@ A usable restored session can open Home, while no usable session returns to serv
 Cached Home content can then appear while refresh continues.
 Saved-account selection, iCloud deletion and PIN rules are described in [Server Connections](server-connections.md#saved-accounts-on-apple-tv-iphone-and-ipad).
 
-Settings categories open separate native navigation pages with white headings and no repeated eyebrow.
-Each Settings page shows its symbol in a tile before its heading, as on iPhone and iPad: category pages use their category's icon, and the other pages the symbol their iPhone page uses.
-Section text and secondary actions use grey.
-Diagnostics sits directly below Metadata and lists the reports kept on the Apple TV.
+Settings opens on General, with the profile controls above four groups of pages.
+The groups are General and Home, Playback and Subtitles, Servers, Requests and Plugins, then Diagnostics and About.
+Choosing a category pushes a page onto the Settings navigation stack.
+On split pages the list is on the right and the pane on the left follows focus with a picture, title and explanation.
+The pane never takes focus.
+With Theme Mode set to Adaptive, the room takes its colour from the pane’s picture independently of the browsing backdrop.
+A symbol or a page without a pane leaves the room black, as do Off and Spotlight Only.
+Wide pages such as Manage Servers and Addresses use a centred column.
+Home Cache is under Home and Settings has no search field on Apple TV.
+
+Diagnostics lists the reports kept on the Apple TV.
 Send to Vivid sends them to the diagnostics relay, with a QR code as the fallback for emailing a summary; see [Diagnostics reports](app-design.md#diagnostics-reports).
-About follows it as a main Settings category; it contains app version/build, the source commit, privacy, licences, Acknowledgements and Contact.
+About contains the app version and build, the source commit, privacy, licences, Acknowledgements and Contact.
 TMDb attribution is in Acknowledgements, without a duplicate About-page block.
 Below its introduction, Acknowledgements also says that Vivid is independent and isn't made, endorsed or supported by Silo, Emby or Jellyfin; the line isn't focusable and sits above the cards, so it shows without scrolling.
 In builds with Vivid's Trakt registration, the last card is Trakt's, with Trakt's notice.
 The Contact page shows an email QR code.
-Playback uses the same Intro & Credit Skipper toggle as mobile; Settings > Subtitles owns local subtitle language, behaviour and appearance.
-The Episodes group also offers Hide Episode Spoilers, which covers episodes after the viewer’s position on the series and season pages as described in [Playback](playback/README.md).
-On a Silo server, in a build that carries the direct-connection engine, the Playback group ends with a Direct Connections toggle after Buffer Ahead, on by default, with its description under the title; see [Silo direct connections](cores/silo.md#direct-connections).
-The Audio group after Playback holds Audio Language, Volume Boost, Boost Level (dimmed and skipped by focus while Volume Boost is off, like the custom subtitle appearance rows), Enhanced Dialogue and, only when the linked engine has a compressor, Night Mode, as on mobile; see [Volume Boost and Enhanced Dialogue](cores/player-engine.md#volume-boost-and-enhanced-dialogue).
-The Theme Music group between Audio and Episodes holds Play Theme Music and a Volume menu of 10% to 100% in 10% steps (dimmed and skipped by focus while Play Theme Music is off, like Boost Level); a volume saved between steps shows as the nearest one, and the default is 30%.
-Playback and subtitle pages read Vivid’s local preferences without loading server-managed player settings.
-Settings > Profiles ticks the signed-in account; Who’s watching doesn't mark it, and the white ring there is the focus ring on the centre profile.
-Settings uses the selected app theme, neutral grey grouped panels, inset dividers and subtly outlined icon tiles.
-The overview separates the joined Profiles panel from one joined category group; secondary pages use the same grouped treatment.
-The TV retains its white focus highlight and existing control geometry.
+
+Playback starts with Streaming, which has a Quality menu and a footer explaining that Vivid manages buffering automatically.
+Emby and Jellyfin add Cinema Intros to Streaming.
+On Silo, builds with the direct engine have a separate Connection group for [Direct Connections](cores/silo.md#direct-connections), on by default for every profile on this Apple TV.
+Audio holds Audio Language, Volume Boost, Boost Level, Enhanced Dialogue and, when the linked engine has a compressor, Night Mode (see [Volume Boost and Enhanced Dialogue](cores/player-engine.md#volume-boost-and-enhanced-dialogue)).
+Theme Music has Play Theme Music and a Volume menu from 5% to 100% in 5% steps, with a default of 30%.
+Boost Level and Volume dim and skip focus when their switches are off.
+Episodes includes the Show Next Up menu and [Hide Episode Spoilers](playback/README.md).
+Skip Times holds Intro & Credit Skipper, which applies to every profile on this Apple TV.
+Subtitles includes Show Subtitles and opens Appearance on a separate page with a live sample.
+Playback and Subtitles read local preferences without loading server-managed player settings.
+
+Settings > Profiles ticks the signed-in account.
+On Who’s watching, the white ring marks the centre profile that has focus.
 General's Customise Tab Bar editor saves changes automatically and arranges only Home and Library with readable move controls, without a Pin Libraries section or Done button.
 Home and Library always show and can't be hidden; Calendar keeps its own show and hide control below them.
 The saved menu still keeps its Movies, Series and For You entries for other clients: moving Library before Home puts Home after all of them, and they keep their own order.
 Its preview includes Search and Profile, which can swap ends without joining the main tab order, and Calendar in its fixed place.
-The preview is the tab bar's own notch, drawn with the same views, playing on a loop: it opens, moves to the next tab, chooses it and closes around it.
-With Reduce Motion it stays open on one tab.
+The preview stays expanded above the controls and shows the first tab selected.
+It uses the same labels, dividers and notch as the main tab bar.
 Below the destinations, a Calendar section has its own eye, since Calendar isn't reordered with them; the crossed-out eye means Calendar is hidden.
 Crash and problem reports are covered in Diagnostics.
 Home timing/geometry capture is opt-in through a developer launch argument, as described in the focus guide; local player stats remain available.
 The shared footer reads “© 2026 Vivid™”.
 Privacy and open-source notices use matching scrollable panels with thin focus highlights; licence text is loaded off the main thread and split into readable focusable blocks.
-Search inherits the same selected app theme.
+Search uses the same black canvas.
 
 ## Detail pages
 

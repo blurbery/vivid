@@ -4,17 +4,35 @@ import SwiftUI
 /// page. Apple TV uses `TVSettingsView`, so this draws nothing there.
 struct SettingsView: View {
     #if os(iOS)
-    @State private var model = SettingsViewModel()
-    @State private var unsentReports = 0
-    @State private var editor: PhoneSavedProfilesScreen.EditorTarget?
-    @Environment(\.duoSideStrip) private var duoSideStrip
+    // Not private: the iPhone overview in PhoneSettingsOverview.swift uses them.
+    @State var model = SettingsViewModel()
+    @State var unsentReports = 0
+    @State var editor: PhoneSavedProfilesScreen.EditorTarget?
+    var miniature: SettingsMiniatureModel { .shared }
+    @State var overviewScroll: CGFloat = 0
+    @State var searchText = ""
+    @State var splitSelection: SettingsSplitSelection = .page(.general)
+    /// Counts choices in the iPad sidebar, so choosing the open page again resets it.
+    @State var splitChoice = 0
+    @Environment(\.settingsClose) var settingsClose
+    @Environment(\.settingsDuoSelection) var duoSelection
+    @Environment(\.duoSideStrip) var duoSideStrip
     #endif
 
     init() {}
 
     var body: some View {
         #if os(iOS)
-        overview
+        // iPad has the sidebar; iPhone and the iPhone Duo have the stage.
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            splitOverview
+        } else if let duoSelection {
+            // The iPhone Duo's inner landscape: the sidebar chose the page.
+            detail(for: duoSelection)
+                .task { await model.load() }
+        } else {
+            stagedOverview
+        }
         #else
         EmptyView()
         #endif
@@ -38,9 +56,29 @@ extension SettingsView {
                     PhoneSettingsProfileRows(openEditor: openEditor, profilesOnly: duoSideStrip != nil)
                 } header: { PhoneSettingsSectionHeader("Profiles") }
             }
+            // General and Home, what plays, where it comes from, then the
+            // app itself. Only the first group carries the heading.
             Section {
-                destinationRows
+                OverviewRow(title: "General", icon: .symbol("gearshape")) { GeneralPage() }
+                OverviewRow(title: "Home", icon: .symbol("house")) { HomePage() }
             } header: { PhoneSettingsSectionHeader("Settings") }
+            Section {
+                OverviewRow(title: "Playback", icon: .symbol("play.rectangle")) { PlaybackPage(model: model) }
+                OverviewRow(title: "Subtitles", icon: .symbol("captions.bubble")) { SubtitlesPage(model: model) }
+                OverviewRow(title: "Downloads", icon: .symbol("arrow.down.circle")) { DownloadsSettingsView() }
+            }
+            Section {
+                OverviewRow(title: "Servers", icon: .symbol("server.rack")) { ServersPage(model: model) }
+                OverviewRow(title: "Requests", icon: .symbol("tray.and.arrow.down")) { RequestsPage() }
+                OverviewRow(title: "Plugins", icon: .symbol("puzzlepiece.extension")) { PluginsSettingsView() }
+            }
+            Section {
+                OverviewRow(title: "Diagnostics", value: unsentReports == 0 ? nil : Text("\(unsentReports) new"),
+                            icon: .symbol("stethoscope")) {
+                    DiagnosticsSettingsView()
+                }
+                OverviewRow(title: "About", icon: .asset("AboutInfoIcon")) { AboutSettingsView() }
+            }
             VividCopyrightFooter()
                 .frame(maxWidth: .infinity)
                 .listRowBackground(Color.clear)
@@ -61,43 +99,10 @@ extension SettingsView {
         }
     }
 
-    @ViewBuilder
-    private var destinationRows: some View {
-        OverviewRow(title: "General", subtitle: Text("App and navigation"), icon: .symbol("gearshape")) {
-            GeneralPage()
-        }
-        OverviewRow(title: "Playback", subtitle: Text("Quality, audio and episodes"), icon: .symbol("play.rectangle")) {
-            PlaybackPage(model: model)
-        }
-        OverviewRow(title: "Subtitles", subtitle: Text("Language and appearance"), icon: .symbol("captions.bubble")) {
-            SubtitlesPage(model: model)
-        }
-        OverviewRow(title: "Servers", subtitle: Text("Connection and version"), icon: .symbol("server.rack")) {
-            ServersPage(model: model)
-        }
-        OverviewRow(title: "Plugins", subtitle: Text("Trailers and watched history"), icon: .symbol("puzzlepiece.extension")) {
-            PluginsSettingsView()
-        }
-        OverviewRow(title: "Seerr", subtitle: Text("Media requests"), icon: .asset("SeerrSettingsIcon")) {
-            SeerrPage()
-        }
-        OverviewRow(title: "Metadata", subtitle: Text("Home cache and storage"), icon: .symbol("internaldrive")) {
-            MetadataPage()
-        }
-        OverviewRow(title: "Diagnostics",
-                    subtitle: unsentReports == 0 ? Text("Crash and hang reports") : Text("\(unsentReports) new"),
-                    icon: .symbol("stethoscope")) {
-            DiagnosticsSettingsView()
-        }
-        OverviewRow(title: "About", subtitle: Text("App details and contact"), icon: .asset("AboutInfoIcon")) {
-            AboutSettingsView()
-        }
-    }
-
     /// Beside the Duo's side status bar, the profiles sit in a glass strip
     /// there instead of in the list.
     @ViewBuilder
-    private var duoProfileStrip: some View {
+    var duoProfileStrip: some View {
         if let strip = duoSideStrip {
             PhoneSavedProfilesScreen.AccountCards(layout: .strip, openEditor: openEditor)
                 .frame(width: 2 * PhoneDuo.ControlCorner.centreFromEdge)
@@ -108,11 +113,11 @@ extension SettingsView {
         }
     }
 
-    private func openEditor(_ accountID: String?) {
+    func openEditor(_ accountID: String?) {
         editor = PhoneSavedProfilesScreen.EditorTarget(accountID: accountID)
     }
 
-    private func countUnsentReports() async {
+    func countUnsentReports() async {
         unsentReports = await Task.detached(priority: .utility) {
             AppHealthSendState.unsent(in: AppHealthStore.shared.reports()).count
         }.value
@@ -131,7 +136,8 @@ private struct CentredOnPad: ViewModifier {
     }
 }
 
-/// One overview row: an icon tile, the page name and what it covers.
+/// One overview row: an icon tile and the page name on one line, with a
+/// value at the trailing edge when the page has something to report.
 private struct OverviewRow<Destination: View>: View {
     enum Icon {
         case symbol(String)
@@ -139,7 +145,7 @@ private struct OverviewRow<Destination: View>: View {
     }
 
     let title: LocalizedStringKey
-    let subtitle: Text
+    var value: Text?
     let icon: Icon
     @ViewBuilder let destination: () -> Destination
 
@@ -147,15 +153,15 @@ private struct OverviewRow<Destination: View>: View {
         NavigationLink(destination: destination) {
             HStack(spacing: 14) {
                 tile
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(title).font(.body.weight(.medium))
-                    subtitle.font(.footnote).foregroundStyle(.white.opacity(0.7))
+                Text(title).font(.body.weight(.medium))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let value {
+                    value.foregroundStyle(.white.opacity(0.6))
                 }
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(16)
-            .frame(maxWidth: .infinity, minHeight: 74, alignment: .leading)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 9)
+            .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
             .contentShape(Rectangle())
             .accessibilityElement(children: .combine)
         }
@@ -203,44 +209,45 @@ extension SettingsView {
 
         private var hasCustomName: Bool { !(account?.serverName ?? "").isEmpty }
 
+        private var nameFooter: String {
+            HomeSettingsCopy.footer(
+                renameFailed ? String(localized: "Couldn’t rename the server. Try again.") : nil,
+                account.map { String(localized: "Only \($0.displayName) sees this server name.") }
+            )
+        }
+
         var body: some View {
-            List {
-                SettingsPageHeader(title: "Servers", subtitle: "The media server this device is connected to.",
-                                   systemImage: "server.rack")
-                    .settingsPageHeaderRow()
-                Section {
+            HomeSettingsContent(header: SettingsPageHeader(title: "Servers", subtitle: "The media server this device is connected to.",
+                                                            systemImage: "server.rack")) {
+                HomeSettingsGroup(footer: nameFooter) {
                     Button(action: startRename) {
-                        LabeledContent("Server") {
-                            HStack(spacing: 6) {
-                                Text(serverName)
-                                Image(systemName: "chevron.right")
-                                    .font(.footnote.weight(.semibold))
-                                    .foregroundStyle(.tertiary)
-                            }
-                        }
+                        SettingsPanelRow(title: Text("Server"), value: Text(serverName), separatorInset: nil) { EmptyView() }
                     }
-                    .foregroundStyle(.white)
                     .disabled(account == nil)
+                    .opacity(account == nil ? 0.45 : 1)
                     .accessibilityHint("Rename this server for this profile")
+                }
+                HomeSettingsGroup {
                     NavigationLink { ServerAddressesPage() } label: {
-                        LabeledContent("Addresses", value: model.serverAddress)
+                        HStack(spacing: 12) {
+                            LabeledContent("Addresses", value: model.serverAddress)
+                                .lineLimit(1)
+                                .foregroundStyle(SettingsStagePalette.ink, SettingsStagePalette.secondary)
+                            Image(systemName: "chevron.right")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(SettingsStagePalette.chevron)
+                                .accessibilityHidden(true)
+                        }
+                        .homeSettingsRow()
                     }
-                    .foregroundStyle(.white)
                     .disabled(account == nil)
-                    NavigationLink("Manage Servers") { ServerListView() }
-                        .foregroundStyle(.white)
-                } header: {
-                    PhoneSettingsSectionHeader("Connection")
-                } footer: {
-                    if renameFailed {
-                        Text("Couldn’t rename the server. Try again.")
-                    } else if account != nil {
-                        Text("Tap Server to rename it for this profile.")
+                    .opacity(account == nil ? 0.45 : 1)
+                    NavigationLink { ServerListView() } label: {
+                        SettingsPanelRow(title: Text("Manage Servers"), separatorInset: 16) { EmptyView() }
                     }
                 }
             }
-            .settingsListChrome()
-            .navigationTitle("")
+            .buttonStyle(SettingsPanelRowStyle())
             .alert("Rename Server", isPresented: $renaming) {
                 TextField(defaultName, text: $nameDraft)
                 Button("Save") { rename(to: nameDraft) }
@@ -248,8 +255,6 @@ extension SettingsView {
                     Button("Use Server Name") { rename(to: nil) }
                 }
                 Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("This name shows for this profile only, under its profile picture and here. Leave it blank to show “\(defaultName)”.")
             }
         }
 

@@ -8,22 +8,49 @@ struct TVSettingsProfileSection: View {
     @State private var store = TVSavedAccountStore.shared
     @Environment(AppRouter.self) private var router
     @Environment(\.scenePhase) private var scenePhase
+    @FocusState private var focused: Row?
+
+    private enum Row: Hashable {
+        case account, profiles, add
+    }
 
     var body: some View {
         TVSettingsGroup {
             if let current = store.accounts.first(where: store.isCurrent) {
                 NavigationLink(value: TVAccountRoute.editor(current.id)) { currentCard(current) }
                     .buttonStyle(TVSettingsView.RailRowStyle())
+                    .focused($focused, equals: .account)
             }
             if !store.otherAccounts.isEmpty {
                 NavigationLink(value: TVAccountRoute.profiles) { profilesRow }
                     .buttonStyle(TVSettingsView.RailRowStyle())
+                    .focused($focused, equals: .profiles)
             }
             if store.canAddAccount {
                 NavigationLink(value: TVAccountRoute.editor(nil)) {
-                    TVAddProfileRowLabel(iconColumn: Self.iconColumn, spacing: Self.iconSpacing)
+                    TVAddProfileRowLabel(spacing: 24, showsDetail: false)
                 }
                 .buttonStyle(TVSettingsView.RailRowStyle())
+                .focused($focused, equals: .add)
+            }
+        }
+        // The pane says what each row opens, so the rows stay one line.
+        .onChange(of: focused) { _, row in
+            guard let row else { return }
+            let pane = TVSettingsPaneModel.shared
+            switch row {
+            case .account:
+                let silo = store.accounts.first(where: store.isCurrent)
+                    .map { MediaServerProvider.forServerID($0.serverID) == .silo } ?? false
+                pane.show(symbol: "person.crop.circle", asset: nil, title: Text("Account"),
+                          detail: silo ? Text("PIN, household and sign out.") : Text("PIN and sign out."),
+                          key: Self.accountPaneKey)
+            case .profiles:
+                pane.show(symbol: "person.2", asset: nil, title: Text("Profiles"),
+                          detail: Text("Switch profiles or arrange them."), key: "overview.profiles")
+            case .add:
+                pane.show(symbol: "plus", asset: nil, title: Text("Add Profile"),
+                          detail: Text("Sign in to another server."), key: "overview.addProfile")
             }
         }
         // Refreshes the signed-in profile's saved details, its role
@@ -45,61 +72,56 @@ struct TVSettingsProfileSection: View {
         }
     }
 
-    /// Every row's picture sits in a column as wide as the signed-in
-    /// profile's, so the text in all three starts on one line.
-    static let iconColumn = TVSettingsLayout.scaled(92)
-    static let iconSpacing = TVSettingsLayout.scaled(22)
+    /// The pane shows the signed-in profile's picture for this row.
+    static let accountPaneKey = "overview.account"
 
     private func currentCard(_ account: TVSavedAccount) -> some View {
-        HStack(spacing: Self.iconSpacing) {
-            SavedAccountAvatar(account: account, size: Self.iconColumn)
-            VStack(alignment: .leading, spacing: TVSettingsLayout.scaled(4)) {
+        HStack(spacing: 24) {
+            SavedAccountAvatar(account: account, size: 60)
+            VStack(alignment: .leading, spacing: 0) {
                 Text(account.displayName)
-                    .font(.tvSettings(34, weight: .bold, design: .rounded))
+                    .font(.system(size: 33, weight: .medium))
                     .lineLimit(1)
                 Text(account.roleAndServerLabel)
-                    .font(.tvSettings(21, weight: .medium))
-                    .opacity(0.8)
-                    .lineLimit(1)
-                Text(Self.accountPageSummary(for: account))
-                    .font(.tvSettings(18))
+                    .font(.system(size: 24))
                     .opacity(0.6)
                     .lineLimit(1)
             }
             Spacer(minLength: 0)
             Image(systemName: "chevron.right")
-                .font(.tvSettings(20, weight: .semibold))
+                .font(.system(size: 22, weight: .semibold))
                 .opacity(0.5)
         }
-        .padding(.vertical, TVSettingsLayout.scaled(6))
         .accessibilityElement(children: .combine)
     }
 
     private var profilesRow: some View {
-        HStack(spacing: Self.iconSpacing) {
-            SavedAccountAvatarStack(accounts: store.otherAccounts, size: TVSettingsLayout.scaled(40))
-                .frame(width: Self.iconColumn, alignment: .leading)
-            VStack(alignment: .leading, spacing: TVSettingsLayout.scaled(2)) {
-                Text("Profiles")
-                    .font(.tvSettings(25, weight: .medium))
-                Text(TVSavedAccount.namesSummary(store.otherAccounts))
-                    .font(.tvSettings(19))
-                    .opacity(0.7)
-                    .lineLimit(1)
-            }
+        HStack(spacing: 24) {
+            TVSettingsIconTile(symbol: "person.2")
+            Text("Profiles")
+                .font(.system(size: 33, weight: .medium))
+                .lineLimit(1)
             Spacer(minLength: 0)
             Image(systemName: "chevron.right")
-                .font(.tvSettings(17, weight: .semibold))
+                .font(.system(size: 22, weight: .semibold))
                 .opacity(0.5)
         }
         .accessibilityElement(children: .combine)
     }
 
-    /// What the signed-in profile's page holds.
-    static func accountPageSummary(for account: TVSavedAccount) -> String {
-        MediaServerProvider.forServerID(account.serverID) == .silo
-            ? String(localized: "PIN, household and sign out")
-            : String(localized: "PIN and sign out")
+}
+
+/// The 60 point tile that holds a Settings row's symbol.
+struct TVSettingsIconTile: View {
+    let symbol: String
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 15, style: .continuous)
+        Image(systemName: symbol)
+            .font(.system(size: 28, weight: .medium))
+            .frame(width: 60, height: 60)
+            .background(TVSettingsPalette.iconFill, in: shape)
+            .overlay(shape.strokeBorder(TVSettingsPalette.separator, lineWidth: 1))
     }
 }
 
@@ -109,6 +131,8 @@ struct TVAddProfileRowLabel: View {
     /// lines up with theirs.
     var iconColumn = TVSettingsLayout.scaled(48)
     var spacing = TVSettingsLayout.scaled(16)
+    /// Off beside the pane, which says what the row does.
+    var showsDetail = true
 
     var body: some View {
         HStack(spacing: spacing) {
@@ -122,15 +146,17 @@ struct TVAddProfileRowLabel: View {
                 .frame(width: iconColumn, alignment: .leading)
             VStack(alignment: .leading, spacing: TVSettingsLayout.scaled(2)) {
                 Text("Add Profile")
-                    .font(.tvSettings(25, weight: .medium))
-                Text("Sign in to another server")
-                    .font(.tvSettings(19))
-                    .opacity(0.7)
-                    .lineLimit(1)
+                    .font(showsDetail ? .tvSettings(25, weight: .medium) : .system(size: 33, weight: .medium))
+                if showsDetail {
+                    Text("Sign in to another server")
+                        .font(.tvSettings(19))
+                        .opacity(0.7)
+                        .lineLimit(1)
+                }
             }
             Spacer(minLength: 0)
             Image(systemName: "chevron.right")
-                .font(.tvSettings(17, weight: .semibold))
+                .font(showsDetail ? .tvSettings(17, weight: .semibold) : .system(size: 22, weight: .semibold))
                 .opacity(0.5)
         }
         .accessibilityElement(children: .combine)
@@ -155,37 +181,36 @@ struct TVSettingsProfilesPage: View {
             SettingsBackdrop()
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: TVSettingsLayout.scaled(8)) {
-                    TVSettingsPageHeader(title: "Profiles",
-                                         subtitle: "Switch between the profiles saved on this Apple TV. Press and hold one to arrange them.")
-                        .icon(.symbol("person.2.fill"))
+                    TVSettingsPageHeader(title: "Profiles")
                     TVSettingsGroup {
                         ForEach(displayedAccounts) { account in
                             row(account)
                         }
                         if store.canAddAccount {
                             NavigationLink(value: TVAccountRoute.editor(nil)) {
-                                TVAddProfileRowLabel(iconColumn: TVSettingsLayout.scaled(56))
+                                TVSettingsValueLabel(title: Text("Add Profile"), link: true)
                             }
                                 .buttonStyle(TVSettingsView.RailRowStyle())
                                 .disabled(movingID != nil)
                         }
                     }
                     .padding(.top, TVSettingsLayout.scaled(18))
+                    TVSettingsFooter("Press and hold a profile to arrange them.")
                     // Only matters with another profile to search.
                     if store.accounts.count > 1 {
                         searchGroup
                     }
                 }
-                .frame(maxWidth: TVSettingsLayout.contentWidth, alignment: .leading)
+                .frame(maxWidth: 1200, alignment: .leading)
                 .padding(.bottom, TVSettingsLayout.scaled(64))
             }
             .contentMargins(.horizontal, TVSettingsLayout.scaled(24), for: .scrollContent)
             .scrollClipDisabled()
-            .frame(maxWidth: TVSettingsLayout.pageWidth, maxHeight: .infinity, alignment: .topLeading)
+            .frame(maxWidth: 1260, maxHeight: .infinity, alignment: .top)
             .safeAreaPadding(.top, 48)
             .safeAreaPadding(.bottom, 44)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .tint(.white)
         .environment(\.colorScheme, .dark)
         .toolbar(.hidden, for: .navigationBar)
@@ -227,8 +252,8 @@ struct TVSettingsProfilesPage: View {
             // Like Add Profile, out of reach while a profile is being moved.
             .disabled(movingID != nil)
         }
-        TVSettingsFooter(String(localized: "Search also shows matches from the other profiles saved on this Apple TV. Opening one switches to that profile. Profiles with a PIN aren’t searched.",
-                                comment: "Settings footer under the Search All Profiles switch on Apple TV"))
+        TVSettingsFooter(TVSettingsScope.footer(String(localized: "Search also shows matches from the other profiles saved on this Apple TV. Opening one switches to that profile. Profiles with a PIN aren’t searched.",
+                                comment: "Settings footer under the Search All Profiles switch on Apple TV"), TVSettingsScope.device))
     }
 
     @ViewBuilder
@@ -260,17 +285,17 @@ struct TVSettingsProfilesPage: View {
     }
 
     private func rowLabel(_ account: TVSavedAccount, isMoving: Bool) -> some View {
-        HStack(spacing: TVSettingsLayout.scaled(16)) {
-            SavedAccountAvatar(account: account, size: TVSettingsLayout.scaled(56))
+        HStack(spacing: 24) {
+            SavedAccountAvatar(account: account, size: 56)
             VStack(alignment: .leading, spacing: TVSettingsLayout.scaled(2)) {
                 Text(account.displayName)
-                    .font(.tvSettings(25, weight: .medium))
+                    .font(.tvSettings(26, weight: .medium))
                     .lineLimit(1)
                 Text(account.requiresLogin
                      ? String(localized: "Signed out · \(account.serverLabel)")
                      : account.roleAndServerLabel)
                     .font(.tvSettings(19))
-                    .opacity(0.7)
+                    .opacity(0.6)
                     .lineLimit(1)
             }
             Spacer(minLength: 0)
@@ -279,12 +304,8 @@ struct TVSettingsProfilesPage: View {
                     .font(.tvSettings(20, weight: .semibold))
             } else if store.isCurrent(account) {
                 Image(systemName: "checkmark")
-                    .font(.tvSettings(20, weight: .bold))
+                    .font(.tvSettings(24, weight: .bold))
                     .accessibilityLabel("Current profile")
-            } else {
-                Image(systemName: "chevron.right")
-                    .font(.tvSettings(17, weight: .semibold))
-                    .opacity(0.5)
             }
         }
         .accessibilityElement(children: .combine)

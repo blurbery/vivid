@@ -120,7 +120,7 @@ On Silo, Vivid can [refresh expiring poster links](apple-tv-browsing.md#studios-
 It chooses from Netflix, HBO, Apple TV, Disney+, Prime Video, Hulu, Peacock, Paramount+, Stan, BritBox, AMC, FX, Crunchyroll, Hallmark, Pixar, Marvel Studios, A24, Lucasfilm, DreamWorks, Studio Ghibli, Sony Pictures, Warner Bros., Universal, Walt Disney Pictures, DC and 20th Century Studios, and uses the 20 with the most matching titles in your library unless you pick your own.
 A studio or network only shows once at least six titles in your library match it.
 
-To choose your own, open **Settings → General** and choose **Studios & Networks** under the Home Screen heading.
+To choose your own, open **Settings → Home** and choose **Studios & Networks**.
 From there you can:
 
 - turn **Show on Home** on or off
@@ -149,7 +149,7 @@ From there you can:
   Install the YouTube app from the App Store.
 - **Studios & Networks stopped loading after Vivid closed while it loaded.**
   If Vivid closes twice in a row while Studios & Networks is loading, it stops loading on its own so Vivid can still open.
-  With no row saved yet, choose **Try Again** in **Settings → General → Studios & Networks**.
+  With no row saved yet, choose **Try Again** in **Settings → Home → Studios & Networks**.
   Otherwise it tries again a day later, or after an app update.
 
 ## MDBList
@@ -194,7 +194,6 @@ Vivid sends your finished movies and episodes to it and keeps your watchlist in 
 </table>
 
 This works with Silo, Emby and Jellyfin on iPhone, iPad and Apple TV.
-The Emby and Jellyfin logos on the MDBList page show that MDBList also works with those servers.
 Vivid itself only connects to MDBList.
 
 ### What it doesn't do
@@ -532,6 +531,6 @@ This works with Silo, Emby and Jellyfin on iPhone, iPad and Apple TV.
 Screenshots are from iPhone and Apple TV. iPad looks much the same as iPhone.
 
 [Server Connections](server-connections.md#plugins-on-iphone-ipad-and-apple-tv) covers how plugin keys sync, what's stored on each device and current verification limits.
-Seerr requests aren't a plugin: they have their own **Settings → Seerr** page, covered in [Server Connections](server-connections.md#optional-seerr-requests-on-apple-tv-iphone-and-ipad).
+Seerr requests aren't a plugin: they have their own **Settings → Requests** page, covered in [Server Connections](server-connections.md#optional-seerr-requests-on-apple-tv-iphone-and-ipad).
 That page also opens [My Requests](server-connections.md#my-requests), which lists what you've requested through Seerr or a Silo server's own requests and lets you cancel a request that is still pending.
 The in-app Privacy Policy under **Settings → About** explains what TMDb, MDBList, Simkl, Trakt and OpenSubtitles receive.

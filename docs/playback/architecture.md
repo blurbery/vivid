@@ -239,7 +239,7 @@ Routine iCloud saved-account imports preserve the current iOS screen tree, so me
 Active-account changes, deletion and session invalidation still reset that tree.
 On iOS, intro, recap and credits skip buttons stay hidden while playback is loading or buffering.
 The mobile shell shares account restoration, IntroDB, TMDb and Seerr stores with tvOS.
-Home’s metadata fetch writes the same per-server/profile disk cache used by the Metadata page.
+Home’s metadata fetch writes the same per-server/profile disk cache used by Settings → Home → Home Cache.
 Movie and series detail artwork stays attached to the card edge during scrolling; Home retains its separate parallax and fade-to-black treatment.
 
 On iPhone and iPad, pulling down to refresh uniformly zooms the complete spotlight artwork background and keeps its top attached to the scroll viewport.
@@ -763,7 +763,9 @@ While a player has a download open, that pass reads the watched state but doesn'
 The last two kinds send queued offline progress and read the watched state first; every catalogue read is pinned to the scope's own sign-in.
 It first deletes the watched episodes of rules that ask for it, which needs no network, except a download a player has open, and one whose offline progress hasn't reached the server yet, which goes at the first pass after it has; a download finishing deletes them in the same way.
 Only progress saved since a download was registered counts, so an episode watched before, marked unwatched and downloaded again isn't deleted as it finishes.
-It then asks for downloads only while the server is reachable and, with Download over Wi-Fi only on, the network isn't one iOS counts as expensive (cellular or a Personal Hotspot); with it off, cellular is allowed, as for any download.
+With Download over Wi-Fi Only on, Vivid asks for downloads only when the device is online, the server isn't marked unreachable and iOS doesn’t count the network as expensive (cellular or a Personal Hotspot).
+With it off, Vivid can also use cellular on the same conditions.
+The server counts as reachable until requests to it fail, so the first request after launch can go before Vivid knows.
 Until the first network path arrives after launch, it asks for nothing, and the network is checked again before each season read and each episode registered.
 A server or profile switch or the network going stops the pass, a rule stopped or edited meanwhile only skips that rule's remaining requests (an edit runs its own pass), and a change asked for while a pass runs gives one more pass after it, for the new scope when the switch happened meanwhile.
 Changing or stopping a rule also wakes the queue, so an episode its old storage limit held back can start.

@@ -4,7 +4,7 @@ import SwiftUI
 extension SettingsView {
     /// Every address of the active profile's server: the main one, which
     /// can't be removed, and any extra ones, with the one this device uses
-    /// ticked. Extra addresses are added here and removed with a swipe.
+    /// ticked. Extra addresses are added here and removed with the minus button or a swipe.
     struct ServerAddressesPage: View {
         @State private var accounts = TVSavedAccountStore.shared
         @State private var registry = ServerRegistry.shared
@@ -35,7 +35,7 @@ extension SettingsView {
                         if entry.addresses.count <= ServerRegistry.maximumAlternateAddresses {
                             Button(action: startAdd) {
                                 HStack {
-                                    Label("Add Address", systemImage: "plus")
+                                    Text("Add Address")
                                     Spacer()
                                     if checking { ProgressView() }
                                 }
@@ -44,18 +44,15 @@ extension SettingsView {
                             .disabled(checking)
                         }
                     }
-                } header: {
-                    PhoneSettingsSectionHeader("Addresses")
                 } footer: {
                     if let failure {
                         Text(verbatim: failure)
-                    } else {
-                        Text("Vivid uses whichever address answers and keeps using it while it works. The list is shared with your other Vivid devices through iCloud.")
                     }
+                    Text("Vivid uses whichever address answers and keeps using it while it works. Shared by every profile on this server through iCloud.")
                 }
+                .settingsFormRows()
             }
-            .settingsListChrome()
-            .navigationTitle("")
+            .settingsFormChrome()
             .alert("Add Address", isPresented: $adding) {
                 TextField(Self.addressPlaceholder, text: $addressDraft)
                     .keyboardType(.URL)
@@ -63,15 +60,14 @@ extension SettingsView {
                     .autocorrectionDisabled()
                 Button("Add") { add(addressDraft) }
                 Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("Another address this server answers at, such as its address on your home network.")
             }
-            .alert(
+            .confirmationDialog(
                 "Remove this address?",
                 isPresented: Binding(
                     get: { pendingRemoval != nil },
                     set: { if !$0 { pendingRemoval = nil } }
                 ),
+                titleVisibility: .visible,
                 presenting: pendingRemoval
             ) { address in
                 Button("Remove", role: .destructive) { remove(address) }
@@ -89,27 +85,35 @@ extension SettingsView {
         private func row(_ address: String, isMain: Bool) -> some View {
             let inUse = address == route
             return HStack(spacing: 12) {
-                Image(systemName: inUse ? "checkmark.circle.fill" : "server.rack")
-                    .font(.system(size: 20, weight: .medium))
-                    .foregroundStyle(Color.vividOnSurface)
-                    .frame(width: 28)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: address)
-                        .vividFont(.subheadline)
-                        .foregroundStyle(Color.vividOnSurface)
                         .lineLimit(1)
+                        .truncationMode(.middle)
                     if isMain {
-                        Text("Main address")
-                            .vividFont(.caption)
-                            .foregroundStyle(Color.vividSecondaryText)
-                            .lineLimit(1)
+                        Text("Main address").font(.caption).foregroundStyle(SettingsStagePalette.secondary)
                     }
                 }
-                Spacer()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
+                .accessibilityValue(inUse ? Text("In use") : Text(verbatim: ""))
+                if inUse {
+                    Image(systemName: "checkmark").font(.body.weight(.semibold))
+                        .foregroundStyle(.white).accessibilityHidden(true)
+                }
+                if !isMain {
+                    Button { pendingRemoval = address } label: {
+                        Image(systemName: "minus.circle")
+                            .font(.title3)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Remove \(address)")
+                    .disabled(checking)
+                    .padding(.trailing, -8)
+                }
             }
-            .contentShape(Rectangle())
-            .accessibilityElement(children: .combine)
-            .accessibilityValue(inUse ? Text("In use") : Text(verbatim: ""))
+            .foregroundStyle(SettingsStagePalette.ink)
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                 if !isMain && !checking {
                     Button(role: .destructive) {

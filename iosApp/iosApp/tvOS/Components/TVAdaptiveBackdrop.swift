@@ -26,7 +26,7 @@ final class TVAdaptiveAmbience {
         case card
     }
 
-    /// The colour on show, or nil for the base theme.
+    /// The colour on show, or nil for the black canvas.
     private(set) var tint: Color?
     /// `tint` as the focused card's ring draws it, or nil for the base
     /// theme's white ring. Only the focused card's `TVFocusRing` reads it.
@@ -96,7 +96,7 @@ final class TVAdaptiveAmbience {
 
     /// Home's Spotlight, when Home shows and nothing has set a colour yet
     /// (Adaptive just turned on, or back from Settings or Search with focus
-    /// on the tab bar), so the first screen isn't left on the base theme.
+    /// on the tab bar), so the first screen isn't left on the black canvas.
     func seedSpotlight(artwork raw: String?) {
         // Read fresh: Home can reappear before the backdrop sees a Theme
         // Mode change made in Settings.
@@ -215,8 +215,8 @@ final class TVAdaptiveAmbience {
         return ringColours[raw]
     }
 
-    /// Back to the base theme, for Theme Mode changes and when the tab shell
-    /// goes (another profile, sign-out), so the next one starts on the theme.
+    /// Back to the black canvas, for Theme Mode changes and when the tab shell
+    /// goes (another profile, sign-out), so the next one starts on the black canvas.
     /// Not when a player covers it, so playback returns to the same colour.
     func reset() {
         pending?.cancel()
@@ -267,7 +267,7 @@ extension View {
 }
 
 /// Theme Mode's Adaptive backdrop: one full-screen layer behind every root
-/// page, above the base theme, in the colour of whatever last had focus. It
+/// page, above the black canvas, in the colour of whatever last had focus. It
 /// sits outside the pages, so it keeps its colour across tab changes until
 /// something new takes focus. Studios & Networks and the tab bar don't
 /// report focus, so the colour stays as it was over them.
@@ -278,7 +278,7 @@ extension View {
 /// the blend actually showing, so quick moves never snap.
 struct TVAdaptiveBackdrop: View {
     /// For a page pushed over the root pages: it opens already in the colour
-    /// on show, rather than fading in from the base theme.
+    /// on show, rather than fading in from the black canvas.
     var opensInCurrentColour = false
 
     @AppStorage(TVThemeMode.storageKey) private var themeMode = TVThemeMode.defaultValue
@@ -288,7 +288,7 @@ struct TVAdaptiveBackdrop: View {
     @State private var front: [Color]?
     @State private var back: [Color]?
     @State private var frontOpacity: Double = 0
-    /// Below 1 only when a fade in from the theme was interrupted.
+    /// Below 1 only when a fade in from the black canvas was interrupted.
     @State private var backOpacity: Double = 1
     /// The fade running now: when it began and the front's opacity then.
     @State private var fade: (start: Date, from: Double)?
@@ -357,7 +357,7 @@ struct TVAdaptiveBackdrop: View {
         return Color(.sRGB, red: r1 + (r2 - r1) * k, green: g1 + (g2 - g1) * k, blue: b1 + (b2 - b1) * k)
     }
 
-    /// Fades whatever is showing out to the base theme.
+    /// Fades whatever is showing out to the black canvas.
     private func hide() {
         guard let showing = onScreen() else {
             front = nil

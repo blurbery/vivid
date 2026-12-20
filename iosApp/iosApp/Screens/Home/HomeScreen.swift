@@ -216,7 +216,7 @@ struct HomeView: View {
         let empty = EmptyStateView(
             icon: "eye.slash",
             title: "Home sections are hidden",
-            subtitle: "Choose which rows appear in Settings \u{2192} General \u{2192} Home Sections."
+            subtitle: "Choose which rows appear in Settings \u{2192} Home \u{2192} Home Sections."
         )
         #if os(iOS)
         let sections = layout.editorSections(model.regularSections)

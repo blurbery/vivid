@@ -16,6 +16,9 @@ struct ServerListView: View {
     }
 
     @FocusState private var focus: FocusTarget?
+    @State private var removalIndex = 0
+    @State private var lastFocus: FocusTarget?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     #endif
 
     init() {}
@@ -89,14 +92,14 @@ struct ServerListView: View {
                 ForEach(entries, id: \.id) { entry in
                     row(entry)
                 }
-            } header: {
-                Text("Saved servers")
-                    .foregroundStyle(Color.vividSecondaryText)
             } footer: {
                 if let removalError {
                     Text(verbatim: removalError)
                 }
             }
+            .settingsFormRows()
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(Text("Saved servers"))
 
             Section {
                 NavigationLink {
@@ -105,20 +108,23 @@ struct ServerListView: View {
                         .navigationBarTitleDisplayMode(.inline)
                         .duoStripBackButton()
                 } label: {
-                    Label("Add Server", systemImage: "plus")
+                    Text("Add Server")
                         .foregroundStyle(Color.vividOnSurface)
                 }
+            } footer: {
+                Text("Choosing another server switches to it and leaves Settings.")
             }
+            .settingsFormRows()
         }
-        .settingsListChrome()
-        .navigationTitle("")
+        .settingsFormChrome()
         .navigationBarTitleDisplayMode(.inline)
-        .alert(
+        .confirmationDialog(
             "Remove this server?",
             isPresented: Binding(
                 get: { pendingRemoval != nil },
                 set: { if !$0 { pendingRemoval = nil } }
             ),
+            titleVisibility: .visible,
             presenting: pendingRemoval
         ) { entry in
             Button("Remove", role: .destructive) { remove(entry) }
@@ -129,28 +135,39 @@ struct ServerListView: View {
     }
 
     private func row(_ entry: ServerEntry) -> some View {
-        Button {
-            switchTo(entry)
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: isActive(entry) ? "checkmark.circle.fill" : "server.rack")
-                    .font(.system(size: 20, weight: .medium))
-                    .foregroundStyle(Color.vividOnSurface)
-                    .frame(width: 28)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: entry.displayName)
-                        .vividFont(.subheadline)
-                        .foregroundStyle(Color.vividOnSurface)
-                        .lineLimit(1)
-                    Text(verbatim: entry.url)
-                        .vividFont(.caption)
-                        .foregroundStyle(Color.vividSecondaryText)
-                        .lineLimit(1)
+        HStack(spacing: 12) {
+            Button { switchTo(entry) } label: {
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(verbatim: entry.displayName).lineLimit(1)
+                        Text(verbatim: entry.url)
+                            .font(.caption)
+                            .foregroundStyle(SettingsStagePalette.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Image(systemName: "checkmark")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 18)
+                        .opacity(isActive(entry) ? 1 : 0)
+                        .accessibilityHidden(true)
                 }
-                Spacer()
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
-            .contentShape(Rectangle())
+            .accessibilityAddTraits(isActive(entry) ? .isSelected : [])
+            Button { pendingRemoval = entry } label: {
+                Image(systemName: "trash")
+                    .font(.title3)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Remove \(entry.displayName)")
+            .padding(.trailing, -8)
         }
+        .foregroundStyle(SettingsStagePalette.ink)
         .buttonStyle(.plain)
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             Button(role: .destructive) {
@@ -172,22 +189,29 @@ struct ServerListView: View {
                     title: String(localized: "Remove this server?"),
                     message: removalMessage(entry),
                     confirmTitle: String(localized: "Remove"),
-                    cancel: { dismissConfirmation(for: entry) },
+                    cancel: { pendingRemoval = nil },
                     confirm: { remove(entry) }
                 )
-                .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                .transition(reduceMotion ? .identity : .opacity.combined(with: .scale(scale: 0.96)))
                 .zIndex(1)
             }
         }
         .background(SettingsBackdrop())
-        .animation(.easeOut(duration: 0.12), value: pendingRemoval?.id)
-    }
-
-    private func dismissConfirmation(for entry: ServerEntry) {
-        pendingRemoval = nil
-        Task { @MainActor in
-            await Task.yield()
-            focus = .remove(entry.id)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: pendingRemoval?.id)
+        .onChange(of: pendingRemoval?.id) { oldID, newID in
+            guard let oldID, newID == nil else { return }
+            // Cancel or a failed removal returns to the same bin. After a
+            // deletion, prefer the server now in that slot, then the last.
+            Task { @MainActor in
+                await Task.yield()
+                guard pendingRemoval == nil else { return }
+                if entries.contains(where: { $0.id == oldID }) {
+                    focus = .remove(oldID)
+                } else {
+                    let neighbour = entries.indices.contains(removalIndex) ? entries[removalIndex] : entries.last
+                    focus = neighbour.map { .server($0.id) } ?? .addServer
+                }
+            }
         }
     }
 
@@ -195,90 +219,82 @@ struct ServerListView: View {
         String(localized: "The saved server \(entry.displayName) and all its profiles will be removed from your Vivid devices through iCloud. Accounts and media on the server are not deleted.")
     }
 
-    private func scaled(_ value: CGFloat) -> CGFloat {
-        TVSettingsLayout.scaled(value)
-    }
-
     private var page: some View {
         ScrollView(.vertical, showsIndicators: false) {
-            VStack(alignment: .leading, spacing: scaled(8)) {
-                heading
-                TVSettingsSectionHeader("SAVED SERVERS")
+            VStack(alignment: .leading, spacing: 8) {
+                TVSettingsPageHeader(title: "Manage Servers")
                 if entries.isEmpty {
                     TVSettingsFooter("No servers have been saved on this Apple TV.")
                 } else {
-                    TVSettingsGroup {
+                    VStack(spacing: 12) {
                         ForEach(entries, id: \.id) { entry in
                             serverRow(entry)
                         }
                     }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel("SAVED SERVERS")
                 }
-                TVSettingsSectionHeader("CONNECTIONS")
+                if let removalError { TVSettingsFooter(removalError) }
                 TVSettingsGroup {
                     NavigationLink {
                         TVProviderSelectionView(addingServer: true)
                     } label: {
-                        HStack(spacing: scaled(16)) {
-                            Image(systemName: "plus")
-                                .font(.tvSettings(22, weight: .semibold))
-                                .frame(width: scaled(28))
+                        HStack(spacing: 24) {
                             TVSettingsRowLabel(title: "Add Server")
-                            Spacer(minLength: 0)
+                                // Use the one-line variant without the standard subtitle.
+                                .environment(\.tvSettingsHasPane, true)
                             Image(systemName: "chevron.right")
-                                .font(.tvSettings(18, weight: .semibold))
-                                .opacity(0.55)
+                                .font(.system(size: 26, weight: .semibold))
+                                .opacity(0.68)
+                                .accessibilityHidden(true)
                         }
                     }
                     .buttonStyle(TVSettingsPaneRowStyle())
                     .focused($focus, equals: .addServer)
                 }
-                TVSettingsFooter("Select the trash icon to remove a saved server and its profiles from your Vivid devices.")
-                if let removalError {
-                    TVSettingsFooter(removalError)
-                }
+                .padding(.top, 22)
+                TVSettingsFooter("Choosing another server switches to it and leaves Settings.")
             }
-            .frame(maxWidth: TVSettingsLayout.contentWidth, alignment: .leading)
-            .padding(.horizontal, scaled(24))
-            .padding(.vertical, scaled(48))
-            .frame(maxWidth: .infinity)
+            .frame(width: 1200, alignment: .leading)
+            .padding(.bottom, 260)
         }
+        .padding(.top, 150)
+        .ignoresSafeArea()
+        .environment(\.tvSettingsHasPane, false)
         .tvSettingsPageSurface()
-        .defaultFocus($focus, entries.first.map { FocusTarget.server($0.id) } ?? .addServer)
-    }
-
-    private var heading: some View {
-        HStack(spacing: scaled(20)) {
-            Image(systemName: "server.rack")
-                .font(.tvSettings(27, weight: .medium))
-                .foregroundStyle(Color.white.opacity(0.85))
-                .frame(width: scaled(62), height: scaled(62))
-                .background(
-                    Color(red: 0.12, green: 0.13, blue: 0.15),
-                    in: RoundedRectangle(cornerRadius: scaled(15.5), style: .continuous)
-                )
-            VStack(alignment: .leading, spacing: scaled(7)) {
-                Text("Manage Servers")
-                    .font(.tvSettings(40, weight: .bold, design: .rounded))
-                    .foregroundStyle(.white)
-                Text("Manage the servers shared by your saved profiles.")
-                    .font(.tvSettings(20))
-                    .foregroundStyle(Color.vividSecondaryText)
-            }
+        .defaultFocus($focus, lastFocus ?? entries.first.map { FocusTarget.server($0.id) } ?? .addServer)
+        .onChange(of: focus) { _, target in
+            if let target { lastFocus = target }
         }
-        .padding(.horizontal, scaled(24))
-        .padding(.bottom, scaled(18))
     }
 
     private func serverRow(_ entry: ServerEntry) -> some View {
         let active = isActive(entry)
-        return HStack(spacing: 0) {
-            Button {
-                switchTo(entry)
-            } label: {
-                rowLabel(entry, isActive: active)
+        return HStack(alignment: .top, spacing: 14) {
+            Button { switchTo(entry) } label: {
+                HStack(spacing: 24) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(verbatim: entry.displayName)
+                            .font(.tvSettings(26, weight: .medium))
+                            .lineLimit(1)
+                        Text(verbatim: entry.url)
+                            .font(.tvSettings(19))
+                            .opacity(0.6)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    if active {
+                        Image(systemName: "checkmark")
+                            .font(.tvSettings(24, weight: .semibold))
+                            .accessibilityHidden(true)
+                    }
+                }
+                .accessibilityElement(children: .combine)
             }
-            .buttonStyle(TVSettingsPaneRowStyle())
+            .buttonStyle(ServerControlStyle())
             .focused($focus, equals: .server(entry.id))
+            .accessibilityAddTraits(active ? .isSelected : [])
             .accessibilityHint(
                 active
                     ? Text("Current server. Server names are managed by the server administrator")
@@ -286,43 +302,35 @@ struct ServerListView: View {
             )
 
             Button {
+                removalIndex = entries.firstIndex { $0.id == entry.id } ?? 0
                 pendingRemoval = entry
             } label: {
                 Image(systemName: "trash")
                     .font(.tvSettings(24, weight: .semibold))
-                    .frame(maxWidth: .infinity, minHeight: scaled(49))
+                    .frame(width: 84, height: 84)
             }
-            .buttonStyle(TVSettingsPaneRowStyle(isDestructive: true))
-            .frame(width: scaled(92))
+            .buttonStyle(ServerControlStyle(compact: true))
             .focused($focus, equals: .remove(entry.id))
             .accessibilityLabel(Text("Remove \(entry.displayName)"))
         }
+        .focusSection()
     }
 
-    private func rowLabel(_ entry: ServerEntry, isActive: Bool) -> some View {
-        HStack(spacing: scaled(18)) {
-            Image(systemName: isActive ? "checkmark.circle.fill" : "server.rack")
-                .font(.tvSettings(24, weight: .medium))
-                .frame(width: scaled(34))
-            VStack(alignment: .leading, spacing: scaled(4)) {
-                Text(verbatim: entry.displayName)
-                    .font(.tvSettings(26, weight: .medium))
-                    .lineLimit(1)
-                Text(verbatim: entry.url)
-                    .font(.tvSettings(19))
-                    .opacity(0.62)
-                    .lineLimit(1)
-            }
-            Spacer(minLength: scaled(16))
-            if isActive {
-                Text("Active")
-                    .font(.tvSettings(19, weight: .semibold))
-                    .opacity(0.72)
-            }
+    private struct ServerControlStyle: ButtonStyle {
+        var compact = false
+        @Environment(\.isFocused) private var focused
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label
+                .padding(.horizontal, compact ? 0 : 30)
+                .padding(.vertical, compact ? 0 : 21)
+                .foregroundStyle(focused ? Color.black : TVSettingsPalette.ink)
+                .background(focused ? TVSettingsPalette.ink : TVSettingsPalette.groupFill,
+                            in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+                .focusEffectDisabled()
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: focused)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
-        .accessibilityValue(isActive ? Text("Active") : Text("Saved"))
     }
     #endif
 }

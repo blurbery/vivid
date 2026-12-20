@@ -170,7 +170,7 @@ A picked-up card grows a little more.
 Some cards also draw a 4-point focus ring inside their button label, so it moves with the lift: every card in Home's rows (Continue Watching and Next Up included), Home's Collections row and the Collections grid, the Studios & Networks tiles, Library's library cards, the posters on the Library tab's own grid and on a library, collection, studio or network page, and on detail pages the episode cards, cast photos, trailers, More Like This and a movie's collection rail.
 On a native card the ring has the system card's 16-point continuous corners, since the `.card` style clips its label to them and would shave a ring drawn at the artwork's 12 points.
 Trailer cards set an 18-point border shape, so their ring uses 18; library cards have no system platter, so theirs keeps the artwork's corners.
-The ring is white on the base theme, and while Theme Mode Adaptive shows a colour it takes that colour's hue at full brightness with the saturation held back, so it stands off the dark backdrop of the same hue.
+The ring is white on the black canvas, and while Theme Mode Adaptive shows a colour it takes that colour's hue at full brightness with the saturation held back, so it stands off the dark backdrop of the same hue.
 A detail page has its own backdrop, so with Adaptive on its episode cards, cast photos and trailers keep the ring colour the page was opened in: the colour the Adaptive backdrop was showing, taken once as the page opens.
 That is the colour of the card or Spotlight slide that opened it when that card reports focus; a page opened from Search, Calendar, a person's page or another detail page's episode, cast or trailer card takes the colour the backdrop last showed.
 Each More Like This or collection rail poster takes its own colour, once focus has rested on it as the backdrop requires, and a page opened from one opens in that poster's colour.
@@ -316,13 +316,12 @@ It does not record media titles, artwork URLs or account details.
 Display-link timing measures app callbacks, not GPU presentation time.
 Without the launch argument, the diagnostic observers remain inactive.
 
-Settings → General → Themes (Appearance → Base Theme on Apple TV) saves the device-wide Graphite, Black or Native choice described in [App Design](app-design.md#appearance).
-Native uses the shared static mesh gradient on iPhone, iPad and Apple TV.
-On Apple TV, Theme Mode can cover the base theme with a colour backdrop: Spotlight Only covers Home's first screen in the spotlight's colour when Home has a spotlight, and Adaptive covers every root page, and the library, collection and studio or network pages pushed over them, in the colour of whatever last had focus (see [Apple TV Browsing](apple-tv-browsing.md#home-and-discovery-spotlight)).
+Vivid's page canvas is solid black on iPhone, iPad and Apple TV, as described in [App Design](app-design.md#appearance).
+On Apple TV, Theme Mode can cover the black canvas with a colour backdrop: Spotlight Only covers Home's first screen in the spotlight's colour when Home has a spotlight, and Adaptive covers every root page, and the library, collection and studio or network pages pushed over them, in the colour of whatever last had focus (see [Apple TV Browsing](apple-tv-browsing.md#home-and-discovery-spotlight)).
 Neither takes focus, and Adaptive's colour follows focus without changing it.
 The shared canvas sits behind `ContentView`, outside the routed subtree and tab transitions, and is available before profile selection.
-Theme changes preserve native focus targets, artwork effects and the 200 ms tab content crossfade.
-About reading pages inherit the selected theme through Settings navigation; the saved-profile PIN presentation reuses it in its separate modal container.
+Theme Mode changes preserve native focus targets, artwork effects and the 200 ms tab content crossfade.
+About reading pages inherit the canvas through Settings navigation; the saved-profile PIN presentation reuses it in its separate modal container.
 Video retains its black playback canvas.
 
 ## Native catalogue menus and detail controls
@@ -343,7 +342,8 @@ Every sub-tab shares one scroll view, so the sub-tab row stays mounted and selec
 Collections and Playlists use the same card grid, rebuilt when switching between them so neither shows the other's cards while it loads.
 When Collections had its own scroll view, selecting it rebuilt the row and dropped focus onto Watchlist.
 
-Settings opens on the selected category row; the profile rows above it are reached with Up and are ordinary focusable rows in one panel.
+Settings opens on General and restores the selected category when you return to the overview.
+Up reaches the profile controls above the categories.
 In Settings > Profiles, holding a profile picks it up for reordering within its row: the picked-up row owns up/down movement, centre drops and saves, and Back cancels.
 Focus returns to that row afterward.
 Deletion belongs to the profile editor, outside the reorder list.
@@ -418,28 +418,37 @@ Keep the selector’s Left and Right stepping and its dwell, its season menu, th
 A step that returns to the season already being browsed must not reselect it, or the row loses its place.
 An explicitly requested episode waits for its card instead of falling back to the first episode while loading.
 
-Settings inherits the selected theme canvas, with lighter grey control groups, inset separators and a white focus highlight.
-The overview has a Profiles header above one joined Profiles panel (the signed-in profile, Profiles and Add Profile), followed by a Settings header above one joined category group with inset dividers and continuous rounded corners.
-Secondary controls use the same grouped treatment.
+Settings has one profile panel above four category groups.
+The same white highlight marks the focused row in each group.
+On split pages the list on the right is 1,015 points wide.
+Moving focus updates the picture, title and explanation in the pane on the left.
+Keep the pane outside the focus graph and hidden from accessibility so it never competes with the row.
+The room behind the list takes its colour from the pane only with Theme Mode set to Adaptive.
+Wide pages such as Addresses and Manage Servers use a centred column without the pane.
 See [Settings and startup](app-design.md#settings-and-startup) for the shared layout.
-Settings draws its original 812-point design at 1.25 times, so the column is 1,015 points wide; page alignment, profile focus targets and editing controls remain in place.
-The profile rows take the same white focus highlight as the category rows.
 
-Home Screen, Home Sections and Tab Bar editors push onto the existing navigation stack.
-Each has one white page heading; Home Screen and Home Sections retain their Done buttons and saved-value actions.
+General starts on Language, Home on Spotlight, Playback on Quality and Subtitles on Use Device Settings.
+A dependent control such as Boost Level stays visible but skips focus while disabled.
+In an inline field, the native text field takes focus and carries the row’s accessibility label and hint.
+On a split page, focusing the field updates the pane.
+
+Spotlight, Home Sections and Tab Bar editors push onto the existing navigation stack.
+Each has one white page heading; Spotlight and Home Sections retain their Done buttons and saved-value actions.
 [Saved library rows](server-connections.md#saved-library-rows) open in a glass panel from the library filter menu or the pencil in Home Sections.
 The Filter menu keeps **Save to Home** available while filter options load and offers **Retry filters** if they fail.
 Back dismisses the editor without saving.
 On Home, saved rows use the same media row views and focus memory as server rows.
 Results arrive together after the queries finish.
 Moving focus does not start catalogue requests.
-About and its Privacy, Licences, Acknowledgements and Contact pages use the same selected app canvas.
+About and its Privacy, Licences, Acknowledgements and Contact pages use the black canvas.
 Privacy and Licences push full-page reading destinations onto the existing Settings navigation stack, like Acknowledgements.
 Earlier full-screen covers left the About content visible behind the reading text; the pushed destinations avoid that presentation.
 Back pops the reading destination and returns to About.
-The reading destination uses the saved theme, including the shared static mesh gradient for Native.
+The reading destination uses the black canvas.
 
-Option rows use SwiftUI `Menu` with the existing preference bindings and a checkmark on the saved choice. tvOS owns opening, dismissal and focus return; the old full-screen custom picker and its manual focus restoration are removed.
+Option rows use SwiftUI `Menu` with a checkmark on the saved choice.
+A stored quality outside the current presets stays checked and disabled until another choice is made.
+tvOS handles opening the menu, dismissing it and returning focus.
 Category back navigation still returns to its triggering category.
 Keep page surfaces non-interactive so they never enter the focus graph.
 

@@ -8,6 +8,10 @@ import SwiftUI
 struct SubtitleAppearancePreview: View {
     let appearance: SubtitleAppearance
     var height: CGFloat = Self.defaultHeight
+    /// Draws only the line, placed as it would sit on a picture of this
+    /// height, for the film frame at the top of Settings > Subtitles.
+    var overFilm = false
+    var line: String = Self.sampleLine
 
     static var sampleLine: String {
         String(localized: "A little dialogue, a lot of story.", comment: "Sample subtitle line in the appearance preview")
@@ -16,6 +20,27 @@ struct SubtitleAppearancePreview: View {
     private static let fontScale: CGFloat = 0.5
 
     var body: some View {
+        if overFilm {
+            Color.clear
+                .frame(height: height)
+                .overlay(alignment: alignment) {
+                    sampleText
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
+                        .padding(.horizontal, 16)
+                        .padding(.top, appearance.position == .top ? height * 0.24 : 0)
+                        .padding(.bottom, appearance.position == .lowerThird ? height * 0.30
+                                 : appearance.position == .bottom ? height * 0.09 : 0)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Subtitle preview")
+                .accessibilityValue(Text(line))
+        } else {
+            framed
+        }
+    }
+
+    private var framed: some View {
         ZStack(alignment: alignment) {
             LinearGradient(
                 colors: [Color(white: 0.32), Color(white: 0.06)],
@@ -31,7 +56,7 @@ struct SubtitleAppearancePreview: View {
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Subtitle preview")
-        .accessibilityValue(Text(Self.sampleLine))
+        .accessibilityValue(Text(line))
     }
 
     private var alignment: Alignment {
@@ -67,7 +92,7 @@ struct SubtitleAppearancePreview: View {
         let dropShadowColor = systemEdge == .dropShadow
             || appearance.backgroundStyle == .shadow ? Color.black.opacity(0.85) : .clear
 
-        return Text(Self.sampleLine)
+        return Text(line)
             .font(sampleFont)
             .multilineTextAlignment(.center)
             .foregroundStyle(

@@ -54,17 +54,16 @@ Renaming code symbols is separate implementation work.
 - Settings > General > Language is the first row on iPhone, iPad and Apple TV, and Apple TV's General page opens on it.
   It offers System and the six supported languages, each named in its own language, and takes effect after Vivid is reopened.
   See [Localisation](localisation.md).
-- Settings → General → Themes offers Graphite, Black and Native.
-  Graphite is the default and preserves the existing gradient; Black uses a solid black page canvas.
-  Native retains dark appearance and uses the same static mesh gradient on iPhone, iPad and Apple TV, with the approved blue-grey and warm charcoal colours sampled from the tvOS 27 backdrop.
-  An explicit shared palette avoids differences between transparent system hosting backgrounds.
-  The backdrop has no animation, image loading or live blur.
-  Apple TV's Theme Mode is separate from the theme and fades between colours under any of the three themes: Spotlight Only follows the Home spotlight's slides, and Adaptive follows whatever has focus on the root pages and on the library, collection and studio or network pages pushed over them.
-  The choice uses a stable app-defaults key that survives in-place app updates, independently of server and profile, so the loading logo, handoff, the saved-profile picker, first-run setup (the server choice, address and Silo setup pages, and Restore from iCloud on Apple TV; on iPhone and iPad it's a glass sheet), sign-in, Settings and browsing pages use it before login.
-  Artwork and playback controls remain visible; playback retains its black canvas. iOS detail pages are independent of Themes and retain their original artwork-colour and glass surfaces under Graphite, Black and Native.
-  On Apple TV the group is called Appearance: its first row, Base Theme, is this choice, and its second, Theme Mode, offers Off, Spotlight Only and Adaptive, described in [Apple TV Browsing](apple-tv-browsing.md#home-and-discovery-spotlight).
-  Both rows carry a one-line description, and Theme Mode's description changes with the chosen mode.
-  The group has no footer.
+- Vivid uses a black canvas on iPhone, iPad and Apple TV.
+  The canvas has no animation, image loading or live blur.
+  The loading logo, handoff, the saved-profile picker, first-run setup (the server choice, address and Silo setup pages, and Restore from iCloud on Apple TV; on iPhone and iPad it's a glass sheet), sign-in, Settings and browsing pages all sit on it, before and after login.
+  Artwork and playback controls remain visible; playback retains its black canvas. iOS detail pages retain their original artwork-colour and glass surfaces.
+  Earlier builds offered Graphite, Black and Native under Settings → General → Themes and saved the choice on the device under `vivid.appearance.theme.v1`.
+  Vivid no longer reads that key and doesn't remove it, so a saved choice is left as it was.
+  Apple TV's Theme Mode is separate and fades between colours over the black canvas: Spotlight Only follows the Home spotlight's slides, and Adaptive follows whatever has focus on the root pages and on the library, collection and studio or network pages pushed over them.
+  On Apple TV, General's Appearance group holds one row, Theme Mode, which offers Off, Spotlight Only and Adaptive, described in [Apple TV Browsing](apple-tv-browsing.md#home-and-discovery-spotlight).
+  In Settings, the pane explains the selected mode and the footer says it applies to every profile on this Apple TV.
+  Only Adaptive colours the room behind Settings, using the picture in the pane.
 - Theme-aware documentation assets do not mean the entire app supports automatic light/dark appearance.
   Apple TV setup uses the silver Vivid mark and neutral controls; startup assembles its two vector pieces with the Glide animation.
 - Preserve aspect ratios, truncation rules and stable layout as artwork loads.
@@ -81,19 +80,19 @@ The spotlight's space is 960 points tall, 60 points in from every edge of the sc
 Its native focus targets use a fixed decorative gradient outline, without focus enlargement, parallax or a blurred colour glow.
 Ordinary media cards retain native `.card` focus.
 The library cards in Library's row draw their own focus instead, growing and lifting on a shadow.
-Most Apple TV cards also draw a focus ring: white on the base theme, and in the focused artwork's colour while Theme Mode is Adaptive (see [Apple TV Focus](apple-tv-focus.md)).
+Most Apple TV cards also draw a focus ring: white on the black canvas, and in the focused artwork's colour while Theme Mode is Adaptive (see [Apple TV Focus](apple-tv-focus.md)).
 Server artwork uses subject-aware cropping; Spotlight makes no TMDb requests.
-Root pages share the selected static theme canvas, except Home's first screen with Theme Mode on Spotlight Only and a spotlight on Home, and every root page with Theme Mode on Adaptive (which also covers the library, collection and studio or network pages pushed over them), and a tab bar that hangs from the top edge like a notch, with Search and Profile dividers, without a separate corner logo.
+Root pages share the black canvas, except Home's first screen with Theme Mode on Spotlight Only and a spotlight on Home, and every root page with Theme Mode on Adaptive (which also covers the library, collection and studio or network pages pushed over them), and a tab bar that hangs from the top edge like a notch, with Search and Profile dividers, without a separate corner logo.
 
 The bar offers Search, Home, Library, Calendar and Settings/Profile; Library replaces the earlier Movies, Series and For You tabs and is always shown.
 Library is one page: a row of library cards above Watchlist, Favourites, Collections and (on Emby and Jellyfin) Playlists sub-tabs, with each library opening on its own pushed page.
 Sub-tabs and the Sort, Filter and A–Z pills share one height and the top bar's dark glass with its outline, and their focus is the bar's white outline rather than a white fill.
 The notch, its tucked state on a scrolled page and the library row are described in [Apple TV Browsing](apple-tv-browsing.md#tabs-and-catalogue-pages).
-Settings opens categories as separate pages on the selected theme canvas, with grey panels, inset dividers and outlined icon tiles, retaining TV-sized controls and white focus highlights.
-On Apple TV every fixed Settings font size, spacing, corner radius and width is drawn at 1.25 times its original design size through `TVSettingsLayout.scale`, keeping the same proportions while reading from across the room; the few labels that use tvOS system text styles keep those styles.
-That gives 33-point row titles, 30-point values, 24-point descriptions and footers and 23-point section headers in a 1,015-point column.
-The Profiles panel and page follow that scale inside Settings, and Who’s watching has its own layout, described under profiles below.
-Account settings uses the same canvas and labelled fields, while profile selection uses circular account cards.
+Settings opens each category on its own page.
+The 1,015-point list sits on the right, with grey panels, inset dividers and a white focus highlight.
+A pane on the left shows a picture, title and explanation for the focused row.
+Wide pages such as Manage Servers and Addresses use a centred column without the pane.
+See [Settings and startup](#settings-and-startup) for the layout and [Apple TV focus](apple-tv-focus.md) for navigation.
 More Like This on tvOS uses Home’s Large poster size.
 TV captions use one local server/profile setting across Search, Home, Library, library pages, Continue Watching and series episode cards: Title & Year, Title Only or Artwork Only.
 Under posters, titles use 24-point medium text and secondary captions use 22-point text, both left aligned and on one line each, so they read from across the room.
@@ -156,15 +155,14 @@ Switching pages or changing the Trending filters dismisses the previous refresh 
 Collections uses the system refresh indicator alone during a pull.
 VoiceOver offers a Refresh action on both screens.
 
-The iPhone and iPad Settings overview keeps the Apple TV-style Settings heading and separate Profiles and Settings sections.
-Categories share one native inset group, using the same row colour, separators and selected page background as the secondary settings pages.
-The destination order, icons and descriptions remain consistent across platforms, with text that grows with Dynamic Type and a centred content width on iPad.
-On iPad the Settings heading is centred in that column, and the Profiles rows fill its width like the category rows.
-Profiles uses the rows and Settings > Profiles page described in [Settings and startup](#settings-and-startup): selecting a profile there switches to it, the signed-in or a signed-out profile opens its account page, and Edit rearranges them.
+On iPhone, Settings opens with a miniature of Home above the search field, profile controls and four groups of pages.
+On iPad, a floating glass sidebar keeps the page list beside the selected page when the window is at least 700 points wide.
+The [iPhone Duo](#iphone-duo) also shows two columns on its inner screen in landscape.
+See [Settings and startup](#settings-and-startup) for the controls on each page.
 
 The mobile app shares the TV feature owners, with touch layouts.
-Home, Library, Downloads and Settings use the saved theme.
-Movie and series details retain their original artwork-colour and glass surfaces regardless of the selected theme.
+Home, Library, Downloads and Settings use the black canvas.
+Movie and series details retain their original artwork-colour and glass surfaces.
 Browsing cards use Home’s title size with left-aligned titles and years directly underneath the rendered title, without reserving an empty second title line at the default text size (see [Text size](#text-size)).
 The shared Captions setting offers Title & Year (the default), Title Only and Artwork Only across Home, Search, Library and library pages; episode cards retain episode information instead of a year, including with Title Only.
 Artwork Only hides it, except that Continue Watching stills, and Next Up stills on Emby and Jellyfin, always keep their series title and episode line.
@@ -206,14 +204,14 @@ The main destinations are Home and Library, then Calendar and Downloads when the
 Library replaces the earlier Movies, Series and For You tabs and is always shown.
 Settings > General > Customise Tab Bar arranges only Home and Library, which both always show and can't be hidden; Downloads and Calendar keep their own show and hide controls.
 The saved menu keeps its Movies, Series and For You entries for other clients; moving Library before Home puts Home after all of them, and they keep their own order.
-Tab Bar configuration uses the same component and icon definitions, provides a grey “Swap Search and Profile” button, and includes Downloads and Calendar visibility controls.
-Its preview shows every tab on a full-width capsule, capped at 420 points, with a white pill on the selected tab.
+The stage in Customise Tab Bar shows the expanded bar on a miniature of Home.
+It reflects the visible tabs, their order and the position of Search and Profile.
 With the utilities swapped, the profile leads the open bar and Search ends it, and Search still shows minimised.
 Downloads appears immediately when enabled, without waiting for a server capability response.
 Download permissions still apply when the page opens.
 Calendar is on by default and always sits just before Downloads.
 
-Search and Profile/Settings are full-screen themed pages that slide up from the bottom and slide down when closed.
+Search and Profile/Settings are full-screen pages on the black canvas that slide up from the bottom and slide down when closed.
 On the iPhone Duo the slide looks the same but is drawn differently, so the page doesn't jump as it lands; see [iPhone Duo](#iphone-duo).
 Each has one round glass X at the top left.
 Dragging down closes Search or the Settings overview; Settings subpages keep their own back navigation.
@@ -394,7 +392,7 @@ Apple TV keeps that day open even if all four lists are empty, while iPhone and 
 The filter is saved per server and profile and syncs through iCloud with the profile's other synced preferences.
 If the viewer changes the filter while iCloud sync fetches records, applies account changes or retries a save after a conflict, the app counts that as an edit even if the viewer changes it back.
 Air times are looked up the same way on Silo, Emby and Jellyfin, because the Calendar only needs each series' TVDB, IMDb or TMDb ID; only how it reads Continue Watching and Next Up differs, as above.
-On iPhone and iPad, Settings > General > Calendar > New Episode Alerts offers Off, When It Airs, When Available on My Server and Both.
+On iPhone and iPad, Settings > General > Notifications > New Episode Alerts offers Off, When It Airs, When Available on My Server and Both.
 An existing On setting becomes When It Airs.
 Request Alerts is a separate switch for My Requests.
 Both controls default to off and stay on this device for the selected server and profile.
@@ -499,7 +497,7 @@ Logo tiles are half the width of a Continue Watching still at Home's Large poste
 The row stays when the spotlight is turned off.
 Each opens a brand page with the logo as its title, Popular TV Shows and Popular Movies rows and an All in Your Library grid, using the same matching, time windows, caching and saved picks as [Apple TV](apple-tv-browsing.md#studios--networks).
 The grid's filter menu is a chip at the end of its heading row, in the library's Sort and Filter chip style, with the same type, sort and genre choices.
-In Settings → General → Studios & Networks, touch and hold a preview tile to make the tiles wobble and keep dragging to move it, as with saved profile cards.
+In Settings → Home → Studios & Networks, touch and hold a preview tile to make the tiles wobble and keep dragging to move it, as with saved profile cards.
 While the tiles wobble, a short hold picks one up again, the order saves when you let go, and − removes a tile; VoiceOver offers Move earlier and Move later.
 The wobble honours Reduce Motion.
 
@@ -512,8 +510,8 @@ Each poster opens the collection's page.
 Show Home Sections restores server rows only.
 To show a hidden saved library row, open Home Sections in Settings.
 The list, automatic choice, caching and saved choices are the same as on [Apple TV](apple-tv-browsing.md#collections-row).
-Settings > General > Collections has a Show on Home toggle, a preview of the chosen posters five across, the collections A to Z, skipping a leading The, A or An (on Silo, the profile's own first) in scrolling carousels of 20 small posters (posters only; VoiceOver reads each name), and Reset to Automatic.
-Tap a carousel poster to add it or remove it.
+Settings > Home > Collections has a Show on Home toggle, a preview of the chosen posters five across, then All Collections, a grid of every collection's poster and name A to Z, skipping a leading The, A or An, with personal and server collections together, and Reset to Automatic.
+Tap a collection in the grid to add it or remove it.
 Touch and hold a preview poster to make the posters wobble and keep dragging to move it, as with Studios & Networks; − removes a poster while they wobble, and VoiceOver offers Move earlier and Move later.
 The wobble honours Reduce Motion.
 
@@ -567,31 +565,53 @@ Silo’s section behaviour is unchanged.
 
 ### Settings and startup
 
-Startup hands off in two sequential fades on the same saved-theme canvas: the loading logo fades out before the profile picker or destination fades in.
+Startup hands off in two sequential fades on the same black canvas: the loading logo fades out before the profile picker or destination fades in.
 The full handoff remains 550 ms (200 ms with Reduce Motion), split 40% for the logo and 60% for the destination.
 The profile-return animation uses the same sequence.
 Controls remain disabled until the handoff finishes so the initial profile focus is applied after the reveal.
 The logo assembly animation and profile layout are unchanged.
 
-The Settings overview separates Profiles from Settings.
-On iPhone, iPad and Apple TV, Profiles is one joined panel above the joined category panel.
-Its first row is the signed-in profile, larger than the rest: its picture, its name (a Silo profile shows its Silo profile name, Emby and Jellyfin their usernames), its role and server (“Admin · Silo”, “User · Emby”) and a line saying what its page holds (PIN, household for Silo, and sign out); selecting it opens that page.
-Next, Profiles shows the other saved profiles' pictures overlapping, up to three, with their names, adding the server when two share a name; it opens Settings > Profiles.
-Add Profile comes last, with a plus in the same icon tile as the categories, and is hidden at the limit.
-The three rows' pictures sit in one column as wide as the signed-in profile's, so their text starts on one line.
-Settings > Profiles lists every saved profile as a row with its role and server (or Signed out), a tick on the signed-in one, and Add Profile at the end.
-With more than one saved profile, a Search section follows with the Search All Profiles switch and a footer explaining it, on iPhone, iPad and Apple TV (see [Other saved profiles](server-connections.md#other-saved-profiles)).
-On Apple TV both panels use continuous rounded corners matching the iOS treatment; secondary controls use the same panel colour and rounding.
-A server name given to a profile from the Server row in Settings > Servers replaces either label for that profile only (see [Rename Server](server-connections.md#saved-accounts-on-apple-tv-iphone-and-ipad)).
-The main page shares the secondary pages' header, grouped surface and content width.
-Settings menus use the same grouped panel colour throughout, including Playback, Subtitles, About and Downloads.
-Apple TV retains its native focus and selection highlights.
-Apple TV centres the copyright footer beneath the panel.
+The Settings overview has four groups of pages.
+
+- General and Home
+- Playback, Subtitles and Downloads
+- Servers, Requests and Plugins
+- Diagnostics and About
+
+Apple TV omits Downloads.
+Diagnostics shows the number of new reports when there are any.
+
+On iPhone the stage shows a miniature of the current profile’s Home over the colour of its Spotlight artwork.
+It moves up at half the list’s speed and fades as the list scrolls.
+General and Home keep the miniature above their controls, while Playback and Subtitles use a film frame to preview changes.
+On iPad, the stage extends under a floating glass sidebar and the detail column opens on General.
+Below 700 points wide, the window uses the iPhone overview and a single navigation stack.
+Settings search on iPhone and iPad matches page titles, row titles and fixed search terms.
+It excludes saved values, profile names and server addresses.
+Selecting a result opens the page containing the control, including Appearance for subtitle styles.
+
+On Apple TV, focus starts on General and Up reaches the profile controls.
+The pane follows focus in the list and never takes focus itself.
+With Theme Mode set to Adaptive, the room takes its colour from the miniature, film still, subtitle scene or posters in the pane.
+A symbol, missing artwork or a page without a pane leaves the canvas black.
+Off and Spotlight Only keep Settings black.
+Settings has no search field on Apple TV.
+
+Selecting the current profile opens its account page.
+Profiles appears when other profiles are saved, and Add Profile appears while there’s room for another account.
+On the [iPhone Duo](#iphone-duo), the side strip can hold the account controls.
+Settings > Profiles lists the saved profiles, marks the current one with a tick and offers Search All Profiles when there’s more than one (see [Other saved profiles](server-connections.md#other-saved-profiles)).
+Renaming a server in Settings > Servers changes its name for that profile only (see [Rename Server](server-connections.md#saved-accounts-on-apple-tv-iphone-and-ipad)).
 Profile rows use an explicit editor destination: the signed-in or a signed-out profile opens that saved account, while Add Profile opens a new-account form.
 Selecting another signed-in profile in Settings > Profiles switches to it, after its PIN if it has one.
 Mobile account pages show the saved server address for Silo, Emby and Jellyfin, and centre Sign Out and Delete Profile in one shared group, separated by a divider with the same inset margins as the other Settings groups.
 The short server label below each avatar is separate from that address.
 Account isolation is unchanged.
+
+Group footers say who a change affects and where it applies.
+For example, playback preferences apply to the named profile on this device, Language applies to every profile on the device and poster captions sync through iCloud for the named profile.
+Server addresses are shared through iCloud by all profiles on that server.
+Simkl and Trakt require a separate sign-in on each device.
 
 Every mobile download sheet works the same way on Silo, Emby and Jellyfin: Choose Version, then Quality, then the Download rows.
 Download Options for a movie or a single episode (on an episode page, Download → Download This Episode) has Choose Version on its own page with the edition, version and included media, and a Quality menu with the size per hour.
@@ -609,7 +629,6 @@ When a list reaches it, the rest wait in Downloads as "Waiting for your server" 
 A waiting episode keeps the file and quality it was chosen at and is dropped rather than downloaded at another quality.
 Adding them needs the app open or a background refresh.
 Version and quality are chosen on each download; Settings → Downloads has no download quality default.
-Download settings stay on the device.
 Each smaller quality is labelled with the highest resolution its bitrate allows, never above the source's (for example "4K · 20 Mbps" or "720p · 2 Mbps"; Silo's own reported resolution where it gives one) and an approximate size per hour.
 Smaller-file choices follow the active server's download capabilities, separately from playback quality.
 Silo retains its existing prepared-download API and only offers smaller qualities when the server has Downloads → Advanced → "Prepare device-friendly copies" on and the account's access group allows transcoded downloads; Emby and Jellyfin use the server's playback transcoder, with Emby's conversion service as a fallback.
@@ -617,19 +636,30 @@ Where an account can't download, the download control stays in place with an X t
 While Silo prepares a smaller download, its row shows the server's progress and time left (or its place in the queue), the poster, and an estimate of the converted size until the real size is known.
 In-progress downloads offer Cancel All, and the series download sheet can cancel that series' unfinished downloads, including any waiting; finished ones are kept.
 
-Settings groups are General, Playback, Subtitles, Servers, Plugins, Seerr, Metadata, Diagnostics and About, with connected menu rows and shared icons.
-Seerr shows a My Requests row under Requests whenever the account has a request source, including a Silo account whose server handles requests itself.
-General contains Themes (Appearance on Apple TV), Spotlight row selection (labelled Home Screen on iPhone and iPad), Studios & Networks, Home Sections, Collections, Poster Configuration, Tab Bar, mobile Downloads settings and, on iPhone and iPad, Calendar's New Episode Alerts and Request Alerts, and iPhone Search (iPad Search on iPad).
+Download settings stay on the device.
+New Series Downloads sets the defaults for future series, including Delete Watched Episodes and Storage Limit.
+Emby and Jellyfin also offer Episodes to Keep.
+Under Clean-Up, Keep Watched Downloads controls whether the Downloads tab suggests removing finished items.
+Used counts only the active profile’s downloads from the current server.
+
+On a Silo profile, Requests starts with a Silo Requests row, above My Requests: a green light and Configured when the server takes requests for the profile, a red light and Not configured when it doesn't, Checking… while Vivid asks, and Couldn’t check, with no light, when the check fails.
+Requests shows a My Requests row whenever the account has a request source, including a Silo account whose server handles requests itself, then the Seerr connection.
+On a Silo profile whose server takes requests itself, a line under the Seerr connection says requests go to that server and Seerr is used only when Vivid can’t confirm that the server takes requests; on a profile the server refuses, it says the server doesn't let this profile make requests.
+General contains Language, Posters and Tab Bar.
+Apple TV adds Appearance with Theme Mode after Language.
+On iPhone and iPad, General also has a Notifications group with New Episode Alerts and Request Alerts, followed by iPhone Search or iPad Search.
+Home contains Spotlight, Home Sections, Studios & Networks, Collections and, on Emby and Jellyfin, Combine Next Up with Continue Watching, then a Storage group with Home Cache.
+The Spotlight row shows Automatic until a choice is saved, Off when no rows are chosen, or how many of its three places are used; Home Sections shows how many of the 12 rows are on.
 Plugins contains TMDb (trailers, ratings, Studios & Networks, collection rows, the Calendar's Trending and any air dates TVmaze doesn't have), OpenSubtitles, then a Watchlists group with MDBList completed-watch export and two-way watchlist settings, Simkl sign-in, completed-watch export and Plan to Watch settings (shown only in builds with Vivid's Simkl registration), and Trakt sign-in, completed-watch export and watchlist settings (shown only in builds with Vivid's Trakt registration).
 
-The MDBList page opens with a short connection and ongoing-sync explanation, one centred row of small symbol-only integration tiles and the note “Current watches and resume points stay untouched.” on iOS and tvOS, with the connection controls directly below the note.
-The Simkl page follows the same layout without integration tiles.
-While signing in it shows Waiting for approval, the code in a large monospaced face with a line about approving on Simkl, and Cancel.
-On iPhone and iPad the code and its two lines are centred, with Open Simkl (which opens the approval page, with the code filled in when Simkl sends that link) and Cancel centred below, and nothing opens until Open Simkl is chosen.
-The Trakt page copies the Simkl page's layout and wording, with Open Trakt opening Trakt's activation page, where the code is always entered by hand.
-Apple TV adds a QR code for the approval link beside the code.
-Home posters are always Large, so Poster Configuration in Settings > General only chooses captions, which apply across the shared browsing cards.
-These preferences remain scoped per server/profile.
+MDBList, Simkl and Trakt show connection status first, with sync controls and a separate Disconnect button when connected.
+MDBList takes a personal API key.
+Simkl and Trakt show Waiting for approval, an activation code and Cancel during sign-in.
+On iPhone and iPad, Open Simkl or Open Trakt opens the approval page.
+Simkl can supply a link with the code filled in, while Trakt requires entering it by hand.
+Apple TV shows a QR code for the approval link beside the activation code.
+
+Home posters are always Large, so Settings > General > Posters controls the captions on browsing cards for the current profile.
 Native switches use green; section labels and secondary actions use neutral grey while titles stay white.
 Text on the Home spotlight, the detail pages and their cards uses one five-level scale from [`VividColours.swift`](../iosApp/iosApp/DesignSystem/Tokens/VividColours.swift), the same on iPhone, iPad and Apple TV, so a role looks the same wherever it appears.
 Primary is for titles, the Movie or Series type label (set semibold) and focused or current names.
@@ -638,31 +668,51 @@ Body, at 72%, is for every synopsis: the hero's, a season's and an episode card'
 Secondary, at 60%, is for credit lines, cast roles, a Home card's second line and small uppercase labels.
 Tertiary, at 50%, is for facts: the genres, year and runtime on a heading line, a season's episode count and year, air dates, dividers and idle arrows.
 A synopsis is therefore always a clear step apart from the name above it and the facts beside it: an episode card's name, summary and air date are Strong, Body and Tertiary, and a season's synopsis and facts line are Body and Tertiary under its name, which is Primary as the current season.
-Intro & Credit Skipper remains a native toggle, and Episodes ends with the Hide Episode Spoilers toggle described in [Playback](playback/README.md).
+
+Playback starts with Streaming.
+Its footer explains that Vivid manages buffering automatically, and Quality still reports Buffer Ahead as Automatic to accessibility tools.
+On iPhone and iPad, Quality opens a list with descriptions and a film preview that updates when a choice is made.
+The list stays open, while Audio Language returns to Playback after a choice.
+Apple TV uses menus for both.
+Quality offers Auto (Recommended), Original Quality and three capped choices with a one-time buffering fallback (see [Quality controls](playback/README.md#quality-controls)).
+A saved quality outside the list stays selected until another is chosen.
+
+Streaming also holds Background Playback on iPhone and iPad.
 Background Playback also applies to a video that is already playing: turning it off while a video or Picture in Picture is running pauses that video the next time Vivid goes to the background, unless Picture in Picture is still showing it, and never while an AirPlay video hand-off is under way.
-On a Silo server, in a build that carries the direct-connection engine, Streaming ends with a Direct Connections toggle under Background Playback, on by default, with a one-line description under its title like Volume Boost's; see [Silo direct connections](cores/silo.md#direct-connections).
-It is kept for the device rather than for a profile, and Reset Playback Settings turns it back on.
-On an Emby or Jellyfin server, Streaming ends instead with a Cinema Intros toggle, off by default, with the description "Play your server’s trailers and pre-rolls before a movie you start from the beginning."; Apple TV shows the same row at the end of its first Playback group, and [Cinema intros](playback/README.md#cinema-intros) describes what it plays.
-An Audio section after Streaming holds Audio Language, the Volume Boost toggle, a Boost Level picker that is disabled while Volume Boost is off, the Enhanced Dialogue toggle and, only when the linked engine has a compressor, a Night Mode toggle described as "Turn loud sounds down and quiet sounds up."; see [Volume Boost and Enhanced Dialogue](cores/player-engine.md#volume-boost-and-enhanced-dialogue).
+On Emby and Jellyfin, [Cinema Intros](playback/README.md#cinema-intros) appears in Streaming and defaults to off.
+On Silo, builds with the direct engine show [Direct Connections](cores/silo.md#direct-connections) in a separate Connection group.
+It defaults to on and applies to every profile on the device.
+
+Audio holds Audio Language, Volume Boost, Boost Level, Enhanced Dialogue and, when the engine has a compressor, Night Mode.
+Boost Level is a menu and stays dimmed and disabled while Volume Boost is off (see [Volume Boost and Enhanced Dialogue](cores/player-engine.md#volume-boost-and-enhanced-dialogue)).
 Lucid Engine 0.4.1, which the app pins, has a compressor and a limiter, so Night Mode is shown and the footer leaves out the distortion sentence; with 0.2.0 and earlier, which have neither, Night Mode is not shown.
 The section's footer reads "Changes apply straight away, including to a video that’s playing.", then "While Volume Boost or Enhanced Dialogue is on, Dolby Atmos plays as standard surround sound.", which names Night Mode as well when the engine has a compressor, then, only without a limiter, "The loudest moments can distort at higher boost levels."
 Audio Delay is not in Settings; it is set in the player.
-A Theme Music section between Audio and Episodes holds the Play Theme Music toggle and a Volume slider from 5% to 100% in 5% steps, built like the subtitle Background Opacity row and dimmed and disabled while Play Theme Music is off; see [Detail pages and validation](#detail-pages-and-validation).
-On iPhone and iPad, Audio Language, Boost Level and Show Next Up open their own pages in the Settings theme, like Quality, rather than a plain pushed list, and choosing an option returns to Playback as before; Apple TV keeps its native menus.
-Playback offers Auto, Original Quality and three capped choices with a one-time buffering fallback; see [Quality controls](playback/README.md#quality-controls).
-Descriptions stay on one line inside the open picker, not beneath the closed Quality row.
-Existing Original and custom preferences are preserved.
-Reset Playback Settings and account Sign Out are centred.
-Auto-Skip Intros & Recaps and Auto-Skip Credits explicitly describe automatic skipping.
+
+Theme Music has a Play Theme Music switch and a Volume control from 5% to 100% in 5% steps.
+The slider on iPhone and iPad saves on release, and Apple TV uses a menu.
+Volume stays disabled while Play Theme Music is off (see [Detail pages and validation](#detail-pages-and-validation)).
+
+Episodes has Auto-Play Next Episode, the Show Next Up menu, Auto-Skip Intros & Recaps, Auto-Skip Credits and [Hide Episode Spoilers](playback/README.md).
+Skip Times contains Intro & Credit Skipper, which looks up times on TheIntroDB and IntroDB.
+Turning it off leaves the server’s markers in use.
+The switch applies to the current profile on this iPhone or iPad and to every profile on this Apple TV.
+
+On iPhone and iPad, Reset Playback Settings asks for confirmation and names the profile whose playback and subtitle settings will reset.
+It lists the player’s Audio Delay, Subtitle Delay, Speed and Fit.
+In builds with the direct engine it also warns that the reset restores Direct Connections for every profile on the device, even when the current server hides the switch.
+Cancelling leaves the settings alone.
 
 The mobile Home tab bar ignores keyboard insets from the player; search and settings utility pages retain keyboard avoidance.
 On the iPhone Duo the Search page itself doesn't move for the keyboard, and the pages inside it make room for it instead; see [iPhone Duo](#iphone-duo).
 
-Subtitles contains embedded-track language, backup language and behaviour preferences, the Show Subtitles on Skip Back switch, plus an appearance preview.
+Subtitles starts with Use Device Settings, followed by Language, Backup Language, Show Subtitles and Show Forced Subtitles.
+Show Subtitles on Skip Back has its own switch.
 The backup language is used when full subtitles would play but the title has none in the main language.
 Choosing the backup's language as the main language clears the backup.
-Device Accessibility settings can control caption selection and appearance; local overrides expose size, colour, background and position.
-Preferences remain on the device for the current profile.
+Appearance shows Device, Default or Custom and opens a separate page with a sample that stays visible while the controls scroll.
+Use Device Settings follows the language and style in Accessibility and disables the local overrides.
+With it off, Custom Appearance lets the current profile change text size and colour, background and position on this device.
 The optional OpenSubtitles plugin adds manual search and download from the player’s subtitle picker.
 Downloaded tracks remain temporary and use the existing subtitle renderer.
 On a Silo server that translates subtitles, the same picker offers Translate Subtitles: a sheet on iPhone and iPad and a menu on Apple TV, each with the language first and then the tracks, and the translated track's row shows its progress (approved by blurbery on 16 December 2026).
@@ -677,11 +727,12 @@ Mobile Contact prepares a message for Mail; Apple TV offers an email QR code.
 No logs or account data are attached automatically.
 The footer is “© 2026 Vivid™”.
 
-The signed-in account has a ring around its avatar on the profile cards in Settings on iPhone and iPad, and a tick in Settings > Profiles.
+Settings > Profiles marks the current account with a tick.
 On Who’s watching the white ring marks the profile in the centre (on Apple TV it is the focus ring) and doesn't mark the signed-in account.
 iPhone, iPad and Apple TV allow eight saved accounts and hide Add Profile at the limit.
-On the Who’s watching arc the profiles to either side show their names alone, and the server is in the caption under the centre profile; every profile card in Settings on iPhone and iPad shows its name with the server underneath, and every Settings row its name with its role and server (only the server until that profile's session is next saved); a Silo card shows its viewing profile's name in Silo, the primary profile included, and Emby and Jellyfin cards their usernames (see [Silo household profiles](server-connections.md#silo-household-profiles)).
-Apple TV keeps its horizontal profile row in Settings.
+On the Who’s watching arc the profiles to either side show their names alone, and the server is in the caption under the centre profile.
+In Settings > Profiles each row shows the profile name and server, with the role when available.
+Silo uses the viewing profile’s name, including for the primary profile, while Emby and Jellyfin use the username (see [Silo household profiles](server-connections.md#silo-household-profiles)).
 Who’s watching is the same page on iPhone, iPad and Apple TV: the profiles sit on a shallow arc under the title, with no logo.
 The chosen profile is in the centre of the screen at full size, floating gently inside a white ring, with its name and server in large text right under it; the others are smaller and dimmer along the curve with their names under them.
 On Apple TV Left and Right turn the arc to bring the next profile into the centre, and Add Profile is the last place on it.
@@ -738,7 +789,7 @@ One saved profile opens directly when its session is valid and no PIN is require
 Server-backed preferences reconcile after the matching session is restored.
 Changes sync after local edits and on foreground entry; delivery depends on iCloud and server availability.
 Home metadata is stored on disk per server/profile, with up to 20 items per row and 10 spotlight candidates.
-Metadata shows cache state and clear controls.
+Home Cache shows cache state and clear controls.
 Hiding a Home row removes its row-cache entry, while that section remains eligible for spotlight selection.
 
 Apple TV Top Shelf shows Continue Watching and Next Up for the current native user’s active saved profile, however many saved profiles or Silo viewing profiles exist.
@@ -836,7 +887,7 @@ The iOS Settings overview was subsequently accepted with separate Profiles and S
 Both playback builds and 26 focused language-preference checks passed.
 These observations do not establish every media format, output route or physical iPad behaviour.
 
-On iPhone and iPad, Home’s spotlight surface fades to transparency over the selected theme.
+On iPhone and iPad, Home’s spotlight surface fades to transparency over the black canvas.
 Its artwork remains mounted while scrolling beyond the carousel so the extended fade does not disappear with a lazy row; poster shelves remain lazy, and offscreen spotlight rotation pauses.
 On iPad, Home’s sharp artwork blends into a soft blur at the carousel dots and into the first row.
 This preserves the iPhone fade and tvOS presentation.
@@ -886,7 +937,9 @@ Search opens Search with the words in the field, as Apple TV's Siri search does.
 On iPhone and iPad it closes an open item's details first, and while the player is open on screen it waits until the player closes; a video playing on in the Picture in Picture window doesn't hold it up.
 The phrases are a published contract: add new ones rather than rewording these.
 
-On iPhone and iPad, Settings > General ends with an iPhone Search section (iPad Search on iPad): the Show Library in iPhone Search switch (Show Library in iPad Search), on by default, and a footer saying it's the device's built-in search on the Home Screen, outside Vivid, how to use it and which profiles it covers.
+On iPhone and iPad, Settings > General ends with iPhone Search or iPad Search.
+Show Library in iPhone Search or Show Library in iPad Search is on by default.
+The footer explains which profiles can make their library available to the device’s built-in search.
 It's Apple's Spotlight, but the setting doesn't say Spotlight, because people read that as Home's spotlight.
 See [server connections](server-connections.md#widgets-siri-and-spotlight-on-iphone-and-ipad) for what it adds and when it removes it.
 
@@ -958,7 +1011,7 @@ The minimised corner tab bar and the platter glass, both first made for the Duo,
   The match was judged by eye in the simulator and isn't exact: Vivid's glass keeps a faint bright rim the platter doesn't have.
   `vividGlass` and Vivid's glass button styles use it on iOS 26 and later, through `PhoneDuo.usesPlatterGlass`; iOS 18 to 25 keeps its material and rims, and Apple TV keeps SwiftUI's Liquid Glass with its tints and rims.
   It started as a Duo-only change and now covers every iPhone and iPad, so their glass pills, buttons and player controls match.
-  The rims Vivid draws on the tab bar, Search's type tabs, Play and a menu's main action are left off, except on the full-width preview in Customise Tab Bar, which keeps its rim.
+  The rims Vivid draws on the tab bar, Search's type tabs, Play and a menu's main action are left off.
   With no tint, the player's Play and Pause symbol is white on the same glass as the other controls rather than dark on a white disc (on iOS 18 to 25 too, where the player's flat fill never took the tint), and an expanded series card in Downloads has the same glass as a collapsed one.
   UIKit's glass can't react to a touch, so the X, back and Play buttons, Next Up's Play Now and the Downloads menus' main actions shrink and dim a little while they're held.
 - **X and back:** whenever the tab bar is hidden, a page's X or back button, a 50-point glass circle, stands where iOS stands a navigation bar's own back button on the Duo.
@@ -1004,8 +1057,12 @@ The minimised corner tab bar and the platter glass, both first made for the Duo,
   On iPhone and iPad, artwork that is already showing stays up while the new size loads and is swapped in once it is ready, so Home's spotlight stays sharp instead of dropping back to its blurred preview.
   If the new size fails to load, the earlier picture stays.
   The same holds when an iPad turns or its window is resized; Apple TV is unchanged.
-- **Settings:** beside the side status bar the overview shows the profiles as a glass bar of avatars in the strip under the X, with the same taps as the profile cards.
-  The Profiles section then holds just a Profiles row when there's more than one profile, which opens Settings > Profiles to switch, sign in or rearrange them; with one profile the section is hidden.
+- **Settings** uses the iPhone overview on the cover and in portrait.
+  In landscape on the inner screen, the left column holds search and the page list, and the detail column starts on General.
+  Selecting a different page starts its detail column at the first screen.
+  The side strip keeps the avatars under one glass control.
+  The X closes Settings at the first screen and Back returns one level in the detail column on a pushed page.
+  With more than one profile, the list includes Profiles for switching or rearranging them.
 - **Half folded:** folded like a laptop with the inner screen in portrait, Search focuses its field so the keyboard opens on the lower half (not while a detail page, the player or a pushed page covers it), and the player moves the video above the crease with a control deck below it (see the [playback guide](playback/README.md#iphone-and-ipad-controls)).
   Next Up keeps the video filling the top half there, with its panel below the crease, rather than shrinking it into a mini player.
   This reads the hinge and the crease with iOS 27.1 APIs, which only build with the iOS 27.1 SDK; CI builds with Xcode 26 and leaves the half-fold behaviour out.
@@ -1111,7 +1168,7 @@ The store keeps at most five app errors.
 App errors, watchdog freezes, playback failures and download failures each have a limit of ten reports per launch.
 On iOS the folder is excluded from backups.
 
-On iPhone and iPad, Settings → Diagnostics sits between Metadata and About.
+On iPhone and iPad, Settings → Diagnostics is the first row of the last group, followed by About.
 Its row shows how many reports have not been sent.
 Send posts only the unsent reports, exactly as the detail pages show them, to the [diagnostics relay](diagnostics-relay.md), which emails them to `diagnostics@vividapp.co` through Resend and keeps a copy for 30 days; each group and each report can also be sent on its own.
 A report counts as sent only when the relay confirms it with a reference such as `VR-7K2M9Q`, which is shown under the button so the person can quote it, and it counts as unsent again if the same problem repeats afterwards, so those occurrences are sent next time.
@@ -1323,7 +1380,7 @@ Their installation is not a claim that the owner completed every interaction che
 
 Four `MobilePosterLayoutTests` checks passed on an iPad Pro 13-inch (M5) simulator running iOS 26.5.
 The focused checks exercise actual SwiftUI poster-card sizing across 320–1366-point widths, compact and regular grid densities, all poster scales, and width changes: 240 poster configurations and 40 tab-bar configurations.
-The full-width tab bar, now shown only in the Tab Bar settings preview, remains at most 420 points wide and tightens its spacing when a narrow window requires it.
+The full-width tab bar used in those checks was at most 420 points wide and tightened its spacing in narrow windows.
 An unconstrained-card control reproduces the narrow-window overflow that fitted widths prevent.
 These checks do not establish authenticated, end-to-end verification of every page.
 
@@ -1350,4 +1407,4 @@ On tvOS, browsing episodes leaves the main resume target unchanged.
 The series menu does not include Show Series Info.
 Episode advancement waits for an unloaded season rather than skipping it, and the movie page responds to the remote Play/Pause button.
 
-On tvOS, Manage Servers uses the shared settings content width and a centred column, matching the other settings pages.
+On tvOS, Manage Servers uses a centred 1,200-point column without a preview pane.

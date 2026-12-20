@@ -58,7 +58,7 @@ Restore from iCloud then shows them in the saved-profile selector, signing in le
 A fresh Apple TV opens the provider selector directly.
 On iPhone, iPad and Apple TV, Restore from iCloud below the provider cards lets you check for saved accounts manually, retry or go back to server setup.
 Its sheet uses the first-run design: on Apple TV a glass card with Try Again and Back, with focus starting on Back; on iPhone and iPad the mark, title and message on the sheet's glass, with Try Again and Back in a glass card.
-The selector sits on the theme backdrop under a soft glow at the top: "Connect to your server" over "Choose where your library lives.", then the provider cards with each server's own logo.
+The selector sits on the black backdrop under a soft glow at the top: "Connect to your server" over "Choose where your library lives.", then the provider cards with each server's own logo.
 On iPhone and iPad the silver mark stands above the title, the three cards are full-width glass, and Restore from iCloud is a glass pill under them; on Apple TV the 96-point logo is at the top left, as on the pages after it, the cards are 16:9, and Restore from iCloud sits in the layout under them, which Down reaches from any card.
 Setup and sign-in wear the look of the rest of Vivid, not a style of their own: the server's own logo heads the address and sign-in pages where a title's logo sits on a detail page, fields and the main button are glass (the main button is the glass of Play on a detail page), and small labels are chips like the genre chips.
 On iPhone and iPad the address page shows Protocol as a row of chips with a small Port field beside them, or under them when larger text leaves no room, with no card around the form; the sign-in page shows the server's address as a chip, and its other actions are round glass buttons under Sign in, like Favourite and Watchlist: the server's code sign-in (Quick Connect, Emby Connect or Device Sign-In) and, on first-run sign-in, Other server, which goes back to choose a different server.
@@ -154,7 +154,7 @@ In Settings the server follows the profile's role, Admin or User, for example �
 Silo reports the account's role, and Emby and Jellyfin report whether the user is a server administrator.
 A profile saves its role whenever its session is saved, so one Vivid hasn't signed in to since shows only its server until then.
 Who’s watching puts the profiles on an arc on iPhone, iPad and Apple TV, with the chosen one in the centre inside a white ring and Add Profile as the last place (see [App Design](app-design.md)).
-The ring marks the centre profile, not the signed-in account; a ring highlights the signed-in account on the profile cards in Settings on iPhone and iPad, and Settings > Profiles ticks it.
+The ring marks the centre profile, not the signed-in account; on iPhone and iPad the Settings overview shows the signed-in profile as its own row, and Settings > Profiles ticks it.
 Selecting an inactive saved account switches sessions, while selecting the active one opens its account settings.
 
 On Apple TV, native tvOS users retain separate server lists, login credentials and saved-account selections.
@@ -251,7 +251,7 @@ Nothing is restored while the saved server list can't be read, and a server ID t
 Selecting or adding a Silo connection through either flow keeps it available to the other.
 Silo, Emby and Jellyfin can be added on mobile and Apple TV.
 Jellyfin uses its own [native core](cores/jellyfin.md).
-Setup and sign-in use the selected app theme and the shared Vivid footer.
+Setup and sign-in use the black canvas and the shared Vivid footer.
 See [appearance and startup](app-design.md#settings-and-startup) for the shared presentation.
 Apple TV opens the same username/password form for all three providers, except a Silo server with password sign-in turned off, which shows only Device Sign-In (see below).
 Phone-assisted setup and its Bonjour discovery stay removed; a code approved somewhere else is a second way to sign in from that form.
@@ -453,7 +453,7 @@ A Silo account can hold several viewing profiles, each with its own watchlist, h
 When Add Profile or the first sign-in reaches a Silo account with more than one, Vivid asks “Who’s watching?” and lists that account's profiles with their Silo profile pictures.
 The primary profile comes first and a lock marks profiles with a PIN.
 Long lists use rows of three on iPhone and iPad, and one row on Apple TV.
-The page uses the first-run design on the theme backdrop: the silver mark (a 96-point logo on Apple TV) over the title, and on the iPhone Duo's inner screen it's centred on the whole screen.
+The page uses the first-run design on the black backdrop: the silver mark (a 96-point logo on Apple TV) over the title, and on the iPhone Duo's inner screen it's centred on the whole screen.
 Choosing a profile with a PIN asks for it; cancelling that PIN prompt returns to the list, and Cancel signs out of the new sign-in without saving anything.
 
 - The primary profile, or an account's only profile, uses the original card, exactly as before.
@@ -469,9 +469,9 @@ Choosing a profile with a PIN asks for it; cancelling that PIN prompt returns to
   Whenever a Silo card shows its profile name, its account settings show that name as Profile above the Username used to sign in.
 - Sign In and Update Login on a card keep its profile and never ask which one to use.
   A signed-out household member's card can sign in again with [Device Sign-In](cores/silo.md#device-sign-in), approved by the same Silo account, without a password.
-- In a signed-in Silo card's account settings, Household → Search for Accounts shows “Searching for accounts”, then lists that account's profiles that aren't on this device yet, each with Add underneath.
+- In a signed-in Silo card's account settings, Household → Search for Accounts shows “Searching for accounts”, then lists that account's profiles that aren't on this device yet, each with Add: beside the name on iPhone and iPad, under the picture on Apple TV.
   Choosing one adds its card, and it leaves the list.
-  While it's being added, its picture dims under small loading dots, compact on Apple TV too so they fit inside the picture.
+  While it's being added, small loading dots take Add's place on iPhone and iPad; on Apple TV its picture dims under compact loading dots that fit inside the picture.
   No password is needed: Vivid starts a device sign-in, approves it with the signed-in session and saves the new session, so every card keeps its own session and signing one out never signs out another.
   A profile with a PIN asks for it first.
   The current card stays signed in.
@@ -1243,7 +1243,7 @@ It applies to that revision and does not establish every live account, quota, su
 
 ## Availability alerts
 
-On iPhone and iPad, including iPhone Duo, Vivid checks the current profile’s server for playable copies when you opt in under Settings > General > Calendar.
+On iPhone and iPad, including iPhone Duo, Vivid checks the current profile’s server for playable copies when you opt in under Settings > General > Notifications.
 Apple TV has no availability alerts.
 A broadcast date or a completed request alone cannot trigger an availability alert.
 Vivid asks Silo for watch details or reads the signed-in user’s item and media sources through the Emby or Jellyfin adapter.
@@ -1311,7 +1311,7 @@ A series already in the library can't be opened to ask for its missing seasons: 
 
 My Requests lists the requests the signed-in user has made, newest first, as the same poster cards Search's "Available to request" shows, each with its status: Pending, Approved, Available, Declined, Cancelled or Failed.
 It uses whichever request source `MediaRequestsSource` picks for the account, so it works the same with Silo's own requests and with Seerr, and the precedence above applies: Silo when its requests are usable, otherwise Seerr.
-It opens from the My Requests button on Search, shown where the request results go whenever the account has a request source, and from Settings → Seerr, which shows a My Requests row in that case too, including for a Silo account with no Seerr connection.
+It opens from the My Requests button on Search, shown where the request results go whenever the account has a request source, and from Settings → Requests, which shows a My Requests row in that case too, including for a Silo account with no Seerr connection.
 Choosing a card opens the title's request page.
 Pressing and holding a request that can still be cancelled offers Cancel Request, which asks for confirmation first.
 Cancel is offered only for a request that is still pending and is the person's own: on Seerr the signed-in Seerr user's, and on Silo the account's, which covers every profile on it.
@@ -1332,7 +1332,7 @@ A list, a further page or a cancel answer that arrives after the account, profil
 
 ## Optional Seerr requests on Apple TV, iPhone and iPad
 
-Settings → Seerr appears below Plugins with Seerr’s official icon rendered as a monochrome vector.
+Settings → Requests sits between Servers and Plugins and holds the Seerr connection.
 Enter a URL, username and password.
 Local Seerr accounts use their email address; imported Jellyfin/Emby accounts use their username.
 Plex-only sign-in is not supported by this form.
@@ -1355,7 +1355,7 @@ The mobile app uses this same account-scoped Seerr connection.
 Run `scripts/ci/check-seerr-client.sh` for offline authentication, URL validation, response mapping, session renewal, request-body, My Requests and cancel checks.
 A live configured Seerr instance is still needed to verify its deployment-specific login and how that server handles requests.
 
-The settings icon uses the main silhouette from [Seerr’s official SVG](https://github.com/seerr-team/seerr/blob/develop/public/os_icon.svg), with colour highlights removed for template rendering.
+The Requests page in Settings uses the `tray.and.arrow.down` symbol.
 
 ## Existing connection code
 

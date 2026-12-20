@@ -16,7 +16,7 @@ struct VividPageBackdrop: View {
 }
 
 extension View {
-    /// The themed canvas behind the view on iPhone and iPad. Apple TV leaves
+    /// The black canvas behind the view on iPhone and iPad. Apple TV leaves
     /// the view as it is.
     func vividBackground() -> some View {
         #if os(iOS)
