@@ -546,13 +546,28 @@ final class PlayerSettings {
 
     // MARK: - Scope and storage
 
+    typealias ScopeInputs = (serverURL: String, profileID: String?, deviceID: String)
+
+    #if DEBUG
+    /// Keep test identities local to the lookup's task, away from the signed-in session.
+    @TaskLocal static var testScopeInputs: ScopeInputs?
+    #endif
+
+    private static var scopeInputs: ScopeInputs {
+        #if DEBUG
+        if let testScopeInputs { return testScopeInputs }
+        #endif
+        return (ServerRegistry.activeServerURLSnapshot, AuthService.shared.profileId, AppleDeviceIdentity.current.id)
+    }
+
     /// The base64 of `server|profile|device` this device's settings belong
     /// to, or nil when any part is missing. Existing installs keep their
     /// settings under this partition, so its format can't change.
     static var currentScopeIdentifier: String? {
-        let serverURL = ServerRegistry.activeServerURLSnapshot.trimmingCharacters(in: .whitespacesAndNewlines)
-        let profileID = AuthService.shared.profileId?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let deviceID = AppleDeviceIdentity.current.id.trimmingCharacters(in: .whitespacesAndNewlines)
+        let inputs = scopeInputs
+        let serverURL = inputs.serverURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        let profileID = inputs.profileID?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let deviceID = inputs.deviceID.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !serverURL.isEmpty, !profileID.isEmpty, !deviceID.isEmpty else { return nil }
         return Data("\(serverURL)|\(profileID)|\(deviceID)".utf8).base64EncodedString()
     }

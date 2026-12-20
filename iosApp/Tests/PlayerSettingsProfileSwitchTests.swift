@@ -87,6 +87,25 @@ final class PlayerSettingsProfileSwitchTests: XCTestCase {
         Choices(PlayerSettings(defaults: defaults, activeScope: { scope }))
     }
 
+    func testDefaultScopeFollowsTheActiveServerAndProfile() throws {
+        try save(first, for: Self.firstViewer)
+        try save(second, for: Self.secondViewer)
+
+        // Supply only the raw identity. The default lookup must find the
+        // independently keyed choices, both at initialisation and on reload.
+        let server = " https://switch-tests.invalid "
+        let settings = PlayerSettings.$testScopeInputs.withValue((server, "first-viewer", "test-device")) {
+            PlayerSettings(defaults: defaults)
+        }
+        XCTAssertEqual(Choices(settings), first)
+
+        PlayerSettings.$testScopeInputs.withValue((server, " second-viewer ", "test-device")) {
+            XCTAssertTrue(settings.reloadIfScopeChanged())
+            XCTAssertEqual(Choices(settings), second)
+            XCTAssertFalse(settings.reloadIfScopeChanged())
+        }
+    }
+
     func testEachViewersOwnSettingsComeBackWhenTheActiveViewerChanges() throws {
         try save(first, for: Self.firstViewer)
         try save(second, for: Self.secondViewer)
