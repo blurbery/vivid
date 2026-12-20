@@ -2398,6 +2398,10 @@ If queued audio runs out during a rebuild, mpv starts that same output again.
 Those tracks never use the compressed sink, so the option does not apply to them; the earlier wording would only have led a tester to expect output replacements that never happen.
 While Volume Boost, Enhanced Dialogue or Night Mode is on, the adapter writes `audio-spdif` empty in both directions, so a crossing changes neither the option nor the output, on any track, and the adapter queues no seek.
 
+The `speed` write can cause a separate seek even when `audio-spdif` keeps the output.
+For `0.4.1`, mpv patch `0050` refreshes queued PCM on a fully seekable source with no timed video ([engine 6.10](lucid-engine-patch-spec.md#610-mpv-speed-changes-with-queued-pcm-and-no-video-0050)).
+The engine queues that seek internally and leaves the adapter’s transport rate alone.
+
 A speed crossing is no longer the only thing that swaps the output.
 Turning the first of those enhancements on at 1x during playback, or the last one off, changes `audio-spdif` in the same way and follows the same rule.
 On an AC-3 or E-AC-3 track the adapter queues `seek 0 relative+exact` just before the `audio-spdif` write and mpv opens a new audio output.
