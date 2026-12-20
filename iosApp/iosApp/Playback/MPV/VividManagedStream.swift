@@ -203,6 +203,7 @@ final class VividManagedStreamReader: NSObject, @unchecked Sendable {
         var responseEnd: Int64 = 0
         var task: URLSessionDataTask?
         var state = TaskState.idle
+        var retriedAhead = false
         var attempts = 0
         var authAttempts = 0
         var retryAt: Double?
@@ -255,6 +256,8 @@ final class VividManagedStreamReader: NSObject, @unchecked Sendable {
     private var lastRequestID = 0
     private var totalSize: Int64?
     private var wholeResponse = false
+    private var acceptedRange = false
+    private var gatewayFailed = false
 
     var supportsSeeking: Bool {
         condition.lock(); defer { condition.unlock() }
@@ -395,7 +398,7 @@ final class VividManagedStreamReader: NSObject, @unchecked Sendable {
 
     func seek(to offset: Int64) -> Int64? {
         condition.lock(); defer { condition.unlock() }
-        guard !cancelled, !wholeResponse, offset >= 0, offset < Int64.max else { return nil }
+        guard !cancelled, !gatewayFailed, !wholeResponse, offset >= 0, offset < Int64.max else { return nil }
         if let totalSize, offset > totalSize { return nil }
         if offset == position { return offset }
         // An unknown-length response may end before the requested offset.
@@ -455,7 +458,7 @@ final class VividManagedStreamReader: NSObject, @unchecked Sendable {
     /// Lucid whose request failed once its back-off has passed. The range
     /// Lucid is waiting on is retried by `read`, which bounds its stall.
     private func scheduleLocked() {
-        guard !cancelled, !wholeResponse else { return }
+        guard !cancelled, !gatewayFailed, !wholeResponse else { return }
         if segments.isEmpty {
             if let totalSize, position >= totalSize { return }
             startLocked(appendSegmentLocked(at: position))
@@ -463,7 +466,9 @@ final class VividManagedStreamReader: NSObject, @unchecked Sendable {
         guard !segments.contains(where: { $0.state == .ended(.fatal) || $0.state == .ended(.authentication) }) else { return }
         let now = ProcessInfo.processInfo.systemUptime
         for segment in segments.dropFirst() where segment.state == .ended(.transient) {
+            guard !segment.retriedAhead else { continue }
             if let retryAt = segment.retryAt, retryAt > now { continue }
+            segment.retriedAhead = true
             segment.attempts += 1
             reconnectCount += 1
             startLocked(segment)
@@ -474,7 +479,7 @@ final class VividManagedStreamReader: NSObject, @unchecked Sendable {
         // starts: only a short or refused range shows where the file ends.
         // Unknown-length replies can be much shorter than a chunk. Do not
         // reserve a new chunk per short reply while earlier bytes are unread.
-        guard totalSize != nil else { return }
+        guard totalSize != nil, validator != nil else { return }
         let limit = maxParallel
         while segments.count(where: { !$0.isFilled }) < limit, let last = segments.last {
             if let totalSize, last.end >= totalSize { break }
@@ -493,6 +498,11 @@ final class VividManagedStreamReader: NSObject, @unchecked Sendable {
     }
 
     private func startLocked(_ segment: Segment) {
+        // A retry or credential refresh can wake after another range got a 421.
+        guard !gatewayFailed else {
+            failLocked(segment, .fatal)
+            return
+        }
         segment.task?.cancel()
         // A forward seek may land beyond a capped or interrupted reply.
         // Skip the gap when the current request has finished.
@@ -590,27 +600,38 @@ final class VividManagedStreamReader: NSObject, @unchecked Sendable {
             failLocked(segment, .fatal)
             return .cancel
         }
+        if http.statusCode == 421 { gatewayFailed = true }
         let contentRange = http.value(forHTTPHeaderField: "Content-Range")
         let result = VividManagedStreamResponse.classify(
             status: http.statusCode, requestedOffset: segment.received,
             contentRange: contentRange, contentLength: http.expectedContentLength, knownTotal: totalSize)
         switch result {
         case .bytes(let total):
-            // Check the entity ourselves too: a restart from the first byte
-            // can legitimately get a 200, and not every origin honours If-Range.
-            // Only a strong tag can become the If-Range validator, but once one
-            // is stored, any later tag (weak included) must name the same file.
-            let tag = http.value(forHTTPHeaderField: "ETag")
-            if let entityTag, let tag, Self.opaqueTag(tag) != entityTag {
-                Self.logger.error("Managed stream refused: the file changed during playback")
+            // Lucid fixes seek_fn at open. Never switch a ranged stream to
+            // sequential mode on a retry or a seek back to byte zero.
+            if acceptedRange, http.statusCode == 200 {
                 failLocked(segment, .fatal)
                 return .cancel
             }
-            if let tag { entityTag = Self.opaqueTag(tag) }
-            if validator == nil, let tag, !tag.hasPrefix("W/") { validator = tag }
-            if http.statusCode == 200 {
-                // Range was ignored. Keep this connection and expose it as
-                // sequential, so Lucid doesn't try to probe the tail by seek.
+            let tag = http.value(forHTTPHeaderField: "ETag")?.trimmingCharacters(in: .whitespaces)
+            if let validator {
+                guard let tag, tag.utf8.elementsEqual(validator.utf8) else {
+                    failLocked(segment, .fatal)
+                    return .cancel
+                }
+            } else if let tag {
+                let opaque = Self.opaqueTag(tag)
+                if let entityTag, opaque != entityTag {
+                    failLocked(segment, .fatal)
+                    return .cancel
+                }
+                entityTag = opaque
+                // A later tag cannot establish the identity of earlier bytes.
+                if !acceptedRange, Self.isStrongTag(tag) { validator = tag }
+            }
+            if http.statusCode == 206 {
+                acceptedRange = true
+            } else {
                 for pending in segments.dropFirst() { cancelLocked(pending) }
                 segments = [segment]
                 wholeResponse = true
@@ -645,6 +666,8 @@ final class VividManagedStreamReader: NSObject, @unchecked Sendable {
     /// Build each hop from scratch. URLSession may copy custom headers such
     /// as X-Emby-Token even when it drops Authorization on an origin change.
     fileprivate func redirect(original: URLRequest, target: URL) -> URLRequest? {
+        condition.lock(); defer { condition.unlock() }
+        guard !cancelled, !gatewayFailed else { return nil }
         guard let origin = original.url, let scheme = target.scheme?.lowercased(),
               ["http", "https"].contains(scheme), target.host != nil,
               target.user == nil, target.password == nil else { return nil }
@@ -656,7 +679,7 @@ final class VividManagedStreamReader: NSObject, @unchecked Sendable {
             request.url = target
             return request
         }
-        guard source.isEmbyOrJellyfin else { return nil }
+        guard source.isEmbyOrJellyfin, scheme == "https" else { return nil }
         // A Location can itself echo the server login. Keep a CDN's own
         // signed query intact, but never forward the provider token.
         let destination = target.absoluteString.removingPercentEncoding ?? target.absoluteString
@@ -681,6 +704,12 @@ final class VividManagedStreamReader: NSObject, @unchecked Sendable {
         guard let segment = segment(for: generation) else { return }
         Self.logger.error("Managed stream refused a redirect to another origin")
         failLocked(segment, .fatal)
+    }
+
+    private static func isStrongTag(_ tag: String) -> Bool {
+        let bytes = tag.utf8
+        return bytes.count >= 2 && bytes.first == 0x22 && bytes.last == 0x22
+            && bytes.dropFirst().dropLast().allSatisfy { $0 == 0x21 || ($0 >= 0x23 && $0 != 0x7f) }
     }
 
     static func opaqueTag(_ tag: String) -> String {

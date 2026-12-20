@@ -443,14 +443,14 @@ final class ManagedStreamReaderTests: XCTestCase {
         }
     }
 
-    func testWeakFormOfTheSameTagStillContinues() {
+    func testStrongTagCannotBecomeWeak() {
         ScriptedOrigin.respond = { request, index in
             if index == 0 { var reply = self.ranged(request); reply.dropAfter = 500_000; return reply }
             return self.ranged(request, etag: "W/\"v1\"")
         }
         let reader = makeReader()
         XCTAssertTrue(reader.open())
-        XCTAssertEqual(readAll(reader), file)
+        XCTAssertNil(readAll(reader))
     }
 
     func testOpenFailsForAMissingSession() {
@@ -661,7 +661,144 @@ final class ManagedStreamReaderTests: XCTestCase {
         reader.cancel()
     }
 
-    func testParallelTasksCancelOnSeekAndTeardown() {
+    func testOnlyStrongInitialTagAllowsReadAhead() {
+        for tag in [nil, "W/\"v1\"", "invalid"] {
+            ScriptedOrigin.reset()
+            ScriptedOrigin.respond = { request, _ in
+                var reply = self.ranged(request)
+                reply.headers["ETag"] = tag
+                return reply
+            }
+            let reader = makeReader(chunkSize: 256 << 10, rampBytes: 1)
+            XCTAssertTrue(reader.open())
+            var byte: UInt8 = 0
+            XCTAssertEqual(reader.read(into: &byte, count: 1), 1)
+            Thread.sleep(forTimeInterval: 0.1)
+            XCTAssertEqual(ScriptedOrigin.requests.count, 1)
+            XCTAssertEqual(readAll(reader), file.dropFirst())
+            reader.cancel()
+        }
+    }
+
+    func testParallelResponseMustRepeatStrongTag() {
+        ScriptedOrigin.respond = { request, index in
+            var reply = self.ranged(request)
+            if index > 0 { reply.headers["ETag"] = nil }
+            return reply
+        }
+        let reader = makeReader(chunkSize: 256 << 10, rampBytes: 1)
+        XCTAssertTrue(reader.open())
+        XCTAssertNil(readAll(reader))
+    }
+
+    func testProviderRejectsSignedHTTPDowngrade() {
+        let target = URL(string: "http://cdn.example/file?signature=abc")!
+        ScriptedOrigin.respond = { request, _ in
+            request.url == self.url ? ScriptedOrigin.Reply(redirect: target) : self.ranged(request)
+        }
+        let source = VividManagedStreamSource(url: url, headers: [:], isEmbyOrJellyfin: true) { nil }
+        let reader = VividManagedStreamReader(source: source, session: session)
+        XCTAssertFalse(reader.open())
+        XCTAssertEqual(ScriptedOrigin.requests.count, 1)
+    }
+
+    func testRangedOpenRejectsWholeRetryAtZero() {
+        ScriptedOrigin.respond = { request, index in
+            if index == 0 { return self.ranged(request) }
+            return ScriptedOrigin.Reply(status: 200, headers: ["ETag": "\"v1\""], body: self.file)
+        }
+        let reader = makeReader()
+        XCTAssertTrue(reader.open())
+        XCTAssertTrue(reader.supportsSeeking)
+        var byte: UInt8 = 0
+        XCTAssertEqual(reader.read(into: &byte, count: 1), 1)
+        XCTAssertEqual(reader.seek(to: 0), 0)
+        XCTAssertNil(readAll(reader))
+        XCTAssertTrue(reader.supportsSeeking)
+    }
+
+    func testGatewayFailureSurvivesSeek() {
+        let chunk = 128 << 10
+        let target = url.appendingPathComponent("redirect")
+        ScriptedOrigin.respond = { request, _ in
+            let offset = self.offset(of: request)
+            if offset == chunk { return ScriptedOrigin.Reply(status: 421) }
+            if offset == 2 * chunk, request.url == self.url {
+                return ScriptedOrigin.Reply(delay: 0.2, redirect: target)
+            }
+            return self.ranged(request)
+        }
+        let reader = makeReader(chunkSize: chunk, rampBytes: 1)
+        XCTAssertTrue(reader.open())
+        var byte: UInt8 = 0
+        XCTAssertEqual(reader.read(into: &byte, count: 1), 1)
+        // Wait for the 421 and the later same-origin redirect on a sibling.
+        let deadline = Date().addingTimeInterval(3)
+        while Date() < deadline {
+            let drained = Mutex(false)
+            let checked = expectation(description: "Checked outstanding gateway requests")
+            session.getAllTasks { tasks in
+                drained.withLock { $0 = tasks.isEmpty }
+                checked.fulfill()
+            }
+            wait(for: [checked], timeout: 1)
+            if drained.withLock({ $0 }) { break }
+            Thread.sleep(forTimeInterval: 0.02)
+        }
+        XCTAssertTrue(ScriptedOrigin.requests.map(offset(of:)).contains(2 * chunk))
+        XCTAssertFalse(ScriptedOrigin.requests.contains { $0.url == target })
+        let count = ScriptedOrigin.requests.count
+        XCTAssertNil(reader.seek(to: Int64(2 * chunk)))
+        XCTAssertNil(reader.seek(to: 2_000_000))
+        XCTAssertNil(readAll(reader))
+        XCTAssertEqual(ScriptedOrigin.requests.count, count)
+    }
+
+    func testSpeculativeRetryStopsUntilDemand() {
+        let chunk = 128 << 10
+        var failures = 0
+        ScriptedOrigin.respond = { request, _ in
+            if self.offset(of: request) == chunk, failures < 3 {
+                failures += 1
+                return ScriptedOrigin.Reply(status: 503)
+            }
+            return self.ranged(request)
+        }
+        let reader = makeReader(chunkSize: chunk, rampBytes: 1)
+        XCTAssertTrue(reader.open())
+        var byte: UInt8 = 0
+        for _ in 0..<24 {
+            XCTAssertEqual(reader.read(into: &byte, count: 1), 1)
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        XCTAssertEqual(ScriptedOrigin.requests.map(offset(of:)).filter { $0 == chunk }.count, 2)
+        XCTAssertEqual(readAll(reader), file.dropFirst(24))
+    }
+
+    func testTeardownCancelsAllActiveRanges() {
+        ScriptedOrigin.respond = { request, index in
+            var reply = self.ranged(request)
+            if index > 0 { reply.delay = 5 }
+            return reply
+        }
+        let reader = makeReader(chunkSize: 128 << 10, rampBytes: 1)
+        XCTAssertTrue(reader.open())
+        var byte: UInt8 = 0
+        XCTAssertEqual(reader.read(into: &byte, count: 1), 1)
+        let deadline = Date().addingTimeInterval(2)
+        while ScriptedOrigin.requests.count < 4, Date() < deadline { Thread.sleep(forTimeInterval: 0.01) }
+        let done = expectation(description: "All delayed requests cancelled")
+        session.getAllTasks { tasks in
+            let running = tasks.filter { $0.state == .running }
+            XCTAssertGreaterThanOrEqual(running.count, 3)
+            reader.cancel()
+            XCTAssertTrue(running.allSatisfy { $0.state == .canceling || $0.state == .completed })
+            done.fulfill()
+        }
+        wait(for: [done], timeout: 2)
+    }
+
+    func testParallelTasksCancelOnSeek() {
         ScriptedOrigin.respond = { request, index in
             var reply = self.ranged(request)
             if index > 0 { reply.delay = 5 }
@@ -790,6 +927,7 @@ final class ManagedStreamReaderTests: XCTestCase {
                 let spec = try VividLoadSpec(directURL: XCTUnwrap(URL(string: address)), headers: [:],
                                              startPosition: 0, audioOnly: false, nativeHLS: !offer.direct,
                                              isGrowingStream: offer.isGrowingStream, panelIsInHDRMode: false)
+                XCTAssertEqual(spec.options.readsStoredFile, address.hasSuffix("?Static=true"))
                 XCTAssertEqual(spec.options.managedHTTPReader,
                                flag == "none" && address == "https://media.example/file?Static=true")
             }
@@ -821,7 +959,7 @@ final class ManagedStreamReaderTests: XCTestCase {
         XCTAssertNil(R.ContentRange("bytes 9-1/100"))
         XCTAssertEqual(R.ContentRange("bytes 10-99/100")?.end, 99)
         XCTAssertFalse(VividManagedStreamSource.isEligible(URL(string: "http://lan.example/stream")!))
-        XCTAssertFalse(VividManagedStreamSource.isEligible(URL(string: "http://192.168.0.21/stream")!))
+        XCTAssertFalse(VividManagedStreamSource.isEligible(URL(string: "http://192.0.2.21/stream")!))
         XCTAssertTrue(VividManagedStreamSource.isEligible(url))
         XCTAssertTrue(VividManagedStreamSource.isEligible(URL(string: "http://127.0.0.1:49152/token/stream")!),
                       "Silo's direct path serves its gateway on the loopback")

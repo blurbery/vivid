@@ -172,7 +172,7 @@ The simulator tests cover these rules with sample data.
 Live Emby delivery and playback from an alert remain unverified.
 
 `EmbyPlayback` negotiates through `/Items/{id}/PlaybackInfo`, converts audio ordinals to Emby stream indices, and supplies direct-file or HLS inputs to Lucid Engine.
-Vivid's [managed reader](player-engine.md#buffering-and-quality) fetches HTTPS direct-play files in parallel ranges and follows media redirects to other origins without Emby credentials.
+Vivid's [managed reader](player-engine.md#buffering-and-quality) fetches HTTPS direct-play files in parallel when the length is known and the first range has a strong ETag, and follows media redirects to other HTTPS origins without Emby credentials.
 Lucid reads transcodes, plain HTTP and sources marked as live or still recording.
 If the reader cannot restore a dropped connection, Vivid reopens the stream at the same point, usually with the same session.
 A server now reached at another address gets a new session instead, and a reopen that doesn't play ends at Retry.

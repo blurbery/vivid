@@ -610,11 +610,14 @@ Settings shows Automatic buffering and omits the unused lossless-audio toggle.
 Direct play of a stored file is read by Vivid rather than Lucid's own HTTP reader: Silo's original file over HTTPS or through the direct path's loopback gateway, and Emby or Jellyfin direct play over HTTPS.
 Lucid opens a `vividstream://` source through libmpv's stream callbacks, and Vivid asks the server for ranges with the current login.
 Silo redirects stay on the same origin.
-Emby and Jellyfin can redirect media to another HTTP or HTTPS origin, where Vivid sends only the range, validator and encoding preferences, without account headers, cookies or saved credentials.
+Emby and Jellyfin can redirect media to another HTTPS origin, where Vivid sends only the range, validator and encoding preferences, without account headers, cookies or saved credentials.
 Vivid refuses a redirect that repeats the account token in the destination.
 An Emby or Jellyfin credential refusal ends the read without trying Silo's token refresh.
 A Silo token refreshed by progress reporting reaches the live stream without a reload, an expired token is refreshed and the read resumes at the same byte, and a dropped connection reconnects at the first byte not yet received.
-`If-Range` and size checks refuse a file that changed mid-stream rather than splicing two versions.
+Parallel reads require a known length and a strong ETag on the first range.
+Vivid sends that tag in `If-Range` and refuses any later range with a missing, weak or different tag.
+Without a strong opening tag, Vivid requests one range at a time and checks the length and any available tags.
+Those checks can miss a same-length replacement without a reliable tag.
 Vivid fetches the file in closed 8 MiB ranges, up to four at once, and never more than 64 MiB ahead of Lucid, then hands Lucid the bytes in order.
 One request reads one stretch of the file on the server, so a single connection is capped by how fast the server's storage returns one sequential read.
 On 20 December 2026 a Silo server whose media sits on a shared network mount read a 4K Dolby Vision remux (74 Mbit/s video) at 106 to 114 Mbit/s with one reader, and single 8 MiB reads stalled for up to 9.8 seconds; four readers together read 353 Mbit/s.
@@ -624,16 +627,19 @@ A seek forward into ranges already fetched or on their way keeps them.
 If a capped or interrupted response stops short of the target, the next request starts at the target.
 Only bytes delivered to Lucid reset the stall deadline.
 Vivid retries a transient failure from the first missing byte after 250 ms, doubling the delay up to four seconds.
-It stops retrying a stalled head range after 45 seconds without progress.
+A range ahead of Lucid gets one retry, then waits until Lucid needs it.
+Vivid stops retrying a stalled head range after 45 seconds without progress.
 A file of unknown length uses one range at a time and reuses only bytes already received on a forward seek.
 When a 206 response extends beyond the requested range, Vivid keeps only the range and ends the request.
 If the server ignores the first range and returns the whole file with a 200, Vivid reads that response sequentially without seeking.
 The reader pauses the transfer and waits for space when its buffer fills, on a session private to that reader.
-A 200 at a non-zero offset fails the read because the bytes may belong to a different file.
+Once a range has been accepted, a 200 fails the read even at byte zero because Lucid has already registered a seekable stream.
 It used to read one open-ended request, ended at 64 MiB and restarted at 16 MiB, and before that it suspended the request, but URLSession kept delivering a fast transfer after `suspend()`, so on a fast link one stream could take in gigabytes and the system closed the app for low memory.
 Stopping the player cancels every read straight away, including one still connecting. libmpv can still cancel a stream for a moment after closing it, so each stream's handle is a number Vivid never reuses rather than the reader's address, and that late cancel finds nothing instead of a released reader.
 Plain-HTTP servers on the network, server HLS, transcodes and sources Emby or Jellyfin flags as live or still recording keep Lucid's own HTTP reader, and downloads are read from the device.
-For a stored file that Lucid's reader serves over the network (from a plain-HTTP server, or with the managed reader turned off) it gives a stalled connect or read 30 seconds rather than mpv's default minute (`network-timeout`); server streams keep the minute, so a slow transcoded segment isn't skipped.
+For a stored file that Lucid's reader serves over the network (from a plain-HTTP server, or with the managed reader turned off) it gives a stalled connect or read 30 seconds rather than mpv's default minute (`network-timeout`).
+That includes a growing Emby or Jellyfin direct-play source whose URL keeps `Static=true`.
+Server HLS keeps the minute so a slow transcoded segment isn't skipped.
 mpv's file reader already reconnects a dropped file at the first byte not yet read; Vivid adds the same reconnect for server HLS (`stream-lavf-o` `reconnect=1,reconnect_delay_max=7`), except on Silo's direct path.
 If a stream still ends early, it's opened again at the playback position: the same route for a Silo plan, server HLS included (a progressive remux is re-anchored instead, and the direct path replans), and the same stream for Emby, Jellyfin and other URL streams; downloads are never reopened; see [Dropped connections](../playback/architecture.md#dropped-connections).
 Setting the `vivid.experiment.managedStreamReader` user default to false returns these streams to Lucid's reader.
