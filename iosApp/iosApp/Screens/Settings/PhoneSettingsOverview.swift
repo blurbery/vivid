@@ -288,7 +288,7 @@ struct SettingsOverviewStage: View {
                 .modifier(SettingsStageBackground())
         }
         .offset(y: -scroll * 0.5)
-        .opacity(max(0, 1 - scroll / 210))
+        .opacity(max(0.0, 1.0 - Double(scroll) / 210.0))
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }

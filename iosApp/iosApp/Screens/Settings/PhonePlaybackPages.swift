@@ -63,7 +63,12 @@ extension SettingsView {
                 ?? String(localized: "\(seconds) seconds before end")
         }
 
+        // Split so older compilers type-check the page in reasonable time.
         var body: some View {
+            filmFollowsThemeMusicAndEpisodes(filmFollowsStreamingAndAudio(page))
+        }
+
+        @ViewBuilder private var page: some View {
             let scope = HomeSettingsCopy.local
             HomeSettingsContent(header: SettingsPageHeader(
                 title: "Playback", subtitle: "Playback, buffering, and episode preferences saved on this device.",
@@ -80,6 +85,10 @@ extension SettingsView {
                 resetSection
             }
             .settingsFilmStage(film)
+        }
+
+        private func filmFollowsStreamingAndAudio(_ content: some View) -> some View {
+            content
             .onChange(of: TVSavedAccountStore.shared.activeID) { showsReset = false }
             .onChange(of: model.qualityPresetID) { filmMode = .quality }
             .onChange(of: model.backgroundPlaybackEnabled) { filmMode = .quality }
@@ -89,6 +98,10 @@ extension SettingsView {
             .onChange(of: model.volumeBoostEnabled) { filmMode = .audio }
             .onChange(of: model.volumeBoostPercent) { filmMode = .audio }
             .onChange(of: model.enhancedDialogueEnabled) { filmMode = .audio }
+        }
+
+        private func filmFollowsThemeMusicAndEpisodes(_ content: some View) -> some View {
+            content
             .onChange(of: model.nightModeEnabled) { filmMode = .audio }
             .onChange(of: model.themeMusicEnabled) { filmMode = .themeMusic }
             .onChange(of: model.themeMusicVolumePercent) { filmMode = .themeMusic }
