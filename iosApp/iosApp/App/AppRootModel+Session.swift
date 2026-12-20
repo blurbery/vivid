@@ -48,6 +48,9 @@ extension AppRootModel {
     }
 
     func activeProfileChanged() async {
+        // First, and before anything waits: the theme music, a details page
+        // and the next player all read these for the new profile.
+        reloadPlayerSettings()
         #if os(iOS)
         episodeAlertsSessionChanged()
         #endif
@@ -65,6 +68,9 @@ extension AppRootModel {
         // requests back; nothing server-scoped may run before it commits.
         guard await HTTPClient.shared.waitForRequestDispatchOpen(), !Task.isCancelled else { return }
         await TokenStore.shared.switchActiveServer(serverId: ServerRegistry.shared.activeServerId ?? "")
+        // The settings are kept per server too, and a profile can carry the
+        // same ID on both.
+        reloadPlayerSettings()
         #if os(iOS)
         HomeScreenSurfaces.viewerMayHaveChanged()
         #endif

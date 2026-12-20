@@ -470,6 +470,7 @@ Audio Delay, from −2000 to +2000 ms in 50 ms steps, is set only in the player 
 Settings > Playback > Theme Music, right after Audio, holds Play Theme Music, on by default, and its Volume, from 5% to 100% with 30% as the default.
 iPhone and iPad set the volume with a slider in 5% steps, and Apple TV with a menu of 10% steps that shows the nearest step for any other saved value.
 Both are saved per device and profile like the other playback preferences, and Reset Playback Settings on iPhone and iPad turns Theme Music back on at 30%.
+Vivid reads the playback preferences again as soon as the server or profile changes, on iPhone, iPad and Apple TV, so a details page, the theme music and the next video follow the new viewer's quality, theme music and spoiler choices without Settings or the player being opened first.
 While it is on, a movie, series, season or episode page plays the title's theme song from the server (Silo, Emby or Jellyfin) quietly in the background, as described in [Detail pages and validation](../app-design.md#detail-pages-and-validation).
 The Intro & Credit Skipper toggle controls the public TheIntroDB and IntroDB lookups, with separate automatic intro/credit skip switches that stay available while it is off.
 Hide Episode Spoilers, off by default, blurs the preview and scrambles the description of episodes after the viewer’s current position, keeping the episode title readable, in the series, season and episode page lists on iPhone, iPad and Apple TV, for Silo, Emby and Jellyfin alike.

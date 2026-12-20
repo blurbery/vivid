@@ -104,6 +104,8 @@ final class PlayerSettings {
     nonisolated(unsafe) static let shared = PlayerSettings()
 
     private let defaults: UserDefaults
+    /// The scope the values in memory were last read for.
+    @ObservationIgnored private var loadedScopeID: String?
 
     // MARK: - Quality
 
@@ -422,6 +424,22 @@ final class PlayerSettings {
         return .refreshed
     }
 
+    /// Load the active scope's settings, unless the values in memory were
+    /// already read for it. Called when the server or profile may have
+    /// changed, which on Apple TV nothing else follows with a reload.
+    ///
+    /// Without a scope (no server, or no profile chosen yet) there is nothing
+    /// to load: the values in memory stay until a profile is active.
+    /// - Returns: Whether the settings were read again.
+    @discardableResult
+    @MainActor
+    func reloadIfScopeChanged(to scopeID: String? = PlayerSettings.currentScopeIdentifier) -> Bool {
+        guard let scopeID, scopeID != loadedScopeID else { return false }
+        loadSavedSettings()
+        loadedScopeID = scopeID
+        return true
+    }
+
     // MARK: - Setters
 
     /// Set the quality from an ``ApplePlaybackQuality`` id, as the in-player
@@ -577,6 +595,7 @@ final class PlayerSettings {
         subtitleUsesDeviceAppearanceOverride = savedBool(Keys.subtitleUsesDeviceAppearanceOverride, default: false)
         subtitleMatchesSystemAppearance = savedBool(Keys.subtitleMatchesSystemAppearance, default: false)
         subtitleAppearance = SubtitleAppearance.decode(from: savedString(Keys.subtitleAppearance))
+        loadedScopeID = Self.currentScopeIdentifier
     }
 
     /// The reset state for one scope. `maxBitrateKbps` is removed, as
