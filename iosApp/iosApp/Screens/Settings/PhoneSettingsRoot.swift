@@ -87,7 +87,9 @@ extension SettingsView {
         .settingsListChrome()
         .navigationTitle("")
         .environment(\.colorScheme, .dark)
-        .overlay { duoProfileStrip }
+        // Pinned to the top: with the keyboard up, a long column runs under
+        // it rather than being centred up over the strip's X.
+        .overlay(alignment: .top) { duoProfileStrip }
         .modifier(PhoneSavedProfilesSync(isActive: duoSideStrip == nil))
         .navigationDestination(item: $editor) { target in
             PhoneSavedProfilesScreen.AccountEditor(accountID: target.accountID)

@@ -103,7 +103,9 @@ extension SettingsView {
                 overviewScroll = max(0, offset)
             }
         }
-        .overlay { duoProfileStrip }
+        // Pinned to the top: with the keyboard up, a long column runs under
+        // it rather than being centred up over the strip's X.
+        .overlay(alignment: .top) { duoProfileStrip }
         .navigationTitle("")
         .toolbar {
             ToolbarItem(placement: .principal) {

@@ -14,7 +14,8 @@ enum SettingsStagePalette {
 
 /// What the Settings miniature of Home draws: this profile's own Spotlight
 /// slides, Home rows, captions and tab bar, read from what Home has already
-/// saved. It never asks the server for anything.
+/// saved. When nothing is saved in memory, it falls back to Home's snapshot
+/// on disk, then joins Home's own request for its rows.
 @MainActor
 @Observable
 final class SettingsMiniatureModel {
@@ -33,6 +34,7 @@ final class SettingsMiniatureModel {
     func start() {
         owners += 1
         load()
+        refillIfEmpty()
         guard clock == nil, !UIAccessibility.isReduceMotionEnabled else { return }
         clock = Task { [weak self] in
             while !Task.isCancelled {
@@ -51,6 +53,29 @@ final class SettingsMiniatureModel {
     func stop() {
         clock?.cancel()
         clock = nil
+        refill?.cancel()
+        refill = nil
+    }
+
+    /// Fetching Home's rows for an empty preview, at most one at a time.
+    @ObservationIgnored private var refill: Task<Void, Never>?
+
+    /// Home's rows in memory go whenever the profile or server changes or a
+    /// watched change drops them, and come back only when Home loads again,
+    /// which can be after Settings opens. Home's snapshot on disk fills them
+    /// first; failing that, this joins Home's request, so the preview
+    /// doesn't stay empty until Home next loads.
+    private func refillIfEmpty() {
+        guard saved.isEmpty, refill == nil else { return }
+        TVHomeMetadataCache.shared.hydrate()
+        load()
+        guard saved.isEmpty else { return }
+        refill = Task { [weak self] in
+            _ = try? await StartupContentPrefetcher.fetchHomeSections()
+            guard let self, !Task.isCancelled else { return }
+            refill = nil
+            if owners > 0 { load() }
+        }
     }
 
     /// Home's saved rows, less any Home Cache cleared while they were shown.
