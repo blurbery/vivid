@@ -66,7 +66,7 @@ The video surface, Match Content and EDR, external displays and lifecycle observ
 Console lines from the bridge start with `[VividPlayerCore]`.
 
 With this bridge and Lucid Engine 0.1.0, the complete iOS simulator suite (as a normal and as an optimised build) and the Apple TV simulator suite pass in CI, and both apps build for devices.
-The app now pins release 0.4.0 ([Builds](#builds)).
+The app now pins release 0.4.1 ([Builds](#builds)).
 The full device checklists in bridge section 16.3 and patch specification sections 9.5, 12.7, 13.7 and 14.2 remain outstanding.
 
 ### The end of a title
@@ -92,7 +92,7 @@ Non-unit playback speed switches to PCM before applying the tempo change and res
 On AC-3 and E-AC-3 tracks each switch first seeks in place, so Lucid drops the audio already queued for the old output.
 Otherwise it plays that queue out, several seconds over AirPlay, with the picture held, then shows the picture without sound until it catches up.
 While Volume Boost, Enhanced Dialogue or Night Mode is on, AC-3 and E-AC-3 are decoded at every speed, so the adapter requests no output switch or seek for a speed change; see [Volume Boost and Enhanced Dialogue](#volume-boost-and-enhanced-dialogue).
-For fully seekable PCM with no timed video, the source series adds a separate [engine refresh](../playback/lucid-engine-patch-spec.md#610-mpv-speed-changes-with-queued-pcm-and-no-video-0050) on speed changes.
+For fully seekable PCM with no timed video, Lucid Engine 0.4.1 adds a separate [engine refresh](../playback/lucid-engine-patch-spec.md#610-mpv-speed-changes-with-queued-pcm-and-no-video-0050) on speed changes.
 Turning the first of them on, or the last off, during playback makes the same switch as a speed change; see [Changing audio settings during playback](#changing-audio-settings-during-playback).
 [Audio Delay](#audio-delay) only reschedules the picture and changes nothing in the audio path.
 
@@ -181,7 +181,7 @@ The player's Audio popover on iPhone and iPad and the Audio tab of the Apple TV 
 The filters share one FFmpeg graph in mpv's `af`, written as a single `lavfi=[...]` entry.
 Its stages run in a fixed order, and each is present only when the engine has its filter: Enhanced Dialogue's `firequalizer` while Enhanced Dialogue is on, Night Mode's `acompressor` while Night Mode is on, then the `alimiter`, while Volume Boost is on (applying the boost) or Night Mode is on (at `level_in=1.0000` when Volume Boost is off).
 Every stage takes any channel layout and keeps the channel count, and the compressor and limiter turn every channel down together, so a surround mix keeps its balance.
-Lucid Engine 0.4.0, which the app pins, has all three; 0.2.0 and earlier have `firequalizer` but neither `acompressor` nor `alimiter`.
+Lucid Engine 0.4.1, which the app pins, has all three; 0.2.0 and earlier have `firequalizer` but neither `acompressor` nor `alimiter`.
 See [Filters the engine has](#filters-the-engine-has).
 
 - **Volume Boost** raises the signal by 20·log10(level/100): +1.94, +3.52, +4.86 and +6.02 dB, so 200% doubles the signal level.
@@ -256,7 +256,7 @@ The saved value is kept, so it applies once the app links an engine that has the
 
 Lucid Engine's FFmpeg enables an explicit list of filters.
 Release 0.3.0 was the first with `alimiter` and `acompressor`, which the [engine pipeline](lucid-engine-build.md#differences-from-todays-binaries) enables.
-Both filters remain in the pinned release, 0.4.0.
+Both filters remain in the pinned release, 0.4.1.
 
 mpv builds a `lavfi` graph only when playback starts and disables the whole graph when it names a missing filter, so Vivid checks before it puts a filter in a graph.
 The C shim in `iosApp/CShims/VividAudioFilterC/` provides `vivid_audio_filter_available(name)`, which calls `avfilter_get_by_name` in the linked libavfilter.
@@ -264,7 +264,7 @@ The C shim in `iosApp/CShims/VividAudioFilterC/` provides `vivid_audio_filter_av
 The adapter and `PlayerSettings.audioCapabilities` both start from that value.
 The adapter's copy is private state that nothing outside it writes.
 Tests replace only `PlayerSettings.audioCapabilities`, and the `VividMPVAudio` functions take a `capabilities:` argument, which is how `AudioEngineOptionsTests` covers engines with and without the filters.
-With Lucid Engine 0.4.0 the limiter and Night Mode are available: when Volume Boost is turned on it moves into the graph's `alimiter`, and Night Mode is offered, off until it is turned on.
+With Lucid Engine 0.4.1 the limiter and Night Mode are available: when Volume Boost is turned on it moves into the graph's `alimiter`, and Night Mode is offered, off until it is turned on.
 With an engine without the filters (0.2.0 and earlier) Volume Boost is `volume-gain`, Enhanced Dialogue is its `firequalizer` graph, and Night Mode is not offered.
 
 ### Audio Delay
@@ -676,8 +676,8 @@ See [track and subtitle ownership](../playback/architecture.md#tracks-subtitles-
 
 ## Builds
 
-Both platform specs pin [`blurbery/lucid-engine`](https://github.com/blurbery/lucid-engine) at `f2844bc893279511716366720542764b4a9d2658`, the commit of its release [`0.4.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.4.0), and link its `LucidEngine` product.
-Vivid's [engine pipeline](../../engine) built the package at `06e02d83` in run 50548313906.
+Both platform specs pin [`blurbery/lucid-engine`](https://github.com/blurbery/lucid-engine) at `6b5a1066e6cf88dd43a6f793235bd7da7e293e3a`, the commit of its release [`0.4.1`](https://github.com/blurbery/lucid-engine/releases/tag/v0.4.1), and link its `LucidEngine` product.
+Vivid's [engine pipeline](../../engine) built the package at `0b3cec08` in run 50564079958.
 It built mpv 0.41.0, FFmpeg 8.0.1, libass 0.17.5, dav1d, libdovi and their supporting libraries from upstream source with Vivid's patches.
 The one prebuilt part is the Rust standard library inside libdovi, from the Rust project's pinned `rust-std` archives.
 mpv and FFmpeg are LGPL-2.1-or-later as built.

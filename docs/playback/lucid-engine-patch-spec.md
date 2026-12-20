@@ -3037,7 +3037,7 @@ LGPL-2.1-or-later, like the file.
 
 ### 6.10 mpv: speed changes with queued PCM and no video (`0050`)
 
-Patch `0050` targets `0.4.1` and is absent from `0.4.0`.
+Patch `0050` ships in `0.4.1` and is absent from `0.4.0`.
 With no timed video, `handle_playback_time` takes the position from `playing_audio_pts`, which subtracts the output delay multiplied by the current audio speed from `last_out_pts`.
 That speed applies to new samples, but the device and software queues still hold samples timed at the old speed.
 With a queue of D seconds at 1x, a change to 0.5x moves the reported time forward by 0.5D and a change from 0.5x to 2x moves it back by 1.5D for the same queue.
@@ -3288,7 +3288,7 @@ All six are now in place: items 1 to 4 as per-slice checks, and items 5 and 6 as
 ### 8.7 Install, package and the old workflows
 
 > [!NOTE]
-> **Status:** the app pins release `0.4.0` of `blurbery/lucid-engine`, with 18 static media frameworks and the separate dynamic `VDC` framework (14.3).
+> **Status:** the app pins release `0.4.1` of `blurbery/lucid-engine`, with 18 static media frameworks and the separate dynamic `VDC` framework (14.3).
 > The install script and the old audio-driver and experiment workflows have been removed, and `scripts/ci/check-engine-package-pin.py` checks the pin.
 > The original packaging requirements below predate the smaller build in 14.3.
 
@@ -3307,7 +3307,7 @@ All six are now in place: items 1 to 4 as per-slice checks, and items 5 and 6 as
 ### 8.8 Switch-over notes
 
 What changes for Vivid's other code when the app first links the pipeline's builds.
-The app first linked them through release `0.1.0` and now links release `0.4.0`; the install script was removed rather than updated.
+The app first linked them through release `0.1.0` and now links release `0.4.1`; the install script was removed rather than updated.
 
 - **Install script.**
   `scripts/release/use-patched-libmpv.sh` must install every framework the pipeline builds (8.7), not Libmpv alone, and must use the pipeline's slice identifiers, `ios-arm64` (unchanged), `tvos-arm64` (instead of `tvos-arm64_arm64e`), `ios-arm64-simulator` and `tvos-arm64-simulator`, and the new package's artefact path instead of the previous third-party package's folder under `SourcePackages/artifacts/`.
@@ -4289,7 +4289,7 @@ Everything they protected is restated as behaviour in 9.3, and section 9.4 adds 
    Closed: both have been removed.
    Removing `scripts/tests/compressed-audio-recovery-tests.py` and `.github/workflows/mpv-audio-driver.yml` needs the dirty side or blurbery (10.4).
 2. **Linking the pipeline's builds.**
-   Closed with release `0.1.0`: the app pins a release of `blurbery/lucid-engine`, now `0.4.0`, which serves every framework the pipeline builds (8.7, 13.5), and the install script has been retired (8.7, 8.8).
+   Closed with release `0.1.0`: the app pins a release of `blurbery/lucid-engine`, now `0.4.1`, which serves every framework the pipeline builds (8.7, 13.5), and the install script has been retired (8.7, 8.8).
    Vivid's mpv `0002` already links (`546e11f`), and the pipeline checks linkability on every slice (`ad498b4`, 8.5).
 3. **libass threading.**
    The libass series restores today's cost on static events (13.4), but rendering stays on one thread.
@@ -4898,7 +4898,7 @@ Device check 46 decides.
   They are static frameworks, so the identifiers do not reach the app.
 - **Package.**
   `blurbery/lucid-engine`, a Swift package of binary targets that serves the pipeline's frameworks.
-  Vivid's app pins its release `0.4.0`.
+  Vivid's app pins its release `0.4.1`.
 
 ### 13.6 Names
 
