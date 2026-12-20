@@ -225,7 +225,8 @@ The new engine has no MoltenVK context and rejects `gpu-context=moltenvk`; it mu
   What the engine does depends on the track:
   - on an AC-3 or E-AC-3 track the crossing switches between passthrough and decoded PCM, so the chain is rebuilt and mpv closes the AO and opens a new one, which starts again from `init` (3.1);
   - on any other track (DTS, TrueHD, AAC and the rest, decoded to PCM either way) the write changes nothing since mpv patch `0019` when it meets every condition of 6.9, not the codec alone: mpv runs the write's callback at once (true of every property write, so of the adapter's), the track does not come from a timeline, decoding runs on the player thread, and the new list (`ac3,eac3` or empty) selects no passthrough decoder for its codec.
-    Then the decoder, the filters, the AO and everything it has queued stay, with no rebuild, no `audio-reconfig` event, no `init`, no driver `reset`, no fresh sink and no `start` or `start-fresh` edge.
+    For that `audio-spdif` write the decoder, the filters, the AO and everything it has queued stay, with no rebuild, no `audio-reconfig` event, no `init`, no driver `reset`, no fresh sink and no `start` or `start-fresh` edge.
+    The separate `speed` write can still reset queued PCM on audio-only playback (6.10).
     A write that misses a condition rebuilds the chain on the same AO, as every such write does in releases up to `0.3.0` (mpv's default weak gapless handling keeps the AO, since the output format does not change), and the picture then stands until the audio queued before the write has played (6.9).
     This includes timelines such as a Matroska file with ordered chapters, and any title with a separate audio decoder thread.
   - on an AC-3 or E-AC-3 track that mpv decodes because passthrough failed (3.4.13), the chain is rebuilt as upstream does, to try passthrough again.
@@ -602,7 +603,7 @@ On tvOS only `AVPlayer` renders the Atmos objects carried in E-AC-3 (as Dolby MA
 
 Whenever mpv reopens the audio output (a reload, a fallback, or a change of output format), a new AO starts from `init`.
 Vivid's speed changes cause that at every crossing of 1x on an AC-3 or E-AC-3 track, where passthrough and decoded PCM swap, so everything below starts again from `init` at each such crossing, on every route.
-On any other track a crossing keeps the same AO (1.7): no `init`, no `reset`, no fresh sink and no `start-fresh` edge.
+Except for the audio-only refresh in 6.10, on any other track a crossing keeps the same AO (1.7): no `init`, no `reset`, no fresh sink and no `start-fresh` edge.
 In releases up to `0.3.0` the crossing rebuilds mpv's decoder and filter chain on that AO, with at most one plain `start` if mpv's queue ran dry meanwhile.
 Since mpv patch `0019` a crossing that meets the conditions in 6.9 skips the rebuild and has no `start` edge.
 Timelines and threaded audio decoders still rebuild.
@@ -2980,7 +2981,8 @@ Audio already in the AO plays at the speed it was written at, while `update_avsy
 With a queue of `B` seconds written at the old speed, the next frame waits `B * (1 - old/new)` when the speed rises (measured: 1.1 to 1.3 s from 1x to 1.5x, 1.9 s to 2x), and when it falls the frames come early by `B * (old/new - 1)` (measured `avsync`: 1.8 s from 1.5x, 3.7 s from 2x), until that queue has played.
 Neither is a fault in the arithmetic: the audio in the queue cannot change speed, so only dropping it makes a speed change immediate and in sync.
 A `seek 0 relative+exact` queued before the `speed` write does that (hold 0.05 to 0.06 s, `avsync` 0.000 in the host measurements).
-The adapter owns that choice (1.7); the engine does not seek on a speed change.
+The adapter owns that choice for video playback (1.7).
+For audio-only playback see 6.10.
 
 **Threaded decoder vectors.**
 Run [the host client](../../engine/tests/audio_spdif_vectors.c) against a macOS build of the patched libmpv and a single-track AAC file.
@@ -3032,6 +3034,32 @@ These are host measurements (see check 90 of 14.2 for the device procedure).
 
 Upstream mpv does not contain this change.
 LGPL-2.1-or-later, like the file.
+
+### 6.10 mpv: speed changes with queued PCM and no video (`0050`)
+
+Patch `0050` targets `0.4.1` and is absent from `0.4.0`.
+With no timed video, `handle_playback_time` takes the position from `playing_audio_pts`, which subtracts the output delay multiplied by the current audio speed from `last_out_pts`.
+That speed applies to new samples, but the device and software queues still hold samples timed at the old speed.
+With a queue of D seconds at 1x, a change to 0.5x moves the reported time forward by 0.5D and a change from 0.5x to 2x moves it back by 1.5D for the same queue.
+Patch `0019` exposes this on the first change by retaining the last written timestamp across the `audio-spdif` write.
+The earlier rebuild invalidated that timestamp but could keep the output queue, so a later speed write could still miscount it.
+
+In `player/command.c` a change of speed queues an exact absolute seek to the position known before the update.
+It requires a fully seekable demuxer, no video chain or only sparse video such as cover art, a PCM output with a known written timestamp, a known position, audio short of EOF and no queued seek.
+The seek discards the old queue and refills it at the requested speed.
+An existing seek takes priority.
+Until the refresh runs, `playing_audio_pts` returns the existing playback timestamp so a client reading `audio-pts` immediately after the speed write cannot see the old queue at the new speed.
+On a return to 1x from PCM on an audio-only AC-3 or E-AC-3 track, the adapter can request its own seek for the subsequent output switch after the refresh has run.
+The guard checks the demuxer’s seek flags.
+Unseekable and partially seekable live sources retain upstream behaviour, including the risk of a clock jump.
+A live event or growing recording that advertises full seeking can still qualify.
+In `audio/out/buffer.c` every push PCM device reset that calls the driver’s reset function clears the saved pre-pause state under the output lock.
+Otherwise a restart while paused reads the delay of discarded samples until Play, and a second change can seek to the wrong time.
+
+The [host vectors](../../engine/tests/audio_speed_vectors.c) use a two-second null device buffer and mono PCM in Matroska.
+They change from 1x to 0.5x, pause, then apply 2x either before Play or 100 ms after it, covering the adapter's asynchronous writes.
+Check the paused position, backwards movement through restart and two seconds of playback once the clock advances.
+See the [build guide](../cores/lucid-engine-build.md#patch-series) for commands.
 
 ## 7. Dropped patches, omissions and deliberate differences
 
@@ -3488,7 +3516,7 @@ Update `THIRD_PARTY_NOTICES.md`, `iosApp/Resources/OpenSourceLicenses/README.txt
   Nothing beyond 3.4.3's list is configured on the player, asset, item or content-information request, and the item keeps AVFoundation's default automatically loaded keys (`duration`) (12.1).
 - A26.
   Crossing 1x replaces the AO only on an AC-3 or E-AC-3 track.
-  On a decoded track the same AO carries on, with no `reset`, no fresh sink and no `start-fresh`: through mpv's decoder rebuild in releases up to `0.3.0`, and since mpv patch `0019` with no rebuild when the write meets the conditions of 6.9 (it still rebuilds, on the same AO, for a timeline, a threaded decoder or a queued write) (1.7, 3.1, 6.9).
+  Except for the audio-only refresh in 6.10, on a decoded track the same AO carries on, with no `reset`, no fresh sink and no `start-fresh`: through mpv's decoder rebuild in releases up to `0.3.0`, and since mpv patch `0019` with no rebuild when the write meets the conditions of 6.9 (it still rebuilds, on the same AO, for a timeline, a threaded decoder or a queued write) (1.7, 3.1, 6.9).
 - A27.
   A rejection ends the feed step before resume detection; only a fallback raised by a read in the same step leaves resume detection running (3.4.7).
 - A28.
@@ -4079,10 +4107,13 @@ Simulator results count only once the app links the pipeline's simulator slices 
 6. DTS 7.1 (decoded PCM, bounded tvOS PCM) to HomePods: in sync after seeks; `start-fresh` and `pcm fresh sink after reset` after each seek; volume changes heard within about the 4 s bound.
    Pause and resume five times; seek while paused, then unpause at once: audio resumes in sync, with one `start-fresh` per seek and no `resume` edge before it.
 7. Speed 1.5× and back on an AC-3 or E-AC-3 track: switches to PCM and back in about a second, never a frozen picture with silent audio.
-   The same on a decoded track (DTS or TrueHD) over the bounded AirPlay path: the AO is kept, so the trace shows no `reset` edge, no `pcm fresh sink after reset` and no `start-fresh`; audio returns in sync, with no lasting silence.
+   The same with timed video and a decoded track (DTS or TrueHD) over the bounded AirPlay path: the AO is kept, so the trace shows no `reset` edge, no `pcm fresh sink after reset` and no `start-fresh`; audio returns in sync, with no lasting silence.
    With a release up to `0.3.0`, mpv's decoder chain rebuilds at each crossing and the trace shows at most one plain `start` edge per crossing.
    With mpv patch `0019`, a write that meets the conditions of 6.9 rebuilds nothing: the trace shows no `start` edge for the crossing and the verbose log has the `keeping the audio chain` line of 6.9 (check 90 has the picture's side).
    Timelines (EDLs or ordered chapters) and threaded audio decoders still rebuild, as with `0.3.0`.
+   For fully seekable audio-only PCM, repeat with and without cover art and expect the separate speed refresh of 6.10.
+   Pause at 0.5x, select 2x and press Play.
+   Check that time never moves backwards and advances at 2x after restart.
 8. Route switch mid-play (AirPlay to built-in or HDMI and back), once with a passthrough track and once with a decoded track: no lasting silence; for bounded PCM the trace shows `restart`, then `reset`, `pcm fresh sink after reset` and `start-fresh`.
 
 **AirPlay from iPhone** (defaults apply: grace 2, no anchoring, no bounded PCM)

@@ -1,7 +1,7 @@
 include: project-common.yml
 
 packages:
-  # Lucid Engine 0.3.0: the commit of tag v0.3.0 of Vivid's own package,
+  # Lucid Engine is pinned to the release commit of Vivid's own package,
   # every library built from upstream source by Vivid's pipeline in engine/.
   # Its README and NOTICE list what the release contains.
   LucidEngine:

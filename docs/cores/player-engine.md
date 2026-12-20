@@ -91,7 +91,8 @@ Lucid owns scheduling; Vivid adds no second audio clock, fixed synchronisation o
 Non-unit playback speed switches to PCM before applying the tempo change and restores compressed output on return to 1x.
 On AC-3 and E-AC-3 tracks each switch first seeks in place, so Lucid drops the audio already queued for the old output.
 Otherwise it plays that queue out, several seconds over AirPlay, with the picture held, then shows the picture without sound until it catches up.
-While Volume Boost, Enhanced Dialogue or Night Mode is on, AC-3 and E-AC-3 are decoded at every speed, so a speed change switches nothing and seeks nothing; see [Volume Boost and Enhanced Dialogue](#volume-boost-and-enhanced-dialogue).
+While Volume Boost, Enhanced Dialogue or Night Mode is on, AC-3 and E-AC-3 are decoded at every speed, so the adapter requests no output switch or seek for a speed change; see [Volume Boost and Enhanced Dialogue](#volume-boost-and-enhanced-dialogue).
+For fully seekable PCM with no timed video, the source series adds a separate [engine refresh](../playback/lucid-engine-patch-spec.md#610-mpv-speed-changes-with-queued-pcm-and-no-video-0050) on speed changes.
 Turning the first of them on, or the last off, during playback makes the same switch as a speed change; see [Changing audio settings during playback](#changing-audio-settings-during-playback).
 [Audio Delay](#audio-delay) only reschedules the picture and changes nothing in the audio path.
 
@@ -204,7 +205,7 @@ See [Filters the engine has](#filters-the-engine-has).
   Zero-phase mode moves timestamps back by the filter's 10 ms delay, keeping audio in sync, and mpv rebuilds the filter for the new layout when the audio track changes.
 - **Passthrough.** mpv's gain and filters cannot change a bitstream, so while any of the three is on `audio-spdif` stays empty at every speed.
   AC-3 and E-AC-3 are then decoded to PCM like every other format: E-AC-3 with Dolby Atmos plays its 5.1 or 7.1 bed without height objects, and a receiver shows multichannel PCM.
-  A speed change then writes `audio-spdif` empty in both directions and skips the seek in place, because the output is never swapped.
+  The adapter then writes `audio-spdif` empty in both directions and skips its seek in place because the output is never swapped.
   With all of them off, Lucid's options are exactly as before, apart from `audio-delay`, which is always set and is `0.000` by default.
 
 Measured on a Mac with mpv 0.41.0 (Lucid's mpv version) and Homebrew's FFmpeg 9.0.2, whose `firequalizer` differs from Lucid's FFmpeg 8.0.1 only by an extra input check: with the exact `af` string Vivid builds, 1 kHz, 3 kHz and 60 Hz tones on every channel came out with the front centre unchanged (within 0.03 dB) and the other channels 6.0 dB lower in 5.1(side) and 7.1, and at −2, 0 and −8 dB in stereo and mono.
