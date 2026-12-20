@@ -125,6 +125,7 @@ int main(int argc, char **argv)
         return 2;
     }
     bool passed = true;
+    int ran = 0;
     for (int play_first = 0; play_first <= 1; play_first++) {
         mpv_handle *mpv = mpv_create();
         bool ok = mpv && check_speed(mpv, argv[1], play_first);
@@ -133,6 +134,8 @@ int main(int argc, char **argv)
         printf("%s  speed changed from 0.5x to 2x %s Play\n",
                ok ? "ok" : "FAIL", play_first ? "after" : "before");
         passed &= ok;
+        ran++;
     }
-    return passed ? 0 : 1;
+    printf("%d vectors run\n", ran);
+    return passed && ran > 0 ? 0 : 1;
 }

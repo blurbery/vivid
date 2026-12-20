@@ -23,6 +23,13 @@ the discarded device delay against the new queue.
 
 Copyright (C) 2026 blurbery
 SPDX-License-Identifier: LGPL-2.1-or-later
+
+Licence: this patch is part of Vivid's Lucid Engine patch series for mpv.
+Like the mpv files it adds or changes, it is free software; you can
+redistribute it and/or modify it under the terms of the GNU Lesser General
+Public License as published by the Free Software Foundation; either
+version 2.1 of the License, or (at your option) any later version
+(LGPL-2.1-or-later).
 ---
 diff --git a/player/command.c b/player/command.c
 --- a/player/command.c
