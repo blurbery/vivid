@@ -104,6 +104,7 @@ final class PlayerSettings {
     nonisolated(unsafe) static let shared = PlayerSettings()
 
     private let defaults: UserDefaults
+    private let activeScope: () -> String?
     /// The scope the values in memory were last read for.
     @ObservationIgnored private var loadedScopeID: String?
 
@@ -352,8 +353,15 @@ final class PlayerSettings {
 
     // MARK: - Lifecycle
 
-    init(defaults: UserDefaults = .standard) {
+    /// - Parameter activeScope: The scope the settings are kept under right
+    ///   now. The app uses ``currentScopeIdentifier``; tests name their own,
+    ///   so they can change viewer without touching the signed-in profile.
+    init(
+        defaults: UserDefaults = .standard,
+        activeScope: @escaping () -> String? = { PlayerSettings.currentScopeIdentifier }
+    ) {
         self.defaults = defaults
+        self.activeScope = activeScope
         // Registered under the bare keys, so they answer only when there's no
         // active scope. `maxBitrateKbps` has none: a registered value would
         // make uncapped look like a cap.
@@ -433,10 +441,9 @@ final class PlayerSettings {
     /// - Returns: Whether the settings were read again.
     @discardableResult
     @MainActor
-    func reloadIfScopeChanged(to scopeID: String? = PlayerSettings.currentScopeIdentifier) -> Bool {
-        guard let scopeID, scopeID != loadedScopeID else { return false }
+    func reloadIfScopeChanged() -> Bool {
+        guard let scopeID = activeScope(), scopeID != loadedScopeID else { return false }
         loadSavedSettings()
-        loadedScopeID = scopeID
         return true
     }
 
@@ -529,7 +536,7 @@ final class PlayerSettings {
         themeMusicVolumePercent = Self.defaultThemeMusicVolumePercent
         subtitleMatchesSystemAppearance = false
         SiloDirectFeature.reset()
-        writeResetValues(scopeID: Self.currentScopeIdentifier)
+        writeResetValues(scopeID: activeScope())
         loadSavedSettings()
         preferredSubtitleLanguage = PlaybackPrefSentinel.none
         preferredSubtitleBackupLanguage = PlaybackPrefSentinel.none
@@ -553,7 +560,7 @@ final class PlayerSettings {
     /// Read every saved value for the current scope. Each assignment writes
     /// itself back, which also finishes a legacy key's migration.
     private func loadSavedSettings() {
-        fallbackModeID = defaults.string(forKey: Self.cacheKey(Keys.fallbackMode))
+        fallbackModeID = defaults.string(forKey: cacheKey(Keys.fallbackMode))
         preferredSubtitleLanguage = savedString(Keys.subtitleLanguage) ?? PlaybackPrefSentinel.none
         preferredSubtitleBackupLanguage = savedString(Keys.subtitleBackupLanguage) ?? PlaybackPrefSentinel.none
         preferredSubtitleMode = savedString(Keys.subtitleMode) ?? "auto"
@@ -574,7 +581,7 @@ final class PlayerSettings {
         nextUpPromptSeconds = Self.clampNextUpPromptSeconds(savedInt(Keys.nextUpPromptSeconds, default: 30))
         cinemaIntrosEnabled = savedBool(Keys.cinemaIntrosEnabled, default: false)
         backgroundPlaybackEnabled = savedBool(Keys.backgroundPlaybackEnabled, default: true)
-        preferLosslessAudio = defaults.bool(forKey: Self.cacheKey(Keys.preferLosslessAudio))
+        preferLosslessAudio = defaults.bool(forKey: cacheKey(Keys.preferLosslessAudio))
         bufferAhead = BufferAheadMode(rawValue: savedString(Keys.bufferAhead) ?? "") ?? .automatic
         volumeBoostEnabled = savedBool(Keys.volumeBoostEnabled, default: false)
         volumeBoostPercent = VividAudioEnhancement.boostLevel(
@@ -588,14 +595,14 @@ final class PlayerSettings {
             savedInt(Keys.themeMusicVolumePercent, default: Self.defaultThemeMusicVolumePercent)
         )
         playbackSpeed = Self.clampPlaybackSpeed(savedDouble(Keys.playbackSpeed, default: 1.0))
-        subtitleSyncMs = defaults.integer(forKey: Self.cacheKey(Keys.subtitleSyncMs))
+        subtitleSyncMs = defaults.integer(forKey: cacheKey(Keys.subtitleSyncMs))
         videoGravity = VideoGravity(rawValue: savedString(Keys.videoGravity) ?? "") ?? .fit
         playerOrientationMode = PlayerOrientationMode(rawValue: savedString(Keys.playerOrientationMode) ?? "")
             ?? .landscapeLocked
         subtitleUsesDeviceAppearanceOverride = savedBool(Keys.subtitleUsesDeviceAppearanceOverride, default: false)
         subtitleMatchesSystemAppearance = savedBool(Keys.subtitleMatchesSystemAppearance, default: false)
         subtitleAppearance = SubtitleAppearance.decode(from: savedString(Keys.subtitleAppearance))
-        loadedScopeID = Self.currentScopeIdentifier
+        loadedScopeID = activeScope()
     }
 
     /// The reset state for one scope. `maxBitrateKbps` is removed, as
@@ -621,31 +628,31 @@ final class PlayerSettings {
     }
 
     private func store(_ value: Any, _ key: String) {
-        defaults.set(value, forKey: Self.cacheKey(key))
+        defaults.set(value, forKey: cacheKey(key))
     }
 
     private func storeOrRemove(_ value: Any?, _ key: String) {
         if let value {
-            defaults.set(value, forKey: Self.cacheKey(key))
+            defaults.set(value, forKey: cacheKey(key))
         } else {
-            defaults.removeObject(forKey: Self.cacheKey(key))
+            defaults.removeObject(forKey: cacheKey(key))
         }
     }
 
     private func savedString(_ key: String) -> String? {
-        defaults.string(forKey: Self.cacheKey(key))
+        defaults.string(forKey: cacheKey(key))
     }
 
     /// A saved Bool, or a legacy unscoped one copied into the scoped key. On
     /// iOS the legacy value is used only when the scope matches the recorded
     /// migration owner.
     private func savedBool(_ key: String, legacyKey: String? = nil, default defaultValue: Bool) -> Bool {
-        let scopedKey = Self.cacheKey(key)
+        let scopedKey = cacheKey(key)
         if defaults.object(forKey: scopedKey) != nil {
             return defaults.bool(forKey: scopedKey)
         }
         #if os(iOS)
-        if Self.currentScopeIdentifier != defaults.string(forKey: Keys.legacyMigrationOwner) { return defaultValue }
+        if activeScope() != defaults.string(forKey: Keys.legacyMigrationOwner) { return defaultValue }
         #endif
         if let legacyKey, defaults.object(forKey: legacyKey) != nil {
             let legacyValue = defaults.bool(forKey: legacyKey)
@@ -656,13 +663,13 @@ final class PlayerSettings {
     }
 
     private func savedInt(_ key: String, default defaultValue: Int) -> Int {
-        let scopedKey = Self.cacheKey(key)
+        let scopedKey = cacheKey(key)
         guard defaults.object(forKey: scopedKey) != nil else { return defaultValue }
         return defaults.integer(forKey: scopedKey)
     }
 
     private func savedDouble(_ key: String, default defaultValue: Double) -> Double {
-        let scopedKey = Self.cacheKey(key)
+        let scopedKey = cacheKey(key)
         guard defaults.object(forKey: scopedKey) != nil else { return defaultValue }
         return defaults.double(forKey: scopedKey)
     }
@@ -670,14 +677,14 @@ final class PlayerSettings {
     /// Read through `object(forKey:)`, because `integer(forKey:)` answers 0
     /// for a missing key and 0 isn't a cap.
     private func savedMaxBitrateKbps() -> Int? {
-        let key = Self.cacheKey(Keys.maxBitrateKbps)
+        let key = cacheKey(Keys.maxBitrateKbps)
         guard defaults.object(forKey: key) != nil else { return nil }
         let stored = defaults.integer(forKey: key)
         return stored > 0 ? stored : nil
     }
 
-    private static func cacheKey(_ baseKey: String) -> String {
-        cacheKey(baseKey, scopeID: currentScopeIdentifier)
+    private func cacheKey(_ baseKey: String) -> String {
+        Self.cacheKey(baseKey, scopeID: activeScope())
     }
 
     private static func cacheKey(_ baseKey: String, scopeID: String?) -> String {

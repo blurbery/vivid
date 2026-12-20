@@ -12,6 +12,29 @@ import XCTest
 final class PlayerSettingsProfileSwitchTests: XCTestCase {
     private var suiteName = ""
     private var defaults: UserDefaults!
+    /// The viewer the test says is active. Only ever one of the two scopes
+    /// below, in a suite of its own, so nothing here can read or write the
+    /// signed-in profile's settings.
+    private let active = ActiveViewer()
+
+    /// Built the way the app builds a scope: server, profile and device.
+    private static func scope(profile: String) -> String {
+        Data("https://switch-tests.invalid|\(profile)|test-device".utf8).base64EncodedString()
+    }
+
+    private static let firstViewer = scope(profile: "first-viewer")
+    private static let secondViewer = scope(profile: "second-viewer")
+
+    /// Unchecked because only the tests, on the main actor, touch it.
+    private final class ActiveViewer: @unchecked Sendable {
+        var scope: String?
+    }
+
+    /// Settings that follow whichever viewer the test has made active.
+    private func makeSettings() -> PlayerSettings {
+        let active = active
+        return PlayerSettings(defaults: defaults, activeScope: { active.scope })
+    }
 
     override func setUp() async throws {
         suiteName = "vivid-profile-switch-tests-" + UUID().uuidString
@@ -46,65 +69,85 @@ final class PlayerSettingsProfileSwitchTests: XCTestCase {
         }
     }
 
-    /// Saves a viewer's choices the way their own session did: through a
-    /// separate settings object, leaving the one under test untouched.
-    private func save(_ choices: Choices) throws {
-        let theirs = PlayerSettings(defaults: defaults)
+    /// Saves a viewer's choices in their own partition, the way their own
+    /// session did: through settings that only ever knew that viewer.
+    private func save(_ choices: Choices, for scope: String) throws {
+        let theirs = PlayerSettings(defaults: defaults, activeScope: { scope })
         theirs.setQualityPreset(try XCTUnwrap(VividQualityPresets.preset(id: choices.quality)))
         theirs.hideFutureEpisodeSpoilers = choices.hidesSpoilers
         theirs.setThemeMusicEnabled(choices.playsThemeMusic)
         theirs.setThemeMusicVolumePercent(choices.themeMusicVolume)
     }
 
-    func testSettingsAreReadAgainWhenTheViewerChangesInEitherDirection() throws {
-        let first = Choices(quality: "720p", hidesSpoilers: true, playsThemeMusic: false, themeMusicVolume: 20)
-        let second = Choices(quality: "480p", hidesSpoilers: false, playsThemeMusic: true, themeMusicVolume: 60)
+    private let first = Choices(quality: "720p", hidesSpoilers: true, playsThemeMusic: false, themeMusicVolume: 20)
+    private let second = Choices(quality: "480p", hidesSpoilers: false, playsThemeMusic: true, themeMusicVolume: 60)
 
-        try save(first)
-        let settings = PlayerSettings(defaults: defaults)
-        settings.reloadIfScopeChanged(to: "first-viewer")
-        XCTAssertEqual(Choices(settings), first)
-
-        // The second viewer's values are now the saved ones, as they are once
-        // the profile changes; memory still holds the first viewer's.
-        try save(second)
-        XCTAssertEqual(Choices(settings), first)
-        XCTAssertTrue(settings.reloadIfScopeChanged(to: "second-viewer"))
-        XCTAssertEqual(Choices(settings), second)
-
-        // And back again.
-        try save(first)
-        XCTAssertTrue(settings.reloadIfScopeChanged(to: "first-viewer"))
-        XCTAssertEqual(Choices(settings), first)
+    /// What is stored for a viewer, read by settings made for them alone.
+    private func stored(for scope: String) -> Choices {
+        Choices(PlayerSettings(defaults: defaults, activeScope: { scope }))
     }
 
-    func testSettingsAreLeftAloneWhileTheViewerIsTheSameOrUnknown() throws {
-        let first = Choices(quality: "720p", hidesSpoilers: true, playsThemeMusic: false, themeMusicVolume: 20)
-        let other = Choices(quality: "480p", hidesSpoilers: false, playsThemeMusic: true, themeMusicVolume: 60)
-
-        try save(first)
-        let settings = PlayerSettings(defaults: defaults)
-        settings.reloadIfScopeChanged(to: "first-viewer")
-        try save(other)
-
-        XCTAssertFalse(settings.reloadIfScopeChanged(to: "first-viewer"))
-        // Between profiles there is no scope, and nothing to load for it.
-        XCTAssertFalse(settings.reloadIfScopeChanged(to: nil))
+    func testEachViewersOwnSettingsComeBackWhenTheActiveViewerChanges() throws {
+        try save(first, for: Self.firstViewer)
+        try save(second, for: Self.secondViewer)
+        active.scope = Self.firstViewer
+        let settings = makeSettings()
         XCTAssertEqual(Choices(settings), first)
+
+        // The profile changes underneath; memory still holds the first
+        // viewer's values until something reloads.
+        active.scope = Self.secondViewer
+        XCTAssertEqual(Choices(settings), first)
+        XCTAssertTrue(settings.reloadIfScopeChanged())
+        XCTAssertEqual(Choices(settings), second)
+        XCTAssertFalse(settings.reloadIfScopeChanged(), "Nothing to do while the viewer is the same")
+
+        // And back again.
+        active.scope = Self.firstViewer
+        XCTAssertTrue(settings.reloadIfScopeChanged())
+        XCTAssertEqual(Choices(settings), first)
+        XCTAssertFalse(settings.reloadIfScopeChanged())
+
+        // Neither switch wrote one viewer's values over the other's.
+        XCTAssertEqual(stored(for: Self.firstViewer), first)
+        XCTAssertEqual(stored(for: Self.secondViewer), second)
+    }
+
+    func testSettingsAreLeftAloneWhileNoProfileIsActive() throws {
+        try save(first, for: Self.firstViewer)
+        try save(second, for: Self.secondViewer)
+        active.scope = Self.firstViewer
+        let settings = makeSettings()
+
+        // Between profiles there is no scope, and nothing to load for it.
+        active.scope = nil
+        XCTAssertFalse(settings.reloadIfScopeChanged())
+        XCTAssertEqual(Choices(settings), first)
+
+        active.scope = Self.secondViewer
+        XCTAssertTrue(settings.reloadIfScopeChanged())
+        XCTAssertEqual(Choices(settings), second)
     }
 
     #if os(tvOS)
     /// Apple TV has no other reload on a profile change: the root model's is
-    /// the only one, and it has to come before the theme music is reset and
-    /// before anything waits.
-    func testAProfileChangeReloadsThePlayerSettings() async {
+    /// the only one. This runs the model's own profile-change handler, with
+    /// its own reload call, against the two test viewers.
+    func testTheRootModelsProfileChangeBringsInTheNewViewersSettings() async throws {
+        try save(first, for: Self.firstViewer)
+        try save(second, for: Self.secondViewer)
+        active.scope = Self.firstViewer
+        let settings = makeSettings()
         let model = AppRootModel()
-        var reloads = 0
-        model.reloadPlayerSettings = { reloads += 1 }
+        model.playerSettings = { settings }
 
+        active.scope = Self.secondViewer
         await model.activeProfileChanged()
+        XCTAssertEqual(Choices(settings), second)
 
-        XCTAssertEqual(reloads, 1)
+        active.scope = Self.firstViewer
+        await model.activeProfileChanged()
+        XCTAssertEqual(Choices(settings), first)
     }
     #endif
 }
