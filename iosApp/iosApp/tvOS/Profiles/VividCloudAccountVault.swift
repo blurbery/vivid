@@ -190,9 +190,10 @@ enum VividCloudAccountOrder {
     static func preserving(local: [String], stored: [String]?) -> [String] {
         guard let stored else { return local }
         let known = Set(local)
-        let placed = Set(stored)
-        var next = local.filter(placed.contains).makeIterator()
-        return stored.map { known.contains($0) ? (next.next() ?? $0) : $0 } + local.filter { !placed.contains($0) }
+        // A new profile can already have been moved ahead of an existing one.
+        var remaining = local[...]
+        let placed = stored.map { known.contains($0) ? (remaining.popFirst() ?? $0) : $0 }
+        return placed + remaining
     }
 
     /// ``values(for:)`` with the profiles this device doesn't hold kept in

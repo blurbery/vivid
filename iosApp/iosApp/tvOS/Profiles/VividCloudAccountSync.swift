@@ -220,9 +220,14 @@ final class VividCloudAccountSync {
                     deletedLayouts.merge(layouts) { current, _ in current }
                 }
                 let previous = vault.preferences ?? [:]
+                let signIns = loadResurrections()
+                let deletedAccounts = vault.tombstones.filter { identity, deletion in
+                    VividCloudDeletionPolicy.tombstoneWins(
+                        deletedAt: deletion.deletedAt, explicitAuthenticationAt: signIns[identity])
+                }.keys
                 let reconciled = try preferences.reconcile(
                     previous, accounts: store.accounts, captured: captured,
-                    deletedLayouts: deletedLayouts, localSignIns: loadResurrections()
+                    deletedLayouts: deletedLayouts, deletedAccounts: Set(deletedAccounts), localSignIns: signIns
                 )
                 vault.preferences = try VividCloudPreferencePolicy.homeUpload(reconciled, previous: previous)
                 applyOrder(from: vault.preferences)

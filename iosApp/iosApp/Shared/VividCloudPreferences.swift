@@ -248,13 +248,21 @@ enum VividCloudPreferencePolicy {
         keys: [SettingKey], serverId: String,
         fetch: @MainActor ([SettingKey]) async throws -> [EffectiveSettingValue]
     ) async throws -> [EffectiveSettingValue] {
-        guard SiloLocalInterfaceSettings.applies(toServerID: serverId) else { return try await fetch(keys) }
-        let local = keys.filter { SiloLocalInterfaceSettings.owns($0) }
-        let remote = keys.filter { !SiloLocalInterfaceSettings.owns($0) }
-        let localRows = local.isEmpty ? [] : try await fetch(local)
-        // The next capture asks the server again.
-        let remoteRows = remote.isEmpty ? [] : (try? await fetch(remote)) ?? []
-        return remoteRows + localRows
+        // A second save can leave the same Boolean marker set. Do not let
+        // a row read before that save consume it or take part in apply.
+        let revisions = VividCloudPreferences.settingEditRevisions
+        let rows: [EffectiveSettingValue]
+        if SiloLocalInterfaceSettings.applies(toServerID: serverId) {
+            let local = keys.filter { SiloLocalInterfaceSettings.owns($0) }
+            let remote = keys.filter { !SiloLocalInterfaceSettings.owns($0) }
+            let localRows = local.isEmpty ? [] : try await fetch(local)
+            // The next capture asks the server again.
+            let remoteRows = remote.isEmpty ? [] : (try? await fetch(remote)) ?? []
+            rows = remoteRows + localRows
+        } else {
+            rows = try await fetch(keys)
+        }
+        return rows.filter { revisions[$0.key] == VividCloudPreferences.settingEditRevisions[$0.key] }
     }
 
     /// What the vault and the observation hold for one setting after reading
@@ -262,24 +270,22 @@ enum VividCloudPreferencePolicy {
     ///
     /// - A device override stays on its device: it is neither recorded nor
     ///   used as the baseline for the family's value underneath it.
-    /// - `legacy` is the entry and observation older builds kept for every
-    ///   kind of device under one name. It seeds this family's entry once,
-    ///   and only where this device has no different choice of its own.
+    /// - `legacy` seeds this family's entry once where this device has no
+    ///   different choice. Its observation may be a device override, so
+    ///   only a family observation can establish that this row changed.
     /// - `edited` marks a change the person made here since the last capture.
     ///   It is dated now even with nothing observed before, so it beats an
     ///   older value from another device. Anything else read for the first
     ///   time keeps the lowest priority.
     static func capturedSetting(
         value: Data, scope: SettingScope?, observed: Data?, edited: Bool,
-        entry: VividCloudPreference?, legacy: (entry: VividCloudPreference?, observed: Data?)? = nil,
+        entry: VividCloudPreference?, legacy: VividCloudPreference? = nil,
         now: Date = Date(), writer: String
     ) -> (entry: VividCloudPreference?, observed: Data?) {
         guard scope != .profileDevice else { return (entry, observed) }
         var entry = entry
-        var observed = observed
-        if entry == nil, let legacy {
-            observed = observed ?? legacy.observed
-            if let old = legacy.entry, old.value != nil, scope == nil || old.value == value { entry = old }
+        if entry == nil, let legacy, legacy.value != nil, scope == nil || legacy.value == value {
+            entry = legacy
         }
         if edited || (observed != nil && observed != value) {
             entry = VividCloudPreference(value: value, modifiedAt: now, writer: writer)
@@ -367,7 +373,12 @@ enum VividCloudPreferencePolicy {
 @MainActor
 final class VividCloudPreferences {
     static let shared = VividCloudPreferences()
-    private let keychain = SharedKeychain(audience: .currentUser)
+    private let keychain: SharedKeychain
+
+    init(keychain: SharedKeychain = SharedKeychain(audience: .currentUser)) {
+        self.keychain = keychain
+    }
+
     private let ledgerKey = "vivid.cloud.preferences.ledger.v1"
     private let writerKey = "vivid.cloud.preferences.writer.v1"
     private(set) var applying = false
@@ -474,10 +485,14 @@ final class VividCloudPreferences {
     private static let observedPrefix = "vivid.cloud.observed."
     private static let editedPrefix = "vivid.cloud.edited."
 
+    // Only in-flight reads need a revision. The durable edit marker stays a Boolean.
+    fileprivate static var settingEditRevisions: [String: UInt64] = [:]
+
     /// The person changed or reset this setting on this device. The next
     /// capture dates it now, even when the setting was never read here before.
     static func noteSettingEdit(_ identity: HTTPRequestIdentity, key: SettingKey,
-                                            defaults: UserDefaults = .standard) {
+                                defaults: UserDefaults = .standard) {
+        settingEditRevisions[key.rawValue, default: 0] &+= 1
         defaults.set(true, forKey: editedPrefix + settingName(identity, key: key.rawValue))
     }
 
@@ -504,8 +519,7 @@ final class VividCloudPreferences {
             let edited = defaults.bool(forKey: Self.editedPrefix + key)
             // The name older builds share between every kind of device.
             let shared = Self.settingName(serverId: identity.serverId, profileId: identity.profileId, key: row.key)
-            let legacy = shared == key ? nil
-                : (entry: entries[shared], observed: defaults.data(forKey: Self.observedPrefix + shared))
+            let legacy = shared == key ? nil : entries[shared]
             let captured = VividCloudPreferencePolicy.capturedSetting(
                 value: value, scope: row.scope, observed: previous, edited: edited,
                 entry: entries[key], legacy: legacy, writer: writer)
@@ -704,14 +718,8 @@ final class VividCloudPreferences {
             proposed[name] = VividCloudPreference(value: nil, modifiedAt: deletedAt ?? Date(), writer: writer)
             listsToRemove.append(prefix)
         }
-        // The profile leaves the saved order too. Capture alone no longer
-        // drops it, because a profile this device doesn't hold keeps its place.
-        let identity = VividCloudAccountIdentity.key(for: account)
-        for key in [VividCloudAccountOrder.legacyKey, VividCloudAccountOrder.fullKey] {
-            guard let stored = storedOrder(key), stored.contains(identity) else { continue }
-            proposed[key] = VividCloudPreference(
-                value: try Self.encoder.encode(stored.filter { $0 != identity }), modifiedAt: Date(), writer: writer)
-        }
+        // Reconcile removes deleted identities from the winning order.
+        // Dating this device's copy here could overwrite a newer move.
         entries = try Self.commitDeletion(proposed, credentials: credentials, delete: keychain.delete, persist: persist)
         for prefix in listsToRemove { ProviderWatchlistStore.remove(prefix: prefix) }
         for key in defaults { SharedDefaults.shared.removeObject(forKey: key) }
@@ -863,13 +871,13 @@ final class VividCloudPreferences {
         let credentials = credentialKeys(accounts: accounts)
         for key in keys { values["defaults|" + key] = try encodedDefault(key) }
         for key in credentials { values["keychain|" + key] = keychain.get(key).map { Data($0.utf8) } }
+        var eligible = Set(keys.map { "defaults|" + $0 } + credentials.map { "keychain|" + $0 })
         if !accounts.isEmpty {
+            eligible.formUnion([VividCloudAccountOrder.legacyKey, VividCloudAccountOrder.fullKey])
             let order = order(for: accounts)
             values[VividCloudAccountOrder.legacyKey] = try Self.encoder.encode(order.legacy)
             values[VividCloudAccountOrder.fullKey] = try order.full.map { try Self.encoder.encode($0) }
         }
-        let eligible = Set(keys.map { "defaults|" + $0 } + credentials.map { "keychain|" + $0 }
-            + [VividCloudAccountOrder.legacyKey, VividCloudAccountOrder.fullKey])
         var changed = false
         for key in eligible {
             let value = values[key]
@@ -931,20 +939,20 @@ final class VividCloudPreferences {
     func reconcile(_ remote: [String: VividCloudPreference], accounts: [TVSavedAccount],
                    captured: VividCloudPreferencePolicy.Capture,
                    deletedLayouts: [String: VividCloudPreference] = [:],
-                   localSignIns: [String: Date] = [:]) throws -> [String: VividCloudPreference] {
+                   deletedAccounts: Set<String> = [], localSignIns: [String: Date] = [:]) throws -> [String: VividCloudPreference] {
         // The Trending filter is cached by the Calendar, and reconcile writes
         // it to defaults before the ledger is saved. The cache is dropped
         // whenever it was written, even if that save or a later write fails.
         try VividCloudPreferencePolicy.notifying({ CalendarTrendingFilterStore.shared.cloudPreferencesChanged() }) { filterChanged in
             try reconcile(remote, accounts: accounts, captured: captured, deletedLayouts: deletedLayouts, localSignIns: localSignIns,
-                          trendingFilterChanged: &filterChanged)
+                          deletedAccounts: deletedAccounts, trendingFilterChanged: &filterChanged)
         }
     }
 
     private func reconcile(_ remote: [String: VividCloudPreference], accounts: [TVSavedAccount],
                            captured: VividCloudPreferencePolicy.Capture,
                            deletedLayouts: [String: VividCloudPreference], localSignIns: [String: Date],
-                           trendingFilterChanged: inout Bool) throws -> [String: VividCloudPreference] {
+                           deletedAccounts: Set<String>, trendingFilterChanged: inout Bool) throws -> [String: VividCloudPreference] {
         try load()
         let keys = defaultsKeys(accounts: accounts, remoteNames: Array(remote.keys))
         var local = try VividCloudPreferencePolicy.refreshingHomeLayouts(
@@ -970,6 +978,16 @@ final class VividCloudPreferences {
             }
         }
         var merged = VividCloudPreferencePolicy.merge(candidates, remote)
+        // Deletion is independent of moves. Keep the winner's date and writer
+        // so a retry against another device's more recent order can still win.
+        if !deletedAccounts.isEmpty {
+            for key in [VividCloudAccountOrder.legacyKey, VividCloudAccountOrder.fullKey] {
+                guard let data = merged[key]?.value,
+                      let order = try? JSONDecoder().decode([String].self, from: data),
+                      order.contains(where: deletedAccounts.contains) else { continue }
+                merged[key]?.value = try Self.encoder.encode(order.filter { !deletedAccounts.contains($0) })
+            }
+        }
         // Cleanup may leave a signed-out card for retry. It must not restore
         // defaults or upload edits made while its local data was being cleared.
         for (name, deletion) in deletedLayouts {

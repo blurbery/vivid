@@ -883,12 +883,16 @@ A change that ends on the value the sync first read can't be told from no change
 The Tab Bar switches (Downloads, Calendar and swapping Search with Profile) are saved in the standard defaults only, so sync reads that copy first and brings the App Group copy back in step.
 The top menu and card presentation are kept per kind of device: iPhone, iPad and Apple TV each have their own vault entry, named with the device family.
 The entry older builds shared between every kind of device is read once, to seed a family that has no entry yet and no different menu of its own, and is never written again.
+A difference from an older build's last observation doesn't count as a new edit, as that build may have read a device override.
 A device's own override of the menu or cards stays on that device: it isn't uploaded as the family's value, and a value from the vault never replaces it.
 A menu or card change is marked when it is saved, so it is dated as an edit even on a profile whose settings this device hasn't read before.
+If a save finishes while sync is reading settings, Vivid skips the affected row and keeps the edit marked for the next read.
 On Silo the menu and cards are read apart from the server's settings, so they still sync while the Silo server is unreachable or answers with an error.
 A preference that arrives before its saved profile does (for example while the household record can't be read) stays in the vault and out of the device's own ledger until the profile is saved here, then it is applied.
 It is never read as deleted in between.
-A device that holds only some of the saved profiles keeps the others' places in the saved order, and only a move, a new profile or a deletion made on a device changes it.
+A device that holds only some of the saved profiles keeps the others' places, even when moving a newly added profile.
+A device with no saved profiles leaves the order for older builds and the order that includes household members untouched during capture.
+When a profile is deleted, Vivid removes it from the winning order without changing the date of the last move.
 A different value since the latest capture or a changed count since the first gives the local filter a fresh timestamp, even if the viewer changed it back.
 A second Silo account has its own settings; an Emby account does not inherit a Silo account’s keys or settings.
 Plugin reads and edits pause while the active server/profile does not match the selected saved account.
