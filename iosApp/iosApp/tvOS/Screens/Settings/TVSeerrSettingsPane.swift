@@ -27,48 +27,65 @@ struct TVSeerrSettingsPane: View {
         )
     }
 
+    private var passwordDetail: LocalizedStringResource {
+        if store.isConfigured { return "Leave blank to keep the saved password." }
+        return "Saved securely in this Apple TV’s Keychain."
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: TVSettingsLayout.scaled(18)) {
+        VStack(alignment: .leading, spacing: TVSettingsLayout.scaled(8)) {
             // Also shown for a Silo account whose server handles requests
             // itself, with no Seerr connection.
-            if MediaRequestsSource.isAvailable {
+            let silo = SettingsRowValues.siloRequestsStatus(
+                availability: requests.availability,
+                isSilo: MediaServerProvider.forServerID(registry.activeServerId) == .silo
+            )
+            if silo != nil || MediaRequestsSource.isAvailable {
                 TVSettingsGroup {
-                    Button { router.navigate(to: .myRequests) } label: {
-                        TVSettingsRowLabel(title: "My Requests", detail: "See what you've requested and cancel a pending request.")
+                    if let silo {
+                        TVSettingsInfoRow(title: "Silo Requests", value: silo.label,
+                                          dot: silo == .checking ? nil : silo == .configured ? .green : .red)
                     }
-                    .buttonStyle(TVSettingsPaneRowStyle())
+                    if MediaRequestsSource.isAvailable {
+                        Button { router.navigate(to: .myRequests) } label: {
+                            TVSettingsValueLabel(title: Text("My Requests"), link: true)
+                                .tvSettingsControl("My Requests", detail: "See what you’ve requested and cancel a pending request.")
+                        }
+                        .buttonStyle(TVSettingsPaneRowStyle())
+                    }
                 }
             }
             TVSettingsSectionHeader("SEERR" as String)
             TVSettingsGroup {
-                TVSettingsFieldRow(title: "Seerr URL", detail: "Your Seerr address, including https:// or http://.") {
+                TVSettingsInlineField(title: "Seerr URL", detail: "Your Seerr address, including https:// or http://.") {
                     TextField("https://seerr.example.com" as String, text: $url)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                 }
-                TVSettingsFieldRow(title: "Username", detail: "Use your email for a local Seerr account, or your imported Jellyfin/Emby username.") {
-                    TextField("Username", text: $username)
+                TVSettingsInlineField(title: "Username", detail: "Use your email for a local Seerr account, or your imported Jellyfin or Emby username.") {
+                    TextField("Required", text: $username)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                 }
-                TVSettingsFieldRow(title: "Password", detail: store.isConfigured ? "Leave blank to keep the saved password." : "Saved securely in this Apple TV's Keychain.") {
-                    SecureField("Password", text: $password)
+                TVSettingsInlineField(title: "Password", detail: passwordDetail) {
+                    SecureField(store.isConfigured ? String(localized: "Saved") : String(localized: "Required"), text: $password)
                 }
                 Button(action: save) {
-                    TVSettingsRowLabel(title: busy ? "Connecting…" : "Save Connection", detail: "Validate this account and enable requests in Search.")
+                    TVSettingsRowLabel(title: busy ? Text("Connecting…") : Text("Save Connection"), detail: nil)
+                        .tvSettingsControl("Save Connection", detail: "Check the details and connect.")
                 }
                 .buttonStyle(TVSettingsPaneRowStyle())
-                if store.isConfigured {
-                    Button(action: disconnect) {
-                        TVSettingsRowLabel(title: "Disconnect", detail: "Remove this Seerr connection from matching accounts and profiles across iCloud devices.")
-                    }
-                    .buttonStyle(TVSettingsPaneRowStyle())
-                }
             }
             .disabled(busy)
-            if let message {
-                Text(message).font(.tvSettings(20)).foregroundStyle(.secondary).padding(.horizontal, TVSettingsLayout.scaled(24))
-            }
-            if let seerrNote {
-                TVSettingsFooter(seerrNote)
+            TVSettingsFooter(TVSettingsScope.footer(message, seerrNote, TVSettingsScope.synced))
+            if store.isConfigured {
+                TVSettingsGroup {
+                    Button(action: disconnect) {
+                        Text("Disconnect").font(.tvSettings(26, weight: .medium)).frame(maxWidth: .infinity)
+                            .tvSettingsControl("Disconnect", detail: "Forget the Seerr connection for this profile.")
+                    }
+                    .buttonStyle(TVSettingsPaneRowStyle(isDestructive: true))
+                }
+                .padding(.top, 20)
+                .disabled(busy)
             }
         }
         .onAppear {

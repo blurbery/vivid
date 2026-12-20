@@ -3,55 +3,252 @@ import SwiftUI
 /// Settings > Plugins: TMDb and OpenSubtitles, then the watchlist trackers.
 /// Simkl and Trakt are listed only when this build has their app registrations.
 struct PluginsSettingsView: View {
+    #if os(tvOS)
+    @FocusState private var focusedPlugin: String?
+    @State private var lastPlugin = "TMDb"
+
+    private func plugin<Destination: View>(
+        _ title: LocalizedStringResource, connected: Bool,
+        disconnected: LocalizedStringResource = "Not connected",
+        detail: LocalizedStringResource? = nil,
+        @ViewBuilder destination: () -> Destination
+    ) -> some View {
+        NavigationLink(destination: destination()) {
+            TVSettingsValueLabel(title: Text(title), value: connected ? Text("Connected") : Text(disconnected), link: true)
+                .tvSettingsControl(title, detail: detail)
+        }
+        .buttonStyle(TVSettingsPaneRowStyle())
+        .focused($focusedPlugin, equals: title.key)
+    }
+    #endif
+
     var body: some View {
         #if os(tvOS)
-        VStack(alignment: .leading, spacing: TVSettingsLayout.scaled(18)) {
+        VStack(alignment: .leading, spacing: TVSettingsLayout.scaled(8)) {
             TVSettingsGroup {
-                NavigationLink { TVTMDbSettingsView() } label: {
-                    TVSettingsRowLabel(title: "TMDb", detail: "Trailers, ratings and collections from TMDb. Connected through Vivid.")
-                }.buttonStyle(TVSettingsPaneRowStyle())
-                NavigationLink { OpenSubtitlesSettingsView() } label: {
-                    TVSettingsRowLabel(title: "OpenSubtitles", detail: "Find subtitles while watching.")
-                }.buttonStyle(TVSettingsPaneRowStyle())
+                plugin("TMDb", connected: TVTMDbStore.shared.isConfigured, disconnected: "Not available",
+                       detail: "Artwork and details from The Movie Database.") {
+                    TVTMDbSettingsView()
+                }
+                plugin("OpenSubtitles", connected: OpenSubtitlesStore.shared.isConnected,
+                       detail: "Download subtitles a title doesn’t include.") {
+                    OpenSubtitlesSettingsView(inSettings: true)
+                }
             }
-            TVSettingsSectionHeader("WATCHLISTS")
+            TVSettingsSectionHeader("WATCHLISTS", topInset: 19)
             TVSettingsGroup {
-                NavigationLink { MDBListSettingsView() } label: {
-                    TVSettingsRowLabel(title: "MDBList", detail: "Sync watch history and watchlists.")
-                }.buttonStyle(TVSettingsPaneRowStyle())
+                plugin("MDBList", connected: MDBListSyncStore.shared.isConnected) { MDBListSettingsView() }
                 if SimklApp.isAvailable {
-                    NavigationLink { SimklSettingsView() } label: {
-                        TVSettingsRowLabel(title: "Simkl", detail: "Track what you watch and sync Plan to Watch.")
-                    }.buttonStyle(TVSettingsPaneRowStyle())
+                    plugin("Simkl", connected: SimklSyncStore.shared.isConnected) { SimklSettingsView() }
                 }
                 if TraktApp.isAvailable {
-                    NavigationLink { TraktSettingsView() } label: {
-                        TVSettingsRowLabel(title: "Trakt", detail: "Track what you watch and sync your watchlist.")
-                    }.buttonStyle(TVSettingsPaneRowStyle())
+                    plugin("Trakt", connected: TraktSyncStore.shared.isConnected) { TraktSettingsView() }
                 }
             }
         }
+        .defaultFocus($focusedPlugin, lastPlugin)
+        .onChange(of: focusedPlugin) { _, plugin in
+            if let plugin { lastPlugin = plugin }
+        }
+        .task {
+            TVTMDbStore.shared.reloadForCurrentProfile()
+            OpenSubtitlesStore.shared.reload()
+            MDBListSyncStore.shared.reload()
+            if SimklApp.isAvailable { SimklSyncStore.shared.reload() }
+            if TraktApp.isAvailable { TraktSyncStore.shared.reload() }
+        }
         #else
-        List {
-            SettingsPageHeader(title: "Plugins", subtitle: "Trailers, subtitles, watch history and watchlists.", systemImage: "puzzlepiece.extension")
-                .settingsPageHeaderRow()
-            Section {
-                NavigationLink("TMDb") { PhoneTMDbSettingsView() }
-                NavigationLink("OpenSubtitles") { OpenSubtitlesSettingsView() }
+        HomeSettingsContent(header: SettingsPageHeader(title: "Plugins", subtitle: "Trailers, subtitles, watch history and watchlists.",
+                                                        systemImage: "puzzlepiece.extension")) {
+            HomeSettingsGroup {
+                NavigationLink { PhoneTMDbSettingsView() } label: {
+                    SettingsPanelRow(title: Text("TMDb"),
+                                     value: TVTMDbStore.shared.isConfigured ? Text("Connected") : Text("Not available"),
+                                     separatorInset: nil) { EmptyView() }
+                }
+                NavigationLink { OpenSubtitlesSettingsView() } label: {
+                    SettingsPanelRow(title: Text("OpenSubtitles"),
+                                     value: OpenSubtitlesStore.shared.isConnected ? Text("Connected") : Text("Not connected"),
+                                     separatorInset: 16) { EmptyView() }
+                }
             }
-            Section {
-                NavigationLink("MDBList") { MDBListSettingsView() }
+            HomeSettingsGroup(heading: PhoneSettingsSectionHeader("Watchlists")) {
+                NavigationLink { MDBListSettingsView() } label: {
+                    SettingsPanelRow(title: Text("MDBList"),
+                                     value: MDBListSyncStore.shared.isConnected ? Text("Connected") : Text("Not connected"),
+                                     separatorInset: nil) { EmptyView() }
+                }
                 if SimklApp.isAvailable {
-                    NavigationLink("Simkl") { SimklSettingsView() }
+                    NavigationLink { SimklSettingsView() } label: {
+                        SettingsPanelRow(title: Text("Simkl"),
+                                         value: SimklSyncStore.shared.isConnected ? Text("Connected") : Text("Not connected"),
+                                         separatorInset: 16) { EmptyView() }
+                    }
                 }
                 if TraktApp.isAvailable {
-                    NavigationLink("Trakt") { TraktSettingsView() }
+                    NavigationLink { TraktSettingsView() } label: {
+                        SettingsPanelRow(title: Text("Trakt"),
+                                         value: TraktSyncStore.shared.isConnected ? Text("Connected") : Text("Not connected"),
+                                         separatorInset: 16) { EmptyView() }
+                    }
                 }
-            } header: { PhoneSettingsSectionHeader("Watchlists") }
-        }.settingsListChrome().navigationTitle("")
+            }
+        }
+        .buttonStyle(SettingsPanelRowStyle())
+        .task {
+            OpenSubtitlesStore.shared.reload()
+            MDBListSyncStore.shared.reload()
+            if SimklApp.isAvailable { SimklSyncStore.shared.reload() }
+            if TraktApp.isAvailable { TraktSyncStore.shared.reload() }
+        }
         #endif
     }
 }
+
+#if os(iOS)
+/// Full-width actions inside Settings panels, including centred destructive rows.
+struct SettingsActionRowStyle: ButtonStyle {
+    var divided = false
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(configuration.role == .destructive ? Color.red : Color.white)
+            .homeSettingsRow(divided: divided)
+            .background(.white.opacity(configuration.isPressed ? 0.07 : 0))
+            .opacity(enabled ? 1 : 0.45)
+    }
+}
+
+struct PluginStatusRow: View {
+    let status: String
+    let connected: Bool
+
+    var body: some View {
+        LabeledContent("Status") {
+            HStack(spacing: 6) {
+                if connected {
+                    Circle().fill(.green).frame(width: 8, height: 8).accessibilityHidden(true)
+                }
+                Text(status)
+            }
+            .foregroundStyle(SettingsStagePalette.secondary)
+        }
+        .homeSettingsRow()
+    }
+}
+
+struct SettingsExternalAction: View {
+    let title: LocalizedStringKey
+
+    var body: some View {
+        HStack {
+            Text(title)
+            Spacer()
+            Image(systemName: "arrow.up.right")
+                .font(.callout)
+                .foregroundStyle(SettingsStagePalette.chevron)
+                .accessibilityHidden(true)
+        }
+        .contentShape(Rectangle())
+    }
+}
+
+struct SettingsApprovalCode: View {
+    let instruction: LocalizedStringKey
+    let code: String
+
+    var body: some View {
+        VStack(spacing: 6) {
+            Text(instruction).font(.caption).foregroundStyle(SettingsStagePalette.secondary)
+            Text(verbatim: code)
+                .vividFont(size: 30, weight: .semibold, relativeTo: .title)
+                .monospacedDigit()
+                .tracking(2.4)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .textSelection(.enabled)
+                .speechSpellsOutCharacters()
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .listRowInsets(EdgeInsets(top: 16, leading: 16, bottom: 16, trailing: 16))
+        .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
+    }
+}
+
+struct PluginDisconnectRow: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(role: .destructive, action: action) {
+            Text("Disconnect").frame(maxWidth: .infinity)
+        }
+    }
+}
+
+#endif
+
+#if os(tvOS)
+/// Plugin forms and the TMDb reader share the wide Settings column.
+struct TVPluginPage<Content: View>: View {
+    let title: LocalizedStringResource
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        ScrollView(.vertical, showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 8) {
+                TVSettingsPageHeader(title: Text(title))
+                content
+            }
+            .frame(width: 1200, alignment: .leading)
+            .padding(.bottom, 260)
+        }
+        .padding(.top, 150)
+        .ignoresSafeArea()
+        .environment(\.tvSettingsHasPane, false)
+        .tvSettingsPageSurface()
+    }
+}
+
+struct TVPluginDisconnectGroup: View {
+    let action: () -> Void
+
+    var body: some View {
+        TVSettingsGroup {
+            Button(role: .destructive, action: action) {
+                Text("Disconnect").font(.tvSettings(26, weight: .medium))
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(TVSettingsPaneRowStyle(isDestructive: true))
+        }
+        .padding(.top, 22)
+    }
+}
+
+/// Updates from a running sync stay in the group without adding focus stops.
+struct TVPluginSyncRows<Progress: View>: View {
+    let status: String
+    let syncing: Bool
+    let sync: () -> Void
+    @ViewBuilder let progress: Progress
+
+    var body: some View {
+        Button(action: sync) { TVSettingsRowLabel(title: "Sync now") }
+            .buttonStyle(TVSettingsPaneRowStyle())
+            .tvSettingsEnabled(!syncing)
+        VStack(alignment: .leading, spacing: 12) {
+            if syncing { progress }
+            Text(verbatim: status)
+                .font(.tvSettings(26, weight: .medium))
+                .opacity(0.7)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 30)
+        .padding(.vertical, 21)
+    }
+}
+#endif
 
 /// Connects MDBList with a personal API key and shows the sync's progress.
 struct MDBListSettingsView: View {
@@ -62,62 +259,77 @@ struct MDBListSettingsView: View {
 
     var body: some View {
         #if os(tvOS)
-        ScrollView {
-            VStack(alignment: .leading, spacing: TVSettingsLayout.scaled(12)) {
-                historyHeader
-                TVSettingsGroup {
-                    TVSettingsInfoRow(title: "Status", value: connectionStatus, showsConnectedDot: store.isConnected)
-                    if store.isConnected && store.isSyncing { syncProgress.padding(TVSettingsLayout.scaled(24)) }
-                    if !store.isConnected {
-                        TVSettingsFieldRow(title: "Personal API key", detail: "Get your free key at mdblist.com/preferences.") {
-                            credentialField
-                        }
-                        Button { connect() } label: { TVSettingsRowLabel(title: connecting ? "Connecting…" : "Connect") }
-                            .buttonStyle(TVSettingsPaneRowStyle()).disabled(connecting || key.isEmpty)
-                    } else {
-                        Button { store.syncNow() } label: { TVSettingsRowLabel(title: "Sync now") }
-                            .buttonStyle(TVSettingsPaneRowStyle()).disabled(store.isSyncing)
-                        Button { disconnect() } label: { TVSettingsRowLabel(title: "Disconnect") }
-                            .buttonStyle(TVSettingsPaneRowStyle())
-                    }
-                }
-                if store.isConnected { TVSettingsFooter(store.status) }
-                if let message { TVSettingsFooter(message) }
-                TVSettingsFooter(privacy)
+        TVPluginPage(title: "MDBList") {
+            TVSettingsGroup {
+                TVSettingsInfoRow(title: "Status", value: connectionStatus, showsConnectedDot: store.isConnected)
             }
-            .frame(maxWidth: TVSettingsLayout.contentWidth, alignment: .leading)
-            .padding(.horizontal, TVSettingsLayout.scaled(24))
-            .padding(.vertical, TVSettingsLayout.scaled(48))
-            .frame(maxWidth: .infinity)
+            TVSettingsGroup {
+                if store.isConnected {
+                    TVPluginSyncRows(status: store.status, syncing: store.isSyncing, sync: { store.syncNow() }) {
+                        syncProgress
+                    }
+                } else {
+                    TVSettingsInlineField(title: "Personal API key", detail: "Get your free key at mdblist.com/preferences.") {
+                        SecureField("Required", text: $key)
+                            .autocorrectionDisabled()
+                            .textInputAutocapitalization(.never)
+                    }
+                    .tvSettingsEnabled(!connecting)
+                    Button(action: connect) {
+                        TVSettingsRowLabel(title: connecting ? Text("Connecting…") : Text("Connect"), detail: nil)
+                    }
+                    .buttonStyle(TVSettingsPaneRowStyle())
+                    .tvSettingsEnabled(!connecting && !key.isEmpty)
+                }
+            }
+            .padding(.top, 22)
+            if store.isConnected {
+                TVPluginDisconnectGroup(action: disconnect)
+            }
+            TVSettingsFooter(TVSettingsScope.footer(message,
+                store.isConnected ? nil : String(localized: "Get your free key at mdblist.com/preferences."),
+                privacy, TVSettingsScope.synced))
         }
-        .background(SettingsBackdrop())
         .task { store.reload() }
         #else
-        List {
-            historyHeader
-                .settingsPageHeaderRow()
-                .listRowInsets(EdgeInsets(top: 14, leading: 20, bottom: 0, trailing: 20))
-            Section {
-                LabeledContent("Status") {
-                    HStack(spacing: 7) {
-                        if store.isConnected { Circle().fill(.green).frame(width: 8, height: 8).accessibilityHidden(true) }
-                        Text(connectionStatus)
-                    }
-                }
-                if store.isConnected && store.isSyncing { syncProgress.padding(.vertical, 6) }
-                if !store.isConnected {
-                    credentialField
-                    Button(connecting ? "Connecting…" : "Connect", action: connect)
-                        .disabled(connecting || key.isEmpty)
-                    Link("Get your free API key", destination: URL(string: "https://mdblist.com/preferences/")!)
-                } else {
+        HomeSettingsContent(header: SettingsPageHeader(title: "MDBList", subtitle: "Connect your MDBList account.", systemImage: "puzzlepiece.extension")) {
+            let footer = HomeSettingsCopy.footer(privacy, HomeSettingsCopy.synced)
+            HomeSettingsGroup {
+                PluginStatusRow(status: connectionStatus, connected: store.isConnected)
+            }
+            HomeSettingsGroup(footer: store.isConnected ? nil : footer) {
+                if store.isConnected {
                     Button("Sync now") { store.syncNow() }.disabled(store.isSyncing)
-                    Button("Disconnect", role: .destructive, action: disconnect)
+                    if store.isSyncing { syncProgress.homeSettingsRow(divided: true) }
+                    Text(store.status).font(.subheadline).foregroundStyle(SettingsStagePalette.secondary)
+                        .homeSettingsRow(divided: true)
+                } else {
+                    LabeledContent("MDBList API key") {
+                        SecureField("MDBList API key", text: $key, prompt: Text("Required"))
+                            .multilineTextAlignment(.trailing)
+                            .autocorrectionDisabled()
+                            .textInputAutocapitalization(.never)
+                            .disabled(connecting)
+                    }
+                    .homeSettingsRow()
+                    Button(connecting ? "Connecting…" : "Connect", action: connect)
+                        .buttonStyle(SettingsActionRowStyle(divided: true))
+                        .disabled(connecting || key.isEmpty)
+                    Link(destination: URL(string: "https://mdblist.com/preferences/")!) {
+                        SettingsExternalAction(title: "Get your free API key")
+                    }
+                    .buttonStyle(SettingsActionRowStyle(divided: true))
                 }
-                if store.isConnected { Text(store.status).font(.footnote).foregroundStyle(.secondary) }
-                if let message { Text(message).font(.footnote).foregroundStyle(.secondary) }
-            } footer: { Text(privacy) }
-        }.settingsListChrome().listSectionSpacing(8).navigationTitle("").task { store.reload() }
+                if let message {
+                    Text(message).font(.footnote).foregroundStyle(.secondary).homeSettingsRow(divided: true)
+                }
+            }
+            if store.isConnected {
+                HomeSettingsGroup(footer: footer) { PluginDisconnectRow(action: disconnect) }
+            }
+        }
+        .buttonStyle(SettingsActionRowStyle())
+        .task { store.reload() }
         #endif
     }
 

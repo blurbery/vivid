@@ -8,8 +8,36 @@ struct OpenSubtitlesSettingsView: View {
     @State private var busy = false
     @State private var message: String?
 
-    var body: some View {
-        #if os(tvOS)
+    #if os(tvOS)
+    var inSettings = false
+
+    private var settingsPage: some View {
+        TVPluginPage(title: "OpenSubtitles") {
+            TVSettingsGroup {
+                TVSettingsInfoRow(title: "Status", value: status, showsConnectedDot: store.isConnected && !busy)
+                TVSettingsInlineField(title: "Personal API key", detail: "Get your key at opensubtitles.com/en/consumers.") {
+                    SecureField(store.isConnected ? String(localized: "Saved") : String(localized: "Required"), text: $key)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                }
+                .tvSettingsEnabled(!busy)
+                Button(action: connect) {
+                    TVSettingsRowLabel(title: busy ? Text("Connecting…") : Text("Save Connection"), detail: nil)
+                }
+                .buttonStyle(TVSettingsPaneRowStyle())
+                .tvSettingsEnabled(!busy && !key.isEmpty)
+            }
+            TVSettingsFooter(TVSettingsScope.footer(message,
+                String(localized: "Get your key at opensubtitles.com/en/consumers."), footer, TVSettingsScope.synced))
+            if store.isConnected {
+                TVPluginDisconnectGroup(action: disconnect)
+            }
+        }
+        .task { store.reload() }
+    }
+
+    /// Keep the connection sheet opened from subtitle search independent of Settings.
+    private var connectionSheet: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: TVSettingsLayout.scaled(16)) {
                 Text("OpenSubtitles").font(.tvSettings(40, weight: .bold, design: .rounded))
@@ -32,24 +60,45 @@ struct OpenSubtitlesSettingsView: View {
         }
         .background(SettingsBackdrop())
         .task { store.reload() }
+    }
+    #endif
+
+    var body: some View {
+        #if os(tvOS)
+        if inSettings {
+            settingsPage
+        } else {
+            connectionSheet
+        }
         #else
-        List {
-            SettingsPageHeader(title: "OpenSubtitles", subtitle: "Find and download subtitles from the detail page or player.", systemImage: "captions.bubble")
-                .settingsPageHeaderRow()
-            Section {
-                LabeledContent("Status") {
-                    HStack(spacing: 7) {
-                        if store.isConnected && !busy { Circle().fill(.green).frame(width: 8, height: 8).accessibilityHidden(true) }
-                        Text(status)
-                    }
+        HomeSettingsContent(header: SettingsPageHeader(title: "OpenSubtitles", subtitle: "Find and download subtitles from the detail page or player.",
+                                                        systemImage: "captions.bubble")) {
+            HomeSettingsGroup(footer: HomeSettingsCopy.footer(footer, HomeSettingsCopy.synced)) {
+                PluginStatusRow(status: status, connected: store.isConnected && !busy)
+                LabeledContent("OpenSubtitles API key") {
+                    SecureField("OpenSubtitles API key", text: $key, prompt: store.isConnected ? Text("Saved") : Text("Required"))
+                        .multilineTextAlignment(.trailing)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .disabled(busy)
                 }
-                keyField
-                Button(busy ? "Connecting…" : "Save Connection", action: connect).disabled(busy || key.isEmpty)
-                Link("Get your API key", destination: URL(string: "https://www.opensubtitles.com/en/consumers")!)
-                if store.isConnected { Button("Disconnect", role: .destructive, action: disconnect) }
-                if let message { Text(message).font(.footnote).foregroundStyle(.secondary) }
-            } footer: { Text(footer) }
-        }.settingsListChrome().navigationTitle("").task { store.reload() }
+                .homeSettingsRow(divided: true)
+                Button(busy ? "Connecting…" : "Save Connection", action: connect)
+                    .disabled(busy || key.isEmpty)
+                Link(destination: URL(string: "https://www.opensubtitles.com/en/consumers")!) {
+                    SettingsExternalAction(title: "Get your API key")
+                }
+                if let message {
+                    Text(message).font(.footnote).foregroundStyle(.secondary).homeSettingsRow(divided: true)
+                }
+            }
+            .buttonStyle(SettingsActionRowStyle(divided: true))
+            if store.isConnected {
+                HomeSettingsGroup { PluginDisconnectRow(action: disconnect) }
+                    .buttonStyle(SettingsActionRowStyle())
+            }
+        }
+        .task { store.reload() }
         #endif
     }
 

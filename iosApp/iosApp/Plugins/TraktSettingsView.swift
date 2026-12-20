@@ -8,76 +8,70 @@ struct TraktSettingsView: View {
 
     var body: some View {
         #if os(tvOS)
-        ScrollView {
-            VStack(alignment: .leading, spacing: TVSettingsLayout.scaled(12)) {
-                header
-                TVSettingsGroup {
-                    TVSettingsInfoRow(title: "Status", value: connectionStatus, showsConnectedDot: store.isConnected)
-                    if store.isConnected && store.isSyncing { syncProgress.padding(TVSettingsLayout.scaled(24)) }
-                    if let prompt = store.signIn {
-                        signInCode(prompt).padding(TVSettingsLayout.scaled(24))
-                        Button { store.cancelSignIn() } label: { TVSettingsRowLabel(title: "Cancel") }
-                            .buttonStyle(TVSettingsPaneRowStyle())
-                    } else if !store.isConnected {
-                        Button { store.beginSignIn() } label: {
-                            TVSettingsRowLabel(title: "Sign in with Trakt", detail: "Approve Vivid on your phone with a short code.")
-                        }.buttonStyle(TVSettingsPaneRowStyle())
-                    } else {
-                        Button { store.syncNow() } label: { TVSettingsRowLabel(title: "Sync now") }
-                            .buttonStyle(TVSettingsPaneRowStyle()).disabled(store.isSyncing)
-                        Button { disconnect() } label: { TVSettingsRowLabel(title: "Disconnect") }
-                            .buttonStyle(TVSettingsPaneRowStyle())
+        TVPluginPage(title: "Trakt") {
+            let footer = String(localized: "The sign-in stays in this device’s Keychain for the matching server account and profile and isn’t synced through iCloud. Sync shares media identifiers, watched dates and watchlist changes, never server login details. Disconnecting keeps your Trakt history and watchlist. Sign in separately on each device.")
+            TVSettingsGroup {
+                TVSettingsInfoRow(title: "Status", value: connectionStatus, showsConnectedDot: store.isConnected)
+            }
+            TVSettingsGroup {
+                if let prompt = store.signIn {
+                    signInCode(prompt).padding(30)
+                    Button(action: store.cancelSignIn) { TVSettingsRowLabel(title: "Cancel") }
+                        .buttonStyle(TVSettingsPaneRowStyle())
+                } else if !store.isConnected {
+                    Button { store.beginSignIn() } label: { TVSettingsRowLabel(title: "Sign in with Trakt") }
+                        .buttonStyle(TVSettingsPaneRowStyle())
+                } else {
+                    TVPluginSyncRows(status: store.status, syncing: store.isSyncing, sync: { store.syncNow() }) {
+                        syncProgress
                     }
                 }
-                if store.isConnected { TVSettingsFooter(store.status) }
-                if let notice = message ?? store.signInMessage { TVSettingsFooter(notice) }
-                TVSettingsFooter(privacy)
             }
-            .frame(maxWidth: TVSettingsLayout.contentWidth, alignment: .leading)
-            .padding(.horizontal, TVSettingsLayout.scaled(24))
-            .padding(.vertical, TVSettingsLayout.scaled(48))
-            .frame(maxWidth: .infinity)
+            .padding(.top, 22)
+            if store.isConnected {
+                TVPluginDisconnectGroup(action: disconnect)
+            }
+            TVSettingsFooter(TVSettingsScope.footer(message ?? store.signInMessage, footer))
         }
-        .background(SettingsBackdrop())
         .task { store.reload() }
         // A newer sign-in message or connection change replaces an old Disconnect error.
         .onChange(of: store.signInMessage) { message = nil }
         .onChange(of: store.isConnected) { message = nil }
         #else
-        List {
-            header
-                .settingsPageHeaderRow()
-                .listRowInsets(EdgeInsets(top: 14, leading: 20, bottom: 0, trailing: 20))
-            Section {
-                LabeledContent("Status") {
-                    HStack(spacing: 7) {
-                        if store.isConnected { Circle().fill(.green).frame(width: 8, height: 8).accessibilityHidden(true) }
-                        Text(connectionStatus)
-                    }
-                }
-                if store.isConnected && store.isSyncing { syncProgress.padding(.vertical, 6) }
+        HomeSettingsContent(header: SettingsPageHeader(title: "Trakt", subtitle: "Connect your Trakt account.", systemImage: "puzzlepiece.extension")) {
+            let footer = String(localized: "The sign-in stays in this device’s Keychain for the matching server account and profile and isn’t synced through iCloud. Sync shares media identifiers, watched dates and watchlist changes, never server login details. Disconnecting keeps your Trakt history and watchlist. Sign in separately on each device.")
+            HomeSettingsGroup {
+                PluginStatusRow(status: connectionStatus, connected: store.isConnected)
+            }
+            HomeSettingsGroup(footer: store.isConnected ? nil : footer) {
                 if let prompt = store.signIn {
-                    signInCode(prompt).padding(.vertical, 6)
+                    signInCode(prompt).padding(.vertical, 6).homeSettingsRow()
                     Link(destination: prompt.verificationURL) {
-                        Text("Open Trakt").frame(maxWidth: .infinity, alignment: .center)
-                            .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
+                        SettingsExternalAction(title: "Open Trakt")
                     }
-                    Button(role: .cancel) { store.cancelSignIn() } label: {
-                        Text("Cancel").frame(maxWidth: .infinity, alignment: .center)
-                            .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
-                    }
+                    .buttonStyle(SettingsActionRowStyle(divided: true))
+                    Button("Cancel", role: .cancel) { store.cancelSignIn() }
+                        .buttonStyle(SettingsActionRowStyle(divided: true))
                 } else if !store.isConnected {
                     Button("Sign in with Trakt") { store.beginSignIn() }
                 } else {
                     Button("Sync now") { store.syncNow() }.disabled(store.isSyncing)
-                    Button("Disconnect", role: .destructive, action: disconnect)
+                    if store.isSyncing { syncProgress.homeSettingsRow(divided: true) }
+                    Text(store.status).font(.subheadline).foregroundStyle(SettingsStagePalette.secondary)
+                        .homeSettingsRow(divided: true)
                 }
-                if store.isConnected { Text(store.status).font(.footnote).foregroundStyle(.secondary) }
-                if let notice = message ?? store.signInMessage { Text(notice).font(.footnote).foregroundStyle(.secondary) }
-            } footer: { Text(privacy) }
-        }.settingsListChrome().listSectionSpacing(8).navigationTitle("").task { store.reload() }
-            .onChange(of: store.signInMessage) { message = nil }
-            .onChange(of: store.isConnected) { message = nil }
+                if let notice = message ?? store.signInMessage {
+                    Text(notice).font(.footnote).foregroundStyle(.secondary).homeSettingsRow(divided: true)
+                }
+            }
+            if store.isConnected {
+                HomeSettingsGroup(footer: footer) { PluginDisconnectRow(action: disconnect) }
+            }
+        }
+        .buttonStyle(SettingsActionRowStyle())
+        .task { store.reload() }
+        .onChange(of: store.signInMessage) { message = nil }
+        .onChange(of: store.isConnected) { message = nil }
         #endif
     }
 
@@ -109,6 +103,8 @@ struct TraktSettingsView: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Text(verbatim: prompt.userCode)
                     .font(.tvSettings(56, weight: .bold, design: .monospaced))
+                    .lineLimit(1).minimumScaleFactor(0.6)
+                    .speechSpellsOutCharacters()
                 Text("Vivid connects once you approve it on Trakt.")
                     .font(.tvSettings(24))
                     .foregroundStyle(.secondary)
@@ -116,22 +112,7 @@ struct TraktSettingsView: View {
             }
         }
         #else
-        VStack(spacing: 8) {
-            Text("Approve Vivid on Trakt. When Trakt asks for a code, enter:")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            Text(verbatim: prompt.userCode)
-                .font(.system(.title, design: .monospaced, weight: .bold))
-                .textSelection(.enabled)
-            Text("Vivid connects once you approve it on Trakt.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .multilineTextAlignment(.center)
-        .frame(maxWidth: .infinity)
-        .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
+        SettingsApprovalCode(instruction: "Enter this code at Trakt", code: prompt.userCode)
         #endif
     }
 

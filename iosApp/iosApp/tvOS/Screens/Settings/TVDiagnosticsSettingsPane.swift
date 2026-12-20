@@ -25,11 +25,12 @@ struct TVDiagnosticsSettingsPane: View {
             if let latestPlayback {
                 TVSettingsGroup {
                     NavigationLink { TVLatestPlaybackPage(report: latestPlayback) } label: {
-                        TVSettingsRowLabel(
+                        TVSettingsValueLabel(
                             title: Text("Latest Playback"),
-                            detail: Text(([latestPlayback.startedAt.formatted(date: .abbreviated, time: .shortened)]
+                            subtitle: Text(([latestPlayback.startedAt.formatted(date: .abbreviated, time: .shortened)]
                                      + (latestPlayback.headline.isEmpty ? [] : [latestPlayback.headline]))
-                                .joined(separator: " · ")))
+                                .joined(separator: " · ")), link: true)
+                        .tvSettingsControl("Latest Playback", detail: "Details of the last thing you played.")
                     }
                     .buttonStyle(TVSettingsPaneRowStyle())
                 }
@@ -43,8 +44,9 @@ struct TVDiagnosticsSettingsPane: View {
             } else {
                 TVSettingsGroup {
                     ForEach(groups) { group in
-                        NavigationLink { TVDiagnosticsGroupPage(group: group) } label: {
-                            TVSettingsRowLabel(title: group.displaySummary, detail: groupDetail(group))
+                        NavigationLink { TVDiagnosticsGroupPage(group: group, reports: $reports, sentIDs: $sentIDs) } label: {
+                            TVSettingsValueLabel(title: Text(verbatim: group.displaySummary),
+                                                 subtitle: Text(verbatim: groupDetail(group)), link: true)
                         }
                         .buttonStyle(TVSettingsPaneRowStyle())
                     }
@@ -54,29 +56,32 @@ struct TVDiagnosticsSettingsPane: View {
             if !reports.isEmpty {
                 TVSettingsGroup {
                     NavigationLink { TVDiagnosticsSendPage(reports: toSend) } label: {
-                        TVSettingsRowLabel(title: Text("Send to Vivid"), detail: Text(unsent.isEmpty
+                        TVSettingsValueLabel(title: Text("Send to Vivid"), subtitle: Text(unsent.isEmpty
                             ? "All reports have been sent. Send them again to \(VividAbout.diagnosticsEmail)."
-                            : "Send \(unsent.count) new reports to \(VividAbout.diagnosticsEmail)."))
+                            : "Send \(unsent.count) new reports to \(VividAbout.diagnosticsEmail)."), link: true)
                     }
                     .buttonStyle(TVSettingsPaneRowStyle())
                     Button { showsDeleteConfirm = true } label: {
-                        TVSettingsRowLabel(title: "Delete All Reports", detail: nil)
+                        Text("Delete All Reports").font(.tvSettings(26, weight: .medium))
+                            .frame(maxWidth: .infinity)
+                            .tvSettingsControl("Delete All Reports", detail: nil)
                     }
-                    .buttonStyle(TVSettingsPaneRowStyle())
+                    .buttonStyle(TVSettingsPaneRowStyle(isDestructive: true))
                 }
+                .padding(.top, 15)
             }
         }
-        .confirmationDialog("Delete All Reports?", isPresented: $showsDeleteConfirm, titleVisibility: .visible) {
-            Button("Delete All Reports", role: .destructive) {
-                Task.detached(priority: .userInitiated) {
-                    AppHealthSendState.clear()
-                    AppHealthStore.shared.removeAll()
-                }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Remove every diagnostics report from this Apple TV?")
-        }
+        .tvSystemAlert("Delete All Reports?", isPresented: $showsDeleteConfirm,
+                       message: "Remove every diagnostics report from this Apple TV?",
+                       buttons: [
+                           .destructive("Delete All Reports") {
+                               Task.detached(priority: .userInitiated) {
+                                   AppHealthSendState.clear()
+                                   AppHealthStore.shared.removeAll()
+                               }
+                           },
+                           .cancel("Cancel"),
+                       ])
         .task { await reload() }
         .onReceive(NotificationCenter.default.publisher(for: AppHealthStore.didChange)) { _ in
             Task { await reload() }
@@ -88,10 +93,8 @@ struct TVDiagnosticsSettingsPane: View {
     }
 
     private func groupDetail(_ group: AppHealthReportGroup) -> String {
-        let latest = group.latest.lastOccurredAt.formatted(.relative(presentation: .named))
-        var parts = [group.kind.title, String(localized: "\(group.reports.count) reports")]
-        if group.occurrenceCount > group.reports.count { parts.append(String(localized: "happened \(group.occurrenceCount) times")) }
-        parts += [String(localized: "latest \(latest)"), group.latest.issueID]
+        let latest = group.latest.lastOccurredAt.formatted(date: .abbreviated, time: .shortened)
+        var parts = [String(localized: "\(group.reports.count) reports"), latest, group.latest.issueID]
         if group.reports.allSatisfy({ sentIDs.contains($0.id) }) { parts.append(String(localized: "Sent")) }
         return parts.joined(separator: " · ")
     }
@@ -111,103 +114,97 @@ struct TVDiagnosticsSettingsPane: View {
     }
 }
 
+private func reportStatus(_ sent: Bool) -> String {
+    sent ? String(localized: "Sent") : String(localized: "Not sent")
+}
+
 private struct TVDiagnosticsGroupPage: View {
     let group: AppHealthReportGroup
+    @Binding var reports: [AppHealthReport]
+    @Binding var sentIDs: Set<String>
 
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
-            VStack(alignment: .leading, spacing: TVSettingsLayout.scaled(24)) {
-                TVSettingsPageHeader(
-                    title: group.displaySummary,
-                    subtitle: [group.kind.title, group.latest.technicalCode, group.latest.issueID]
-                        .compactMap { $0 }.joined(separator: " · ")
-                )
-                .icon(.symbol("stethoscope"))
-                TVSettingsGroup {
-                    ForEach(group.reports) { report in
-                        NavigationLink { TVDiagnosticsReportPage(report: report) } label: {
-                            TVSettingsRowLabel(
-                                title: report.recordedAt.formatted(date: .abbreviated, time: .shortened),
-                                detail: "\(report.app.version) (\(report.app.build)) · \(report.app.device)"
-                                    + (report.occurrenceCount > 1 ? " · " + report.repeatSummary : "")
-                            )
+            VStack(alignment: .leading, spacing: 22) {
+                TVSettingsPageHeader(title: group.displaySummary)
+                if let current = AppHealthReportGroup.grouping(reports).first(where: { $0.id == group.id }) {
+                    TVSettingsGroup {
+                        ForEach(current.reports) { report in
+                            NavigationLink {
+                                TVDiagnosticsReportPage(reportID: report.id, reports: $reports, sentIDs: $sentIDs)
+                            } label: {
+                                let date = report.recordedAt.formatted(date: .abbreviated, time: .shortened)
+                                let status = reportStatus(sentIDs.contains(report.id))
+                                TVSettingsValueLabel(title: Text(verbatim: date),
+                                                     subtitle: Text(verbatim: "\(report.issueID) · \(status)"), link: true)
+                            }
+                            .buttonStyle(TVSettingsPaneRowStyle())
                         }
-                        .buttonStyle(TVSettingsPaneRowStyle())
                     }
+                } else {
+                    TVSettingsFooter("No reports.")
                 }
             }
-            .frame(maxWidth: TVSettingsLayout.contentWidth, alignment: .leading)
-            .padding(.horizontal, TVSettingsLayout.scaled(24)).padding(.vertical, TVSettingsLayout.scaled(48))
+            .frame(maxWidth: 1200, alignment: .leading)
+            .padding(.horizontal, 30).padding(.vertical, 60)
             .frame(maxWidth: .infinity)
         }
+        .environment(\.tvSettingsHasPane, false)
         .tvSettingsPageSurface()
     }
 }
 
-/// A reading page. Each section is focusable so the remote can scroll it,
-/// following the Privacy Policy page.
+/// Display the same redacted entry the exporter sends. Break it into
+/// readable blocks so the remote can scroll through long event lists.
 private struct TVDiagnosticsReportPage: View {
-    let report: AppHealthReport
+    let reportID: String
+    @Binding var reports: [AppHealthReport]
+    @Binding var sentIDs: Set<String>
     @FocusState private var focusedSection: Int?
-
-    private var sections: [(title: String, lines: [String])] {
-        var sections: [(String, [String])] = []
-        let when = report.recordedAt.formatted(date: .abbreviated, time: .standard)
-        var summary = [
-            String(localized: "Issue ID: \(report.issueID)"),
-            String(localized: "When: \(when)"),
-        ]
-        if report.occurrenceCount > 1 { summary.append(report.repeatSummary) }
-        summary += [
-            String(localized: "App: \(report.app.version) (\(report.app.build)) on \(report.app.os), \(report.app.device)"),
-        ]
-        if let code = report.technicalCode { summary.append(String(localized: "Code: \(code)")) }
-        sections.append((String(localized: "Summary"), summary))
-        if let context = report.context, !context.isEmpty {
-            sections.append((String(localized: "What was happening"), Self.lines(context)))
-        }
-        if !report.details.isEmpty {
-            sections.append((String(localized: "Details"), Self.lines(report.details)))
-        }
-        let events = report.recentEvents ?? []
-        // Small blocks so each focus step scrolls a readable amount.
-        stride(from: 0, to: events.count, by: 8).forEach { start in
-            let block = Array(events[start..<min(start + 8, events.count)])
-            sections.append((start == 0 ? String(localized: "Recent events") : String(localized: "Recent events (continued)"), block))
-        }
-        if report.callStackTree != nil {
-            sections.append((String(localized: "Call stack"), [String(localized: "Included in the full report for symbolication.")]))
-        }
-        return sections
-    }
+    @State private var blocks: [String] = []
 
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
-            VStack(alignment: .leading, spacing: TVSettingsLayout.scaled(20)) {
-                TVSettingsPageHeader(title: report.displaySummary, subtitle: report.kind.title)
-                    .icon(.symbol("stethoscope"))
-                ForEach(Array(sections.enumerated()), id: \.offset) { index, section in
-                    TVDiagnosticsReadingSection(index: index, title: section.title, lines: section.lines,
-                                                focusedSection: $focusedSection)
+            VStack(alignment: .leading, spacing: 12) {
+                if let report = reports.first(where: { $0.id == reportID }) {
+                    TVSettingsPageHeader(title: report.displaySummary)
+                    TVSettingsGroup {
+                        TVSettingsInfoRow(title: "Recorded", value: report.recordedAt.formatted(date: .abbreviated, time: .shortened))
+                        TVSettingsInfoRow(title: "Issue", value: report.issueID)
+                        TVSettingsInfoRow(title: "Status", value: reportStatus(sentIDs.contains(report.id)))
+                    }
+                    TVSettingsSectionHeader("SENT CONTENT")
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(blocks.indices, id: \.self) { index in
+                            TVDiagnosticsReadingSection(index: index, title: "", lines: [blocks[index]],
+                                                        focusedSection: $focusedSection)
+                        }
+                    }
+                    .background(TVSettingsPalette.groupFill, in: RoundedRectangle(cornerRadius: 38))
+                    .task(id: report) {
+                        let content = await Task.detached(priority: .userInitiated) { Self.content(report) }.value
+                        if !Task.isCancelled { blocks = content }
+                    }
+                    TVSettingsFooter("This is exactly what is sent. It has no titles, account details or server addresses.")
+                } else {
+                    TVSettingsPageHeader(title: "Report")
+                    TVSettingsFooter("No reports.")
                 }
             }
-            .frame(maxWidth: TVSettingsLayout.contentWidth, alignment: .leading)
-            .padding(.horizontal, TVSettingsLayout.scaled(24)).padding(.vertical, TVSettingsLayout.scaled(48))
+            .frame(maxWidth: 1200, alignment: .leading)
+            .padding(.horizontal, 30).padding(.vertical, 60)
             .frame(maxWidth: .infinity)
         }
+        .environment(\.tvSettingsHasPane, false)
         .tvSettingsPageSurface()
         .defaultFocus($focusedSection, 0)
     }
 
-    private static func lines(_ values: [String: DiagnosticsJSONValue]) -> [String] {
-        values.keys.sorted().compactMap { key in
-            switch values[key] {
-            case .string(let text): return "\(key): \(text)"
-            case .int(let number): return "\(key): \(number)"
-            case .double(let number): return "\(key): \(number)"
-            case .bool(let flag): return "\(key): \(flag ? "yes" : "no")"
-            default: return nil
-            }
+    private nonisolated static func content(_ report: AppHealthReport) -> [String] {
+        guard let data = try? AppHealthStore.encoder.encode(AppHealthExport.Entry(report)) else { return [] }
+        let lines = String(decoding: data, as: UTF8.self).components(separatedBy: "\n")
+        return stride(from: 0, to: lines.count, by: 8).map { start in
+            lines[start..<min(start + 8, lines.count)].joined(separator: "\n")
         }
     }
 }
@@ -222,7 +219,7 @@ private struct TVDiagnosticsReadingSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: TVSettingsLayout.scaled(10)) {
-            Text(title).font(.tvSettings(27, weight: .semibold))
+            if !title.isEmpty { Text(title).font(.tvSettings(27, weight: .semibold)) }
             ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
                 Text(line).font(.tvSettings(20, design: .monospaced)).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -249,6 +246,20 @@ private struct TVLatestPlaybackPage: View {
     @FocusState private var sendFocused: Bool
     @State private var status: DiagnosticsSendStatus = .idle
     @State private var note = ""
+
+    private var videoSummary: String {
+        let video = [report.media.videoCodec?.uppercased(), report.media.height.map { "\($0)p" },
+                     report.media.sourceDynamicRange.map(PlaybackSessionReport.dynamicRangeLabel)]
+            .compactMap { $0 }.joined(separator: " · ")
+        return video.isEmpty ? String(localized: "Not measured") : video
+    }
+
+    private var audioSummary: String {
+        let audio = [report.media.audioCodec?.uppercased(),
+                     report.media.audioSourceChannels.map { String(localized: "\($0) ch") }]
+            .compactMap { $0 }.joined(separator: " · ")
+        return audio.isEmpty ? String(localized: "Not measured") : audio
+    }
 
     private var sections: [(title: String, lines: [String])] {
         var sections: [(String, [String])] = [
@@ -280,9 +291,17 @@ private struct TVLatestPlaybackPage: View {
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: TVSettingsLayout.scaled(20)) {
-                TVSettingsPageHeader(title: Text("Latest Playback"),
-                                     subtitle: Text(report.startedAt.formatted(date: .abbreviated, time: .shortened)))
-                    .icon(.symbol("play.rectangle"))
+                TVSettingsPageHeader(title: "Latest Playback")
+                TVSettingsSectionHeader("SUMMARY", topInset: 0)
+                TVSettingsGroup {
+                    TVSettingsInfoRow(title: "Played", value: report.startedAt.formatted(date: .abbreviated, time: .shortened))
+                    TVSettingsInfoRow(title: "Method", value: report.setup.playMethod ?? String(localized: "Not measured"))
+                    TVSettingsInfoRow(title: "Video", value: videoSummary)
+                    TVSettingsInfoRow(title: "Audio", value: audioSummary)
+                    TVSettingsInfoRow(title: "Stalls", value: report.totals.stalls == 0
+                                      ? String(localized: "None") : report.totals.stalls.formatted())
+                }
+                TVSettingsFooter("Reports contain no titles, account details or server addresses.")
                 TVSettingsGroup {
                     TVDiagnosticsNoteRow(text: $note)
                     TVDiagnosticsSendRow(title: "Send Latest Playback", status: status, action: send)
@@ -294,10 +313,11 @@ private struct TVLatestPlaybackPage: View {
                                                 focusedSection: $focusedSection)
                 }
             }
-            .frame(maxWidth: TVSettingsLayout.contentWidth, alignment: .leading)
+            .frame(maxWidth: 1200, alignment: .leading)
             .padding(.horizontal, TVSettingsLayout.scaled(24)).padding(.vertical, TVSettingsLayout.scaled(48))
             .frame(maxWidth: .infinity)
         }
+        .environment(\.tvSettingsHasPane, false)
         .tvSettingsPageSurface()
         .defaultFocus($sendFocused, true)
     }
@@ -323,8 +343,8 @@ private struct TVDiagnosticsNoteRow: View {
     @Binding var text: String
 
     var body: some View {
-        TVSettingsFieldRow(title: "What happened?", detail: "Optional. Describe what you saw, in a sentence or two.") {
-            TextField("What happened?", text: $text)
+        TVSettingsInlineField(title: "What happened?", detail: "Optional. Describe what you saw, in a sentence or two.") {
+            TextField("Optional", text: $text)
                 .onChange(of: text) { _, new in
                     let limited = DiagnosticsNote.limited(new)
                     if limited != new { text = limited }
@@ -378,15 +398,15 @@ private struct TVDiagnosticsSendPage: View {
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: TVSettingsLayout.scaled(20)) {
-                TVSettingsPageHeader(title: "Send to Vivid",
-                                     subtitle: "\(reports.count) reports")
-                    .icon(.symbol("paperplane"))
+                TVSettingsPageHeader(title: "Send to Vivid")
+                TVSettingsFooter("\(reports.count) reports")
                 TVSettingsGroup {
                     TVDiagnosticsNoteRow(text: $note)
                     TVDiagnosticsSendRow(title: "Send", status: status, action: send)
                         .focused($sendFocused)
                     NavigationLink { TVDiagnosticsQRPage(reports: reports) } label: {
-                        TVSettingsRowLabel(title: "Show QR Code", detail: "Scan with your phone to email a short summary instead.")
+                        TVSettingsValueLabel(title: Text("Show QR Code"),
+                                             subtitle: Text("Scan with your phone to email a short summary instead."))
                     }
                     .buttonStyle(TVSettingsPaneRowStyle())
                 }
@@ -401,10 +421,11 @@ private struct TVDiagnosticsSendPage: View {
                 }
                 .accessibilityElement(children: .combine)
             }
-            .frame(maxWidth: TVSettingsLayout.contentWidth, alignment: .leading)
+            .frame(maxWidth: 1200, alignment: .leading)
             .padding(.horizontal, TVSettingsLayout.scaled(24)).padding(.vertical, TVSettingsLayout.scaled(48))
             .frame(maxWidth: .infinity)
         }
+        .environment(\.tvSettingsHasPane, false)
         .tvSettingsPageSurface()
         .defaultFocus($sendFocused, true)
     }
@@ -449,6 +470,7 @@ private struct TVDiagnosticsQRPage: View {
             Text(VividAbout.diagnosticsEmail)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .environment(\.tvSettingsHasPane, false)
         .tvSettingsPageSurface()
     }
 }

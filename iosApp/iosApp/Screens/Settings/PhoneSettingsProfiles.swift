@@ -178,6 +178,25 @@ struct PhoneSavedProfilesSync: ViewModifier {
     }
 }
 
+/// Native lists retain swipe actions, reordering and field editing. Match
+/// the panel insets and dividers used by the other Settings pages.
+extension View {
+    func settingsFormRows() -> some View {
+        listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16))
+            .listRowBackground(SettingsStagePalette.panel)
+            .listRowSeparatorTint(.white.opacity(0.08))
+    }
+
+    func settingsFormChrome() -> some View {
+        settingsListChrome()
+            .listSectionSpacing(24)
+            .scrollIndicators(.hidden)
+            .contentMargins(.horizontal, 20, for: .scrollContent)
+            .contentMargins(.bottom, 48, for: .scrollContent)
+            .navigationTitle("")
+    }
+}
+
 /// Every saved profile as a row, the signed-in one ticked. Tapping another
 /// switches to it (after its PIN, if it has one); the signed-in profile and
 /// signed-out ones open their account page. Edit rearranges them.
@@ -185,27 +204,52 @@ struct PhoneSettingsProfilesPage: View {
     @State private var store = TVSavedAccountStore.shared
     @State private var editor: PhoneSavedProfilesScreen.EditorTarget?
     @State private var pinAccount: TVSavedAccount?
-    @State private var editMode: EditMode = .inactive
+    @State private var editing = false
     @State private var otherProfileSearch = OtherProfileSearchSettings.shared
     @Environment(AppRouter.self) private var router
 
     var body: some View {
         List {
-            SettingsPageHeader(title: "Profiles",
-                               subtitle: "Switch between the profiles saved on this device, or tap Edit to arrange them.",
-                               systemImage: "person.2.fill")
-                .settingsPageHeaderRow()
-            Section {
-                ForEach(store.accounts) { account in
-                    Button { open(account) } label: { row(account) }
-                        .disabled(store.busy)
-                }
-                .onMove(perform: move)
-                if store.canAddAccount {
-                    Button { editor = .init(accountID: nil) } label: { PhoneAddProfileRowLabel() }
-                        .disabled(store.busy || editMode.isEditing)
+            HStack(spacing: 12) {
+                SettingsPageHeader(title: "Profiles",
+                                   subtitle: "Switch between the profiles saved on this device, or tap Edit to arrange them.",
+                                   systemImage: "person.2.fill")
+                if store.accounts.count > 1 || editing {
+                    Button(editing ? "Done" : "Edit") { editing.toggle() }
+                        .font(.body.weight(.medium))
+                        .buttonStyle(.plain)
+                        .padding(.horizontal, 6)
+                        .frame(minHeight: 44)
                 }
             }
+            .settingsPageHeaderRow()
+            Section {
+                ForEach(store.accounts) { account in
+                    if editing {
+                        HStack(spacing: 12) {
+                            profileLabel(account)
+                            moveButtons(account)
+                        }
+                        .disabled(store.busy)
+                    } else {
+                        Button { open(account) } label: { row(account) }
+                            .disabled(store.busy)
+                    }
+                }
+                .onMove(perform: move)
+                .moveDisabled(!editing || store.busy)
+                if store.canAddAccount {
+                    Button { editor = .init(accountID: nil) } label: {
+                        HStack {
+                            Text("Add Profile")
+                            Spacer()
+                            chevron
+                        }
+                    }
+                    .disabled(store.busy || editing)
+                }
+            }
+            .settingsFormRows()
             // Only matters with another profile to search.
             if store.accounts.count > 1 {
                 Section {
@@ -216,20 +260,18 @@ struct PhoneSettingsProfilesPage: View {
                 } header: {
                     PhoneSettingsSectionHeader("Search")
                 } footer: {
-                    Text("Search also shows matches from the other profiles saved on this device. Opening one switches to that profile. Profiles with a PIN aren’t searched.",
-                         comment: "Settings footer under the Search All Profiles switch on iPhone and iPad")
+                    Text(HomeSettingsCopy.footer(
+                        String(localized: "Search also shows matches from the other profiles saved on this \(HomeSettingsCopy.device). Opening one switches to that profile. Profiles with a PIN aren’t searched."),
+                        HomeSettingsCopy.everyone
+                    ))
                 }
+                .settingsFormRows()
             }
         }
-        .settingsListChrome()
-        .navigationTitle("")
-        .toolbar {
-            if store.accounts.count > 1 { EditButton() }
-        }
-        // Paused while rows are being arranged, as on Apple TV.
-        .modifier(PhoneSavedProfilesSync(isActive: !editMode.isEditing))
-        .environment(\.editMode, $editMode)
-        .onChange(of: editMode.isEditing) { _, editing in store.isArrangingProfiles = editing }
+        .settingsFormChrome()
+        // Pause cloud refresh during both arrow moves and native drags.
+        .modifier(PhoneSavedProfilesSync(isActive: !editing))
+        .onChange(of: editing) { _, editing in store.isArrangingProfiles = editing }
         .onDisappear { store.isArrangingProfiles = false }
         .navigationDestination(item: $editor) { target in
             PhoneSavedProfilesScreen.AccountEditor(accountID: target.accountID)
@@ -244,37 +286,74 @@ struct PhoneSettingsProfilesPage: View {
         }
     }
 
-    private func row(_ account: TVSavedAccount) -> some View {
-        HStack(spacing: 14) {
-            SavedAccountAvatar(account: account, size: 44)
+    private var chevron: some View {
+        Image(systemName: "chevron.right")
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(SettingsStagePalette.chevron)
+            .accessibilityHidden(true)
+    }
+
+    private func profileLabel(_ account: TVSavedAccount) -> some View {
+        HStack(spacing: 12) {
+            SavedAccountAvatar(account: account, size: 36)
             VStack(alignment: .leading, spacing: 2) {
-                Text(account.displayName).font(.body.weight(.medium)).lineLimit(1)
+                Text(account.displayName).lineLimit(1)
                 Text(account.requiresLogin
                      ? String(localized: "Signed out · \(account.serverLabel)")
                      : account.roleAndServerLabel)
-                    .font(.footnote)
-                    .foregroundStyle(.white.opacity(0.7))
+                    .font(.caption)
+                    .foregroundStyle(SettingsStagePalette.secondary)
                     .lineLimit(1)
             }
-            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func row(_ account: TVSavedAccount) -> some View {
+        HStack(spacing: 12) {
+            profileLabel(account)
             if store.isCurrent(account) {
                 Image(systemName: "checkmark")
                     .font(.body.weight(.semibold))
+                    .frame(width: 18)
                     .accessibilityLabel("Current profile")
+                chevron
             } else {
-                Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.tertiary)
+                Color.clear.frame(width: 18, height: 1).accessibilityHidden(true)
             }
         }
-        .padding(.vertical, 4)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
 
+    private func moveButtons(_ account: TVSavedAccount) -> some View {
+        HStack(spacing: 2) {
+            Button { move(account, up: true) } label: {
+                Image(systemName: "chevron.up").frame(width: 40, height: 44).contentShape(Rectangle())
+            }
+            .accessibilityLabel("Move \(account.displayName) up")
+            .disabled(store.accounts.first?.id == account.id)
+            Button { move(account, up: false) } label: {
+                Image(systemName: "chevron.down").frame(width: 40, height: 44).contentShape(Rectangle())
+            }
+            .accessibilityLabel("Move \(account.displayName) down")
+            .disabled(store.accounts.last?.id == account.id)
+        }
+        .font(.body.weight(.semibold))
+        .buttonStyle(.plain)
+        .padding(.trailing, -8)
+    }
+
+    private func move(_ account: TVSavedAccount, up: Bool) {
+        guard let index = store.accounts.firstIndex(where: { $0.id == account.id }),
+              store.accounts.indices.contains(index + (up ? -1 : 1)) else { return }
+        move(from: IndexSet(integer: index), to: up ? index - 1 : index + 2)
+    }
+
     private func open(_ account: TVSavedAccount) {
         // Rows only move while arranging.
-        guard !store.busy, !editMode.isEditing else { return }
+        guard !store.busy, !editing else { return }
         if store.needsLogin(account) || store.isCurrent(account) {
             editor = .init(accountID: account.id)
         } else if store.hasPIN(account.id) {
@@ -285,6 +364,7 @@ struct PhoneSettingsProfilesPage: View {
     }
 
     private func move(from source: IndexSet, to destination: Int) {
+        guard editing, !store.busy else { return }
         var ids = store.accounts.map(\.id)
         ids.move(fromOffsets: source, toOffset: destination)
         _ = store.saveAccountOrder(ids)

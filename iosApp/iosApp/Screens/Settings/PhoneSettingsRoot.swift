@@ -4,17 +4,33 @@ import SwiftUI
 /// page. Apple TV uses `TVSettingsView`, so this draws nothing there.
 struct SettingsView: View {
     #if os(iOS)
-    @State private var model = SettingsViewModel()
-    @State private var unsentReports = 0
-    @State private var editor: PhoneSavedProfilesScreen.EditorTarget?
-    @Environment(\.duoSideStrip) private var duoSideStrip
+    // Not private: the iPhone overview in PhoneSettingsOverview.swift uses them.
+    @State var model = SettingsViewModel()
+    @State var unsentReports = 0
+    @State var editor: PhoneSavedProfilesScreen.EditorTarget?
+    var miniature: SettingsMiniatureModel { .shared }
+    @State var overviewScroll: CGFloat = 0
+    @State var searchText = ""
+    @State var splitSelection: SettingsSplitSelection = .page(.general)
+    @Environment(\.settingsClose) var settingsClose
+    @Environment(\.settingsDuoSelection) var duoSelection
+    @Environment(\.duoSideStrip) var duoSideStrip
     #endif
 
     init() {}
 
     var body: some View {
         #if os(iOS)
-        overview
+        // iPad has the sidebar; iPhone and the iPhone Duo have the stage.
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            splitOverview
+        } else if let duoSelection {
+            // The iPhone Duo's inner landscape: the sidebar chose the page.
+            detail(for: duoSelection)
+                .task { await model.load() }
+        } else {
+            stagedOverview
+        }
         #else
         EmptyView()
         #endif
@@ -84,7 +100,7 @@ extension SettingsView {
     /// Beside the Duo's side status bar, the profiles sit in a glass strip
     /// there instead of in the list.
     @ViewBuilder
-    private var duoProfileStrip: some View {
+    var duoProfileStrip: some View {
         if let strip = duoSideStrip {
             PhoneSavedProfilesScreen.AccountCards(layout: .strip, openEditor: openEditor)
                 .frame(width: 2 * PhoneDuo.ControlCorner.centreFromEdge)
@@ -95,11 +111,11 @@ extension SettingsView {
         }
     }
 
-    private func openEditor(_ accountID: String?) {
+    func openEditor(_ accountID: String?) {
         editor = PhoneSavedProfilesScreen.EditorTarget(accountID: accountID)
     }
 
-    private func countUnsentReports() async {
+    func countUnsentReports() async {
         unsentReports = await Task.detached(priority: .utility) {
             AppHealthSendState.unsent(in: AppHealthStore.shared.reports()).count
         }.value
@@ -191,44 +207,45 @@ extension SettingsView {
 
         private var hasCustomName: Bool { !(account?.serverName ?? "").isEmpty }
 
+        private var nameFooter: String {
+            HomeSettingsCopy.footer(
+                renameFailed ? String(localized: "Couldn’t rename the server. Try again.") : nil,
+                account.map { String(localized: "Only \($0.displayName) sees this server name.") }
+            )
+        }
+
         var body: some View {
-            List {
-                SettingsPageHeader(title: "Servers", subtitle: "The media server this device is connected to.",
-                                   systemImage: "server.rack")
-                    .settingsPageHeaderRow()
-                Section {
+            HomeSettingsContent(header: SettingsPageHeader(title: "Servers", subtitle: "The media server this device is connected to.",
+                                                            systemImage: "server.rack")) {
+                HomeSettingsGroup(footer: nameFooter) {
                     Button(action: startRename) {
-                        LabeledContent("Server") {
-                            HStack(spacing: 6) {
-                                Text(serverName)
-                                Image(systemName: "chevron.right")
-                                    .font(.footnote.weight(.semibold))
-                                    .foregroundStyle(.tertiary)
-                            }
-                        }
+                        SettingsPanelRow(title: Text("Server"), value: Text(serverName), separatorInset: nil) { EmptyView() }
                     }
-                    .foregroundStyle(.white)
                     .disabled(account == nil)
+                    .opacity(account == nil ? 0.45 : 1)
                     .accessibilityHint("Rename this server for this profile")
+                }
+                HomeSettingsGroup {
                     NavigationLink { ServerAddressesPage() } label: {
-                        LabeledContent("Addresses", value: model.serverAddress)
+                        HStack(spacing: 12) {
+                            LabeledContent("Addresses", value: model.serverAddress)
+                                .lineLimit(1)
+                                .foregroundStyle(SettingsStagePalette.ink, SettingsStagePalette.secondary)
+                            Image(systemName: "chevron.right")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(SettingsStagePalette.chevron)
+                                .accessibilityHidden(true)
+                        }
+                        .homeSettingsRow()
                     }
-                    .foregroundStyle(.white)
                     .disabled(account == nil)
-                    NavigationLink("Manage Servers") { ServerListView() }
-                        .foregroundStyle(.white)
-                } header: {
-                    PhoneSettingsSectionHeader("Connection")
-                } footer: {
-                    if renameFailed {
-                        Text("Couldn’t rename the server. Try again.")
-                    } else if account != nil {
-                        Text("Tap Server to rename it for this profile.")
+                    .opacity(account == nil ? 0.45 : 1)
+                    NavigationLink { ServerListView() } label: {
+                        SettingsPanelRow(title: Text("Manage Servers"), separatorInset: 16) { EmptyView() }
                     }
                 }
             }
-            .settingsListChrome()
-            .navigationTitle("")
+            .buttonStyle(SettingsPanelRowStyle())
             .alert("Rename Server", isPresented: $renaming) {
                 TextField(defaultName, text: $nameDraft)
                 Button("Save") { rename(to: nameDraft) }
@@ -236,8 +253,6 @@ extension SettingsView {
                     Button("Use Server Name") { rename(to: nil) }
                 }
                 Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("This name shows for this profile only, under its profile picture and here. Leave it blank to show “\(defaultName)”.")
             }
         }
 

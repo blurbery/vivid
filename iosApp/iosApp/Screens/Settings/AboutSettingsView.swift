@@ -106,30 +106,57 @@ struct AboutSettingsView: View {
     }
     #else
     private var phoneBody: some View {
-        List {
-            SettingsPageHeader(title: "About", subtitle: "Vivid for your Apple devices.",
-                               systemImage: "info.circle", imageName: "AboutInfoIcon")
-                .settingsPageHeaderRow()
-            brand.listRowBackground(Color.clear).listRowSeparator(.hidden)
-            Section {
-                NavigationLink("Open Source Licences") { OpenSourceAcknowledgementsView() }
-                NavigationLink("Acknowledgements") { ServiceAcknowledgementsView() }
-                #if os(iOS)
-                NavigationLink("Privacy Policy") { PhoneVividPrivacyView() }
-                #endif
-                NavigationLink("Contact") { VividContactSettingsView() }
-                Link(destination: VividAbout.website) {
-                    HStack {
-                        Text("Website")
-                        Spacer()
-                        Image(systemName: "arrow.up.right").foregroundStyle(.secondary)
-                    }
+        HomeSettingsContent(header: SettingsPageHeader(title: "About", subtitle: "Vivid for your Apple devices.",
+                                                        systemImage: "info.circle", imageName: "AboutInfoIcon")) {
+            HomeSettingsGroup {
+                phoneBrand
+            }
+            HomeSettingsGroup {
+                NavigationLink { OpenSourceAcknowledgementsView() } label: {
+                    SettingsPanelRow(title: Text("Open Source Licences"), separatorInset: nil) { EmptyView() }
+                }
+                NavigationLink { ServiceAcknowledgementsView() } label: {
+                    SettingsPanelRow(title: Text("Acknowledgements"), separatorInset: 16) { EmptyView() }
+                }
+                NavigationLink { PhoneVividPrivacyView() } label: {
+                    SettingsPanelRow(title: Text("Privacy Policy"), separatorInset: 16) { EmptyView() }
                 }
             }
-            Text(verbatim: "© 2026 Vivid™").font(.footnote).foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity).listRowBackground(Color.clear).listRowSeparator(.hidden)
+            HomeSettingsGroup(footer: "© 2026 Vivid™") {
+                NavigationLink { VividContactSettingsView() } label: {
+                    SettingsPanelRow(title: Text("Contact"), separatorInset: nil) { EmptyView() }
+                }
+                Link(destination: VividAbout.website) {
+                    SettingsPanelRow(title: Text("Website"), separatorInset: 16) { EmptyView() }
+                }
+            }
         }
-        .settingsListChrome().navigationTitle("")
+        .buttonStyle(SettingsPanelRowStyle())
+    }
+
+    private var phoneBrand: some View {
+        VStack(spacing: 3) {
+            AboutMark()
+            Text(verbatim: "Vivid")
+                .vividFont(size: 20, weight: .semibold, relativeTo: .title3)
+                .padding(.top, 12)
+            Text(VividAbout.version).font(.subheadline).foregroundStyle(SettingsStagePalette.secondary)
+            if let label = VividAbout.sourceLabel, let url = VividAbout.sourceURL {
+                Link(destination: url) {
+                    HStack(spacing: 4) {
+                        Text(label)
+                        Image(systemName: "arrow.up.right").font(.footnote).accessibilityHidden(true)
+                    }
+                    .font(.subheadline)
+                    .frame(minHeight: 32)
+                }
+                .buttonStyle(.borderless)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 12)
+        .padding(.top, 24)
+        .padding(.bottom, 18)
     }
     #endif
 
@@ -159,6 +186,44 @@ struct AboutSettingsView: View {
                 #endif
             }
         }.frame(maxWidth: .infinity).padding(.vertical, brandMetric(20))
+    }
+}
+
+/// The two silver pieces assemble once when the mark comes on show.
+struct AboutMark: View {
+    /// The width of the mark itself.
+    var width: CGFloat = 84
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var assembled = false
+    private static let hasPieces = UIImage(named: "VividMarkLeft") != nil && UIImage(named: "VividMarkRight") != nil
+
+    // The assets include the square 443-unit canvas around the 351 × 210 mark.
+    private var scale: CGFloat { width / 351 }
+
+    var body: some View {
+        ZStack {
+            if reduceMotion || !Self.hasPieces {
+                VividMarkView(width: 443 * scale)
+            } else {
+                piece("VividMarkLeft", x: -70, y: -97)
+                piece("VividMarkRight", x: 66, y: -88)
+            }
+        }
+        .offset(y: -12 * scale)
+        .frame(width: width, height: 210 * scale)
+        .accessibilityHidden(true)
+        .onAppear { assembled = true }
+    }
+
+    private func piece(_ name: String, x: CGFloat, y: CGFloat) -> some View {
+        Image(name)
+            .resizable()
+            .scaledToFit()
+            .frame(width: 443 * scale, height: 443 * scale)
+            .offset(x: assembled ? 0 : x * scale, y: assembled ? 0 : y * scale)
+            .opacity(assembled ? 1 : 0)
+            .animation(.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.9).delay(0.12), value: assembled)
     }
 }
 

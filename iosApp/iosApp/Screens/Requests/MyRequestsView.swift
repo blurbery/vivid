@@ -68,6 +68,13 @@ struct MyRequestsView: View {
         if !model.requests.isEmpty {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: VividTheme.padding) {
+                    #if os(tvOS)
+                    if let message = model.actionMessage {
+                        TVSettingsFooter(message)
+                    } else if model.requests.contains(where: \.canCancel) {
+                        TVSettingsFooter(cancelHint)
+                    }
+                    #else
                     if let message = model.actionMessage {
                         Text(message)
                             .vividFont(.caption)
@@ -77,6 +84,7 @@ struct MyRequestsView: View {
                             .vividFont(.caption)
                             .foregroundStyle(Color.vividSecondaryText)
                     }
+                    #endif
                     grid
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -102,11 +110,24 @@ struct MyRequestsView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity))
             #endif
         } else {
+            #if os(tvOS)
+            TVSettingsGroup {
+                TVSettingsValueLabel(title: Text("No requests yet"),
+                                     subtitle: Text("Movies and series you request appear here."))
+                    .padding(.horizontal, 30)
+                    .padding(.vertical, 21)
+                    .accessibilityElement(children: .combine)
+            }
+            .frame(maxWidth: 1200)
+            .frame(maxHeight: .infinity, alignment: .top)
+            .padding(.top, 22)
+            #else
             centredOnScreen(EmptyStateView(
                 icon: "tray",
                 title: "No requests yet",
                 subtitle: "Movies and series you request appear here."
             ))
+            #endif
         }
     }
 
@@ -268,8 +289,8 @@ private struct CancelRequestConfirmation: ViewModifier {
             isPresented: isPresented,
             message: "Your request for \(item?.item.request.title ?? "") will be withdrawn.",
             buttons: [
-                .destructive("Cancel Request") { if let item { confirm(item) } },
                 .cancel("Keep Request"),
+                .destructive("Cancel Request") { if let item { confirm(item) } },
             ]
         )
         #else

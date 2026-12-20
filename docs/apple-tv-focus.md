@@ -342,7 +342,8 @@ Every sub-tab shares one scroll view, so the sub-tab row stays mounted and selec
 Collections and Playlists use the same card grid, rebuilt when switching between them so neither shows the other's cards while it loads.
 When Collections had its own scroll view, selecting it rebuilt the row and dropped focus onto Watchlist.
 
-Settings opens on the selected category row; the profile rows above it are reached with Up and are ordinary focusable rows in one panel.
+Settings opens on General and restores the selected category when you return to the overview.
+Up reaches the profile controls above the categories.
 In Settings > Profiles, holding a profile picks it up for reordering within its row: the picked-up row owns up/down movement, centre drops and saves, and Back cancels.
 Focus returns to that row afterward.
 Deletion belongs to the profile editor, outside the reorder list.
@@ -417,12 +418,19 @@ Keep the selector’s Left and Right stepping and its dwell, its season menu, th
 A step that returns to the season already being browsed must not reselect it, or the row loses its place.
 An explicitly requested episode waits for its card instead of falling back to the first episode while loading.
 
-Settings inherits the black canvas, with lighter grey control groups, inset separators and a white focus highlight.
-The overview has a Profiles header above one joined Profiles panel (the signed-in profile, Profiles and Add Profile), followed by a Settings header above one joined category group with inset dividers and continuous rounded corners.
-Secondary controls use the same grouped treatment.
+Settings has one profile panel above four category groups.
+The same white highlight marks the focused row in each group.
+On split pages the list on the right is 1,015 points wide.
+Moving focus updates the picture, title and explanation in the pane on the left.
+Keep the pane outside the focus graph and hidden from accessibility so it never competes with the row.
+The room behind the list takes its colour from the pane only with Theme Mode set to Adaptive.
+Wide pages such as Addresses and Manage Servers use a centred column without the pane.
 See [Settings and startup](app-design.md#settings-and-startup) for the shared layout.
-Settings draws its original 812-point design at 1.25 times, so the column is 1,015 points wide; page alignment, profile focus targets and editing controls remain in place.
-The profile rows take the same white focus highlight as the category rows.
+
+General starts on Language, Home on Spotlight, Playback on Quality and Subtitles on Use Device Settings.
+A dependent control such as Boost Level stays visible but skips focus while disabled.
+In an inline field, the native text field takes focus and carries the row’s accessibility label and hint.
+On a split page, focusing the field updates the pane.
 
 Spotlight, Home Sections and Tab Bar editors push onto the existing navigation stack.
 Each has one white page heading; Spotlight and Home Sections retain their Done buttons and saved-value actions.
@@ -438,7 +446,9 @@ Earlier full-screen covers left the About content visible behind the reading tex
 Back pops the reading destination and returns to About.
 The reading destination uses the black canvas.
 
-Option rows use SwiftUI `Menu` with the existing preference bindings and a checkmark on the saved choice. tvOS owns opening, dismissal and focus return; the old full-screen custom picker and its manual focus restoration are removed.
+Option rows use SwiftUI `Menu` with a checkmark on the saved choice.
+A stored quality outside the current presets stays checked and disabled until another choice is made.
+tvOS handles opening the menu, dismissing it and returning focus.
 Category back navigation still returns to its triggering category.
 Keep page surfaces non-interactive so they never enter the focus graph.
 

@@ -1,7 +1,139 @@
 #if os(tvOS)
 import SwiftUI
 
+/// Footers use the name shown in the profile switcher.
+@MainActor
+enum TVSettingsScope {
+    static var profileName: String {
+        TVSavedAccountStore.shared.activeAccount?.displayName
+            ?? CurrentProfileStore.shared.profile?.name ?? String(localized: "Profile")
+    }
+
+    static var device: String { String(localized: "Applies to every profile on this Apple TV.") }
+    static var profile: String { String(localized: "Applies to \(profileName) on this Apple TV.") }
+    static var synced: String { String(localized: "Applies to \(profileName) and syncs through iCloud.") }
+
+    static func footer(_ sentences: String?...) -> String {
+        sentences.compactMap { $0 }.joined(separator: " ")
+    }
+}
+
+extension View {
+    /// Publish the label and help text, never the current value. The two
+    /// Colour menus and the three Theme Mode explanations need distinct keys.
+    func tvSettingsControl(_ title: LocalizedStringResource, detail: LocalizedStringResource?) -> some View {
+        transformPreference(TVSettingsRowInfoKey.self) { info in
+            let key = title.key == "Colour" || title.key == "Theme Mode" ? title.key + (detail?.key ?? "") : title.key
+            info = TVSettingsRowInfo(key: key,
+                                     title: Text(title), detail: detail.map { Text($0) })
+        }
+        .accessibilityHint(detail.map { Text($0) } ?? Text(verbatim: ""))
+    }
+
+    func tvSettingsEnabled(_ enabled: Bool) -> some View {
+        disabled(!enabled).opacity(enabled ? 1 : 0.45)
+    }
+}
+
+/// Only explicit metadata such as a report date takes a second line.
+struct TVSettingsValueLabel: View {
+    let title: Text
+    var subtitle: Text? = nil
+    var value: Text? = nil
+    var link = false
+    @Environment(\.isFocused) private var focused
+
+    var body: some View {
+        HStack(spacing: 24) {
+            VStack(alignment: .leading, spacing: 0) {
+                TVSettingsRowLabel(title: title, detail: nil)
+                if let subtitle {
+                    subtitle.font(.tvSettings(19)).opacity(0.6)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            HStack(spacing: 14) {
+                if let value {
+                    value.font(.tvSettings(24))
+                        .monospacedDigit()
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                        .opacity(focused ? 0.62 : 0.68)
+                }
+                if link {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 26, weight: .semibold))
+                        .opacity(focused ? 0.62 : 0.68)
+                        .accessibilityHidden(true)
+                }
+            }
+            .layoutPriority(1)
+        }
+    }
+}
+
+/// Leave focus and keyboard presentation with the native field.
+struct TVSettingsInlineField<Content: View>: View {
+    let title: LocalizedStringResource
+    var detail: LocalizedStringResource? = nil
+    @ViewBuilder let content: Content
+    @Environment(\.tvSettingsHasPane) private var hasPane
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 24) {
+            Text(title).font(.tvSettings(26, weight: .medium)).layoutPriority(1)
+            content
+                .font(.tvSettings(24))
+                .multilineTextAlignment(.trailing)
+                .accessibilityLabel(Text(title))
+                .accessibilityHint(detail.map { Text($0) } ?? Text(verbatim: ""))
+                .focused($focused)
+                .onChange(of: focused, initial: true) { _, active in
+                    if active && hasPane {
+                        TVSettingsPaneModel.shared.show(TVSettingsRowInfo(
+                            key: title.key, title: Text(title), detail: detail.map { Text($0) }))
+                    }
+                }
+        }
+        .padding(.horizontal, 30)
+        .frame(minHeight: 84)
+    }
+}
+
 extension TVSettingsView {
+    /// Native checked menu with a value only. Keep stored values outside
+    /// the available presets as checked, read-only entries.
+    struct ChoiceRow: View {
+        let title: LocalizedStringResource
+        var detail: LocalizedStringResource? = nil
+        let value: String
+        let options: [MenuOption]
+        let selection: String
+        var storedOnly: String? = nil
+        let choose: (String) -> Void
+
+        var body: some View {
+            Menu {
+                ForEach(options) { option in
+                    let label = Text(verbatim: [option.label, option.detail].compactMap { $0 }.joined(separator: "\n"))
+                    Button { choose(option.id) } label: {
+                        if option.id == selection {
+                            Label { label } icon: { Image(systemName: "checkmark") }
+                        } else {
+                            label
+                        }
+                    }
+                    .disabled(option.id == storedOnly)
+                }
+            } label: {
+                TVSettingsValueLabel(title: Text(title), value: Text(verbatim: value))
+                    .tvSettingsControl(title, detail: detail)
+            }
+            .menuStyle(.button)
+            .buttonStyle(TVSettingsPaneRowStyle())
+        }
+    }
+
     /// Settings > General on Apple TV: language, Theme Mode, posters and the
     /// tab bar.
     struct GeneralPane: View {
@@ -26,54 +158,47 @@ extension TVSettingsView {
             VStack(alignment: .leading, spacing: TVSettingsLayout.scaled(8)) {
                 TVSettingsSectionHeader("LANGUAGE")
                 TVSettingsGroup {
-                    OptionMenu(title: "Language", detail: "Vivid follows this Apple TV’s language unless you choose one.",
-                               value: TVSettingsView.optionLabel(languageOptions, language.rawValue),
-                               options: languageOptions, selection: language.rawValue, choose: chooseLanguage)
+                    ChoiceRow(title: "Language", detail: "The language Vivid uses for its own text.",
+                              value: TVSettingsView.optionLabel(languageOptions, language.rawValue),
+                              options: languageOptions, selection: language.rawValue, choose: chooseLanguage)
                         .focused(focus, equals: .generalLanguage)
                 }
-                TVSettingsFooter("A new choice takes effect after you close Vivid in the app switcher and open it again.")
+                TVSettingsFooter(TVSettingsScope.footer(String(localized: "Takes effect after you reopen Vivid."), TVSettingsScope.device))
                 TVSettingsSectionHeader("APPEARANCE")
                 TVSettingsGroup {
-                    OptionMenu(title: "Theme Mode", detail: themeMode.detail,
-                               value: themeMode.title,
-                               options: TVThemeMode.allCases.map { MenuOption(id: $0.rawValue, label: $0.title) },
-                               selection: themeMode.rawValue, symbol: "chevron.right") { id in
+                    ChoiceRow(title: "Theme Mode", detail: themeMode.detail,
+                              value: themeMode.title,
+                              options: TVThemeMode.allCases.map { MenuOption(id: $0.rawValue, label: $0.title) },
+                              selection: themeMode.rawValue) { id in
                         if let choice = TVThemeMode(rawValue: id) { themeMode = choice }
                     }
                 }
-                if preferences.capabilityState != .checking, let message = preferences.capabilityMessage {
-                    TVSettingsSectionHeader("SERVER SUPPORT")
-                    TVSettingsFooter(message)
-                }
-                TVSettingsSectionHeader("POSTER CONFIGURATION")
+                TVSettingsFooter(TVSettingsScope.device)
+                TVSettingsSectionHeader("POSTERS")
                 TVSettingsGroup {
-                    OptionMenu(title: "Captions", value: cards.presentation.caption.title,
-                               options: CardCaptionStyle.allCases.map { MenuOption(id: $0.rawValue, label: $0.title) },
-                               selection: cards.presentation.caption.rawValue) { id in
+                    ChoiceRow(title: "Captions", detail: "The text under posters in Home, Library and Search.",
+                              value: cards.presentation.caption.title,
+                              options: CardCaptionStyle.allCases.map { MenuOption(id: $0.rawValue, label: $0.title) },
+                              selection: cards.presentation.caption.rawValue) { id in
                         if let caption = CardCaptionStyle(rawValue: id) { cards.setCaptionStyle(caption) }
                     }
-                    Button { cards.reset() } label: { TVSettingsRowLabel(title: "Use Profile Default") }
+                    Button { cards.reset() } label: { TVSettingsRowLabel(title: "Use Profile Default", detail: "Go back to Title & Year.") }
                         .buttonStyle(TVSettingsPaneRowStyle())
                 }
+                TVSettingsFooter(TVSettingsScope.synced)
                 TVSettingsSectionHeader("TAB BAR")
                 TVSettingsGroup {
                     Button { showsTabBar = true } label: {
-                        HStack(spacing: TVSettingsLayout.scaled(16)) {
-                            TVSettingsRowLabel(title: "Customise Tab Bar")
-                            Spacer(minLength: TVSettingsLayout.scaled(16))
-                            Text("\(tabBarItemCount) items")
-                                .font(.tvSettings(24))
-                                .opacity(0.68)
-                            chevron
-                        }
+                        TVSettingsValueLabel(title: Text("Customise Tab Bar"), link: true)
+                            .tvSettingsControl("Customise Tab Bar", detail: "Choose which tabs show and their order.")
                     }
                     .buttonStyle(TVSettingsPaneRowStyle())
                     .focused(focus, equals: .customiseTabBar)
-                    .disabled(!preferences.allowsEditing)
+                    .tvSettingsEnabled(preferences.allowsEditing)
                 }
-                if let error = preferences.syncErrorMessage, error != preferences.capabilityMessage {
-                    TVSettingsFooter(error)
-                }
+                TVSettingsFooter(TVSettingsScope.footer(preferences.capabilityMessage,
+                    preferences.syncErrorMessage == preferences.capabilityMessage ? nil : preferences.syncErrorMessage,
+                    TVSettingsScope.synced))
             }
             .navigationDestination(isPresented: $showsTabBar) { TabBarEditorPage() }
             .task { await preferences.refresh() }
@@ -82,17 +207,6 @@ extension TVSettingsView {
                 Task { await preferences.refresh() }
             }
             .tvSystemAlert("Reopen Vivid", isPresented: $showsReopen, message: reopenMessage, buttons: [.cancel("OK")])
-        }
-
-        private var chevron: some View {
-            Image(systemName: "chevron.right")
-                .font(.tvSettings(18, weight: .semibold))
-                .opacity(0.55)
-        }
-
-        private var tabBarItemCount: Int {
-            // Home and Library always show.
-            2
         }
 
         private var reopenMessage: LocalizedStringResource {

@@ -22,6 +22,32 @@ enum SettingsRowValues {
     /// The most Home rows the Spotlight draws from.
     static let spotlightRows = 3
 
+    /// Whether a Silo profile's server is set up to take requests: the
+    /// light on the Requests page.
+    enum SiloRequestsStatus {
+        case configured, notConfigured, checking
+
+        var label: String {
+            switch self {
+            case .configured: String(localized: "Configured")
+            case .notConfigured: String(localized: "Not configured")
+            case .checking: String(localized: "Checking…")
+            }
+        }
+    }
+
+    /// Nil for a profile that isn't on Silo, which has no such service.
+    /// Green only when Silo has requests on, set up and allowed for this
+    /// profile; still checking shows no light.
+    static func siloRequestsStatus(availability: RequestsFeatureStore.Availability, isSilo: Bool) -> SiloRequestsStatus? {
+        guard isSilo else { return nil }
+        switch availability {
+        case .usable: return .configured
+        case .unknown: return .checking
+        default: return .notConfigured
+        }
+    }
+
     /// The line under the Seerr connection on a Silo profile whose server
     /// answers for requests itself, or refuses this profile. Nil when the
     /// Seerr connection is what requests use, or would be.

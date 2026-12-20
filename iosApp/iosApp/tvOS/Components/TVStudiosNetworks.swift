@@ -310,6 +310,35 @@ private struct TVStudioNetworkPageContent: View, Equatable {
 
 // MARK: - Settings editor
 
+/// The Home pickers share a wide column. Keep the native preview
+/// strips and grids aligned with its edges as their tiles lift.
+struct TVHomePickerPage<Content: View>: View {
+    let title: LocalizedStringResource
+    let note: String
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        ScrollView(.vertical, showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 10) {
+                TVSettingsPageHeader(title: Text(title))
+                TVSettingsFooter(note)
+                    .padding(.bottom, 4)
+                content
+            }
+            .frame(width: TVSettingsLayout.homePickerWidth, alignment: .leading)
+            .padding(.bottom, 260)
+        }
+        .padding(.top, 150)
+        .ignoresSafeArea()
+        .environment(\.tvSettingsHasPane, false)
+        .tvSettingsPageSurface()
+    }
+}
+
+extension TVSettingsLayout {
+    static let homePickerWidth: CGFloat = 1200
+}
+
 /// Chooses and orders the brands on the Home row.
 struct TVStudiosNetworksSettingsView: View {
     @State private var store = StudiosNetworksStore.shared
@@ -318,19 +347,22 @@ struct TVStudiosNetworksSettingsView: View {
     @FocusState private var focus: Target?
     @Environment(\.dismiss) private var dismiss
 
-    private enum Target: Hashable { case done, slot(String), pick(String), reset }
+    private enum Target: Hashable { case show, retry, slot(String), pick(String), reset }
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var moveAnimation: Animation? { reduceMotion ? nil : .easeInOut(duration: 0.2) }
     private let previewSpacing: CGFloat = TVSettingsLayout.scaled(24)
     /// Room around the clipped preview strip for a focused tile's lift.
     private let previewGutter: CGFloat = TVSettingsLayout.scaled(24)
     private var previewTileWidth: CGFloat {
         let visible = CGFloat(StudiosNetworksStore.visibleTiles)
-        return (TVSettingsLayout.contentWidth - previewSpacing * (visible - 1)) / visible
+        return (TVSettingsLayout.homePickerWidth - previewSpacing * (visible - 1)) / visible
     }
 
     private var subtitle: String {
         switch store.status {
-        case .needsAccount: String(localized: "Sign in to a server and choose a profile to use Studios & Networks.")
+        case .needsAccount: String(localized: "Studios & Networks needs TMDb, which isn’t available.")
         case .loading, .idle: String(localized: "Matching your library with TMDb…")
         case .failed: String(localized: "Couldn’t load from TMDb or your server. Check your connection and try again.")
         case .ready where store.needsMorePicks:
@@ -340,44 +372,10 @@ struct TVStudiosNetworksSettingsView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: TVSettingsLayout.scaled(28)) {
-                TVSettingsPageHeader(title: Text("Studios & Networks"), subtitle: Text(subtitle)) {
-                    Button("Done") { dismiss() }
-                        .buttonStyle(TVHomeSectionsControlButtonStyle())
-                        .focused($focus, equals: .done)
-                        .disabled(store.needsMorePicks)
-                }
-                .icon(.symbol("square.grid.3x1.below.line.grid.1x2"))
-
-                switch store.status {
-                case .ready:
-                    readyContent
-                case .loading, .idle:
-                    TVSettingsGroup {
-                        VStack(spacing: TVSettingsLayout.scaled(18)) {
-                            ProgressView()
-                            if let progress = store.progressText {
-                                Text(progress).font(.tvSettings(26, weight: .semibold)).monospacedDigit()
-                            }
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, TVSettingsLayout.scaled(28))
-                    }
-                    TVSettingsFooter(StudiosNetworksStore.firstLoadNotice)
-                case .failed:
-                    Button("Try Again") { Task { await store.loadIfNeeded(retrying: true) } }
-                        .buttonStyle(TVHomeSectionsControlButtonStyle())
-                case .needsAccount:
-                    EmptyView()
-                }
-            }
-            .frame(maxWidth: TVSettingsLayout.contentWidth, alignment: .leading)
-            .padding(.horizontal, TVSettingsLayout.scaled(72))
-            .padding(.vertical, TVSettingsLayout.scaled(36))
+        TVHomePickerPage(title: "Studios & Networks", note: subtitle) {
+            statusContent
         }
-        .tvSettingsPageSurface()
-        .defaultFocus($focus, .done)
+        .defaultFocus($focus, store.status == .failed ? .retry : .show)
         .task { await store.loadIfNeeded() }
         .onExitCommand {
             // Six are required while the row shows on Home, as on iPhone,
@@ -399,14 +397,46 @@ struct TVStudiosNetworksSettingsView: View {
     }
 
     @ViewBuilder
+    private var statusContent: some View {
+        switch store.status {
+        case .ready:
+            readyContent
+        case .loading, .idle:
+            TVSettingsGroup {
+                VStack(spacing: TVSettingsLayout.scaled(18)) {
+                    ProgressView()
+                    if let progress = store.progressText {
+                        Text(progress).font(.tvSettings(26, weight: .semibold)).monospacedDigit()
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, TVSettingsLayout.scaled(28))
+            }
+            TVSettingsFooter(StudiosNetworksStore.firstLoadNotice)
+        case .failed:
+            TVSettingsGroup {
+                Button { Task { await store.loadIfNeeded(retrying: true) } } label: {
+                    TVSettingsRowLabel(title: "Try Again")
+                }
+                .buttonStyle(TVSettingsPaneRowStyle())
+                .focused($focus, equals: .retry)
+            }
+        case .needsAccount:
+            EmptyView()
+        }
+    }
+
+    @ViewBuilder
     private var readyContent: some View {
         TVSettingsGroup {
             TVSettingsToggleRow(title: "Show on Home", isOn: store.isEnabled) {
                 store.setEnabled(!store.isEnabled)
             }
+            .focused($focus, equals: .show)
         }
+        .disabled(movingID != nil)
 
-        TVSettingsSectionHeader("PREVIEW")
+        TVSettingsSectionHeader("PREVIEW", topInset: 19)
         preview
         TVSettingsFooter(movingID == nil
             ? "Press and hold a tile to rearrange. Changes save automatically."
@@ -414,12 +444,17 @@ struct TVStudiosNetworksSettingsView: View {
 
         pickSection(title: "NETWORKS", kind: .network)
         pickSection(title: "STUDIOS", kind: .studio)
-        TVSettingsFooter("Counts are titles in your library from each network or studio. Brands need at least \(StudiosNetworksStore.minimumCount).")
 
-        Button("Reset to Automatic") { store.resetToAutomatic() }
-            .buttonStyle(TVHomeSectionsControlButtonStyle())
-            .focused($focus, equals: .reset)
-            .frame(maxWidth: .infinity)
+        TVSettingsGroup {
+            Button { store.resetToAutomatic() } label: { TVSettingsRowLabel(title: "Reset to Automatic") }
+                .buttonStyle(TVSettingsPaneRowStyle())
+                .focused($focus, equals: .reset)
+        }
+        .padding(.top, 20)
+        .disabled(movingID != nil)
+        TVSettingsFooter(TVSettingsScope.footer(
+            String(localized: "Counts are titles in your library from each network or studio. Brands need at least \(StudiosNetworksStore.minimumCount)."),
+            TVSettingsScope.synced))
     }
 
     // MARK: Preview with arrange mode
@@ -445,12 +480,12 @@ struct TVStudiosNetworksSettingsView: View {
             .contentMargins(previewGutter, for: .scrollContent)
             .padding(-previewGutter)
             .focusSection()
-            .animation(.easeInOut(duration: 0.2), value: store.picks)
+            .animation(moveAnimation, value: store.picks)
             // Moving a picked-up tile doesn't move focus, so the focus
             // engine won't scroll; keep the tile in view as it travels.
             .onChange(of: store.picks) { _, _ in
                 guard let movingID else { return }
-                withAnimation(.easeInOut(duration: 0.2)) { proxy.scrollTo(movingID) }
+                withAnimation(moveAnimation) { proxy.scrollTo(movingID) }
             }
         }
     }
@@ -466,7 +501,7 @@ struct TVStudiosNetworksSettingsView: View {
         let isMoving = movingID == id
         // One button for both states. Swapping it for another view when the
         // tile is picked up tears down the focused view, and focus falls back
-        // to Done before the tile can move. The picked-up tile keeps the
+        // to the first control before the tile can move. The picked-up tile keeps the
         // normal card focus look and wobbles; centre places it.
         Button { if isMoving { movingID = nil } } label: {
             tileFace(id)
@@ -508,10 +543,10 @@ struct TVStudiosNetworksSettingsView: View {
 
     private func pickSection(title: LocalizedStringKey, kind: StudioNetworkBrand.Kind) -> some View {
         let brands = StudiosNetworksStore.catalogue.filter { $0.kind == kind }
-        let width = (TVSettingsLayout.contentWidth - TVSettingsLayout.scaled(24) * 3) / 4
+        let width = (TVSettingsLayout.homePickerWidth - TVSettingsLayout.scaled(24) * 3) / 4
         let rows = stride(from: 0, to: brands.count, by: 4).map { Array(brands[$0..<min($0 + 4, brands.count)]) }
         return VStack(alignment: .leading, spacing: TVSettingsLayout.scaled(16)) {
-            TVSettingsSectionHeader(title)
+            TVSettingsSectionHeader(title, topInset: 19)
             // Not lazy: tiles below the screen must exist for Down to land on
             // them, otherwise focus skipped a section and jumped to Reset.
             // Rows align at the top so a two-line name can't lift a tile.
@@ -548,7 +583,7 @@ struct TVStudiosNetworksSettingsView: View {
             }
             .buttonStyle(.card)
             .focused($focus, equals: .pick(brand.id))
-            .opacity(unavailable ? 0.4 : 1)
+            .opacity(unavailable ? 0.45 : 1)
             .accessibilityLabel(label)
 
             Text(brand.name).font(.tvSettings(22, weight: .semibold))

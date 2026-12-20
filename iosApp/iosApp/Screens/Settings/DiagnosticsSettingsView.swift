@@ -4,6 +4,20 @@
 import MessageUI
 import SwiftUI
 
+private enum DiagnosticsDisplay {
+    static let date: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .short
+        formatter.doesRelativeDateFormatting = true
+        return formatter
+    }()
+
+    static func status(sent: Bool) -> String {
+        sent ? String(localized: "Sent") : String(localized: "Not sent")
+    }
+}
+
 /// Settings → Diagnostics. Lists the crash, hang and exit reports kept on
 /// this device, grouped by problem, shows exactly what is sent, and sends
 /// them to Vivid only when the person chooses to.
@@ -31,16 +45,21 @@ struct DiagnosticsSettingsView: View {
                                subtitle: "Crash and hang reports kept on this device.",
                                systemImage: "stethoscope")
                 .settingsPageHeaderRow()
-            latestPlaybackSection
-            reportsSection
-            if !reports.isEmpty {
-                sendSection
-                Section {
-                    Button("Delete All Reports", role: .destructive) { showsDeleteConfirm = true }
+            Group {
+                latestPlaybackSection
+                reportsSection
+                if !reports.isEmpty {
+                    sendSection
+                    Section {
+                        Button(role: .destructive) { showsDeleteConfirm = true } label: {
+                            Text("Delete All Reports").frame(maxWidth: .infinity)
+                        }
+                    }
                 }
             }
+            .settingsFormRows()
         }
-        .settingsListChrome().navigationTitle("")
+        .settingsFormChrome()
         .confirmationDialog("Delete All Reports?", isPresented: $showsDeleteConfirm, titleVisibility: .visible) {
             Button("Delete All Reports", role: .destructive) {
                 Task.detached(priority: .userInitiated) {
@@ -50,7 +69,7 @@ struct DiagnosticsSettingsView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Remove every diagnostics report from this device?")
+            Text("Remove every diagnostics report from this \(HomeSettingsCopy.device)?")
         }
         .task { await reload() }
         .task(id: note) {
@@ -73,12 +92,19 @@ struct DiagnosticsSettingsView: View {
         Section {
             if let latestPlayback {
                 NavigationLink { LatestPlaybackView(report: latestPlayback) } label: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Send Latest Playback")
-                        Text(([latestPlayback.startedAt.formatted(date: .abbreviated, time: .shortened)]
-                              + (latestPlayback.headline.isEmpty ? [] : [latestPlayback.headline]))
-                            .joined(separator: " · "))
-                            .font(.footnote).foregroundStyle(.secondary)
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Send Latest Playback")
+                            if !latestPlayback.headline.isEmpty {
+                                Text(latestPlayback.headline)
+                                    .font(.caption).foregroundStyle(SettingsStagePalette.secondary)
+                            }
+                        }
+                        Spacer(minLength: 0)
+                        Text(DiagnosticsDisplay.date.string(from: latestPlayback.startedAt))
+                            .foregroundStyle(SettingsStagePalette.secondary)
+                            .multilineTextAlignment(.trailing)
+                            .lineLimit(1)
                     }
                 }
             } else {
@@ -97,33 +123,34 @@ struct DiagnosticsSettingsView: View {
                 Text(loaded ? "No reports" : "Loading…").foregroundStyle(.secondary)
             } else {
                 ForEach(groups) { group in
-                    NavigationLink { DiagnosticsReportGroupView(group: group) } label: {
-                        VStack(alignment: .leading, spacing: 4) {
+                    NavigationLink { DiagnosticsReportGroupView(group: group, reports: $reports) } label: {
+                        VStack(alignment: .leading, spacing: 2) {
                             Text(group.displaySummary)
-                            Text(groupDetail(group)).font(.footnote).foregroundStyle(.secondary)
+                            Text(groupDetail(group)).font(.caption).foregroundStyle(SettingsStagePalette.secondary)
                         }
                     }
                 }
             }
         } header: { PhoneSettingsSectionHeader("Reports") }
             footer: {
-                Text("Reports stay on this device for up to 14 days and are never uploaded automatically. They contain no titles, account details or server addresses.")
+                Text("Reports stay on this \(HomeSettingsCopy.device) for up to 14 days and are never uploaded automatically. They contain no titles, account details or server addresses.")
             }
     }
 
     /// The note, Send and Other Options, all carrying the same reports.
+    @ViewBuilder
     private var sendSection: some View {
         Section {
             DiagnosticsNoteField(text: $note)
             DiagnosticsSendButton(title: sendTitle, reports: toSend, note: DiagnosticsNote.cleaned(note))
-            DiagnosticsOtherOptions(subject: "Vivid Diagnostics", shareURL: shareURL,
-                                    file: { [reports = toSend, note] in
-                                        DiagnosticsExportFile.write(AppHealthStore.shared.exportData(reports, note: DiagnosticsNote.cleaned(note)))
-                                    },
-                                    onMailSent: { [reports = toSend] in AppHealthSendState.markSent(reports) })
         } footer: {
-            Text("Sends the reports to Vivid, where they're emailed to \(VividAbout.diagnosticsEmail) and kept for 30 days. Other Options sends them with Mail or the share sheet instead. Open a report to send it on its own. Anything you write in the note is sent as written, so leave out passwords and server addresses.")
+            Text("Sends the reports to Vivid, where they’re emailed to \(VividAbout.diagnosticsEmail) and kept for 30 days. Open a report to send it on its own. Anything you write in the note is sent as you wrote it.")
         }
+        DiagnosticsOtherOptions(subject: "Vivid Diagnostics", shareURL: shareURL,
+                                file: { [reports = toSend, note] in
+                                    DiagnosticsExportFile.write(AppHealthStore.shared.exportData(reports, note: DiagnosticsNote.cleaned(note)))
+                                },
+                                onMailSent: { [reports = toSend] in AppHealthSendState.markSent(reports) })
     }
 
     private var sendTitle: String {
@@ -131,12 +158,8 @@ struct DiagnosticsSettingsView: View {
     }
 
     private func groupDetail(_ group: AppHealthReportGroup) -> String {
-        let latest = group.latest.lastOccurredAt.formatted(.relative(presentation: .named))
-        var parts = [group.kind.title, String(localized: "\(group.reports.count) reports")]
-        if group.occurrenceCount > group.reports.count {
-            parts.append(String(localized: "happened \(group.occurrenceCount) times"))
-        }
-        parts += [String(localized: "latest \(latest)"), group.latest.issueID]
+        let latest = DiagnosticsDisplay.date.string(from: group.latest.lastOccurredAt)
+        var parts = [String(localized: "\(group.reports.count) reports"), latest, group.latest.issueID]
         if group.reports.allSatisfy({ sentIDs.contains($0.id) }) { parts.append(String(localized: "Sent")) }
         return parts.joined(separator: " · ")
     }
@@ -175,6 +198,7 @@ struct DiagnosticsSettingsView: View {
 
 private struct DiagnosticsReportGroupView: View {
     let group: AppHealthReportGroup
+    @Binding var reports: [AppHealthReport]
     @State private var sentIDs: Set<String> = []
 
     var body: some View {
@@ -184,27 +208,32 @@ private struct DiagnosticsReportGroupView: View {
                                    .compactMap { $0 }.joined(separator: " · "),
                                systemImage: "doc.text")
                 .settingsPageHeaderRow()
-            Section {
-                ForEach(group.reports) { report in
-                    NavigationLink { DiagnosticsReportDetailView(report: report) } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(report.recordedAt.formatted(date: .abbreviated, time: .shortened))
-                            Text("\(report.app.version) (\(report.app.build)) · \(report.app.device)"
-                                 + (report.occurrenceCount > 1 ? " · " + report.repeatSummary : "")
-                                 + (sentIDs.contains(report.id) ? " · " + String(localized: "Sent") : ""))
-                                .font(.footnote).foregroundStyle(.secondary)
+            Group {
+                if let current = AppHealthReportGroup.grouping(reports).first(where: { $0.id == group.id }) {
+                    Section {
+                        ForEach(current.reports) { report in
+                            NavigationLink { DiagnosticsReportDetailView(report: report, reports: $reports) } label: {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(DiagnosticsDisplay.date.string(from: report.recordedAt))
+                                    Text("\(report.issueID) · \(DiagnosticsDisplay.status(sent: sentIDs.contains(report.id)))")
+                                        .font(.caption).foregroundStyle(SettingsStagePalette.secondary)
+                                }
+                            }
                         }
                     }
+                    Section {
+                        DiagnosticsSendButton(
+                            title: current.reports.count == 1 ? "Send This Report" : "Send These Reports",
+                            reports: current.reports
+                        )
+                    }
+                } else {
+                    Text("No reports").foregroundStyle(.secondary)
                 }
-            } header: { PhoneSettingsSectionHeader("Reports") }
-            Section {
-                DiagnosticsSendButton(
-                    title: group.reports.count == 1 ? "Send This Report" : "Send These Reports",
-                    reports: group.reports
-                )
             }
+            .settingsFormRows()
         }
-        .settingsListChrome().navigationTitle("")
+        .settingsFormChrome()
         .onAppear { sentIDs = AppHealthSendState.sentIDs() }
         .onReceive(NotificationCenter.default.publisher(for: AppHealthStore.didChange)) { _ in
             sentIDs = AppHealthSendState.sentIDs()
@@ -214,33 +243,44 @@ private struct DiagnosticsReportGroupView: View {
 
 private struct DiagnosticsReportDetailView: View {
     let report: AppHealthReport
+    @Binding var reports: [AppHealthReport]
     @State private var sent = false
 
     var body: some View {
         List {
-            SettingsPageHeader(title: report.displaySummary,
-                               subtitle: [report.recordedAt.formatted(date: .abbreviated, time: .shortened),
-                                          report.technicalCode, report.issueID, sent ? String(localized: "Sent") : nil]
-                                   .compactMap { $0 }.joined(separator: " · "),
-                               systemImage: "doc.text")
-                .settingsPageHeaderRow()
-            Section {
-                Text(json).font(.caption.monospaced()).textSelection(.enabled)
-            } header: { PhoneSettingsSectionHeader("Sent Content") }
-                footer: { Text("This is exactly what is sent for this report.") }
-            Section {
-                DiagnosticsSendButton(title: "Send This Report", reports: [report])
+            if let current = reports.first(where: { $0.id == report.id }) {
+                SettingsPageHeader(title: Text(current.displaySummary), subtitle: Text(verbatim: ""), systemImage: "doc.text")
+                    .settingsPageHeaderRow()
+                Group {
+                    Section {
+                        LabeledContent("Recorded", value: DiagnosticsDisplay.date.string(from: current.recordedAt))
+                        LabeledContent("Issue", value: current.issueID)
+                        LabeledContent("Status", value: DiagnosticsDisplay.status(sent: sent))
+                    }
+                    Section {
+                        Text(verbatim: json(current)).font(.caption.monospaced()).textSelection(.enabled)
+                    } header: { PhoneSettingsSectionHeader("Sent Content") }
+                        footer: { Text("This is exactly what is sent. It has no titles, account details or server addresses.") }
+                    Section {
+                        DiagnosticsSendButton(title: "Send This Report", reports: [current])
+                    }
+                }
+                .settingsFormRows()
+            } else {
+                SettingsPageHeader(title: "Report", subtitle: "", systemImage: "doc.text")
+                    .settingsPageHeaderRow()
+                Text("No reports").foregroundStyle(.secondary).settingsFormRows()
             }
         }
-        .settingsListChrome().navigationTitle("")
+        .settingsFormChrome()
         .onAppear { sent = AppHealthSendState.sentIDs().contains(report.id) }
         .onReceive(NotificationCenter.default.publisher(for: AppHealthStore.didChange)) { _ in
             sent = AppHealthSendState.sentIDs().contains(report.id)
         }
     }
 
-    private var json: String {
-        (try? AppHealthStore.encoder.encode(AppHealthExport.Entry(report))).map { String(decoding: $0, as: UTF8.self) } ?? ""
+    private func json(_ current: AppHealthReport) -> String {
+        (try? AppHealthStore.encoder.encode(AppHealthExport.Entry(current))).map { String(decoding: $0, as: UTF8.self) } ?? ""
     }
 }
 
@@ -261,27 +301,31 @@ private struct LatestPlaybackView: View {
                                subtitle: Text(report.startedAt.formatted(date: .abbreviated, time: .shortened)),
                                systemImage: "play.rectangle")
                 .settingsPageHeaderRow()
-            Section {
-                ForEach(Array(report.summaryRows.enumerated()), id: \.offset) { _, row in
-                    LabeledContent(row.label, value: row.value)
+            Group {
+                Section {
+                    ForEach(Array(report.summaryRows.enumerated()), id: \.offset) { _, row in
+                        LabeledContent(row.label, value: row.value)
+                    }
+                } header: { PhoneSettingsSectionHeader("Summary") }
+                    footer: { Text("Reports contain no titles, account details or server addresses.") }
+                Section {
+                    DiagnosticsNoteField(text: $note)
+                    DiagnosticsSendRow(title: "Send Latest Playback", status: status, disabled: json.isEmpty, action: send)
+                } footer: {
+                    Text("Sends this session to Vivid, where it's emailed to \(VividAbout.diagnosticsEmail) and kept for 30 days. It contains no titles, account details or server addresses. Anything you write in the note is sent as written, so leave out passwords and server addresses.")
                 }
-            } header: { PhoneSettingsSectionHeader("Summary") }
-            Section {
-                DiagnosticsNoteField(text: $note)
-                DiagnosticsSendRow(title: "Send Latest Playback", status: status, disabled: json.isEmpty, action: send)
                 DiagnosticsOtherOptions(subject: "Vivid Playback Report", shareURL: shareURL,
                                         file: { [report, note] in
                                             Self.encoded(report, note: note).flatMap { DiagnosticsExportFile.write($0, name: "Vivid-Playback") }
                                         })
-            } footer: {
-                Text("Sends this session to Vivid, where it's emailed to \(VividAbout.diagnosticsEmail) and kept for 30 days. It contains no titles, account details or server addresses. Anything you write in the note is sent as written, so leave out passwords and server addresses.")
+                Section {
+                    Text(json).font(.caption.monospaced()).textSelection(.enabled)
+                } header: { PhoneSettingsSectionHeader("Sent Content") }
+                    footer: { Text("This is exactly what is sent.") }
             }
-            Section {
-                Text(json).font(.caption.monospaced()).textSelection(.enabled)
-            } header: { PhoneSettingsSectionHeader("Sent Content") }
-                footer: { Text("This is exactly what is sent.") }
+            .settingsFormRows()
         }
-        .settingsListChrome().navigationTitle("")
+        .settingsFormChrome()
         .task(id: note) {
             if !json.isEmpty {
                 do { try await Task.sleep(for: .milliseconds(400)) } catch { return }
@@ -365,12 +409,15 @@ private struct DiagnosticsNoteField: View {
     @Binding var text: String
 
     var body: some View {
-        TextField("What happened? (optional)", text: $text, axis: .vertical)
-            .lineLimit(1...5)
-            .onChange(of: text) { _, new in
-                let limited = DiagnosticsNote.limited(new)
-                if limited != new { text = limited }
-            }
+        LabeledContent("What happened?") {
+            TextField("What happened? (optional)", text: $text, prompt: Text("Optional"), axis: .vertical)
+                .multilineTextAlignment(.trailing)
+                .lineLimit(1...5)
+                .onChange(of: text) { _, new in
+                    let limited = DiagnosticsNote.limited(new)
+                    if limited != new { text = limited }
+                }
+        }
     }
 }
 
@@ -426,12 +473,14 @@ private struct DiagnosticsOtherOptions: View {
     }
 
     var body: some View {
-        Menu {
+        Section {
             Button("Send with Mail", action: mail)
-            if let shareURL { ShareLink(item: shareURL) { Text("Share File") } }
-        } label: {
-            Text("Other Options")
-        }
+            if let shareURL {
+                ShareLink(item: shareURL) { Text("Share File") }
+            } else {
+                Text("Share File").opacity(0.45).accessibilityAddTraits(.isButton).disabled(true)
+            }
+        } header: { PhoneSettingsSectionHeader("Other Options") }
         .alert("Mail unavailable", isPresented: $mailUnavailable) {
             Button("OK", role: .cancel) {}
         } message: {

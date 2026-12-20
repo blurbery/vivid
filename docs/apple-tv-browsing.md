@@ -88,7 +88,7 @@ Keep looking continues a search that paused after a batch, and Start Over repeat
   The backdrop is part of the scrolling page: it is solid for the first 1,100 points and fades out over the next 520, which are off screen until Home scrolls, so the black canvas returns without an edge.
   Slide changes update only the backdrop, not the Home feed.
   Theme Mode is the Appearance group's only row and opens an Off, Spotlight Only and Adaptive menu.
-  Its one-line description follows the chosen mode: Off says the background stays black, Spotlight Only that it matches the Spotlight's colours, and Adaptive that it matches whatever has focus.
+  The pane explains the selected mode and the footer says it applies to every profile on this Apple TV.
   It replaced an On and Off Spotlight Gradient row, and anyone who had that off starts on Off.
   Off shows the black canvas and looks up no backdrop colour, though the focus outline's tint is still prepared for each slide; Adaptive is described below.
   A Home without a spotlight has no backdrop.
@@ -573,32 +573,43 @@ A usable restored session can open Home, while no usable session returns to serv
 Cached Home content can then appear while refresh continues.
 Saved-account selection, iCloud deletion and PIN rules are described in [Server Connections](server-connections.md#saved-accounts-on-apple-tv-iphone-and-ipad).
 
-Settings categories open separate native navigation pages with white headings and no repeated eyebrow.
-Each Settings page shows its symbol in a tile before its heading, as on iPhone and iPad: category pages use their category's icon, and the other pages the symbol their iPhone page uses.
-Section text and secondary actions use grey.
-Diagnostics sits directly below Metadata and lists the reports kept on the Apple TV.
+Settings opens on General, with the profile controls above four groups of pages.
+The groups are General and Home, Playback and Subtitles, Servers, Requests and Plugins, then Diagnostics and About.
+Choosing a category pushes a page onto the Settings navigation stack.
+On split pages the list is on the right and the pane on the left follows focus with a picture, title and explanation.
+The pane never takes focus.
+With Theme Mode set to Adaptive, the room takes its colour from the pane’s picture independently of the browsing backdrop.
+A symbol or a page without a pane leaves the room black, as do Off and Spotlight Only.
+Wide pages such as Manage Servers and Addresses use a centred column.
+Home Cache is under Home and Settings has no search field on Apple TV.
+
+Diagnostics lists the reports kept on the Apple TV.
 Send to Vivid sends them to the diagnostics relay, with a QR code as the fallback for emailing a summary; see [Diagnostics reports](app-design.md#diagnostics-reports).
-About follows it as a main Settings category; it contains app version/build, the source commit, privacy, licences, Acknowledgements and Contact.
+About contains the app version and build, the source commit, privacy, licences, Acknowledgements and Contact.
 TMDb attribution is in Acknowledgements, without a duplicate About-page block.
 Below its introduction, Acknowledgements also says that Vivid is independent and isn't made, endorsed or supported by Silo, Emby or Jellyfin; the line isn't focusable and sits above the cards, so it shows without scrolling.
 In builds with Vivid's Trakt registration, the last card is Trakt's, with Trakt's notice.
 The Contact page shows an email QR code.
-Playback uses the same Intro & Credit Skipper toggle as mobile; Settings > Subtitles owns local subtitle language, behaviour and appearance.
-The Episodes group also offers Hide Episode Spoilers, which covers episodes after the viewer’s position on the series and season pages as described in [Playback](playback/README.md).
-On a Silo server, in a build that carries the direct-connection engine, the Playback group ends with a Direct Connections toggle after Buffer Ahead, on by default, with its description under the title; see [Silo direct connections](cores/silo.md#direct-connections).
-The Audio group after Playback holds Audio Language, Volume Boost, Boost Level (dimmed and skipped by focus while Volume Boost is off, like the custom subtitle appearance rows), Enhanced Dialogue and, only when the linked engine has a compressor, Night Mode, as on mobile; see [Volume Boost and Enhanced Dialogue](cores/player-engine.md#volume-boost-and-enhanced-dialogue).
-The Theme Music group between Audio and Episodes holds Play Theme Music and a Volume menu of 10% to 100% in 10% steps (dimmed and skipped by focus while Play Theme Music is off, like Boost Level); a volume saved between steps shows as the nearest one, and the default is 30%.
-Playback and subtitle pages read Vivid’s local preferences without loading server-managed player settings.
-Settings > Profiles ticks the signed-in account; Who’s watching doesn't mark it, and the white ring there is the focus ring on the centre profile.
-Settings uses the black canvas, neutral grey grouped panels, inset dividers and subtly outlined icon tiles.
-The overview separates the joined Profiles panel from one joined category group; secondary pages use the same grouped treatment.
-The TV retains its white focus highlight and existing control geometry.
+
+Playback starts with Streaming, which has a Quality menu and a footer explaining that Vivid manages buffering automatically.
+Emby and Jellyfin add Cinema Intros to Streaming.
+On Silo, builds with the direct engine have a separate Connection group for [Direct Connections](cores/silo.md#direct-connections), on by default for every profile on this Apple TV.
+Audio holds Audio Language, Volume Boost, Boost Level, Enhanced Dialogue and, when the linked engine has a compressor, Night Mode (see [Volume Boost and Enhanced Dialogue](cores/player-engine.md#volume-boost-and-enhanced-dialogue)).
+Theme Music has Play Theme Music and a Volume menu from 5% to 100% in 5% steps, with a default of 30%.
+Boost Level and Volume dim and skip focus when their switches are off.
+Episodes includes the Show Next Up menu and [Hide Episode Spoilers](playback/README.md).
+Skip Times holds Intro & Credit Skipper, which applies to every profile on this Apple TV.
+Subtitles includes Show Subtitles and opens Appearance on a separate page with a live sample.
+Playback and Subtitles read local preferences without loading server-managed player settings.
+
+Settings > Profiles ticks the signed-in account.
+On Who’s watching, the white ring marks the centre profile that has focus.
 General's Customise Tab Bar editor saves changes automatically and arranges only Home and Library with readable move controls, without a Pin Libraries section or Done button.
 Home and Library always show and can't be hidden; Calendar keeps its own show and hide control below them.
 The saved menu still keeps its Movies, Series and For You entries for other clients: moving Library before Home puts Home after all of them, and they keep their own order.
 Its preview includes Search and Profile, which can swap ends without joining the main tab order, and Calendar in its fixed place.
-The preview is the tab bar's own notch, drawn with the same views, playing on a loop: it opens, moves to the next tab, chooses it and closes around it.
-With Reduce Motion it stays open on one tab.
+The preview stays expanded above the controls and shows the first tab selected.
+It uses the same labels, dividers and notch as the main tab bar.
 Below the destinations, a Calendar section has its own eye, since Calendar isn't reordered with them; the crossed-out eye means Calendar is hidden.
 Crash and problem reports are covered in Diagnostics.
 Home timing/geometry capture is opt-in through a developer launch argument, as described in the focus guide; local player stats remain available.

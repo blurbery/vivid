@@ -5,7 +5,6 @@ extension SettingsView {
     /// Settings > General > Customise Tab Bar.
     struct TabBarEditor: View {
         @State private var preferences = UICustomizationPreferences.shared
-        @State private var previewSelection: String?
         @AppStorage private var swapsUtilities: Bool
         @AppStorage private var showsDownloads: Bool
         @AppStorage private var showsCalendar: Bool
@@ -25,60 +24,46 @@ extension SettingsView {
             return saved.filter { $0.isHome || $0 == anchor }
         }
 
-        private var previewItems: [MobileGlassNavigationBar.Item] {
+        private var previewItems: [MainTabDestination] {
             var destinations = libraryMainTabDestinations(menuItems: preferences.resolvedPrimaryMenuItems())
             if showsCalendar { destinations.append(.app(.calendar)) }
             if showsDownloads { destinations.append(.app(.downloads)) }
-            return destinations.map {
-                MobileGlassNavigationBar.Item(id: String(describing: $0.id), title: $0.title,
-                                              icon: $0.icon, selectedIcon: $0.selectedIcon)
-            }
+            return destinations
         }
 
         var body: some View {
-            List {
-                SettingsPageHeader(title: "Customise Tab Bar", subtitle: "Reorder tabs. Changes save automatically.",
-                                   systemImage: "rectangle.3.group")
-                    .settingsPageHeaderRow()
+            HomeSettingsContent(header: SettingsPageHeader(title: "Customise Tab Bar", subtitle: "Reorder tabs. Changes save automatically.",
+                                                            systemImage: "rectangle.3.group")) {
                 previewSection
-                Section {
-                    tabSwitch(isOn: $showsDownloads, title: "Downloads", systemImage: "arrow.down.circle",
+                HomeSettingsGroup(heading: PhoneSettingsSectionHeader("Downloads"), footer: HomeSettingsCopy.footer(
+                    String(localized: "Calendar sits just before Downloads in the tab bar."), HomeSettingsCopy.synced
+                )) {
+                    tabSwitch(isOn: $showsDownloads, title: "Downloads",
                               label: showsDownloads ? Text("Hide Downloads tab") : Text("Show Downloads tab"))
-                    tabSwitch(isOn: $showsCalendar, title: "Calendar", systemImage: "calendar",
+                    tabSwitch(isOn: $showsCalendar, title: "Calendar", divided: true,
                               label: showsCalendar ? Text("Hide Calendar tab") : Text("Show Calendar tab"))
-                } header: {
-                    PhoneSettingsSectionHeader("Downloads")
-                } footer: {
-                    Text("Calendar sits just before Downloads in the tab bar.")
                 }
                 if let message = preferences.capabilityMessage {
-                    Section {
-                        Label(message, systemImage: "server.rack")
-                            .foregroundStyle(Color.vividSecondaryText)
-                    }
+                    HomeSettingsGroup { notice(message) }
                 }
                 if preferences.hasDeviceOverrides {
-                    Section {
-                        Label("This device has older device-specific interface settings that override family sync.",
-                              systemImage: "iphone.and.arrow.forward")
-                        Button(useSyncedTitle) { preferences.useFamilySettings() }
-                            .disabled(preferences.isSaving || !preferences.allowsEditing)
-                    } footer: {
-                        Text("Clearing the device override makes the controls below apply to all like-family devices on this profile.")
+                    HomeSettingsGroup(footer: String(localized: "Clearing the device override makes the controls below apply to all like-family devices on this profile.")) {
+                        notice(String(localized: "This device has older device-specific interface settings that override family sync."))
+                        let disabled = preferences.isSaving || !preferences.allowsEditing
+                        Button { preferences.useFamilySettings() } label: {
+                            Text(useSyncedTitle).foregroundStyle(.white).homeSettingsRow(divided: true)
+                        }
+                        .buttonStyle(SettingsPanelRowStyle())
+                        .disabled(disabled)
+                        .opacity(disabled ? 0.45 : 1)
                     }
                 }
                 menuSection
                 if let error = preferences.syncErrorMessage, error != preferences.capabilityMessage {
-                    Section {
-                        Label(error, systemImage: "icloud.slash")
-                            .font(.footnote)
-                            .foregroundStyle(Color.vividSecondaryText)
-                    }
+                    HomeSettingsGroup { notice(error) }
                 }
             }
-            .vividGroupedListStyle()
-            .settingsListChrome()
-            .navigationTitle("")
+            .settingsHomeStage(zoom: 1.75, openTabs: previewItems)
             .task { await preferences.refresh() }
             .onChange(of: scenePhase) { _, phase in
                 guard phase == .active else { return }
@@ -86,43 +71,39 @@ extension SettingsView {
             }
         }
 
+        private func notice(_ message: String) -> some View {
+            Text(verbatim: message)
+                .font(.subheadline)
+                .foregroundStyle(SettingsStagePalette.ink.opacity(0.7))
+                .homeSettingsRow()
+        }
+
         private var previewSection: some View {
-            Section {
-                let items = previewItems
-                MobileGlassNavigationBar(items: items, selectedID: previewSelection ?? items.first?.id,
-                                         onSelect: { previewSelection = $0 })
-                    .frame(maxWidth: .infinity, alignment: .leading)
+            HomeSettingsGroup(heading: PhoneSettingsSectionHeader("Tab Bar Preview"),
+                              footer: String(localized: "Search and Profile stay separate from your tabs and can only swap places.")) {
                 Button { swapsUtilities.toggle() } label: {
-                    Label("Swap Search and Profile", systemImage: "arrow.left.arrow.right")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity, minHeight: 32)
+                    Text("Swap Search and Profile")
+                        .font(.callout.weight(.medium))
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 20)
+                        .frame(minHeight: 44)
+                        .background(Color(red: 118 / 255, green: 118 / 255, blue: 128 / 255).opacity(0.3), in: Capsule())
                 }
-                .buttonStyle(.borderedProminent)
-                .buttonBorderShape(.capsule)
-                .tint(Color(white: 0.26))
+                .buttonStyle(.plain)
                 .accessibilityValue(swapsUtilities ? Text("Profile on the left, Search on the right")
                                                    : Text("Search on the left, Profile on the right"))
                 .accessibilityHint("Swaps the Search and Profile buttons at the ends of the tab bar")
-            } header: {
-                PhoneSettingsSectionHeader("Tab Bar Preview")
-            } footer: {
-                Text("Search and Profile stay separate from your tabs and can only swap places.")
+                .frame(maxWidth: .infinity)
+                .homeSettingsRow()
             }
         }
 
-        private func tabSwitch(isOn: Binding<Bool>, title: LocalizedStringKey, systemImage: String, label: Text) -> some View {
-            Button { isOn.wrappedValue.toggle() } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: isOn.wrappedValue ? "eye.fill" : "eye.slash.fill")
-                        .frame(width: 32)
-                    Label(title, systemImage: systemImage)
-                    Spacer()
-                }
-                .frame(minHeight: 44)
-                .foregroundStyle(.white)
+        private func tabSwitch(isOn: Binding<Bool>, title: LocalizedStringKey, divided: Bool = false, label: Text) -> some View {
+            HStack(spacing: 12) {
+                HomeVisibilityButton(visible: isOn.wrappedValue, label: label) { isOn.wrappedValue.toggle() }
+                Text(title).opacity(isOn.wrappedValue ? 1 : 0.42)
             }
-            .accessibilityLabel(label)
+            .homeSettingsRow(divided: divided)
         }
 
         private var useSyncedTitle: LocalizedStringKey {
@@ -136,66 +117,30 @@ extension SettingsView {
 
         private var menuSection: some View {
             let visible = visibleItems
-            return Section {
+            let disabled = !preferences.allowsEditing || preferences.primaryMenuUsesDeviceOverride
+            let footer = HomeSettingsCopy.footer(
+                String(localized: "Home and Library stay visible. Use the arrows to reorder them. Downloads (when available), Search, and Profile stay automatic."),
+                HomeSettingsCopy.synced,
+                String(localized: "An older setting saved on this \(HomeSettingsCopy.device) takes its place until you clear it.")
+            )
+            return HomeSettingsGroup(heading: PhoneSettingsSectionHeader("Primary Menu"), footer: footer) {
                 ForEach(visible) { item in
-                    menuRow(item, in: visible)
-                }
-            } header: {
-                PhoneSettingsSectionHeader("Primary Menu")
-            } footer: {
-                Text("Home and Library stay visible. Use the arrows to reorder them. Downloads (when available), Search, and Profile stay automatic.")
-            }
-            .disabled(!preferences.allowsEditing || preferences.primaryMenuUsesDeviceOverride)
-        }
-
-        private func menuRow(_ item: PrimaryMenuItem, in visible: [PrimaryMenuItem]) -> some View {
-            let shown = shownTitleAndIcon(item)
-            return HStack(spacing: 12) {
-                HStack(spacing: 10) {
-                    Image(systemName: shown.icon).frame(width: 22)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(shown.title).lineLimit(1)
-                        Text(typeCaption(item).uppercased())
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(Color.vividSecondaryText.opacity(0.75))
-                            .lineLimit(1)
-                    }
-                }
-                Spacer(minLength: 8)
-                if !item.isHome {
-                    HStack(spacing: 4) {
-                        Button { move(item, by: -1, in: visible) } label: {
-                            Image(systemName: "arrow.up")
-                                .font(.title3.weight(.semibold))
-                                .frame(width: 44, height: 44)
-                                .contentShape(Rectangle())
+                    let title = item.isHome ? item.title : MainTabDestination.library.title
+                    HStack(spacing: 12) {
+                        Text(verbatim: title)
+                        Spacer(minLength: 0)
+                        if !item.isHome {
+                            HomeMoveButtons(title: title, canMoveUp: canMove(item, by: -1, in: visible),
+                                            canMoveDown: canMove(item, by: 1, in: visible)) { offset in
+                                move(item, by: offset, in: visible)
+                            }
                         }
-                        .disabled(!canMove(item, by: -1, in: visible))
-                        .accessibilityLabel("Move \(shown.title) up")
-                        Button { move(item, by: 1, in: visible) } label: {
-                            Image(systemName: "arrow.down")
-                                .font(.title3.weight(.semibold))
-                                .frame(width: 44, height: 44)
-                                .contentShape(Rectangle())
-                        }
-                        .disabled(!canMove(item, by: 1, in: visible))
-                        .accessibilityLabel("Move \(shown.title) down")
                     }
-                    .buttonStyle(.plain)
-                    .fixedSize()
+                    .homeSettingsRow(divided: item != visible.first)
+                    .disabled(disabled)
+                    .opacity(disabled ? 0.45 : 1)
                 }
             }
-        }
-
-        /// Home, or Library for the saved tab that places it.
-        private func shownTitleAndIcon(_ item: PrimaryMenuItem) -> (title: String, icon: String) {
-            if item.isHome { return (item.title, item.navigationIcon) }
-            let library = MainTabDestination.library
-            return (library.title, library.icon)
-        }
-
-        private func typeCaption(_ item: PrimaryMenuItem) -> String {
-            item.isHome ? String(localized: "Your Stuff") : String(localized: "Media Type")
         }
 
         private func canMove(_ item: PrimaryMenuItem, by offset: Int, in visible: [PrimaryMenuItem]) -> Bool {
@@ -212,7 +157,7 @@ extension SettingsView {
         }
     }
 
-    /// Settings > General > Home Sections: which Home rows show, and their
+    /// Settings > Home > Home Sections: which Home rows show, and their
     /// order.
     struct HomeSectionsEditor: View {
         @State private var preferences = HomeSectionPreferences.shared
@@ -220,16 +165,34 @@ extension SettingsView {
         @State private var sections: [ResolvedSection] = []
         @State private var isLoading = false
         @State private var failed = false
+        @State private var editing = false
+        @State private var previewRow: SettingsHomeRowTarget = .first
 
         private var rows: [ResolvedSection] { preferences.editorSections(sections) }
 
         var body: some View {
+            let arranged = rows
             List {
-                SettingsPageHeader(title: "Home Sections",
-                                   subtitle: "Choose up to 12 Home rows. Spotlight has its own slot, even when hidden.",
-                                   systemImage: "rectangle.3.group")
-                    .settingsPageHeaderRow()
-                let arranged = rows
+                VStack(alignment: .leading, spacing: 18) {
+                    HStack(spacing: 12) {
+                        SettingsPageHeader(title: "Home Sections", subtitle: "", systemImage: "rectangle.3.group")
+                        Button { editing.toggle() } label: {
+                            Text(editing ? "Done" : "Edit")
+                                .font(.body.weight(.medium))
+                                .padding(.horizontal, 6)
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(.horizontal, 4)
+                    Text("Choose up to 12 Home rows. Spotlight has its own slot, even when hidden.")
+                        .font(.footnote)
+                        .foregroundStyle(SettingsStagePalette.secondary)
+                        .padding(.horizontal, 16)
+                }
+                .settingsPageHeaderRow()
+                .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 10, trailing: 0))
                 if isLoading && arranged.isEmpty {
                     ProgressView()
                         .frame(maxWidth: .infinity)
@@ -244,75 +207,93 @@ extension SettingsView {
                     }
                 } else {
                     Section {
-                        ForEach(arranged) { row($0) }
-                            .onMove { from, to in
-                                var ids = arranged.map(\.id)
-                                ids.move(fromOffsets: from, toOffset: to)
-                                preferences.setOrder(ids)
-                            }
+                        ForEach(Array(arranged.enumerated()), id: \.element.id) { index, section in
+                            row(section, at: index, in: arranged)
+                                .homeSettingsRow(divided: index > 0)
+                                .listRowBackground(SettingsStagePalette.panel)
+                                .listRowSeparator(.hidden)
+                                .listRowInsets(EdgeInsets())
+                        }
+                        .onMove { from, to in
+                            reorder(arranged, from: from, to: to)
+                        }
                     } footer: {
-                        Text("\(preferences.visibleRowCount) of 12 rows enabled. Hide a row before showing another when all 12 are enabled. Open eye: shown on Home. Closed eye: hidden and dimmed here. Tap Edit to drag rows into a new order. Changes save automatically for this profile on this device.")
+                        Text(verbatim: HomeSettingsCopy.footer(
+                            String(localized: "\(preferences.visibleRowCount) of 12 rows enabled. Hide a row before showing another when all 12 are enabled."),
+                            HomeSettingsCopy.synced
+                        ))
+                        .font(.footnote)
+                        .foregroundStyle(SettingsStagePalette.secondary)
+                        .padding(.top, 16)
                     }
                 }
             }
-            .vividGroupedListStyle()
+            .listSectionSpacing(0)
             .settingsListChrome()
+            .settingsHomeStage(rowsAt: previewRow)
             .navigationTitle("")
-            .toolbar { EditButton() }
             .duoRefreshLayout()
             .refreshable { await load() }
-            .sheet(item: $smartDraft) { SmartHomeEditor($0) }
+            .navigationDestination(item: $smartDraft) { SmartHomeEditor($0) }
             .task { await load() }
         }
 
-        private func row(_ section: ResolvedSection) -> some View {
+        private func reorder(_ arranged: [ResolvedSection], from: IndexSet, to: Int) {
+            if let index = from.first { previewRow = .section(arranged[index].id) }
+            var ids = arranged.map(\.id)
+            ids.move(fromOffsets: from, toOffset: to)
+            preferences.setOrder(ids)
+        }
+
+        private func row(_ section: ResolvedSection, at index: Int, in arranged: [ResolvedSection]) -> some View {
             let visible = preferences.isVisible(section.id)
             let custom = preferences.smartRows.first { $0.id == section.id }
             return HStack(spacing: 12) {
-                Button {
+                HomeVisibilityButton(visible: visible, label: visible ? Text("Hide \(section.title)") : Text("Show \(section.title)"),
+                                     disabled: !visible && preferences.visibleRowCount >= HomeSectionPreferences.maximumVisibleRows) {
+                    if visible {
+                        let preceding = arranged.prefix(index).last { preferences.isVisible($0.id) && !$0.items.isEmpty }
+                        previewRow = preceding.map { .section($0.id) } ?? .first
+                    } else {
+                        previewRow = .section(section.id)
+                    }
                     preferences.setVisible(!visible, sectionId: section.id)
                     if !visible { Task { await refreshFromServer() } }
-                } label: {
-                    Image(systemName: visible ? "eye.fill" : "eye.slash.fill")
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(visible ? Color.vividOnSurface : Color.vividSecondaryText)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Circle())
                 }
-                .buttonStyle(.plain)
-                .disabled(!visible && preferences.visibleRowCount >= HomeSectionPreferences.maximumVisibleRows)
-                .accessibilityLabel(visible ? Text("Hide \(section.title)") : Text("Show \(section.title)"))
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(section.title)
-                        .font(.body.weight(.medium))
-                        .foregroundStyle(Color.vividOnSurface)
-                        .lineLimit(1)
-                    if let custom {
-                        Text(verbatim: preferences.smartStatus(section.id) ?? custom.libraryName)
-                            .font(.caption)
-                            .foregroundStyle(Color.vividSecondaryText)
-                    } else if !section.items.isEmpty || section.totalCount != nil {
-                        Text("\(section.items.count) items")
-                            .font(.caption)
-                            .foregroundStyle(Color.vividSecondaryText)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: section.title)
+                    Group {
+                        if let custom {
+                            Text(verbatim: preferences.smartStatus(section.id) ?? custom.libraryName)
+                        } else {
+                            Text("\(section.items.count) items")
+                        }
                     }
+                    .font(.caption)
+                    .foregroundStyle(SettingsStagePalette.secondary)
                 }
-                Spacer(minLength: 8)
-                if let custom {
+                .opacity(visible ? 1 : 0.42)
+                Spacer(minLength: 0)
+                if editing {
+                    HomeMoveButtons(title: section.title, canMoveUp: index > 0, canMoveDown: index + 1 < arranged.count) { offset in
+                        reorder(arranged, from: IndexSet(integer: index), to: offset < 0 ? index - 1 : index + 2)
+                    }
+                } else if let custom {
                     Button {
                         smartDraft = SmartHomeDraft(editing: custom)
                     } label: {
                         Label("Edit", systemImage: "pencil")
                             .labelStyle(.iconOnly)
+                            .font(.system(size: 20))
                             .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityHint(Text(verbatim: custom.name))
+                    .padding([.vertical, .trailing], -8)
+                    .accessibilityLabel("Edit \(custom.name)")
                 }
             }
-            .opacity(visible ? 1 : 0.42)
-            .animation(.easeInOut(duration: 0.12), value: visible)
+            .foregroundStyle(SettingsStagePalette.ink)
         }
 
         private func load() async {
@@ -333,10 +314,62 @@ extension SettingsView {
                 guard !Task.isCancelled else { return }
                 preferences.enforceVisibleRowLimit(in: response.sections)
                 sections = response.sections
+                SettingsMiniatureModel.shared.load()
             } catch {
                 if !Task.isCancelled && sections.isEmpty { failed = true }
             }
         }
+    }
+}
+
+private struct HomeVisibilityButton: View {
+    let visible: Bool
+    let label: Text
+    var disabled = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: visible ? "eye" : "eye.slash")
+                .font(.system(size: 22))
+                .foregroundStyle(.white)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(disabled)
+        .opacity(disabled ? 0.28 : 1)
+        .padding(.leading, -10)
+        .padding(.vertical, -8)
+        .accessibilityLabel(label)
+    }
+}
+
+private struct HomeMoveButtons: View {
+    let title: String
+    let canMoveUp: Bool
+    let canMoveDown: Bool
+    let move: (Int) -> Void
+
+    var body: some View {
+        HStack(spacing: 2) {
+            arrow(-1, enabled: canMoveUp)
+            arrow(1, enabled: canMoveDown)
+        }
+        .buttonStyle(.plain)
+        .padding([.vertical, .trailing], -8)
+    }
+
+    private func arrow(_ offset: Int, enabled: Bool) -> some View {
+        Button { move(offset) } label: {
+            Image(systemName: offset < 0 ? "arrow.up" : "arrow.down")
+                .font(.system(size: 18, weight: .semibold))
+                .frame(width: 40, height: 44)
+                .contentShape(Rectangle())
+        }
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.28)
+        .accessibilityLabel(offset < 0 ? Text("Move \(title) up") : Text("Move \(title) down"))
     }
 }
 #endif

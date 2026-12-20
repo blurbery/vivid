@@ -4,26 +4,62 @@ import SwiftUI
 extension TVSettingsView {
     /// The layout every pushed editor page shares.
     fileprivate struct EditorPage<Content: View>: View {
+        var hasPane = false
         @ViewBuilder let content: Content
 
         var body: some View {
-            ScrollView {
-                VStack(alignment: .leading, spacing: TVSettingsLayout.scaled(28)) {
-                    content
+            HStack(spacing: 89) {
+                if hasPane { TVSettingsContextPane() }
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        content
+                    }
+                    .frame(maxWidth: hasPane ? TVSettingsLayout.contentWidth : 1200, alignment: .leading)
+                    .padding(.bottom, 260)
                 }
-                .frame(maxWidth: TVSettingsLayout.contentWidth, alignment: .leading)
-                .padding(.horizontal, TVSettingsLayout.scaled(72))
-                .padding(.vertical, TVSettingsLayout.scaled(36))
+                .frame(width: hasPane ? TVSettingsLayout.contentWidth : 1200)
+                .padding(.top, hasPane ? 150 : 45)
             }
+            .environment(\.tvSettingsHasPane, hasPane)
+            .ignoresSafeArea(hasPane ? .all : [], edges: .all)
             .tvSettingsPageSurface()
         }
     }
 
-    /// The rows behind a group's own rows in the editors.
-    fileprivate struct EditorRowBackground: View {
+    /// Passive metadata next to the row's native action buttons.
+    fileprivate struct EditorLabel: View {
+        let title: Text
+        let subtitle: Text
+        var hidden = false
+
         var body: some View {
-            Rectangle().fill(TVSettingsPalette.groupFill)
-            Rectangle().strokeBorder(Color.vividChromeRestingBorder, lineWidth: 1)
+            VStack(alignment: .leading, spacing: 0) {
+                title.font(.tvSettings(26, weight: .medium))
+                subtitle.font(.tvSettings(19)).opacity(0.6)
+            }
+            .opacity(hidden ? 0.5 : 1)
+            .padding(.horizontal, 30)
+            .padding(.vertical, 21)
+            .frame(maxWidth: .infinity, minHeight: 84, alignment: .leading)
+            .background(TVSettingsPalette.groupFill, in: RoundedRectangle(cornerRadius: 26))
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    private struct EditorButtonStyle: ButtonStyle {
+        @Environment(\.isFocused) private var focused
+        @Environment(\.isEnabled) private var enabled
+
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label
+                .font(.tvSettings(24, weight: .semibold))
+                .frame(width: 84, height: 84)
+                .foregroundStyle(focused ? Color.black : Color.vividOnSurface)
+                .background(focused ? Color.vividOnSurface : TVSettingsPalette.groupFill,
+                            in: RoundedRectangle(cornerRadius: 26))
+                .opacity(enabled ? 1 : 0.3)
+                .focusEffectDisabled()
+                .animation(.easeOut(duration: 0.12), value: focused)
         }
     }
 
@@ -36,16 +72,15 @@ extension TVSettingsView {
         var body: some View {
             Button(action: action) {
                 Image(systemName: systemName)
-                    .frame(width: TVSettingsLayout.scaled(44), height: TVSettingsLayout.scaled(44))
             }
-            .buttonStyle(TVHomeSectionsControlButtonStyle(compact: true))
+            .buttonStyle(EditorButtonStyle())
             .accessibilityLabel(label)
         }
     }
 
     // MARK: - Home Sections
 
-    /// General > Home Sections: which Home rows show, and their order.
+    /// Home > Home Sections: which Home rows show, and their order.
     struct HomeSectionsEditorPage: View {
         private enum EditorFocus: Hashable {
             case done, edit
@@ -61,7 +96,6 @@ extension TVSettingsView {
         @State private var isClosing = false
         @FocusState private var focus: EditorFocus?
         @Namespace private var scope
-        @Environment(\.resetFocus) private var resetFocus
         @Environment(\.dismiss) private var dismiss
 
         private var rows: [ResolvedSection] { preferences.editorSections(sections) }
@@ -69,21 +103,21 @@ extension TVSettingsView {
         var body: some View {
             let arranged = rows
             EditorPage {
-                TVSettingsPageHeader(title: "Home Sections",
-                                     subtitle: isEditing ? "Move rows into your preferred order."
-                                                         : "Choose up to 12 Home rows. Spotlight has its own slot, even when hidden.") {
-                    Button(isEditing ? "Done Editing" : "Edit") {
-                        withAnimation(.easeOut(duration: 0.12)) { isEditing.toggle() }
+                TVSettingsPageHeader(title: "Home Sections")
+                TVSettingsGroup {
+                    Button { isEditing.toggle() } label: {
+                        TVSettingsRowLabel(title: isEditing ? Text("Done Editing") : Text("Edit"), detail: nil)
                     }
-                    .buttonStyle(TVHomeSectionsControlButtonStyle())
-                    .disabled(arranged.count < 2)
+                    .buttonStyle(TVSettingsPaneRowStyle())
+                    .tvSettingsEnabled(arranged.count >= 2)
                     .focused($focus, equals: .edit)
-                    Button("Done", action: close)
-                        .buttonStyle(TVHomeSectionsControlButtonStyle())
+                    Button(action: close) { TVSettingsRowLabel(title: "Done") }
+                        .buttonStyle(TVSettingsPaneRowStyle())
                         .focused($focus, equals: .done)
                 }
-                .icon(.symbol("rectangle.3.group"))
                 .focusSection()
+                TVSettingsFooter(isEditing ? "Move rows into your preferred order."
+                                           : "Choose up to 12 Home rows. Spotlight has its own slot, even when hidden.")
                 if isLoading && arranged.isEmpty {
                     ProgressView()
                         .tint(Color.vividOnSurface)
@@ -94,49 +128,41 @@ extension TVSettingsView {
                                      ? "Vivid couldn’t refresh the Home rows. Try again when the server is reachable."
                                      : "Home has no populated rows to arrange yet.")
                 } else {
-                    TVSettingsGroup {
+                    VStack(spacing: 12) {
                         ForEach(Array(arranged.enumerated()), id: \.element.id) { index, section in
                             row(section, index: index, count: arranged.count)
                         }
                     }
                     .focusSection()
-                    TVSettingsFooter(isEditing
-                                     ? "Use the arrow buttons to move rows. The new order saves immediately."
-                                     : "\(preferences.visibleRowCount) of 12 rows enabled. Hide a row before showing another when all 12 are enabled. Hidden rows keep their settings and can still supply Spotlight.")
+                    let note = isEditing
+                        ? String(localized: "Use the arrow buttons to move rows. The new order saves immediately.")
+                        : String(localized: "\(preferences.visibleRowCount) of 12 rows enabled. Hide a row before showing another when all 12 are enabled. Hidden rows keep their settings and can still supply Spotlight.")
+                    TVSettingsFooter(TVSettingsScope.footer(note, TVSettingsScope.synced))
                 }
             }
             .focusScope(scope)
             .defaultFocus($focus, .done)
-            .onAppear(perform: focusDone)
-            .onChange(of: focus) { _, newFocus in
-                if newFocus == nil && !isClosing && smartDraft == nil { focusDone() }
+            .onExitCommand {
+                if isEditing {
+                    isEditing = false
+                    if case .up = focus { focus = .edit }
+                    if case .down = focus { focus = .edit }
+                } else {
+                    close()
+                }
             }
-            .onExitCommand(perform: close)
             .onDisappear { if smartDraft == nil { isClosing = true } }
-            .fullScreenCover(item: $smartDraft) { SmartHomeEditor($0) }
+            .navigationDestination(item: $smartDraft) { SmartHomeEditor($0) }
             .task { await load() }
         }
 
         private func row(_ section: ResolvedSection, index: Int, count: Int) -> some View {
             let visible = preferences.isVisible(section.id)
             let custom = preferences.smartRows.first { $0.id == section.id }
-            return HStack(spacing: TVSettingsLayout.scaled(14)) {
-                VStack(alignment: .leading, spacing: TVSettingsLayout.scaled(4)) {
-                    Text(section.title)
-                        .font(.tvSettings(26, weight: .medium))
-                        .lineLimit(1)
-                    Group {
-                        if let custom {
-                            Text(verbatim: preferences.smartStatus(section.id) ?? custom.libraryName)
-                        } else {
-                            Text("\(section.items.count) items")
-                        }
-                    }
-                    .font(.tvSettings(18))
-                    .foregroundStyle(Color.vividSecondaryText)
-                }
-                .opacity(visible ? 1 : 0.42)
-                Spacer(minLength: TVSettingsLayout.scaled(16))
+            let subtitle = custom.map { Text(verbatim: preferences.smartStatus(section.id) ?? $0.libraryName) }
+                ?? Text("\(section.items.count) items")
+            return HStack(alignment: .top, spacing: 14) {
+                EditorLabel(title: Text(verbatim: section.title), subtitle: subtitle, hidden: !visible)
                 if isEditing {
                     EditorSymbolButton(systemName: "arrow.up", label: Text("Move \(section.title) earlier")) {
                         move(section.id, by: -1)
@@ -164,9 +190,7 @@ extension TVSettingsView {
                 .disabled(!visible && preferences.visibleRowCount >= HomeSectionPreferences.maximumVisibleRows)
                 .focused($focus, equals: .eye(section.id))
             }
-            .padding(.horizontal, TVSettingsLayout.scaled(24))
-            .padding(.vertical, TVSettingsLayout.scaled(12))
-            .background { EditorRowBackground() }
+            .focusSection()
         }
 
         private func move(_ id: String, by offset: Int) {
@@ -175,23 +199,9 @@ extension TVSettingsView {
             ids.swapAt(index, index + offset)
             let landed = index + offset
             let target: EditorFocus? = landed == 0 ? .down(id) : landed == ids.count - 1 ? .up(id) : nil
-            withAnimation {
-                preferences.setOrder(ids)
-                if let target { focus = target }
-            }
-            if let target {
-                Task { @MainActor in
-                    if isEditing && !isClosing { focus = target }
-                }
-            }
-        }
-
-        private func focusDone() {
-            focus = .done
-            Task { @MainActor in
-                resetFocus(in: scope)
-                focus = .done
-            }
+            preferences.setOrder(ids)
+            // Only a boundary move disables the button that was pressed.
+            if let target { focus = target }
         }
 
         private func close() {
@@ -221,10 +231,7 @@ extension TVSettingsView {
 
     // MARK: - Tab bar
 
-    /// The real tab bar's notch, hanging from the top of a small stage and
-    /// playing itself: it opens, moves to the next tab, chooses it and
-    /// closes around it, then carries on from there. Drawn with the bar's
-    /// own views, so it follows the bar's design. It never takes focus.
+    /// The existing notch labels in their expanded state.
     fileprivate struct TabBarPreview: View {
         struct Tab: Hashable {
             let id: String
@@ -235,65 +242,25 @@ extension TVSettingsView {
         let tabs: [Tab]
         let swapsUtilities: Bool
 
-        @State private var selectedID: String?
-        /// The tab drawn as focused; nil while the bar is closed.
-        @State private var focusedID: String?
         @Namespace private var highlight
-        @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-        private struct LoopKey: Hashable {
-            let ids: [String]
-            let swapsUtilities: Bool
-            let reduceMotion: Bool
-        }
-
-        private var selected: String? {
-            tabs.contains { $0.id == selectedID } ? selectedID : tabs.first?.id
-        }
-
-        /// With Reduce Motion the bar stays open on one tab, so every tab
-        /// and its place still show. With a single tab there is nothing to
-        /// open, so it stays closed either way.
-        private var shownFocus: String? {
-            guard tabs.count > 1 else { return nil }
-            return reduceMotion ? selected : focusedID
-        }
-
-        private var stage: RoundedRectangle {
-            RoundedRectangle(cornerRadius: TVSettingsLayout.scaled(22), style: .continuous)
-        }
 
         var body: some View {
-            let shownFocus = shownFocus
-            let selected = selected
             HStack(spacing: VividTheme.Skyline.tabSpacing) {
                 utility(search: !swapsUtilities)
                 TVTopMenuDivider()
                 ForEach(tabs, id: \.id) { tab in
-                    if shownFocus != nil || tab.id == selected {
-                        TVTopMenuTabLabel(symbol: tab.symbol, title: tab.title,
-                                          isSelected: tab.id == selected,
-                                          isFocused: tab.id == shownFocus,
-                                          barHasFocus: shownFocus != nil,
-                                          highlight: highlight)
-                            .transition(TVTopMenuMotion.tabTransition(reduceMotion: reduceMotion))
-                    }
+                    TVTopMenuTabLabel(symbol: tab.symbol, title: tab.title,
+                                      isSelected: tab.id == tabs.first?.id,
+                                      isFocused: false, barHasFocus: true, highlight: highlight)
                 }
                 TVTopMenuDivider()
                 utility(search: swapsUtilities)
             }
             .fixedSize()
             .modifier(TVTopMenuNotchChrome())
-            .frame(maxWidth: .infinity)
-            .frame(height: TVSettingsLayout.scaled(112), alignment: .top)
-            .background {
-                stage.fill(TVSettingsPalette.groupFill)
-                stage.strokeBorder(Color.vividChromeRestingBorder, lineWidth: 1)
-            }
-            .clipShape(stage)
+            .allowsHitTesting(false)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Tab bar preview")
-            .task(id: LoopKey(ids: tabs.map(\.id), swapsUtilities: swapsUtilities, reduceMotion: reduceMotion)) { await play() }
         }
 
         @ViewBuilder
@@ -303,30 +270,6 @@ extension TVSettingsView {
             } else {
                 TVTopMenuProfileLabel(profile: CurrentProfileStore.shared.profile, isFocused: false, highlight: highlight)
             }
-        }
-
-        /// Runs until the tabs or the Search and Profile ends change, or the
-        /// page goes away.
-        private func play() async {
-            focusedID = nil
-            guard !reduceMotion, tabs.count > 1 else { return }
-            let open = TVTopMenuMotion.tabs(reduceMotion: false)
-            do {
-                while true {
-                    try await Task.sleep(for: .seconds(1.2))
-                    guard let current = selected,
-                          let index = tabs.firstIndex(where: { $0.id == current }) else { return }
-                    withAnimation(open) { focusedID = current }
-                    try await Task.sleep(for: .seconds(1))
-                    let next = tabs[(index + 1) % tabs.count].id
-                    withAnimation(open) { focusedID = next }
-                    try await Task.sleep(for: .seconds(1.1))
-                    withAnimation(TVTopMenuMotion.close) {
-                        selectedID = next
-                        focusedID = nil
-                    }
-                }
-            } catch {}
         }
     }
 
@@ -355,22 +298,17 @@ extension TVSettingsView {
 
         var body: some View {
             EditorPage {
-                TVSettingsPageHeader(title: "Tab Bar", subtitle: "Choose and arrange your navigation tabs.")
-                    .icon(.symbol("rectangle.3.group"))
-                preview
+                TVSettingsPageHeader(title: "Customise Tab Bar")
                 searchAndProfile
                 visibleSection
                 calendarSection
-                TVSettingsFooter("Changes save automatically. Home and Library stay visible; press Back to return.")
+                TVSettingsFooter(TVSettingsScope.footer(
+                    String(localized: "Changes save automatically. Home and Library stay visible; press Back to return."),
+                    TVSettingsScope.synced))
             }
+            .safeAreaInset(edge: .top, spacing: 0) { preview }
+            .ignoresSafeArea(edges: .top)
             .onExitCommand { dismiss() }
-        }
-
-        private func heading(_ title: LocalizedStringKey) -> some View {
-            Text(title)
-                .font(.tvSettings(18, weight: .bold, design: .rounded))
-                .tracking(1)
-                .foregroundStyle(TVSettingsPalette.sectionText)
         }
 
         // MARK: Preview
@@ -395,7 +333,7 @@ extension TVSettingsView {
 
         private var searchAndProfile: some View {
             Group {
-                heading("SEARCH & PROFILE")
+                TVSettingsSectionHeader("SEARCH & PROFILE")
                 TVSettingsGroup {
                     Button { swapsUtilities.toggle() } label: {
                         TVSettingsRowLabel(title: "Swap Search and Profile",
@@ -405,7 +343,7 @@ extension TVSettingsView {
                     .buttonStyle(TVSettingsPaneRowStyle())
                 }
                 TVSettingsFooter("Search and Profile stay at opposite ends. Only the tabs below move within the centre.")
-                if preferences.capabilityState != .checking, let message = preferences.capabilityMessage {
+                if let message = preferences.capabilityMessage {
                     TVSettingsFooter(message)
                 }
                 if preferences.primaryMenuUsesDeviceOverride {
@@ -417,14 +355,13 @@ extension TVSettingsView {
         private var visibleSection: some View {
             let visible = visibleItems
             return Group {
-                heading("VISIBLE DESTINATIONS")
-                TVSettingsGroup {
+                TVSettingsSectionHeader("VISIBLE DESTINATIONS")
+                VStack(spacing: 12) {
                     ForEach(Array(visible.enumerated()), id: \.element.id) { index, item in
                         let title = TVSettingsView.tabBarTitle(item)
-                        HStack(spacing: TVSettingsLayout.scaled(12)) {
-                            TVSettingsRowLabel(title: Text(title),
-                                               detail: Text("Shown in the tab bar. Use the arrows to change its position."))
-                            Spacer(minLength: TVSettingsLayout.scaled(12))
+                        HStack(alignment: .top, spacing: 14) {
+                            EditorLabel(title: Text(verbatim: title),
+                                        subtitle: Text("Shown in the tab bar. Use the arrows to change its position."))
                             EditorSymbolButton(systemName: "arrow.up", label: Text("Move \(title) earlier")) {
                                 setLibraryLeads(item.isHome ? false : true)
                             }
@@ -434,9 +371,7 @@ extension TVSettingsView {
                             }
                             .disabled(index == visible.count - 1)
                         }
-                        .padding(.horizontal, TVSettingsLayout.scaled(24))
-                        .padding(.vertical, TVSettingsLayout.scaled(12))
-                        .background { EditorRowBackground() }
+                        .focusSection()
                     }
                 }
                 .focusSection()
@@ -448,18 +383,13 @@ extension TVSettingsView {
             let detail: LocalizedStringResource = !showsCalendar ? "Hidden from the tab bar."
                 : "Shown in the tab bar, just after Library."
             return Group {
-                heading("CALENDAR")
-                TVSettingsGroup {
-                    HStack(spacing: TVSettingsLayout.scaled(12)) {
-                        TVSettingsRowLabel(title: "Calendar", detail: detail)
-                        EditorSymbolButton(systemName: showsCalendar ? "eye" : "eye.slash",
-                                           label: showsCalendar ? Text("Hide Calendar") : Text("Show Calendar")) {
-                            showsCalendar.toggle()
-                        }
+                TVSettingsSectionHeader("CALENDAR")
+                HStack(alignment: .top, spacing: 14) {
+                    EditorLabel(title: Text("Calendar"), subtitle: Text(detail), hidden: !showsCalendar)
+                    EditorSymbolButton(systemName: showsCalendar ? "eye" : "eye.slash",
+                                       label: showsCalendar ? Text("Hide Calendar") : Text("Show Calendar")) {
+                        showsCalendar.toggle()
                     }
-                    .padding(.horizontal, TVSettingsLayout.scaled(24))
-                    .padding(.vertical, TVSettingsLayout.scaled(12))
-                    .background { EditorRowBackground() }
                 }
                 .focusSection()
             }
@@ -480,7 +410,7 @@ extension TVSettingsView {
 
     // MARK: - Home Screen
 
-    /// General > Spotlight: which Home rows feed the discovery spotlight.
+    /// Home > Spotlight: which Home rows feed the discovery spotlight.
     struct HomeScreenPage: View {
         @State private var spotlight = TVHomeSpotlightPreferences.shared
         @State private var sections: [ResolvedSection] = []
@@ -493,13 +423,13 @@ extension TVSettingsView {
 
         var body: some View {
             let sources = spotlight.sourceSections(from: sections)
-            EditorPage {
-                TVSettingsPageHeader(title: "Spotlight", subtitle: "Choose up to 3 spotlight rows. \(selectedCount) selected.") {
-                    Button("Done") { dismiss() }
-                        .buttonStyle(TVHomeSectionsControlButtonStyle())
+            EditorPage(hasPane: true) {
+                TVSettingsPageHeader(title: "Spotlight")
+                TVSettingsGroup {
+                    Button { dismiss() } label: { TVSettingsRowLabel(title: "Done") }
+                        .buttonStyle(TVSettingsPaneRowStyle())
                         .focused($doneFocused)
                 }
-                .icon(.symbol("rectangle.3.group"))
                 if isLoading && sections.isEmpty {
                     ProgressView().frame(maxWidth: .infinity)
                 } else if failed && sections.isEmpty {
@@ -511,14 +441,15 @@ extension TVSettingsView {
                             spotlightRow(id: section.id, title: section.title)
                         }
                         ForEach(missingIDs(sources), id: \.self) { id in
-                            spotlightRow(id: id, title: String(localized: "Unavailable Home row \u{2014} remove from spotlight"))
+                            spotlightRow(id: id, title: String(localized: "Unavailable Home row"), unavailable: true)
                         }
                     }
-                    TVSettingsFooter(sources.isEmpty
-                                     ? "Your Home rows will appear here when your server has media to show."
-                                     : selectedCount >= 3
-                                     ? "To choose a different row, turn off one of the selected rows first."
-                                     : "Choose no rows to hide the spotlight. Changes save automatically.")
+                    .padding(.top, 18)
+                    if sources.isEmpty && selectedCount == 0 {
+                        TVSettingsFooter("Your Home rows will appear here when your server has media to show.")
+                    } else {
+                        TVSettingsFooter(spotlightFooter)
+                    }
                 }
             }
             .defaultFocus($doneFocused, true)
@@ -526,18 +457,30 @@ extension TVSettingsView {
             .task { await load() }
         }
 
+        private var spotlightFooter: String {
+            let note: String
+            if selectedCount >= 3 {
+                note = String(localized: "To choose a different row, turn off one of the selected rows first.")
+            } else if selectedCount == 0 {
+                note = String(localized: "The Spotlight is hidden. Choose a row to show it again.")
+            } else {
+                note = String(localized: "Choose no rows to hide the Spotlight. Changes save automatically.")
+            }
+            return TVSettingsScope.footer(String(localized: "\(selectedCount) of 3 selected."), note, TVSettingsScope.synced)
+        }
+
         private func missingIDs(_ sources: [ResolvedSection]) -> [String] {
             (spotlight.selectedRowIDs ?? []).filter { id in !sources.contains { $0.id == id } }
         }
 
-        private func spotlightRow(id: String, title: String) -> some View {
+        private func spotlightRow(id: String, title: String, unavailable: Bool = false) -> some View {
             let selected = spotlight.selectedRowIDs?.contains(id) == true
             return Button { spotlight.toggle(id) } label: {
                 HStack(spacing: TVSettingsLayout.scaled(18)) {
-                    TVSettingsRowLabel(title: Text(title), detail: nil)
+                    TVSettingsValueLabel(title: Text(verbatim: title), subtitle: unavailable ? Text("Remove it from the Spotlight.") : nil)
                     Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                        .frame(width: TVSettingsLayout.scaled(44), height: TVSettingsLayout.scaled(44))
-                }
+                        .font(.system(size: 34))
+                    }
                 .font(.tvSettings(26))
             }
             .buttonStyle(TVSettingsPaneRowStyle())

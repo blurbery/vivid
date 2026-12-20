@@ -25,51 +25,54 @@ extension TVSettingsView {
             VStack(alignment: .leading, spacing: TVSettingsLayout.scaled(8)) {
                 TVSettingsGroup {
                     Button { showsHomeScreen = true } label: {
-                        PickerRowLabel(title: "Spotlight",
-                                       value: Text(verbatim: SettingsRowValues.spotlight(selectedRowIDs: spotlight.selectedRowIDs)))
+                        TVSettingsValueLabel(title: Text("Spotlight"),
+                                             value: Text(verbatim: SettingsRowValues.spotlight(selectedRowIDs: spotlight.selectedRowIDs)), link: true)
+                            .tvSettingsControl("Spotlight", detail: "Choose up to three Home rows for the Spotlight at the top of Home.")
                     }
                     .buttonStyle(TVSettingsPaneRowStyle())
                     .focused(focus, equals: .spotlight)
                     Button { showsHomeSections = true } label: {
-                        PickerRowLabel(title: "Home Sections",
-                                       value: Text(verbatim: SettingsRowValues.homeSections(visibleRows: sections.visibleRowCount)))
+                        TVSettingsValueLabel(title: Text("Home Sections"),
+                                             value: Text(verbatim: SettingsRowValues.homeSections(visibleRows: sections.visibleRowCount)), link: true)
+                            .tvSettingsControl("Home Sections", detail: "Show, hide and order the rows on Home.")
                     }
                     .buttonStyle(TVSettingsPaneRowStyle())
                     .focused(focus, equals: .homeSections)
                     Button { showsStudios = true } label: {
-                        PickerRowLabel(title: "Studios & Networks",
-                                       value: Text(!tmdb.isConfigured ? "Needs sign-in" : studios.isEnabled ? "On" : "Off"))
+                        TVSettingsValueLabel(title: Text("Studios & Networks"),
+                                             value: !tmdb.isConfigured ? Text("Needs sign-in") : studios.isEnabled ? Text("On") : Text("Off"), link: true)
+                            .tvSettingsControl("Studios & Networks", detail: "A row of studio and network logos, pinned under the Spotlight.")
                     }
                     .buttonStyle(TVSettingsPaneRowStyle())
                     Button { showsCollections = true } label: {
-                        PickerRowLabel(title: "Collections", value: Text(collections.isEnabled ? "On" : "Off"))
+                        TVSettingsValueLabel(title: Text("Collections"), value: Text(collections.isEnabled ? "On" : "Off"), link: true)
+                            .tvSettingsControl("Collections", detail: "One row of your server’s collections, the last row on Home.")
                     }
                     .buttonStyle(TVSettingsPaneRowStyle())
                     .focused(focus, equals: .collections)
                     if provider == .emby {
-                        TVSettingsToggleRow(title: "Combine Next Up with Continue Watching", isOn: sections.combineEmbyNextUp) {
+                        TVSettingsToggleRow(title: "Combine Next Up with Continue Watching", isOn: sections.combineEmbyNextUp,
+                                            detail: "Show one row instead of two.") {
                             sections.setCombineEmbyNextUp(!sections.combineEmbyNextUp)
                         }
                     } else if provider == .jellyfin {
-                        TVSettingsToggleRow(title: "Combine Next Up with Continue Watching", isOn: sections.combineJellyfinNextUp) {
+                        TVSettingsToggleRow(title: "Combine Next Up with Continue Watching", isOn: sections.combineJellyfinNextUp,
+                                            detail: "Show one row instead of two.") {
                             sections.setCombineJellyfinNextUp(!sections.combineJellyfinNextUp)
                         }
                     }
                 }
+                TVSettingsFooter(TVSettingsScope.synced)
                 TVSettingsSectionHeader("STORAGE")
                 TVSettingsGroup {
                     Button { router.path.append(TVSettingsCategory.metadata) } label: {
-                        HStack(spacing: TVSettingsLayout.scaled(16)) {
-                            TVSettingsRowLabel(title: "Home Cache")
-                            Spacer(minLength: TVSettingsLayout.scaled(16))
-                            Image(systemName: "chevron.right")
-                                .font(.tvSettings(18, weight: .semibold))
-                                .opacity(0.55)
-                        }
+                        TVSettingsValueLabel(title: Text("Home Cache"), link: true)
+                            .tvSettingsControl("Home Cache", detail: "Home rows saved on this device so Home opens quickly.")
                     }
                     .buttonStyle(TVSettingsPaneRowStyle())
                     .focused(focus, equals: .homeCache)
                 }
+                TVSettingsFooter("Home rows saved for \(TVSettingsScope.profileName) on this Apple TV.")
             }
             .navigationDestination(isPresented: $showsHomeScreen) { HomeScreenPage() }
             .navigationDestination(isPresented: $showsStudios) { TVStudiosNetworksSettingsView() }

@@ -32,10 +32,7 @@ extension TVSettingsView {
             let candidate = removalCandidate
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: scaled(8)) {
-                    TVSettingsPageHeader(title: Text("Addresses"), subtitle: Text("The addresses this server can be reached at."))
-                        .icon(.symbol("server.rack"))
-                        .padding(.horizontal, scaled(24))
-                        .padding(.bottom, scaled(18))
+                    TVSettingsPageHeader(title: "Addresses")
                     if let entry {
                         TVSettingsGroup {
                             ForEach(entry.addresses, id: \.self) { address in
@@ -46,9 +43,6 @@ extension TVSettingsView {
                                     AddServerAddressPage(serverID: serverID)
                                 } label: {
                                     HStack(spacing: scaled(16)) {
-                                        Image(systemName: "plus")
-                                            .font(.tvSettings(22, weight: .semibold))
-                                            .frame(width: scaled(28))
                                         TVSettingsRowLabel(title: "Add Address")
                                         Spacer(minLength: 0)
                                         Image(systemName: "chevron.right")
@@ -61,18 +55,19 @@ extension TVSettingsView {
                             }
                         }
                     }
-                    TVSettingsFooter("Vivid uses whichever address answers and keeps using it while it works. The list is shared with your other Vivid devices through iCloud.")
+                    TVSettingsFooter("Vivid uses whichever address answers and keeps using it while it works. Shared by every profile on this server through iCloud.")
                     if let failure {
                         TVSettingsFooter(failure)
                     }
                 }
-                .frame(maxWidth: TVSettingsLayout.contentWidth, alignment: .leading)
+                .frame(maxWidth: 1200, alignment: .leading)
                 .padding(.horizontal, scaled(24))
                 .padding(.vertical, scaled(48))
                 .frame(maxWidth: .infinity)
             }
+            .environment(\.tvSettingsHasPane, false)
             .tvSettingsPageSurface()
-            .defaultFocus($focus, entry.map { FocusTarget.address($0.url) } ?? .addAddress)
+            .defaultFocus($focus, entry?.addresses.dropFirst().first.map(FocusTarget.address) ?? .addAddress)
             .tvSystemAlert("Remove this address?", isPresented: $asksToRemove,
                            message: "\(candidate ?? "") will be removed from this server on your Vivid devices through iCloud.",
                            buttons: [
@@ -81,43 +76,29 @@ extension TVSettingsView {
                            ])
         }
 
+        @ViewBuilder
         private func addressRow(_ address: String, isMain: Bool) -> some View {
-            let inUse = address == route
-            return Button {
-                // The main address can't be removed.
-                guard !isMain else { return }
-                failure = nil
-                removalCandidate = address
-                asksToRemove = true
-            } label: {
-                HStack(spacing: scaled(18)) {
-                    Image(systemName: inUse ? "checkmark.circle.fill" : "server.rack")
-                        .font(.tvSettings(24, weight: .medium))
-                        .frame(width: scaled(34))
-                    VStack(alignment: .leading, spacing: scaled(4)) {
-                        Text(verbatim: address)
-                            .font(.tvSettings(26, weight: .medium))
-                            .lineLimit(1)
-                        if isMain {
-                            Text("Main address")
-                                .font(.tvSettings(19))
-                                .opacity(0.62)
-                                .lineLimit(1)
-                        }
+            let label = TVSettingsValueLabel(title: Text(verbatim: address),
+                                             subtitle: isMain ? Text("Main address") : nil,
+                                             value: address == route ? Text("In use") : nil)
+            if isMain {
+                label
+                    .padding(.horizontal, 30).padding(.vertical, 21)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityHint("The main address can’t be removed")
+                    .overlay(alignment: .bottom) {
+                        Rectangle().fill(TVSettingsPalette.separator).frame(height: 1).padding(.horizontal, 30)
                     }
-                    Spacer(minLength: scaled(16))
-                    if inUse {
-                        Text("In use")
-                            .font(.tvSettings(19, weight: .semibold))
-                            .opacity(0.72)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityElement(children: .combine)
+            } else {
+                Button {
+                    failure = nil
+                    removalCandidate = address
+                    asksToRemove = true
+                } label: { label }
+                .buttonStyle(TVSettingsPaneRowStyle())
+                .focused($focus, equals: .address(address))
+                .accessibilityHint("Remove this address")
             }
-            .buttonStyle(TVSettingsPaneRowStyle())
-            .focused($focus, equals: .address(address))
-            .accessibilityHint(isMain ? Text("The main address can’t be removed") : Text("Remove this address"))
         }
 
         /// The address in use. The registry is observed, so this follows a
@@ -126,7 +107,7 @@ extension TVSettingsView {
 
         private func remove(_ address: String) {
             // Focus moves to the row that takes the removed one's place.
-            let addresses = entry?.addresses ?? []
+            let addresses = Array((entry?.addresses ?? []).dropFirst())
             let remaining = addresses.filter { $0 != address }
             let index = addresses.firstIndex(of: address) ?? remaining.count
             let neighbour = remaining.indices.contains(index) ? remaining[index] : remaining.last
@@ -157,18 +138,22 @@ extension TVSettingsView {
         }
 
         private var isChecking: Bool { addTask != nil }
-        private var mainAddress: String { ServerRegistry.shared.entry(with: serverID)?.url ?? "" }
+        private var validAddress: Bool {
+            let provider = MediaServerProvider.forServerID(serverID)
+            guard case .success(let candidates) = ServerAddressForm.candidates(
+                typed: address, portField: "", choice: .auto, provider: provider,
+                spelling: ServerRegistry.lowercasedAddress
+            ) else { return false }
+            return !candidates.isEmpty
+        }
 
         var body: some View {
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: TVSettingsLayout.scaled(8)) {
-                    TVSettingsPageHeader(title: Text("Add Address"), subtitle: Text(verbatim: mainAddress))
-                        .icon(.symbol("server.rack"))
-                        .padding(.horizontal, TVSettingsLayout.scaled(24))
-                        .padding(.bottom, TVSettingsLayout.scaled(18))
+                    TVSettingsPageHeader(title: "Add Address")
                     TVSettingsGroup {
-                        TVSettingsFieldRow(title: "Address",
-                                           detail: "Another address this server answers at, such as its address on your home network.") {
+                        TVSettingsInlineField(title: "Address",
+                                              detail: "Another address this server answers at, such as its address on your home network.") {
                             TextField(Self.addressPlaceholder, text: $address)
                                 .textFieldStyle(.plain)
                                 .keyboardType(.URL)
@@ -176,6 +161,8 @@ extension TVSettingsView {
                                 .autocorrectionDisabled()
                         }
                         .disabled(isChecking)
+                    }
+                    TVSettingsGroup {
                         // One row while checking, so focus stays put.
                         Button(action: add) {
                             if isChecking {
@@ -186,15 +173,17 @@ extension TVSettingsView {
                         }
                         .buttonStyle(TVSettingsPaneRowStyle())
                     }
-                    if let failure {
-                        TVSettingsFooter(failure)
-                    }
+                    .tvSettingsEnabled(isChecking || validAddress)
+                    .padding(.top, 20)
+                    TVSettingsFooter("Vivid checks the address before saving it.")
+                    if let failure { TVSettingsFooter(failure) }
                 }
-                .frame(maxWidth: TVSettingsLayout.contentWidth, alignment: .leading)
+                .frame(maxWidth: 1200, alignment: .leading)
                 .padding(.horizontal, TVSettingsLayout.scaled(24))
                 .padding(.vertical, TVSettingsLayout.scaled(48))
                 .frame(maxWidth: .infinity)
             }
+            .environment(\.tvSettingsHasPane, false)
             .tvSettingsPageSurface()
             .onExitCommand {
                 // Nothing is saved until the check finishes, so Menu stops it

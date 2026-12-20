@@ -81,24 +81,84 @@ struct MobileSettingsPage: View {
 
     @State private var isOverviewVisible = false
     @Environment(\.duoControlCorner) private var duoControlCorner
+    @Environment(\.duoSideStrip) private var duoSideStrip
+    /// The page the iPhone Duo's inner landscape sidebar has selected.
+    @State private var duoSelection: SettingsSplitSelection = .page(.general)
+    @State private var duoSearch = ""
+    @State private var duoUnsentReports = 0
+
+    /// The iPhone Duo opened flat and turned sideways: a glass list of the
+    /// pages beside the page itself.
+    private var duoTwoColumns: Bool { PhoneDuo.isDuo && duoSideStrip?.isInnerScreen == true }
+    /// The sidebar's width with its margins.
+    private static let duoSidebarInset: CGFloat = 12 + 296
 
     var body: some View {
         MobileUtilityPage(safeAreaInsets: safeAreaInsets, allowsPullToDismiss: isOverviewVisible, onDismiss: onDismiss) {
-            NavigationStack {
+            if UIDevice.current.userInterfaceIdiom == .pad {
+                // iPad keeps its sidebar beside every page, so Settings
+                // brings its own navigation stacks.
                 SettingsView()
                     .onAppear { isOverviewVisible = true }
                     .onDisappear { isOverviewVisible = false }
                     .toggleStyle(SwitchToggleStyle(tint: .green))
-                    .toolbar {
-                        if duoControlCorner == nil {
-                            MobileUtilityCloseToolbar(accessibilityLabel: "Close settings", action: onDismiss)
+                    .environment(\.settingsClose, onDismiss)
+                    .modifier(MobileTopScrollEdgeModifier())
+                    .environment(router)
+            } else {
+                NavigationStack {
+                    SettingsView()
+                        .onAppear { isOverviewVisible = true }
+                        .onDisappear { isOverviewVisible = false }
+                        .toggleStyle(SwitchToggleStyle(tint: .green))
+                        .toolbar {
+                            if duoControlCorner == nil {
+                                MobileUtilityCloseToolbar(accessibilityLabel: "Close settings", action: onDismiss)
+                            }
+                        }
+                        .duoStripCloseButton("Close settings", action: onDismiss)
+                        .environment(\.settingsClose, onDismiss)
+                }
+                // Choosing a page in the sidebar starts its side again
+                // from that page's first screen.
+                .id(duoTwoColumns ? duoSelection : nil)
+                .environment(\.settingsDuoSelection, duoTwoColumns ? duoSelection : nil)
+                .environment(\.settingsContentInset, duoTwoColumns ? Self.duoSidebarInset : 0)
+                .modifier(MobileTopScrollEdgeModifier())
+                .toolbarBackground(.hidden, for: .navigationBar)
+                .environment(router)
+                // The sidebar sits over the stack, so it stays while pages
+                // push and pop beside it. The strip's control is still the
+                // stack's own: X on a page's first screen, Back after that.
+                .overlay(alignment: .topLeading) {
+                    if duoTwoColumns, let strip = duoSideStrip {
+                        // The profiles stay in the strip under the control,
+                        // whatever page is open.
+                        PhoneSavedProfilesScreen.AccountCards(layout: .strip) { accountID in
+                            duoSelection = accountID.map(SettingsSplitSelection.account) ?? .addProfile
+                        }
+                        .frame(width: 2 * PhoneDuo.ControlCorner.centreFromEdge)
+                        .padding(.top, strip.controlsTop + PhoneDuo.stripControlWidth + 14)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity,
+                               alignment: strip.edge == .trailing ? .topTrailing : .topLeading)
+                        .ignoresSafeArea()
+                    }
+                }
+                .overlay(alignment: .topLeading) {
+                    if duoTwoColumns {
+                        SettingsSidebar(selection: $duoSelection, searchText: $duoSearch,
+                                        unsentReports: duoUnsentReports, close: nil, profilesOnly: true)
+                            .frame(width: 296)
+                            .padding(.leading, 12)
+                            .padding(.vertical, 12)
+                        .task {
+                            duoUnsentReports = await Task.detached(priority: .utility) {
+                                AppHealthSendState.unsent(in: AppHealthStore.shared.reports()).count
+                            }.value
                         }
                     }
-                    .duoStripCloseButton("Close settings", action: onDismiss)
+                }
             }
-            .modifier(MobileTopScrollEdgeModifier())
-            .toolbarBackground(.hidden, for: .navigationBar)
-            .environment(router)
         }
     }
 }

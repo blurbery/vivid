@@ -28,14 +28,11 @@ extension TVSettingsView {
             VividAudioEnhancement.boostLevels.map { MenuOption(id: String($0), label: String(localized: "\($0)%")) }
         }
 
-        private static var themeVolumeOptions: [MenuOption] {
-            stride(from: 10, through: 100, by: 10).map { MenuOption(id: String($0), label: String(localized: "\($0)%")) }
-        }
-
-        /// The menu step nearest the saved Theme Music volume, which can be
-        /// any whole percent from 5 to 100.
-        private static func themeVolumeStep(_ percent: Int) -> String {
-            String(min(100, max(10, Int((Double(percent) / 10).rounded()) * 10)))
+        private var themeVolumeOptions: [MenuOption] {
+            let saved = model.themeMusicVolumePercent
+            var levels = Array(stride(from: 5, through: 100, by: 5))
+            if !levels.contains(saved) { levels.insert(saved, at: 0) }
+            return levels.map { MenuOption(id: String($0), label: String(localized: "\($0)%")) }
         }
 
         private static var nextUpOptions: [MenuOption] {
@@ -50,26 +47,17 @@ extension TVSettingsView {
 
         var body: some View {
             VStack(alignment: .leading, spacing: TVSettingsLayout.scaled(8)) {
-                TVSettingsSectionHeader("PLAYBACK")
+                TVSettingsSectionHeader("STREAMING")
                 TVSettingsGroup {
-                    OptionMenu(title: "Quality", value: model.qualityLabel, options: qualityOptions,
-                               selection: model.qualityPresetID ?? Self.storedQualityID) { id in
+                    ChoiceRow(title: "Quality", detail: "Preferred playback resolution and bitrate.",
+                              value: model.qualityLabel, options: qualityOptions,
+                              selection: model.qualityPresetID ?? Self.storedQualityID, storedOnly: Self.storedQualityID) { id in
                         guard id != Self.storedQualityID else { return }
                         model.qualityPresetID = id
                         Task { model.selectQuality(id) }
                     }
+                    .accessibilityCustomContent("Buffer Ahead", "Automatic")
                     .focused(focus, equals: .top)
-                    TVSettingsInfoRow(title: "Buffer Ahead", value: String(localized: "Automatic"))
-                    if model.offersDirectConnections {
-                        TVSettingsToggleRow(
-                            title: "Direct Connections", isOn: model.directConnectionsEnabled,
-                            detail: "Play over a direct connection when your Silo server allows it. Turn off to always use the normal connection."
-                        ) {
-                            let enabled = !model.directConnectionsEnabled
-                            model.directConnectionsEnabled = enabled
-                            Task { model.setDirectConnectionsEnabled(enabled) }
-                        }
-                    }
                     if CinemaIntroPolicy.isOffered {
                         TVSettingsToggleRow(
                             title: "Cinema Intros", isOn: player.cinemaIntrosEnabled,
@@ -79,96 +67,120 @@ extension TVSettingsView {
                         }
                     }
                 }
-                TVSettingsFooter("Lucid manages buffering automatically. Preferences are saved for this profile on this Apple TV.")
+                TVSettingsFooter(TVSettingsScope.footer(String(localized: "Vivid manages buffering automatically."), TVSettingsScope.profile))
+                if model.offersDirectConnections {
+                    TVSettingsSectionHeader("CONNECTION")
+                    TVSettingsGroup {
+                        TVSettingsToggleRow(
+                            title: "Direct Connections", isOn: model.directConnectionsEnabled,
+                            detail: "Play over a direct connection when your Silo server allows it. Turn off to always use the normal connection."
+                        ) {
+                            let enabled = !model.directConnectionsEnabled
+                            model.directConnectionsEnabled = enabled
+                            Task { model.setDirectConnectionsEnabled(enabled) }
+                        }
+                    }
+                    TVSettingsFooter(TVSettingsScope.device)
+                }
                 TVSettingsSectionHeader("AUDIO")
                 TVSettingsGroup {
-                    OptionMenu(title: "Audio Language", value: TVSettingsView.optionLabel(audioOptions, model.audioLanguage),
-                               options: audioOptions, selection: model.audioLanguage) { code in
+                    ChoiceRow(title: "Audio Language", detail: "The language Vivid picks first when a title has several audio tracks.",
+                              value: TVSettingsView.optionLabel(audioOptions, model.audioLanguage),
+                              options: audioOptions, selection: model.audioLanguage) { code in
                         model.audioLanguage = code
                         Task { model.setAudioLanguage(code) }
                     }
                     .focused(focus, equals: .audioLanguage)
-                    TVSettingsToggleRow(title: "Volume Boost", isOn: model.volumeBoostEnabled) {
+                    TVSettingsToggleRow(title: "Volume Boost", isOn: model.volumeBoostEnabled,
+                                        detail: "Play louder than Vivid’s standard volume.") {
                         let enabled = !model.volumeBoostEnabled
                         model.volumeBoostEnabled = enabled
                     }
-                    DependentGroup(isEnabled: model.volumeBoostEnabled) {
-                        OptionMenu(title: "Boost Level",
-                                   value: TVSettingsView.optionLabel(Self.boostOptions, String(model.volumeBoostPercent)),
-                                   options: Self.boostOptions, selection: String(model.volumeBoostPercent)) { id in
-                            guard let level = Int(id) else { return }
-                            model.volumeBoostPercent = level
-                        }
-                        .disabled(!model.volumeBoostEnabled)
-                        .focused(focus, equals: .boostLevel)
+                    ChoiceRow(title: "Boost Level", detail: "How much louder Volume Boost makes audio.",
+                              value: TVSettingsView.optionLabel(Self.boostOptions, String(model.volumeBoostPercent)),
+                              options: Self.boostOptions, selection: String(model.volumeBoostPercent)) { id in
+                        guard let level = Int(id) else { return }
+                        model.volumeBoostPercent = level
                     }
-                    TVSettingsToggleRow(title: "Enhanced Dialogue", isOn: model.enhancedDialogueEnabled) {
+                    .tvSettingsEnabled(model.volumeBoostEnabled)
+                    .focused(focus, equals: .boostLevel)
+                    TVSettingsToggleRow(title: "Enhanced Dialogue", isOn: model.enhancedDialogueEnabled,
+                                        detail: "Lower music and effects so voices are easier to hear.") {
                         let enabled = !model.enhancedDialogueEnabled
                         model.enhancedDialogueEnabled = enabled
                     }
                     if model.nightModeAvailable {
-                        TVSettingsToggleRow(title: "Night Mode", isOn: model.nightModeEnabled) {
+                        TVSettingsToggleRow(title: "Night Mode", isOn: model.nightModeEnabled,
+                                            detail: "Turn loud sounds down and quiet sounds up.") {
                             let enabled = !model.nightModeEnabled
                             model.nightModeEnabled = enabled
                         }
                     }
                 }
-                TVSettingsFooter(AudioSettingsCopy.footer(PlayerSettings.shared.audioCapabilities))
+                TVSettingsFooter(TVSettingsScope.footer(AudioSettingsCopy.footer(player.audioCapabilities), TVSettingsScope.profile))
                 TVSettingsSectionHeader("THEME MUSIC")
                 themeMusicGroup
-                TVSettingsFooter("Plays a title’s theme song from your server quietly while its page is open, and stops when a video starts. Saved for this profile on this Apple TV.")
+                TVSettingsFooter(TVSettingsScope.footer(String(localized: "Theme songs come from your server and stop when a video starts."), TVSettingsScope.profile))
                 TVSettingsSectionHeader("EPISODES")
                 episodesGroup
+                TVSettingsFooter(TVSettingsScope.profile)
+                TVSettingsSectionHeader("SKIP TIMES")
+                TVSettingsGroup {
+                    TVSettingsToggleRow(title: "Intro & Credit Skipper", isOn: player.introDBEnabled,
+                                        detail: "Look up skip timestamps on TheIntroDB and IntroDB. When it’s off, your server’s own markers are used.") {
+                        player.introDBEnabled.toggle()
+                    }
+                }
+                TVSettingsFooter(TVSettingsScope.device)
             }
         }
 
         private var themeMusicGroup: some View {
             TVSettingsGroup {
-                TVSettingsToggleRow(title: "Play Theme Music", isOn: model.themeMusicEnabled) {
+                TVSettingsToggleRow(title: "Play Theme Music", isOn: model.themeMusicEnabled,
+                                    detail: "Play a title’s theme song quietly while its page is open.") {
                     let enabled = !model.themeMusicEnabled
                     model.themeMusicEnabled = enabled
                     Task { model.setThemeMusicEnabled(enabled) }
                 }
-                DependentGroup(isEnabled: model.themeMusicEnabled) {
-                    let step = Self.themeVolumeStep(model.themeMusicVolumePercent)
-                    OptionMenu(title: "Volume",
-                               value: TVSettingsView.optionLabel(Self.themeVolumeOptions, step),
-                               options: Self.themeVolumeOptions, selection: step) { id in
-                        guard let percent = Int(id) else { return }
-                        model.themeMusicVolumePercent = percent
-                        Task { model.setThemeMusicVolumePercent(percent) }
-                    }
-                    .disabled(!model.themeMusicEnabled)
-                    .focused(focus, equals: .themeMusicVolume)
+                let saved = model.themeMusicVolumePercent
+                ChoiceRow(title: "Volume", detail: "How loud theme music plays.",
+                          value: String(localized: "\(saved)%"),
+                          options: themeVolumeOptions, selection: String(saved),
+                          storedOnly: saved.isMultiple(of: 5) ? nil : String(saved)) { id in
+                    guard let percent = Int(id) else { return }
+                    model.themeMusicVolumePercent = percent
+                    Task { model.setThemeMusicVolumePercent(percent) }
                 }
+                .tvSettingsEnabled(model.themeMusicEnabled)
+                .focused(focus, equals: .themeMusicVolume)
             }
         }
 
         private var episodesGroup: some View {
             TVSettingsGroup {
-                TVSettingsToggleRow(title: "Auto-Play Next Episode", isOn: model.autoPlayNextEpisode) {
+                TVSettingsToggleRow(title: "Auto-Play Next Episode", isOn: model.autoPlayNextEpisode,
+                                    detail: "Start the next episode when one finishes.") {
                     let enabled = !model.autoPlayNextEpisode
                     model.autoPlayNextEpisode = enabled
                     Task { model.setAutoPlayNextEpisode(enabled) }
                 }
-                OptionMenu(title: "Show Next Up",
-                           value: TVSettingsView.optionLabel(Self.nextUpOptions, String(model.nextUpPromptSeconds)),
-                           options: Self.nextUpOptions, selection: String(model.nextUpPromptSeconds)) { id in
+                ChoiceRow(title: "Show Next Up", detail: "When the next episode card appears.",
+                          value: TVSettingsView.optionLabel(Self.nextUpOptions, String(model.nextUpPromptSeconds)),
+                          options: Self.nextUpOptions, selection: String(model.nextUpPromptSeconds)) { id in
                     guard let seconds = Int(id) else { return }
                     model.nextUpPromptSeconds = seconds
                     Task { model.setNextUpPromptSeconds(seconds) }
                 }
                 .focused(focus, equals: .showNextUp)
-                TVSettingsToggleRow(title: "Intro & Credit Skipper", isOn: player.introDBEnabled,
-                                    detail: "Look up skip timestamps on TheIntroDB and IntroDB. When it’s off, your server’s own markers are used.") {
-                    player.introDBEnabled.toggle()
-                }
-                TVSettingsToggleRow(title: "Auto-Skip Intros & Recaps", isOn: model.autoSkipIntro) {
+                TVSettingsToggleRow(title: "Auto-Skip Intros & Recaps", isOn: model.autoSkipIntro,
+                                    detail: "Automatically skip intros and recaps when timestamps are available.") {
                     let enabled = !model.autoSkipIntro
                     model.autoSkipIntro = enabled
                     Task { model.setAutoSkipIntro(enabled) }
                 }
-                TVSettingsToggleRow(title: "Auto-Skip Credits", isOn: model.autoSkipCredits) {
+                TVSettingsToggleRow(title: "Auto-Skip Credits", isOn: model.autoSkipCredits,
+                                    detail: "Automatically skip credits when timestamps are available.") {
                     let enabled = !model.autoSkipCredits
                     model.autoSkipCredits = enabled
                     Task { model.setAutoSkipCredits(enabled) }
@@ -185,14 +197,23 @@ extension TVSettingsView {
     struct SubtitlesPane: View {
         let model: TVSettingsViewModel
         let focus: FocusState<Focus?>.Binding
-        @State private var asksToReset = false
+        @State private var entryFocus: Focus
+        @State private var showsAppearance = false
+
+        init(model: TVSettingsViewModel, focus: FocusState<Focus?>.Binding) {
+            self.model = model
+            self.focus = focus
+            // The category remembers one of these two entry IDs. Keep the
+            // chosen ID stable when the switch itself changes.
+            _entryFocus = State(initialValue: model.followsDeviceCaptions ? .useDeviceSettings : .top)
+        }
 
         private var followsDevice: Bool { model.followsDeviceCaptions }
-        /// Appearance controls apply only with a custom appearance that
-        /// isn't following the device.
-        private var editsAppearance: Bool { model.usesCustomSubtitleAppearance && !followsDevice }
-        private var appearance: SubtitleAppearance { model.subtitleAppearance }
-        private var usesBox: Bool { appearance.backgroundStyle == .box }
+
+        private var appearanceLabel: Text {
+            if followsDevice { return Text("Device") }
+            return model.usesCustomSubtitleAppearance ? Text("Custom") : Text("Default")
+        }
 
         private var languageOptions: [MenuOption] {
             [MenuOption(id: PlaybackPrefSentinel.none, label: String(localized: "No preference"))]
@@ -207,6 +228,72 @@ extension TVSettingsView {
         private static var modeOptions: [MenuOption] {
             SubtitleMode.allCases.map { MenuOption(id: $0.rawValue, label: $0.displayLabel) }
         }
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: TVSettingsLayout.scaled(8)) {
+                TVSettingsGroup {
+                    TVSettingsToggleRow(title: "Use Device Settings", isOn: followsDevice,
+                                        detail: "Follow the subtitle language and style set in Accessibility on this device.") {
+                        let follows = !followsDevice
+                        model.followsDeviceCaptions = follows
+                        Task { model.setFollowsDeviceCaptions(follows) }
+                    }
+                    .focused(focus, equals: entryFocus)
+                }
+                TVSettingsSectionHeader("LANGUAGE")
+                TVSettingsGroup {
+                    ChoiceRow(title: "Language", detail: "The language Vivid picks first for subtitles.",
+                              value: TVSettingsView.optionLabel(languageOptions, model.editorSubtitleLanguage),
+                              options: languageOptions, selection: model.editorSubtitleLanguage) { model.editorSubtitleLanguage = $0 }
+                        .tvSettingsEnabled(!followsDevice)
+                    ChoiceRow(title: "Backup Language", detail: "Used when a title has no subtitles in your first language.",
+                              value: TVSettingsView.optionLabel(backupOptions, model.subtitleBackupLanguage),
+                              options: backupOptions, selection: model.subtitleBackupLanguage) { model.subtitleBackupLanguage = $0 }
+                        .tvSettingsEnabled(!followsDevice && model.backupApplies)
+                        .focused(focus, equals: .backupLanguage)
+                    ChoiceRow(title: "Show Subtitles", detail: "Auto shows subtitles when the audio isn’t in your language.",
+                              value: TVSettingsView.optionLabel(Self.modeOptions, model.subtitleMode),
+                              options: Self.modeOptions, selection: model.subtitleMode) { model.subtitleMode = $0 }
+                        .tvSettingsEnabled(!followsDevice)
+                        .focused(focus, equals: .behavior)
+                    TVSettingsToggleRow(title: "Show Forced Subtitles", isOn: model.showsForcedSubtitles,
+                                        detail: "Subtitles for foreign-language lines and signs.") {
+                        model.showsForcedSubtitles.toggle()
+                    }
+                    .tvSettingsEnabled(!followsDevice && model.subtitleMode != SubtitleMode.off.rawValue)
+                }
+                TVSettingsFooter(TVSettingsScope.profile)
+                TVSettingsGroup {
+                    TVSettingsToggleRow(title: "Show Subtitles on Skip Back", isOn: model.replaysSubtitlesOnSkipBack,
+                                        detail: "When subtitles are off, skipping back up to a minute shows them until playback returns to where you were.") {
+                        model.replaysSubtitlesOnSkipBack.toggle()
+                    }
+                }
+                .padding(.top, 20)
+                TVSettingsSectionHeader("APPEARANCE")
+                TVSettingsGroup {
+                    Button { showsAppearance = true } label: {
+                        TVSettingsValueLabel(title: Text("Appearance"), value: appearanceLabel, link: true)
+                            .tvSettingsControl("Appearance", detail: "Size, colour, background and position.")
+                    }
+                    .buttonStyle(TVSettingsPaneRowStyle())
+                }
+                TVSettingsFooter(TVSettingsScope.profile)
+            }
+            .navigationDestination(isPresented: $showsAppearance) {
+                SubtitleAppearancePage(model: model)
+            }
+        }
+    }
+
+    struct SubtitleAppearancePage: View {
+        let model: TVSettingsViewModel
+        @State private var asksToReset = false
+        @FocusState private var focus: Focus?
+        private var followsDevice: Bool { model.followsDeviceCaptions }
+        private var editsAppearance: Bool { model.usesCustomSubtitleAppearance && !followsDevice }
+        private var appearance: SubtitleAppearance { model.subtitleAppearance }
+        private var usesBox: Bool { appearance.backgroundStyle == .box }
 
         private static var fontSizeOptions: [MenuOption] {
             SubtitleFontSizePreset.allCases.map { MenuOption(id: $0.rawValue, label: $0.label) }
@@ -233,19 +320,62 @@ extension TVSettingsView {
         }
 
         var body: some View {
-            VStack(alignment: .leading, spacing: TVSettingsLayout.scaled(8)) {
-                TVSettingsSectionHeader("EMBEDDED SUBTITLES")
-                embeddedGroup
-                TVSettingsFooter(followsDevice
-                                 ? "Language, display behavior, forced captions, and CC/SDH preference follow this Apple TV's Accessibility settings."
-                                 : "Subtitles are read from the media. Backup Language is used when full subtitles would play but the title has none in your language. Preferences are saved in Vivid for this profile on this Apple TV.")
-                TVSettingsSectionHeader("APPEARANCE")
-                appearanceGroup
-                if editsAppearance && appearance.isLowLegibilityRisk {
-                    TVSettingsFooter("Low contrast \u{2014} dark text without a box or outline can be hard to read.")
+            HStack(spacing: 89) {
+                VStack(spacing: 0) {
+                    TVSettingsPanePicture(kind: .film(.subtitles(model.effectiveSubtitleAppearance, note: previewNote)),
+                                          symbol: nil, asset: nil)
+                    if let content = TVSettingsPaneModel.shared.content, !followsDevice {
+                        content.title.font(.system(size: 38, weight: .semibold)).padding(.top, 30)
+                        content.detail?.font(.system(size: 29)).opacity(0.72)
+                            .frame(maxWidth: 560).padding(.top, 10)
+                    }
                 }
-                TVSettingsFooter("\(appearanceSource) Appearance controls apply to text subtitles. Styled ASS and image-based subtitles retain their authored appearance and placement.")
+                .multilineTextAlignment(.center)
+                .frame(width: 640)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: TVSettingsLayout.scaled(8)) {
+                        TVSettingsPageHeader(title: "Appearance")
+                        TVSettingsGroup {
+                            TVSettingsToggleRow(title: "Custom Appearance", isOn: model.usesCustomSubtitleAppearance,
+                                                detail: "Use your own size, colours and position.") {
+                                let custom = !model.usesCustomSubtitleAppearance
+                                model.usesCustomSubtitleAppearance = custom
+                                Task { await model.setUsesCustomSubtitleAppearance(custom) }
+                            }
+                            .tvSettingsEnabled(!followsDevice)
+                        }
+                        TVSettingsSectionHeader("TEXT")
+                        textGroup
+                        if editsAppearance && appearance.isLowLegibilityRisk {
+                            TVSettingsFooter("Low contrast: dark text without a box or outline can be hard to read.")
+                        }
+                        TVSettingsSectionHeader("BACKGROUND")
+                        backgroundGroup
+                        TVSettingsSectionHeader("POSITION")
+                        positionGroup
+                        TVSettingsFooter(TVSettingsScope.profile)
+                        TVSettingsGroup {
+                            Button { asksToReset = true } label: {
+                                Text("Reset Custom Appearance")
+                                    .font(.tvSettings(26, weight: .medium))
+                                    .frame(maxWidth: .infinity)
+                                    .tvSettingsControl("Reset Custom Appearance", detail: "Put size, colours and position back to their defaults.")
+                            }
+                            .buttonStyle(TVSettingsPaneRowStyle(isDestructive: true))
+                            .tvSettingsEnabled(editsAppearance)
+                        }
+                        .padding(.top, 20)
+                    }
+                    .padding(.bottom, 260)
+                }
+                .frame(width: TVSettingsLayout.contentWidth)
+                .padding(.top, 150)
             }
+            .environment(\.tvSettingsHasPane, true)
+            .ignoresSafeArea()
+            .tvSettingsPageSurface()
             .tvSystemAlert("Reset Custom Appearance?", isPresented: $asksToReset,
                            message: "This restores all custom subtitle appearance options to their defaults.",
                            buttons: [
@@ -254,130 +384,83 @@ extension TVSettingsView {
                            ])
         }
 
-        private var appearanceSource: String {
-            if followsDevice {
-                return String(localized: "Following this Apple TV's caption language, display behavior, CC/SDH preference, font, colors, opacity, edges, size, and caption window from Settings \u{2192} Accessibility.")
-            }
-            if model.usesCustomSubtitleAppearance {
-                return String(localized: "Appearance is saved in Vivid for this profile on this Apple TV.")
-            }
-            return String(localized: "Using Vivid’s default subtitle appearance.")
+        private var previewNote: String? {
+            if followsDevice { return String(localized: "Device settings") }
+            if model.subtitleMode == SubtitleMode.off.rawValue { return String(localized: "Subtitles off") }
+            if editsAppearance && appearance.isLowLegibilityRisk { return String(localized: "Low contrast") }
+            return nil
         }
 
-        private var embeddedGroup: some View {
+        private var textGroup: some View {
             TVSettingsGroup {
-                OptionMenu(title: "Language", value: TVSettingsView.optionLabel(languageOptions, model.editorSubtitleLanguage),
-                           options: languageOptions, selection: model.editorSubtitleLanguage) { model.editorSubtitleLanguage = $0 }
-                    .disabled(followsDevice)
-                    .focused(focus, equals: .top)
-                OptionMenu(title: "Backup Language", value: TVSettingsView.optionLabel(backupOptions, model.subtitleBackupLanguage),
-                           options: backupOptions, selection: model.subtitleBackupLanguage) { model.subtitleBackupLanguage = $0 }
-                    .disabled(followsDevice || !model.backupApplies)
-                    .focused(focus, equals: .backupLanguage)
-                OptionMenu(title: "Behavior", value: TVSettingsView.optionLabel(Self.modeOptions, model.subtitleMode),
-                           options: Self.modeOptions, selection: model.subtitleMode) { model.subtitleMode = $0 }
-                    .disabled(followsDevice)
-                    .focused(focus, equals: .behavior)
-                TVSettingsToggleRow(title: "Show Forced Subtitles", isOn: model.showsForcedSubtitles) {
-                    model.showsForcedSubtitles.toggle()
+                ChoiceRow(title: "Size", detail: "Subtitle text size.",
+                          value: TVSettingsView.optionLabel(Self.fontSizeOptions, appearance.fontSize.rawValue),
+                          options: Self.fontSizeOptions, selection: appearance.fontSize.rawValue) { id in
+                    guard let size = SubtitleFontSizePreset(rawValue: id) else { return }
+                    save { $0.fontSize = size }
                 }
-                .disabled(followsDevice || model.subtitleMode == SubtitleMode.off.rawValue)
-                TVSettingsToggleRow(title: "Show Subtitles on Skip Back", isOn: model.replaysSubtitlesOnSkipBack) {
-                    model.replaysSubtitlesOnSkipBack.toggle()
+                .focused($focus, equals: .fontSize)
+                ChoiceRow(title: "Colour", detail: "Subtitle text colour.",
+                          value: TVSettingsView.optionLabel(Self.fontColorOptions, appearance.fontColor.lowercased()),
+                          options: Self.fontColorOptions, selection: appearance.fontColor.lowercased()) { hex in
+                    save { $0.fontColor = hex }
                 }
+                .focused($focus, equals: .fontColor)
             }
+            .tvSettingsEnabled(editsAppearance)
         }
 
-        private var appearanceGroup: some View {
+        private var backgroundGroup: some View {
             TVSettingsGroup {
-                SubtitlePreview(appearance: model.effectiveSubtitleAppearance)
-                    .padding(TVSettingsLayout.scaled(24))
-                Rectangle()
-                    .fill(.white.opacity(0.12))
-                    .frame(height: 1)
-                    .padding(.horizontal, TVSettingsLayout.scaled(24))
-                TVSettingsToggleRow(title: "Use Device Settings", isOn: followsDevice) {
-                    let follows = !followsDevice
-                    model.followsDeviceCaptions = follows
-                    Task { model.setFollowsDeviceCaptions(follows) }
-                }
-                .focused(focus, equals: .useDeviceSettings)
-                TVSettingsToggleRow(title: "Custom Subtitle Appearance", isOn: model.usesCustomSubtitleAppearance) {
-                    let custom = !model.usesCustomSubtitleAppearance
-                    model.usesCustomSubtitleAppearance = custom
-                    Task { await model.setUsesCustomSubtitleAppearance(custom) }
-                }
-                .disabled(followsDevice)
-                DependentGroup(isEnabled: editsAppearance) {
-                    appearanceMenus
-                    Button { if editsAppearance { asksToReset = true } } label: {
-                        TVSettingsRowLabel(title: "Reset Custom Appearance")
+                ChoiceRow(title: "Style", detail: "A box behind the text, a shadow, or neither.",
+                          value: TVSettingsView.optionLabel(Self.styleOptions, appearance.backgroundStyle.rawValue),
+                          options: Self.styleOptions, selection: appearance.backgroundStyle.rawValue) { id in
+                    guard let style = SubtitleBackgroundStylePreset(rawValue: id) else { return }
+                    save {
+                        $0.backgroundStyle = style
+                        if style == .box && $0.backgroundOpacity == 0 {
+                            $0.backgroundOpacity = SubtitleAppearance.default.backgroundOpacity
+                        }
                     }
-                    .buttonStyle(TVSettingsPaneRowStyle(isDestructive: true))
-                    .disabled(!editsAppearance)
                 }
+                .focused($focus, equals: .backgroundStyle)
+                ChoiceRow(title: "Opacity", detail: "How solid the box is. Choosing a value above 0% turns the box on.",
+                          value: usesBox ? String(localized: "\(appearance.backgroundOpacity)%") : "–",
+                          options: Self.opacityOptions, selection: String(appearance.backgroundOpacity)) { id in
+                    guard let opacity = Int(id) else { return }
+                    save {
+                        $0.backgroundOpacity = opacity
+                        if opacity > 0 { $0.backgroundStyle = .box }
+                    }
+                }
+                .focused($focus, equals: .backgroundOpacity)
+                ChoiceRow(title: "Colour", detail: "The box colour. Choosing one turns the box on.",
+                          value: usesBox ? TVSettingsView.optionLabel(Self.backgroundColorOptions, appearance.backgroundColor.lowercased()) : "–",
+                          options: Self.backgroundColorOptions, selection: appearance.backgroundColor.lowercased()) { hex in
+                    save {
+                        $0.backgroundColor = hex
+                        $0.backgroundStyle = .box
+                        if $0.backgroundOpacity == 0 {
+                            $0.backgroundOpacity = SubtitleAppearance.default.backgroundOpacity
+                        }
+                    }
+                }
+                .focused($focus, equals: .backgroundColor)
             }
+            .tvSettingsEnabled(editsAppearance)
         }
 
-        @ViewBuilder
-        private var appearanceMenus: some View {
-            OptionMenu(title: "Font Size", value: TVSettingsView.optionLabel(Self.fontSizeOptions, appearance.fontSize.rawValue),
-                       options: Self.fontSizeOptions, selection: appearance.fontSize.rawValue) { id in
-                guard let size = SubtitleFontSizePreset(rawValue: id) else { return }
-                save { $0.fontSize = size }
-            }
-            .disabled(!editsAppearance)
-            .focused(focus, equals: .fontSize)
-            OptionMenu(title: "Font Color", value: TVSettingsView.optionLabel(Self.fontColorOptions, appearance.fontColor.lowercased()),
-                       options: Self.fontColorOptions, selection: appearance.fontColor.lowercased()) { hex in
-                save { $0.fontColor = hex }
-            }
-            .disabled(!editsAppearance)
-            .focused(focus, equals: .fontColor)
-            OptionMenu(title: "Background Style",
-                       value: TVSettingsView.optionLabel(Self.styleOptions, appearance.backgroundStyle.rawValue),
-                       options: Self.styleOptions, selection: appearance.backgroundStyle.rawValue) { id in
-                guard let style = SubtitleBackgroundStylePreset(rawValue: id) else { return }
-                save {
-                    $0.backgroundStyle = style
-                    if style == .box && $0.backgroundOpacity == 0 {
-                        $0.backgroundOpacity = SubtitleAppearance.default.backgroundOpacity
-                    }
+        private var positionGroup: some View {
+            TVSettingsGroup {
+                ChoiceRow(title: "Position", detail: "Where subtitles sit on the picture.",
+                          value: TVSettingsView.optionLabel(Self.positionOptions, appearance.position.rawValue),
+                          options: Self.positionOptions, selection: appearance.position.rawValue) { id in
+                    guard let position = SubtitlePositionPreset(rawValue: id) else { return }
+                    save { $0.position = position }
                 }
+                .focused($focus, equals: .position)
             }
-            .disabled(!editsAppearance)
-            .focused(focus, equals: .backgroundStyle)
-            OptionMenu(title: "Background Opacity",
-                       value: usesBox ? String(localized: "\(appearance.backgroundOpacity)%") : "\u{2014}",
-                       options: Self.opacityOptions, selection: String(appearance.backgroundOpacity)) { id in
-                guard let opacity = Int(id) else { return }
-                save {
-                    $0.backgroundOpacity = opacity
-                    if opacity > 0 { $0.backgroundStyle = .box }
-                }
-            }
-            .disabled(!editsAppearance)
-            .focused(focus, equals: .backgroundOpacity)
-            OptionMenu(title: "Background Color",
-                       value: usesBox ? TVSettingsView.optionLabel(Self.backgroundColorOptions, appearance.backgroundColor.lowercased()) : "\u{2014}",
-                       options: Self.backgroundColorOptions, selection: appearance.backgroundColor.lowercased()) { hex in
-                save {
-                    $0.backgroundColor = hex
-                    $0.backgroundStyle = .box
-                    if $0.backgroundOpacity == 0 {
-                        $0.backgroundOpacity = SubtitleAppearance.default.backgroundOpacity
-                    }
-                }
-            }
-            .disabled(!editsAppearance)
-            .focused(focus, equals: .backgroundColor)
-            OptionMenu(title: "Position", value: TVSettingsView.optionLabel(Self.positionOptions, appearance.position.rawValue),
-                       options: Self.positionOptions, selection: appearance.position.rawValue) { id in
-                guard let position = SubtitlePositionPreset(rawValue: id) else { return }
-                save { $0.position = position }
-            }
-            .disabled(!editsAppearance)
-            .focused(focus, equals: .position)
+            .tvSettingsEnabled(editsAppearance)
         }
 
         /// Saves a copy of the appearance with one change. A choice equal to

@@ -1,7 +1,7 @@
 #if os(iOS)
 import SwiftUI
 
-/// Logo tile shared by the Home row, the settings preview and the pick grid.
+/// Logo tile for the Home row.
 private struct PhoneStudioNetworkTile: View {
     let id: String
     let width: CGFloat
@@ -184,6 +184,172 @@ struct PhoneStudioNetworkPage: View {
 /// Chooses and orders the brands on the Home row.
 struct PhoneStudiosNetworksSettingsView: View {
     @State private var store = StudiosNetworksStore.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var statusText: String {
+        switch store.status {
+        case .needsAccount: String(localized: "Studios & Networks needs TMDb, which isn’t available.")
+        case .loading, .idle: String(localized: "Matching your library with TMDb…")
+        case .failed: String(localized: "Couldn’t load from TMDb or your server. Check your connection and try again.")
+        case .ready where store.needsMorePicks:
+            String(localized: "Choose \(store.missingPicks) more to finish, or turn off Show on Home.")
+        case .ready: String(localized: "Pinned under the Spotlight on Home. \(store.picks.count) of \(StudiosNetworksStore.maxPicks) chosen.")
+        }
+    }
+
+    var body: some View {
+        let locked = store.status == .ready && store.needsMorePicks
+        HomeSettingsContent(header: SettingsPageHeader(title: "Studios & Networks", subtitle: "",
+                                                       systemImage: "square.grid.3x1.below.line.grid.1x2")) {
+            Text(verbatim: statusText)
+                .font(.footnote)
+                .foregroundStyle(SettingsStagePalette.secondary)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 10)
+
+            switch store.status {
+            case .ready:
+                readyContent
+            case .loading, .idle:
+                HomeSettingsGroup(footer: StudiosNetworksStore.firstLoadNotice) {
+                    VStack(spacing: 12) {
+                        ProgressView()
+                        if let progress = store.progressText {
+                            Text(verbatim: progress).font(.subheadline.weight(.semibold)).monospacedDigit()
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 16)
+                }
+            case .failed:
+                HomeSettingsGroup {
+                    Button { Task { await store.loadIfNeeded(retrying: true) } } label: {
+                        Text("Try Again").homeSettingsRow()
+                    }
+                    .buttonStyle(SettingsPanelRowStyle())
+                }
+            case .needsAccount:
+                EmptyView()
+            }
+        }
+        .settingsHomeStage(rowsAt: .studios)
+        .navigationBarBackButtonHidden(locked)
+        .environment(\.duoStripBackHidden, locked)
+        .interactiveDismissDisabled(locked)
+        .onAppear { store.beginEditing() }
+        .onDisappear { store.endEditing() }
+        .task { await store.loadIfNeeded() }
+    }
+
+    @ViewBuilder
+    private var readyContent: some View {
+        HomeSettingsGroup {
+            Toggle("Show on Home", isOn: Binding(get: { store.isEnabled }, set: { store.setEnabled($0) }))
+                .homeSettingsRow()
+        }
+        HomePicksPreview(
+            picks: store.picks, columns: StudiosNetworksStore.visibleTiles,
+            minimumSlots: StudiosNetworksStore.minimumPicks,
+            hint: "Tap a tile to remove it.", arrangingHint: "Drag tiles to reorder. Tap − to remove.",
+            name: { store.brand($0)?.name ?? $0 }, remove: store.toggle, move: store.move, place: store.place
+        ) { id, width in
+            brandTile(store.brand(id)?.name ?? id, compact: true).frame(width: width)
+        }
+
+        pickSection(title: "Networks", kind: .network)
+        pickSection(title: "Studios", kind: .studio)
+
+        HomeSettingsGroup(footer: HomeSettingsCopy.footer(
+            String(localized: "Counts are titles in your library from each network or studio. Brands need at least \(StudiosNetworksStore.minimumCount)."),
+            HomeSettingsCopy.synced
+        )) {
+            Button { store.resetToAutomatic() } label: { Text("Reset to Automatic").homeSettingsRow() }
+                .buttonStyle(SettingsPanelRowStyle())
+        }
+    }
+
+    private func pickSection(title: LocalizedStringKey, kind: StudioNetworkBrand.Kind) -> some View {
+        HomeSettingsGroup(heading: PhoneSettingsSectionHeader(title)) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .top), count: 3),
+                      spacing: 12) {
+                ForEach(StudiosNetworksStore.catalogue.filter { $0.kind == kind }) { brand in
+                    pickTile(brand)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 14)
+        }
+    }
+
+    private func brandTile(_ name: String, compact: Bool) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        return Text(verbatim: name)
+            .font(compact ? .caption2.bold() : .footnote.bold())
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, compact ? 4 : 8)
+            .padding(.vertical, compact ? 4 : 6)
+            .frame(maxWidth: .infinity, minHeight: compact ? 40 : 52)
+            .background(.white.opacity(0.07), in: shape)
+            .overlay(shape.strokeBorder(.white.opacity(0.08)))
+    }
+
+    private func pickTile(_ brand: StudioNetworkBrand) -> some View {
+        let picked = store.picks.contains(brand.id)
+        let count = store.count(brand.id)
+        let eligible = store.isEligible(brand.id)
+        let unavailable = !eligible || (store.picks.count >= StudiosNetworksStore.maxPicks && !picked)
+        return Button {
+            withAnimation(reduceMotion ? nil : .default) { store.toggle(brand.id) }
+        } label: {
+            VStack(spacing: 5) {
+                brandTile(brand.name, compact: false)
+                    .homePickSelection(picked, radius: 12)
+                Text(eligible ? "\(count) titles" : count == 0 ? "None in library" : "Only \(count) titles")
+                    .font(.caption)
+                    .foregroundStyle(SettingsStagePalette.secondary)
+                    .multilineTextAlignment(.center)
+            }
+        }
+        .buttonStyle(.plain)
+        .disabled(unavailable)
+        .opacity(unavailable ? 0.4 : 1)
+        .accessibilityLabel(picked ? "\(brand.name), \(count) titles, chosen" : "\(brand.name), \(count) titles")
+    }
+}
+
+extension View {
+    func homePickSelection(_ picked: Bool, radius: CGFloat) -> some View {
+        overlay(alignment: .topTrailing) {
+            if picked {
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .stroke(SettingsStagePalette.ink, lineWidth: 2)
+                Image(systemName: "checkmark")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(.black)
+                    .frame(width: 20, height: 20)
+                    .background(SettingsStagePalette.ink, in: Circle())
+                    .offset(x: 3, y: -5)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+}
+
+/// Both Home pickers keep the drag local until the user drops the tile.
+struct HomePicksPreview<Tile: View>: View {
+    let picks: [String]
+    let columns: Int
+    var minimumSlots = 0
+    var emptyHint: LocalizedStringKey?
+    var hint: LocalizedStringKey?
+    let arrangingHint: LocalizedStringKey
+    let name: (String) -> String
+    let remove: (String) -> Void
+    let move: (String, Int) -> Void
+    let place: (String, Int) -> Void
+    @ViewBuilder let tile: (String, CGFloat) -> Tile
+
     @State private var isArranging = false
     // Drag state, as in the saved profile cards: a floating copy follows the
     // finger while a draft order previews the drop and saves on release.
@@ -196,126 +362,65 @@ struct PhoneStudiosNetworksSettingsView: View {
     @GestureState private var reorderGestureActive = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private static let previewSpace = "studiosNetworksPreview"
-
-    private var statusText: String {
-        switch store.status {
-        case .needsAccount: String(localized: "Sign in to a server and choose a profile to use Studios & Networks.")
-        case .loading, .idle: String(localized: "Matching your library with TMDb…")
-        case .failed: String(localized: "Couldn’t load from TMDb or your server. Check your connection and try again.")
-        case .ready where store.needsMorePicks:
-            String(localized: "Choose \(store.missingPicks) more to finish, or turn off Show on Home.")
-        case .ready: String(localized: "Pinned under the Spotlight on Home. \(store.picks.count) of \(StudiosNetworksStore.maxPicks) chosen.")
-        }
-    }
+    @Namespace private var previewSpace
 
     var body: some View {
-        List {
-            SettingsPageHeader(title: Text("Studios & Networks"), subtitle: Text(statusText), systemImage: "square.grid.3x1.below.line.grid.1x2")
-                .settingsPageHeaderRow()
-
-            switch store.status {
-            case .ready:
-                readyContent
-            case .loading, .idle:
-                Section {
-                    VStack(spacing: 12) {
-                        ProgressView()
-                        if let progress = store.progressText {
-                            Text(progress).font(.subheadline.weight(.semibold)).monospacedDigit()
-                        }
+        VStack(alignment: .leading, spacing: 8) {
+            PhoneSettingsSectionHeader("Preview")
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .overlay(alignment: .trailing) {
+                    if isArranging {
+                        Button("Done") { isArranging = false }
+                            .font(.subheadline.weight(.semibold))
+                            .buttonStyle(.plain)
+                            .frame(minHeight: 44)
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
-                } footer: {
-                    Label(StudiosNetworksStore.firstLoadNotice, systemImage: "exclamationmark.triangle.fill")
                 }
-            case .failed:
-                Section {
-                    Button("Try Again") { Task { await store.loadIfNeeded(retrying: true) } }
-                        .frame(maxWidth: .infinity)
-                }
-            case .needsAccount:
-                EmptyView()
-            }
-        }
-        .settingsListChrome()
-        .navigationTitle("")
-        // Six are required while the row shows on Home.
-        .navigationBarBackButtonHidden(store.needsMorePicks)
-        .environment(\.duoStripBackHidden, store.needsMorePicks)
-        .onAppear { store.beginEditing() }
-        .onDisappear { store.endEditing() }
-        .task { await store.loadIfNeeded() }
-    }
-
-    @ViewBuilder
-    private var readyContent: some View {
-        Section {
-            Toggle("Show on Home", isOn: Binding(get: { store.isEnabled }, set: { store.setEnabled($0) }))
-        }
-
-        Section {
-            preview
-                .listRowInsets(EdgeInsets(top: 14, leading: 12, bottom: 14, trailing: 12))
-        } header: {
-            HStack {
-                PhoneSettingsSectionHeader("Preview")
-                Spacer()
-                if isArranging {
-                    Button("Done") { withAnimation { isArranging = false } }
-                        .font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 16)
+            SettingsPanel {
+                if picks.isEmpty, let emptyHint {
+                    Text(emptyHint).font(.subheadline).foregroundStyle(SettingsStagePalette.secondary)
+                        .homeSettingsRow()
+                } else {
+                    preview.padding(12)
                 }
             }
-        } footer: {
-            Text(isArranging
-                 ? "Drag tiles to reorder. Tap − to remove."
-                 : "Touch and hold a tile to rearrange. Changes save automatically.")
+            if let footer = isArranging ? arrangingHint : hint {
+                Text(footer).font(.footnote).foregroundStyle(SettingsStagePalette.secondary)
+                    .padding(.horizontal, 16)
+            }
         }
-
-        pickSection(title: "Networks", kind: .network)
-        pickSection(title: "Studios", kind: .studio)
-
-        Section {
-            Button("Reset to Automatic") { store.resetToAutomatic() }
-                .frame(maxWidth: .infinity)
-        } footer: {
-            Text("Counts are titles in your library from each network or studio. Brands need at least \(StudiosNetworksStore.minimumCount).")
+        .padding(.bottom, 24)
+        .onChange(of: picks) { _, picks in
+            if picks.isEmpty { isArranging = false }
+            if let movingID, !picks.contains(movingID) { resetDrag() }
         }
     }
 
-    // MARK: Preview with wiggle mode
-
-    /// Six tiles a row, wrapping onto new rows as more are picked, so every
-    /// tile stays on screen and can be dragged to any slot.
     private var preview: some View {
         let spacing: CGFloat = 8
-        let visible = StudiosNetworksStore.visibleTiles
-        let width = max(0, (previewWidth - spacing * CGFloat(visible - 1)) / CGFloat(visible))
-        return LazyVGrid(columns: Array(repeating: GridItem(.fixed(width), spacing: spacing), count: visible),
+        let width = max(0, (previewWidth - spacing * CGFloat(columns - 1)) / CGFloat(columns))
+        let displayed = movingID == nil ? picks : draftOrder
+        return LazyVGrid(columns: Array(repeating: GridItem(.fixed(width), spacing: spacing), count: columns),
                          alignment: .leading, spacing: spacing) {
-            // One grid keyed by brand, so a tile keeps its gesture while the
-            // draft order moves it between slots, including onto another row.
-            ForEach(displayedPicks, id: \.self) { id in
+            ForEach(displayed, id: \.self) { id in
                 slot(id, width: width)
             }
-            // Only shows what's still needed to reach six.
-            ForEach(displayedPicks.count..<max(displayedPicks.count, StudiosNetworksStore.minimumPicks), id: \.self) { _ in
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.25), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
-                    .frame(width: width, height: width * 9 / 16)
-                    .overlay(Image(systemName: "plus").font(.caption.weight(.semibold)).opacity(0.45))
+            ForEach(0..<max(0, minimumSlots - displayed.count), id: \.self) { _ in
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(.white.opacity(0.22), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                    .frame(width: width, height: 40)
                     .accessibilityLabel("Empty slot")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { previewWidth = $0 }
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: store.picks)
-        .coordinateSpace(name: Self.previewSpace)
-        .onPreferenceChange(StudioNetworkTileFrames.self) { tileFrames = $0 }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: picks)
+        .coordinateSpace(name: previewSpace)
+        .onPreferenceChange(HomePickFrames.self) { tileFrames = $0 }
         .overlay(alignment: .topLeading) {
             if let movingID {
-                PhoneStudioNetworkTile(id: movingID, width: dragStartFrame.width)
+                tile(movingID, dragStartFrame.width)
                     .scaleEffect(reduceMotion ? 1 : 1.08)
                     .shadow(color: .black.opacity(0.35), radius: 8, y: 4)
                     .position(x: dragStartFrame.midX + dragOffset.width,
@@ -330,56 +435,51 @@ struct PhoneStudiosNetworksSettingsView: View {
         .onDisappear { resetDrag() }
     }
 
-    private var displayedPicks: [String] {
-        movingID == nil ? store.picks : draftOrder
-    }
-
     private func slot(_ id: String, width: CGFloat) -> some View {
-        let name = store.brand(id)?.name ?? id
-        return PhoneStudioNetworkTile(id: id, width: width)
+        tile(id, width)
             .modifier(ProfileArrangeWobble(active: isArranging))
             .opacity(movingID == id ? 0 : 1)
             .overlay(alignment: .topLeading) {
                 if isArranging && movingID == nil {
-                    Button { withAnimation { store.toggle(id) } } label: {
-                        Image(systemName: "minus.circle.fill")
-                            .symbolRenderingMode(.palette)
-                            .foregroundStyle(.white, .gray)
-                            .font(.system(size: 18))
-                    }
-                    .buttonStyle(.plain)
-                    .offset(x: -6, y: -6)
-                    .accessibilityLabel("Remove \(name)")
+                    Image(systemName: "minus.circle.fill")
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(.white, .gray)
+                        .font(.system(size: 18))
+                        .offset(x: -4, y: -4)
                 }
             }
             .background {
                 GeometryReader { geometry in
-                    Color.clear.preference(key: StudioNetworkTileFrames.self,
-                        value: [id: geometry.frame(in: .named(Self.previewSpace))])
+                    Color.clear.preference(key: HomePickFrames.self,
+                        value: [id: geometry.frame(in: .named(previewSpace))])
                 }
             }
             .contentShape(Rectangle())
-            .simultaneousGesture(reorderGesture(for: id))
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel(name)
-            .accessibilityAction(named: "Move earlier") { store.move(id, by: -1) }
-            .accessibilityAction(named: "Move later") { store.move(id, by: 1) }
+            .simultaneousGesture(reorderGesture(for: id).exclusively(before: TapGesture().onEnded {
+                if picks.contains(id) { remove(id) }
+            }))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Remove \(name(id))")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { remove(id) }
+            .accessibilityAction(named: "Move earlier") { move(id, -1) }
+            .accessibilityAction(named: "Move later") { move(id, 1) }
     }
 
     /// Hold to start wiggling, then keep dragging to move the tile. Once
     /// wiggling, a shorter hold picks a tile up so it can be dragged again.
     private func reorderGesture(for id: String) -> some Gesture {
         LongPressGesture(minimumDuration: isArranging ? 0.15 : 0.35)
-            .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.previewSpace)))
+            .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .named(previewSpace)))
             .updating($reorderGestureActive) { value, active, _ in
                 if case .second(true, _) = value { active = true }
             }
             .onChanged { value in
                 guard case .second(true, let drag) = value else { return }
-                if !isArranging { withAnimation { isArranging = true } }
+                if !isArranging { isArranging = true }
                 if movingID == nil {
                     dragStartFrame = tileFrames[id] ?? .zero
-                    draftOrder = store.picks
+                    draftOrder = picks
                     movingID = id
                 }
                 guard movingID == id, let drag else { return }
@@ -393,8 +493,8 @@ struct PhoneStudiosNetworksSettingsView: View {
                 guard movingID == id, case .second(true, let drag?) = value,
                       tileFrames.values.contains(where: { $0.insetBy(dx: -6, dy: -6).contains(drag.location) }),
                       let index = draftOrder.firstIndex(of: id),
-                      draftOrder != store.picks else { return }
-                store.place(id, at: index)
+                      draftOrder != picks else { return }
+                place(id, index)
             }
     }
 
@@ -416,49 +516,9 @@ struct PhoneStudiosNetworksSettingsView: View {
         dragStartFrame = .zero
     }
 
-    // MARK: Pick grid
-
-    private func pickSection(title: LocalizedStringKey, kind: StudioNetworkBrand.Kind) -> some View {
-        Section {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 3),
-                      alignment: .leading, spacing: 16) {
-                ForEach(StudiosNetworksStore.catalogue.filter { $0.kind == kind }) { brand in
-                    pickTile(brand)
-                }
-            }
-            .padding(.vertical, 6)
-        } header: {
-            PhoneSettingsSectionHeader(title)
-        }
-    }
-
-    private func pickTile(_ brand: StudioNetworkBrand) -> some View {
-        let picked = store.picks.contains(brand.id)
-        let count = store.count(brand.id)
-        let eligible = store.isEligible(brand.id)
-        let unavailable = !eligible || (store.picks.count >= StudiosNetworksStore.maxPicks && !picked)
-        return Button { withAnimation { store.toggle(brand.id) } } label: {
-            VStack(alignment: .leading, spacing: 4) {
-                GeometryReader { proxy in
-                    PhoneStudioNetworkTile(id: brand.id, width: proxy.size.width)
-                        .overlay(alignment: .topTrailing) {
-                            if picked { WatchedCheckPill().scaleEffect(0.8).padding(4) }
-                        }
-                }
-                .aspectRatio(16 / 9, contentMode: .fit)
-                Text(brand.name).font(.caption.weight(.semibold)).lineLimit(1)
-                Text(eligible ? "\(count) titles" : count == 0 ? "None in library" : "Only \(count) titles")
-                    .font(.caption2).foregroundStyle(.secondary)
-            }
-        }
-        .buttonStyle(.plain)
-        .disabled(unavailable)
-        .opacity(unavailable ? 0.4 : 1)
-        .accessibilityLabel(picked ? "\(brand.name), \(count) titles, chosen" : "\(brand.name), \(count) titles")
-    }
 }
 
-private struct StudioNetworkTileFrames: PreferenceKey {
+private struct HomePickFrames: PreferenceKey {
     static let defaultValue: [String: CGRect] = [:]
     static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
         value.merge(nextValue(), uniquingKeysWith: { _, new in new })

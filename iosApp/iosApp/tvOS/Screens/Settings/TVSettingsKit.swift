@@ -25,6 +25,7 @@ enum TVSettingsPalette {
     static let groupFill = Color(hex: "#1C1C1E")
     static let separator = Color.white.opacity(0.08)
     static let sectionText = Color(white: 0.68)
+    static let ink = Color(red: 237 / 255, green: 237 / 255, blue: 237 / 255)
 }
 
 private struct JoinedRowsKey: EnvironmentKey {
@@ -189,34 +190,172 @@ struct TVSettingsFieldRow<Content: View>: View {
     }
 }
 
-/// A row's title with a description underneath. Without a description of
-/// its own, a localised or plain-string title takes the standard one for
-/// that title, if there is one.
+/// What a row tells the pane beside the list about itself.
+struct TVSettingsRowInfo: Equatable {
+    let key: String
+    let title: Text
+    let detail: Text?
+
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.key == rhs.key }
+}
+
+struct TVSettingsRowInfoKey: PreferenceKey {
+    static let defaultValue: TVSettingsRowInfo? = nil
+    static func reduce(value: inout TVSettingsRowInfo?, nextValue: () -> TVSettingsRowInfo?) {
+        value = value ?? nextValue()
+    }
+}
+
+extension EnvironmentValues {
+    /// True on pages that have the pane beside the list: rows are one line
+    /// there, and the pane shows the focused row's description.
+    @Entry var tvSettingsHasPane = false
+}
+
+/// What the pane beside the Settings list shows: the focused row's symbol,
+/// title and description. Never a name, an address or anything typed.
+@MainActor
+@Observable
+final class TVSettingsPaneModel {
+    static let shared = TVSettingsPaneModel()
+
+    struct Content: Equatable {
+        var symbol: String?
+        var asset: String?
+        var title: Text
+        var detail: Text?
+        var key: String
+
+        static func == (lhs: Self, rhs: Self) -> Bool { lhs.key == rhs.key && lhs.symbol == rhs.symbol && lhs.asset == rhs.asset }
+    }
+
+    private(set) var content: Content?
+    /// The page's own symbol, used for rows that have no picture of their own.
+    var pageSymbol: String?
+    var pageAsset: String?
+    /// The page on show, which decides the picture for most of its rows.
+    var page: String?
+
+    func show(_ info: TVSettingsRowInfo) {
+        content = Content(symbol: pageSymbol, asset: pageAsset, title: info.title, detail: info.detail, key: info.key)
+    }
+
+    func show(symbol: String?, asset: String?, title: Text, detail: Text?, key: String) {
+        content = Content(symbol: symbol, asset: asset, title: title, detail: detail, key: key)
+    }
+}
+
+/// The pane on the left of Settings: a picture, the focused row's title
+/// and what it does. It never takes focus.
+struct TVSettingsContextPane: View {
+    private var model: TVSettingsPaneModel { .shared }
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// This pane, to the room that takes the television's colour.
+    @State private var paneID = UUID()
+
+    /// The picture for what has focus. A page's own row on the overview
+    /// shows that page's picture; a row inside a page shows the one for it.
+    private var kind: TVSettingsPanePictureKind? {
+        guard let content = model.content else { return nil }
+        return content.key.hasPrefix("page.")
+            ? TVSettingsPanePictureKind.forRow("", page: String(content.key.dropFirst(5)))
+            : TVSettingsPanePictureKind.forRow(content.key, page: model.page)
+    }
+
+    var body: some View {
+        let kind = kind
+        VStack(spacing: 0) {
+            if let content = model.content, let kind {
+                // The picture changes only when a different one is due, so
+                // moving between rows that share it leaves it running.
+                let ownSymbol = content.key == "Language" && model.page == "general" ? "globe" : nil
+                let identity = kind.identity(symbol: ownSymbol ?? content.symbol ?? content.asset)
+                ZStack {
+                    TVSettingsPanePicture(kind: kind, symbol: ownSymbol ?? content.symbol, asset: ownSymbol == nil ? content.asset : nil)
+                        .id(identity)
+                        .transition(reduceMotion ? .opacity : .asymmetric(insertion: .tvSettingsPull, removal: .opacity))
+                }
+                .frame(height: 338)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.3), value: identity)
+                VStack(spacing: 0) {
+                    content.title
+                        .font(.system(size: 38, weight: .semibold))
+                        .foregroundStyle(TVSettingsPalette.ink)
+                        .multilineTextAlignment(.center)
+                        .padding(.top, 30)
+                    if let detail = content.detail {
+                        detail
+                            .font(.system(size: 29))
+                            .foregroundStyle(TVSettingsPalette.ink.opacity(0.72))
+                            .multilineTextAlignment(.center)
+                            .lineLimit(6)
+                            .frame(maxWidth: 560)
+                            .padding(.top, 10)
+                    }
+                }
+                .id(content.key)
+                .transition(.opacity)
+            }
+        }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: model.content)
+        .frame(width: 640, height: 820)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .onAppear { SettingsMiniatureModel.shared.start() }
+        .onChange(of: kind?.roomPicture, initial: true) { _, picture in
+            TVSettingsRoomModel.shared.show(picture, in: paneID)
+        }
+        .onDisappear { TVSettingsRoomModel.shared.show(nil, in: paneID) }
+    }
+}
+
+private struct TVSettingsPullBlur: ViewModifier {
+    let radius: CGFloat
+    func body(content: Content) -> some View { content.blur(radius: radius) }
+}
+
+extension AnyTransition {
+    /// A new picture comes into the pane out of a blur.
+    static var tvSettingsPull: AnyTransition {
+        .opacity.combined(with: .modifier(active: TVSettingsPullBlur(radius: 16), identity: TVSettingsPullBlur(radius: 0)))
+    }
+}
+
+/// A row's title. Beside the pane it is one line and the pane shows its
+/// description; on full-width pages the description sits under it. Without
+/// a description of its own, a localised or plain-string title takes the
+/// standard one for that title, if there is one.
 struct TVSettingsRowLabel: View {
     private let title: Text
     private let detail: Text?
+    private let key: String
+    @Environment(\.tvSettingsHasPane) private var hasPane
 
     init(title: LocalizedStringResource, detail: LocalizedStringResource? = nil) {
         self.title = Text(title)
         self.detail = detail.map { Text($0) } ?? Self.standardDetail(for: title.key)
+        key = title.key
     }
 
     @_disfavoredOverload
     init<S: StringProtocol>(title: S, detail: String? = nil) {
         self.title = Text(title)
         self.detail = detail.map { Text($0) } ?? Self.standardDetail(for: String(title))
+        key = String(title)
     }
 
     init(title: Text, detail: Text?) {
         self.title = title
         self.detail = detail
+        key = "\(title)"
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: TVSettingsLayout.scaled(6)) {
             title
                 .font(.tvSettings(26, weight: .medium))
-            if let detail {
+                .lineLimit(hasPane ? 1 : nil)
+            if let detail, !hasPane {
                 detail
                     .font(.tvSettings(19))
                     .opacity(0.7)
@@ -224,6 +363,7 @@ struct TVSettingsRowLabel: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .preference(key: TVSettingsRowInfoKey.self, value: TVSettingsRowInfo(key: key, title: title, detail: detail))
     }
 
     private static func standardDetail(for title: String) -> Text? {
@@ -287,10 +427,22 @@ struct TVSettingsPaneRowStyle: ButtonStyle {
         let isDestructive: Bool
         @Environment(\.isFocused) private var isFocused
         @Environment(\.tvSettingsJoinedRows) private var isJoined
+        @Environment(\.tvSettingsHasPane) private var hasPane
+        @State private var info: TVSettingsRowInfo?
 
         var body: some View {
-            let shape = RoundedRectangle(cornerRadius: isJoined ? 0 : TVSettingsLayout.scaled(14), style: .continuous)
+            // Beside the pane a focused row is a rounded fill inside its panel.
+            let shape = RoundedRectangle(cornerRadius: isJoined ? (hasPane ? 26 : 0) : TVSettingsLayout.scaled(14), style: .continuous)
             configuration.label
+                .onPreferenceChange(TVSettingsRowInfoKey.self) { value in
+                    Task { @MainActor in
+                        info = value
+                        if isFocused, hasPane, let value { TVSettingsPaneModel.shared.show(value) }
+                    }
+                }
+                .onChange(of: isFocused) { _, focused in
+                    if focused, hasPane, let info { TVSettingsPaneModel.shared.show(info) }
+                }
                 .padding(.horizontal, TVSettingsLayout.scaled(24))
                 .padding(.vertical, TVSettingsLayout.scaled(17))
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -362,12 +514,22 @@ struct TVSettingsInfoRow: View {
     private let title: Text
     private let value: String
     private let showsConnectedDot: Bool
+    /// The status light's colour, when it isn't the connected green.
+    private var dot: Color?
     @Environment(\.tvSettingsJoinedRows) private var isJoined
 
     init<V: StringProtocol>(title: LocalizedStringKey, value: V, showsConnectedDot: Bool = false) {
         self.title = Text(title)
         self.value = String(value)
         self.showsConnectedDot = showsConnectedDot
+    }
+
+    /// A status row with a light of the given colour, or none.
+    init<V: StringProtocol>(title: LocalizedStringKey, value: V, dot: Color?) {
+        self.title = Text(title)
+        self.value = String(value)
+        self.showsConnectedDot = dot != nil
+        self.dot = dot
     }
 
     @_disfavoredOverload
@@ -386,7 +548,7 @@ struct TVSettingsInfoRow: View {
             Spacer(minLength: TVSettingsLayout.scaled(16))
             if showsConnectedDot {
                 Circle()
-                    .fill(.green)
+                    .fill(dot ?? .green)
                     .frame(width: TVSettingsLayout.scaled(10), height: TVSettingsLayout.scaled(10))
                     .accessibilityHidden(true)
             }
@@ -591,10 +753,10 @@ extension TVSettingsView {
             @Environment(\.tvSettingsJoinedRows) private var isJoined
 
             var body: some View {
-                let shape = RoundedRectangle(cornerRadius: isJoined ? 0 : TVSettingsLayout.scaled(14), style: .continuous)
+                let shape = RoundedRectangle(cornerRadius: isJoined ? 26 : TVSettingsLayout.scaled(14), style: .continuous)
                 configuration.label
-                    .padding(.horizontal, TVSettingsLayout.scaled(20))
-                    .padding(.vertical, TVSettingsLayout.scaled(15))
+                    .padding(.horizontal, 30)
+                    .padding(.vertical, 21)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .foregroundStyle(isFocused ? Color.vividBackground : Color.vividOnSurface)
                     .background(shape.fill(isFocused ? Color.vividOnSurface : isJoined ? Color.clear : TVSettingsPalette.groupFill))

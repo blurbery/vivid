@@ -297,7 +297,9 @@ Offline completion still follows with the separate watched write; if that fails,
 A stop whose answer never arrived, or whose acknowledgement wasn't saved before the app closed, stays queued and can be sent again.
 A stop Emby refuses outright (a 4xx other than 401, 408 or 429) is reported back as an error, so it doesn't hold up the rest of the queue and leaves it after the usual retries, unless the item was watched to the end.
 Offline progress still waiting to be sent keeps its local state, and marking an item unwatched on the server clears it on the device.
-Settings > Downloads shows Series Monitoring Defaults on Emby, with Episodes to Keep, and only a series monitoring rule with Delete watched episodes on deletes anything automatically.
+On Emby, Settings > Downloads > New Series Downloads sets the defaults for Episodes to Keep, Delete Watched Episodes and Storage Limit.
+These defaults apply to series you start downloading from then on.
+Only a monitoring rule with Delete Watched Episodes turned on can automatically delete watched episodes.
 Reading a downloaded episode's state was checked against a live Emby server from the iOS simulator; an episode played on the server reaching the device is covered by provider and merge tests only, as no watched state was changed on the server.
 Sending offline progress as a stop report is covered by a provider test of its request shape and hasn't been checked against a live Emby server.
 
