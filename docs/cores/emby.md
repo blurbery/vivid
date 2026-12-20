@@ -324,7 +324,7 @@ Eligible shared preferences and plugin credentials use the private iCloud vault,
 See [plugin behaviour and import safeguards](../server-connections.md#plugins-on-iphone-ipad-and-apple-tv).
 Collection editing, realtime events and other unmapped features must not be advertised as complete.
 
-In General → Home Screen, **Combine Next Up with Continue Watching** puts Emby resume items first, followed by Next Up episodes without duplicate content IDs.
+In Settings → Home, **Combine Next Up with Continue Watching** puts Emby resume items first, followed by Next Up episodes without duplicate content IDs.
 The combined row is titled Continue Watching and replaces the separate Next Up row while enabled.
 This Vivid setting is saved per server/profile, participates in the existing private iCloud preference sync, defaults to off and is available for Emby on iPhone, iPad and Apple TV.
 Jellyfin has a separate provider-scoped preference for the same combined-row behaviour.

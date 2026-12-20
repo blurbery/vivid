@@ -2,23 +2,17 @@
 import SwiftUI
 
 extension SettingsView {
-    /// Settings > General: language, Home, posters, tab bar and downloads.
+    /// Settings > General: language, posters, the tab bar, alerts and the
+    /// device's own search.
     struct GeneralPage: View {
         @State private var language = VividAppLanguage.saved
         @State private var reopenLanguage: VividAppLanguage?
         @State private var showsReopen = false
-        @State private var sections = HomeSectionPreferences.shared
-        @State private var studios = StudiosNetworksStore.shared
-        @State private var collections = HomeCollectionsStore.shared
-        @State private var tmdb = TVTMDbStore.shared
         @State private var cards = TVHomeCardPreferences.shared
         @State private var episodeAlerts = EpisodeAirNotifications.shared
-        @State private var registry = ServerRegistry.shared
         @State private var librarySpotlight = LibrarySpotlightPreferences.shared
         @Environment(\.openURL) private var openURL
         @Environment(\.scenePhase) private var scenePhase
-
-        private var provider: MediaServerProvider { MediaServerProvider.forServerID(registry.activeServerId) }
 
         /// Apple's search on the device's Home Screen, outside Vivid, named
         /// after the device so nobody mistakes it for Home's spotlight.
@@ -71,7 +65,6 @@ extension SettingsView {
                 } footer: {
                     Text("System follows this device’s language. A new choice takes effect after you close Vivid in the app switcher and open it again.")
                 }
-                homeScreenSection
                 Section {
                     Picker("Captions", selection: Binding(get: { cards.presentation.caption },
                                                           set: { cards.setCaptionStyle($0) })) {
@@ -88,9 +81,6 @@ extension SettingsView {
                     NavigationLink("Customise Tab Bar") { TabBarEditor() }
                 } header: { PhoneSettingsSectionHeader("Tab Bar") }
                 calendarSection
-                Section {
-                    NavigationLink("Downloads") { DownloadsSettingsView() }
-                } header: { PhoneSettingsSectionHeader("Downloads") }
                 librarySearchSection
                 VividCopyrightFooter()
                     .frame(maxWidth: .infinity)
@@ -99,8 +89,6 @@ extension SettingsView {
             }
             .settingsListChrome()
             .navigationTitle("")
-            .onAppear(perform: refreshStores)
-            .onChange(of: registry.activeServerId) { refreshStores() }
             .alert("Reopen Vivid", isPresented: $showsReopen, presenting: reopenLanguage) { _ in
                 Button("OK", role: .cancel) {}
             } message: { language in
@@ -110,44 +98,6 @@ extension SettingsView {
                     Text("Vivid will use \(language.nativeName ?? "") the next time it opens. Close Vivid in the app switcher, then open it again.")
                 }
             }
-        }
-
-        private var homeScreenSection: some View {
-            Section {
-                NavigationLink { SpotlightPage() } label: {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Home Screen")
-                        Text("Choose up to three rows for your discovery spotlight.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                NavigationLink { PhoneStudiosNetworksSettingsView() } label: {
-                    LabeledContent("Studios & Networks") {
-                        Text(!tmdb.isConfigured ? "Needs sign-in" : studios.isEnabled ? "On" : "Off")
-                    }
-                }
-                NavigationLink { HomeSectionsEditor() } label: {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Home Sections")
-                        Text("Choose which rows appear on Home and arrange their order.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                NavigationLink { PhoneHomeCollectionsSettingsView() } label: {
-                    LabeledContent("Collections") {
-                        Text(collections.isEnabled ? "On" : "Off")
-                    }
-                }
-                if provider == .emby {
-                    Toggle("Combine Next Up with Continue Watching",
-                           isOn: Binding(get: { sections.combineEmbyNextUp }, set: { sections.setCombineEmbyNextUp($0) }))
-                } else if provider == .jellyfin {
-                    Toggle("Combine Next Up with Continue Watching",
-                           isOn: Binding(get: { sections.combineJellyfinNextUp }, set: { sections.setCombineJellyfinNextUp($0) }))
-                }
-            } header: { PhoneSettingsSectionHeader("Home Screen") }
         }
 
         private var calendarSection: some View {
@@ -198,38 +148,106 @@ extension SettingsView {
             })
         }
 
+    }
+
+    /// Settings > Home: the Spotlight, the rows under it, and what Home has
+    /// saved on this device.
+    struct HomePage: View {
+        @State private var spotlight = TVHomeSpotlightPreferences.shared
+        @State private var sections = HomeSectionPreferences.shared
+        @State private var studios = StudiosNetworksStore.shared
+        @State private var collections = HomeCollectionsStore.shared
+        @State private var tmdb = TVTMDbStore.shared
+        @State private var registry = ServerRegistry.shared
+
+        private var provider: MediaServerProvider { MediaServerProvider.forServerID(registry.activeServerId) }
+
+        var body: some View {
+            List {
+                SettingsPageHeader(title: "Home", subtitle: "Spotlight, Home sections, studios and collections.", systemImage: "house")
+                    .settingsPageHeaderRow()
+                Section {
+                    NavigationLink { SpotlightPage() } label: {
+                        LabeledContent("Spotlight") {
+                            Text(verbatim: SettingsRowValues.spotlight(selectedRowIDs: spotlight.selectedRowIDs))
+                        }
+                    }
+                    NavigationLink { HomeSectionsEditor() } label: {
+                        LabeledContent("Home Sections") {
+                            Text(verbatim: SettingsRowValues.homeSections(visibleRows: sections.visibleRowCount))
+                        }
+                    }
+                    NavigationLink { PhoneStudiosNetworksSettingsView() } label: {
+                        LabeledContent("Studios & Networks") {
+                            Text(!tmdb.isConfigured ? "Needs sign-in" : studios.isEnabled ? "On" : "Off")
+                        }
+                    }
+                    NavigationLink { PhoneHomeCollectionsSettingsView() } label: {
+                        LabeledContent("Collections") {
+                            Text(collections.isEnabled ? "On" : "Off")
+                        }
+                    }
+                    if provider == .emby {
+                        Toggle("Combine Next Up with Continue Watching",
+                               isOn: Binding(get: { sections.combineEmbyNextUp }, set: { sections.setCombineEmbyNextUp($0) }))
+                    } else if provider == .jellyfin {
+                        Toggle("Combine Next Up with Continue Watching",
+                               isOn: Binding(get: { sections.combineJellyfinNextUp }, set: { sections.setCombineJellyfinNextUp($0) }))
+                    }
+                }
+                Section {
+                    NavigationLink("Home Cache") { MetadataPage() }
+                } header: { PhoneSettingsSectionHeader("Storage") }
+            }
+            .settingsListChrome()
+            .navigationTitle("")
+            .onAppear(perform: refreshStores)
+            .onChange(of: registry.activeServerId) { refreshStores() }
+        }
+
         private func refreshStores() {
+            spotlight.refresh()
             sections.refresh()
             collections.refresh()
         }
     }
 
-    /// Settings > Seerr: the request server connection.
-    struct SeerrPage: View {
+    /// Settings > Requests: what this profile has requested, and its Seerr
+    /// connection.
+    struct RequestsPage: View {
         @State private var store = TVSeerrConnectionStore.shared
+        @State private var requests = RequestsFeatureStore.shared
+        @State private var registry = ServerRegistry.shared
+        @State private var accounts = TVSavedAccountStore.shared
         @State private var url = ""
         @State private var username = ""
         @State private var password = ""
         @State private var busy = false
         @State private var message: String?
 
+        /// What a Silo profile is told about Seerr when its server takes
+        /// requests itself, or refuses this profile.
+        private var seerrNote: String? {
+            let account = accounts.activeAccount
+            let name = account?.serverName.flatMap { $0.isEmpty ? nil : $0 } ?? account?.defaultServerLabel ?? "Silo"
+            return SettingsRowValues.seerrNote(
+                availability: requests.availability,
+                isSilo: MediaServerProvider.forServerID(registry.activeServerId) == .silo,
+                serverName: name
+            )
+        }
+
         var body: some View {
             List {
-                Section {
-                    HStack(spacing: 14) {
-                        Image("SeerrSettingsIcon")
-                            .renderingMode(.template)
-                            .resizable()
-                            .scaledToFit()
-                            .foregroundStyle(.white)
-                            .frame(width: 44, height: 44)
-                            .padding(10)
-                            .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 14))
-                        Text(verbatim: "Seerr")
-                            .vividFont(size: 30, weight: .bold, design: .rounded)
+                SettingsPageHeader(title: "Requests", subtitle: "Media requests", systemImage: "tray.and.arrow.down")
+                    .settingsPageHeaderRow()
+                // Also shown for a Silo account whose server handles
+                // requests itself, with no Seerr connection.
+                if MediaRequestsSource.isAvailable {
+                    Section {
+                        NavigationLink("My Requests") { MyRequestsView().duoStripBackButton() }
                     }
                 }
-                .listRowBackground(Color.clear)
                 Section {
                     LabeledContent("Status") {
                         Text(busy ? "Connecting…" : store.isConfigured ? "Connected" : "Not configured")
@@ -247,16 +265,15 @@ extension SettingsView {
                     if let message {
                         Text(message).font(.footnote).foregroundStyle(.secondary)
                     }
-                } header: { PhoneSettingsSectionHeader("Connection") }
+                } header: {
+                    PhoneSettingsSectionHeader("Seerr" as String)
+                } footer: {
+                    if let seerrNote {
+                        Text(verbatim: seerrNote)
+                    }
+                }
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
-                // Also shown for a Silo account whose server handles
-                // requests itself, with no Seerr connection.
-                if MediaRequestsSource.isAvailable {
-                    Section {
-                        NavigationLink("My Requests") { MyRequestsView().duoStripBackButton() }
-                    } header: { PhoneSettingsSectionHeader("Requests") }
-                }
             }
             .settingsListChrome()
             .navigationTitle("")
@@ -295,7 +312,7 @@ extension SettingsView {
         }
     }
 
-    /// Settings > General > Home Screen: which Home rows feed the discovery
+    /// Settings > Home > Spotlight: which Home rows feed the discovery
     /// spotlight.
     struct SpotlightPage: View {
         @State private var spotlight = TVHomeSpotlightPreferences.shared
@@ -303,7 +320,7 @@ extension SettingsView {
 
         var body: some View {
             List {
-                SettingsPageHeader(title: "Home Screen", subtitle: "Choose up to three rows for your discovery spotlight.",
+                SettingsPageHeader(title: "Spotlight", subtitle: "Choose up to three rows for your discovery spotlight.",
                                    systemImage: "rectangle.3.group")
                     .settingsPageHeaderRow()
                 Section {
@@ -344,13 +361,14 @@ extension SettingsView {
         }
     }
 
-    /// Settings > Metadata: the Home content saved on this device.
+    /// Settings > Home > Home Cache: the Home content saved on this device.
+    /// It was the Metadata page, and keeps that name in code.
     struct MetadataPage: View {
         @State private var cache = TVHomeMetadataCache.shared
 
         var body: some View {
             List {
-                SettingsPageHeader(title: "Metadata", subtitle: "Manage Home content saved on this device.", systemImage: "internaldrive")
+                SettingsPageHeader(title: "Home Cache", subtitle: "Manage Home content saved on this device.", systemImage: "internaldrive")
                     .settingsPageHeaderRow()
                 Section {
                     ForEach(cache.statuses) { status in

@@ -641,7 +641,7 @@ enum FrozenSettings {
               touch: ["PhoneSettingsProfileRows("], appleTV: ["TVSettingsProfileSection("], home: .settings),
         .init("O2", "Settings destinations", .both, scope: "Session", default: "overview",
               keys: [],
-              touch: ["GeneralPage()", "PlaybackPage(model: model)", "SubtitlesPage(model: model)", "ServersPage(model: model)", "PluginsSettingsView()", "DiagnosticsSettingsView()", "AboutSettingsView()"], appleTV: ["GeneralPane(focus: $focus)", "PlaybackPane(model: model, focus: $focus)", "SubtitlesPane(model: model, focus: $focus)", "ServersPane(model: model, focus: $focus)", "PluginsSettingsView()", "TVDiagnosticsSettingsPane()"], home: .settings),
+              touch: ["GeneralPage()", "HomePage()", "PlaybackPage(model: model)", "SubtitlesPage(model: model)", "DownloadsSettingsView()", "ServersPage(model: model)", "RequestsPage()", "PluginsSettingsView()", "DiagnosticsSettingsView()", "AboutSettingsView()"], appleTV: ["GeneralPane(focus: $focus)", "HomePane(focus: $focus)", "PlaybackPane(model: model, focus: $focus)", "SubtitlesPane(model: model, focus: $focus)", "ServersPane(model: model, focus: $focus)", "TVSeerrSettingsPane()", "PluginsSettingsView()", "TVDiagnosticsSettingsPane()"], home: .settings),
         .init("A1", "Switch, unlock or open a profile", .both, scope: "D", default: "restored selection",
               keys: [("vivid.activeAccount.v1", "Shared/SharedStorage.swift"), ("vivid.accounts.v1", "Shared/SharedStorage.swift")],
               touch: ["PhoneSavedAccountPINSheet"], appleTV: ["TVSavedAccountPINPrompt"], home: .settings),

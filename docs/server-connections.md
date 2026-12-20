@@ -1311,7 +1311,7 @@ A series already in the library can't be opened to ask for its missing seasons: 
 
 My Requests lists the requests the signed-in user has made, newest first, as the same poster cards Search's "Available to request" shows, each with its status: Pending, Approved, Available, Declined, Cancelled or Failed.
 It uses whichever request source `MediaRequestsSource` picks for the account, so it works the same with Silo's own requests and with Seerr, and the precedence above applies: Silo when its requests are usable, otherwise Seerr.
-It opens from the My Requests button on Search, shown where the request results go whenever the account has a request source, and from Settings → Seerr, which shows a My Requests row in that case too, including for a Silo account with no Seerr connection.
+It opens from the My Requests button on Search, shown where the request results go whenever the account has a request source, and from Settings → Requests, which shows a My Requests row in that case too, including for a Silo account with no Seerr connection.
 Choosing a card opens the title's request page.
 Pressing and holding a request that can still be cancelled offers Cancel Request, which asks for confirmation first.
 Cancel is offered only for a request that is still pending and is the person's own: on Seerr the signed-in Seerr user's, and on Silo the account's, which covers every profile on it.
@@ -1332,7 +1332,7 @@ A list, a further page or a cancel answer that arrives after the account, profil
 
 ## Optional Seerr requests on Apple TV, iPhone and iPad
 
-Settings → Seerr appears below Plugins with Seerr’s official icon rendered as a monochrome vector.
+Settings → Requests sits between Servers and Plugins and holds the Seerr connection.
 Enter a URL, username and password.
 Local Seerr accounts use their email address; imported Jellyfin/Emby accounts use their username.
 Plex-only sign-in is not supported by this form.
@@ -1355,7 +1355,7 @@ The mobile app uses this same account-scoped Seerr connection.
 Run `scripts/ci/check-seerr-client.sh` for offline authentication, URL validation, response mapping, session renewal, request-body, My Requests and cancel checks.
 A live configured Seerr instance is still needed to verify its deployment-specific login and how that server handles requests.
 
-The settings icon uses the main silhouette from [Seerr’s official SVG](https://github.com/seerr-team/seerr/blob/develop/public/os_icon.svg), with colour highlights removed for template rendering.
+The Requests page in Settings uses the `tray.and.arrow.down` symbol.
 
 ## Existing connection code
 

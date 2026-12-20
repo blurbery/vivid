@@ -1,7 +1,7 @@
 #if os(iOS)
 import SwiftUI
 
-/// Settings > General > Downloads: Wi-Fi only, monitoring defaults (every
+/// Settings > Downloads: Wi-Fi only, monitoring defaults (every
 /// server type), cleanup and storage.
 struct DownloadsSettingsView: View {
     @State private var showsRemoveAll = false

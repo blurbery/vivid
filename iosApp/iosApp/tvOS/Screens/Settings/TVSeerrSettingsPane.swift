@@ -1,9 +1,13 @@
 #if os(tvOS)
 import SwiftUI
 
-/// The Seerr address and login for the active account and profile.
+/// Settings > Requests on Apple TV: My Requests, then the Seerr address and
+/// login for the active account and profile.
 struct TVSeerrSettingsPane: View {
     @State private var store = TVSeerrConnectionStore.shared
+    @State private var requests = RequestsFeatureStore.shared
+    @State private var registry = ServerRegistry.shared
+    @State private var accounts = TVSavedAccountStore.shared
     @State private var url = ""
     @State private var username = ""
     @State private var password = ""
@@ -11,9 +15,31 @@ struct TVSeerrSettingsPane: View {
     @State private var message: String?
     @Environment(AppRouter.self) private var router
 
+    /// What a Silo profile is told about Seerr when its server takes
+    /// requests itself, or refuses this profile.
+    private var seerrNote: String? {
+        let account = accounts.activeAccount
+        let name = account?.serverName.flatMap { $0.isEmpty ? nil : $0 } ?? account?.defaultServerLabel ?? "Silo"
+        return SettingsRowValues.seerrNote(
+            availability: requests.availability,
+            isSilo: MediaServerProvider.forServerID(registry.activeServerId) == .silo,
+            serverName: name
+        )
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: TVSettingsLayout.scaled(18)) {
-            TVSettingsSectionHeader("CONNECTION")
+            // Also shown for a Silo account whose server handles requests
+            // itself, with no Seerr connection.
+            if MediaRequestsSource.isAvailable {
+                TVSettingsGroup {
+                    Button { router.navigate(to: .myRequests) } label: {
+                        TVSettingsRowLabel(title: "My Requests", detail: "See what you've requested and cancel a pending request.")
+                    }
+                    .buttonStyle(TVSettingsPaneRowStyle())
+                }
+            }
+            TVSettingsSectionHeader("SEERR" as String)
             TVSettingsGroup {
                 TVSettingsFieldRow(title: "Seerr URL", detail: "Your Seerr address, including https:// or http://.") {
                     TextField("https://seerr.example.com" as String, text: $url)
@@ -41,16 +67,8 @@ struct TVSeerrSettingsPane: View {
             if let message {
                 Text(message).font(.tvSettings(20)).foregroundStyle(.secondary).padding(.horizontal, TVSettingsLayout.scaled(24))
             }
-            // Also shown for a Silo account whose server handles requests
-            // itself, with no Seerr connection.
-            if MediaRequestsSource.isAvailable {
-                TVSettingsSectionHeader("REQUESTS")
-                TVSettingsGroup {
-                    Button { router.navigate(to: .myRequests) } label: {
-                        TVSettingsRowLabel(title: "My Requests", detail: "See what you've requested and cancel a pending request.")
-                    }
-                    .buttonStyle(TVSettingsPaneRowStyle())
-                }
+            if let seerrNote {
+                TVSettingsFooter(seerrNote)
             }
         }
         .onAppear {

@@ -1,31 +1,44 @@
 #if os(tvOS)
 import SwiftUI
 
-/// The Apple TV settings pages, in rail order.
+/// The Apple TV settings pages.
 enum TVSettingsCategory: String, CaseIterable, Identifiable {
     case general
+    case home
     case playback
     case subtitles
     case server
-    case plugins
+    /// Requests: My Requests and the Seerr connection.
     case seerr
+    case plugins
+    /// Home Cache, which opens from Home and isn't on the rail.
     case metadata
     case diagnostics
     case about
 
     var id: String { rawValue }
+
+    /// The rail, top to bottom: General and Home, what plays, where it
+    /// comes from, then the app itself.
+    static let railGroups: [[TVSettingsCategory]] = [
+        [.general, .home],
+        [.playback, .subtitles],
+        [.server, .seerr, .plugins],
+        [.diagnostics, .about],
+    ]
 }
 
 extension TVSettingsCategory {
     fileprivate var title: String {
         switch self {
         case .general: String(localized: "General")
+        case .home: String(localized: "Home")
         case .playback: String(localized: "Playback")
         case .subtitles: String(localized: "Subtitles")
         case .server: String(localized: "Servers")
         case .plugins: String(localized: "Plugins")
-        case .seerr: "Seerr"
-        case .metadata: String(localized: "Metadata")
+        case .seerr: String(localized: "Requests")
+        case .metadata: String(localized: "Home Cache")
         case .diagnostics: String(localized: "Diagnostics")
         case .about: String(localized: "About")
         }
@@ -34,6 +47,7 @@ extension TVSettingsCategory {
     fileprivate var railDescription: String {
         switch self {
         case .general: String(localized: "App and navigation")
+        case .home: String(localized: "Spotlight, Home sections, studios and collections.")
         case .playback: String(localized: "Quality, audio and episodes")
         case .subtitles: String(localized: "Language and appearance")
         case .server: String(localized: "Connection and version")
@@ -48,6 +62,7 @@ extension TVSettingsCategory {
     fileprivate var pageDescription: String {
         switch self {
         case .general: String(localized: "App-level options for this Apple TV.")
+        case .home: String(localized: "Spotlight, Home sections, studios and collections.")
         case .playback: String(localized: "Streaming quality, audio and episode behavior for this Apple TV.")
         case .subtitles: String(localized: "Language, behavior, and on-screen appearance.")
         case .server: String(localized: "The media server this Apple TV is connected to.")
@@ -62,7 +77,6 @@ extension TVSettingsCategory {
     /// An asset for categories drawn with Vivid's own icon, else nil.
     fileprivate var assetIcon: String? {
         switch self {
-        case .seerr: "SeerrSettingsIcon"
         case .about: "AboutInfoIcon"
         default: nil
         }
@@ -71,13 +85,15 @@ extension TVSettingsCategory {
     fileprivate var symbol: String {
         switch self {
         case .general: "gearshape"
+        case .home: "house"
         case .playback: "play.rectangle"
         case .subtitles: "captions.bubble"
         case .server: "server.rack"
+        case .seerr: "tray.and.arrow.down"
         case .plugins: "puzzlepiece.extension"
         case .metadata: "internaldrive"
         case .diagnostics: "stethoscope"
-        case .seerr, .about: ""
+        case .about: ""
         }
     }
 }
@@ -163,8 +179,12 @@ struct TVSettingsView: View {
             }
             VStack(alignment: .leading, spacing: TVSettingsLayout.scaled(8)) {
                 TVSettingsSectionHeader("SETTINGS", topInset: 0)
-                TVSettingsGroup {
-                    ForEach(TVSettingsCategory.allCases) { categoryRow($0) }
+                VStack(alignment: .leading, spacing: TVSettingsLayout.scaled(20)) {
+                    ForEach(TVSettingsCategory.railGroups, id: \.self) { group in
+                        TVSettingsGroup {
+                            ForEach(group) { categoryRow($0) }
+                        }
+                    }
                 }
             }
         }
@@ -259,11 +279,12 @@ struct TVSettingsView: View {
     private func pane(_ category: TVSettingsCategory) -> some View {
         switch category {
         case .general: GeneralPane(focus: $focus)
+        case .home: HomePane(focus: $focus)
         case .playback: PlaybackPane(model: model, focus: $focus)
         case .subtitles: SubtitlesPane(model: model, focus: $focus)
         case .server: ServersPane(model: model, focus: $focus)
-        case .plugins: PluginsSettingsView()
         case .seerr: TVSeerrSettingsPane()
+        case .plugins: PluginsSettingsView()
         case .metadata: TVHomeMetadataSettingsPane()
         case .diagnostics: TVDiagnosticsSettingsPane()
         case .about: EmptyView()
@@ -273,6 +294,7 @@ struct TVSettingsView: View {
     private static func initialFocus(for category: TVSettingsCategory, followsDevice: Bool) -> Focus {
         switch category {
         case .general: .generalLanguage
+        case .home: .spotlight
         case .subtitles where followsDevice: .useDeviceSettings
         default: .top
         }
@@ -285,7 +307,8 @@ extension TVSettingsView {
         case rail(TVSettingsCategory)
         /// The first row of a page.
         case top
-        case generalLanguage, spotlight, homeSections, collections, customiseTabBar
+        case generalLanguage, customiseTabBar
+        case spotlight, homeSections, collections, homeCache
         case audioLanguage, boostLevel, themeMusicVolume, showNextUp
         case backupLanguage, behavior, useDeviceSettings
         case fontSize, fontColor, backgroundStyle, backgroundOpacity, backgroundColor, position

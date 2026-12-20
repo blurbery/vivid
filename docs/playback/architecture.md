@@ -239,7 +239,7 @@ Routine iCloud saved-account imports preserve the current iOS screen tree, so me
 Active-account changes, deletion and session invalidation still reset that tree.
 On iOS, intro, recap and credits skip buttons stay hidden while playback is loading or buffering.
 The mobile shell shares account restoration, IntroDB, TMDb and Seerr stores with tvOS.
-Home’s metadata fetch writes the same per-server/profile disk cache used by the Metadata page.
+Home’s metadata fetch writes the same per-server/profile disk cache used by Settings → Home → Home Cache.
 Movie and series detail artwork stays attached to the card edge during scrolling; Home retains its separate parallax and fade-to-black treatment.
 
 On iPhone and iPad, pulling down to refresh uniformly zooms the complete spotlight artwork background and keeps its top attached to the scroll viewport.

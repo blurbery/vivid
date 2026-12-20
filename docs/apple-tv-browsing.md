@@ -41,7 +41,7 @@ Keep looking continues a search that paused after a batch, and Start Over repeat
 
 - The spotlight contains at most ten unique items, drawn in turn from up to three selected Home rows.
   New selections start with the first three populated rows.
-  Configure these separately from row visibility in Settings → General → Spotlight.
+  Configure these separately from row visibility in Settings → Home → Spotlight.
 - The spotlight uses separate rounded cards and shows one at a time: the cards either side rest just off screen and only come into view while the carousel slides.
   Each slide is a native focus target in a horizontal scroll view, with a fixed decorative gradient outline around its picture and no focus enlargement or colour glow.
   The system owns directional focus and scrolling.
@@ -212,7 +212,7 @@ Keep looking continues a search that paused after a batch, and Start Over repeat
   Some brands have fewer than 20 library titles trending anywhere in a given week, such as A24's series or Studio Ghibli, and their rows fill up from popular.
   The rows leave out talk shows (TMDb's Talk genre) and anime (Japanese animation, by original language or country of origin), except on Crunchyroll and Studio Ghibli; All in Your Library still lists them.
   Rows with fewer than six matches are hidden.
-- Settings > General > Studios & Networks has a Show on Home toggle, a live preview and pick grids with match counts.
+- Settings > Home > Studios & Networks has a Show on Home toggle, a live preview and pick grids with match counts.
   Hold Select on a preview tile to pick it up.
   It keeps the normal card focus look while every preview tile wobbles and the others dim slightly, and focus stays on it, so left and right move it and centre places it.
   Press Play/Pause to remove it instead; Menu leaves arrange mode.
@@ -317,7 +317,7 @@ When enabled, Spotlight’s Continue Watching choice includes both sources, inte
   If one Silo library or the personal list fails to load, the others still show, with the previous list's collections from what failed kept.
   That partial list isn't cached or treated as fresh, so the next Home visit reads the server again, and editing choices meanwhile keeps the ones from that library.
   Collections removed from the server drop out of the row.
-- Settings > General > Collections has a Show on Home toggle, a live preview of the chosen posters, the collections A to Z, skipping a leading The, A or An, in carousels of 20 (on Silo, the profile's own collections come first, then the server's, each A to Z), and Reset to Automatic.
+- Settings > Home > Collections has a Show on Home toggle, a live preview of the chosen posters, the collections A to Z, skipping a leading The, A or An, in carousels of 20 (on Silo, the profile's own collections come first, then the server's, each A to Z), and Reset to Automatic.
   Select a poster in a carousel to add it to the row or remove it; up to 20 can be chosen, and once 20 are chosen the others dim and do nothing.
   Hold Select on a preview poster to pick it up: every preview poster wobbles, left and right move it, centre drops it and Play/Pause removes it; Menu leaves arrange mode.
   The wobble honours Reduce Motion.
@@ -332,7 +332,7 @@ When enabled, Spotlight’s Continue Watching choice includes both sources, inte
 
 ## Device metadata cache
 
-Settings → Metadata lists Spotlight and the enabled Home rows, including Continue Watching.
+Settings → Home → Home Cache lists Spotlight and the enabled Home rows, including Continue Watching.
 Each entry has a separate clear-cache button.
 Only enabled Home rows are retained, capped at twenty items per row; the spotlight is capped at ten.
 Disabling a row or receiving refreshed content removes obsolete entries and artwork references.
@@ -499,7 +499,7 @@ The row is its own focus section, meant so that Down from the tabs lands on its 
 Search leaves the row out when nobody matches.
 Below the grid, other saved profiles with matches each get a row headed by their picture, name and server nickname (see [Other saved profiles](server-connections.md#other-saved-profiles)).
 Available to request results, from Silo's own requests or Seerr, use the same seven columns.
-Under them, whenever the account has a request source, a My Requests button styled like a recent search opens [My Requests](server-connections.md#my-requests), which Settings → Seerr opens too.
+Under them, whenever the account has a request source, a My Requests button styled like a recent search opens [My Requests](server-connections.md#my-requests), which Settings → Requests opens too.
 My Requests shows the user's requests seven across as the same cards with a status ribbon; choosing one opens its request page, and pressing and holding a pending request offers Cancel Request, which asks for confirmation.
 Its grid uses the native focus graph, as the request results do.
 A requestable title's page is built from the native movie and series page's parts: the backdrop behind the page, the title pinned in the top-left corner (its logo from TMDb, through the relay, when it has one, and text until that arrives or when there is none), the poster, the heading (Movie, or Series and its number of seasons, then up to two genres and the age rating), the synopsis, which opens the full description, a credit line (Directed by for a movie, Starring for a series), and the technical row with the year, a movie's running time and the TMDb score.

@@ -6082,6 +6082,42 @@
         }
       }
     },
+    "%lld of %lld" : {
+      "comment" : "Settings row value: how many are chosen, of how many can be, such as 2 of 3 or 10 of 12",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld von %lld"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld de %lld"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld sur %lld"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld / %lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld / %lld"
+          }
+        }
+      }
+    },
     "%lld of %lld digits" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -16319,7 +16355,7 @@
       }
     },
     "CONNECTION" : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -19515,7 +19551,7 @@
       }
     },
     "Choose which rows appear in Settings → General → Home Sections." : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -19545,6 +19581,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "选择在“设置 > 通用 > 主页栏目”中显示哪些行。"
+          }
+        }
+      }
+    },
+    "Choose which rows appear in Settings → Home → Home Sections." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wähle, welche Reihen in „Einstellungen > Home > Home-Bereiche“ erscheinen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elige qué filas aparecen en Ajustes > Inicio > Secciones de Inicio."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisissez les rangées affichées dans Réglages > Accueil > Sections de l’accueil."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「設定」>「ホーム」>「ホームのセクション」に表示する行を選択します。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择在“设置 > 主页 > 主页栏目”中显示哪些行。"
           }
         }
       }
@@ -36034,6 +36105,41 @@
         }
       }
     },
+    "Home Cache" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Home-Cache"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Caché de Inicio"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cache de l’accueil"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホームのキャッシュ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主页缓存"
+          }
+        }
+      }
+    },
     "Home Screen" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -42236,7 +42342,7 @@
       }
     },
     "Metadata" : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -56351,7 +56457,7 @@
       }
     },
     "REQUESTS" : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -59123,6 +59229,42 @@
         }
       }
     },
+    "Requests from this profile go to %@. Seerr is used only when Vivid can’t confirm that %@ takes requests." : {
+      "comment" : "Settings > Requests, under the Seerr connection, on a Silo profile whose server takes requests itself. Both placeholders are the server's name",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anfragen von diesem Profil gehen an %1$@. Seerr wird nur verwendet, wenn Vivid nicht bestätigen kann, dass %2$@ Anfragen annimmt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las solicitudes de este perfil van a %1$@. Seerr solo se usa cuando Vivid no puede confirmar que %2$@ acepta solicitudes."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les demandes de ce profil sont envoyées à %1$@. Seerr n’est utilisé que si Vivid ne peut pas confirmer que %2$@ accepte les demandes."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このプロフィールのリクエストは%1$@に送信されます。Seerrは、%2$@がリクエストを受け付けることをVividが確認できない場合にのみ使用されます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此个人资料的请求会发送到 %1$@。仅在 Vivid 无法确认 %2$@ 接受请求时才使用 Seerr。"
+          }
+        }
+      }
+    },
     "Require four digits when entering this account." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -61383,6 +61525,41 @@
         }
       }
     },
+    "STORAGE" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SPEICHER"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ALMACENAMIENTO"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "STOCKAGE"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ストレージ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "存储空间"
+          }
+        }
+      }
+    },
     "STUDIOS" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -63478,7 +63655,7 @@
       }
     },
     "Seerr" : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -70733,6 +70910,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "聚光灯第 %lld 项"
+          }
+        }
+      }
+    },
+    "Spotlight, Home sections, studios and collections." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spotlight, Home-Bereiche, Studios und Sammlungen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Destacados, secciones de Inicio, estudios y colecciones."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "À la une, sections de l’accueil, studios et collections."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スポットライト、ホームのセクション、スタジオ、コレクション。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "聚光灯、主页栏目、制片公司和合集。"
           }
         }
       }
@@ -79784,6 +79996,42 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此服务器未在播放计划中遵循经过身份验证的媒体传输。"
+          }
+        }
+      }
+    },
+    "This server doesn’t let this profile make requests." : {
+      "comment" : "Settings > Requests, under the Seerr connection, on a Silo profile the server refuses requests for",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Server erlaubt diesem Profil keine Anfragen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este servidor no permite que este perfil haga solicitudes."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce serveur n’autorise pas ce profil à faire des demandes."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このサーバではこのプロフィールからリクエストできません。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此服务器不允许此个人资料提出请求。"
           }
         }
       }

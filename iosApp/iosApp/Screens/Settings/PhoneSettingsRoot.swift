@@ -38,9 +38,29 @@ extension SettingsView {
                     PhoneSettingsProfileRows(openEditor: openEditor, profilesOnly: duoSideStrip != nil)
                 } header: { PhoneSettingsSectionHeader("Profiles") }
             }
+            // General and Home, what plays, where it comes from, then the
+            // app itself. Only the first group carries the heading.
             Section {
-                destinationRows
+                OverviewRow(title: "General", icon: .symbol("gearshape")) { GeneralPage() }
+                OverviewRow(title: "Home", icon: .symbol("house")) { HomePage() }
             } header: { PhoneSettingsSectionHeader("Settings") }
+            Section {
+                OverviewRow(title: "Playback", icon: .symbol("play.rectangle")) { PlaybackPage(model: model) }
+                OverviewRow(title: "Subtitles", icon: .symbol("captions.bubble")) { SubtitlesPage(model: model) }
+                OverviewRow(title: "Downloads", icon: .symbol("arrow.down.circle")) { DownloadsSettingsView() }
+            }
+            Section {
+                OverviewRow(title: "Servers", icon: .symbol("server.rack")) { ServersPage(model: model) }
+                OverviewRow(title: "Requests", icon: .symbol("tray.and.arrow.down")) { RequestsPage() }
+                OverviewRow(title: "Plugins", icon: .symbol("puzzlepiece.extension")) { PluginsSettingsView() }
+            }
+            Section {
+                OverviewRow(title: "Diagnostics", value: unsentReports == 0 ? nil : Text("\(unsentReports) new"),
+                            icon: .symbol("stethoscope")) {
+                    DiagnosticsSettingsView()
+                }
+                OverviewRow(title: "About", icon: .asset("AboutInfoIcon")) { AboutSettingsView() }
+            }
             VividCopyrightFooter()
                 .frame(maxWidth: .infinity)
                 .listRowBackground(Color.clear)
@@ -58,39 +78,6 @@ extension SettingsView {
         .task { await countUnsentReports() }
         .onReceive(NotificationCenter.default.publisher(for: AppHealthStore.didChange)) { _ in
             Task { await countUnsentReports() }
-        }
-    }
-
-    @ViewBuilder
-    private var destinationRows: some View {
-        OverviewRow(title: "General", subtitle: Text("App and navigation"), icon: .symbol("gearshape")) {
-            GeneralPage()
-        }
-        OverviewRow(title: "Playback", subtitle: Text("Quality, audio and episodes"), icon: .symbol("play.rectangle")) {
-            PlaybackPage(model: model)
-        }
-        OverviewRow(title: "Subtitles", subtitle: Text("Language and appearance"), icon: .symbol("captions.bubble")) {
-            SubtitlesPage(model: model)
-        }
-        OverviewRow(title: "Servers", subtitle: Text("Connection and version"), icon: .symbol("server.rack")) {
-            ServersPage(model: model)
-        }
-        OverviewRow(title: "Plugins", subtitle: Text("Trailers and watched history"), icon: .symbol("puzzlepiece.extension")) {
-            PluginsSettingsView()
-        }
-        OverviewRow(title: "Seerr", subtitle: Text("Media requests"), icon: .asset("SeerrSettingsIcon")) {
-            SeerrPage()
-        }
-        OverviewRow(title: "Metadata", subtitle: Text("Home cache and storage"), icon: .symbol("internaldrive")) {
-            MetadataPage()
-        }
-        OverviewRow(title: "Diagnostics",
-                    subtitle: unsentReports == 0 ? Text("Crash and hang reports") : Text("\(unsentReports) new"),
-                    icon: .symbol("stethoscope")) {
-            DiagnosticsSettingsView()
-        }
-        OverviewRow(title: "About", subtitle: Text("App details and contact"), icon: .asset("AboutInfoIcon")) {
-            AboutSettingsView()
         }
     }
 
@@ -131,7 +118,8 @@ private struct CentredOnPad: ViewModifier {
     }
 }
 
-/// One overview row: an icon tile, the page name and what it covers.
+/// One overview row: an icon tile and the page name on one line, with a
+/// value at the trailing edge when the page has something to report.
 private struct OverviewRow<Destination: View>: View {
     enum Icon {
         case symbol(String)
@@ -139,7 +127,7 @@ private struct OverviewRow<Destination: View>: View {
     }
 
     let title: LocalizedStringKey
-    let subtitle: Text
+    var value: Text?
     let icon: Icon
     @ViewBuilder let destination: () -> Destination
 
@@ -147,15 +135,15 @@ private struct OverviewRow<Destination: View>: View {
         NavigationLink(destination: destination) {
             HStack(spacing: 14) {
                 tile
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(title).font(.body.weight(.medium))
-                    subtitle.font(.footnote).foregroundStyle(.white.opacity(0.7))
+                Text(title).font(.body.weight(.medium))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let value {
+                    value.foregroundStyle(.white.opacity(0.6))
                 }
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(16)
-            .frame(maxWidth: .infinity, minHeight: 74, alignment: .leading)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 9)
+            .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
             .contentShape(Rectangle())
             .accessibilityElement(children: .combine)
         }

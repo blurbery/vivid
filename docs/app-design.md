@@ -498,7 +498,7 @@ Logo tiles are half the width of a Continue Watching still at Home's Large poste
 The row stays when the spotlight is turned off.
 Each opens a brand page with the logo as its title, Popular TV Shows and Popular Movies rows and an All in Your Library grid, using the same matching, time windows, caching and saved picks as [Apple TV](apple-tv-browsing.md#studios--networks).
 The grid's filter menu is a chip at the end of its heading row, in the library's Sort and Filter chip style, with the same type, sort and genre choices.
-In Settings → General → Studios & Networks, touch and hold a preview tile to make the tiles wobble and keep dragging to move it, as with saved profile cards.
+In Settings → Home → Studios & Networks, touch and hold a preview tile to make the tiles wobble and keep dragging to move it, as with saved profile cards.
 While the tiles wobble, a short hold picks one up again, the order saves when you let go, and − removes a tile; VoiceOver offers Move earlier and Move later.
 The wobble honours Reduce Motion.
 
@@ -511,7 +511,7 @@ Each poster opens the collection's page.
 Show Home Sections restores server rows only.
 To show a hidden saved library row, open Home Sections in Settings.
 The list, automatic choice, caching and saved choices are the same as on [Apple TV](apple-tv-browsing.md#collections-row).
-Settings > General > Collections has a Show on Home toggle, a preview of the chosen posters five across, the collections A to Z, skipping a leading The, A or An (on Silo, the profile's own first) in scrolling carousels of 20 small posters (posters only; VoiceOver reads each name), and Reset to Automatic.
+Settings > Home > Collections has a Show on Home toggle, a preview of the chosen posters five across, the collections A to Z, skipping a leading The, A or An (on Silo, the profile's own first) in scrolling carousels of 20 small posters (posters only; VoiceOver reads each name), and Reset to Automatic.
 Tap a carousel poster to add it or remove it.
 Touch and hold a preview poster to make the posters wobble and keep dragging to move it, as with Studios & Networks; − removes a poster while they wobble, and VoiceOver offers Move earlier and Move later.
 The wobble honours Reduce Motion.
@@ -616,9 +616,14 @@ Where an account can't download, the download control stays in place with an X t
 While Silo prepares a smaller download, its row shows the server's progress and time left (or its place in the queue), the poster, and an estimate of the converted size until the real size is known.
 In-progress downloads offer Cancel All, and the series download sheet can cancel that series' unfinished downloads, including any waiting; finished ones are kept.
 
-Settings groups are General, Playback, Subtitles, Servers, Plugins, Seerr, Metadata, Diagnostics and About, with connected menu rows and shared icons.
-Seerr shows a My Requests row under Requests whenever the account has a request source, including a Silo account whose server handles requests itself.
-General contains Appearance with Theme Mode on Apple TV, Spotlight row selection (labelled Home Screen on iPhone and iPad), Studios & Networks, Home Sections, Collections, Poster Configuration, Tab Bar, mobile Downloads settings and, on iPhone and iPad, Calendar's New Episode Alerts and Request Alerts, and iPhone Search (iPad Search on iPad).
+Settings has ten pages on iPhone and iPad, in four groups: General and Home; Playback, Subtitles and Downloads; Servers, Requests and Plugins; Diagnostics and About.
+Apple TV has the same groups without Downloads.
+Each row is an icon tile and the page's name on one line on iPhone and iPad; Diagnostics shows how many reports are new at its trailing edge.
+Requests shows a My Requests row first whenever the account has a request source, including a Silo account whose server handles requests itself, then the Seerr connection.
+On a Silo profile whose server takes requests itself, a line under the Seerr connection says requests go to that server and Seerr is used only when Vivid can’t confirm that the server takes requests; on a profile the server refuses, it says the server doesn't let this profile make requests.
+General contains Appearance with Theme Mode on Apple TV, Poster Configuration, Tab Bar and, on iPhone and iPad, Calendar's New Episode Alerts and Request Alerts, and iPhone Search (iPad Search on iPad).
+Home contains Spotlight, Home Sections, Studios & Networks, Collections and, on Emby and Jellyfin, Combine Next Up with Continue Watching, then a Storage group with Home Cache.
+The Spotlight row shows Automatic until a choice is saved, Off when no rows are chosen, or how many of its three places are used; Home Sections shows how many of the 12 rows are on.
 Plugins contains TMDb (trailers, ratings, Studios & Networks, collection rows, the Calendar's Trending and any air dates TVmaze doesn't have), OpenSubtitles, then a Watchlists group with MDBList completed-watch export and two-way watchlist settings, Simkl sign-in, completed-watch export and Plan to Watch settings (shown only in builds with Vivid's Simkl registration), and Trakt sign-in, completed-watch export and watchlist settings (shown only in builds with Vivid's Trakt registration).
 
 The MDBList page opens with a short connection and ongoing-sync explanation, one centred row of small symbol-only integration tiles and the note “Current watches and resume points stay untouched.” on iOS and tvOS, with the connection controls directly below the note.
@@ -737,7 +742,7 @@ One saved profile opens directly when its session is valid and no PIN is require
 Server-backed preferences reconcile after the matching session is restored.
 Changes sync after local edits and on foreground entry; delivery depends on iCloud and server availability.
 Home metadata is stored on disk per server/profile, with up to 20 items per row and 10 spotlight candidates.
-Metadata shows cache state and clear controls.
+Home Cache shows cache state and clear controls.
 Hiding a Home row removes its row-cache entry, while that section remains eligible for spotlight selection.
 
 Apple TV Top Shelf shows Continue Watching and Next Up for the current native user’s active saved profile, however many saved profiles or Silo viewing profiles exist.
@@ -1110,7 +1115,7 @@ The store keeps at most five app errors.
 App errors, watchdog freezes, playback failures and download failures each have a limit of ten reports per launch.
 On iOS the folder is excluded from backups.
 
-On iPhone and iPad, Settings → Diagnostics sits between Metadata and About.
+On iPhone and iPad, Settings → Diagnostics is the first row of the last group, followed by About.
 Its row shows how many reports have not been sent.
 Send posts only the unsent reports, exactly as the detail pages show them, to the [diagnostics relay](diagnostics-relay.md), which emails them to `diagnostics@vividapp.co` through Resend and keeps a copy for 30 days; each group and each report can also be sent on its own.
 A report counts as sent only when the relay confirms it with a reference such as `VR-7K2M9Q`, which is shown under the button so the person can quote it, and it counts as unsent again if the same problem repeats afterwards, so those occurrences are sent next time.

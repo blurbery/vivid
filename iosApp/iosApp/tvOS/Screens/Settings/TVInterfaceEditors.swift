@@ -494,7 +494,7 @@ extension TVSettingsView {
         var body: some View {
             let sources = spotlight.sourceSections(from: sections)
             EditorPage {
-                TVSettingsPageHeader(title: "Home Screen", subtitle: "Choose up to 3 spotlight rows. \(selectedCount) selected.") {
+                TVSettingsPageHeader(title: "Spotlight", subtitle: "Choose up to 3 spotlight rows. \(selectedCount) selected.") {
                     Button("Done") { dismiss() }
                         .buttonStyle(TVHomeSectionsControlButtonStyle())
                         .focused($doneFocused)

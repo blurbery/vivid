@@ -424,8 +424,8 @@ See [Settings and startup](app-design.md#settings-and-startup) for the shared la
 Settings draws its original 812-point design at 1.25 times, so the column is 1,015 points wide; page alignment, profile focus targets and editing controls remain in place.
 The profile rows take the same white focus highlight as the category rows.
 
-Home Screen, Home Sections and Tab Bar editors push onto the existing navigation stack.
-Each has one white page heading; Home Screen and Home Sections retain their Done buttons and saved-value actions.
+Spotlight, Home Sections and Tab Bar editors push onto the existing navigation stack.
+Each has one white page heading; Spotlight and Home Sections retain their Done buttons and saved-value actions.
 [Saved library rows](server-connections.md#saved-library-rows) open in a glass panel from the library filter menu or the pencil in Home Sections.
 The Filter menu keeps **Save to Home** available while filter options load and offers **Retry filters** if they fail.
 Back dismisses the editor without saving.
