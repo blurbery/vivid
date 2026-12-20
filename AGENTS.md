@@ -142,6 +142,33 @@ Follow the distribution guide to verify signing, production CloudKit schema and 
 For tvOS focus work, read `docs/apple-tv-focus.md` before editing navigation, menus, grids, or custom controls.
 Prefer a stable native focus graph or a single composite focus owner; do not mix row-level focusable controls with manual directional focus mutation.
 
+## Review guidelines
+
+For code reviews, compare the latest PR head with its base and trace changed behaviour through callers, state updates and error paths.
+Report actionable defects introduced by the diff, including failures in new features.
+Anchor each finding to the smallest relevant changed lines and explain the trigger, affected platform or provider, and observable consequence.
+Check existing guards and tests before reporting, and combine symptoms with the same cause.
+Skip style preferences, redesigns and speculative warnings.
+Follow [SECURITY.md](SECURITY.md) for vulnerabilities and keep sensitive details out of public comments.
+
+Apply the checks relevant to the change.
+
+- **Playback.** Trace seek, resume, track changes, episode transitions and teardown through the player and server reporting.
+  Check that late events cannot update the next item's position, tracks or watched state.
+- **Providers and accounts.** Follow shared changes through Silo, Emby and Jellyfin where supported.
+  Check authentication, identifier mapping and progress reporting against each provider's contract.
+  Verify that switching accounts cannot expose another profile's cached data or downloads.
+- **Concurrency and performance.** Check what happens if a request completes after cancellation, navigation or a newer request.
+  Look for repeated network calls on view updates, blocking work on the main actor and resources retained after dismissal.
+- **Downloads.** Trace interruption, retry, deletion and offline playback.
+  Check that persisted state matches the files available after a restart.
+- **Apple platforms.** Check affected iPhone, iPad and Apple TV paths, including conditional compilation and target membership.
+  Respect intentional platform differences.
+  On tvOS, trace remote focus and Back through loading, empty states and dismissal against [Apple TV focus](docs/apple-tv-focus.md).
+- **Interface and privacy.** Check that failed actions do not appear successful, translations preserve meaning and placeholders, and diagnostics exclude credentials, private addresses and media details.
+- **Regression coverage.** For a high-risk bug, describe the smallest test or device sequence that would expose it.
+  Missing tests alone do not establish a defect.
+
 ## Testing Guidelines
 
 Apple tests use XCTest under `iosApp/Tests/`.
