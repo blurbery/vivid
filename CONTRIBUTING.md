@@ -43,7 +43,11 @@ Generate `iosApp/project.yml` for tvOS or `iosApp/project-ios.yml` for iOS; thei
 
 Use the `Vivid` scheme for iPhone/iPad and `VividTV` for Apple TV.
 These are the current build identifiers.
-Choose an installed simulator in Xcode, or generate and build the TV target without signing from `iosApp/`:
+For simulator testing, choose an installed simulator and keep Xcode’s default local signing enabled.
+An unsigned build can crash at launch when Vivid creates its CloudKit container because the simulated entitlements are missing.
+If that happens, rebuild without `CODE_SIGNING_ALLOWED=NO` and install over the existing app to keep the saved login.
+
+For a compile check only, generate and build the TV target without signing from `iosApp/`:
 
 ```sh
 xcodegen generate --spec project.yml

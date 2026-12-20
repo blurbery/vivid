@@ -49,8 +49,13 @@ struct SavedTitlesList: View {
                     SavedTitlesGrid(items: items, onRemovedState: removeIfNoLongerSaved)
                         .padding(16)
                 }
+                .duoRefreshLayout()
                 .reportsPageChromeScroll()
             }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .overlay {
+            if items.isEmpty && isLoading && error == nil { MobilePageLoadingDots() }
         }
         .vividBackground()
         .refreshable { await load() }

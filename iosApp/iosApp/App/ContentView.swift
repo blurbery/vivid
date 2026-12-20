@@ -241,7 +241,7 @@ struct ContentView: View {
         } else if TVSavedAccountStore.shared.busy {
             ZStack {
                 VividAppBackdrop()
-                VividLoadingDots()
+                MobilePageLoadingDots()
             }
         } else if isPastSetup, TVSavedAccountStore.shared.showsSelector {
             PhoneSavedProfilesScreen()

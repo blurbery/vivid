@@ -75,6 +75,18 @@ struct EmptyStateView: View {
     }
 }
 
+#if os(iOS)
+/// Only the indicator extends under the status strip and page controls.
+struct MobilePageLoadingDots: View {
+    var body: some View {
+        VividLoadingDots()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .ignoresSafeArea(.container)
+            .allowsHitTesting(false)
+    }
+}
+#endif
+
 /// The full-page loading screen: the animated mark over the page backdrop.
 struct LoadingView: View {
     var usesPageBackground: Bool = false

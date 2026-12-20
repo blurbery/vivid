@@ -137,7 +137,7 @@ struct MobileDetailPage: View {
                 Task { await session.model.loadDetail(contentId: contentId) }
             }
         } else {
-            Color.clear
+            MobilePageLoadingDots()
         }
     }
 

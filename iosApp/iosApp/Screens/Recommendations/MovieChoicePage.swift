@@ -14,6 +14,11 @@ struct MovieChoicePage: View {
     @Namespace private var scope
     @State private var playHadFocus = false
     @State private var pressed: TVDetailHeroFocus?
+    #else
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.layoutDirection) private var layoutDirection
+    @Environment(\.duoControlCorner) private var duoControlCorner
+    @State private var scrollState = PhoneDetailScrollState()
     #endif
 
     /// `play` carries when Play was pressed: the action runs in a task of
@@ -58,6 +63,25 @@ struct MovieChoicePage: View {
         .vividToolbarColorSchemeDark()
         .vividNavigationBarBackgroundHidden()
         .modifier(MobileTopScrollEdgeModifier())
+        .onChange(of: model.detail?.contentId) { scrollState.update(0) }
+        .toolbar(model.detail == nil ? .visible : .hidden, for: .navigationBar)
+        .overlay(alignment: .top) {
+            if let detail = model.detail {
+                if UIDevice.current.userInterfaceIdiom == .pad {
+                    VividSwipeBackEnabler().frame(width: 0, height: 0)
+                }
+                PhoneDetailTopChrome(
+                    title: detail.title,
+                    isScrollGlassEnabled: UIDevice.current.userInterfaceIdiom == .phone &&
+                        PhoneDuo.usesPhoneDetailLayout(horizontalSizeClass),
+                    scrollState: scrollState,
+                    // The navigation shell supplies Back in the Duo side strip.
+                    leadingSystemName: duoControlCorner == nil ? "chevron.left" : nil,
+                    leadingAccessibilityLabel: String(localized: "Back"),
+                    onLeadingTap: { dismiss() }
+                )
+            }
+        }
         #endif
         .onReceive(NotificationCenter.default.publisher(for: TokenStore.profileIdentityChanged).receive(on: RunLoop.main)) { _ in
             Task { await model.validateViewer() }
@@ -93,7 +117,7 @@ struct MovieChoicePage: View {
         #if os(tvOS)
         VividLoadingDots()
         #else
-        ProgressView()
+        MobilePageLoadingDots()
         #endif
     }
 
@@ -359,6 +383,27 @@ struct MovieChoicePage: View {
         .opacity(target == .watchlist && model.isSaving ? 0.55 : 1)
     }
     #else
+    // The hidden navigation bar can disable UIKit's interactive pop.
+    // A vertical scroll starting near the edge must stay on this suggestion.
+    private func backSwipe(width: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 12)
+            .onEnded { value in
+                let rtl = layoutDirection == .rightToLeft
+                let start = rtl ? width - value.startLocation.x : value.startLocation.x
+                let travel = rtl ? -value.translation.width : value.translation.width
+                guard start <= 24, travel >= 64, travel > 2 * abs(value.translation.height) else { return }
+                dismiss()
+            }
+    }
+
+    // Centre the actions between the two possible positions of the fixed
+    // Duo Back button so neither orientation lets Play scroll under it.
+    private func actionWidth(in width: CGFloat) -> CGFloat {
+        guard let corner = duoControlCorner else { return .infinity }
+        let clearance = corner.inset + PhoneDuo.stripControlWidth / 2 + PhoneDuo.ControlCorner.buttonSpacing
+        return max(0, width - 2 * clearance)
+    }
+
     private func result(_ detail: ItemDetail) -> some View {
         MobileDetailSurface(
             backdropUrl: detail.backdropUrl,
@@ -366,6 +411,11 @@ struct MovieChoicePage: View {
             isArtworkGlassEnabled: true
         ) {
             GeometryReader { proxy in
+                let viewport = CGSize(
+                    width: proxy.size.width + proxy.safeAreaInsets.leading + proxy.safeAreaInsets.trailing,
+                    height: proxy.size.height + proxy.safeAreaInsets.top + proxy.safeAreaInsets.bottom
+                )
+                let tabletHero = UIDevice.current.userInterfaceIdiom == .pad && horizontalSizeClass == .regular
                 ScrollView(.vertical, showsIndicators: false) {
                     MobileDetailHero(content: hero(detail)) {
                         VStack(spacing: 14) {
@@ -401,20 +451,28 @@ struct MovieChoicePage: View {
                                     }
                                 }
                             }
+                            .frame(maxWidth: actionWidth(in: proxy.size.width))
                             if model.saveFailed { Text("Couldn't save. Try again") }
                             filterMenu
                         }
                     } underOverview: {
                         EmptyView()
                     }
-                    .padding(.bottom, 40)
+                    // A single pick has no shelves to scroll through. Let the
+                    // iPad blur rise halfway, or the compact title bar finish fading in.
+                    .padding(.bottom, tabletHero ? viewport.height / 2 : 40)
+                    .frame(minHeight: tabletHero ? nil : viewport.height + MobileScrollChromeMetrics.maximumOffset,
+                           alignment: .top)
                 }
+                .ignoresSafeArea(edges: .top)
                 .coordinateSpace(.named("phone-detail-scroll"))
+                .reportsDetailScroll(to: scrollState)
+                .simultaneousGesture(
+                    backSwipe(width: proxy.size.width),
+                    isEnabled: UIDevice.current.userInterfaceIdiom == .phone && duoControlCorner == nil
+                )
                 .id(detail.contentId)
-                .environment(\.detailViewportSize, CGSize(
-                    width: proxy.size.width + proxy.safeAreaInsets.leading + proxy.safeAreaInsets.trailing,
-                    height: proxy.size.height + proxy.safeAreaInsets.top + proxy.safeAreaInsets.bottom
-                ))
+                .environment(\.detailViewportSize, viewport)
             }
         }
     }
@@ -461,6 +519,7 @@ struct MovieChoicePage: View {
         content.sourceTokens = MobileHeroRules.movieSourceTokens(detail)
         content.ageRating = MobileHeroRules.ageRating(detail)
         content.overview = detail.overview
+        content.parallax = true
         content.releaseFacts = MobileHeroRules.releaseFacts(year: detail.year, runtime: model.runtimeMinutes)
         content.factsTokens = content.releaseFacts
         content.headingTokens = [detail.type == "series" ? String(localized: "series.typeLabel", defaultValue: "Series") : String(localized: "Movie")]
