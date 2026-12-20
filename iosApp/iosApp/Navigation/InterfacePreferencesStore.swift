@@ -59,7 +59,8 @@ final class UICustomizationPreferences {
             storage: .shared,
             transport: VividUICustomizationTransport(),
             activeCacheKey: { liveIdentity().map(cacheKey(for:)) },
-            activeIdentity: { liveIdentity() }
+            activeIdentity: { liveIdentity() },
+            noteEdit: { VividCloudPreferences.noteSettingEdit($0, key: $1) }
         )
     }()
 
@@ -80,10 +81,15 @@ final class UICustomizationPreferences {
     @ObservationIgnored private let transport: any InterfaceSettingsTransport
     @ObservationIgnored private let activeCacheKey: @MainActor () -> String?
     @ObservationIgnored private let activeIdentity: @MainActor () -> HTTPRequestIdentity?
+    /// Told once a change or reset the person made is saved, so iCloud sync
+    /// dates it as theirs instead of taking another device's older value.
+    @ObservationIgnored private let noteEdit: @MainActor (HTTPRequestIdentity, SettingKey) -> Void
     @ObservationIgnored private var refreshGeneration = 0
     @ObservationIgnored private var editCount = 0
+    // A deleted profile can return with exactly the same request identity.
+    @ObservationIgnored private var editGenerations: [String: UUID] = [:]
     @ObservationIgnored private var queueTail: Task<Void, Never>?
-    @ObservationIgnored private var queuedOperations = 0
+    @ObservationIgnored private var queuedOperations: [String: Int] = [:]
     @ObservationIgnored private var keyErrors: [String: String] = [:]
     @ObservationIgnored private var refreshError: String?
     @ObservationIgnored private var loadedKey: String?
@@ -95,12 +101,14 @@ final class UICustomizationPreferences {
         transport: any InterfaceSettingsTransport,
         activeCacheKey: @escaping @MainActor () -> String?,
         activeIdentity: @escaping @MainActor () -> HTTPRequestIdentity?,
-        capabilityState: UICustomizationCapabilityState = .checking
+        capabilityState: UICustomizationCapabilityState = .checking,
+        noteEdit: @escaping @MainActor (HTTPRequestIdentity, SettingKey) -> Void = { _, _ in }
     ) {
         self.storage = storage
         self.transport = transport
         self.activeCacheKey = activeCacheKey
         self.activeIdentity = activeIdentity
+        self.noteEdit = noteEdit
         self.capabilityState = capabilityState
         loadDocument(for: activeCacheKey())
     }
@@ -172,7 +180,10 @@ final class UICustomizationPreferences {
             // one for the new identity, leaving this answer unused.
             if generation == refreshGeneration, edits == editCount, activeCacheKey() == target,
                capabilityState == .checking {
-                Task { await self.refresh() }
+                Task {
+                    guard generation == self.refreshGeneration else { return }
+                    await self.refresh()
+                }
             }
             return
         }
@@ -186,7 +197,7 @@ final class UICustomizationPreferences {
         writeDocument()
 
         // Edits made offline go first, so the server's values can't overwrite them.
-        guard await replayOutbox(context: EditContext(key: target, identity: identity), isStale: isStale) else { return }
+        guard await replayOutbox(context: editContext(key: target, identity: identity), isStale: isStale) else { return }
 
         let keys: [SettingKey] = [.navPrimaryMenu, .uiCardPresentation]
         do {
@@ -378,15 +389,23 @@ final class UICustomizationPreferences {
     private struct EditContext {
         let key: String
         let identity: HTTPRequestIdentity
+        let generation: UUID
+    }
+
+    private func editContext(key: String, identity: HTTPRequestIdentity) -> EditContext {
+        let generation = editGenerations[key] ?? UUID()
+        editGenerations[key] = generation
+        return EditContext(key: key, identity: identity, generation: generation)
     }
 
     private func editingContext() -> EditContext? {
         guard allowsEditing, let key = activeCacheKey(), let identity = validIdentity(for: key) else { return nil }
-        return EditContext(key: key, identity: identity)
+        return editContext(key: key, identity: identity)
     }
 
     private func isCurrent(_ context: EditContext) -> Bool {
-        activeCacheKey() == context.key && validIdentity(for: context.key) == context.identity
+        context.generation == editGenerations[context.key]
+            && activeCacheKey() == context.key && validIdentity(for: context.key) == context.identity
     }
 
     private func validIdentity(for key: String) -> HTTPRequestIdentity? {
@@ -409,13 +428,15 @@ final class UICustomizationPreferences {
     }
 
     private func queuePut(_ write: PendingWrite, for key: SettingKey, context: EditContext) {
-        enqueue { store in
+        enqueue(context) { store in
             guard store.isCurrent(context) else { return }
             do {
                 try await store.transport.putValue(
                     write.value, for: key, scope: .profileClient,
                     mutationId: write.mutationId, requestIdentity: context.identity
                 )
+                guard context.generation == store.editGenerations[context.key] else { return }
+                store.noteEdit(context.identity, key)
                 guard store.isCurrent(context) else { return }
                 if store.pendingWrites[key.rawValue]?.mutationId == write.mutationId {
                     store.pendingWrites[key.rawValue] = nil
@@ -465,7 +486,7 @@ final class UICustomizationPreferences {
 
     private func queueDelete(_ delete: PendingDelete, identity: String, for key: SettingKey, context: EditContext) {
         let scope: SettingScopeIdentity = delete.scope == .profileClient ? .profileClient : .profileDevice
-        enqueue { store in
+        enqueue(context) { store in
             guard store.isCurrent(context) else { return }
             do {
                 try await store.transport.deleteValue(for: key, scope: scope, requestIdentity: context.identity)
@@ -489,6 +510,7 @@ final class UICustomizationPreferences {
     ) async {
         guard pendingDeletes[identity]?.operationId == delete.operationId else { return }
         guard scope == .profileDevice else {
+            noteEdit(context.identity, key)
             pendingDeletes[identity] = nil
             writeDocument()
             setKeyError(key, nil)
@@ -539,16 +561,17 @@ final class UICustomizationPreferences {
     // MARK: Save queue
 
     /// Runs writes and deletes one at a time, in order.
-    private func enqueue(_ operation: @escaping @MainActor (UICustomizationPreferences) async -> Void) {
-        queuedOperations += 1
+    private func enqueue(_ context: EditContext, _ operation: @escaping @MainActor (UICustomizationPreferences) async -> Void) {
+        queuedOperations[context.key, default: 0] += 1
         isSaving = true
         let previous = queueTail
         queueTail = Task { [weak self] in
             await previous?.value
             guard let self else { return }
             await operation(self)
-            queuedOperations = max(0, queuedOperations - 1)
-            isSaving = queuedOperations > 0
+            guard editGenerations[context.key] == context.generation, let count = queuedOperations[context.key] else { return }
+            queuedOperations[context.key] = count > 1 ? count - 1 : nil
+            isSaving = !queuedOperations.isEmpty
         }
     }
 
@@ -635,6 +658,25 @@ final class UICustomizationPreferences {
 
     private static func deleteIdentity(_ rawKey: String, _ scope: SettingScope) -> String {
         "\(rawKey)|\(scope.rawValue)"
+    }
+
+    /// Removes the cached menu and cards of a removed profile, with any
+    /// write still queued for them, for every kind of device.
+    func forget(serverID: String, profileID: String) {
+        for family in ["mobile", "tablet", "tv"] {
+            let key = "\(Self.cachePrefix)\(serverID).\(profileID).\(family)"
+            editGenerations[key] = nil
+            if queuedOperations.removeValue(forKey: key) != nil, queuedOperations.isEmpty {
+                // The in-flight write still owns its place in the queue.
+                // Edits after a new sign-in must wait for it to finish.
+                isSaving = false
+            }
+            if loadedKey == key {
+                refreshGeneration += 1
+                loadDocument(for: nil)
+            }
+            storage.removeObject(forKey: key)
+        }
     }
 
     /// Silo now keeps its interface settings on the device, so menus cached

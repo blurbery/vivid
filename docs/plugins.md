@@ -205,6 +205,7 @@ Vivid itself only connects to MDBList.
   The individual episodes you finish are.
 - Marking something unwatched doesn't remove it from MDBList.
 - Disconnecting keeps your existing history and watchlist on MDBList.
+- Deleting the saved profile removes MDBList's sync position from the device, so the profile starts a fresh comparison if you add it again.
 
 ### If something goes wrong
 
@@ -275,6 +276,9 @@ This works with Silo, Emby and Jellyfin on iPhone, iPad and Apple TV.
 - It never moves a title Simkl already has as Watching, Completed, On Hold or Dropped back to Plan to Watch, and never removes a title you've watched any of.
 - Ratings, rewatches, live "now watching" scrobbling and custom lists aren't synced.
 - Disconnecting keeps your history and lists on Simkl.
+- Deleting the saved profile removes the sign-in from this device.
+  If Keychain can't delete it straight away, Vivid stops using it and tries again at the next launch or sync.
+  If you add the profile again and sign in before then, Vivid keeps the new sign-in.
 
 ### If something goes wrong
 
@@ -377,6 +381,9 @@ This works with Silo, Emby and Jellyfin on iPhone, iPad and Apple TV.
 - Marking something unwatched doesn't remove it from Trakt.
 - Ratings, rewatches, live "now watching" scrobbling, check-ins, collections and custom lists aren't synced.
 - Disconnecting keeps your history and watchlist on Trakt.
+- Deleting the saved profile removes the sign-in from this device.
+  If Keychain can't delete it straight away, Vivid stops using it and tries again at the next launch or sync.
+  If you add the profile again and sign in before then, Vivid keeps the new sign-in.
 
 ### If something goes wrong
 
@@ -477,7 +484,9 @@ It never asks for your OpenSubtitles username or password.
 You can queue the same film with different subtitles.
 A later pick for ordinary Play leaves those entries alone.
 Changing profiles, changing the API key or disconnecting invalidates the queued subtitle.</td></tr>
-    <tr><td><strong>Next time you watch</strong></td><td>Vivid remembers the subtitle you chose for each title (your 40 most recent), so it comes back when you play that title again. The Subtitles selector on the movie or episode page lists it as "OpenSubtitles · file name" with a tick, so you can see it's kept. It stays until you choose another subtitle, Off or Auto, or disconnect. Apple TV may clear these to free up space.</td></tr>
+    <tr><td><strong>Next time you watch</strong></td><td>Vivid remembers the subtitle you chose for each title (your 40 most recent), so it comes back when you play that title again. The Subtitles selector on the movie or episode page lists it as "OpenSubtitles · file name" with a tick, so you can see it's kept.
+It stays until you choose another subtitle, Off or Auto, disconnect OpenSubtitles or delete the saved profile.
+Apple TV may clear these to free up space.</td></tr>
   </tbody>
 </table>
 
@@ -494,6 +503,8 @@ This works with Silo, Emby and Jellyfin on iPhone, iPad and Apple TV.
 - Downloaded subtitles stay on your device.
   Nothing is uploaded to your server.
 - Disconnecting removes the key for this server and profile and forgets the subtitle Vivid remembered for each title.
+  Disconnecting on another device or deleting the saved profile clears the selection here too.
+  Files can remain on the device if removal fails.
 - Subtitles your Silo server stores for a file (downloaded, uploaded or made by Silo's AI) don't need the plugin.
   They're listed in the Subtitles menus with the file's own tracks.
 

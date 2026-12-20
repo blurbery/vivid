@@ -78,6 +78,16 @@ final class DownloadSettings {
         keepsWatchedDownloads = defaults.bool(forKey: key(Key.keepWatched))
     }
 
+    /// Removes the preferences saved for one profile, when its saved profile
+    /// is removed. The plain keys and other profiles' stay. When it is the
+    /// profile loaded, the plain keys' values are shown again.
+    func forget(scope removed: String) {
+        for bare in [Key.wifiOnly, Key.deleteWatched, Key.limitGB, Key.keepUnwatched, Key.order, Key.keepWatched] {
+            defaults.removeObject(forKey: "downloads.profile.\(removed).\(bare)")
+        }
+        if scope == removed { load(scope: nil) }
+    }
+
     private func key(_ bare: String) -> String {
         guard let scope else { return bare }
         return "downloads.profile.\(scope).\(bare)"

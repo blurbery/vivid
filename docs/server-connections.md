@@ -169,6 +169,8 @@ The rows appear only when all of these hold; otherwise Top Shelf shows static Vi
 
 - The active saved profile is signed in and has no PIN.
 - Vivid remembers the viewing profile for this server and account, the profile launch behaviour doesn't ask on every launch, its time-away lock hasn't expired, and no profile choice is pending.
+  Settings no longer offers a launch behaviour, and every cold launch that reaches startup routing sets it back to automatic.
+  The two launch checks only matter for a choice saved by an earlier version, which Top Shelf, the widgets and Spotlight still honour until Vivid is next opened.
 - On Silo, the viewing profile has no PIN.
   Vivid saves the account's profile list, and which profiles have a PIN, each time it reads it (on launch, sign-in, profile selection, server switches and Settings alike), and Top Shelf stays static until it has.
   A profile that was chosen with a PIN never appears, even though Vivid itself can reopen it.
@@ -807,7 +809,8 @@ To remove one, touch and hold it (press and hold on Apple TV), then choose Remov
 
 Only the text is kept, up to 100 characters, in the app's standard defaults on this device (on Apple TV, for the native tvOS user).
 The list isn't synced through iCloud or sent anywhere, though running a saved search again sends it like any other search, and each saved profile only sees its own.
-Deleting a saved profile removes its searches, and a profile deleted on another device loses them the next time Search opens.
+Deleting a saved profile clears its searches on this device and on other devices when they receive the deletion.
+When Search opens, it also clears any searches left behind for profiles that are no longer saved.
 
 The list is in [RecentSearches](../iosApp/iosApp/Screens/Search/RecentSearches.swift) and is shown by [SearchView](../iosApp/iosApp/Screens/Search/SearchPage.swift).
 `RecentSearchesTests` cover the order, the limit, repeats and that profiles keep their own searches.
@@ -863,14 +866,31 @@ Deleting a saved account on mobile or Apple TV writes a dated tombstone, whether
 Every device applies that tombstone before uploading its local accounts, which prevents a stale iPhone, iPad or Apple TV from adding the deleted account back.
 The saved server remains when another saved account still references it.
 Deletion reaches another device at its next successful iCloud sync; an offline device may retain the card until then.
+Deleting a saved profile, on this device or another, also removes what only this device kept for it.
+That is its recent searches, the subtitle choices remembered from OpenSubtitles, MDBList's sync position, the settings rows Vivid keeps on the device for its Emby or Jellyfin user, the cached top menu and cards with any change still waiting to be sent, Vivid's on-device interface settings for a Silo profile, what sync last observed for the profile's settings, and the player and download preferences saved for it on this device.
+The last five are kept per server and profile, so they stay while another saved card uses the same server and profile.
+The player and download preferences are found by the server's main address, so they are removed only while the server is still saved.
+Downloaded media, Apple TV's shared skip-marker switch and the settings saved without a profile are not touched.
+If an earlier version saved a shared Auto-Play Next Episode choice, Vivid keeps the default of On for the removed profile so it cannot import the old choice again.
+Deleting a profile or disconnecting OpenSubtitles clears its remembered selections when the change arrives, even for an inactive profile.
+Files can remain on the device if removal fails.
+On iPhone and iPad, signing out, deleting the active profile or receiving either change from another device stops that profile's transfers.
+Vivid pauses unfinished downloads so they won't restart when you sign back in, and clears episodes still waiting for a free slot on Silo.
+If Vivid cannot read or save the download list, it keeps a flag for that server and profile on this device and retries the pause before loading the list.
+A profile activated during cleanup gets a fresh download check when the switch finishes.
+Files already downloaded stay, and switching profiles still lets running downloads finish.
 Removing a server also records a server deletion, so profiles held only on another device are removed when they next sync.
 Vivid resets the saved Home layouts for deleted profiles found only in the vault before dropping their account records.
 Only entering credentials again after the deletion can deliberately restore that same server/user identity.
 A sign-in made while a sync is already running is kept: that sync skips the newly added account, and the next sync retires the deletion.
 Removing the app does not delete the private CloudKit vault or accounts from the user’s other devices; it removes data held by that installation.
 
-The encrypted private iCloud vault syncs saved accounts, their servers' [extra addresses](#extra-server-addresses), sessions, optional Vivid PINs, profile order, shared browsing/navigation/metadata/download preferences, saved Home row names, libraries, filters and sort orders, Home layout and row revision IDs, creation counters, [Emby and Jellyfin watchlists](#emby-and-jellyfin-watchlists) and configured Seerr, MDBList and OpenSubtitles credentials.
+The encrypted private iCloud vault syncs saved accounts, their servers' [extra addresses](#extra-server-addresses), sessions, optional Vivid PINs, profile order, shared browsing/navigation/metadata preferences, saved Home row names, libraries, filters and sort orders, Home layout and row revision IDs, creation counters, [Emby and Jellyfin watchlists](#emby-and-jellyfin-watchlists) and configured Seerr, MDBList and OpenSubtitles credentials.
 Shared preferences and connections belong to the matching server account and viewing profile, not to every account using the same Apple iCloud login.
+Download preferences are not synced.
+The six Downloads settings (Wi-Fi only, episodes to keep, delete watched episodes, storage limit, keep watched downloads and the Downloads sort order) are saved in the device's defaults, per profile, by `DownloadSettings`.
+The settings contract's three `downloads.*` keys are a separate, client-local set that servers don't store and no Vivid control writes, so they stay at their defaults and no row for them reaches the vault.
+The shared-settings capture still asks for them with the other non-playback keys, and would save a stored row if a server ever returned one.
 They include the order of the Library tab's row of libraries, saved per server and profile and synced the same way as Home sections.
 Another device picks a new order up on its next launch or when the app returns to the foreground, not live; the last change wins, and a library added later appears at the end.
 Syncing that order between devices has not been tested.
@@ -878,6 +898,35 @@ The Calendar's Trending filter syncs per server and profile, while the lists sta
 Before fetching iCloud records, Vivid notes each filter's local edit count.
 It captures the preferences again after each fetch, keeping the original counts through save conflicts.
 After applying account changes, Vivid reads each remaining filter again before merging.
+Every other synced default is read again at the same point, so one changed or reset while the sync waited is dated then and isn't replaced by another device's value.
+A change that ends on the value the sync first read can't be told from no change, except for the Trending filter, which counts its edits.
+The Tab Bar switches (Downloads, Calendar and swapping Search with Profile) are saved in the standard defaults only, so sync reads that copy first and brings the App Group copy back in step.
+The top menu and card presentation are kept per kind of device: iPhone, iPad and Apple TV each have their own vault entry, named with the device family.
+The entry older builds shared between every kind of device is read once, to seed a family that has no entry yet and no different menu of its own, and is never written again.
+A difference from an older build's last observation doesn't count as a new edit, as that build may have read a device override.
+A device's own override of the menu or cards stays on that device: it isn't uploaded as the family's value, and a value from the vault never replaces it.
+A menu or card change is marked when it is saved, so it is dated as an edit even on a profile whose settings this device hasn't read before.
+If a save finishes while sync is reading settings, Vivid skips the affected row and keeps the edit marked for the next read.
+On Silo the menu and cards are read apart from the server's settings, so they still sync while the Silo server is unreachable or answers with an error.
+A preference that arrives before its saved profile does (for example while the household record can't be read) stays in the vault and out of the device's own ledger until the profile is saved here, then it is applied.
+It is never read as deleted in between.
+A device that holds only some of the saved profiles keeps the others' places, even when moving a newly added profile.
+A device with no saved profiles leaves the order for older builds and the order that includes household members untouched during capture.
+When a profile is deleted, Vivid removes it from the winning order without changing the date of the last move.
+Seerr, MDBList and OpenSubtitles connections change in the vault only when someone connects or disconnects.
+A connection Keychain can't return is never taken as a disconnect, and connecting or disconnecting does nothing when the current value can't be read first.
+If Keychain accepts a Seerr login but refuses both the sync record and the attempt to undo the save, Vivid marks that login for deletion.
+It keeps the rejected login out of both Seerr and iCloud, and can restore the previous connection from the sync record.
+A saved profile is left out of a sync's upload while its session or PIN can't be read, its session can't be decoded, or it counts as signed in or PIN-protected with nothing stored, so iCloud keeps its copy and other devices keep their session and PIN.
+The next sync tries again.
+Vivid builds each upload from the same checked session and PIN reads, including PINs saved before the profile had a PIN flag.
+A new sign-in still protects a profile from an older deletion until the main or household record holds that sign-in date or a later one.
+When a profile is deleted, signed out or loses its PIN on another device and Keychain refuses to delete the session or PIN here, Vivid stops using the item and retries the deletion at the next launch or sync.
+The same applies to a Simkl or Trakt sign-in that can't be deleted with its profile.
+Vivid records the item's Keychain name in the app's defaults and, if it can read the value, a SHA-256 digest of that value.
+If the value is unreadable, Vivid records a random deletion ID instead of a digest.
+A replacement saved in Keychain carries that ID, so an interrupted save cannot make the next retry delete the replacement.
+Saving a new sign-in or PIN under the same name cancels the pending deletion, even when Vivid couldn't read the old value.
 A different value since the latest capture or a changed count since the first gives the local filter a fresh timestamp, even if the viewer changed it back.
 A second Silo account has its own settings; an Emby account does not inherit a Silo account’s keys or settings.
 Plugin reads and edits pause while the active server/profile does not match the selected saved account.
@@ -1046,7 +1095,9 @@ The chosen file is also kept for that title and file version on this device, for
 While an OpenSubtitles file is the main subtitle, Subtitle Delay (at the top of the iPhone and iPad Subtitles popover, and in the Apple TV subtitle and sync panels) sets that file's own offset, up to 10 seconds either way, and the offset is kept with the remembered file; other subtitles keep the normal delay, and a different file starts at zero.
 Apple TV offers 100 ms steps within 2 seconds and 500 ms steps beyond.
 Apple TV keeps these in Caches, so tvOS may clear them to free space, in which case the title falls back to its normal subtitle choice.
-Choosing another subtitle, Off or Auto forgets it, and disconnecting removes them all.
+Choosing another subtitle, Off or Auto forgets the file for that title.
+Disconnecting OpenSubtitles or deleting the saved profile clears its selections here and on other devices when they sync.
+Vivid tries to remove the files, but they can remain on a device if removal fails.
 Live account downloads, subtitle timing and external playback routes still require device verification.
 
 Connect validates the API key and shows Connected without waiting for watchlist work.
@@ -1097,7 +1148,8 @@ The app registration has no client secret, so its client ID is public; the devic
 Simkl's 7-day access token and 180-day sliding refresh token stay in this device's Keychain, scoped to the server account and profile, and are not in the iCloud vault: each refresh ends the previous access token, so devices sharing one grant would keep cutting each other off.
 Each device signs in separately.
 Tokens refresh 12 hours before they expire, or once after a 401; a refused refresh ends the local sign-in and keeps the sync checkpoint for the same Simkl account.
-Disconnect, and removing the saved account, revoke the grant (best effort) and delete the tokens.
+Disconnecting or removing the saved account deletes the tokens and tries to revoke the grant.
+If Keychain refuses deletion during account removal, Vivid stops using the tokens and retries at the next launch or sync.
 
 Simkl sync follows Simkl's activity-gated pattern.
 Each check reads `/sync/activities` first and stops there when nothing has moved.
@@ -1140,13 +1192,15 @@ Vivid's Trakt registration isn't committed.
 The `VIVID_TRAKT_CLIENT_ID` and optional `VIVID_TRAKT_CLIENT_SECRET` build settings, empty in `iosApp/Signing/Vivid.xcconfig` and `iosApp/Signing/VividTV.xcconfig` and set in the ignored `iosApp/Signing/Local.xcconfig`, reach the app as the `VividTraktClientID` and `VividTraktClientSecret` Info.plist keys.
 Refresh also sends `redirect_uri` `urn:ietf:wg:oauth:2.0:oob`, so the Trakt app must list that redirect URI.
 While the client ID is empty, `TraktApp.isAvailable` is false: the plugin and Trakt's card and notice in Settings > About > Acknowledgements are hidden, and sign-in and sync do nothing, so CI and contributor builds need no setting and don't claim to use Trakt.
-Removing a saved account still runs `TraktSyncStore.forget`, which deletes any Trakt token, sync checkpoint and cached watchlist kept for it; without a client ID the revoke request is refused before it reaches Trakt.
+Removing a saved account still runs `TraktSyncStore.forget`, which clears the sync checkpoint and cached watchlist and tries to delete the tokens.
+Without a client ID the revoke request is refused before it reaches Trakt.
 The values end up in the built app, as any native app's would, so they're kept out of the repository rather than secret from a shipped build.
 The access and refresh tokens stay in this device's Keychain, scoped to the server account and profile, and are not in the iCloud vault: Trakt replaces the refresh token on every refresh, so devices sharing one grant would keep cutting each other off.
 Each device signs in separately.
 Expiry comes from Trakt's `expires_in`, counted from `created_at` when the device's clock is within a day of it.
 Tokens refresh an hour before they expire, or once after a 401, one refresh at a time, and the new pair is saved before it's used; a refused refresh ends the local sign-in and keeps the sync checkpoint for the same Trakt account.
-Disconnect, and removing the saved account, revoke the grant through `POST /oauth/revoke` (best effort) and delete the tokens.
+Disconnecting or removing the saved account deletes the tokens and tries to revoke the grant through `POST /oauth/revoke`.
+If Keychain refuses deletion during account removal, Vivid stops using the tokens and retries at the next launch or sync.
 
 Trakt sync reads `GET /sync/last_activities` first, and reads the watchlist (`GET /sync/watchlist/movies` and `/sync/watchlist/shows`, following Trakt's pages) only on the first check or when `movies.watchlisted_at`, `shows.watchlisted_at` or `watchlist.updated_at` moved.
 A reply that's empty, or missing more than a quarter of the cached watchlist (and more than five titles), is read once more before it's used.

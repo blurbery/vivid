@@ -27,9 +27,9 @@ extension DownloadManager {
             let data = try? Data(contentsOf: resumeURL)
             DownloadEngine.Disk.remove(resumeURL)
             record.resumeDataFilename = nil
-            if let data, !data.isEmpty {
+            if let data, !data.isEmpty, let task = resumeTransfer(from: data, forRecord: id) {
                 // A resumed transfer reports nothing and holds no background time.
-                record.taskIdentifier = transfers.resume(from: data, description: transferTag(forRecord: id))
+                record.taskIdentifier = task
                 record.localStatus = .downloading
                 file.records[id] = record
                 persist()
@@ -41,6 +41,22 @@ extension DownloadManager {
         file.records[id] = record
         persist()
         launchPreparation(id)
+    }
+
+    /// Continues a transfer from its resume data. Nil when the saved request
+    /// allows mobile data and Download over Wi-Fi only is now on: the
+    /// download then starts again with a request made under the setting.
+    private func resumeTransfer(from data: Data, forRecord id: String) -> Int? {
+        let resumed = transfers.resume(
+            from: data, description: transferTag(forRecord: id), allowsCellular: transfersMayUseCellular()
+        )
+        switch resumed {
+        case let .started(task):
+            return task
+        case let .refused(task):
+            intentionalCancels.insert(task)
+            return nil
+        }
     }
 
     /// Replaces any running preparation of the record with a new one.
@@ -96,7 +112,7 @@ extension DownloadManager {
                 throw DownloadError.fileURLUnavailable
             }
             let request = try await DownloadEngine.TransferRequest.make(
-                url: url, allowsCellular: !DownloadSettings.shared.wifiOnlyTransfers, expected: identity
+                url: url, allowsCellular: transfersMayUseCellular(), expected: identity
             )
             guard isCurrent(), var record = file.records[id] else { return }
             record.taskIdentifier = transfers.start(request, description: transferTag(forRecord: id))
@@ -361,12 +377,14 @@ extension DownloadManager {
     private func restart(_ retry: DownloadEngine.HeldRetry) {
         let id = retry.recordId
         guard var record = file.records[id] else { return }
-        if let data = retry.resumeData {
-            record.taskIdentifier = transfers.resume(from: data, description: transferTag(forRecord: id))
+        if let data = retry.resumeData, let task = resumeTransfer(from: data, forRecord: id) {
+            record.taskIdentifier = task
             record.localStatus = .downloading
             file.records[id] = record
             persist()
         } else {
+            // A refused resume starts again from the beginning.
+            if retry.resumeData != nil { record.bytesDownloaded = 0 }
             record.localStatus = .fetchingAssets
             file.records[id] = record
             persist()

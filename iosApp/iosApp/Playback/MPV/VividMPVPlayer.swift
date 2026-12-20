@@ -61,6 +61,10 @@ final class VividMPVPlayer: NSObject, ObservableObject {
     // MARK: Settings the controller sets
 
     var backgroundPlaybackEnabled = true
+    /// Whether leaving the app pauses this video: Background Playback is
+    /// off and Picture in Picture isn't showing it. Read when the app is
+    /// backgrounded, never before.
+    var pausesWhenBackgrounded: Bool { !backgroundPlaybackEnabled && !pictureInPictureActive }
     var pictureInPictureActive = false {
         didSet { pictureInPictureDidChange() }
     }

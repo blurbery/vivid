@@ -650,3 +650,26 @@ private final class MDBListStubProtocol: URLProtocol {
     }
     override func stopLoading() {}
 }
+
+extension MDBListClientTests {
+    /// Removing a saved profile removes MDBList's sync position for it:
+    /// both checkpoints and the import records older versions left. Another
+    /// profile's stay.
+    @MainActor
+    func testRemovingAProfileForgetsItsMDBListSyncPosition() throws {
+        let name = "mdblist-forget-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        addTeardownBlock { UserDefaults().removePersistentDomain(forName: name) }
+        let stems = ["vivid.mdblist.history.v1.", "vivid.mdblist.watchlist.v1.", "vivid.mdblist.imports.v1."]
+        func keys(_ scope: String) -> [String] { stems.map { $0 + scope } + ["vivid.mdblist.imports.v1." + scope + ".ignored"] }
+        for key in keys("removed") + keys("sibling") { defaults.set(Data([1]), forKey: key) }
+
+        MDBListSyncStore.forget(scope: "removed", defaults: defaults)
+
+        for key in keys("removed") { XCTAssertNil(defaults.object(forKey: key), key) }
+        for key in keys("sibling") { XCTAssertNotNil(defaults.object(forKey: key), key) }
+        // Running it again changes nothing.
+        MDBListSyncStore.forget(scope: "removed", defaults: defaults)
+        for key in keys("sibling") { XCTAssertNotNil(defaults.object(forKey: key), key) }
+    }
+}

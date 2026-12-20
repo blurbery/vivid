@@ -56,7 +56,7 @@ struct OpenSubtitlesSettingsView: View {
     private var status: String {
         busy ? String(localized: "Connecting…") : store.isConnected ? String(localized: "Connected") : String(localized: "Not connected")
     }
-    private var footer: String { String(localized: "Your key is stored in Keychain and syncs through Vivid’s encrypted iCloud vault for the matching server account and profile. Downloads use OpenSubtitles’ quota. The subtitle you choose stays on this device for that title (your 40 most recent), so it comes back when you resume, until you choose another, Off or Auto, or disconnect. Apple TV may clear it to free space. Nothing is uploaded to your media server.") }
+    private var footer: String { String(localized: "Your key is stored in Keychain and syncs through Vivid’s encrypted iCloud vault for the matching server account and profile. Downloads use OpenSubtitles’ quota. The subtitle you choose stays on this device for that title (your 40 most recent), so it comes back when you resume, until you choose another subtitle, Off or Auto, disconnect OpenSubtitles or delete the saved profile. Apple TV may clear it to free space. Nothing is uploaded to your media server.") }
     private var keyField: some View {
         SecureField("OpenSubtitles API key", text: $key).textInputAutocapitalization(.never).autocorrectionDisabled().disabled(busy)
     }

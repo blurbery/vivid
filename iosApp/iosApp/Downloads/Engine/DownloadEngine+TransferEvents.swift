@@ -194,7 +194,7 @@ extension DownloadManager {
     /// A transfer that finished after a server or profile switch is saved
     /// into its own scope's file instead of being thrown away.
     private func otherScopeFinished(task: Int, staged: URL, status: Int, tag: DownloadTaskTag, scope: DownloadScope) {
-        Task { @MainActor in
+        enqueueStoreChange { [self] in
             var state = await DownloadEngine.Store.shared.load(scope)
             if currentScope == scope {
                 redeliver(.finished(task: task, staged: staged, status: status, tag: tag))
@@ -227,7 +227,7 @@ extension DownloadManager {
     }
 
     private func otherScopeFailed(task: Int, resumeData: Data?, tag: DownloadTaskTag, scope: DownloadScope) {
-        Task { @MainActor in
+        enqueueStoreChange { [self] in
             var state = await DownloadEngine.Store.shared.load(scope)
             // Back in that scope already: the next reconcile queues it again.
             guard currentScope != scope, var record = state.records[tag.recordId], record.taskIdentifier == task else { return }

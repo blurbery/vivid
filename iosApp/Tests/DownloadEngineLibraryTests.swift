@@ -29,6 +29,80 @@ final class DownloadEngineLibraryTests: XCTestCase {
         ))
     }
 
+    // MARK: Profile scope
+
+    private static let profileA = DownloadScope(serverId: "server-a", profileId: "profile-a")
+    private static let profileB = DownloadScope(serverId: "server-a", profileId: "profile-b")
+
+    /// Remove All Downloads acts only on the loaded downloads of the profile
+    /// it was confirmed for: not while the next profile's file is read, and
+    /// not after the profile or server changed.
+    func testRemoveAllOnlyRemovesTheConfirmedProfilesLoadedDownloads() {
+        let ids = ["download-1", "download-2"]
+        typealias Check = DownloadEngine.ScopeCheck
+        let a = Self.profileA, b = Self.profileB
+
+        // Loaded, active and unchanged since the confirmation.
+        let loaded = Check.loadedScope(current: a, loading: nil)
+        XCTAssertEqual(loaded, a)
+        XCTAssertEqual(Check.removeAllIds(confirmedFor: a, loaded: loaded, active: a, recordIds: ids), ids)
+
+        // The profile changed before the page opened or before the
+        // confirmation was accepted, and the new profile's file is loaded.
+        XCTAssertEqual(Check.removeAllIds(confirmedFor: a, loaded: b, active: b, recordIds: ids), [])
+        // The same profile id on another server is another scope.
+        let otherServer = DownloadScope(serverId: "server-b", profileId: "profile-a")
+        XCTAssertEqual(Check.removeAllIds(confirmedFor: a, loaded: otherServer, active: otherServer, recordIds: ids), [])
+
+        // The new profile's file is still being read: nothing is loaded, so
+        // nothing is offered or removed for either profile.
+        let loading = Check.loadedScope(current: b, loading: b)
+        XCTAssertNil(loading)
+        XCTAssertEqual(Check.removeAllIds(confirmedFor: a, loaded: loading, active: b, recordIds: ids), [])
+        XCTAssertEqual(Check.removeAllIds(confirmedFor: b, loaded: loading, active: b, recordIds: ids), [])
+
+        // The profile changed while the confirmed profile's downloads were
+        // still the loaded ones.
+        XCTAssertEqual(Check.removeAllIds(confirmedFor: a, loaded: a, active: b, recordIds: ids), [],
+                       "Another profile became active")
+        XCTAssertEqual(Check.removeAllIds(confirmedFor: a, loaded: a, active: nil, recordIds: ids), [],
+                       "Signed out or no profile")
+
+        // Signed out or no profile.
+        XCTAssertNil(Check.loadedScope(current: nil, loading: nil))
+        XCTAssertEqual(Check.removeAllIds(confirmedFor: a, loaded: nil, active: nil, recordIds: ids), [])
+    }
+
+    /// The Used total comes only from the newest scan of the current profile.
+    func testAnOlderStorageScanFinishingLastCannotWin() {
+        // A slow scan of profile A finishes after the switch to profile B.
+        var scans = DownloadEngine.StorageScans()
+        let slowA = scans.begin(Self.profileA)
+        scans.invalidate()
+        let scanB = scans.begin(Self.profileB)
+        XCTAssertTrue(scans.accepts(scanB, currentScope: Self.profileB))
+        XCTAssertFalse(scans.accepts(slowA, currentScope: Self.profileB), "Another profile's scan")
+
+        // Two scans of one profile finish out of order.
+        scans = DownloadEngine.StorageScans()
+        let older = scans.begin(Self.profileA)
+        let newer = scans.begin(Self.profileA)
+        XCTAssertTrue(scans.accepts(newer, currentScope: Self.profileA))
+        XCTAssertFalse(scans.accepts(older, currentScope: Self.profileA), "An older scan finishing last")
+
+        // Away to profile B and back: the scan from before the switch is old.
+        scans = DownloadEngine.StorageScans()
+        let before = scans.begin(Self.profileA)
+        scans.invalidate()
+        scans.invalidate()
+        XCTAssertFalse(scans.accepts(before, currentScope: Self.profileA), "A scan from before the switch")
+        let after = scans.begin(Self.profileA)
+        XCTAssertTrue(scans.accepts(after, currentScope: Self.profileA))
+
+        // Signed out while a scan runs.
+        XCTAssertFalse(scans.accepts(after, currentScope: nil))
+    }
+
     // MARK: Preferences
 
     func testPreferencesStayWithTheirProfile() throws {

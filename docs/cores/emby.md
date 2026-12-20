@@ -236,6 +236,7 @@ blurbery checked the receiver session against an Emby server with an Apple TV 4K
 
 Vivid’s Emby preferences are scoped per server and native user.
 Eligible shared preferences can sync through the private iCloud vault; playback and subtitle settings stay device-local.
+Deleting the saved profile removes the preferences kept on the device for that server and user.
 These are Vivid preferences, not a claim that Emby synchronises them between its own clients.
 The shared player exposes embedded subtitles, text subtitle files Emby keeps beside the media (SRT, VTT, ASS and SSA) and device-local caption preferences.
 Those files are fetched with the account's request headers, and redirects are refused so credentials never follow them elsewhere.

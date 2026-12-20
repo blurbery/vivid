@@ -48,6 +48,9 @@ extension AppRootModel {
     }
 
     func activeProfileChanged() async {
+        // First, and before anything waits: the theme music, a details page
+        // and the next player all read these for the new profile.
+        playerSettings().reloadIfScopeChanged()
         #if os(iOS)
         episodeAlertsSessionChanged()
         #endif
@@ -56,6 +59,11 @@ extension AppRootModel {
         HomeScreenSurfaces.viewerMayHaveChanged()
         #endif
         guard router.authState == .authenticated else { return }
+        #if os(iOS)
+        // A profile change on the same server changes neither the sign-in
+        // state nor the server, so the downloads follow it from here.
+        Task { await DownloadManager.shared.onAppActive() }
+        #endif
         await UICustomizationPreferences.shared.refresh()
     }
 
@@ -65,6 +73,9 @@ extension AppRootModel {
         // requests back; nothing server-scoped may run before it commits.
         guard await HTTPClient.shared.waitForRequestDispatchOpen(), !Task.isCancelled else { return }
         await TokenStore.shared.switchActiveServer(serverId: ServerRegistry.shared.activeServerId ?? "")
+        // The settings are kept per server too, and a profile can carry the
+        // same ID on both.
+        playerSettings().reloadIfScopeChanged()
         #if os(iOS)
         HomeScreenSurfaces.viewerMayHaveChanged()
         #endif
@@ -247,7 +258,19 @@ extension AppRootModel {
             // the credentials this event is about.
             guard await TokenStore.shared.shouldConsumeSessionExpiryEvent(event) else { return }
             #if os(iOS)
-            DownloadManager.shared.clearForSignOut()
+            let downloads = DownloadManager.shared
+            // Expiry already cleared the token store's profile. Prefer the
+            // saved card if the manager hasn't caught up with a switch yet.
+            let server = event.account.serverId
+            let scope: DownloadScope?
+            if let card = TVSavedAccountStore.shared.activeAccount, card.serverID == server,
+               let profile = card.profile?.id, !profile.isEmpty {
+                scope = DownloadScope(serverId: server, profileId: profile)
+            } else {
+                scope = downloads.currentScope?.serverId == server ? downloads.currentScope : nil
+            }
+            await downloads.clearForSignOut(scope: scope)
+            guard await TokenStore.shared.shouldConsumeSessionExpiryEvent(event) else { return }
             #endif
             TVSavedAccountStore.shared.sessionExpired(serverID: event.account.serverId)
             router.expiredSession()

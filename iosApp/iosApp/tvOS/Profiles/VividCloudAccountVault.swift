@@ -181,6 +181,34 @@ enum VividCloudAccountOrder {
         return (legacy, accounts.map { VividCloudAccountIdentity.key(for: $0) })
     }
 
+    /// The order to keep for the profiles saved on this device, given the
+    /// order iCloud already holds. A device may hold only some of the
+    /// profiles (it saves at most eight, and the household record can be
+    /// unreadable), so a profile it doesn't know keeps its place and the
+    /// known ones fill the remaining places in this device's order. With
+    /// nothing moved here, the stored order comes back unchanged.
+    static func preserving(local: [String], stored: [String]?) -> [String] {
+        guard let stored else { return local }
+        let known = Set(local)
+        // A new profile can already have been moved ahead of an existing one.
+        var remaining = local[...]
+        let placed = stored.map { known.contains($0) ? (remaining.popFirst() ?? $0) : $0 }
+        return placed + remaining
+    }
+
+    /// ``values(for:)`` with the profiles this device doesn't hold kept in
+    /// place. The full order goes only once every profile in it is known
+    /// here and none of them is a household member.
+    static func values(for accounts: [TVSavedAccount], storedLegacy: [String]?,
+                       storedFull: [String]?) -> (legacy: [String], full: [String]?) {
+        let local = values(for: accounts)
+        let legacy = preserving(local: local.legacy, stored: storedLegacy)
+        if let full = local.full { return (legacy, preserving(local: full, stored: storedFull)) }
+        guard let storedFull,
+              !Set(storedFull).isSubset(of: local.legacy) else { return (legacy, nil) }
+        return (legacy, preserving(local: local.legacy, stored: storedFull))
+    }
+
     /// The full order positions every profile. The legacy order, which an
     /// older build may have changed since, then decides the order of the
     /// original profiles within the places they hold.

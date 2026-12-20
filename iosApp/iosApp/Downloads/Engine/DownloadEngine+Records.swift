@@ -7,6 +7,14 @@ struct DownloadScope: Equatable, Sendable {
     let serverId: String
     let profileId: String
 
+    /// The active server and the profile id as saved at this moment, read
+    /// without suspending. Nil when either is missing.
+    @MainActor static func activeNow(defaults: SharedDefaults = .shared) -> DownloadScope? {
+        guard let serverId = ServerRegistry.shared.activeServerId, !serverId.isEmpty,
+              let profileId = defaults.string(forKey: SharedStorage.profileIdKey), !profileId.isEmpty else { return nil }
+        return DownloadScope(serverId: serverId, profileId: profileId)
+    }
+
     /// The active server and the token store's profile, empty when absent.
     @MainActor static func current() async -> DownloadScope {
         let serverId = ServerRegistry.shared.activeServerId ?? ""
@@ -273,6 +281,20 @@ struct DownloadStoreFile: Codable, Sendable {
     var progressBootstrap: DownloadEngine.SnapshotStage?
     var pendingServerDeletes: [String]?
     var waitingDownloads: [WaitingDownload]? = nil
+
+    /// Keep the rows so reconciliation cannot rediscover them as new
+    /// downloads. Only an explicit resume should start them again.
+    mutating func stopForSignOut() -> Set<Int> {
+        var tasks = Set<Int>()
+        for (id, var record) in records where record.localStatus.isActive {
+            if let task = record.taskIdentifier { tasks.insert(task) }
+            record.taskIdentifier = nil
+            record.localStatus = .paused
+            records[id] = record
+        }
+        waitingDownloads = nil
+        return tasks
+    }
 
     enum CodingKeys: String, CodingKey {
         case version, records, subscriptions, capability, capabilityFetchedAt, progressQueue, progressCursor
