@@ -475,14 +475,14 @@ final class ManagedStreamReaderTests: XCTestCase {
                 }
                 let player = VividMPVPlayer()
                 let source = VividManagedStreamSource(url: url, headers: [:], isEmbyOrJellyfin: provider) { nil }
-                player.managedSource = source
+                player.debugAttachManagedSource(source)
                 let reader = VividManagedStreamReader(source: source, session: session, chunkSize: 1 << 20)
                 XCTAssertEqual(reader.open(), !opening)
                 if opening {
-                    player.event("end-file", data: ["error": -13], token: player.generation)
+                    player.debugReceiveEvent("end-file", data: ["error": -13])
                 } else {
                     XCTAssertNil(readAll(reader))
-                    player.property("eof-reached", value: true, token: player.generation)
+                    player.debugReceiveProperty("eof-reached", value: true)
                     try await Task.sleep(for: .milliseconds(400))
                 }
                 XCTAssertTrue(model.isExpiredPlaybackSessionSource(player.errorInfo))
@@ -515,9 +515,9 @@ final class ManagedStreamReaderTests: XCTestCase {
         }
         let player = VividMPVPlayer()
         let source = VividManagedStreamSource(url: url, headers: [:], isEmbyOrJellyfin: true) { nil }
-        player.managedSource = source
+        player.debugAttachManagedSource(source)
         XCTAssertFalse(VividManagedStreamReader(source: source, session: session).open())
-        player.event("end-file", data: ["error": -13], token: player.generation)
+        player.debugReceiveEvent("end-file", data: ["error": -13])
         XCTAssertEqual(player.errorInfo?.kind, .softwarePipelineFailed)
     }
 

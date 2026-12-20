@@ -387,6 +387,12 @@ extension VividMPVPlayer {
     func debugReceiveEvent(_ name: String, data: [String: Any]? = nil) {
         event(name, data: data, token: generation)
     }
+
+    /// Attaches a managed stream source to the current load, as opening one
+    /// through the managed reader does, without opening a source.
+    func debugAttachManagedSource(_ source: VividManagedStreamSource) {
+        managedSource = source
+    }
     #endif
 }
 #endif
