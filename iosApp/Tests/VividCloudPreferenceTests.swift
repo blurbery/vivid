@@ -919,3 +919,67 @@ extension VividCloudPreferenceTests {
         XCTAssertEqual(persisted, [disconnected, reconnected])
     }
 }
+
+// MARK: - Profile removal cleanup
+
+extension VividCloudPreferenceTests {
+    /// Finding 07. Removing a profile removes what sync last observed for
+    /// its settings, and any edit mark, so a profile added again starts
+    /// clean. Other profiles' observations stay.
+    @MainActor
+    func testRemovingAProfileForgetsWhatSyncObservedForIt() throws {
+        let name = "cloud-observations-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        addTeardownBlock { UserDefaults().removePersistentDomain(forName: name) }
+        func keys(server: String, profile: String) -> [String] {
+            let menu = VividCloudPreferences.settingName(serverId: server, profileId: profile, key: "nav.primary_menu", family: "mobile")
+            let shared = VividCloudPreferences.settingName(serverId: server, profileId: profile, key: "nav.primary_menu")
+            let language = VividCloudPreferences.settingName(serverId: server, profileId: profile, key: "catalog.metadata_language")
+            return ["vivid.cloud.observed." + menu, "vivid.cloud.observed." + shared, "vivid.cloud.observed." + language,
+                    "vivid.cloud.edited." + menu]
+        }
+        let removed = keys(server: "silo", profile: "a") + keys(server: "emby:server", profile: "a")
+        let kept = keys(server: "silo", profile: "b") + keys(server: "silo", profile: "ab") + keys(server: "other", profile: "a")
+        for key in removed + kept { defaults.set(Data([1]), forKey: key) }
+        defaults.set(true, forKey: "vivid.unrelated")
+
+        VividCloudPreferences.forgetSettingObservations(serverID: "silo", profileID: "a", defaults: defaults)
+        VividCloudPreferences.forgetSettingObservations(serverID: "emby:server", profileID: "a", defaults: defaults)
+
+        for key in removed { XCTAssertNil(defaults.object(forKey: key), key) }
+        for key in kept { XCTAssertNotNil(defaults.object(forKey: key), key) }
+        XCTAssertTrue(defaults.bool(forKey: "vivid.unrelated"))
+    }
+
+    /// Finding I. Disconnecting OpenSubtitles on another device removes the
+    /// files remembered for that profile here, and only for that profile.
+    @MainActor
+    func testADisconnectFromAnotherDeviceForgetsThatProfilesSubtitleFiles() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("os-memory-\(UUID().uuidString)")
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+        let memory = OpenSubtitlesSelectionMemory(directory: directory)
+        let result = OpenSubtitleResult(id: 7, name: "file", language: "en", hearingImpaired: false)
+        for scope in ["scope-a", "scope-b"] {
+            memory.remember(result, data: Data("1".utf8), scope: scope, contentID: "item", fileID: 1)
+        }
+        let name = "keychain|vivid.opensubtitles.key.v1.scope-a"
+        let saved = VividCloudPreference(value: Data("key".utf8), modifiedAt: Date(timeIntervalSince1970: 10), writer: "tv")
+        let disconnected = VividCloudPreference(value: nil, modifiedAt: Date(timeIntervalSince1970: 20), writer: "tv")
+
+        // A key that merely couldn't be read keeps its entry: nothing to clear.
+        XCTAssertNil(VividCloudPreferencePolicy.disconnectedSubtitleScope(name, entry: saved, ledger: saved))
+        // A deletion this device already holds (its own Disconnect) isn't new.
+        XCTAssertNil(VividCloudPreferencePolicy.disconnectedSubtitleScope(name, entry: disconnected, ledger: disconnected))
+        // Other credentials never name a subtitle scope.
+        XCTAssertNil(VividCloudPreferencePolicy.disconnectedSubtitleScope(
+            "keychain|vivid.mdblist.key.v1.scope-a", entry: disconnected, ledger: saved))
+
+        let scope = try XCTUnwrap(VividCloudPreferencePolicy.disconnectedSubtitleScope(name, entry: disconnected, ledger: saved))
+        XCTAssertEqual(scope, "scope-a")
+        memory.clear(scope: scope)
+
+        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.appendingPathComponent("scope-a").path))
+        XCTAssertNil(OpenSubtitlesSelectionMemory(directory: directory).restore(scope: "scope-a", contentID: "item", fileID: 1))
+        XCTAssertNotNil(OpenSubtitlesSelectionMemory(directory: directory).restore(scope: "scope-b", contentID: "item", fileID: 1))
+    }
+}

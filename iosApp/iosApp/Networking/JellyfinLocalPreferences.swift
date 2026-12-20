@@ -95,6 +95,11 @@ actor JellyfinLocalPreferences {
         "vivid.jellyfin.preferences." + serverID + "." + userID
     }
 
+    /// Removes every setting kept on this device for a removed user.
+    nonisolated static func forget(serverID: String, userID: String, defaults: UserDefaults = .standard) {
+        defaults.removeObject(forKey: storageKey(serverID: serverID, userID: userID))
+    }
+
     func route(connection: JellyfinConnection, method: String, path: [String], query: [String: String], body: sending [String: Any]) async throws -> sending Any {
         try await connection.validate()
         guard let account = connection.identity?.account, let user = connection.userID else { throw JellyfinError.signInRequired }

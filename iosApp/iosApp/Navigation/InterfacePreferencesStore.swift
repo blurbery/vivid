@@ -645,6 +645,17 @@ final class UICustomizationPreferences {
         "\(rawKey)|\(scope.rawValue)"
     }
 
+    /// Removes the cached menu and cards of a removed profile, with any
+    /// write still queued for them, for every kind of device.
+    static func forget(serverID: String, profileID: String,
+                       suite: UserDefaults = SharedStorage.suite, standard: UserDefaults = .standard) {
+        for family in ["mobile", "tablet", "tv"] {
+            let key = "\(cachePrefix)\(serverID).\(profileID).\(family)"
+            suite.removeObject(forKey: key)
+            standard.removeObject(forKey: key)
+        }
+    }
+
     /// Silo now keeps its interface settings on the device, so menus cached
     /// from Silo servers before that are dropped, once per device. Emby and
     /// Jellyfin caches stay.

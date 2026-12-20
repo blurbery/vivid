@@ -92,10 +92,19 @@ actor EmbyLocalPreferences {
 }
 """#.utf8))) as? [String: Any] ?? [:]
 
+    nonisolated static func storageKey(serverID: String, userID: String) -> String {
+        "vivid.emby.preferences." + serverID + "." + userID
+    }
+
+    /// Removes every setting kept on this device for a removed user.
+    nonisolated static func forget(serverID: String, userID: String, defaults: UserDefaults = .standard) {
+        defaults.removeObject(forKey: storageKey(serverID: serverID, userID: userID))
+    }
+
     func route(connection: EmbyConnection, method: String, path: [String], query: [String: String], body: sending [String: Any]) async throws -> sending Any {
         try await connection.validate()
         guard let account = connection.identity?.account, let user = connection.userID else { throw EmbyError.signInRequired }
-        let storageKey = "vivid.emby.preferences." + account.serverId + "." + user
+        let storageKey = Self.storageKey(serverID: account.serverId, userID: user)
         return try apply(storageKey: storageKey, user: user, method: method, path: path, query: query, body: body)
     }
 

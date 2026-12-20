@@ -687,6 +687,59 @@ final class InterfacePreferencesTests: XCTestCase {
         XCTAssertFalse(store.isSaving)
     }
 
+    // MARK: Removing a profile
+
+    /// Removing a profile removes its cached menu and cards with the write
+    /// still queued for them, in both stores, so adding it again sends
+    /// nothing old. Another profile's cache stays.
+    func testRemovingAProfileDropsItsCacheAndQueuedWrite() async throws {
+        let suite = freshDefaults(), standard = freshDefaults()
+        let storage = SharedDefaults(suite: suite, standard: standard)
+        let transport = ScriptedTransport()
+        transport.onPut = { _, _, _, _ in throw Self.offline }
+        let store = makeStore(storage, transport, start: .supported)
+        store.setCardPresentation(Self.artwork)
+        try await eventually { transport.putsFinished == 1 }
+        XCTAssertNotNil((try storedDocument(storage)["pendingSyncWrites"] as? [String: Any])?["ui.card_presentation"])
+        let others = ["vivid.uiCustomization.server.profile-b.mobile", "vivid.uiCustomization.server.profile.x.mobile",
+                      "vivid.uiCustomization.other.profile.mobile"]
+        for key in others + [Self.tvKey] { storage.set(Data("{}".utf8), forKey: key) }
+
+        UICustomizationPreferences.forget(serverID: "server", profileID: "profile", suite: suite, standard: standard)
+
+        for defaults in [suite, standard] {
+            XCTAssertNil(defaults.data(forKey: Self.mobileKey))
+            XCTAssertNil(defaults.data(forKey: Self.tvKey))
+            for key in others { XCTAssertNotNil(defaults.data(forKey: key), key) }
+        }
+        // Added again: nothing waits to be sent.
+        transport.onPut = { _, _, _, _ in }
+        transport.onRead = { Self.completeDefaultAnswer($0) }
+        let readded = makeStore(storage, transport)
+        await readded.refresh()
+        XCTAssertEqual(transport.puts.count, 1, "only the write that failed before the removal")
+        XCTAssertEqual(readded.cardPresentation, .standard)
+    }
+
+    /// The settings rows Vivid keeps on the device for Silo, Emby and
+    /// Jellyfin go with the profile or user they belong to.
+    func testRemovingAProfileDropsItsLocalSettingRows() {
+        let defaults = freshDefaults()
+        let removed = ["vivid.silo.interface.v1.silo.a", "vivid.emby.preferences.emby:server.a",
+                       "vivid.jellyfin.preferences.jellyfin:server.a"]
+        let kept = ["vivid.silo.interface.v1.silo.b", "vivid.silo.interface.v1.silo.a.b",
+                    "vivid.emby.preferences.emby:server.b", "vivid.jellyfin.preferences.jellyfin:server.b",
+                    "vivid.emby.preferences.emby:other.a"]
+        for key in removed + kept { defaults.set(Data("{}".utf8), forKey: key) }
+
+        SiloLocalInterfaceSettings.forget(serverId: "silo", profileId: "a", defaults: defaults)
+        EmbyLocalPreferences.forget(serverID: "emby:server", userID: "a", defaults: defaults)
+        JellyfinLocalPreferences.forget(serverID: "jellyfin:server", userID: "a", defaults: defaults)
+
+        for key in removed { XCTAssertNil(defaults.data(forKey: key), key) }
+        for key in kept { XCTAssertNotNil(defaults.data(forKey: key), key) }
+    }
+
     // MARK: Device rows
 
     func testDeviceRowsAreReported() async {

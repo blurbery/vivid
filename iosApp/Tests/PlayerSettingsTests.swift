@@ -883,3 +883,34 @@ final class PlayerSettingsHarness {
     }
     deinit { defaults.removePersistentDomain(forName: suiteName) }
 }
+
+extension PlayerSettingsTests {
+    /// Removing a saved profile removes the player settings kept for its
+    /// server address, profile and device, with iPhone and iPad's
+    /// skip-marker switch. Another profile's settings, the plain keys and
+    /// Apple TV's shared skip-marker switch stay.
+    func testRemovingAProfileForgetsItsPlayerSettings() throws {
+        let name = "player-settings-forget-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        addTeardownBlock { UserDefaults().removePersistentDomain(forName: name) }
+        let a = try XCTUnwrap(PlayerSettings.scopeIdentifier(serverURL: " https://a.example.invalid ", profileID: "a", deviceID: "device"))
+        let b = try XCTUnwrap(PlayerSettings.scopeIdentifier(serverURL: "https://a.example.invalid", profileID: "b", deviceID: "device"))
+        // The partition is the one installed apps already use.
+        XCTAssertEqual(a, Data("https://a.example.invalid|a|device".utf8).base64EncodedString())
+        XCTAssertNil(PlayerSettings.scopeIdentifier(serverURL: "https://a.example.invalid", profileID: " ", deviceID: "device"))
+        let bare = ["player.cinemaIntrosEnabled", "player.hideFutureEpisodeSpoilers", "player.nextUpPromptSeconds"]
+        func keys(_ scope: String) -> [String] {
+            bare.map { "player.serverDeviceSettings.\(scope).\($0)" } + ["vivid.playback.skipSource.\(scope)"]
+        }
+        let kept = keys(b) + bare + ["vivid.playback.skipSource", "vivid.siloDirect.enabled"]
+        // Made first: loading writes the settings of whichever profile the
+        // test host has active, which is neither of these.
+        let settings = PlayerSettings(defaults: defaults)
+        for key in keys(a) + kept { defaults.set("stored", forKey: key) }
+
+        settings.forget(scopeID: a)
+
+        for key in keys(a) { XCTAssertNil(defaults.object(forKey: key), key) }
+        for key in kept { XCTAssertNotNil(defaults.object(forKey: key), key) }
+    }
+}

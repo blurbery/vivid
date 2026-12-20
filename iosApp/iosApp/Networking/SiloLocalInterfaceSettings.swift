@@ -134,6 +134,11 @@ actor SiloLocalInterfaceSettings {
         try save(rows, serverId: serverId, profileId: profileId)
     }
 
+    /// Removes every row kept for a removed profile.
+    static func forget(serverId: String, profileId: String, defaults: UserDefaults = .standard) {
+        defaults.removeObject(forKey: storageKey(serverId: serverId, profileId: profileId))
+    }
+
     private static func rowId(_ key: SettingKey, _ scope: SettingScope) -> String {
         key.rawValue + "|" + scope.rawValue
     }

@@ -205,6 +205,7 @@ Vivid itself only connects to MDBList.
   The individual episodes you finish are.
 - Marking something unwatched doesn't remove it from MDBList.
 - Disconnecting keeps your existing history and watchlist on MDBList.
+- Deleting the saved profile removes MDBList's sync position from the device, so the profile starts a fresh comparison if you add it again.
 
 ### If something goes wrong
 
@@ -500,6 +501,7 @@ This works with Silo, Emby and Jellyfin on iPhone, iPad and Apple TV.
 - Downloaded subtitles stay on your device.
   Nothing is uploaded to your server.
 - Disconnecting removes the key for this server and profile and forgets the subtitle Vivid remembered for each title.
+  Disconnecting on another device, or deleting the saved profile, forgets them on this device too.
 - Subtitles your Silo server stores for a file (downloaded, uploaded or made by Silo's AI) don't need the plugin.
   They're listed in the Subtitles menus with the file's own tracks.
 

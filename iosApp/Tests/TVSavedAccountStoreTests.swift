@@ -1221,6 +1221,32 @@ final class TVSavedAccountStoreTests: XCTestCase {
         XCTAssertTrue(PendingCredentialDeletions(defaults: rig.defaults, keychain: rig.keychain).isEmpty)
     }
 
+    /// Finding 10. A profile deleted on another device loses its recent
+    /// searches here at once, not only the next time Search opens.
+    func testADeletionFromICloudForgetsTheProfilesRecentSearches() async throws {
+        let rig = try makeRig()
+        let server = Self.siloServerID()
+        let deleted = account("deleted", serverID: server)
+        let kept = account("kept", serverID: server, userID: "2")
+        try seed([deleted, kept], activeID: kept.id, in: rig)
+        rig.fakes.servers[server] = Self.entry(server)
+        // The store clears the app's own list, so the entries use this
+        // test's unique profile IDs and are removed again whatever happens.
+        addTeardownBlock { @MainActor in
+            RecentSearches.shared.clear(for: deleted.id)
+            RecentSearches.shared.clear(for: kept.id)
+        }
+        RecentSearches.shared.record("gone", for: deleted.id)
+        RecentSearches.shared.record("stays", for: kept.id)
+        let store = makeStore(rig)
+
+        _ = await store.applyCloudVault(Self.vault([], deleting: [deleted]))
+
+        XCTAssertEqual(store.accounts, [kept])
+        XCTAssertEqual(RecentSearches.shared.queries(for: deleted.id), [])
+        XCTAssertEqual(RecentSearches.shared.queries(for: kept.id), ["stays"])
+    }
+
     func testLocalDeletionDuringCloudCleanupBlocksStaleSessionUntilNewSignIn() async throws {
         let rig = try makeRig()
         let server = Self.siloServerID()

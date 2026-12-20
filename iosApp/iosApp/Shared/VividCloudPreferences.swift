@@ -174,6 +174,16 @@ enum VividCloudPreferencePolicy {
         return VividCloudPreference(value: ProviderWatchlistPolicy.encoded(merged),
                                     modifiedAt: later.modifiedAt, writer: later.writer)
     }
+    /// The profile whose remembered OpenSubtitles files go with its key: an
+    /// accepted deletion from another device, not yet in this device's
+    /// ledger. A key that merely couldn't be read never produces one.
+    static func disconnectedSubtitleScope(_ name: String, entry: VividCloudPreference,
+                                          ledger: VividCloudPreference?) -> String? {
+        let prefix = "keychain|vivid.opensubtitles.key.v1."
+        guard name.hasPrefix(prefix), entry.value == nil, ledger != entry else { return nil }
+        return String(name.dropFirst(prefix.count))
+    }
+
     /// Credentials a passive capture never deletes: MDBList, OpenSubtitles
     /// and Seerr. Reading one as missing can be Keychain being unavailable,
     /// so only the explicit connect and disconnect record a change of them.
@@ -780,12 +790,56 @@ final class VividCloudPreferences {
                 pending.note(TraktTokenVault.key(scope))
             }
         }
+        if !profile.isEmpty { removeLocalState(account, profile: profile) }
         if !profile.isEmpty { StudiosNetworksStore.removeCache(server: account.serverID, profile: profile) }
         if !profile.isEmpty { HomeCollectionsStore.removeCache(server: account.serverID, profile: profile) }
         if !profile.isEmpty { HomeSeriesBackdrops.removeCache(server: account.serverID, profile: profile) }
         TVHomeCardPreferences.shared.cloudPreferencesChanged()
         CalendarTrendingFilterStore.shared.cloudPreferencesChanged()
         return deletion.modifiedAt
+    }
+
+    /// What only this device keeps for a removed profile, which no vault
+    /// entry covers: remembered subtitle files, MDBList's sync position, the
+    /// menu and card cache with its queued writes, the provider's local
+    /// setting rows, sync's own observations, and the player and download
+    /// preferences. Safe to run again.
+    private func removeLocalState(_ account: TVSavedAccount, profile: String) {
+        let plugin = Self.pluginScope(server: account.serverID, user: account.userID, profile: profile)
+        OpenSubtitlesSelectionMemory.shared.clear(scope: plugin)
+        MDBListSyncStore.forget(scope: plugin)
+        for user in Set([account.userID, profile]) {
+            EmbyLocalPreferences.forget(serverID: account.serverID, userID: user)
+            JellyfinLocalPreferences.forget(serverID: account.serverID, userID: user)
+        }
+        // Another saved card can use the same server and profile, and
+        // these are kept per server and profile, so they stay for it.
+        let stillUsed = TVSavedAccountStore.shared.accounts.contains {
+            $0.id != account.id && $0.serverID == account.serverID && $0.profile?.id == profile
+        }
+        guard !stillUsed else { return }
+        Self.forgetSettingObservations(serverID: account.serverID, profileID: profile)
+        UICustomizationPreferences.forget(serverID: account.serverID, profileID: profile)
+        SiloLocalInterfaceSettings.forget(serverId: account.serverID, profileId: profile)
+        // The player and download preferences are kept under the server's
+        // main address, which is read here while the server is still saved.
+        guard let server = ServerRegistry.shared.entry(with: account.serverID),
+              let scope = PlayerSettings.scopeIdentifier(
+                serverURL: server.url, profileID: profile, deviceID: AppleDeviceIdentity.current.id) else { return }
+        PlayerSettings.shared.forget(scopeID: scope)
+        DownloadSettings.shared.forget(scope: scope)
+    }
+
+    /// Removes what sync last observed, and any edit mark, for every
+    /// server-backed setting of one profile.
+    static func forgetSettingObservations(serverID: String, profileID: String, defaults: UserDefaults = .standard) {
+        let scope = Data("\(serverID)|\(profileID)".utf8).base64EncodedString() + "|"
+        let prefixes = [observedPrefix, editedPrefix].flatMap { kind in
+            ["setting|", "vivid-setting|"].map { kind + $0 + scope }
+        }
+        for key in defaults.dictionaryRepresentation().keys where prefixes.contains(where: key.hasPrefix) {
+            defaults.removeObject(forKey: key)
+        }
     }
 
     private func migrateCredential(_ key: String, aliases: [String]) {
@@ -1086,6 +1140,11 @@ final class VividCloudPreferences {
                     guard let text = String(data: value, encoding: .utf8), keychain.set(text, for: key) else { throw ServerRegistryError.persistenceFailed }
                 } else if !keychain.delete(key) { throw ServerRegistryError.persistenceFailed }
                 pending.settle(key)
+                // Disconnected on another device: the files remembered for
+                // that profile go too, whether or not it is the active one.
+                if let scope = VividCloudPreferencePolicy.disconnectedSubtitleScope(name, entry: entry, ledger: local[name]) {
+                    OpenSubtitlesSelectionMemory.shared.clear(scope: scope)
+                }
                 changed = true
             }
         }

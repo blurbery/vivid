@@ -1307,6 +1307,8 @@ final class TVSavedAccountStore {
             #endif
             modificationDates.removeValue(forKey: account.id)
             SeriesTrackPreferences.shared.clear(profile: account.id)
+            // Search sweeps these too, but only the next time it opens.
+            RecentSearches.shared.clear(for: account.id)
             if account.id == previousActiveID { result.activeAccountDeleted = true }
             result.orphanedServerIDs.insert(account.serverID)
         }

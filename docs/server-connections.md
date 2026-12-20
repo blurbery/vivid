@@ -863,6 +863,14 @@ Deleting a saved account on mobile or Apple TV writes a dated tombstone, whether
 Every device applies that tombstone before uploading its local accounts, which prevents a stale iPhone, iPad or Apple TV from adding the deleted account back.
 The saved server remains when another saved account still references it.
 Deletion reaches another device at its next successful iCloud sync; an offline device may retain the card until then.
+Deleting a saved profile, on this device or another, also removes what only this device kept for it.
+That is its recent searches, the subtitle files remembered from OpenSubtitles, MDBList's sync position, the settings rows Vivid keeps on the device for its Emby or Jellyfin user, the cached top menu and cards with any change still waiting to be sent, Vivid's on-device interface settings for a Silo profile, what sync last observed for the profile's settings, and the player and download preferences saved for it on this device.
+The last five are kept per server and profile, so they stay while another saved card uses the same server and profile.
+The player and download preferences are found by the server's main address, so they are removed only while the server is still saved.
+Downloaded media, Apple TV's shared skip-marker switch and the settings saved without a profile are not touched.
+Disconnecting OpenSubtitles on another device removes the files remembered for that profile here when the disconnect arrives, whether or not the profile is active.
+On iPhone and iPad, a completed sign-out (Sign Out, deleting the active profile, or a sign-out or deletion from another device) cancels the departing account's running downloads and anything it had queued, as an expired session already did.
+Files already downloaded stay, and switching profiles still lets running downloads finish.
 Removing a server also records a server deletion, so profiles held only on another device are removed when they next sync.
 Vivid resets the saved Home layouts for deleted profiles found only in the vault before dropping their account records.
 Only entering credentials again after the deletion can deliberately restore that same server/user identity.

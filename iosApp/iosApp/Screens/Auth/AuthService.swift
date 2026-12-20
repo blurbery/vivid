@@ -505,6 +505,16 @@ final class AuthService {
             await client.endIdentityTransition(lease)
             return false
         }
+        #if os(iOS)
+        // An expired session already stops its transfers. A sign-out the
+        // person asked for, a deleted profile and a sign-out from another
+        // device all pass here, so the departing account's transfers stop
+        // too and nothing it queued starts later. This runs while its
+        // downloads are still loaded, before the credentials go: once they
+        // are gone the scope is left and running transfers carry on.
+        // Files already downloaded stay.
+        DownloadManager.shared.clearForSignOut()
+        #endif
         if let serverID {
             await shared.signOut(serverId: serverID)
         } else {
