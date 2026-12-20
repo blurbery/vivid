@@ -14,7 +14,7 @@ This guide is the reference for the app side: how the framework is loaded, the C
 > Both apps embed VDC without linking it, from release `0.4.1` of `blurbery/lucid-engine` ([how it is turned on](silo.md#direct-connections)).
 > Release `0.2.0` introduced the `SiloDirect` product and `0.4.0` updates shunpike to `v0.2.1`.
 > Publishing a new package release and moving the app's pin each need blurbery's authorisation.
-> It has been tested on a Mac, and Vivid with it has streamed from a real Silo server over the direct path on the iPhone and Apple TV simulators ([what is verified](silo.md#what-is-and-isnt-verified)).
+> It has been tested on a Mac, and Vivid with Lucid Engine `0.2.0`'s VDC, before the shunpike update, streamed from a real Silo server over the direct path on the iPhone and Apple TV simulators ([what is verified](silo.md#what-is-and-isnt-verified)). That test hasn't been repeated with `0.4.0`'s or `0.4.1`'s VDC.
 > It has not run on a device, through another NAT than that server's, or against another Silo server.
 > No signed archive with it has been made, and none has been uploaded to App Store Connect.
 
