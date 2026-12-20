@@ -885,6 +885,28 @@ final class PlayerSettingsHarness {
 }
 
 extension PlayerSettingsTests {
+    func testRemovalScopeMatchesCurrentScopeIdentifier() {
+        let scope = PlayerSettings.scopeIdentifier(
+            serverURL: ServerRegistry.activeServerURLSnapshot,
+            profileID: AuthService.shared.profileId ?? "",
+            deviceID: AppleDeviceIdentity.current.id
+        )
+        // Keep the test host's identity out of failure messages.
+        XCTAssertTrue(scope == PlayerSettings.currentScopeIdentifier)
+
+        // Check the stored format even when the host is signed out.
+        let server = " https://a.example.invalid\n"
+        let profile = "\tviewer "
+        let device = " device\n"
+        XCTAssertEqual(
+            PlayerSettings.scopeIdentifier(serverURL: server, profileID: profile, deviceID: device),
+            Data("https://a.example.invalid|viewer|device".utf8).base64EncodedString()
+        )
+        XCTAssertNil(PlayerSettings.scopeIdentifier(serverURL: " ", profileID: profile, deviceID: device))
+        XCTAssertNil(PlayerSettings.scopeIdentifier(serverURL: server, profileID: "\n", deviceID: device))
+        XCTAssertNil(PlayerSettings.scopeIdentifier(serverURL: server, profileID: profile, deviceID: "\t"))
+    }
+
     /// Removing a saved profile removes the player settings kept for its
     /// server address, profile and device, with iPhone and iPad's
     /// skip-marker switch. Another profile's settings, the plain keys and

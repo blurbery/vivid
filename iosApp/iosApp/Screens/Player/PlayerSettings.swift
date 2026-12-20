@@ -525,37 +525,11 @@ final class PlayerSettings {
     /// to, or nil when any part is missing. Existing installs keep their
     /// settings under this partition, so its format can't change.
     static var currentScopeIdentifier: String? {
-        scopeIdentifier(serverURL: ServerRegistry.activeServerURLSnapshot,
-                        profileID: AuthService.shared.profileId ?? "", deviceID: AppleDeviceIdentity.current.id)
-    }
-
-    /// The partition for a server's main address, a profile and a device.
-    static func scopeIdentifier(serverURL: String, profileID: String, deviceID: String) -> String? {
-        let serverURL = serverURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        let profileID = profileID.trimmingCharacters(in: .whitespacesAndNewlines)
-        let deviceID = deviceID.trimmingCharacters(in: .whitespacesAndNewlines)
+        let serverURL = ServerRegistry.activeServerURLSnapshot.trimmingCharacters(in: .whitespacesAndNewlines)
+        let profileID = AuthService.shared.profileId?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let deviceID = AppleDeviceIdentity.current.id.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !serverURL.isEmpty, !profileID.isEmpty, !deviceID.isEmpty else { return nil }
         return Data("\(serverURL)|\(profileID)|\(deviceID)".utf8).base64EncodedString()
-    }
-
-    /// Removes every setting saved for one partition, when its saved
-    /// profile is removed, with iPhone and iPad's skip-marker switch. The
-    /// plain keys, Apple TV's shared skip-marker switch and every other
-    /// partition stay. When it is the partition in use, the loaded values go
-    /// back to their defaults too.
-    func forget(scopeID: String) {
-        let prefix = Self.cacheKey("", scopeID: scopeID)
-        func remove() {
-            for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(prefix) {
-                defaults.removeObject(forKey: key)
-            }
-            defaults.removeObject(forKey: "vivid.playback.skipSource.\(scopeID)")
-        }
-        remove()
-        guard Self.currentScopeIdentifier == scopeID else { return }
-        // Loading writes each value back, so the keys are removed again.
-        loadSavedSettings()
-        remove()
     }
 
     /// Read every saved value for the current scope. Each assignment writes
@@ -746,6 +720,38 @@ final class PlayerSettings {
         static let hideFutureEpisodeSpoilers = "player.hideFutureEpisodeSpoilers"
         static let nextUpPromptSeconds = "player.nextUpPromptSeconds"
         static let cinemaIntrosEnabled = "player.cinemaIntrosEnabled"
+    }
+}
+
+extension PlayerSettings {
+    /// A removed profile may no longer be active. Keep its partition
+    /// format in sync with currentScopeIdentifier.
+    static func scopeIdentifier(serverURL: String, profileID: String, deviceID: String) -> String? {
+        let serverURL = serverURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        let profileID = profileID.trimmingCharacters(in: .whitespacesAndNewlines)
+        let deviceID = deviceID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !serverURL.isEmpty, !profileID.isEmpty, !deviceID.isEmpty else { return nil }
+        return Data("\(serverURL)|\(profileID)|\(deviceID)".utf8).base64EncodedString()
+    }
+
+    /// Removes every setting saved for one partition, when its saved
+    /// profile is removed, with iPhone and iPad's skip-marker switch. The
+    /// plain keys, Apple TV's shared skip-marker switch and every other
+    /// partition stay. When it is the partition in use, the loaded values go
+    /// back to their defaults too.
+    func forget(scopeID: String) {
+        let prefix = Self.cacheKey("", scopeID: scopeID)
+        func remove() {
+            for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(prefix) {
+                defaults.removeObject(forKey: key)
+            }
+            defaults.removeObject(forKey: "vivid.playback.skipSource.\(scopeID)")
+        }
+        remove()
+        guard Self.currentScopeIdentifier == scopeID else { return }
+        // Loading writes each value back, so the keys are removed again.
+        loadSavedSettings()
+        remove()
     }
 }
 
