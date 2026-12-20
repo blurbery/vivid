@@ -132,6 +132,26 @@ final class PlayerSettingsProfileSwitchTests: XCTestCase {
         XCTAssertEqual(stored(for: Self.secondViewer), second)
     }
 
+    func testReturningToARemovedViewerReloadsTheEmptyPartition() throws {
+        try save(first, for: Self.firstViewer)
+        active.scope = Self.firstViewer
+        let settings = makeSettings()
+        XCTAssertEqual(Choices(settings), first)
+
+        // Removal clears the partition after sign-out. There may be no
+        // intervening reload before this same viewer signs back in.
+        active.scope = nil
+        let prefix = "player.serverDeviceSettings.\(Self.firstViewer)."
+        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(prefix) {
+            defaults.removeObject(forKey: key)
+        }
+        active.scope = Self.firstViewer
+        XCTAssertTrue(settings.reloadIfScopeChanged())
+        XCTAssertTrue(settings.themeMusicEnabled)
+        XCTAssertFalse(settings.hideFutureEpisodeSpoilers)
+        XCTAssertFalse(settings.reloadIfScopeChanged())
+    }
+
     func testSettingsAreLeftAloneWhileNoProfileIsActive() throws {
         try save(first, for: Self.firstViewer)
         try save(second, for: Self.secondViewer)

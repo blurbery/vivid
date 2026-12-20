@@ -442,7 +442,12 @@ final class PlayerSettings {
     @discardableResult
     @MainActor
     func reloadIfScopeChanged() -> Bool {
-        guard let scopeID = activeScope(), scopeID != loadedScopeID else { return false }
+        guard let scopeID = activeScope() else { return false }
+        // Every load writes this non-optional setting. If the partition
+        // was cleared after sign-out, its old in-memory values are stale
+        // even when the same viewer is the next one to sign in.
+        let promptKey = Self.cacheKey(Keys.nextUpPromptSeconds, scopeID: scopeID)
+        guard scopeID != loadedScopeID || defaults.object(forKey: promptKey) == nil else { return false }
         loadSavedSettings()
         return true
     }
