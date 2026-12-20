@@ -481,8 +481,9 @@ final class VividCloudPreferences {
         defaults.set(true, forKey: editedPrefix + settingName(identity, key: key.rawValue))
     }
 
-    /// Server-backed UI, metadata and download preferences use the same vault.
-    /// Playback and subtitle keys never enter this snapshot or its write path.
+    /// Server-backed UI and metadata preferences use the same vault.
+    /// Playback, subtitle and the device's download preferences never enter
+    /// this snapshot or its write path.
     func captureSharedSettings() async throws {
         try load()
         guard let identity = activeSettingsIdentity() else { return }
