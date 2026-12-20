@@ -100,8 +100,18 @@ struct AboutSettingsView: View {
                 }
                 VividCopyrightFooter().frame(maxWidth: .infinity)
             }
-            .frame(maxWidth: TVSettingsLayout.contentWidth).padding(TVSettingsLayout.scaled(24)).frame(maxWidth: .infinity)
+            .frame(maxWidth: TVSettingsLayout.contentWidth)
+            .padding(.horizontal, TVSettingsLayout.scaled(24))
+            .padding(.bottom, TVSettingsLayout.scaled(24))
+            .frame(maxWidth: .infinity)
         }
+        .frame(maxWidth: TVSettingsLayout.pageWidth)
+        // The title starts at the same height as the other Settings pages'.
+        .safeAreaPadding(.top, 48)
+        // Beside the shared pane, which says what the About row on the
+        // Settings list says.
+        .tvSettingsBesidePane(page: "about", symbol: nil, asset: "AboutInfoIcon", title: Text("About"),
+                              detail: Text("Version, licences and privacy."))
         .tvSettingsPageSurface()
     }
     #else
@@ -171,7 +181,10 @@ struct AboutSettingsView: View {
 
     private var brand: some View {
         VStack(spacing: brandMetric(12)) {
+            #if !os(tvOS)
+            // Apple TV shows the mark in the Settings pane beside the page.
             VividMarkView(width: brandMetric(112))
+            #endif
             Text(verbatim: "Vivid").font(.system(size: brandMetric(36), weight: .semibold, design: .rounded))
             Text(VividAbout.version).foregroundStyle(.secondary)
             if let label = VividAbout.sourceLabel {

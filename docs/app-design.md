@@ -91,6 +91,7 @@ The notch, its tucked state on a scrolled page and the library row are described
 Settings opens each category on its own page.
 The 1,015-point list sits on the right, with grey panels, inset dividers and a white focus highlight.
 A pane on the left shows a picture, title and explanation for the focused row.
+Profiles, Add Profile, a profile's own page and About keep the pane, showing what their row on the Settings list shows; opened from Who's watching or first-run sign-in, the profile pages keep a centred column.
 Wide pages such as Manage Servers and Addresses use a centred column without the pane.
 See [Settings and startup](#settings-and-startup) for the layout and [Apple TV focus](apple-tv-focus.md) for navigation.
 More Like This on tvOS uses Home’s Large poster size.
@@ -593,6 +594,9 @@ Selecting a result opens the page containing the control, including Appearance f
 
 On Apple TV, focus starts on General and Up reaches the profile controls.
 The pane follows focus in the list and never takes focus itself.
+Settings draws one pane for every page that has it, so opening or leaving a page changes only the list while the pane stays put and changes its picture where it stands.
+The picture keeps one height whatever the length of the description under it.
+Subtitles > Appearance shows its live preview of the style being edited in the same pane.
 With Theme Mode set to Adaptive, the room takes its colour from the miniature, film still, subtitle scene or posters in the pane.
 A symbol, missing artwork or a page without a pane leaves the canvas black.
 Off and Spotlight Only keep Settings black.
@@ -721,7 +725,7 @@ The optional OpenSubtitles plugin adds manual search and download from the playe
 Downloaded tracks remain temporary and use the existing subtitle renderer.
 On a Silo server that translates subtitles, the same picker offers Translate Subtitles: a sheet on iPhone and iPad and a menu on Apple TV, each with the language first and then the tracks, and the translated track's row shows its progress (approved by blurbery on 16 December 2026).
 Servers contains registered connections, the server's [Addresses](server-connections.md#extra-server-addresses) and Manage Servers; Sign Out remains in account settings.
-About sits directly below Diagnostics in the main Settings selection on mobile and TV, and opens its own page with the circled-info SVG, Vivid mark, version/build, the source commit it was built from (on iPhone and iPad, a link to its source downloads on vividapp.co), Acknowledgements, Open Source Licences, Privacy Policy and Contact.
+About sits directly below Diagnostics in the main Settings selection on mobile and TV, and opens its own page with the circled-info SVG, Vivid mark (on Apple TV, in the Settings pane beside the page), version/build, the source commit it was built from (on iPhone and iPad, a link to its source downloads on vividapp.co), Acknowledgements, Open Source Licences, Privacy Policy and Contact.
 Open Source Licences is a list: "Source for this build" with that commit's source link, "Overview and provenance", then each library with its version and licence, and a Licence texts section with each shared licence text once.
 Each row opens its own page with the entry's notice and its full licence text; on Apple TV the text is split into blocks the remote scrolls through. iPhone and iPad also link to the same texts at vividapp.co/licences.
 TMDb attribution appears in Acknowledgements and on the TMDb plugin page, without a duplicate About-page block.

@@ -147,6 +147,9 @@ struct TVSavedAccountEditor: View {
     let accountID: String?
     var addingServer = false
     var selectedServerProvider: MediaServerProvider? = nil
+    /// Opened from Settings: the page sits beside the shared pane. From
+    /// Who's watching and first-run sign-in it keeps its centred column.
+    var besidePane = false
     @State private var provider = "Silo"
     @State private var registry = ServerRegistry.shared
     @State private var store = TVSavedAccountStore.shared
@@ -399,10 +402,12 @@ struct TVSavedAccountEditor: View {
                 if let message { Text(message).font(.tvSettings(21)) }
                 if store.busy || checksServerType { ProgressView() }
             }
-            .frame(maxWidth: TVSettingsLayout.scaled(1080), alignment: .leading)
+            .frame(maxWidth: besidePane ? TVSettingsLayout.contentWidth : TVSettingsLayout.scaled(1080), alignment: .leading)
             .padding(.horizontal, TVSettingsLayout.scaled(24)).padding(.top, TVSettingsLayout.scaled(48)).padding(.bottom, TVSettingsLayout.scaled(64))
             .frame(maxWidth: .infinity, alignment: .center)
         }
+        .frame(maxWidth: besidePane ? TVSettingsLayout.pageWidth : .infinity)
+        .modifier(TVSavedAccountEditorPane(isActive: besidePane, accountID: accountID))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(SettingsBackdrop())
         .toolbar(.hidden, for: .navigationBar)
@@ -680,4 +685,49 @@ struct TVSavedAccountPINPrompt: View {
         .onDisappear { pin = "" }
     }
 }
+/// A profile's page beside the shared pane, which says what the Account
+/// and Add Profile rows on the Settings list say. The wording is worked out
+/// first and the page keeps one layout, so signing in or out on the page
+/// doesn't rebuild it.
+private struct TVSavedAccountEditorPane: ViewModifier {
+    let isActive: Bool
+    let accountID: String?
+
+    private struct Words {
+        var page: String
+        var key: String?
+        var symbol: String
+        var title: Text
+        var detail: Text
+    }
+
+    private var words: Words {
+        guard let accountID else {
+            return Words(page: "addProfile", key: "overview.addProfile", symbol: "plus",
+                         title: Text("Add Profile"), detail: Text("Sign in to another server."))
+        }
+        let store = TVSavedAccountStore.shared
+        let current = store.accounts.first(where: store.isCurrent)
+        // The signed-in profile shows its picture, as on the Settings list.
+        guard let current, current.id == accountID else {
+            return Words(page: "profile", key: nil, symbol: "person.crop.circle", title: Text("Account"),
+                         detail: Text("Account details and access on this Apple TV."))
+        }
+        let silo = MediaServerProvider.forServerID(current.serverID) == .silo
+        return Words(page: "account", key: TVSettingsProfileSection.accountPaneKey, symbol: "person.crop.circle",
+                     title: Text("Account"),
+                     detail: silo ? Text("PIN, household and sign out.") : Text("PIN and sign out."))
+    }
+
+    func body(content: Content) -> some View {
+        if isActive {
+            let words = words
+            content.tvSettingsBesidePane(page: words.page, key: words.key, symbol: words.symbol,
+                                         title: words.title, detail: words.detail)
+        } else {
+            content
+        }
+    }
+}
+
 #endif

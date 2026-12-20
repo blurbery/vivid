@@ -138,12 +138,8 @@ struct TVSettingsView: View {
     var body: some View {
         ZStack {
             SettingsBackdrop()
-            // The pane: 640 by 820, 88 points in and 170 down, never focusable.
-            TVSettingsContextPane()
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .padding(.leading, 88)
-                .padding(.top, 170)
-                .ignoresSafeArea()
+            // The pane beside the list is the shell's shared one, so it
+            // stays put while pages open and close.
             Group {
                 if let category {
                     categoryPage(category)
@@ -158,6 +154,7 @@ struct TVSettingsView: View {
             .environment(\.tvSettingsHasPane, true)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .tvSettingsPaneHost()
         .onChange(of: focus) { _, newFocus in
             if case .rail(let page) = newFocus { showInPane(page) }
         }
