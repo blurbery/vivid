@@ -26,7 +26,14 @@ private final class ScriptedOrigin: URLProtocol {
     // is a test's closure that captures the test case, which isn't Sendable.
     nonisolated(unsafe) static var respond: ((URLRequest, Int) -> Reply)?
     nonisolated(unsafe) static var requests: [URLRequest] = []
+    /// Requests whose reply is still being sent, and the most at once.
+    nonisolated(unsafe) static var active = 0
+    nonisolated(unsafe) static var peakActive = 0
     static let lock = NSLock()
+
+    private static func finished() {
+        lock.lock(); active -= 1; lock.unlock()
+    }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -39,11 +46,14 @@ private final class ScriptedOrigin: URLProtocol {
         let index = Self.requests.count
         Self.requests.append(request)
         let reply = Self.respond?(request, index) ?? Reply(status: 500)
+        Self.active += 1
+        Self.peakActive = max(Self.peakActive, Self.active)
         Self.lock.unlock()
         // A delayed reply goes out from a global queue on purpose. URLProtocol
         // isn't Sendable, so the capture opts out of the check.
         nonisolated(unsafe) let origin = self
         let deliver: @Sendable () -> Void = {
+            defer { ScriptedOrigin.finished() }
             if let target = reply.redirect, let url = origin.request.url,
                let response = HTTPURLResponse(url: url, statusCode: 302, httpVersion: "HTTP/1.1",
                                               headerFields: ["Location": target.absoluteString]) {
@@ -94,6 +104,8 @@ final class ManagedStreamReaderTests: XCTestCase {
         file = Data((0..<3_000_000).map { UInt8(truncatingIfNeeded: $0 &* 31 &+ 7) })
         ScriptedOrigin.requests = []
         ScriptedOrigin.respond = nil
+        ScriptedOrigin.active = 0
+        ScriptedOrigin.peakActive = 0
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [ScriptedOrigin.self]
         session = URLSession(configuration: configuration)
@@ -105,28 +117,37 @@ final class ManagedStreamReaderTests: XCTestCase {
         super.tearDown()
     }
 
+    /// The first byte of a request's `Range`.
     private func offset(of request: URLRequest) -> Int {
+        bounds(of: request).start
+    }
+
+    /// The bytes a request's `Range` asks for: `bytes=a-b`, or `bytes=a-`.
+    private func bounds(of request: URLRequest) -> (start: Int, end: Int?) {
         let range = request.value(forHTTPHeaderField: "Range") ?? "bytes=0-"
-        return Int(range.dropFirst(6).dropLast()) ?? 0
+        let parts = range.dropFirst(6).split(separator: "-", omittingEmptySubsequences: false)
+        return (Int(parts.first ?? "") ?? 0, parts.count > 1 ? Int(parts[1]) : nil)
     }
 
     /// A correct 206 for whatever range was asked.
     private func ranged(_ request: URLRequest, etag: String = "\"v1\"") -> ScriptedOrigin.Reply {
-        let start = offset(of: request)
+        let (start, last) = bounds(of: request)
+        let end = min(file.count, (last ?? file.count - 1) + 1)
         return ScriptedOrigin.Reply(
             status: 206,
-            headers: ["Content-Range": "bytes \(start)-\(file.count - 1)/\(file.count)", "ETag": etag,
-                      "Content-Length": "\(file.count - start)"],
-            body: file.subdata(in: start..<file.count))
+            headers: ["Content-Range": "bytes \(start)-\(end - 1)/\(file.count)", "ETag": etag,
+                      "Content-Length": "\(end - start)"],
+            body: file.subdata(in: start..<end))
     }
 
     private func makeReader(headers: [String: String] = ["Authorization": "Bearer old"],
                             refresh: @escaping @Sendable () async -> [String: String]? = { nil },
-                            highWater: Int = 16 << 20, lowWater: Int = 4 << 20,
+                            window: Int = 16 << 20, chunkSize: Int = 8 << 20, maxParallel: Int = 4,
+                            rampBytes: Int = 1 << 20,
                             retry: VividManagedStreamRetryPolicy = VividManagedStreamRetryPolicy(maxStallSeconds: 5)) -> VividManagedStreamReader {
         VividManagedStreamReader(source: VividManagedStreamSource(url: url, headers: headers, refresh: refresh),
-                                 session: session, retry: retry, highWater: highWater, lowWater: lowWater,
-                                 refreshTimeout: 3)
+                                 session: session, retry: retry, window: window, chunkSize: chunkSize,
+                                 maxParallel: maxParallel, rampBytes: rampBytes, refreshTimeout: 3)
     }
 
     private func readAll(_ reader: VividManagedStreamReader, chunk: Int = 100_000) -> Data? {
@@ -206,7 +227,7 @@ final class ManagedStreamReaderTests: XCTestCase {
 
     func testSeekOutsideTheBufferRequestsTheNewRange() {
         ScriptedOrigin.respond = { request, _ in self.ranged(request) }
-        let reader = makeReader(highWater: 256 * 1024, lowWater: 64 * 1024)
+        let reader = makeReader(window: 256 * 1024)
         XCTAssertTrue(reader.open())
         XCTAssertEqual(reader.seek(to: 2_500_000), 2_500_000)
         XCTAssertEqual(readAll(reader), file.subdata(in: 2_500_000..<file.count))
@@ -214,15 +235,22 @@ final class ManagedStreamReaderTests: XCTestCase {
         XCTAssertNil(reader.seek(to: Int64(file.count + 1)))
     }
 
-    /// The origin keeps sending as fast as it can, as URLSession did after
-    /// suspend(), and URLSession may merge it into very large deliveries. The
-    /// reader must never hold more than the high-water mark, continue with
-    /// new ranges, and still return the bytes exactly.
+    /// The origin sends past the range it was asked for, as fast as it can,
+    /// and URLSession may merge it into very large deliveries. The reader
+    /// must never hold more than its window, continue with new ranges, and
+    /// still return the bytes exactly.
     func testBufferStaysBoundedAgainstAFastOrigin() {
         file = Self.nonRepeating(count: 12_000_000)
-        ScriptedOrigin.respond = { request, _ in self.ranged(request) }
+        ScriptedOrigin.respond = { request, _ in
+            // The whole rest of the file, whatever the range's end.
+            let start = self.offset(of: request)
+            return ScriptedOrigin.Reply(
+                status: 206,
+                headers: ["Content-Range": "bytes \(start)-\(self.file.count - 1)/\(self.file.count)", "ETag": "\"v1\""],
+                body: self.file.subdata(in: start..<self.file.count))
+        }
         let highWater = 256 * 1024
-        let reader = makeReader(highWater: highWater, lowWater: 64 * 1024)
+        let reader = makeReader(window: highWater, chunkSize: 64 * 1024, rampBytes: 128 * 1024)
         XCTAssertTrue(reader.open())
         var output = Data()
         var buffer = [UInt8](repeating: 0, count: 32 * 1024)
@@ -258,7 +286,8 @@ final class ManagedStreamReaderTests: XCTestCase {
             if index > 0 { reply.delay = 30 }
             return reply
         }
-        let reader = makeReader(retry: VividManagedStreamRetryPolicy(maxStallSeconds: 60))
+        // A small window, so the seek lands outside every range fetched.
+        let reader = makeReader(window: 256 * 1024, retry: VividManagedStreamRetryPolicy(maxStallSeconds: 60))
         XCTAssertTrue(reader.open())
         XCTAssertEqual(reader.seek(to: 2_500_000), 2_500_000)
         let finished = expectation(description: "read returns")
@@ -411,6 +440,81 @@ final class ManagedStreamReaderTests: XCTestCase {
         XCTAssertFalse(makeReader().open(timeout: 3))
     }
 
+    // MARK: Parallel ranges
+
+    /// Later ranges answer first; Lucid must still get every byte in order,
+    /// and the ranges must have been in flight together.
+    func testParallelRangesArriveOutOfOrderAndReassembleExactly() {
+        file = Self.nonRepeating(count: 3_000_000)
+        ScriptedOrigin.respond = { request, index in
+            var reply = self.ranged(request)
+            // Every other range is slow, so the next one finishes before it.
+            reply.delay = index % 2 == 1 ? 0.15 : 0.02
+            return reply
+        }
+        let chunk = 128 * 1024
+        let reader = makeReader(window: 1 << 20, chunkSize: chunk, maxParallel: 4, rampBytes: chunk / 2)
+        XCTAssertTrue(reader.open())
+        XCTAssertEqual(readAll(reader, chunk: 16 * 1024), file)
+        XCTAssertGreaterThan(ScriptedOrigin.peakActive, 1, "ranges ahead are fetched together")
+        XCTAssertLessThanOrEqual(ScriptedOrigin.peakActive, 4)
+        let ranges = ScriptedOrigin.requests.map(bounds(of:))
+        XCTAssertEqual(ranges.map { $0.start }, Array(stride(from: 0, to: file.count, by: chunk)),
+                       "each byte is asked for once, in closed ranges")
+        XCTAssertTrue(ranges.allSatisfy { $0.end != nil })
+    }
+
+    /// Opening a file and probing its index read only the range each probe
+    /// lands in; parallel ranges start once reading turns sequential.
+    func testProbesFetchOneRangeEachUntilReadingIsSequential() {
+        ScriptedOrigin.respond = { request, _ in self.ranged(request) }
+        let chunk = 128 * 1024
+        let reader = makeReader(window: 1 << 20, chunkSize: chunk, maxParallel: 4, rampBytes: 512 * 1024)
+        XCTAssertTrue(reader.open())
+        var probe = [UInt8](repeating: 0, count: 64)
+        let probes = [0, file.count - 100, 1_000_000]
+        for offset in probes {
+            XCTAssertEqual(reader.seek(to: Int64(offset)), Int64(offset))
+            XCTAssertEqual(probe.withUnsafeMutableBytes { reader.read(into: $0.baseAddress!, count: 64) }, 64)
+            XCTAssertEqual(Data(probe), file.subdata(in: offset..<(offset + 64)))
+        }
+        XCTAssertEqual(ScriptedOrigin.requests.map(offset(of:)), probes)
+        XCTAssertEqual(ScriptedOrigin.requests.last.map(bounds(of:))?.end, 1_000_000 + chunk - 1)
+        XCTAssertEqual(readAll(reader), file.subdata(in: 1_000_064..<file.count))
+    }
+
+    /// A range ahead of Lucid that fails is retried from its first missing
+    /// byte, and a seek forward into fetched ranges keeps them.
+    func testFailedRangeAheadIsRetriedAndForwardSeekKeepsFetchedRanges() {
+        file = Self.nonRepeating(count: 3_000_000)
+        let chunk = 256 * 1024
+        // Called one request at a time, under the origin's lock.
+        var failed = Set<Int>()
+        ScriptedOrigin.respond = { request, _ in
+            var reply = self.ranged(request)
+            let start = self.offset(of: request)
+            // The third range drops part-way once, the fifth answers 503 once.
+            if start == 2 * chunk, failed.insert(start).inserted { reply.dropAfter = 1000 }
+            if start == 4 * chunk, failed.insert(start).inserted { return ScriptedOrigin.Reply(status: 503) }
+            return reply
+        }
+        let reader = makeReader(window: 2 << 20, chunkSize: chunk, maxParallel: 4, rampBytes: chunk / 4)
+        XCTAssertTrue(reader.open())
+        var head = [UInt8](repeating: 0, count: chunk / 2)
+        XCTAssertEqual(head.withUnsafeMutableBytes { reader.read(into: $0.baseAddress!, count: chunk / 2) }, Int64(chunk / 2))
+        // Wait for the ranges ahead to be asked for, then skip into them.
+        let deadline = Date().addingTimeInterval(3)
+        while ScriptedOrigin.requests.count < 4, Date() < deadline { Thread.sleep(forTimeInterval: 0.01) }
+        let before = ScriptedOrigin.requests.count
+        XCTAssertEqual(reader.seek(to: Int64(chunk + 10)), Int64(chunk + 10))
+        XCTAssertFalse(ScriptedOrigin.requests.dropFirst(before).contains { self.offset(of: $0) == chunk + 10 },
+                       "a seek into a fetched range asks for nothing new")
+        XCTAssertEqual(readAll(reader), file.subdata(in: (chunk + 10)..<file.count))
+        let starts = ScriptedOrigin.requests.map(offset(of:))
+        XCTAssertTrue(starts.contains(2 * chunk + 1000), "the dropped range resumes at its first missing byte")
+        XCTAssertEqual(starts.filter { $0 == 4 * chunk }.count, 2, "the refused range is asked for again")
+    }
+
     /// Bytes that never repeat at a short period, so a range continued at the
     /// wrong offset cannot return the same bytes by coincidence.
     private static func nonRepeating(count: Int) -> Data {
@@ -425,7 +529,7 @@ final class ManagedStreamReaderTests: XCTestCase {
     /// next range starting at the end. The 416 that follows must end the
     /// stream cleanly rather than fail it.
     func testUnknownLengthEndsCleanlyAfterAPauseAtTheLastByte() {
-        // Exactly 16 high-water windows, so a pause lands on the last byte.
+        // Exactly 16 ranges, so a range ends on the last byte.
         file = Self.nonRepeating(count: 16 * 64 * 1024)
         ScriptedOrigin.respond = { request, _ in
             let start = self.offset(of: request)
@@ -437,7 +541,7 @@ final class ManagedStreamReaderTests: XCTestCase {
                 headers: ["Content-Range": "bytes \(start)-\(self.file.count - 1)/*", "ETag": "\"v1\""],
                 body: self.file.subdata(in: start..<self.file.count))
         }
-        let reader = makeReader(highWater: 64 * 1024, lowWater: 0)
+        let reader = makeReader(window: 64 * 1024, chunkSize: 64 * 1024)
         XCTAssertTrue(reader.open())
         XCTAssertEqual(readAll(reader), file)
         XCTAssertEqual(ScriptedOrigin.requests.map(offset(of:)).last, file.count)
@@ -459,7 +563,11 @@ final class ManagedStreamReaderTests: XCTestCase {
         XCTAssertEqual(R.classify(status: 503, requestedOffset: 0, contentRange: nil, contentLength: 0, knownTotal: nil), .transient)
         XCTAssertEqual(R.classify(status: 404, requestedOffset: 0, contentRange: nil, contentLength: 0, knownTotal: nil), .fatal("HTTP 404"))
         XCTAssertNil(R.ContentRange("bytes 9-1/100"))
+        XCTAssertEqual(R.ContentRange("bytes 10-99/100")?.end, 99)
         XCTAssertFalse(VividManagedStreamSource.isEligible(URL(string: "http://lan.example/stream")!))
+        XCTAssertFalse(VividManagedStreamSource.isEligible(URL(string: "http://192.168.0.21/stream")!))
         XCTAssertTrue(VividManagedStreamSource.isEligible(url))
+        XCTAssertTrue(VividManagedStreamSource.isEligible(URL(string: "http://127.0.0.1:49152/token/stream")!),
+                      "Silo's direct path serves its gateway on the loopback")
     }
 }

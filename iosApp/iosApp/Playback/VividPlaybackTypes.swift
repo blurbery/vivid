@@ -358,8 +358,11 @@ struct LoadOptions: Equatable, Sendable {
     var forwardBufferSegments: Int? = nil
     var autoplay = true
     var audioTrackOrdinal: Int? = nil
-    /// The source is one ranged HTTPS file that Vivid may read for Lucid, so
-    /// refreshed credentials reach the live stream.
+    /// The source is one ranged file that Vivid may read for Lucid, in
+    /// parallel ranges and with refreshed credentials reaching the live
+    /// stream: Silo's `original_http` (its direct path included) and Emby or
+    /// Jellyfin direct play. The reader takes it only over HTTPS or the
+    /// device's loopback (`VividManagedStreamSource.isEligible`).
     var managedHTTPReader = false
     /// Adds `VividMPVNetwork`'s reconnect, which brings server HLS in line
     /// with the reconnect mpv already gives files. Off for Silo's direct

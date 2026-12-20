@@ -601,26 +601,34 @@ The trace records the split as `mpv_cache_budget`, with the memory it was chosen
 On Apple TV Lucid also reads at most 60 seconds ahead (`cache-secs`).
 That doesn't lower the ceiling, but when a minute of the stream is smaller than the read-ahead limit, the rest of the budget keeps what was just played: below about 27 to 36 Mbps the back buffer holds more than the table shows.
 iPhone and iPad have no such cap, so they keep reading ahead to the limit through a train tunnel or a lift, at the cost of a back buffer limited to the table.
-Silo direct play's managed reader holds up to another 64 MiB ahead of Lucid, described below.
+Vivid's managed reader, which serves direct play from Silo, Emby and Jellyfin, holds up to another 64 MiB ahead of Lucid, described below.
 A resume or reload starts on the keyframe at or before the requested position rather than exactly on it, so playback can begin up to one keyframe interval earlier, usually under a second.
 An exact start first downloads and decodes everything from that keyframe to the position, about 5 MB for a 4K remux, before the first picture; on Apple TV 4K resuming a 4K Dolby Vision MKV, the first picture needed 0.7 MB instead.
 Seeks during playback stay exact, because Vivid asks for exact positions and the default precision returns after the first picture.
 Settings shows Automatic buffering and omits the unused lossless-audio toggle.
 
-Silo direct-play streams over HTTPS are read by Vivid rather than Lucid's own HTTP reader.
+Direct play of a stored file is read by Vivid rather than Lucid's own HTTP reader: Silo's original file over HTTPS or through the direct path's loopback gateway, and Emby or Jellyfin direct play over HTTPS.
 Lucid opens a `vividstream://` source through libmpv's stream callbacks, and Vivid serves it with ranged requests that always carry the current login.
 A token refreshed by progress reporting reaches the live stream without a reload, an expired token is refreshed and the read resumes at the same byte, and a dropped connection reconnects at the first byte not yet received.
 `If-Range` and size checks refuse a file that changed mid-stream rather than splicing two versions.
-Vivid holds at most 64 MiB ahead of Lucid: at that point it ends the request and continues with a new ranged request from the next byte once Lucid has read the buffer down to 16 MiB.
-It used to suspend the request instead, but URLSession kept delivering a fast transfer after `suspend()`, so on a fast link one stream could take in gigabytes and the system closed the app for low memory.
+Vivid fetches the file in closed 8 MiB ranges, up to four at once, and never more than 64 MiB ahead of Lucid, then hands Lucid the bytes in order.
+One request reads one stretch of the file on the server, so a single connection is capped by how fast the server's storage returns one sequential read.
+On 20 December 2026 a Silo server whose media sits on a shared network mount read a 4K Dolby Vision remux (74 Mbit/s video) at 106 to 114 Mbit/s with one reader, and single 8 MiB reads stalled for up to 9.8 seconds; four readers together read 353 Mbit/s.
+That evening an Apple TV 4K (3rd generation) on the direct path received a steady 56 Mbit/s with one connection and rebuffered seven times in two and a half minutes.
+After opening, and after a seek outside the ranges already fetched, one range is in flight until Lucid has read 1 MiB in sequence, so the demuxer's probes of the header and the index don't start four ranges each.
+A seek forward into ranges already fetched or on their way keeps them.
+A range ahead of Lucid that fails is asked for again from its first missing byte after a short back-off; the range Lucid is waiting on follows the stall limit below.
+Closed ranges bound memory even when an origin sends past the range asked for: Vivid keeps only the range and ends the request.
+It used to read one open-ended request, ended at 64 MiB and restarted at 16 MiB, and before that it suspended the request, but URLSession kept delivering a fast transfer after `suspend()`, so on a fast link one stream could take in gigabytes and the system closed the app for low memory.
 Stopping the player cancels every read straight away, including one still connecting. libmpv can still cancel a stream for a moment after closing it, so each stream's handle is a number Vivid never reuses rather than the reader's address, and that late cancel finds nothing instead of a released reader.
-Plain HTTP servers, Emby, Jellyfin and server HLS keep Lucid's own HTTP reader, and downloads are read from the device.
-For a stored file read over the network (Emby or Jellyfin direct play, or Silo's original file on Lucid's reader) it gives a stalled connect or read 30 seconds rather than mpv's default minute (`network-timeout`); server streams keep the minute, so a slow transcoded segment isn't skipped.
+Plain-HTTP servers on the network, server HLS and transcodes keep Lucid's own HTTP reader, and downloads are read from the device.
+For a stored file that Lucid's reader serves over the network (from a plain-HTTP server, or with the managed reader turned off) it gives a stalled connect or read 30 seconds rather than mpv's default minute (`network-timeout`); server streams keep the minute, so a slow transcoded segment isn't skipped.
 mpv's file reader already reconnects a dropped file at the first byte not yet read; Vivid adds the same reconnect for server HLS (`stream-lavf-o` `reconnect=1,reconnect_delay_max=7`), except on Silo's direct path.
 If a stream still ends early, it's opened again at the playback position: the same route for a Silo plan, server HLS included (a progressive remux is re-anchored instead, and the direct path replans), and the same stream for Emby, Jellyfin and other URL streams; downloads are never reopened; see [Dropped connections](../playback/architecture.md#dropped-connections).
 Setting the `vivid.experiment.managedStreamReader` user default to false returns these streams to Lucid's reader.
 
-Automated tests cover reconnects, credential refresh, seeking, cancellation, changed files and redirects against a scripted origin.
+Automated tests cover reconnects, credential refresh, seeking, cancellation, changed files, redirects, parallel ranges arriving out of order, a failed range ahead of the reader and the single range of a probe against a scripted origin.
+The parallel ranges, the direct path's gateway and Emby and Jellyfin on the managed reader have not been played on a device yet.
 User-reported device validation: blurbery played 4K Dolby Vision episodes and films (E-AC-3 Atmos and TrueHD Atmos, up to a 79 GB remux) and 1080p episodes through Next Up on Apple TV 4K (3rd generation), mostly with a five-minute access token.
 Across repeated token expiries, a long pause and skips well after the opening token had expired, the Silo logs showed every stream request accepted with no credential refusals.
 Silo request logs from 2 and 3 October 2026 add H.264 sources with E-AC-3, AAC and DTS audio on Apple TV 4K (3rd generation) with tvOS 27.0, including a DTS film played for about an hour, and a short HEVC Dolby Vision (profile 8) play with DTS audio on iPhone 16 Pro Max with iOS 27.0.
