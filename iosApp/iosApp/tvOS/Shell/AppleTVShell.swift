@@ -130,6 +130,9 @@ struct TVMainTabView: View {
                         }
                     }
             }
+            // Settings' picture pane, drawn once over whichever Settings
+            // page keeps it, so it never moves with a page push or pop.
+            TVSettingsSharedPane()
             if router.path.isEmpty {
                 // Fades with the page transition rather than popping.
                 topBar

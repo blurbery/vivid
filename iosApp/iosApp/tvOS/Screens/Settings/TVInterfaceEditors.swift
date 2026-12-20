@@ -8,8 +8,10 @@ extension TVSettingsView {
         @ViewBuilder let content: Content
 
         var body: some View {
-            HStack(spacing: 89) {
-                if hasPane { TVSettingsContextPane() }
+            // The pane is the shell's shared one; this page keeps its
+            // place free, so opening the page doesn't move the pane.
+            HStack(alignment: .top, spacing: 89) {
+                if hasPane { Color.clear.frame(width: 640, height: 1) }
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 12) {
                         content
@@ -23,6 +25,7 @@ extension TVSettingsView {
             .environment(\.tvSettingsHasPane, hasPane)
             .ignoresSafeArea(hasPane ? .all : [], edges: .all)
             .tvSettingsPageSurface()
+            .tvSettingsPaneHost(hasPane)
         }
     }
 

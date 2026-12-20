@@ -243,6 +243,125 @@ final class TVSettingsPaneModel {
     func show(symbol: String?, asset: String?, title: Text, detail: Text?, key: String) {
         content = Content(symbol: symbol, asset: asset, title: title, detail: detail, key: key)
     }
+
+    /// The Settings pages on screen that keep the pane beside their list.
+    /// The shell draws one pane for all of them, so it stays where it is
+    /// while one of those pages opens another.
+    private(set) var hosts: Set<UUID> = []
+
+    func setHost(_ id: UUID, onScreen: Bool) {
+        guard hosts.contains(id) != onScreen else { return }
+        if onScreen { hosts.insert(id) } else { hosts.remove(id) }
+    }
+}
+
+extension View {
+    /// Keeps the shared pane on screen beside this page's list. The page
+    /// leaves the pane's 640 points free at its leading side.
+    func tvSettingsPaneHost(_ isActive: Bool = true) -> some View {
+        modifier(TVSettingsPaneHost(isActive: isActive))
+    }
+}
+
+private struct TVSettingsPaneHost: ViewModifier {
+    let isActive: Bool
+    @State private var id = UUID()
+
+    func body(content: Content) -> some View {
+        content
+            .background {
+                TVSettingsPaneHostTracker { onScreen in
+                    TVSettingsPaneModel.shared.setHost(id, onScreen: isActive && onScreen)
+                }
+                .frame(width: 0, height: 0)
+                .accessibilityHidden(true)
+            }
+            // Backstops for the tracker: a page removed outright, such as
+            // on a tab switch, still lets the pane go.
+            .onAppear { TVSettingsPaneModel.shared.setHost(id, onScreen: isActive) }
+            .onDisappear { TVSettingsPaneModel.shared.setHost(id, onScreen: false) }
+    }
+}
+
+/// Reports when its page starts to come on or go off screen. SwiftUI's
+/// `onDisappear` comes only once a push has finished, which would leave
+/// the pane over a page without one for the whole slide; UIKit's
+/// will-appear and will-disappear come as the push or pop begins.
+private struct TVSettingsPaneHostTracker: UIViewControllerRepresentable {
+    let onChange: (Bool) -> Void
+
+    func makeUIViewController(context: Context) -> Controller {
+        Controller(onChange: onChange)
+    }
+
+    func updateUIViewController(_ controller: Controller, context: Context) {
+        controller.onChange = onChange
+    }
+
+    final class Controller: UIViewController {
+        var onChange: (Bool) -> Void
+
+        init(onChange: @escaping (Bool) -> Void) {
+            self.onChange = onChange
+            super.init(nibName: nil, bundle: nil)
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+        override func loadView() {
+            let view = UIView()
+            view.isUserInteractionEnabled = false
+            self.view = view
+        }
+
+        override func viewWillAppear(_ animated: Bool) {
+            super.viewWillAppear(animated)
+            onChange(true)
+        }
+
+        override func viewWillDisappear(_ animated: Bool) {
+            super.viewWillDisappear(animated)
+            onChange(false)
+        }
+    }
+}
+
+/// The one Settings pane, drawn by the shell above the pages: 640 by 820,
+/// 88 points in and 170 down. It shows while a page that keeps it is on
+/// screen, and changes its picture where it stands as focus and pages move.
+struct TVSettingsSharedPane: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isShown = false
+    private var model: TVSettingsPaneModel { .shared }
+
+    var body: some View {
+        ZStack {
+            if isShown {
+                TVSettingsContextPane()
+                    .environment(\.colorScheme, .dark)
+                    .transition(.opacity)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .padding(.leading, 88)
+        .padding(.top, 170)
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .onChange(of: model.hosts.isEmpty, initial: true) { _, isEmpty in
+            if !isEmpty {
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { isShown = true }
+                return
+            }
+            // One page hands over to the next in either order; wait a
+            // moment so the pane doesn't blink between them.
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(80))
+                guard model.hosts.isEmpty else { return }
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { isShown = false }
+            }
+        }
+    }
 }
 
 /// The pane on the left of Settings: a picture, the focused row's title
@@ -252,6 +371,9 @@ struct TVSettingsContextPane: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// This pane, to the room that takes the television's colour.
     @State private var paneID = UUID()
+
+    /// How far the picture stands below the pane's top edge.
+    static let pictureTop: CGFloat = 160
 
     /// The picture for what has focus. A page's own row on the overview
     /// shows that page's picture; a row inside a page shows the one for it.
@@ -277,28 +399,36 @@ struct TVSettingsContextPane: View {
                 }
                 .frame(height: 338)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.3), value: identity)
-                VStack(spacing: 0) {
-                    content.title
-                        .font(.system(size: 38, weight: .semibold))
-                        .foregroundStyle(TVSettingsPalette.ink)
-                        .multilineTextAlignment(.center)
-                        .padding(.top, 30)
-                    if let detail = content.detail {
-                        detail
-                            .font(.system(size: 29))
-                            .foregroundStyle(TVSettingsPalette.ink.opacity(0.72))
+                // The words fade over each other in a space of their own, so
+                // a longer or shorter description never moves the picture.
+                ZStack(alignment: .top) {
+                    VStack(spacing: 0) {
+                        content.title
+                            .font(.system(size: 38, weight: .semibold))
+                            .foregroundStyle(TVSettingsPalette.ink)
                             .multilineTextAlignment(.center)
-                            .lineLimit(6)
-                            .frame(maxWidth: 560)
-                            .padding(.top, 10)
+                            .padding(.top, 30)
+                        if let detail = content.detail {
+                            detail
+                                .font(.system(size: 29))
+                                .foregroundStyle(TVSettingsPalette.ink.opacity(0.72))
+                                .multilineTextAlignment(.center)
+                                .lineLimit(6)
+                                .frame(maxWidth: 560)
+                                .padding(.top, 10)
+                        }
                     }
+                    .id(content.key)
+                    .transition(.opacity)
                 }
-                .id(content.key)
-                .transition(.opacity)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: model.content)
-        .frame(width: 640, height: 820)
+        // The picture stands at one height whatever the words under it: where
+        // centring put it beside a two-line description. Six lines still fit.
+        .padding(.top, Self.pictureTop)
+        .frame(width: 640, height: 820, alignment: .top)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
         .onAppear { SettingsMiniatureModel.shared.start() }
