@@ -259,10 +259,14 @@ final class VividPlaybackController {
     private var engineObservers: Set<AnyCancellable> = []
     /// External subtitles (Silo sidecars, for example) by app id, with the
     /// engine id each was registered under, in both directions.
+    private let settings: PlayerSettings
     private var engineSubtitleIDs: [Int64: Int] = [:]
     private var appSubtitleIDs: [Int: Int64] = [:]
 
-    init() throws {
+    /// - Parameter settings: Where the Background Playback choice is read
+    ///   from. Tests pass their own.
+    init(settings: PlayerSettings = .shared) throws {
+        self.settings = settings
         engine = try VividEngine()
         #if os(tvOS)
         // On Apple TV, AVPlayerViewController owns the system video session.
@@ -271,6 +275,7 @@ final class VividPlaybackController {
         engine.ownsVideoNowPlayingSession = true
         #endif
         syncBackgroundPlaybackSetting()
+        observeBackgroundPlaybackSetting()
         watchEngine()
         hold.add(self)
         engine.handleWindowTransport { [weak self] in self?.windowTransportRequested(playing: $0) }
@@ -284,7 +289,28 @@ final class VividPlaybackController {
     /// again at every load: an edit then reaches the next playback even when
     /// this controller has outlived it.
     private func syncBackgroundPlaybackSetting() {
-        engine.backgroundPlaybackEnabled = PlayerSettings.shared.backgroundPlaybackEnabled
+        engine.backgroundPlaybackEnabled = settings.backgroundPlaybackEnabled
+    }
+
+    /// Follows the Settings choice while this controller lives, so an edit
+    /// made over a running video or Picture in Picture decides the next time
+    /// the app is backgrounded, not only the next video.
+    ///
+    /// Picture in Picture needs nothing here: the engine never pauses a
+    /// video it is showing there, so turning the setting off doesn't end it.
+    /// An AirPlay video hand-off keeps the engine allowed in the background
+    /// whatever the setting says, and takes the setting up again as it ends.
+    private func observeBackgroundPlaybackSetting() {
+        withObservationTracking {
+            _ = settings.backgroundPlaybackEnabled
+        } onChange: { [weak self] in
+            // Called before the new value is stored, and only once.
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if !isAirPlayHandOffEngaged { syncBackgroundPlaybackSetting() }
+                observeBackgroundPlaybackSetting()
+            }
+        }
     }
 
     // MARK: - Loading
