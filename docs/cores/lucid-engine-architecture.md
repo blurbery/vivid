@@ -177,7 +177,7 @@ Vivid reaches it only through two of its public headers, `client.h` and `stream_
 The core demuxes and caches packets (within a budget sized for the device, up to 512 MiB split between ahead and behind and smaller when the process is short of memory, and on Apple TV at most 60 seconds ahead), decodes through FFmpeg, runs the audio filters and output chain, keeps video on the audio clock (mpv's default `video-sync=audio`), decodes subtitles and hands them to the video output as bitmaps, and drives the audio and video outputs.
 Anything the patch specification does not mention behaves as upstream (engine 1.2).
 
-Vivid's patches inside the core itself are small: mpv `0001` (upstream commit `1388a453`, unchanged: the S/PDIF muxer is recreated after a reset), `0010` (E-AC-3 passthrough at four times the stream's codec rate, engine 6.4), `0011` (the output chain is woken after a hard reset, so audio does not stall after an output reload or a passthrough fallback, engine 6.2) and `0040` (see [Decoder](#decoder)).
+Vivid's patches inside the core itself are small: mpv `0001` (upstream commit `1388a453`, unchanged: the S/PDIF muxer is recreated after a reset), `0010` (E-AC-3 passthrough at four times the stream's codec rate, engine 6.4), `0011` (the output chain is woken after a hard reset, so audio does not stall after an output reload or a passthrough fallback, engine 6.2), `0040` (see [Decoder](#decoder)) and `0050` (audio-only speed changes, engine 6.10).
 
 ### Audio output
 
@@ -358,12 +358,14 @@ flowchart LR
   A seek, a stop or a new title before mpv takes the reload drops the block, so what plays next tries passthrough again (engine 3.2.3, 3.4.13, 6.2).
   Releases up to `0.3.0` block the format for the whole process until any PCM `init`.
 - **Speed changes.**
-  Crossing 1x toggles `audio-spdif`, except while Volume Boost, Enhanced Dialogue or Night Mode is on, when it stays empty and the crossing swaps nothing and seeks nothing.
+  Crossing 1x toggles `audio-spdif`, except while Volume Boost, Enhanced Dialogue or Night Mode is on, when it stays empty and the adapter requests no output swap or seek.
   Otherwise, on an AC-3 or E-AC-3 track that swaps passthrough and PCM, so mpv opens a new audio output, and the adapter first seeks `0 relative+exact` so audio queued for the old output is dropped.
   On any other track the write changes nothing when it meets the conditions of engine 6.9, which are more than the codec: mpv runs the write at once (every property write, so the adapter's), the track is decoded to PCM on the player thread and not as the fallback from a failed passthrough attempt, it does not come from a timeline (ordered chapters, for example), and the new list selects no passthrough decoder for its codec.
   mpv `0019` then keeps the decoder, the filters and the output with its queue.
   A write that misses a condition, and every such write in releases up to `0.3.0`, rebuilds the decoder and filters on the kept output and holds the picture for about as long as that queue (3.4 to 3.7 s in the iPhone simulator) (engine 1.7, 6.9, bridge 17.11).
   The `speed` write itself still holds the picture on a decoded track, for about a third of the queue from 1x to 1.5x, because the audio already queued plays at the old speed; only a seek in place before it avoids that (engine 6.9).
+  With no timed video (including tracks with cover art), mpv `0050` queues an exact seek at the current position when fully seekable PCM playback changes speed with audio already queued.
+  This replaces the old samples and their saved device delay even when Play reaches mpv before the new speed (engine 6.10).
 - **Enhancement changes.**
   Turning the first enhancement on at 1x, or the last one off, during playback toggles `audio-spdif` in the same way, with the same seek in place on an AC-3 or E-AC-3 track only; on any other track that write changes nothing since mpv `0019` under the same conditions of engine 6.9 (and rebuilds the decoder and filters as before when one is missed), and only `af` and `volume-gain` take effect.
   The adapter empties `audio-spdif` before it writes `af` and `volume-gain`, and clears those two before it restores `ac3,eac3`.
@@ -736,7 +738,7 @@ Release [`v0.3.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.3.0)
     <tr><th align="left">Code</th><th align="left" width="10000">Licence</th></tr>
   </thead>
   <tbody>
-    <tr><td>Vivid's mpv patches (<code>0002</code>, <code>0010</code> to <code>0019</code>, <code>0020</code> to <code>0025</code>, <code>0040</code>) and FFmpeg patches (<code>0001</code>, <code>0002</code>, <code>0010</code> to <code>0012</code>)</td><td>LGPL-2.1-or-later (engine 1.3)</td></tr>
+    <tr><td>Vivid's mpv patches (<code>0002</code>, <code>0010</code> to <code>0019</code>, <code>0020</code> to <code>0025</code>, <code>0040</code>, <code>0050</code>) and FFmpeg patches (<code>0001</code>, <code>0002</code>, <code>0010</code> to <code>0012</code>)</td><td>LGPL-2.1-or-later (engine 1.3)</td></tr>
     <tr><td>mpv <code>0001</code></td><td>Upstream mpv commit <code>1388a453</code>, unchanged, with its upstream attribution</td></tr>
     <tr><td>libass <code>0001</code> and <code>0002</code></td><td>Upstream libass changes, unchanged, with their upstream attribution (ISC)</td></tr>
     <tr><td>libass <code>0010</code></td><td>ISC, like libass</td></tr>

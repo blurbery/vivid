@@ -11,9 +11,10 @@ Vivid's own build pipeline for Lucid Engine's media libraries. It builds every l
 > The app links these builds: both platform specs pin release [`0.3.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.3.0) of the Swift package, which serves them, every library built from its upstream source, with Rust's prebuilt standard library inside libdovi as the one exception (see [Publishing the package](#publishing-the-package) and [Lucid Engine](player-engine.md#builds)).
 > The [workflow](../../.github/workflows/lucid-engine.yml) runs the pipeline on pushes to `main`, `experiment/lucid-engine-build` and the engine implementers' `experiment/lucid-engine-*` branches that change `engine/` or the workflow, and builds on a pull request that changes them or that it can't compare with its base commit (see [Running it](#running-it)).
 > Upstream mpv has no `avfoundation` video output.
-> Vivid's own engine patches are all in the series: the audio output (mpv `0010` to `0019`), the video output (mpv `0020` to `0025`), the decoder work (FFmpeg `0010` to `0012`, mpv `0040`) and libass's event render cache (libass `0001`, `0002` and `0010`).
+> Vivid's own engine patches are all in the series: the audio output (mpv `0010` to `0019`), the audio clock (mpv `0050`), the video output (mpv `0020` to `0025`), the decoder work (FFmpeg `0010` to `0012`, mpv `0040`) and libass's event render cache (libass `0001`, `0002` and `0010`).
 > They pass the host tests here, but the device checks of the patch specification (9.5, 12.7 and 13.7) have not been run yet.
-> mpv `0017`, the passthrough stall supervision, mpv `0018`, the passthrough time-control line, and mpv `0019`, which keeps the audio chain through an `audio-spdif` write that leaves the decoder as it is, are in the series but in no released engine: release `0.3.0` was built without them.
+> mpv `0017`, the passthrough stall supervision, mpv `0018`, the passthrough time-control line, and mpv `0019`, which keeps the audio chain through an `audio-spdif` write that leaves the decoder as it is, shipped in `0.4.0`.
+> Patch `0050` fixes audio-only speed changes in the source series and is absent from both releases.
 
 ## What it builds
 
@@ -146,6 +147,7 @@ Each library has `engine/patches/<library>/series`, listing its patches in order
 | mpv | `0024-vo_avfoundation-layers-and-observers.patch` | Video output, part 5: the host and subtitle layers, their renderers and timebase, the main-thread hops, the resize and app-state observers, and the layers' last release on the main thread. LGPL-2.1-or-later. |
 | mpv | `0025-vo_avfoundation-add-the-video-output.patch` | Adds `vo=avfoundation` (meson feature `vo-avfoundation`, first in the video output list) with its `avfoundation-*` options and the VideoToolbox device it registers. LGPL-2.1-or-later. |
 | mpv | `0040-vd_lavc-tolerate-a-short-burst-of-hardware-decoding-errors.patch` | Once hardware decoding has output a frame, a run of decoding errors ends it only after two keyframes fail to recover it or after 240 errors, instead of at the first error with `hwdec-software-fallback=yes`. Probing still falls back at once. LGPL-2.1-or-later. |
+| mpv | `0050-command-refresh-queued-pcm-on-audio-only-speed-changes.patch` | Refills queued PCM at the new speed on fully seekable audio-only playback and clears the saved PCM delay on device reset (engine 6.10). LGPL-2.1-or-later. |
 | libass | `0001-ass_font-improve-symbol-font-base-offset.patch` | Upstream libass commit `057a5334` ("ass_font: improve symbol font base offset", merged with libass pull request #946), unchanged, with its upstream attribution: works out a symbol-encoded font's base offset from its character map, the way GDI does, instead of always using `0xF000`, and looks up only characters up to U+00FF and from U+F020 to U+F0FF in such a font, so Webdings, Wingdings and similar fonts given non-Latin text place their glyphs as today's engine does. ISC. |
 | libass | `0002-render-cache-rendered-events.patch` | Upstream libass pull request #951 ("render: cache rendered events", by kasper93), at its head commit `f96a521a`, unchanged, with its upstream attribution. The pull request was open when it was taken. Caches the finished images of events that do not depend on the time (no `\move`, `\fad`, `\t`, karaoke or scrolling effect), keyed by text, style, margins and a snapshot of every setting and track state the output depends on, within a 32 MiB budget. An unchanged sign with a vector clip, or a line with a background box, is then reported unchanged instead of changed on every frame. ISC. |
 | libass | `0010-render-keep-unresolved-glyphs-per-event.patch` | Vivid's own patch on top of `0002`; see [libass](#libass). Keeps output with glyphs that no font could provide to the event that rendered it, which looks its own entry up first, keeps every entry a frame uses until the next frame has been rendered, so an event on screen reuses its entry however full the cache is, even when it draws nothing visible, renders such events once more after any font gains a fallback face, adds the event's Effect to the cache key, releases the cache whenever the state snapshot changes, and gives image clones their image's type. ISC. |
@@ -167,8 +169,17 @@ cc -std=c11 -Wall -Wextra -Werror -I "$MPV/include" engine/tests/audio_spdif_vec
 "$LIB/audio_spdif_vectors" "$AAC"
 ```
 
+The [speed vectors](../../engine/tests/audio_speed_vectors.c) for `0050` use the same host library and a generated Matroska file.
+Use a writable host build directory for `LIB` and an FFmpeg command-line build with PCM encoding.
+
+```sh
+ffmpeg -v error -f lavfi -i anullsrc=r=48000:cl=mono -t 30 -c:a pcm_s16le "$LIB/silence.mka"
+cc -std=c11 -Wall -Wextra -Werror -I "$MPV/include" engine/tests/audio_speed_vectors.c "$LIB/libmpv.2.dylib" -Wl,-rpath,"$LIB" -o "$LIB/audio_speed_vectors"
+"$LIB/audio_speed_vectors" "$LIB/silence.mka"
+```
+
 The video output patches add their modules first (`0020` to `0024`, which `meson.build` does not build yet) and the output itself last (`0025`), which adds them all to `meson.build`.
-Vivid's own patches for the AVFoundation video and audio outputs, Dolby Vision and the other kept behaviour are written from the [patch specification](../playback/lucid-engine-patch-spec.md), in these number ranges: audio output mpv 0010 to 0019 (all ten, including the E-AC-3 carrier rate, the output-chain wake and the `audio-spdif` write that leaves the decoder as it is), video output mpv 0020 to 0039 (0020 to 0025 so far), decoder work mpv 0040 to 0049 (0040 so far) and FFmpeg 0010 to 0029 (0010 to 0012 so far).
+Vivid's own patches for the AVFoundation video and audio outputs, Dolby Vision and the other kept behaviour are written from the [patch specification](../playback/lucid-engine-patch-spec.md), in these number ranges: audio output mpv 0010 to 0019 (all ten, including the E-AC-3 carrier rate, the output-chain wake and the `audio-spdif` write that leaves the decoder as it is), video output mpv 0020 to 0039 (0020 to 0025 so far), decoder work mpv 0040 to 0049 (0040 so far) and FFmpeg 0010 to 0029 (0010 to 0012 so far), and the audio clock in mpv 0050.
 libass takes upstream changes as `0001` to `0009` and Vivid's own from `0010`.
 
 Each part was written on its own implementer branch, against the pristine source with the patches already on the pipeline branch, and the three were then merged into one series per library. Only one hunk needed regenerating: the `meson.build` hunk of `0025`, which follows the audio output's `meson.build` additions in the merged series and so moved from line 1525 to line 1532. Its content is unchanged, and the merged tree is identical to applying the original `0025` after the audio output patches. Every prefix of every series applies to the pristine source with `patch -p1 -F0` without offsets, fuzz or leftover files, and changes exactly the files its patches name.
@@ -849,19 +860,19 @@ The app bundle's file list otherwise matched a build against release `0.1.0`.
   None of these has been done; streaming from a real Silo server over the direct path has been checked on the iPhone and Apple TV simulators ([Silo](silo.md#what-is-and-isnt-verified)).
 
 - The device checks of the patch specification (9.5, with the checks that 12.7 and 13.7 add to it) for Vivid's own engine patches: the audio output (mpv `0010` to `0016`), the video output (mpv `0020` to `0025`) and the decoder work (FFmpeg `0010` to `0012`, mpv `0040`). All are in the series and pass the host tests, and the app links them through release `0.3.0`, but none has been checked on a device yet.
-- mpv `0017`, the passthrough stall supervision: in the series, passing the host vectors (243 of the 255 on the build host, the 140 of release `0.3.0` unchanged among them), in no released engine, and not built for a device yet.
+- mpv `0017`, the passthrough stall supervision: in the series, passing the host vectors (243 of the 255 on the build host, the 140 of release `0.3.0` unchanged among them), shipped in `0.4.0` and awaiting device checks.
   Its device checks are 76 to 88 (engine 14.2): a whole film on iPhone, interruptions, route loss, slow route changes, HDMI changes, a parked clock on a route that is not changing, AirPlay unchanged, background and Picture in Picture (telling a latched system pause, where the watch does nothing, from an unlatched park, where it asks for rate 1), the end of a title, the interruption notification on iOS and tvOS 27, a clock that jumps, whether a time-jumped notification follows the watch's own rate-1 request, and a route change followed by ordinary playback.
   The fallback after engagement needs positive evidence from a player the sink has seen play since the last event (every clock that can be read still for a stall time after the request, and a player that does not report playing), and a tail parked at the end of a stream gets one request and is never reloaded or read for mpv; neither has run on a device.
   The device checks need the app's separate playback hold for interruptions and lost personal outputs.
   The viewer's Play unpauses mpv and clears the sink's latch even without `ao-avfoundation-compressed-hold` (engine 3.4.16).
   Capture raw verbose mpv events before the adapter filters them and confirm PCM from the reopened output.
   The `pcm_fallback` fault alone can be recorded even when the last check cancels the reload.
-- mpv `0018`, the passthrough time-control line: in the series, passing the host vectors (12 of the 255, with the 243 before it unchanged), in no released engine, and not built for a device yet.
+- mpv `0018`, the passthrough time-control line: in the series, passing the host vectors (12 of the 255, with the 243 before it unchanged), shipped in `0.4.0` and awaiting device checks.
   Across 1,500 generated host scenarios the sink's player calls and log lines are the same as with `0017` alone, apart from the new line.
   Its line count comes from the build host only: six lines for a title with a pause, a seek and its end, through a host libmpv and the real `AVPlayer` on macOS (engine 3.4.15).
   Its device check is 89 (engine 14.2).
   The app does not read the line yet.
-- mpv `0019`, the `audio-spdif` write that leaves the decoder as it is (engine 6.9): in the series, measured on a macOS host build of libmpv with and without it (the picture's hold after the write on an AAC title fell from 3.8 s to what the same title shows with no write, 0.05 to 0.2 s on that host, and AC-3 and E-AC-3 titles behaved the same in both), in no released engine, and not built for a device yet.
+- mpv `0019`, the `audio-spdif` write that leaves the decoder as it is (engine 6.9): in the series, measured on a macOS host build of libmpv with and without it (the picture's hold after the write on an AAC title fell from 3.8 s to what the same title shows with no write, 0.05 to 0.2 s on that host, and AC-3 and E-AC-3 titles behaved the same in both), shipped in `0.4.0` and awaiting device checks.
   Its device check is 90 (engine 14.2).
   A threaded decoder still rebuilds even on AAC.
   The four separate host vectors check the running wrapper with the queue option left alone and with it changed after opening.
