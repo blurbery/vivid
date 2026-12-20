@@ -17,6 +17,12 @@ def method(path, marker):
 
 registry = 'iosApp/iosApp/Networking/ServerRegistry.swift'
 accounts = 'iosApp/iosApp/tvOS/Profiles/TVSavedAccountStore.swift'
+deletions = 'iosApp/iosApp/tvOS/Profiles/PendingCredentialDeletions.swift'
+deletion_methods = '\n'.join(method(deletions, marker) for marker in [
+    'func note(_ account: String, value:',
+    'func blocks(',
+    'private static func digest(',
+])
 persist = method(registry, 'private func persist()')
 head, platform = persist.split('#if os(tvOS)', 1)
 tv, other = platform.split('#else', 1)
@@ -24,6 +30,7 @@ _, tail = other.split('#endif', 1)
 persist = (head + tv + tail).replace(', privacy: .public', '')
 persist = persist.replace('private func persist() -> Bool {', '@discardableResult private func persist() -> Bool {\n        writes += 1')
 swift = r'''
+import CryptoKit
 import Foundation
 enum KeychainAudience: Hashable { case currentUser, userIndependent }
 enum ReadError: Error { case unavailable }
@@ -100,9 +107,15 @@ struct TVSavedAccountSession: Codable { let accessToken: String }
         registry.keychain.set(session.accessToken, for: TokenStore.accessTokenKey(for: serverID))
     }
 }
+// Keep the deletion records in memory, using the app's matching rules.
+final class PendingCredentialDeletions {
+    private var records: [String: String] = [:]
+''' + deletion_methods + r'''
+}
 @MainActor final class Accounts {
     var activeAccount: Account?
     let keychain: Keychain
+    let pendingDeletions = PendingCredentialDeletions()
     init(storage: Storage) { keychain = Keychain(storage: storage) }
     func sessionKey(_ id: String) -> String { "session." + id }
 ''' + method(accounts, 'func restoreLocalSessionForLaunch') + r'''
@@ -150,10 +163,15 @@ struct TVSavedAccountSession: Codable { let accessToken: String }
         ServerRegistry.shared = returned
         let accountStore = Accounts(storage: storage)
         accountStore.activeAccount = Account(id: "a", serverID: "server-a", userID: "user-a")
+        let stale = #"{"accessToken":"stale-a"}"#
+        storage.items["a:session.a"] = stale
+        accountStore.pendingDeletions.note("session.a", value: stale)
+        try await accountStore.restoreLocalSessionForLaunch()
+        check(AuthService.shared.restores == 0, "Launch must ignore a saved session awaiting deletion")
         storage.items["a:session.a"] = #"{"accessToken":"sample-a"}"#
         storage.items["shared:server-a.access"] = "other-user"
         try await accountStore.restoreLocalSessionForLaunch()
-        check(storage.items["a:server-a.access"] == "sample-a", "Launch restores the current user's saved session without cloud")
+        check(storage.items["a:server-a.access"] == "sample-a", "Launch restores the current user's replacement session without cloud")
         check(storage.items["shared:server-a.access"] == "other-user", "Restoration leaves shared legacy credentials untouched")
         let restored = AuthService.shared.restores
         storage.items["a:server-a.access"] = "rotated-a"
