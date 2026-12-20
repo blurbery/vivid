@@ -167,6 +167,9 @@ struct TVAddProfileRowLabel: View {
 /// switches to it (after its PIN, if it has one); the signed-in profile and
 /// signed-out ones open their account page. Press and hold to arrange.
 struct TVSettingsProfilesPage: View {
+    /// Opened from Settings: the list sits beside the shared pane. From
+    /// Who's watching it keeps its centred column.
+    var besidePane = false
     @State private var store = TVSavedAccountStore.shared
     @State private var pinAccount: TVSavedAccount?
     @State private var movingID: String?
@@ -201,14 +204,15 @@ struct TVSettingsProfilesPage: View {
                         searchGroup
                     }
                 }
-                .frame(maxWidth: 1200, alignment: .leading)
+                .frame(maxWidth: besidePane ? TVSettingsLayout.contentWidth : 1200, alignment: .leading)
                 .padding(.bottom, TVSettingsLayout.scaled(64))
             }
             .contentMargins(.horizontal, TVSettingsLayout.scaled(24), for: .scrollContent)
             .scrollClipDisabled()
-            .frame(maxWidth: 1260, maxHeight: .infinity, alignment: .top)
+            .frame(maxWidth: besidePane ? TVSettingsLayout.pageWidth : 1260, maxHeight: .infinity, alignment: .top)
             .safeAreaPadding(.top, 48)
             .safeAreaPadding(.bottom, 44)
+            .modifier(TVSettingsProfilesPane(isActive: besidePane))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .tint(.white)
@@ -358,4 +362,20 @@ struct TVSettingsProfilesPage: View {
         }
     }
 }
+
+/// The Profiles page beside the shared pane, which says what the Profiles
+/// row on the Settings list says.
+private struct TVSettingsProfilesPane: ViewModifier {
+    let isActive: Bool
+
+    func body(content: Content) -> some View {
+        if isActive {
+            content.tvSettingsBesidePane(page: "profiles", symbol: "person.2", title: Text("Profiles"),
+                                         detail: Text("Switch profiles or arrange them."))
+        } else {
+            content
+        }
+    }
+}
+
 #endif

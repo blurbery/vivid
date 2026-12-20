@@ -102,6 +102,11 @@ struct AboutSettingsView: View {
             }
             .frame(maxWidth: TVSettingsLayout.contentWidth).padding(TVSettingsLayout.scaled(24)).frame(maxWidth: .infinity)
         }
+        .frame(maxWidth: TVSettingsLayout.pageWidth)
+        // Beside the shared pane, which says what the About row on the
+        // Settings list says.
+        .tvSettingsBesidePane(page: "about", symbol: nil, asset: "AboutInfoIcon", title: Text("About"),
+                              detail: Text("Version, licences and privacy."))
         .tvSettingsPageSurface()
     }
     #else

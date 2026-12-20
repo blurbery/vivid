@@ -91,6 +91,7 @@ The notch, its tucked state on a scrolled page and the library row are described
 Settings opens each category on its own page.
 The 1,015-point list sits on the right, with grey panels, inset dividers and a white focus highlight.
 A pane on the left shows a picture, title and explanation for the focused row.
+Profiles, Add Profile, a profile's own page and About keep the pane, showing what their row on the Settings list shows; opened from Who's watching or first-run sign-in, the profile pages keep a centred column.
 Wide pages such as Manage Servers and Addresses use a centred column without the pane.
 See [Settings and startup](#settings-and-startup) for the layout and [Apple TV focus](apple-tv-focus.md) for navigation.
 More Like This on tvOS uses Home’s Large poster size.

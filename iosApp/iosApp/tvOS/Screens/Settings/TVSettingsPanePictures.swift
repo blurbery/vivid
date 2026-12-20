@@ -70,6 +70,8 @@ enum TVSettingsPanePictureKind: Equatable {
         switch page {
         case "about":
             return .mark
+        case "account":
+            return .account
         case "general", "home", "metadata":
             return .home
         case "playback":

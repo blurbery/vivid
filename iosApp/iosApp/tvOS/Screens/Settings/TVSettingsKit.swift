@@ -263,6 +263,27 @@ extension View {
     }
 }
 
+extension View {
+    /// Puts a page's list column (at most `TVSettingsLayout.pageWidth`
+    /// wide) on the right, where Settings' own pages have it, and shows the
+    /// page's picture and summary in the shared pane beside it. For pages
+    /// whose rows keep their own descriptions, so the pane stays on the page.
+    func tvSettingsBesidePane(page: String, symbol: String?, asset: String? = nil,
+                              title: Text, detail: Text) -> some View {
+        frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+            .padding(.trailing, 88 - TVSettingsLayout.scaled(24))
+            .ignoresSafeArea(edges: .horizontal)
+            .tvSettingsPaneHost()
+            .onAppear {
+                let pane = TVSettingsPaneModel.shared
+                pane.page = page
+                pane.pageSymbol = symbol
+                pane.pageAsset = asset
+                pane.show(symbol: symbol, asset: asset, title: title, detail: detail, key: "page." + page)
+            }
+    }
+}
+
 private struct TVSettingsPaneHost: ViewModifier {
     let isActive: Bool
     @State private var id = UUID()

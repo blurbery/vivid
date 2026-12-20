@@ -123,10 +123,11 @@ struct TVMainTabView: View {
                     }
                     .navigationDestination(for: TVAccountRoute.self) { route in
                         switch route {
+                        // Opened from Settings, so beside its shared pane.
                         case .editor(let accountID):
-                            TVSavedAccountEditor(accountID: accountID)
+                            TVSavedAccountEditor(accountID: accountID, besidePane: true)
                         case .profiles:
-                            TVSettingsProfilesPage()
+                            TVSettingsProfilesPage(besidePane: true)
                         }
                     }
             }
