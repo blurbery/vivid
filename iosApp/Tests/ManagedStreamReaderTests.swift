@@ -19,20 +19,39 @@ private final class ScriptedOrigin: URLProtocol {
         var redirect: URL?
     }
 
-    // `startLoading` reads `respond` and appends to `requests` while holding
-    // `lock`. Tests set them without the lock: in setUp and before their
-    // requests start, and in tearDown, right after cancelling the session,
-    // while a request could still be finishing. They stay unchecked because `respond`
-    // is a test's closure that captures the test case, which isn't Sendable.
-    nonisolated(unsafe) static var respond: ((URLRequest, Int) -> Reply)?
-    nonisolated(unsafe) static var requests: [URLRequest] = []
-    /// Requests whose reply is still being sent, and the most at once.
-    nonisolated(unsafe) static var active = 0
-    nonisolated(unsafe) static var peakActive = 0
-    static let lock = NSLock()
+    // Requests run concurrently with test assertions. Snapshot the array
+    // under the same lock that serialises the scripted replies.
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var handler: ((URLRequest, Int) -> Reply)?
+    nonisolated(unsafe) private static var recorded: [URLRequest] = []
+    nonisolated(unsafe) private static var active = 0
+    nonisolated(unsafe) private static var peak = 0
+    nonisolated(unsafe) private static var epoch = 0
 
-    private static func finished() {
-        lock.lock(); active -= 1; lock.unlock()
+    static var requests: [URLRequest] {
+        get { lock.withLock { recorded } }
+        set { lock.withLock { recorded = newValue } }
+    }
+
+    static var respond: ((URLRequest, Int) -> Reply)? {
+        get { lock.withLock { handler } }
+        set { lock.withLock { handler = newValue } }
+    }
+
+    static var peakActive: Int { lock.withLock { peak } }
+
+    static func reset() {
+        lock.withLock {
+            epoch += 1
+            recorded = []
+            handler = nil
+            active = 0
+            peak = 0
+        }
+    }
+
+    private static func finished(_ generation: Int) {
+        lock.withLock { if generation == epoch { active -= 1 } }
     }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
@@ -43,17 +62,18 @@ private final class ScriptedOrigin: URLProtocol {
 
     override func startLoading() {
         Self.lock.lock()
-        let index = Self.requests.count
-        Self.requests.append(request)
-        let reply = Self.respond?(request, index) ?? Reply(status: 500)
+        let generation = Self.epoch
+        let index = Self.recorded.count
+        Self.recorded.append(request)
+        let reply = Self.handler?(request, index) ?? Reply(status: 500)
         Self.active += 1
-        Self.peakActive = max(Self.peakActive, Self.active)
+        Self.peak = max(Self.peak, Self.active)
         Self.lock.unlock()
         // A delayed reply goes out from a global queue on purpose. URLProtocol
         // isn't Sendable, so the capture opts out of the check.
         nonisolated(unsafe) let origin = self
         let deliver: @Sendable () -> Void = {
-            defer { ScriptedOrigin.finished() }
+            defer { ScriptedOrigin.finished(generation) }
             if let target = reply.redirect, let url = origin.request.url,
                let response = HTTPURLResponse(url: url, statusCode: 302, httpVersion: "HTTP/1.1",
                                               headerFields: ["Location": target.absoluteString]) {
@@ -102,10 +122,7 @@ final class ManagedStreamReaderTests: XCTestCase {
     override func setUp() {
         super.setUp()
         file = Data((0..<3_000_000).map { UInt8(truncatingIfNeeded: $0 &* 31 &+ 7) })
-        ScriptedOrigin.requests = []
-        ScriptedOrigin.respond = nil
-        ScriptedOrigin.active = 0
-        ScriptedOrigin.peakActive = 0
+        ScriptedOrigin.reset()
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [ScriptedOrigin.self]
         session = URLSession(configuration: configuration)
@@ -268,7 +285,7 @@ final class ManagedStreamReaderTests: XCTestCase {
         XCTAssertLessThanOrEqual(peak, highWater)
         let offsets = ScriptedOrigin.requests.map(offset(of:))
         XCTAssertGreaterThan(offsets.count, 1, "the transfer continues with new ranges")
-        XCTAssertEqual(offsets, offsets.sorted(), "each range continues after the last")
+        XCTAssertEqual(offsets.sorted(), Array(stride(from: 0, to: file.count, by: 64 * 1024)))
     }
 
     func testSeekToStartAfterOpenDoesNotReconnect() {
@@ -332,6 +349,7 @@ final class ManagedStreamReaderTests: XCTestCase {
         let started = Date()
         XCTAssertNil(readAll(reader))
         XCTAssertLessThan(Date().timeIntervalSince(started), 8)
+        XCTAssertLessThanOrEqual(ScriptedOrigin.requests.count, 4)
     }
 
     func testStoppingThePlayerUnblocksAConnectingOpen() {
@@ -459,7 +477,7 @@ final class ManagedStreamReaderTests: XCTestCase {
         XCTAssertGreaterThan(ScriptedOrigin.peakActive, 1, "ranges ahead are fetched together")
         XCTAssertLessThanOrEqual(ScriptedOrigin.peakActive, 4)
         let ranges = ScriptedOrigin.requests.map(bounds(of:))
-        XCTAssertEqual(ranges.map { $0.start }, Array(stride(from: 0, to: file.count, by: chunk)),
+        XCTAssertEqual(ranges.map { $0.start }.sorted(), Array(stride(from: 0, to: file.count, by: chunk)),
                        "each byte is asked for once, in closed ranges")
         XCTAssertTrue(ranges.allSatisfy { $0.end != nil })
     }
@@ -545,6 +563,156 @@ final class ManagedStreamReaderTests: XCTestCase {
         XCTAssertTrue(reader.open())
         XCTAssertEqual(readAll(reader), file)
         XCTAssertEqual(ScriptedOrigin.requests.map(offset(of:)).last, file.count)
+    }
+
+    func testProviderRedirectKeepsOnlyRangeHeaders() {
+        let target = URL(string: "https://cdn.example/file?signature=abc")!
+        ScriptedOrigin.respond = { request, _ in
+            if request.url == self.url { return ScriptedOrigin.Reply(redirect: target) }
+            return self.ranged(request)
+        }
+        let headers = ["X-Emby-Token": "secret", "Authorization": "MediaBrowser Token=\"secret\"",
+                       "X-Emby-Authorization": "client", "Cookie": "session=secret"]
+        let source = VividManagedStreamSource(url: url, headers: headers, isEmbyOrJellyfin: true) { nil }
+        let reader = VividManagedStreamReader(source: source, session: session, chunkSize: 1 << 20)
+        guard reader.open() else { return XCTFail("The provider's CDN must be reachable") }
+        XCTAssertEqual(readAll(reader), file)
+        let requests = ScriptedOrigin.requests.filter { $0.url == target }
+        XCTAssertEqual(requests.count, 3)
+        for request in requests {
+            for key in headers.keys { XCTAssertNil(request.value(forHTTPHeaderField: key)) }
+            XCTAssertNotNil(request.value(forHTTPHeaderField: "Range"))
+        }
+    }
+
+    func testProviderRefusalDoesNotRefreshSilo() {
+        ScriptedOrigin.respond = { request, index in
+            index == 0 ? self.ranged(request) : ScriptedOrigin.Reply(status: 401)
+        }
+        let source = VividManagedStreamSource(url: url, headers: [:], isEmbyOrJellyfin: true) {
+            XCTFail("Provider credentials cannot be refreshed here")
+            return nil
+        }
+        let reader = VividManagedStreamReader(source: source, session: session, chunkSize: 128 << 10)
+        XCTAssertTrue(reader.open())
+        XCTAssertNil(readAll(reader))
+        XCTAssertEqual(ScriptedOrigin.requests.count, 2)
+    }
+
+    func testWholeResponseSurvivesRangeBoundary() {
+        for known in [true, false] {
+            ScriptedOrigin.requests = []
+            ScriptedOrigin.respond = { _, _ in
+                ScriptedOrigin.Reply(status: 200, headers: known ? ["Content-Length": "\(self.file.count)"] : [:],
+                                     body: self.file)
+            }
+            let reader = makeReader(window: 512 << 10, chunkSize: 128 << 10, rampBytes: 0)
+            XCTAssertTrue(reader.open())
+            XCTAssertEqual(readAll(reader), file)
+            XCTAssertEqual(reader.size, Int64(file.count))
+            XCTAssertEqual(ScriptedOrigin.requests.count, 1)
+        }
+    }
+
+    func testJumpWithinProbeDoesNotCountAsSequentialReading() {
+        ScriptedOrigin.respond = { request, _ in self.ranged(request) }
+        let reader = makeReader(chunkSize: 512 << 10, rampBytes: 128 << 10)
+        XCTAssertTrue(reader.open())
+        XCTAssertEqual(reader.seek(to: 300_000), 300_000)
+        var byte: UInt8 = 0
+        XCTAssertEqual(reader.read(into: &byte, count: 1), 1)
+        Thread.sleep(forTimeInterval: 0.1)
+        XCTAssertEqual(ScriptedOrigin.requests.count, 1)
+    }
+
+    func testSpeculativeDataDoesNotShortenHeadBackoff() {
+        ScriptedOrigin.respond = { request, index in
+            if index == 0 { var reply = self.ranged(request); reply.dropAfter = 1000; return reply }
+            var reply = self.ranged(request)
+            if self.offset(of: request) != 1000 { reply.delay = 0.16 }
+            return reply
+        }
+        let reader = makeReader(chunkSize: 512 << 10, rampBytes: 1)
+        XCTAssertTrue(reader.open())
+        var bytes = [UInt8](repeating: 0, count: 1000)
+        XCTAssertEqual(reader.read(into: &bytes, count: 1000), 1000)
+        let start = ProcessInfo.processInfo.systemUptime
+        XCTAssertEqual(reader.read(into: &bytes, count: 1000), 1000)
+        XCTAssertGreaterThanOrEqual(ProcessInfo.processInfo.systemUptime - start, 0.23)
+        reader.cancel()
+    }
+
+    func testDirectPathFailureDrainsEarlierBytesWithoutRetryingTheGateway() {
+        let chunk = 128 << 10
+        ScriptedOrigin.respond = { request, _ in
+            self.offset(of: request) == chunk ? ScriptedOrigin.Reply(status: 421) : self.ranged(request)
+        }
+        let reader = makeReader(chunkSize: chunk, rampBytes: 1)
+        XCTAssertTrue(reader.open())
+        var bytes = [UInt8](repeating: 0, count: 4096)
+        var delivered = 0
+        while delivered < chunk {
+            let count = reader.read(into: &bytes, count: 4096)
+            guard count > 0 else { return XCTFail("Lost bytes before the failed range") }
+            delivered += Int(count)
+        }
+        XCTAssertEqual(reader.read(into: &bytes, count: 4096), -1)
+        XCTAssertEqual(ScriptedOrigin.requests.map(offset(of:)).filter { $0 == chunk }.count, 1)
+        reader.cancel()
+    }
+
+    func testParallelTasksCancelOnSeekAndTeardown() {
+        ScriptedOrigin.respond = { request, index in
+            var reply = self.ranged(request)
+            if index > 0 { reply.delay = 5 }
+            return reply
+        }
+        let reader = makeReader(chunkSize: 128 << 10, rampBytes: 1)
+        XCTAssertTrue(reader.open())
+        var byte: UInt8 = 0
+        XCTAssertEqual(reader.read(into: &byte, count: 1), 1)
+        let deadline = Date().addingTimeInterval(2)
+        while ScriptedOrigin.requests.count < 4, Date() < deadline { Thread.sleep(forTimeInterval: 0.01) }
+        XCTAssertGreaterThanOrEqual(ScriptedOrigin.requests.count, 4)
+        XCTAssertEqual(reader.seek(to: 2_000_000), 2_000_000)
+        let done = expectation(description: "All superseded tasks left the session")
+        session.getAllTasks { tasks in
+            XCTAssertFalse(tasks.contains { $0.state == .running })
+            done.fulfill()
+        }
+        wait(for: [done], timeout: 2)
+        reader.cancel()
+    }
+
+    func testWeakValidatorStillDetectsChangedFile() {
+        ScriptedOrigin.respond = { request, index in
+            self.ranged(request, etag: index == 0 ? "W/\"first\"" : "W/\"second\"")
+        }
+        let reader = makeReader(chunkSize: 512 << 10)
+        XCTAssertTrue(reader.open())
+        XCTAssertNil(readAll(reader))
+        XCTAssertNil(ScriptedOrigin.requests.last?.value(forHTTPHeaderField: "If-Range"))
+    }
+
+    func testProviderCannotReflectTokenIntoRedirectURL() {
+        let target = URL(string: "https://cdn.example/file?api_key=providerSecret")!
+        ScriptedOrigin.respond = { request, index in
+            index == 0 ? ScriptedOrigin.Reply(redirect: target) : self.ranged(request)
+        }
+        for headers in [["X-Emby-Token": "providerSecret"], ["Authorization": "MediaBrowser Token=\"providerSecret\""]] {
+            ScriptedOrigin.requests = []
+            let source = VividManagedStreamSource(url: url, headers: headers, isEmbyOrJellyfin: true) { nil }
+            let reader = VividManagedStreamReader(source: source, session: session)
+            XCTAssertFalse(reader.open())
+            XCTAssertEqual(ScriptedOrigin.requests.count, 1)
+        }
+    }
+
+    func testRangeLimitsAndLoopback() {
+        XCTAssertNil(VividManagedStreamResponse.ContentRange("bytes 0-9223372036854775807/*"))
+        XCTAssertTrue(VividManagedStreamSource.isEligible(URL(string: "http://[::1]:9123/media")!))
+        let reader = makeReader()
+        XCTAssertNil(reader.seek(to: Int64.max))
     }
 
     func testResponseClassification() {

@@ -379,7 +379,8 @@ struct VividLoadSpec {
         // Emby and Jellyfin direct play reads the stored file in parallel
         // ranges, as Silo's does. Only HTTPS servers qualify
         // (`VividManagedStreamSource.isEligible`).
-        options.managedHTTPReader = options.readsStoredFile
+        options.managedHTTPReader = options.readsStoredFile && directURL.scheme?.lowercased() == "https"
+        options.isEmbyOrJellyfinFile = options.managedHTTPReader
     }
 
     /// A validated Silo Protocol V3 plan.

@@ -816,6 +816,10 @@ The player then opens the plan's stream through a loopback gateway, `http://127.
 `makeStreamRequest` is the one place that builds a Silo media URL, and it resolves against the gateway only for a plan whose attempt asked for the direct path and was answered `direct`.
 A gateway that has stopped gives no request, which the load treats as a failed open.
 
+For an original file, a gateway 421 stops new speculative requests.
+The reader hands Lucid the valid bytes before that range, then reports the error at the gap without retrying the gateway.
+The player can keep playing buffered media until the failure reaches it.
+
 Three things differ while a plan is on the direct path:
 
 - A connection error or an early end never reopens the same route: it goes straight to a replan, which leaves the direct path for the rest of the title without spending an attempt.

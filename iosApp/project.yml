@@ -232,6 +232,7 @@ targets:
       # Reopening an Emby, Jellyfin or URL stream after a dropped connection,
       # and Lucid's reader timeout and reconnect options.
       - path: Tests/DirectStreamReopenTests.swift
+      - path: Tests/ManagedStreamReaderTests.swift
       - path: Tests/StreamRecoveryOptionsTests.swift
       # The sleep timer and the speed and delay wording are shared with
       # iPhone and iPad; the fixture builds their player view model.

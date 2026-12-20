@@ -608,8 +608,12 @@ Seeks during playback stay exact, because Vivid asks for exact positions and the
 Settings shows Automatic buffering and omits the unused lossless-audio toggle.
 
 Direct play of a stored file is read by Vivid rather than Lucid's own HTTP reader: Silo's original file over HTTPS or through the direct path's loopback gateway, and Emby or Jellyfin direct play over HTTPS.
-Lucid opens a `vividstream://` source through libmpv's stream callbacks, and Vivid serves it with ranged requests that always carry the current login.
-A token refreshed by progress reporting reaches the live stream without a reload, an expired token is refreshed and the read resumes at the same byte, and a dropped connection reconnects at the first byte not yet received.
+Lucid opens a `vividstream://` source through libmpv's stream callbacks, and Vivid asks the server for ranges with the current login.
+Silo redirects stay on the same origin.
+Emby and Jellyfin can redirect media to another HTTP or HTTPS origin, where Vivid sends only the range, validator and encoding preferences, without account headers, cookies or saved credentials.
+Vivid refuses a redirect that repeats the account token in the destination.
+An Emby or Jellyfin credential refusal ends the read without trying Silo's token refresh.
+A Silo token refreshed by progress reporting reaches the live stream without a reload, an expired token is refreshed and the read resumes at the same byte, and a dropped connection reconnects at the first byte not yet received.
 `If-Range` and size checks refuse a file that changed mid-stream rather than splicing two versions.
 Vivid fetches the file in closed 8 MiB ranges, up to four at once, and never more than 64 MiB ahead of Lucid, then hands Lucid the bytes in order.
 One request reads one stretch of the file on the server, so a single connection is capped by how fast the server's storage returns one sequential read.
@@ -617,8 +621,13 @@ On 20 December 2026 a Silo server whose media sits on a shared network mount rea
 That evening an Apple TV 4K (3rd generation) on the direct path received a steady 56 Mbit/s with one connection and rebuffered seven times in two and a half minutes.
 After opening, and after a seek outside the ranges already fetched, one range is in flight until Lucid has read 1 MiB in sequence, so the demuxer's probes of the header and the index don't start four ranges each.
 A seek forward into ranges already fetched or on their way keeps them.
-A range ahead of Lucid that fails is asked for again from its first missing byte after a short back-off; the range Lucid is waiting on follows the stall limit below.
-Closed ranges bound memory even when an origin sends past the range asked for: Vivid keeps only the range and ends the request.
+Vivid retries a transient failure from the first missing byte after 250 ms, doubling the delay up to four seconds.
+It stops retrying a stalled head range after 45 seconds without progress.
+A file of unknown length uses one range at a time.
+When a 206 response extends beyond the requested range, Vivid keeps only the range and ends the request.
+If the server ignores the first range and returns the whole file with a 200, Vivid reads that response sequentially without seeking.
+The reader pauses the transfer and waits for space when its buffer fills, on a session private to that reader.
+A 200 at a non-zero offset fails the read because the bytes may belong to a different file.
 It used to read one open-ended request, ended at 64 MiB and restarted at 16 MiB, and before that it suspended the request, but URLSession kept delivering a fast transfer after `suspend()`, so on a fast link one stream could take in gigabytes and the system closed the app for low memory.
 Stopping the player cancels every read straight away, including one still connecting. libmpv can still cancel a stream for a moment after closing it, so each stream's handle is a number Vivid never reuses rather than the reader's address, and that late cancel finds nothing instead of a released reader.
 Plain-HTTP servers on the network, server HLS and transcodes keep Lucid's own HTTP reader, and downloads are read from the device.
@@ -635,7 +644,7 @@ Silo request logs from 2 and 3 October 2026 add H.264 sources with E-AC-3, AAC a
 Every stream request was accepted.
 The logs confirm delivery, not the audio output itself, and the iPhone play did not run long enough for a token to expire.
 E-AC-3 passthrough over AirPlay, a plain-HTTP Silo server, iPad hardware and CPU or frame-time cost were not tested separately.
-If one of them misbehaves, the user default above returns Silo streams to Lucid's reader.
+The user default above applies to all three providers.
 
 When the playback plan names an audio track, usually the one the device can play or pass through, Vivid selects it in mpv's `on_preloaded` hook.
 That runs after the file's tracks are known but before mpv makes its own default pick or runs the initial seek.

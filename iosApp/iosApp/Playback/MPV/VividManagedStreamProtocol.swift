@@ -91,6 +91,7 @@ private let openStream: mpv_stream_cb_open_ro_fn = { _, uri, info in
     info.pointee.seek_fn = { cookie, offset in
         VividManagedStreamProtocol.reader(for: cookie)?.seek(to: offset) ?? Int64(MPV_ERROR_GENERIC.rawValue)
     }
+    if !stream.supportsSeeking { info.pointee.seek_fn = nil }
     info.pointee.size_fn = { cookie in
         VividManagedStreamProtocol.reader(for: cookie)?.size ?? Int64(MPV_ERROR_UNSUPPORTED.rawValue)
     }

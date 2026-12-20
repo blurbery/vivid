@@ -364,6 +364,8 @@ struct LoadOptions: Equatable, Sendable {
     /// Jellyfin direct play. The reader takes it only over HTTPS or the
     /// device's loopback (`VividManagedStreamSource.isEligible`).
     var managedHTTPReader = false
+    /// Provider direct play permits credential-free media redirects and has no Silo refresh hook.
+    var isEmbyOrJellyfinFile = false
     /// Adds `VividMPVNetwork`'s reconnect, which brings server HLS in line
     /// with the reconnect mpv already gives files. Off for Silo's direct
     /// path, whose server HLS reconnects as before, so a lost path still

@@ -140,7 +140,7 @@ The rest of the class is in extensions beside it: `VividMPVPlayer+Loading.swift`
   `VividMPVHostView`, one per adapter and kept across loads, calls the core's `updateFrame()` on every layout pass.
   The delegate proxy, `VividMPVDelegate`, passes each delivery on to the adapter through a main-actor `Task`.
 - **Silo HTTPS reads.**
-  `VividManagedStream.swift` and `VividManagedStreamProtocol.swift` read Silo direct-play HTTPS streams with URLSession and serve them to libmpv through its stream callbacks.
+  `VividManagedStream.swift` and `VividManagedStreamProtocol.swift` read stored files over HTTPS from Silo, Emby and Jellyfin and through Silo’s loopback gateway with URLSession and serve them to libmpv through its stream callbacks.
 - **TLS.**
   `LucidTLS.swift` decides whether to turn on certificate checks for the streams Lucid reads itself (see [TLS](#tls)).
 
@@ -576,9 +576,10 @@ The simulator suites link the pinned package's simulator slices, so they exercis
     <tr><td><code>PlayerSurfaceLayoutTests</code></td><td>iOS</td><td>Real media through the adapter, the bridge and the engine's video output: the Picture in Picture layer is the core's layer, the two-level nesting, <code>isReadyForDisplay</code>, and one new layer per load (bridge 4.1, 7.3; engine 2.5).</td></tr>
     <tr><td><code>VividPlaybackBoundaryTests</code></td><td>iOS</td><td>The controller and adapter boundaries, including the <code>on_preloaded</code> audio choice end to end, embedded tracks after a clear, the shared audio session and its activation retries, and that the controller constructs only <code>VividEngine</code>.</td></tr>
     <tr><td><code>VividPlaybackStatsProjectionTests</code></td><td>both</td><td>The statistics projection, including transport through telemetry updates during simulator playback.</td></tr>
-    <tr><td><code>LucidReconnectTests</code></td><td>iOS</td><td>Real media through Lucid's own HTTP reader from a loopback server that drops the connection three times mid-file: the reader resumes at each cut, with or without Vivid's added reconnect option, because mpv's file reader turns FFmpeg's reconnect on itself. It doesn't cover server HLS.</td></tr>
+    <tr><td><code>LucidReconnectTests</code></td><td>iOS</td><td>A redirect to a different port, and real media through Lucid's own HTTP reader from a loopback server that drops the connection three times mid-file: the reader resumes at each cut, with or without Vivid's added reconnect option, because mpv's file reader turns FFmpeg's reconnect on itself. It doesn't cover server HLS.</td></tr>
     <tr><td><code>DirectStreamReopenTests</code>, <code>StreamRecoveryOptionsTests</code></td><td>both</td><td>Reopening an Emby, Jellyfin or other URL stream at the playback position after it ends early or drops its connection, including the wait for a network path and the 30-second playback allowance; Lucid's reader timeout and reconnect options, the reconnect not added on Silo's direct path; the transient reload allowance; and a failed end reported as an engine failure without a connection code.</td></tr>
-    <tr><td><code>PrematureEndRecoveryGateTests</code>, <code>ManagedStreamReaderTests</code></td><td>iOS</td><td>When a premature end reopens the same route; the managed reader's reconnects, credential refresh, seeking, cancellation (including a cancel after close), changed files and parallel ranges against a scripted origin.</td></tr>
+    <tr><td><code>PrematureEndRecoveryGateTests</code></td><td>iOS</td><td>When a premature end reopens the same route.</td></tr>
+    <tr><td><code>ManagedStreamReaderTests</code></td><td>both</td><td>Reconnects, credential refresh, redirects, seeking, cancellation (including a cancel after close), changed files, whole responses and parallel ranges against a scripted origin.</td></tr>
   </tbody>
 </table>
 

@@ -52,6 +52,27 @@ final class LucidReconnectTests: XCTestCase {
         }
     }
 
+    func testLucidFollowsMediaRedirectToAnotherPort() async throws {
+        let media = try fixtureMedia()
+        let target = try DroppingMediaServer(media: media, cuts: [])
+        let destination = try await target.start()
+        defer { target.stop() }
+        let origin = try DroppingMediaServer(media: media, cuts: [], redirect: destination)
+        let url = try await origin.start()
+        defer { origin.stop() }
+        let spec = try VividLoadSpec(directURL: url, headers: [:], startPosition: 0, audioOnly: true)
+        XCTAssertFalse(spec.options.managedHTTPReader)
+        let controller = try VividPlaybackController()
+        let window = playbackWindow(for: controller.engine)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        controller.setMuted(true)
+        defer { controller.stop() }
+        let epoch = controller.beginLoad(spec, shouldPlayWhenReady: false)
+        try await controller.finishLoad(epoch)
+        XCTAssertFalse(target.ranges.isEmpty)
+        XCTAssertNil(controller.engine.errorInfo)
+    }
+
     // MARK: - Helpers
 
     private func fixtureMedia() throws -> Data {
@@ -103,7 +124,10 @@ private final class DroppingMediaServer: @unchecked Sendable {
     /// without one.
     var ranges: [String] { queue.sync { recordedRanges } }
 
-    init(media: Data, cuts: [Int]) throws {
+    private let redirect: URL?
+
+    init(media: Data, cuts: [Int], redirect: URL? = nil) throws {
+        self.redirect = redirect
         self.media = media
         pendingCuts = cuts
         let parameters = NWParameters.tcp
@@ -166,6 +190,11 @@ private final class DroppingMediaServer: @unchecked Sendable {
         let rangeLine = request.components(separatedBy: "\r\n").first { $0.lowercased().hasPrefix("range:") }
         let rangeValue = rangeLine.map { $0.dropFirst("range:".count).trimmingCharacters(in: .whitespaces) }
         recordedRanges.append(rangeValue ?? "none")
+        if let redirect {
+            let headers = "HTTP/1.1 302 Found\r\nLocation: \(redirect.absoluteString)\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            connection.send(content: Data(headers.utf8), completion: .contentProcessed { _ in connection.cancel() })
+            return
+        }
         var start = 0
         var end = media.count - 1
         if let rangeValue {
