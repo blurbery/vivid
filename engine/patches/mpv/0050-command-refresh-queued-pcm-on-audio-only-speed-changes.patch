@@ -1,0 +1,107 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: blurbery <271863866+blurbery@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 00:00:00 +0000
+Subject: [PATCH] command: refresh queued PCM on audio-only speed changes
+
+Patch 0019 keeps the decoded chain across an audio-spdif write. Its
+last_out_pts now stays valid, so changing speed can immediately count
+the whole output delay at the new speed. Slowing down jumps forward,
+then speeding up while paused jumps back. The queue would still play
+at its original speed.
+
+For fully seekable audio-only PCM, queue an exact seek to the position
+known before the speed update. This flushes the old samples and refills
+the output at the requested speed. Leave pending seeks, timed video,
+compressed output and sources without reliable seeking alone.
+
+Until that seek executes, report the existing playback timestamp for
+audio-pts too. Sparse video such as cover art uses the audio clock.
+
+Clear the saved PCM device state on reset too. A paused restart sets
+playing again before unpause, so get_dev_state would otherwise count
+the discarded device delay against the new queue.
+
+Copyright (C) 2026 blurbery
+SPDX-License-Identifier: LGPL-2.1-or-later
+
+Licence: this patch is part of Vivid's Lucid Engine patch series for mpv.
+Like the mpv files it adds or changes, it is free software; you can
+redistribute it and/or modify it under the terms of the GNU Lesser General
+Public License as published by the Free Software Foundation; either
+version 2.1 of the License, or (at your option) any later version
+(LGPL-2.1-or-later).
+---
+diff --git a/player/command.c b/player/command.c
+--- a/player/command.c
++++ b/player/command.c
+@@ -7944,5 +7944,30 @@
+ }
+-
++
++// With no video clock, playing_audio_pts() subtracts the entire AO delay
++// at the current speed. Samples queued at the old speed would move time-pos
++// on a speed change, even while paused. Refill at the last reported position
++// before the new speed can be used to calculate a different seek target.
++static void refresh_audio_speed(struct MPContext *mpctx)
++{
++    struct demuxer *demuxer = mpctx->demuxer;
++    if ((mpctx->vo_chain && !mpctx->vo_chain->is_sparse) ||
++        !mpctx->ao_chain || !mpctx->ao_chain->ao ||
++        !demuxer || !demuxer->seekable || demuxer->partially_seekable ||
++        mpctx->seek.type || mpctx->audio_status == STATUS_EOF ||
++        mpctx->audio_speed == mpctx->opts->playback_speed * mpctx->speed_factor_a)
++        return;
++
++    double pos = get_current_time(mpctx);
++    if (pos == MP_NOPTS_VALUE || written_audio_pts(mpctx) == MP_NOPTS_VALUE)
++        return;
++
++    int rate, format;
++    struct mp_chmap channels;
++    ao_get_format(mpctx->ao_chain->ao, &rate, &format, &channels);
++    if (af_fmt_is_pcm(format))
++        queue_seek(mpctx, MPSEEK_ABSOLUTE, pos, MPSEEK_EXACT, MPSEEK_FLAG_AUDIO_REFRESH);
++}
++
+ void mp_option_run_callback(struct MPContext *mpctx, struct mp_option_callback *callback)
+ {
+     struct MPOpts *opts = mpctx->opts;
+@@ -8078,5 +8103,7 @@
+     if (opt_ptr == &opts->playback_speed || opt_ptr == &opts->playback_pitch ||
+         opt_ptr == &opts->pitch_correction) {
++        if (opt_ptr == &opts->playback_speed)
++            refresh_audio_speed(mpctx);
+         update_playback_speed(mpctx);
+         mp_wakeup_core(mpctx);
+     }
+diff --git a/audio/out/buffer.c b/audio/out/buffer.c
+--- a/audio/out/buffer.c
++++ b/audio/out/buffer.c
+@@ -334,6 +334,10 @@
+     if (!ao->stream_silence && ao->driver->reset) {
+         if (ao->driver->write) {
+             ao->driver->reset(ao);
++            // A paused restart reads this snapshot until unpause. The
++            // reset discarded the device samples it described.
++            if (af_fmt_is_pcm(ao->format))
++                p->prepause_state = (struct mp_pcm_state){0};
+         } else {
+             // Pull AOs may wait for ao_read_data() to return.
+             // That would deadlock if called from within the lock.
+diff --git a/player/core.h b/player/core.h
+--- a/player/core.h
++++ b/player/core.h
+@@ -85,2 +85,3 @@
+     MPSEEK_FLAG_NOFLUSH = 1 << 1, // keeping remaining data for seamless loops
++    MPSEEK_FLAG_AUDIO_REFRESH = 1 << 2, // queued PCM still has the old speed
+ };
+diff --git a/player/audio.c b/player/audio.c
+--- a/player/audio.c
++++ b/player/audio.c
+@@ -625,2 +625,6 @@
+ {
++    // The queue still holds samples timed at the previous speed until
++    // the refresh executes. Do not reinterpret its delay in the meantime.
++    if (mpctx->seek.flags & MPSEEK_FLAG_AUDIO_REFRESH)
++        return mpctx->playback_pts;
+     double pts = written_audio_pts(mpctx);

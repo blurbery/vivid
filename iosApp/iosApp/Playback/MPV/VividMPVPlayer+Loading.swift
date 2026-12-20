@@ -126,7 +126,7 @@ extension VividMPVPlayer {
             + "boost=\(audioEnhancement.boostPercent) dialogue=\(audioEnhancement.enhancedDialogue) "
             + "night=\(audioEnhancement.nightMode) limiter=\(audioCapabilities.limiter) delay_ms=\(audioDelayMs)")
 
-        let openURL = registerManagedSource(url: url, headers: options.httpHeaders, core: instance) ?? url
+        let openURL = registerManagedSource(url: url, options: options, core: instance) ?? url
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             instance.commandAsync(["loadfile", openURL.absoluteString, "replace"]) { result in
                 continuation.resume(with: result.map { _ in () })
@@ -186,11 +186,12 @@ extension VividMPVPlayer {
 
     /// Hands the source to Vivid's own reader when the core registered it.
     /// Returns the `vividstream` URL to open, or nil to open `url` itself.
-    private func registerManagedSource(url: URL, headers: [String: String], core: VividMPVCore) -> URL? {
+    private func registerManagedSource(url: URL, options: LoadOptions, core: VividMPVCore) -> URL? {
         guard core.managedStreamsRegistered else { return nil }
         // The app's refresh hook is read when it's needed: it's installed
         // for each load epoch and may arrive after this point.
-        let managed = VividManagedStreamSource(url: url, headers: headers) { [weak self] in
+        let managed = VividManagedStreamSource(url: url, headers: options.httpHeaders,
+                                               isEmbyOrJellyfin: options.isEmbyOrJellyfinFile) { [weak self] in
             await self?.refreshManagedSourceHeaders()
         }
         guard let managedURL = VividManagedStreamProtocol.add(managed) else { return nil }

@@ -14,6 +14,7 @@ struct PreparedPlayback {
     let protocolV3: PreparedPlaybackV3?
     let nativeAudioStreamIndex: Int32?
     let nativeHLS: Bool
+    let isGrowingStream: Bool
     /// Emby and Jellyfin transcodes only: bitmap subtitle burn-in.
     let transcodeSubtitles: ServerTranscodeSubtitles?
     let nativeQualityOptions: [ApplePlaybackQualityOption]?
@@ -33,6 +34,7 @@ struct PreparedPlayback {
         protocolV3: PreparedPlaybackV3? = nil,
         nativeAudioStreamIndex: Int32? = nil,
         nativeHLS: Bool = false,
+        isGrowingStream: Bool = false,
         transcodeSubtitles: ServerTranscodeSubtitles? = nil,
         nativeQualityOptions: [ApplePlaybackQualityOption]? = nil,
         scrubPreviewSheets: ScrubPreviewSheets? = nil,
@@ -46,6 +48,7 @@ struct PreparedPlayback {
         self.protocolV3 = protocolV3
         self.nativeAudioStreamIndex = nativeAudioStreamIndex
         self.nativeHLS = nativeHLS
+        self.isGrowingStream = isGrowingStream
         self.transcodeSubtitles = transcodeSubtitles
         self.nativeQualityOptions = nativeQualityOptions
         self.scrubPreviewSheets = scrubPreviewSheets

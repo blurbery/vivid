@@ -66,8 +66,8 @@ The video surface, Match Content and EDR, external displays and lifecycle observ
 Console lines from the bridge start with `[VividPlayerCore]`.
 
 With this bridge and Lucid Engine 0.1.0, the complete iOS simulator suite (as a normal and as an optimised build) and the Apple TV simulator suite pass in CI, and both apps build for devices.
-Those results are for release 0.1.0; the app now pins release 0.3.0, whose media libraries differ only in mpv's removed C plugin loader (from 0.2.0) and FFmpeg's added `alimiter` and `acompressor` filters ([Builds](#builds)).
-Playback on physical devices has not been tested with them yet: the device tests of the bridge specification's section 16.3 and of the patch specification's sections 9.5, 12.7 and 13.7 remain to be run.
+The app now pins release 0.4.1 ([Builds](#builds)).
+The full device checklists in bridge section 16.3 and patch specification sections 9.5, 12.7, 13.7 and 14.2 remain outstanding.
 
 ### The end of a title
 
@@ -91,7 +91,8 @@ Lucid owns scheduling; Vivid adds no second audio clock, fixed synchronisation o
 Non-unit playback speed switches to PCM before applying the tempo change and restores compressed output on return to 1x.
 On AC-3 and E-AC-3 tracks each switch first seeks in place, so Lucid drops the audio already queued for the old output.
 Otherwise it plays that queue out, several seconds over AirPlay, with the picture held, then shows the picture without sound until it catches up.
-While Volume Boost, Enhanced Dialogue or Night Mode is on, AC-3 and E-AC-3 are decoded at every speed, so a speed change switches nothing and seeks nothing; see [Volume Boost and Enhanced Dialogue](#volume-boost-and-enhanced-dialogue).
+While Volume Boost, Enhanced Dialogue or Night Mode is on, AC-3 and E-AC-3 are decoded at every speed, so the adapter requests no output switch or seek for a speed change; see [Volume Boost and Enhanced Dialogue](#volume-boost-and-enhanced-dialogue).
+For fully seekable PCM with no timed video, Lucid Engine 0.4.1 adds a separate [engine refresh](../playback/lucid-engine-patch-spec.md#610-mpv-speed-changes-with-queued-pcm-and-no-video-0050) on speed changes.
 Turning the first of them on, or the last off, during playback makes the same switch as a speed change; see [Changing audio settings during playback](#changing-audio-settings-during-playback).
 [Audio Delay](#audio-delay) only reschedules the picture and changes nothing in the audio path.
 
@@ -180,7 +181,7 @@ The player's Audio popover on iPhone and iPad and the Audio tab of the Apple TV 
 The filters share one FFmpeg graph in mpv's `af`, written as a single `lavfi=[...]` entry.
 Its stages run in a fixed order, and each is present only when the engine has its filter: Enhanced Dialogue's `firequalizer` while Enhanced Dialogue is on, Night Mode's `acompressor` while Night Mode is on, then the `alimiter`, while Volume Boost is on (applying the boost) or Night Mode is on (at `level_in=1.0000` when Volume Boost is off).
 Every stage takes any channel layout and keeps the channel count, and the compressor and limiter turn every channel down together, so a surround mix keeps its balance.
-Lucid Engine 0.3.0, which the app pins, has all three; 0.2.0 and earlier have `firequalizer` but neither `acompressor` nor `alimiter`.
+Lucid Engine 0.4.1, which the app pins, has all three; 0.2.0 and earlier have `firequalizer` but neither `acompressor` nor `alimiter`.
 See [Filters the engine has](#filters-the-engine-has).
 
 - **Volume Boost** raises the signal by 20·log10(level/100): +1.94, +3.52, +4.86 and +6.02 dB, so 200% doubles the signal level.
@@ -204,7 +205,7 @@ See [Filters the engine has](#filters-the-engine-has).
   Zero-phase mode moves timestamps back by the filter's 10 ms delay, keeping audio in sync, and mpv rebuilds the filter for the new layout when the audio track changes.
 - **Passthrough.** mpv's gain and filters cannot change a bitstream, so while any of the three is on `audio-spdif` stays empty at every speed.
   AC-3 and E-AC-3 are then decoded to PCM like every other format: E-AC-3 with Dolby Atmos plays its 5.1 or 7.1 bed without height objects, and a receiver shows multichannel PCM.
-  A speed change then writes `audio-spdif` empty in both directions and skips the seek in place, because the output is never swapped.
+  The adapter then writes `audio-spdif` empty in both directions and skips its seek in place because the output is never swapped.
   With all of them off, Lucid's options are exactly as before, apart from `audio-delay`, which is always set and is `0.000` by default.
 
 Measured on a Mac with mpv 0.41.0 (Lucid's mpv version) and Homebrew's FFmpeg 9.0.2, whose `firequalizer` differs from Lucid's FFmpeg 8.0.1 only by an extra input check: with the exact `af` string Vivid builds, 1 kHz, 3 kHz and 60 Hz tones on every channel came out with the front centre unchanged (within 0.03 dB) and the other channels 6.0 dB lower in 5.1(side) and 7.1, and at −2, 0 and −8 dB in stereo and mono.
@@ -254,7 +255,8 @@ The saved value is kept, so it applies once the app links an engine that has the
 ### Filters the engine has
 
 Lucid Engine's FFmpeg enables an explicit list of filters.
-Release 0.3.0, which both app specs pin, is the first with `alimiter` and `acompressor`, which the [engine pipeline](lucid-engine-build.md#differences-from-todays-binaries) enables; release 0.2.0 and earlier have neither.
+Release 0.3.0 was the first with `alimiter` and `acompressor`, which the [engine pipeline](lucid-engine-build.md#differences-from-todays-binaries) enables.
+Both filters remain in the pinned release, 0.4.1.
 
 mpv builds a `lavfi` graph only when playback starts and disables the whole graph when it names a missing filter, so Vivid checks before it puts a filter in a graph.
 The C shim in `iosApp/CShims/VividAudioFilterC/` provides `vivid_audio_filter_available(name)`, which calls `avfilter_get_by_name` in the linked libavfilter.
@@ -262,7 +264,7 @@ The C shim in `iosApp/CShims/VividAudioFilterC/` provides `vivid_audio_filter_av
 The adapter and `PlayerSettings.audioCapabilities` both start from that value.
 The adapter's copy is private state that nothing outside it writes.
 Tests replace only `PlayerSettings.audioCapabilities`, and the `VividMPVAudio` functions take a `capabilities:` argument, which is how `AudioEngineOptionsTests` covers engines with and without the filters.
-With Lucid Engine 0.3.0 the limiter and Night Mode are available: when Volume Boost is turned on it moves into the graph's `alimiter`, and Night Mode is offered, off until it is turned on.
+With Lucid Engine 0.4.1 the limiter and Night Mode are available: when Volume Boost is turned on it moves into the graph's `alimiter`, and Night Mode is offered, off until it is turned on.
 With an engine without the filters (0.2.0 and earlier) Volume Boost is `volume-gain`, Enhanced Dialogue is its `firequalizer` graph, and Night Mode is not offered.
 
 ### Audio Delay
@@ -307,8 +309,8 @@ The adapter ignores a value it already has, and each load still reads the saved 
 - Only when that `audio-spdif` write swaps the output, which is on an AC-3 or E-AC-3 track, does the adapter queue `seek 0 relative+exact` just before it, the same pattern as a speed change.
 - Nothing seeks when the track is already decoded: at a speed other than 1x, with another enhancement already on, or when only the boost level changes. The one exception is the change after a failed one, which writes `audio-spdif` again and so seeks on an AC-3 or E-AC-3 track.
 - On any other codec at 1x, `audio-spdif` is still written, as a speed change does, and nothing seeks.
-  With Lucid Engine releases up to `0.3.0`, which the app links today, mpv rebuilds its decoder and filters but keeps the output, so the picture stands for about as long as the output's queue.
-  From mpv patch `0019`, not yet in a release, mpv can keep the audio chain for an immediate write on a track decoded to PCM on the player thread ([engine 6.9](../playback/lucid-engine-patch-spec.md#69-mpv-an-audio-spdif-write-that-leaves-the-decoder-as-it-is-playercommandc)).
+  Through release `0.3.0`, mpv rebuilt its decoder and filters but kept the output, so the picture stood for about as long as the output's queue.
+  In release `0.4.0`, mpv patch `0019` keeps the audio chain for an immediate write on a track decoded to PCM on the player thread ([engine 6.9](../playback/lucid-engine-patch-spec.md#69-mpv-an-audio-spdif-write-that-leaves-the-decoder-as-it-is-playercommandc)).
   The new list must select no passthrough decoder for the track.
   Timelines, threaded decoders, queued callbacks and PCM after a failed passthrough attempt still take the usual rebuild path.
 
@@ -325,14 +327,19 @@ The Settings pages read these switches from `PlayerSettings` directly, so a chan
 Writing `af` rebuilds mpv's filters and keeps the output.
 `volume-gain` is applied as the driver reads, so over tvOS AirPlay PCM a change is heard after the audio already queued, up to the four-second look-ahead.
 Audio Delay is a single `audio-delay` write, described [above](#audio-delay).
-These changes have not been tested on devices yet.
+Device check 90 in the [patch specification](../playback/lucid-engine-patch-spec.md#142-device-checks-added-to-95) covers live changes to `audio-spdif`.
 
 ### Interruptions and lost headphones
 
-In the pinned Lucid Engine 0.3.0, E-AC-3 passthrough uses an `AVPlayer` whose clock can stop while mpv still counts as playing.
-The sink has no stall recovery after the clock starts in that release.
-The picture then froze until the viewer paused and played, or sought.
-A call, Siri or an alarm is the likely cause, so Vivid pauses for them, because any pause followed by Play restarts that clock.
+During AC-3 or E-AC-3 passthrough, the `AVPlayer` clock can stop while mpv still counts as playing.
+Through Lucid Engine 0.3.0 the picture could then freeze until the viewer paused and played, or sought.
+In 0.4.0, mpv patch `0017` keeps watching the clock after playback starts.
+After a route change or another event, the sink can retry rate 1 once per event window but needs to see the clock move again before it can fall back to PCM.
+It only falls back for a stall if the player stops reporting playback and every readable clock stays still after a retry despite enough audio having been delivered.
+The block on passthrough applies only to that mpv instance, format and reload.
+Patch `0018` logs the player's time-control state and reason for waiting (see [the audio output](lucid-engine-architecture.md#audio-samples)).
+An interruption or a lost route latches the stall watch off until mpv unpauses the output.
+The adapter does not set the new `ao-avfoundation-compressed-hold` option or read the time-control line.
 
 The hold belongs to the app, not to one player: `VividPlaybackHold` reads the audio session's interruptions and route changes once, and pauses every `VividPlaybackController` with a committed load that the viewer wanted playing.
 
@@ -601,33 +608,66 @@ The trace records the split as `mpv_cache_budget`, with the memory it was chosen
 On Apple TV Lucid also reads at most 60 seconds ahead (`cache-secs`).
 That doesn't lower the ceiling, but when a minute of the stream is smaller than the read-ahead limit, the rest of the budget keeps what was just played: below about 27 to 36 Mbps the back buffer holds more than the table shows.
 iPhone and iPad have no such cap, so they keep reading ahead to the limit through a train tunnel or a lift, at the cost of a back buffer limited to the table.
-Silo direct play's managed reader holds up to another 64 MiB ahead of Lucid, described below.
+Vivid's managed reader, which serves direct play from Silo, Emby and Jellyfin, holds up to another 64 MiB ahead of Lucid, described below.
 A resume or reload starts on the keyframe at or before the requested position rather than exactly on it, so playback can begin up to one keyframe interval earlier, usually under a second.
 An exact start first downloads and decodes everything from that keyframe to the position, about 5 MB for a 4K remux, before the first picture; on Apple TV 4K resuming a 4K Dolby Vision MKV, the first picture needed 0.7 MB instead.
 Seeks during playback stay exact, because Vivid asks for exact positions and the default precision returns after the first picture.
 Settings shows Automatic buffering and omits the unused lossless-audio toggle.
 
-Silo direct-play streams over HTTPS are read by Vivid rather than Lucid's own HTTP reader.
-Lucid opens a `vividstream://` source through libmpv's stream callbacks, and Vivid serves it with ranged requests that always carry the current login.
-A token refreshed by progress reporting reaches the live stream without a reload, an expired token is refreshed and the read resumes at the same byte, and a dropped connection reconnects at the first byte not yet received.
-`If-Range` and size checks refuse a file that changed mid-stream rather than splicing two versions.
-Vivid holds at most 64 MiB ahead of Lucid: at that point it ends the request and continues with a new ranged request from the next byte once Lucid has read the buffer down to 16 MiB.
-It used to suspend the request instead, but URLSession kept delivering a fast transfer after `suspend()`, so on a fast link one stream could take in gigabytes and the system closed the app for low memory.
+Direct play of a stored file is read by Vivid rather than Lucid's own HTTP reader: Silo's original file over HTTPS or through the direct path's loopback gateway, and Emby or Jellyfin direct play over HTTPS.
+Lucid opens a `vividstream://` source through libmpv's stream callbacks, and Vivid asks the server for ranges with the current login.
+Silo redirects stay on the same origin.
+Emby and Jellyfin can redirect media to another HTTPS origin, where Vivid sends only the range, validator and encoding preferences, without account headers, cookies or saved credentials.
+Vivid refuses a redirect that repeats the account token in the destination.
+An Emby or Jellyfin credential refusal ends the read without trying Silo's token refresh.
+A Silo token refreshed by progress reporting reaches the live stream without a reload, an expired token is refreshed and the read resumes at the same byte, and a dropped connection reconnects at the first byte not yet received.
+When the registered media URL itself returns HTTP 404 on open or on a range Lucid needs, Vivid keeps that status through a Lucid error or early end.
+A redirected destination, a sidecar or a range discarded before Lucid needs it cannot report the session missing.
+Parallel reads require a known length and a strong ETag on the first range.
+Vivid sends the first strong ETag in `If-Range` on subsequent requests.
+The range Lucid needs can resume if the server omits the tag or returns the weak form of the same tag.
+A request started ahead of Lucid must return the exact strong tag, even if Lucid reaches that range before the response arrives.
+The final URL after redirects must match the opening response, including the encoded path and query but ignoring the fragment.
+A query can select another file, so even a change to a signed query costs parallel reads.
+If the URL changes or the tag is missing or weakened, Vivid discards the unverified response, cancels outstanding requests ahead and reads one range at a time for the rest of the stream.
+A different opaque tag value on the same resource or on a request Lucid needs stops playback.
+Without a strong opening tag, Vivid requests one range at a time and checks the length and any available tags.
+Those checks can miss a same-length replacement without a reliable tag.
+Vivid fetches the file in closed 8 MiB ranges, up to four at once, and never more than 64 MiB ahead of Lucid, then hands Lucid the bytes in order.
+One request reads one stretch of the file on the server, so a single connection is capped by how fast the server's storage returns one sequential read.
+On 20 December 2026 a Silo server whose media sits on a shared network mount read a 4K Dolby Vision remux (74 Mbit/s video) at 106 to 114 Mbit/s with one reader, and single 8 MiB reads stalled for up to 9.8 seconds; four readers together read 353 Mbit/s.
+That evening an Apple TV 4K (3rd generation) on the direct path received a steady 56 Mbit/s with one connection and rebuffered seven times in two and a half minutes.
+After opening, and after a seek outside the ranges already fetched, one range is in flight until Lucid has read 1 MiB in sequence, so the demuxer's probes of the header and the index don't start four ranges each.
+A seek forward into ranges already fetched or on their way keeps them.
+If a capped or interrupted response stops short of the target, the next request starts at the target.
+Only bytes delivered to Lucid reset the stall deadline.
+Vivid retries a transient failure from the first missing byte after 250 ms, doubling the delay up to four seconds.
+A range ahead of Lucid gets one retry, then waits until Lucid needs it.
+Vivid stops retrying a stalled head range after 45 seconds without progress.
+A file of unknown length uses one range at a time and reuses only bytes already received on a forward seek.
+When a 206 response extends beyond the requested range, Vivid keeps only the range and ends the request.
+If the server ignores the first range and returns the whole file with a 200, Vivid reads that response sequentially without seeking.
+The reader pauses the transfer and waits for space when its buffer fills, on a session private to that reader.
+Once a range has been accepted, a 200 fails the read even at byte zero because Lucid has already registered a seekable stream.
+It used to read one open-ended request, ended at 64 MiB and restarted at 16 MiB, and before that it suspended the request, but URLSession kept delivering a fast transfer after `suspend()`, so on a fast link one stream could take in gigabytes and the system closed the app for low memory.
 Stopping the player cancels every read straight away, including one still connecting. libmpv can still cancel a stream for a moment after closing it, so each stream's handle is a number Vivid never reuses rather than the reader's address, and that late cancel finds nothing instead of a released reader.
-Plain HTTP servers, Emby, Jellyfin and server HLS keep Lucid's own HTTP reader, and downloads are read from the device.
-For a stored file read over the network (Emby or Jellyfin direct play, or Silo's original file on Lucid's reader) it gives a stalled connect or read 30 seconds rather than mpv's default minute (`network-timeout`); server streams keep the minute, so a slow transcoded segment isn't skipped.
+Plain-HTTP servers on the network, server HLS, transcodes and sources Emby or Jellyfin flags as live or still recording keep Lucid's own HTTP reader, and downloads are read from the device.
+For a stored file that Lucid's reader serves over the network (from a plain-HTTP server, or with the managed reader turned off) it gives a stalled connect or read 30 seconds rather than mpv's default minute (`network-timeout`).
+That includes a growing Emby or Jellyfin direct-play source whose URL keeps `Static=true`.
+Server HLS keeps the minute so a slow transcoded segment isn't skipped.
 mpv's file reader already reconnects a dropped file at the first byte not yet read; Vivid adds the same reconnect for server HLS (`stream-lavf-o` `reconnect=1,reconnect_delay_max=7`), except on Silo's direct path.
 If a stream still ends early, it's opened again at the playback position: the same route for a Silo plan, server HLS included (a progressive remux is re-anchored instead, and the direct path replans), and the same stream for Emby, Jellyfin and other URL streams; downloads are never reopened; see [Dropped connections](../playback/architecture.md#dropped-connections).
 Setting the `vivid.experiment.managedStreamReader` user default to false returns these streams to Lucid's reader.
 
-Automated tests cover reconnects, credential refresh, seeking, cancellation, changed files and redirects against a scripted origin.
+Automated tests cover reconnects, credential refresh, seeking, cancellation, changed files, redirects, parallel ranges arriving out of order, a failed range ahead of the reader and the single range of a probe against a scripted origin.
+The parallel ranges, the direct path's gateway and Emby and Jellyfin on the managed reader have not been played on a device yet.
 User-reported device validation: blurbery played 4K Dolby Vision episodes and films (E-AC-3 Atmos and TrueHD Atmos, up to a 79 GB remux) and 1080p episodes through Next Up on Apple TV 4K (3rd generation), mostly with a five-minute access token.
 Across repeated token expiries, a long pause and skips well after the opening token had expired, the Silo logs showed every stream request accepted with no credential refusals.
 Silo request logs from 2 and 3 October 2026 add H.264 sources with E-AC-3, AAC and DTS audio on Apple TV 4K (3rd generation) with tvOS 27.0, including a DTS film played for about an hour, and a short HEVC Dolby Vision (profile 8) play with DTS audio on iPhone 16 Pro Max with iOS 27.0.
 Every stream request was accepted.
 The logs confirm delivery, not the audio output itself, and the iPhone play did not run long enough for a token to expire.
 E-AC-3 passthrough over AirPlay, a plain-HTTP Silo server, iPad hardware and CPU or frame-time cost were not tested separately.
-If one of them misbehaves, the user default above returns Silo streams to Lucid's reader.
+The user default above applies to all three providers.
 
 When the playback plan names an audio track, usually the one the device can play or pass through, Vivid selects it in mpv's `on_preloaded` hook.
 That runs after the file's tracks are known but before mpv makes its own default pick or runs the initial seek.
@@ -669,11 +709,19 @@ See [track and subtitle ownership](../playback/architecture.md#tracks-subtitles-
 
 ## Builds
 
-Both platform specs pin [`blurbery/lucid-engine`](https://github.com/blurbery/lucid-engine) at `79a6bd597d0f7b25b1ce0c910070430bed59ff20`, the commit of its release [`0.3.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.3.0), and link its `LucidEngine` product.
-Vivid's own pipeline in [`engine/`](../../engine) built every library in that release from upstream source with Vivid's patches (the one prebuilt part is the Rust standard library inside libdovi, from the Rust project's pinned `rust-std` archives), at `54c023b` in run 49038915059: libmpv (mpv 0.41.0), FFmpeg 8.0.1, libass 0.17.5, dav1d, libdovi and the font, colour, Vulkan, disc and text-encoding libraries they use. mpv and FFmpeg are LGPL-2.1-or-later as built.
-The library versions are those of release [`0.1.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.1.0) (`53ebeac793f251df987a8d80b997e7fe8064d1b7`, built at `fcb6782` in run 38458337996).
-Release [`0.2.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.2.0) (`ea151e923d70afd25b72785e4191c562d6b6430b`, built at `29b96e7` in run 48240217850), which the app pinned before, changed only `Libmpv` among the media zips, and release `0.3.0` changes only the seven FFmpeg zips: FFmpeg gains the `alimiter` and `acompressor` filters ([Filters the engine has](#filters-the-engine-has)), and the other 15 media zips and `VDC` are byte-identical to `0.2.0`'s.
-`Libmpv` differs from `0.1.0` because release `0.2.0` builds mpv with `-Dcplugins=disabled`, so with Lua and JavaScript already off mpv has no plugin or script loader and no script options (libbluray and libplacebo can still `dlopen` their own optional system libraries, none of which ship in the app).
+Both platform specs pin [`blurbery/lucid-engine`](https://github.com/blurbery/lucid-engine) at `6b5a1066e6cf88dd43a6f793235bd7da7e293e3a`, the commit of its release [`0.4.1`](https://github.com/blurbery/lucid-engine/releases/tag/v0.4.1), and link its `LucidEngine` product.
+Vivid's [engine pipeline](../../engine) built the package at `0b3cec08` in run 50564079958.
+It built mpv 0.41.0, FFmpeg 8.0.1, libass 0.17.5, dav1d, libdovi and their supporting libraries from upstream source with Vivid's patches.
+The one prebuilt part is the Rust standard library inside libdovi, from the Rust project's pinned `rust-std` archives.
+mpv and FFmpeg are LGPL-2.1-or-later as built.
+The versions of the remaining media libraries are those of release [`0.1.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.1.0) (`53ebeac793f251df987a8d80b997e7fe8064d1b7`, built at `fcb6782` in run 38458337996).
+Release [`0.2.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.2.0) (`ea151e923d70afd25b72785e4191c562d6b6430b`, built at `29b96e7` in run 48240217850) changed only `Libmpv` among the media zips.
+Release [`0.3.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.3.0) (`79a6bd597d0f7b25b1ce0c910070430bed59ff20`, built at `54c023b` in run 49038915059) added the [limiter and compressor](#filters-the-engine-has) to FFmpeg and changed only the seven FFmpeg zips.
+Release `0.4.0` adds mpv patches `0017` to `0019` and [drops Vulkan, shaderc, Little CMS, MoltenVK and libbluray](lucid-engine-build.md#what-the-engine-no-longer-builds).
+FFmpeg keeps only the `spdif` muxer and has no encoders.
+That leaves 18 media frameworks and `VDC`, which now uses shunpike `v0.2.1`.
+Since `0.2.0`, mpv has been built with `-Dcplugins=disabled`, so with Lua and JavaScript already off it has no plugin or script loader and no script options.
+libplacebo can still `dlopen` optional system libraries, none of which ship in the app.
 Both mpv contexts still set `config=no` and `load-scripts=no`, and accept that this engine has no `load-scripts` option; release `0.1.0` still had the C plugin loader, which the app never used.
 Both app targets also depend on the release's `SiloDirect` product with `link: false` and `embed: false`, so Xcode neither links nor embeds it, and set `SILO_DIRECT_ENGINE: "YES"`, which turns on the `Embed Silo direct engine (not linked)` build phase that copies and signs `VDC.framework`, the Silo direct engine ([Silo direct connections](silo.md#direct-connections)).
 Without that setting the phase embeds nothing and the build has no engine.

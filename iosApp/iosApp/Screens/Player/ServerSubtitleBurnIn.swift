@@ -38,6 +38,12 @@ enum ServerSubtitleBurnIn {
         }
 
         var direct: Bool { playable["SupportsDirectPlay"] as? Bool == true }
+        /// Static=true alone does not make an active recording immutable.
+        var isGrowingStream: Bool {
+            playable["IsInfiniteStream"] as? Bool == true
+                || playable["IsRecording"] as? Bool == true
+                || !(playable["LiveStreamId"] as? String ?? "").isEmpty
+        }
         var transcodingURL: String? { playable["TranscodingUrl"] as? String }
         var mediaStreams: [[String: Any]] { playable["MediaStreams"] as? [[String: Any]] ?? [] }
     }
