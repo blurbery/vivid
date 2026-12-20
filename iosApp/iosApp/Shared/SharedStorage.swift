@@ -255,14 +255,20 @@ struct SharedKeychain {
 
     @discardableResult
     func set(_ value: String, for account: String) -> Bool {
+        set(value, for: account, replacing: nil)
+    }
+
+    /// Write the replacement marker in the same Keychain operation as the
+    /// credential. A restart can then recognise it even with old defaults.
+    func set(_ value: String, for account: String, replacing retirement: String?) -> Bool {
         guard let data = value.data(using: .utf8) else {
             storageLog.error("Keychain value for \(account, privacy: .public) is not UTF-8")
             return false
         }
-        let status = write(data, account: account, group: accessGroup)
+        let status = write(data, account: account, group: accessGroup, replacing: retirement)
         if status == errSecSuccess { return true }
         if fallbackApplies(to: status) {
-            let local = write(data, account: account, group: nil)
+            let local = write(data, account: account, group: nil, replacing: retirement)
             if local == errSecSuccess {
                 storageLog.notice("Stored an item in the app's own Keychain")
                 return true
@@ -415,12 +421,31 @@ struct SharedKeychain {
         return (errSecSuccess, value)
     }
 
-    private func write(_ data: Data, account: String, group: String?) -> OSStatus {
+    func matchesReplacement(_ retirement: String, for account: String) throws -> Bool {
+        func attributes(group: String?) -> (OSStatus, Data?) {
+            var query = itemQuery(account, group: group)
+            query[kSecReturnAttributes as String] = true
+            query[kSecMatchLimit as String] = kSecMatchLimitOne
+            var result: CFTypeRef?
+            let status = SecItemCopyMatching(query as CFDictionary, &result)
+            let attributes = result as? [String: Any]
+            return (status, attributes?[kSecAttrGeneric as String] as? Data)
+        }
+        var result = attributes(group: accessGroup)
+        if fallbackApplies(to: result.0) { result = attributes(group: nil) }
+        guard result.0 == errSecSuccess else { throw KeychainReadFailure(status: result.0) }
+        return result.1 == Data(("vivid.replacement." + retirement).utf8)
+    }
+
+    private func write(_ data: Data, account: String, group: String?, replacing retirement: String?) -> OSStatus {
         let query = itemQuery(account, group: group)
-        let attributes: [String: Any] = [
+        var attributes: [String: Any] = [
             kSecValueData as String: data,
             kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock,
         ]
+        if let retirement {
+            attributes[kSecAttrGeneric as String] = Data(("vivid.replacement." + retirement).utf8)
+        }
         let status = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
         guard status == errSecItemNotFound else { return status }
         return SecItemAdd(query.merging(attributes) { _, new in new } as CFDictionary, nil)

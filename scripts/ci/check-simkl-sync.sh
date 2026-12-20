@@ -42,7 +42,13 @@ struct SharedKeychain {
     init(audience: Audience) {}
     func get(_ key: String) -> String? { Self.values[key] }
     func getChecked(_ key: String) throws -> String? { get(key) }
-    @discardableResult func set(_ value: String, for key: String) -> Bool { Self.values[key] = value; return true }
+    nonisolated(unsafe) static var replacements: [String: String] = [:]
+    func matchesReplacement(_ retirement: String, for account: String) throws -> Bool { Self.replacements[account] == retirement }
+    @discardableResult func set(_ value: String, for key: String, replacing retirement: String? = nil) -> Bool {
+        Self.values[key] = value
+        Self.replacements[key] = retirement
+        return true
+    }
     @discardableResult func delete(_ key: String) -> Bool { Self.values[key] = nil; return true }
 }
 @MainActor final class VividCloudPreferences {

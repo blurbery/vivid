@@ -10,8 +10,8 @@ import Foundation
 /// locked. Without a record, the session or PIN would stay behind for good,
 /// and a profile later saved under the same name would find it again.
 ///
-/// Each record keeps a digest of the value that should go, so a credential
-/// saved under the same name afterwards is neither blocked nor deleted.
+/// A digest identifies a readable value. For an unreadable one, a random
+/// deletion ID lets a later write identify itself as its replacement.
 struct PendingCredentialDeletions {
     static let defaultsKey = "vivid.credentials.pendingDeletions.v1"
 
@@ -23,8 +23,8 @@ struct PendingCredentialDeletions {
         self.keychain = keychain
     }
 
-    /// Keychain account name to the digest of the value to delete, or an
-    /// empty string when the value couldn't be read.
+    /// Earlier unreadable entries used an empty string. Keep recognising
+    /// them until the item is replaced or deleted.
     private var records: [String: String] {
         get {
             defaults.data(forKey: Self.defaultsKey)
@@ -59,7 +59,16 @@ struct PendingCredentialDeletions {
     }
 
     func note(_ account: String, value: String?) {
-        records[account] = value.map(Self.digest) ?? ""
+        records[account] = value.map(Self.digest) ?? "unreadable:" + UUID().uuidString
+    }
+
+    /// Only a successful write can retire the deletion. If the app exits
+    /// before settle, the marker is already part of the new item.
+    func save(_ value: String, for account: String) -> Bool {
+        let marker = records[account].flatMap { $0.isEmpty || $0.hasPrefix("unreadable:") ? $0 : nil }
+        guard keychain.set(value, for: account, replacing: marker) else { return false }
+        settle(account)
+        return true
     }
 
     /// A new value was saved under this name, or the item is gone.
@@ -71,8 +80,15 @@ struct PendingCredentialDeletions {
     /// Whether `value`, just read from this item, is the one that should
     /// have been deleted and so must not be used.
     func blocks(_ account: String, value: String?) -> Bool {
-        guard let value, let digest = records[account] else { return false }
-        return digest.isEmpty || digest == Self.digest(value)
+        (try? blocksChecked(account, value: value)) ?? true
+    }
+
+    private func blocksChecked(_ account: String, value: String?) throws -> Bool {
+        guard let value, let record = records[account] else { return false }
+        if record.isEmpty || record.hasPrefix("unreadable:") {
+            return try !keychain.matchesReplacement(record, for: account)
+        }
+        return record == Self.digest(value)
     }
 
     /// The item's value, or nil when it is waiting to be deleted.
@@ -83,20 +99,19 @@ struct PendingCredentialDeletions {
     /// Uploads must distinguish a missing credential from a failed read.
     func usableChecked(_ account: String) throws -> String? {
         let value = try keychain.getChecked(account)
-        return blocks(account, value: value) ? nil : value
+        return try blocksChecked(account, value: value) ? nil : value
     }
 
     /// Tries every remembered deletion again. An item that can't be read
     /// stays for the next try; one holding a newer value is left alone.
     func retry() {
-        for (account, digest) in records {
-            let current: String?
-            do { current = try keychain.getChecked(account) } catch { continue }
-            guard let current, digest.isEmpty || digest == Self.digest(current) else {
-                settle(account)
-                continue
-            }
-            if keychain.delete(account) { settle(account) }
+        for account in records.keys {
+            do {
+                let current = try keychain.getChecked(account)
+                if try !blocksChecked(account, value: current) || keychain.delete(account) {
+                    settle(account)
+                }
+            } catch { continue }
         }
     }
 

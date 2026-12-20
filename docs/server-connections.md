@@ -904,6 +904,8 @@ A new sign-in still protects a profile from an older deletion until the main or 
 When a profile is deleted, signed out or loses its PIN on another device and Keychain refuses to delete the session or PIN here, Vivid stops using the item and retries the deletion at the next launch or sync.
 The same applies to a Simkl or Trakt sign-in that can't be deleted with its profile.
 Vivid records the item's Keychain name in the app's defaults and, if it can read the value, a SHA-256 digest of that value.
+If the value is unreadable, Vivid records a random deletion ID instead of a digest.
+A replacement saved in Keychain carries that ID, so an interrupted save cannot make the next retry delete the replacement.
 Saving a new sign-in or PIN under the same name cancels the pending deletion, even when Vivid couldn't read the old value.
 A different value since the latest capture or a changed count since the first gives the local filter a fresh timestamp, even if the viewer changed it back.
 A second Silo account has its own settings; an Emby account does not inherit a Silo account’s keys or settings.

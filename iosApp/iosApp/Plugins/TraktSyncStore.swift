@@ -23,9 +23,7 @@ struct TraktTokenVault {
     func write(_ tokens: TraktTokens, scope: String) -> Bool {
         guard let data = try? JSONEncoder().encode(tokens), let text = String(data: data, encoding: .utf8) else { return false }
         let key = Self.key(scope)
-        guard keychain.set(text, for: key) else { return false }
-        pendingDeletions.settle(key)
-        return true
+        return pendingDeletions.save(text, for: key)
     }
 
     func delete(scope: String) -> Bool { keychain.delete(Self.key(scope)) }

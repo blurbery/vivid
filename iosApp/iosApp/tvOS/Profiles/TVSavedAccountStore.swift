@@ -226,9 +226,7 @@ final class TVSavedAccountStore {
     }
 
     private func save(_ value: String, to key: String) -> Bool {
-        guard keychain.set(value, for: key) else { return false }
-        pendingDeletions.settle(key)
-        return true
+        pendingDeletions.save(value, for: key)
     }
 
     /// Deletes an item for a change that has already happened elsewhere, so

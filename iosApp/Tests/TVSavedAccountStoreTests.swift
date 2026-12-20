@@ -1109,6 +1109,39 @@ final class TVSavedAccountStoreTests: XCTestCase {
         XCTAssertEqual(reopened.savedSession(for: kept)?.accessToken, "access-kept")
     }
 
+    func testInterruptedTrackerReplacementSurvivesAnUnreadableDeletion() throws {
+        let faults = KeychainFaults()
+        let rig = try makeRig(faults: faults)
+        let scope = "replacement"
+        let key = TraktTokenVault.key(scope)
+        let vault = TraktTokenVault(keychain: rig.keychain, defaults: rig.defaults)
+        let pending = PendingCredentialDeletions(defaults: rig.defaults, keychain: rig.keychain)
+        let tokens = TraktTokens(accessToken: "replacement", refreshToken: "refresh", expiresAt: Self.later)
+
+        // Include the empty records written by earlier builds.
+        for legacy in [true, false] {
+            XCTAssertTrue(rig.keychain.set("old", for: key))
+            faults.reads = [key]
+            faults.deletes = [key]
+            XCTAssertFalse(pending.delete(key))
+            faults.reads = []
+            faults.deletes = []
+            if legacy {
+                rig.defaults.set(try JSONEncoder().encode([key: ""]), forKey: PendingCredentialDeletions.defaultsKey)
+            }
+            let before = try XCTUnwrap(rig.defaults.data(forKey: PendingCredentialDeletions.defaultsKey))
+            XCTAssertNil(pending.usable(key))
+            XCTAssertTrue(vault.write(tokens, scope: scope))
+            // Simulate a restart with the Keychain write but no defaults acknowledgement.
+            rig.defaults.set(before, forKey: PendingCredentialDeletions.defaultsKey)
+            let reopened = PendingCredentialDeletions(defaults: rig.defaults, keychain: rig.keychain)
+            XCTAssertEqual(vault.read(scope: scope)?.accessToken, "replacement")
+            reopened.retry()
+            XCTAssertEqual(vault.read(scope: scope)?.accessToken, "replacement")
+            XCTAssertTrue(reopened.isEmpty)
+        }
+    }
+
     func testNewTrackerSignInsSurviveRetryAfterAnUnreadableDeletion() throws {
         let faults = KeychainFaults()
         let rig = try makeRig(faults: faults)

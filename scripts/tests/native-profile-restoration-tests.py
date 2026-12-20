@@ -21,6 +21,7 @@ deletions = 'iosApp/iosApp/tvOS/Profiles/PendingCredentialDeletions.swift'
 deletion_methods = '\n'.join(method(deletions, marker) for marker in [
     'func note(_ account: String, value:',
     'func blocks(',
+    'private func blocksChecked(',
     'private static func digest(',
 ])
 persist = method(registry, 'private func persist()')
@@ -109,6 +110,10 @@ struct TVSavedAccountSession: Codable { let accessToken: String }
 }
 // Keep the deletion records in memory, using the app's matching rules.
 final class PendingCredentialDeletions {
+    private struct Markers {
+        func matchesReplacement(_ retirement: String, for account: String) throws -> Bool { false }
+    }
+    private let keychain = Markers()
     private var records: [String: String] = [:]
 ''' + deletion_methods + r'''
 }

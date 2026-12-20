@@ -877,9 +877,7 @@ final class SimklSyncStore {
     static func writeTokens(_ tokens: SimklTokens, key: String, _ keychain: SharedKeychain,
                             defaults: SharedDefaults = .shared) -> Bool {
         guard let data = try? JSONEncoder().encode(tokens), let text = String(data: data, encoding: .utf8) else { return false }
-        guard keychain.set(text, for: key) else { return false }
-        PendingCredentialDeletions(defaults: defaults, keychain: keychain).settle(key)
-        return true
+        return PendingCredentialDeletions(defaults: defaults, keychain: keychain).save(text, for: key)
     }
 
     private static func decoder() -> JSONDecoder {
