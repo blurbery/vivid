@@ -3193,18 +3193,17 @@ Each new patch is written against the tree that the patches before it in the ser
 A new patch goes after the last patch that touches the same files, which need not be the end of the series: mpv's `0017`, `0018` and `0019` sit after `0016` and before `0020`.
 Every prefix of a series must apply with no offsets and no fuzz.
 
-The series as they stand once the integration, the libass work and the library work are merged into the pipeline branch (13):
+The source series includes the library changes in section 13 and the removals in section 14.
 
 | Library | In the series now | To add |
 | --- | --- | --- |
-| mpv `v0.41.0` | `0001` upstream `1388a45` (6.3); `0002` build for iOS and tvOS, including mpv's CoreFoundation string helpers since `546e11f` (2.11, 6.5); `0010` the E-AC-3 carrier rate (6.4); `0011` the output-chain wake (6.2); `0012` to `0016` the AO (section 3) and `0017` its stall supervision, the `compressed-hold` option, the scoped passthrough block and the queue's end-of-file accessor (3.4.16, 3.2.3, 6.8); `0018` the time-control line (3.4.15); `0019` the `audio-spdif` write that leaves the decoder as it is (6.9); `0020` to `0025` the VO (section 4), `0025` with its meson option and `vo.c` registration; `0040` the hardware decode error tolerance (6.1) | nothing |
+| mpv `v0.41.0` | `0001` upstream `1388a45` (6.3); `0002` build for iOS and tvOS, including mpv's CoreFoundation string helpers since `546e11f` (2.11, 6.5); `0010` the E-AC-3 carrier rate (6.4); `0011` the output-chain wake (6.2); `0012` to `0016` the AO (section 3) and `0017` its stall supervision, the `compressed-hold` option, the scoped passthrough block and the queue's end-of-file accessor (3.4.16, 3.2.3, 6.8); `0018` the time-control line (3.4.15); `0019` the `audio-spdif` write that leaves the decoder as it is (6.9); `0020` to `0025` the VO (section 4), `0025` with its meson option and `vo.c` registration; `0040` the hardware decode error tolerance (6.1), `0050` the queued PCM refresh (6.10) | nothing |
 | FFmpeg `n8.0.1` | `0001` Secure Transport without the private identity call (6.7); `0002` Metal-compatible VideoToolbox buffers (5.10); `0010` the explicit sample size (5.5 item 3); `0011` the Dolby Vision VideoToolbox work (section 5); `0012` the hevcdec log levels (6.6) | nothing |
 | libass `0.17.5` | `0001` upstream commit `057a5334`; `0002` upstream pull request #951 at `f96a521`; `0010` Vivid's own (13.4) | nothing |
 | dav1d `1.5.3` | empty | nothing |
 | libdovi `3.3.2` | `0001`, the patch of 5.13, built from source (12.6) | nothing |
-| libbluray `1.4.0` | `0001` Vivid's own (13.5) | nothing |
 | uavs3d `1.2` | `0001` Vivid's own (13.5) | nothing |
-| FreeType, FriBidi, HarfBuzz, libunibreak, Little CMS, shaderc, MoltenVK, libplacebo, uchardet | empty | nothing |
+| FreeType, FriBidi, HarfBuzz, libunibreak, libplacebo, uchardet | empty | nothing |
 
 The split of the new work into patch files, and their order within the "to add" column, are the implementer's choice, as long as each applies with zero fuzz in series order.
 
