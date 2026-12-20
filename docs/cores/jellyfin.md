@@ -130,7 +130,11 @@ Live Jellyfin delivery and playback from an alert remain unverified.
 
 Jellyfin maps source IDs, media streams, chapters and tick-based progress into Vivid's models.
 PlaybackInfo supplies direct-play or transcoded sources.
-A stream that loses its connection mid-playback, direct play or transcode, is reconnected by Lucid and otherwise opened again at the same point, usually with the same session and without asking Jellyfin for anything; a server now reached at another address gets a new session instead, and a reopen that doesn't play ends at Retry; see [Dropped connections](../playback/architecture.md#dropped-connections).
+Vivid's [managed reader](player-engine.md#buffering-and-quality) fetches HTTPS direct-play files in parallel when the length is known and the first range has a strong ETag, and follows media redirects to other HTTPS origins without Jellyfin credentials.
+Lucid reads transcodes, plain HTTP and sources marked as live or still recording.
+If the reader cannot restore a dropped connection, Vivid reopens the stream at the same point, usually with the same session.
+A server now reached at another address gets a new session instead, and a reopen that doesn't play ends at Retry.
+See [Dropped connections](../playback/architecture.md#dropped-connections).
 Its device profile comes from the shared [decode capabilities](../../iosApp/iosApp/Shared/AppleDecodeCapabilities.swift), built separately from Emby's request and named `Vivid`.
 On Apple TV 4K, iPhone and iPad it offers direct play of H.264, HEVC, AV1, MPEG-2 and VP9 with no device resolution limit.
 Vivid asks VideoToolbox once whether the device decodes AV1 in hardware (`VTIsHardwareDecodeSupported`).

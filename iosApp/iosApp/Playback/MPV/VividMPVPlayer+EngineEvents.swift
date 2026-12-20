@@ -232,7 +232,7 @@ extension VividMPVPlayer {
 
     private func handleEndFile(_ data: [String: Any]?) {
         if let code = data?["error"] as? Int {
-            fail(PlaybackErrorInfo(kind: .softwarePipelineFailed, message: "Lucid playback failed (\(code))."))
+            fail(managedSource?.refusal ?? PlaybackErrorInfo(kind: .softwarePipelineFailed, message: "Lucid playback failed (\(code))."))
         } else if data?["reason"] as? Int == 0 {
             observeEndOfFile(true)
         } else {
@@ -271,6 +271,10 @@ extension VividMPVPlayer {
             guard let self, !Task.isCancelled, generation == token,
                   seekGeneration == seekToken, errorInfo == nil else { return }
             endConfirmationTask = nil
+            if let refusal = managedSource?.refusal {
+                fail(refusal)
+                return
+            }
             guard isSessionReady, hasFirstFrameReadyForDisplay else {
                 fail(PlaybackErrorInfo(kind: .softwarePipelineFailed,
                                        message: "The media stream ended before playback started."))

@@ -341,6 +341,7 @@ struct VividLoadSpec {
         audioOnly: Bool,
         nativeAudioStreamIndex: Int32? = nil,
         nativeHLS: Bool = false,
+        isGrowingStream: Bool = false,
         matchContentEnabled: Bool = true,
         preferredAudioLanguages: [String] = [],
         preferredSubtitleLanguages: [String] = [],
@@ -376,6 +377,11 @@ struct VividLoadSpec {
             autoplay: false
         )
         options.readsStoredFile = playsStoredFile && !directURL.isFileURL
+        // Emby and Jellyfin direct play reads the stored file in parallel
+        // ranges, as Silo's does. Only HTTPS servers qualify
+        // (`VividManagedStreamSource.isEligible`).
+        options.managedHTTPReader = options.readsStoredFile && !isGrowingStream && directURL.scheme?.lowercased() == "https"
+        options.isEmbyOrJellyfinFile = options.managedHTTPReader
     }
 
     /// A validated Silo Protocol V3 plan.

@@ -8,18 +8,36 @@ import os
 /// token reaches reconnects and seeks on a live stream.
 final class VividManagedStreamSource: @unchecked Sendable {
     let url: URL
+    let isEmbyOrJellyfin: Bool
     /// Asks the app for refreshed headers after a 401. Returns nil when no
     /// newer credential is available.
     let refresh: @Sendable () async -> [String: String]?
     private let lock = NSLock()
     private var headers: [String: String]
     private var cancelled = false
+    // Lucid can close a failed reader before delivering end-file. Keep
+    // the refusal on this load, only once open or read actually fails.
+    private var missing = false
+
+    var refusal: PlaybackErrorInfo? {
+        lock.lock(); defer { lock.unlock() }
+        guard missing, !cancelled else { return nil }
+        return PlaybackErrorInfo(kind: .sourceRefused, message: "The media source returned HTTP 404.",
+                                 underlyingCode: 404)
+    }
+
+    fileprivate func setMissing(_ value: Bool) {
+        lock.lock(); defer { lock.unlock() }
+        missing = value
+    }
+
     private var readers: [Weak] = []
     private struct Weak { weak var reader: VividManagedStreamReader? }
 
-    init(url: URL, headers: [String: String],
+    init(url: URL, headers: [String: String], isEmbyOrJellyfin: Bool = false,
          refresh: @escaping @Sendable () async -> [String: String]?) {
         self.url = url
+        self.isEmbyOrJellyfin = isEmbyOrJellyfin
         self.headers = headers
         self.refresh = refresh
     }
@@ -54,15 +72,22 @@ final class VividManagedStreamSource: @unchecked Sendable {
     fileprivate func attach(_ reader: VividManagedStreamReader) -> Bool {
         lock.lock(); defer { lock.unlock() }
         guard !cancelled else { return false }
+        missing = false
         readers.removeAll { $0.reader == nil }
         readers.append(Weak(reader: reader))
         return true
     }
 
-    /// Only HTTPS single-file sources qualify. Plain HTTP stays on Lucid's own
-    /// reader, which is not subject to App Transport Security.
+    /// HTTPS single-file sources qualify, and plain HTTP only on this device's
+    /// loopback, where Silo's direct path serves its gateway. A server over
+    /// plain HTTP elsewhere stays on Lucid's own reader, so the bearer never
+    /// crosses a network in the clear through Vivid's requests.
     static func isEligible(_ url: URL) -> Bool {
-        url.scheme?.lowercased() == "https" && url.host != nil
+        guard let scheme = url.scheme?.lowercased(), let host = url.host?.lowercased(), !host.isEmpty else {
+            return false
+        }
+        if scheme == "https" { return true }
+        return scheme == "http" && (host == "127.0.0.1" || host == "::1" || host == "[::1]")
     }
 }
 
@@ -115,6 +140,8 @@ enum VividManagedStreamResponse: Equatable {
 
     struct ContentRange: Equatable {
         let start: Int64
+        /// The last byte sent, inclusive.
+        let end: Int64
         let total: Int64?
 
         /// The size from a 416's `bytes */N`.
@@ -133,8 +160,9 @@ enum VividManagedStreamResponse: Equatable {
             guard parts.count == 2 else { return nil }
             let bounds = parts[0].split(separator: "-", maxSplits: 1)
             guard bounds.count == 2, let start = Int64(bounds[0]), let end = Int64(bounds[1]),
-                  start >= 0, end >= start else { return nil }
+                  start >= 0, end >= start, end < Int64.max else { return nil }
             self.start = start
+            self.end = end
             if parts[1] == "*" {
                 total = nil
             } else {
@@ -159,6 +187,18 @@ struct VividManagedStreamRetryPolicy {
 /// A blocking, seekable byte stream over HTTP ranges for Lucid's stream
 /// callbacks. All state is guarded by `condition`; the URLSession callbacks
 /// and Lucid's demux thread meet only there.
+///
+/// The file is fetched as closed ranges (`chunkSize`), up to `maxParallel` at
+/// once, no further than `window` bytes ahead of Lucid. One request reads one
+/// stretch of the file on the server, so its speed is capped by how fast the
+/// server's storage returns a single sequential read; several requests at once
+/// read several stretches in parallel. On a shared network mount, one reader
+/// of a 4K remux measured 106 to 114 Mbit/s with single 8 MiB reads stalling
+/// up to 9.8 s, while four readers together measured 353 Mbit/s.
+///
+/// After opening or a seek outside what is already fetched, one range is in
+/// flight until Lucid has read `rampBytes` in sequence, so the demuxer's probes
+/// of the header and the index don't start several ranges each.
 final class VividManagedStreamReader: NSObject, @unchecked Sendable {
     private enum TaskState: Equatable {
         case idle
@@ -169,61 +209,110 @@ final class VividManagedStreamReader: NSObject, @unchecked Sendable {
 
     private enum Outcome: Equatable { case complete, transient, authentication, fatal }
 
+    /// One closed range of the file, `start..<end`, and its bytes so far.
+    private final class Segment {
+        var start: Int64
+        var end: Int64
+        var data = Data()
+        /// The request now filling this range; callbacks from older ones are
+        /// ignored. Zero when none is running.
+        var requestID = 0
+        var responseEnd: Int64 = 0
+        var task: URLSessionDataTask?
+        var state = TaskState.idle
+        // A seek or read can promote this request before its headers arrive.
+        var startedAhead = false
+        var sourceMissing = false
+        var retriedAhead = false
+        var attempts = 0
+        var authAttempts = 0
+        var retryAt: Double?
+        var stallStarted: Double?
+
+        init(start: Int64, end: Int64) {
+            self.start = start
+            self.end = end
+            data.reserveCapacity(Int(end - start))
+        }
+
+        /// The first byte of the range not yet received.
+        var received: Int64 { start + Int64(data.count) }
+        var isFilled: Bool { received >= end }
+    }
+
     static let logger = Logger(subsystem: "com.blurbery.vivid", category: "ManagedStream")
-    static let sharedSession: URLSession = {
-        let configuration = URLSessionConfiguration.default
+    private static func makeSession() -> URLSession {
+        let configuration = URLSessionConfiguration.ephemeral
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         configuration.urlCache = nil
+        configuration.httpCookieStorage = nil
+        configuration.urlCredentialStorage = nil
         configuration.timeoutIntervalForRequest = 30
         configuration.timeoutIntervalForResource = 7 * 24 * 3600
         configuration.waitsForConnectivity = false
+        // Room for a reader's parallel ranges plus a range a seek has just
+        // cancelled. iOS and tvOS default to four connections per host.
+        configuration.httpMaximumConnectionsPerHost = 6
         return URLSession(configuration: configuration)
-    }()
+    }
 
     let source: VividManagedStreamSource
     private let session: URLSession
+    private let ownsSession: Bool
     private let retry: VividManagedStreamRetryPolicy
-    private let highWater: Int
-    private let lowWater: Int
+    private let window: Int64
+    private let chunkSize: Int64
+    private let maxParallel: Int
+    private let rampBytes: Int64
     private let refreshTimeout: Double
     private let condition = NSCondition()
 
     // Guarded by `condition`.
     private var position: Int64 = 0
-    private var chunks: [Data] = []
-    private var headOffset = 0
-    private var buffered = 0
-    private var task: URLSessionDataTask?
-    private var generation = 0
-    private var taskStart: Int64 = 0
-    private var taskReceived: Int64 = 0
-    private var state = TaskState.idle
+    /// Contiguous ranges from the one holding `position` onwards.
+    private var segments: [Segment] = []
+    /// Where reading last started afresh, for the ramp to parallel ranges.
+    private var rampAnchor: Int64 = 0
+    private var lastRequestID = 0
     private var totalSize: Int64?
+    private var wholeResponse = false
+    private var acceptedRange = false
+    private var gatewayFailed = false
+
+    var supportsSeeking: Bool {
+        condition.lock(); defer { condition.unlock() }
+        return !wholeResponse
+    }
+    private var entityTag: String?
     private var validator: String?
-    /// The request was ended at the high-water mark and continues from the
-    /// next byte once Lucid drains the buffer.
-    private var paused = false
+    private var openingURL: URL?
+
+    private var allowsReadAhead = false
     private var cancelled = false
-    private var stallStarted: Double?
-    private var transientAttempts = 0
-    private var authAttempts = 0
     private var refreshInFlight = false
     private var refreshFinished = false
 
     private(set) var reconnectCount = 0
 
-    init(source: VividManagedStreamSource, session: URLSession = VividManagedStreamReader.sharedSession,
+    init(source: VividManagedStreamSource, session: URLSession? = nil,
          retry: VividManagedStreamRetryPolicy = VividManagedStreamRetryPolicy(),
-         highWater: Int = 64 << 20, lowWater: Int = 16 << 20, refreshTimeout: Double = 15) {
+         window: Int = 64 << 20, chunkSize: Int = 8 << 20, maxParallel: Int = 4,
+         rampBytes: Int = 1 << 20, refreshTimeout: Double = 15) {
         self.source = source
-        self.session = session
+        self.session = session ?? Self.makeSession()
+        ownsSession = session == nil
         self.retry = retry
-        self.highWater = highWater
-        self.lowWater = lowWater
+        self.window = Int64(max(window, 1))
+        self.chunkSize = Int64(max(1, min(chunkSize, window)))
+        self.maxParallel = max(1, maxParallel)
+        self.rampBytes = Int64(max(0, rampBytes))
         self.refreshTimeout = refreshTimeout
     }
 
-    deinit { task?.cancel() }
+    deinit {
+        if ownsSession { session.invalidateAndCancel() }
+        for segment in segments { segment.task?.cancel() }
+    }
 
     // MARK: Lucid stream callbacks
 
@@ -232,10 +321,11 @@ final class VividManagedStreamReader: NSObject, @unchecked Sendable {
         guard source.attach(self) else { return false }
         condition.lock(); defer { condition.unlock() }
         let deadline = Date().addingTimeInterval(timeout)
-        startTaskLocked(at: 0)
+        scheduleLocked()
         while !cancelled {
-            if buffered > 0 { return true }
-            switch state {
+            guard let head = segments.first else { return totalSize == 0 }
+            if !head.data.isEmpty { return true }
+            switch head.state {
             case .streaming:
                 return true
             case .ended(.authentication):
@@ -244,13 +334,14 @@ final class VividManagedStreamReader: NSObject, @unchecked Sendable {
                 return false
             case .ended(.transient):
                 guard Date() < deadline else { return false }
-                transientAttempts += 1
-                condition.wait(until: min(deadline, Date().addingTimeInterval(retry.delay(forAttempt: transientAttempts))))
-                startTaskLocked(at: nextFetchOffset)
+                head.attempts += 1
+                guard waitForRetryLocked(head, deadline: deadline) else { return false }
+                startLocked(head)
             case .ended:
+                if head.sourceMissing { source.setMissing(true) }
                 return false
             case .idle, .connecting:
-                guard condition.wait(until: deadline) || stateIsSettled else { return false }
+                guard condition.wait(until: deadline) || head.state != .connecting else { return false }
             }
         }
         return false
@@ -262,66 +353,101 @@ final class VividManagedStreamReader: NSObject, @unchecked Sendable {
         condition.lock(); defer { condition.unlock() }
         while true {
             if cancelled { return -1 }
-            if buffered > 0 { return copyLocked(into: destination, count: count) }
             if let totalSize, position >= totalSize { return 0 }
-            switch state {
-            case .idle:
-                startTaskLocked(at: nextFetchOffset)
-            case .connecting, .streaming:
-                condition.wait(until: Date().addingTimeInterval(1))
-            case .ended(.complete):
-                if let totalSize, position < totalSize {
-                    // The body ended short of the advertised size.
-                    state = .ended(.transient)
-                } else {
-                    return 0
+            scheduleLocked()
+            guard let head = segments.first else { return -1 }
+            let available = head.received - position
+            if available > 0 {
+                let copied = min(Int(available), count)
+                let offset = Int(position - head.start)
+                head.data.withUnsafeBytes { bytes in
+                    destination.copyMemory(from: bytes.baseAddress! + offset, byteCount: copied)
                 }
-            case .ended(.fatal):
+                head.stallStarted = nil
+                position += Int64(copied)
+                if wholeResponse {
+                    // Release consumed bytes in batches, without retaining a
+                    // slice of the entire movie or copying on every read.
+                    let consumed = position - head.start
+                    if consumed >= min(chunkSize, window / 2) || position == head.received {
+                        head.data.removeFirst(Int(consumed))
+                        head.start = position
+                        condition.broadcast()
+                    }
+                }
+                if position >= head.end { segments.removeFirst() }
+                scheduleLocked()
+                return Int64(copied)
+            }
+            // Include connection setup and waits for the first byte in the
+            // same deadline as back-off. Only progress on this range resets it.
+            let now = ProcessInfo.processInfo.systemUptime
+            let started = head.stallStarted ?? now
+            head.stallStarted = started
+            let remaining = retry.maxStallSeconds - (now - started)
+            guard remaining > 0 else {
+                cancelLocked(head)
+                head.state = .ended(.fatal)
+                condition.broadcast()
+                Self.logger.error("Managed stream stalled; giving up after \(self.retry.maxStallSeconds, privacy: .public)s")
+                return -1
+            }
+            switch head.state {
+            case .idle:
+                startLocked(head)
+            case .connecting, .streaming:
+                condition.wait(until: Date().addingTimeInterval(remaining))
+            case .ended(.complete), .ended(.fatal):
+                if head.sourceMissing { source.setMissing(true) }
                 return -1
             case .ended(.transient):
-                let now = ProcessInfo.processInfo.systemUptime
-                if stallStarted == nil { stallStarted = now }
-                guard now - (stallStarted ?? now) < retry.maxStallSeconds else {
-                    Self.logger.error("Managed stream stalled; giving up after \(self.retry.maxStallSeconds, privacy: .public)s")
-                    return -1
-                }
-                transientAttempts += 1
-                condition.wait(until: Date().addingTimeInterval(retry.delay(forAttempt: transientAttempts)))
-                if cancelled { return -1 }
+                head.attempts += 1
+                guard waitForRetryLocked(head, deadline: Date().addingTimeInterval(remaining)) else { return -1 }
                 reconnectCount += 1
-                Self.logger.info("Managed stream reconnect offset=\(self.nextFetchOffset, privacy: .public) attempt=\(self.transientAttempts, privacy: .public)")
-                startTaskLocked(at: nextFetchOffset)
+                Self.logger.info("Managed stream reconnect offset=\(head.received, privacy: .public) attempt=\(head.attempts, privacy: .public)")
+                startLocked(head)
             case .ended(.authentication):
-                authAttempts += 1
-                guard authAttempts <= retry.maxAuthAttempts else {
+                guard !source.isEmbyOrJellyfin else { return -1 }
+                head.authAttempts += 1
+                guard head.authAttempts <= retry.maxAuthAttempts else {
                     Self.logger.error("Managed stream credential refused after refresh")
                     return -1
                 }
-                guard refreshLocked(deadline: Date().addingTimeInterval(refreshTimeout)) else { return -1 }
+                guard refreshLocked(deadline: Date().addingTimeInterval(min(refreshTimeout, remaining))) else { return -1 }
                 reconnectCount += 1
-                Self.logger.info("Managed stream credential refreshed; resuming offset=\(self.nextFetchOffset, privacy: .public)")
-                startTaskLocked(at: nextFetchOffset)
+                Self.logger.info("Managed stream credential refreshed; resuming offset=\(head.received, privacy: .public)")
+                for segment in segments where segment.state == .ended(.authentication) {
+                    if segment === head || allowsReadAhead { startLocked(segment) }
+                }
             }
         }
     }
 
     func seek(to offset: Int64) -> Int64? {
         condition.lock(); defer { condition.unlock() }
-        guard !cancelled, offset >= 0 else { return nil }
+        guard !cancelled, !gatewayFailed, !wholeResponse, offset >= 0, offset < Int64.max else { return nil }
         if let totalSize, offset > totalSize { return nil }
         if offset == position { return offset }
-        if offset > position, offset < position + Int64(buffered) {
-            dropLocked(Int(offset - position))
+        // Lucid can abandon a failed probe and resume elsewhere. The old
+        // read no longer explains a later end of file.
+        source.setMissing(false)
+        // An unknown-length response may end before the requested offset.
+        // Only its received bytes are safe to reuse in that case.
+        if offset > position, let last = segments.last,
+           offset < (totalSize == nil ? last.received : last.end) {
+            while let head = segments.first, head.end <= offset {
+                cancelLocked(head)
+                segments.removeFirst()
+            }
+            if position - rampAnchor < rampBytes { rampAnchor = offset }
             position = offset
-            resumeIfDrainedLocked()
+            scheduleLocked()
             return offset
         }
-        cancelTaskLocked()
-        clearBufferLocked()
+        for segment in segments { cancelLocked(segment) }
+        segments.removeAll()
         position = offset
-        state = .idle
-        stallStarted = nil
-        transientAttempts = 0
+        rampAnchor = offset
         return offset
     }
 
@@ -333,53 +459,142 @@ final class VividManagedStreamReader: NSObject, @unchecked Sendable {
     /// Bytes received and not yet read by Lucid.
     var bufferedBytes: Int {
         condition.lock(); defer { condition.unlock() }
-        return buffered
+        return segments.reduce(0) { $0 + Int(max(0, $1.received - max($1.start, position))) }
     }
 
     /// Interrupts current and future reads. Never blocks.
     func cancel() {
         condition.lock()
         cancelled = true
-        cancelTaskLocked()
+        for segment in segments { cancelLocked(segment) }
         condition.broadcast()
         condition.unlock()
     }
 
     // MARK: Transport
 
-    /// The first byte not yet received. Buffered bytes are never fetched twice,
-    /// so a reconnect continues the stream exactly where the body stopped.
-    private var nextFetchOffset: Int64 { position + Int64(buffered) }
-
-    private var stateIsSettled: Bool {
-        if case .connecting = state { return false }
-        return true
+    /// Data and completion callbacks from any request can wake the condition.
+    /// Check the deadline again before reconnecting, even after a broadcast.
+    private func waitForRetryLocked(_ head: Segment, deadline: Date) -> Bool {
+        while !cancelled, segments.first === head, Date() < deadline {
+            let remaining = (head.retryAt ?? 0) - ProcessInfo.processInfo.systemUptime
+            if remaining <= 0 { return true }
+            condition.wait(until: min(deadline, Date().addingTimeInterval(remaining)))
+        }
+        return false
     }
 
-    private func startTaskLocked(at offset: Int64) {
-        cancelTaskLocked()
-        generation += 1
+    /// Starts ranges until enough are in flight, and restarts a range ahead of
+    /// Lucid whose request failed once its back-off has passed. The range
+    /// Lucid is waiting on is retried by `read`, which bounds its stall.
+    private func scheduleLocked() {
+        guard !cancelled, !gatewayFailed, !wholeResponse else { return }
+        if segments.isEmpty {
+            if let totalSize, position >= totalSize { return }
+            startLocked(appendSegmentLocked(at: position))
+        }
+        guard allowsReadAhead else { return }
+        guard !segments.contains(where: { $0.state == .ended(.fatal) || $0.state == .ended(.authentication) }) else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        for segment in segments.dropFirst() where segment.state == .ended(.transient) {
+            guard !segment.retriedAhead else { continue }
+            if let retryAt = segment.retryAt, retryAt > now { continue }
+            segment.retriedAhead = true
+            segment.attempts += 1
+            reconnectCount += 1
+            startLocked(segment)
+        }
+        // A probe of the header or the index reads only the range it lands in.
+        guard position - rampAnchor >= rampBytes else { return }
+        // Until the size is known each range must finish before the next
+        // starts: only a short or refused range shows where the file ends.
+        // Unknown-length replies can be much shorter than a chunk. Do not
+        // reserve a new chunk per short reply while earlier bytes are unread.
+        guard totalSize != nil else { return }
+        let limit = maxParallel
+        while segments.count(where: { !$0.isFilled }) < limit, let last = segments.last {
+            if let totalSize, last.end >= totalSize { break }
+            guard last.end < Int64.max else { break }
+            let end = last.end + min(chunkSize, (totalSize ?? Int64.max) - last.end)
+            guard end - position <= window else { break }
+            startLocked(appendSegmentLocked(at: last.end))
+        }
+    }
+
+    private func appendSegmentLocked(at start: Int64) -> Segment {
+        let end = start + min(chunkSize, (totalSize ?? Int64.max) - start)
+        let segment = Segment(start: start, end: end)
+        segments.append(segment)
+        return segment
+    }
+
+    private func startLocked(_ segment: Segment) {
+        // A retry or credential refresh can wake after another range got a 421.
+        guard !gatewayFailed else {
+            failLocked(segment, .fatal)
+            return
+        }
+        segment.task?.cancel()
+        // A forward seek may land beyond a capped or interrupted reply.
+        // Skip the gap when the current request has finished.
+        if segment === segments.first, segment.received < position {
+            segment.data.removeAll(keepingCapacity: true)
+            segment.start = position
+        }
+        lastRequestID += 1
         var request = URLRequest(url: source.url)
         request.cachePolicy = .reloadIgnoringLocalCacheData
         for (name, value) in source.currentHeaders { request.setValue(value, forHTTPHeaderField: name) }
-        request.setValue("bytes=\(offset)-", forHTTPHeaderField: "Range")
+        request.setValue("bytes=\(segment.received)-\(segment.end - 1)", forHTTPHeaderField: "Range")
         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
         if let validator { request.setValue(validator, forHTTPHeaderField: "If-Range") }
-        let next = session.dataTask(with: request)
-        next.delegate = TaskDelegate(reader: self, generation: generation)
-        task = next
-        taskStart = offset
-        taskReceived = 0
-        paused = false
-        state = .connecting
-        next.resume()
+        let task = session.dataTask(with: request)
+        task.delegate = TaskDelegate(reader: self, generation: lastRequestID)
+        segment.startedAhead = segment !== segments.first
+        segment.requestID = lastRequestID
+        segment.task = task
+        segment.state = .connecting
+        segment.retryAt = nil
+        task.resume()
     }
 
-    private func cancelTaskLocked() {
-        generation += 1
-        task?.cancel()
-        task = nil
-        paused = false
+    private func cancelLocked(_ segment: Segment) {
+        segment.requestID = 0
+        segment.task?.cancel()
+        segment.task = nil
+    }
+
+    /// The range a callback belongs to, or nil for a request that has since
+    /// been cancelled or replaced.
+    private func segment(for requestID: Int) -> Segment? {
+        guard requestID != 0 else { return nil }
+        return segments.first { $0.requestID == requestID }
+    }
+
+    private func failLocked(_ segment: Segment, _ outcome: Outcome) {
+        segment.task = nil
+        segment.requestID = 0
+        segment.state = .ended(outcome)
+        if outcome == .transient {
+            segment.retryAt = ProcessInfo.processInfo.systemUptime + retry.delay(forAttempt: segment.attempts + 1)
+        }
+    }
+
+    /// Records the file's size and trims the ranges to it.
+    private func adoptTotalLocked(_ total: Int64) {
+        if totalSize == nil { totalSize = total }
+        segments.removeAll { segment in
+            guard segment.start >= total else { return false }
+            cancelLocked(segment)
+            return true
+        }
+        for segment in segments where segment.end > total {
+            segment.end = total
+            if segment.isFilled, segment.task != nil {
+                cancelLocked(segment)
+                segment.state = .ended(.complete)
+            }
+        }
     }
 
     /// Waits, unlocked from the transport, for the app to refresh the bearer.
@@ -410,56 +625,151 @@ final class VividManagedStreamReader: NSObject, @unchecked Sendable {
         condition.unlock()
     }
 
+    // A query can select the file. Even a rotating signature must fall
+    // back to sequential reads unless the provider guarantees identity.
+    private static func sameResource(_ lhs: URL?, _ rhs: URL?) -> Bool {
+        guard let lhs, let rhs else { return false }
+        return lhs.absoluteString.prefix { $0 != "#" }.utf8.elementsEqual(
+            rhs.absoluteString.prefix { $0 != "#" }.utf8)
+    }
+
+    private func disableReadAheadLocked() {
+        // Keep If-Range for sequential requests. Cancel outstanding
+        // speculation, including this request if it is now the head.
+        allowsReadAhead = false
+        for pending in segments where pending.startedAhead && pending.task != nil {
+            cancelLocked(pending)
+            pending.state = .idle
+        }
+    }
+
     fileprivate func receive(response: URLResponse, generation: Int) -> URLSession.ResponseDisposition {
         condition.lock(); defer { condition.broadcast(); condition.unlock() }
-        guard generation == self.generation, !cancelled else { return .cancel }
+        guard !cancelled, let segment = segment(for: generation) else { return .cancel }
         guard let http = response as? HTTPURLResponse else {
-            state = .ended(.fatal)
+            failLocked(segment, .fatal)
             return .cancel
         }
+        if http.statusCode == 421 { gatewayFailed = true }
+        let contentRange = http.value(forHTTPHeaderField: "Content-Range")
         let result = VividManagedStreamResponse.classify(
-            status: http.statusCode, requestedOffset: taskStart,
-            contentRange: http.value(forHTTPHeaderField: "Content-Range"),
-            contentLength: http.expectedContentLength, knownTotal: totalSize)
+            status: http.statusCode, requestedOffset: segment.received,
+            contentRange: contentRange, contentLength: http.expectedContentLength, knownTotal: totalSize)
         switch result {
         case .bytes(let total):
-            // Check the entity ourselves too: a restart from the first byte
-            // can legitimately get a 200, and not every origin honours If-Range.
-            // Only a strong tag can become the If-Range validator, but once one
-            // is stored, any later tag (weak included) must name the same file.
-            let tag = http.value(forHTTPHeaderField: "ETag")
-            if let validator, let tag, Self.opaqueTag(tag) != Self.opaqueTag(validator) {
-                Self.logger.error("Managed stream refused: the file changed during playback")
-                state = .ended(.fatal)
-            } else {
-                totalSize = total
-                if validator == nil, let tag, !tag.hasPrefix("W/") { validator = tag }
-                state = .streaming
-                return .allow
+            // Lucid fixes seek_fn at open. Never switch a ranged stream to
+            // sequential mode on a retry or a seek back to byte zero.
+            if acceptedRange, http.statusCode == 200 {
+                failLocked(segment, .fatal)
+                return .cancel
             }
+            if !acceptedRange { openingURL = http.url }
+            if segment.startedAhead, !Self.sameResource(openingURL, http.url) {
+                disableReadAheadLocked()
+                return .cancel
+            }
+            let tag = http.value(forHTTPHeaderField: "ETag")?.trimmingCharacters(in: .whitespaces)
+            if let tag {
+                let opaque = Self.opaqueTag(tag)
+                if let entityTag, opaque != entityTag {
+                    Self.logger.error("Managed stream refused: the file changed during playback")
+                    failLocked(segment, .fatal)
+                    return .cancel
+                }
+                entityTag = opaque
+                if validator == nil, Self.isStrongTag(tag) {
+                    validator = tag
+                    // A later validator protects reconnects but cannot prove
+                    // the identity of bytes already read.
+                    allowsReadAhead = !acceptedRange && maxParallel > 1
+                }
+            }
+            if segment.startedAhead, let validator, tag?.utf8.elementsEqual(validator.utf8) != true {
+                disableReadAheadLocked()
+                return .cancel
+            }
+            if http.statusCode == 206 {
+                acceptedRange = true
+            } else {
+                for pending in segments.dropFirst() { cancelLocked(pending) }
+                segments = [segment]
+                wholeResponse = true
+                segment.end = total ?? Int64.max
+            }
+            if let total { adoptTotalLocked(total) }
+            if http.statusCode == 206, let range = contentRange.flatMap(VividManagedStreamResponse.ContentRange.init) {
+                // An origin may cap a range below our chunk size. Never use
+                // bytes past the declared end, even if the body is longer.
+                segment.responseEnd = min(segment.end, range.end + 1)
+                if total == nil { segment.end = segment.responseEnd }
+            }
+            segment.state = .streaming
+            return .allow
         case .endOfStream:
-            state = .ended(.complete)
+            let total = totalSize ?? contentRange.flatMap(VividManagedStreamResponse.ContentRange.unsatisfiedTotal)
+                ?? segment.received
+            adoptTotalLocked(total)
+            if segments.contains(where: { $0 === segment }) { failLocked(segment, .complete) }
         case .authentication:
-            Self.logger.warning("Managed stream HTTP \(http.statusCode, privacy: .public) at offset=\(self.taskStart, privacy: .public)")
-            state = .ended(.authentication)
+            Self.logger.warning("Managed stream HTTP \(http.statusCode, privacy: .public) at offset=\(segment.received, privacy: .public)")
+            failLocked(segment, .authentication)
         case .transient:
-            state = .ended(.transient)
+            failLocked(segment, .transient)
         case .fatal(let reason):
+            segment.sourceMissing = http.statusCode == 404 && Self.sameResource(http.url, source.url)
             Self.logger.error("Managed stream refused: \(reason, privacy: .public)")
-            state = .ended(.fatal)
+            failLocked(segment, .fatal)
         }
-        task = nil
         return .cancel
     }
 
-    /// A redirect to another origin is refused, and retrying the same URL would
-    /// only be redirected again, so the stream fails instead of reconnecting.
+    /// Build each hop from scratch. URLSession may copy custom headers such
+    /// as X-Emby-Token even when it drops Authorization on an origin change.
+    fileprivate func redirect(original: URLRequest, target: URL) -> URLRequest? {
+        condition.lock(); defer { condition.unlock() }
+        guard !cancelled, !gatewayFailed else { return nil }
+        guard let origin = original.url, let scheme = target.scheme?.lowercased(),
+              ["http", "https"].contains(scheme), target.host != nil,
+              target.user == nil, target.password == nil else { return nil }
+        let sameOrigin = scheme == origin.scheme?.lowercased()
+            && target.host?.lowercased() == origin.host?.lowercased()
+            && (target.port ?? (scheme == "https" ? 443 : 80)) == (origin.port ?? (scheme == "https" ? 443 : 80))
+        if sameOrigin {
+            var request = original
+            request.url = target
+            return request
+        }
+        guard source.isEmbyOrJellyfin, scheme == "https" else { return nil }
+        // A Location can itself echo the server login. Keep a CDN's own
+        // signed query intact, but never forward the provider token.
+        let destination = target.absoluteString.removingPercentEncoding ?? target.absoluteString
+        if let token = original.value(forHTTPHeaderField: "X-Emby-Token"),
+           !token.isEmpty, destination.contains(token) { return nil }
+        if let authorization = original.value(forHTTPHeaderField: "Authorization"),
+           let field = authorization.range(of: "Token=\"", options: .caseInsensitive) {
+            let token = authorization[field.upperBound...].prefix { $0 != "\"" }
+            if !token.isEmpty, destination.contains(token) { return nil }
+        }
+        var request = URLRequest(url: target, cachePolicy: .reloadIgnoringLocalCacheData)
+        request.httpShouldHandleCookies = false
+        for field in ["Range", "If-Range", "Accept-Encoding"] {
+            request.setValue(original.value(forHTTPHeaderField: field), forHTTPHeaderField: field)
+        }
+        return request
+    }
+
+    /// Retrying the same URL would only be redirected again.
     fileprivate func refuseRedirect(generation: Int) {
         condition.lock(); defer { condition.broadcast(); condition.unlock() }
-        guard generation == self.generation else { return }
+        guard let segment = segment(for: generation) else { return }
         Self.logger.error("Managed stream refused a redirect to another origin")
-        state = .ended(.fatal)
-        task = nil
+        failLocked(segment, .fatal)
+    }
+
+    private static func isStrongTag(_ tag: String) -> Bool {
+        let bytes = tag.utf8
+        return bytes.count >= 2 && bytes.first == 0x22 && bytes.last == 0x22
+            && bytes.dropFirst().dropLast().allSatisfy { $0 == 0x21 || ($0 >= 0x23 && $0 != 0x7f) }
     }
 
     static func opaqueTag(_ tag: String) -> String {
@@ -469,100 +779,62 @@ final class VividManagedStreamReader: NSObject, @unchecked Sendable {
 
     fileprivate func receive(data: Data, generation: Int) {
         condition.lock(); defer { condition.unlock() }
-        guard generation == self.generation, !cancelled, !data.isEmpty else { return }
-        // URLSession can hand over many megabytes in one delivery when it has
-        // read ahead of us, so keep only what fits; the rest is fetched again
-        // with the next range.
-        let kept = buffered + data.count > highWater ? data.prefix(max(highWater - buffered, 0)) : data
-        if !kept.isEmpty {
-            chunks.append(Data(kept))
-            buffered += kept.count
-            taskReceived += Int64(kept.count)
+        guard !cancelled, !data.isEmpty, let segment = segment(for: generation) else { return }
+        if wholeResponse {
+            // A private session keeps a paused full response from blocking
+            // other readers. Suspend for backpressure and bound even a single
+            // oversized delivery by waiting for the consumer to make room.
+            var rest = data[...]
+            while !rest.isEmpty, !segment.isFilled {
+                if segment.received - segment.start >= window {
+                    segment.task?.suspend()
+                    while !cancelled, segment.requestID == generation, segment.received - segment.start >= window {
+                        condition.wait()
+                    }
+                    guard !cancelled, segment.requestID == generation else { return }
+                    segment.task?.resume()
+                }
+                let n = min(rest.count, Int(window) - segment.data.count, Int(segment.end - segment.received))
+                segment.data.append(rest.prefix(n))
+                rest = rest.dropFirst(n)
+                condition.broadcast()
+            }
+            return
         }
-        stallStarted = nil
-        transientAttempts = 0
-        authAttempts = 0
-        if buffered >= highWater, task != nil {
-            // Back-pressure: Lucid's own demux cache is the real buffer. End
-            // the request rather than suspending it: URLSession keeps
-            // delivering a fast transfer after suspend(), which let one
-            // stream buffer gigabytes and the system close the app.
-            cancelTaskLocked()
-            paused = true
-            state = .idle
+        // A 206 can extend past the requested end. Keep only the range.
+        let room = Int(segment.responseEnd - segment.received)
+        segment.data.append(data.count > room ? data.prefix(room) : data)
+        segment.attempts = 0
+        segment.authAttempts = 0
+        if segment.received == segment.responseEnd {
+            cancelLocked(segment)
+            // Ask for a capped response's remainder when Lucid needs it.
+            // Tiny caps must not generate a chain of speculative requests.
+            segment.state = segment.isFilled ? .ended(.complete) : .idle
         }
         condition.broadcast()
     }
 
     fileprivate func complete(error: Error?, generation: Int) {
         condition.lock(); defer { condition.broadcast(); condition.unlock() }
-        guard generation == self.generation else { return }
-        task = nil
-        guard case .streaming = state else {
-            if case .connecting = state { state = .ended(.transient) }
-            return
-        }
-        if error != nil {
-            state = .ended(.transient)
-        } else if let totalSize, taskStart + taskReceived < totalSize {
-            state = .ended(.transient)
-        } else {
-            state = .ended(.complete)
-        }
-    }
-
-    // MARK: Buffer
-
-    private func copyLocked(into destination: UnsafeMutableRawPointer, count: Int) -> Int64 {
-        var copied = 0
-        while copied < count, let head = chunks.first {
-            let available = head.count - headOffset
-            let take = min(available, count - copied)
-            head.withUnsafeBytes { bytes in
-                (destination + copied).copyMemory(from: bytes.baseAddress! + headOffset, byteCount: take)
-            }
-            copied += take
-            headOffset += take
-            if headOffset == head.count {
-                chunks.removeFirst()
-                headOffset = 0
-            }
-        }
-        buffered -= copied
-        position += Int64(copied)
-        resumeIfDrainedLocked()
-        return Int64(copied)
-    }
-
-    private func dropLocked(_ count: Int) {
-        var remaining = count
-        while remaining > 0, let head = chunks.first {
-            let available = head.count - headOffset
-            if remaining >= available {
-                remaining -= available
-                chunks.removeFirst()
-                headOffset = 0
+        guard let segment = segment(for: generation) else { return }
+        switch segment.state {
+        case .streaming:
+            if wholeResponse {
+                if error == nil, totalSize == nil { adoptTotalLocked(segment.received) }
+                failLocked(segment, segment.isFilled ? .complete : .fatal)
+            } else if segment.isFilled {
+                segment.task = nil
+                segment.requestID = 0
+                segment.state = .ended(.complete)
             } else {
-                headOffset += remaining
-                remaining = 0
+                failLocked(segment, .transient)
             }
+        case .connecting:
+            failLocked(segment, .transient)
+        default:
+            segment.task = nil
         }
-        buffered -= count
-    }
-
-    private func clearBufferLocked() {
-        chunks.removeAll(keepingCapacity: true)
-        headOffset = 0
-        buffered = 0
-    }
-
-    private func resumeIfDrainedLocked() {
-        guard paused, buffered <= lowWater, !cancelled else { return }
-        if let totalSize, nextFetchOffset >= totalSize {
-            paused = false
-            return
-        }
-        startTaskLocked(at: nextFetchOffset)
     }
 }
 
@@ -588,15 +860,15 @@ private final class TaskDelegate: NSObject, URLSessionDataDelegate, @unchecked S
         reader?.complete(error: error, generation: generation)
     }
 
-    // Credentials travel in headers only; never follow a redirect that would
-    // send them to another origin.
     func urlSession(_ session: URLSession, task: URLSessionTask,
                     willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
                     completionHandler: @escaping (URLRequest?) -> Void) {
-        let original = task.originalRequest?.url
-        let sameOrigin = request.url?.scheme == original?.scheme && request.url?.host == original?.host
-            && request.url?.port == original?.port
-        if !sameOrigin { reader?.refuseRedirect(generation: generation) }
-        completionHandler(sameOrigin ? request : nil)
+        guard let original = task.originalRequest, let target = request.url,
+              let next = reader?.redirect(original: original, target: target) else {
+            reader?.refuseRedirect(generation: generation)
+            completionHandler(nil)
+            return
+        }
+        completionHandler(next)
     }
 }

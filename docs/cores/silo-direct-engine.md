@@ -11,9 +11,11 @@ This guide is the reference for the app side: how the framework is loaded, the C
 [`vdc.h`](../../engine/silodirect/vdc.h) is the authority; this guide explains it.
 
 > [!IMPORTANT]
-> Both apps embed VDC without linking it, from release `0.3.0` of `blurbery/lucid-engine`; `0.2.0` was the first package release with the `SiloDirect` product, and `0.3.0` carries the same `VDC` byte for byte ([how it is turned on](silo.md#direct-connections)).
+> Both apps embed VDC without linking it, from release `0.4.1` of `blurbery/lucid-engine` ([how it is turned on](silo.md#direct-connections)).
+> Release `0.2.0` introduced the `SiloDirect` product and `0.4.0` updates shunpike to `v0.2.1`.
 > Publishing a new package release and moving the app's pin each need blurbery's authorisation.
-> It has been tested on a Mac, and Vivid with it has streamed from a real Silo server over the direct path on the iPhone and Apple TV simulators ([what is verified](silo.md#what-is-and-isnt-verified)).
+> It has been tested on a Mac, and Vivid with Lucid Engine `0.2.0`'s VDC, before the shunpike update, streamed from a real Silo server over the direct path on the iPhone and Apple TV simulators ([what is verified](silo.md#what-is-and-isnt-verified)).
+> That test hasn't been repeated with `0.4.0`'s or `0.4.1`'s VDC.
 > It has not run on a device, through another NAT than that server's, or against another Silo server.
 > No signed archive with it has been made, and none has been uploaded to App Store Connect.
 
@@ -21,12 +23,15 @@ This guide is the reference for the app side: how the framework is loaded, the C
 
 A Silo server can serve media to a signed-in device straight over UDP, without its reverse proxy.
 The server's client contract (its Direct Connections API document) asks a native client to run an engine that registers with the server's coordination service, finds a direct UDP path to the API host, and carries media requests over it as HTTP/3.
-VDC is that engine, with one addition: a loopback HTTP/1.1 gateway, so FFmpeg and libmpv read from an ordinary `http://127.0.0.1:<port>/...` address.
+VDC is that engine, with one addition: a loopback HTTP/1.1 gateway, so the player can read from an ordinary `http://127.0.0.1:<port>/...` address.
 
 ```text
-player (FFmpeg, libmpv)  --HTTP/1.1, loopback-->  VDC gateway  --HTTP/3 over the direct UDP path-->  Silo API host
+player (URLSession or Lucid)  --HTTP/1.1, loopback-->  VDC gateway  --HTTP/3 over the direct UDP path-->  Silo API host
 app (Swift)  --C API-->  VDC  --HTTPS, system trust-->  Silo coordination service (registration, netmap, signaling)
 ```
+
+Vivid’s managed reader uses URLSession for original files.
+Lucid reads other streams and handles files when the managed reader is disabled.
 
 The app keeps everything the contract leaves to the client: reading the capability document, enrolling the device, renewing the ticket, choosing `media_transport`, and replanning on a `421`.
 VDC never holds an access token or a cookie.

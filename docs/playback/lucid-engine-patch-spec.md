@@ -225,7 +225,8 @@ The new engine has no MoltenVK context and rejects `gpu-context=moltenvk`; it mu
   What the engine does depends on the track:
   - on an AC-3 or E-AC-3 track the crossing switches between passthrough and decoded PCM, so the chain is rebuilt and mpv closes the AO and opens a new one, which starts again from `init` (3.1);
   - on any other track (DTS, TrueHD, AAC and the rest, decoded to PCM either way) the write changes nothing since mpv patch `0019` when it meets every condition of 6.9, not the codec alone: mpv runs the write's callback at once (true of every property write, so of the adapter's), the track does not come from a timeline, decoding runs on the player thread, and the new list (`ac3,eac3` or empty) selects no passthrough decoder for its codec.
-    Then the decoder, the filters, the AO and everything it has queued stay, with no rebuild, no `audio-reconfig` event, no `init`, no driver `reset`, no fresh sink and no `start` or `start-fresh` edge.
+    For that `audio-spdif` write the decoder, the filters, the AO and everything it has queued stay, with no rebuild, no `audio-reconfig` event, no `init`, no driver `reset`, no fresh sink and no `start` or `start-fresh` edge.
+    The separate `speed` write can still reset queued PCM on audio-only playback (6.10).
     A write that misses a condition rebuilds the chain on the same AO, as every such write does in releases up to `0.3.0` (mpv's default weak gapless handling keeps the AO, since the output format does not change), and the picture then stands until the audio queued before the write has played (6.9).
     This includes timelines such as a Matroska file with ordered chapters, and any title with a separate audio decoder thread.
   - on an AC-3 or E-AC-3 track that mpv decodes because passthrough failed (3.4.13), the chain is rebuilt as upstream does, to try passthrough again.
@@ -559,7 +560,7 @@ Notes:
   The pipeline compiles with a minimum OS of 14.0, although Vivid itself requires iOS 18 and tvOS 26. Every API newer than 14.0 therefore needs an availability check; 7.2 says what happens below the floors this document relies on.
 - **mpv meson options** (from `engine/config/mpv-meson.txt`, in alphabetical order): `-Daudiounit=enabled`, `-Davfoundation=enabled`, `-Dcplayer=false`, `-Dcplugins=disabled`, `-Dgl=enabled`, `-Dgpl=false`, `-Diconv=enabled`, `-Dios-gl=enabled`, `-Djavascript=disabled`, `-Djpeg=disabled`, `-Dlibbluray=enabled`, `-Dlibmpv=true`, `-Dlua=disabled`, `-Dplain-gl=enabled`, `-Drubberband=disabled`, `-Dswift-build=disabled`, `-Duchardet=enabled`, `-Dvapoursynth=disabled`, `-Dvideotoolbox-gl=disabled`, `-Dvideotoolbox-pl=enabled`, `-Dvulkan=enabled`, `-Dzimg=disabled`.
   `cocoa` and `coreaudio` are left to auto-detection.
-  `-Dcplugins=disabled` (decided by blurbery on 5 November 2026) removes mpv's C plugin loader, its `-rdynamic` link flag and, with Lua and JavaScript already off, the `script`, `script-opt`, `scripts`, `script-opts` and `load-scripts` options; release `0.1.0` was built before it and still has them, and releases `0.2.0` and `0.3.0`, the one the app pins, were built with it.
+  `-Dcplugins=disabled` (decided by blurbery on 5 November 2026) removes mpv's C plugin loader, its `-rdynamic` link flag and, with Lua and JavaScript already off, the `script`, `script-opt`, `scripts`, `script-opts` and `load-scripts` options; release `0.1.0` was built before it and still has them, and releases from `0.2.0` onwards were built with it.
   The VO patch adds the meson option `vo-avfoundation`, and the build configuration then adds `-Dvo-avfoundation=enabled` (8.4).
 - **Feature truth in the shipped slices**, checked by the pipeline's feature list (`engine/config/expected-mpv-features.txt`):
   - `HAVE_COREAUDIO` is false: there is no `coreaudio` feature and no `audio_out_coreaudio` symbol.
@@ -602,7 +603,7 @@ On tvOS only `AVPlayer` renders the Atmos objects carried in E-AC-3 (as Dolby MA
 
 Whenever mpv reopens the audio output (a reload, a fallback, or a change of output format), a new AO starts from `init`.
 Vivid's speed changes cause that at every crossing of 1x on an AC-3 or E-AC-3 track, where passthrough and decoded PCM swap, so everything below starts again from `init` at each such crossing, on every route.
-On any other track a crossing keeps the same AO (1.7): no `init`, no `reset`, no fresh sink and no `start-fresh` edge.
+Except for the audio-only refresh in 6.10, on any other track a crossing keeps the same AO (1.7): no `init`, no `reset`, no fresh sink and no `start-fresh` edge.
 In releases up to `0.3.0` the crossing rebuilds mpv's decoder and filter chain on that AO, with at most one plain `start` if mpv's queue ran dry meanwhile.
 Since mpv patch `0019` a crossing that meets the conditions in 6.9 skips the rebuild and has no `start` edge.
 Timelines and threaded audio decoders still rebuild.
@@ -1752,8 +1753,8 @@ That is safe because the shipped sink never acts after engagement: a recovery th
 
 - The warning and the error can each appear without their action.
 - The numbers above (a tenth of the host time, 1 ms, 100 ms, 250 ms, half real time for 500 ms, 15 s) are judgements, not measurements.
-- Nothing here has run on a device.
-  Not yet checked (14.2, checks 76 to 88): what parks the clock in the first place, whether rate 1 is honoured in each such case, whether a parked player's clocks read as standing still, and whether each system pause, route change and time jump arrives as the notifications above describe.
+- The device trials of patch `0017` did not cover the full checklist (14.2).
+  Checks 76 to 88 cover what parks the clock in the first place, whether rate 1 is honoured in each such case, whether a parked player's clocks read as standing still, and whether each system pause, route change and time jump arrives as the notifications above describe.
 
 **The passthrough block.**
 A fallback by the watch records the passthrough block for its mpv instance, like any other fallback.
@@ -2980,7 +2981,8 @@ Audio already in the AO plays at the speed it was written at, while `update_avsy
 With a queue of `B` seconds written at the old speed, the next frame waits `B * (1 - old/new)` when the speed rises (measured: 1.1 to 1.3 s from 1x to 1.5x, 1.9 s to 2x), and when it falls the frames come early by `B * (old/new - 1)` (measured `avsync`: 1.8 s from 1.5x, 3.7 s from 2x), until that queue has played.
 Neither is a fault in the arithmetic: the audio in the queue cannot change speed, so only dropping it makes a speed change immediate and in sync.
 A `seek 0 relative+exact` queued before the `speed` write does that (hold 0.05 to 0.06 s, `avsync` 0.000 in the host measurements).
-The adapter owns that choice (1.7); the engine does not seek on a speed change.
+The adapter owns that choice for video playback (1.7).
+For audio-only playback see 6.10.
 
 **Threaded decoder vectors.**
 Run [the host client](../../engine/tests/audio_spdif_vectors.c) against a macOS build of the patched libmpv and a single-track AAC file.
@@ -3027,10 +3029,37 @@ The queued callback and timeline guards came from review, and each was reproduce
   Without the guard the queued callback kept the chain: `ad` read `aac_fixed` while the `aac` decoder went on.
   With it, mpv selects `aac` and then `aac_fixed`, as the build without `0019` does.
 
-`vo=null` takes each frame when mpv schedules it, so these are mpv's own scheduling without a display or the AVFoundation video output's re-anchoring; nothing here ran on a device (check 90 of 14.2).
+`vo=null` takes each frame when mpv schedules it, so these are mpv's own scheduling without a display or the AVFoundation video output's re-anchoring.
+These are host measurements (see check 90 of 14.2 for the device procedure).
 
 Upstream mpv does not contain this change.
 LGPL-2.1-or-later, like the file.
+
+### 6.10 mpv: speed changes with queued PCM and no video (`0050`)
+
+Patch `0050` ships in `0.4.1` and is absent from `0.4.0`.
+With no timed video, `handle_playback_time` takes the position from `playing_audio_pts`, which subtracts the output delay multiplied by the current audio speed from `last_out_pts`.
+That speed applies to new samples, but the device and software queues still hold samples timed at the old speed.
+With a queue of D seconds at 1x, a change to 0.5x moves the reported time forward by 0.5D and a change from 0.5x to 2x moves it back by 1.5D for the same queue.
+Patch `0019` exposes this on the first change by retaining the last written timestamp across the `audio-spdif` write.
+The earlier rebuild invalidated that timestamp but could keep the output queue, so a later speed write could still miscount it.
+
+In `player/command.c` a change of speed queues an exact absolute seek to the position known before the update.
+It requires a fully seekable demuxer, no video chain or only sparse video such as cover art, a PCM output with a known written timestamp, a known position, audio short of EOF and no queued seek.
+The seek discards the old queue and refills it at the requested speed.
+An existing seek takes priority.
+Until the refresh runs, `playing_audio_pts` returns the existing playback timestamp so a client reading `audio-pts` immediately after the speed write cannot see the old queue at the new speed.
+On a return to 1x from PCM on an audio-only AC-3 or E-AC-3 track, the adapter can request its own seek for the subsequent output switch after the refresh has run.
+The guard checks the demuxer’s seek flags.
+Unseekable and partially seekable live sources retain upstream behaviour, including the risk of a clock jump.
+A live event or growing recording that advertises full seeking can still qualify.
+In `audio/out/buffer.c` every push PCM device reset that calls the driver’s reset function clears the saved pre-pause state under the output lock.
+Otherwise a restart while paused reads the delay of discarded samples until Play, and a second change can seek to the wrong time.
+
+The [host vectors](../../engine/tests/audio_speed_vectors.c) use a two-second null device buffer and mono PCM in Matroska.
+They change from 1x to 0.5x, pause, then apply 2x either before Play or 100 ms after it, covering the adapter's asynchronous writes.
+Check the paused position, backwards movement through restart and two seconds of playback once the clock advances.
+See the [build guide](../cores/lucid-engine-build.md#patch-series) for commands.
 
 ## 7. Dropped patches, omissions and deliberate differences
 
@@ -3164,18 +3193,17 @@ Each new patch is written against the tree that the patches before it in the ser
 A new patch goes after the last patch that touches the same files, which need not be the end of the series: mpv's `0017`, `0018` and `0019` sit after `0016` and before `0020`.
 Every prefix of a series must apply with no offsets and no fuzz.
 
-The series as they stand once the integration, the libass work and the library work are merged into the pipeline branch (13):
+The source series includes the library changes in section 13 and the removals in section 14.
 
 | Library | In the series now | To add |
 | --- | --- | --- |
-| mpv `v0.41.0` | `0001` upstream `1388a45` (6.3); `0002` build for iOS and tvOS, including mpv's CoreFoundation string helpers since `546e11f` (2.11, 6.5); `0010` the E-AC-3 carrier rate (6.4); `0011` the output-chain wake (6.2); `0012` to `0016` the AO (section 3) and `0017` its stall supervision, the `compressed-hold` option, the scoped passthrough block and the queue's end-of-file accessor (3.4.16, 3.2.3, 6.8); `0018` the time-control line (3.4.15); `0019` the `audio-spdif` write that leaves the decoder as it is (6.9); `0020` to `0025` the VO (section 4), `0025` with its meson option and `vo.c` registration; `0040` the hardware decode error tolerance (6.1) | nothing |
+| mpv `v0.41.0` | `0001` upstream `1388a45` (6.3); `0002` build for iOS and tvOS, including mpv's CoreFoundation string helpers since `546e11f` (2.11, 6.5); `0010` the E-AC-3 carrier rate (6.4); `0011` the output-chain wake (6.2); `0012` to `0016` the AO (section 3) and `0017` its stall supervision, the `compressed-hold` option, the scoped passthrough block and the queue's end-of-file accessor (3.4.16, 3.2.3, 6.8); `0018` the time-control line (3.4.15); `0019` the `audio-spdif` write that leaves the decoder as it is (6.9); `0020` to `0025` the VO (section 4), `0025` with its meson option and `vo.c` registration; `0040` the hardware decode error tolerance (6.1), `0050` the queued PCM refresh (6.10) | nothing |
 | FFmpeg `n8.0.1` | `0001` Secure Transport without the private identity call (6.7); `0002` Metal-compatible VideoToolbox buffers (5.10); `0010` the explicit sample size (5.5 item 3); `0011` the Dolby Vision VideoToolbox work (section 5); `0012` the hevcdec log levels (6.6) | nothing |
 | libass `0.17.5` | `0001` upstream commit `057a5334`; `0002` upstream pull request #951 at `f96a521`; `0010` Vivid's own (13.4) | nothing |
 | dav1d `1.5.3` | empty | nothing |
 | libdovi `3.3.2` | `0001`, the patch of 5.13, built from source (12.6) | nothing |
-| libbluray `1.4.0` | `0001` Vivid's own (13.5) | nothing |
 | uavs3d `1.2` | `0001` Vivid's own (13.5) | nothing |
-| FreeType, FriBidi, HarfBuzz, libunibreak, Little CMS, shaderc, MoltenVK, libplacebo, uchardet | empty | nothing |
+| FreeType, FriBidi, HarfBuzz, libunibreak, libplacebo, uchardet | empty | nothing |
 
 The split of the new work into patch files, and their order within the "to add" column, are the implementer's choice, as long as each applies with zero fuzz in series order.
 
@@ -3260,13 +3288,14 @@ All six are now in place: items 1 to 4 as per-slice checks, and items 5 and 6 as
 ### 8.7 Install, package and the old workflows
 
 > [!NOTE]
-> **Status:** the app pins release `0.3.0` of `blurbery/lucid-engine`, which serves all 21 frameworks and MoltenVK's library.
+> **Status:** the app pins release `0.4.1` of `blurbery/lucid-engine`, with 18 static media frameworks and the separate dynamic `VDC` framework (14.3).
 > The install script and the old audio-driver and experiment workflows have been removed, and `scripts/ci/check-engine-package-pin.py` checks the pin.
-> The requirements below are kept as written.
+> The original packaging requirements below predate the smaller build in 14.3.
 
-- The pipeline's packaging job already publishes `<Name>.xcframework.zip` for each of the 21 frameworks and for MoltenVK's library (13.5) with a `SHA256SUMS` file (also the SwiftPM checksums) and each slice's provenance report; artefacts are kept for 3 days.
-- The Swift package that serves these builds is `blurbery/lucid-engine`, and Vivid's app links its release `0.3.0` (13.5).
-  It must serve every framework the pipeline builds, all 21 and MoltenVK's library, `Libass` and `Libdav1d` included.
+- The packaging job produces a `<Name>.xcframework.zip` for each of the 18 media frameworks and `VDC`, with `SHA256SUMS` (also the SwiftPM checksums) and provenance reports for the four slices and `VDC`.
+  Artefacts are kept for 3 days.
+- The Swift package that serves these builds is `blurbery/lucid-engine` (13.5).
+  It must serve every framework the pipeline builds, `Libass` and `Libdav1d` included.
   If the install script is kept rather than retired, it must be updated for the pipeline's slice names and artefacts, install the same set, and its `verify` must check each installed binary against `SHA256SUMS` and the provenance reports.
 - `scripts/release/use-patched-libmpv.sh` today expects the old artefact (`mpv-<platform>-audio-driver`, slices `ios-arm64` and `tvos-arm64_arm64e`) and searches the 30 newest successful runs of the old workflow.
   On `main` and `experiment/vivid-player-bridge` it replaces Libmpv alone; on `fix/lgpl-media-engine`, Libmpv and the seven FFmpeg frameworks (eight in all).
@@ -3278,7 +3307,7 @@ All six are now in place: items 1 to 4 as per-slice checks, and items 5 and 6 as
 ### 8.8 Switch-over notes
 
 What changes for Vivid's other code when the app first links the pipeline's builds.
-The app first linked them through release `0.1.0` and now links release `0.3.0`; the install script was removed rather than updated.
+The app first linked them through release `0.1.0` and now links release `0.4.1`; the install script was removed rather than updated.
 
 - **Install script.**
   `scripts/release/use-patched-libmpv.sh` must install every framework the pipeline builds (8.7), not Libmpv alone, and must use the pipeline's slice identifiers, `ios-arm64` (unchanged), `tvos-arm64` (instead of `tvos-arm64_arm64e`), `ios-arm64-simulator` and `tvos-arm64-simulator`, and the new package's artefact path instead of the previous third-party package's folder under `SourcePackages/artifacts/`.
@@ -3486,7 +3515,7 @@ Update `THIRD_PARTY_NOTICES.md`, `iosApp/Resources/OpenSourceLicenses/README.txt
   Nothing beyond 3.4.3's list is configured on the player, asset, item or content-information request, and the item keeps AVFoundation's default automatically loaded keys (`duration`) (12.1).
 - A26.
   Crossing 1x replaces the AO only on an AC-3 or E-AC-3 track.
-  On a decoded track the same AO carries on, with no `reset`, no fresh sink and no `start-fresh`: through mpv's decoder rebuild in releases up to `0.3.0`, and since mpv patch `0019` with no rebuild when the write meets the conditions of 6.9 (it still rebuilds, on the same AO, for a timeline, a threaded decoder or a queued write) (1.7, 3.1, 6.9).
+  Except for the audio-only refresh in 6.10, on a decoded track the same AO carries on, with no `reset`, no fresh sink and no `start-fresh`: through mpv's decoder rebuild in releases up to `0.3.0`, and since mpv patch `0019` with no rebuild when the write meets the conditions of 6.9 (it still rebuilds, on the same AO, for a timeline, a threaded decoder or a queued write) (1.7, 3.1, 6.9).
 - A27.
   A rejection ends the feed step before resume detection; only a fallback raised by a read in the same step leaves resume detection running (3.4.7).
 - A28.
@@ -4077,10 +4106,13 @@ Simulator results count only once the app links the pipeline's simulator slices 
 6. DTS 7.1 (decoded PCM, bounded tvOS PCM) to HomePods: in sync after seeks; `start-fresh` and `pcm fresh sink after reset` after each seek; volume changes heard within about the 4 s bound.
    Pause and resume five times; seek while paused, then unpause at once: audio resumes in sync, with one `start-fresh` per seek and no `resume` edge before it.
 7. Speed 1.5× and back on an AC-3 or E-AC-3 track: switches to PCM and back in about a second, never a frozen picture with silent audio.
-   The same on a decoded track (DTS or TrueHD) over the bounded AirPlay path: the AO is kept, so the trace shows no `reset` edge, no `pcm fresh sink after reset` and no `start-fresh`; audio returns in sync, with no lasting silence.
+   The same with timed video and a decoded track (DTS or TrueHD) over the bounded AirPlay path: the AO is kept, so the trace shows no `reset` edge, no `pcm fresh sink after reset` and no `start-fresh`; audio returns in sync, with no lasting silence.
    With a release up to `0.3.0`, mpv's decoder chain rebuilds at each crossing and the trace shows at most one plain `start` edge per crossing.
    With mpv patch `0019`, a write that meets the conditions of 6.9 rebuilds nothing: the trace shows no `start` edge for the crossing and the verbose log has the `keeping the audio chain` line of 6.9 (check 90 has the picture's side).
    Timelines (EDLs or ordered chapters) and threaded audio decoders still rebuild, as with `0.3.0`.
+   For fully seekable audio-only PCM, repeat with and without cover art and expect the separate speed refresh of 6.10.
+   Pause at 0.5x, select 2x and press Play.
+   Check that time never moves backwards and advances at 2x after restart.
 8. Route switch mid-play (AirPlay to built-in or HDMI and back), once with a passthrough track and once with a decoded track: no lasting silence; for bounded PCM the trace shows `restart`, then `reset`, `pcm fresh sink after reset` and `start-fresh`.
 
 **AirPlay from iPhone** (defaults apply: grace 2, no anchoring, no bounded PCM)
@@ -4257,7 +4289,7 @@ Everything they protected is restated as behaviour in 9.3, and section 9.4 adds 
    Closed: both have been removed.
    Removing `scripts/tests/compressed-audio-recovery-tests.py` and `.github/workflows/mpv-audio-driver.yml` needs the dirty side or blurbery (10.4).
 2. **Linking the pipeline's builds.**
-   Closed with release `0.1.0`: the app pins a release of `blurbery/lucid-engine`, now `0.3.0`, which serves every framework the pipeline builds (8.7, 13.5), and the install script has been retired (8.7, 8.8).
+   Closed with release `0.1.0`: the app pins a release of `blurbery/lucid-engine`, now `0.4.1`, which serves every framework the pipeline builds (8.7, 13.5), and the install script has been retired (8.7, 8.8).
    Vivid's mpv `0002` already links (`546e11f`), and the pipeline checks linkability on every slice (`ad498b4`, 8.5).
 3. **libass threading.**
    The libass series restores today's cost on static events (13.4), but rendering stays on one thread.
@@ -4862,11 +4894,11 @@ Device check 46 decides.
   - **Assertion paths:** source paths in assertion messages differ, seen only if an assertion fails.
   - Smaller build details with no effect on the libraries: libunibreak is configured from its release tarball with the host name that tarball knows, and shaderc's command-line compiler is not built (it is not part of the combined library).
 - **Bundle identifiers.**
-  Every framework the pipeline builds, all 21, uses the prefix `com.blurbery.vivid.lucid.` instead of the previous package's prefix (blurbery's decision; 11.2 item 4).
+  The 18 static media frameworks in `0.4.0` use the prefix `com.blurbery.vivid.lucid.`, as did the 21 in earlier releases (11.2 item 4).
   They are static frameworks, so the identifiers do not reach the app.
 - **Package.**
   `blurbery/lucid-engine`, a Swift package of binary targets that serves the pipeline's frameworks.
-  Vivid's app pins its release `0.3.0`.
+  Vivid's app pins its release `0.4.1`.
 
 ### 13.6 Names
 
@@ -4918,7 +4950,8 @@ Figures are from a Mac (Apple M5 Pro) at 4K unless stated, not from devices.
 
 ## 14. Lucid Engine 0.4.0
 
-Recorded with the work for the release after `0.3.0`: deinterlacing of interlaced sources, a check that HDR10+ metadata already reaches VideoToolbox (5.14), and an engine without the components a player with only the `avfoundation` video output never reaches ([What the engine no longer builds](../cores/lucid-engine-build.md#what-the-engine-no-longer-builds)).
+This release adds mpv patches `0017` to `0019` (14.2 and 14.3) and [removes components the `avfoundation` video output never needs](../cores/lucid-engine-build.md#what-the-engine-no-longer-builds).
+The work included deinterlacing in the adapter and a check that HDR10+ metadata already reaches VideoToolbox (5.14).
 Where this section differs from an earlier one, this section wins.
 
 ### 14.1 Deinterlacing
@@ -4947,7 +4980,9 @@ The hook now runs for every file; the audio choice it already made (6.15) still 
 
 ### 14.2 Device checks added to 9.5
 
-Checks 76 to 88 are for mpv patch `0017` (3.4.16, 3.2.3), check 89 is for mpv patch `0018` (3.4.15) and check 90 is for mpv patch `0019` (6.9); no released engine carries any of them yet.
+Lucid Engine `0.4.0` ships mpv patches `0017` (3.4.16, 3.2.3, checks 76 to 88), `0018` (3.4.15, check 89) and `0019` (6.9, check 90).
+The three patches were tried on an iPhone and an Apple TV with a local package from the CI run for the round that merged in #486.
+Device checks 76 to 89 have not been run as a formal checklist.
 Run checks 76 to 88 with an app build that pauses mpv for an interruption or a lost personal output and waits for the viewer's Play.
 That pause comes from the app's playback hold, separately from the engine patches.
 Run them first without setting `compressed-hold` and again when the app sets the option too.
@@ -5073,7 +5108,8 @@ For check 83, keep the capture running through background playback and inspect i
 
 ### 14.3 Earlier sections this supersedes
 
-The slimmed engine builds no Vulkan, shaderc, Little CMS, MoltenVK or libbluray, and FFmpeg no encoders and no muxer but `spdif` ([What the engine no longer builds](../cores/lucid-engine-build.md#what-the-engine-no-longer-builds)).
+Lucid Engine `0.4.0` drops Vulkan, shaderc, Little CMS, MoltenVK and libbluray.
+FFmpeg has no encoders and keeps only the `spdif` muxer ([What the engine no longer builds](../cores/lucid-engine-build.md#what-the-engine-no-longer-builds)).
 Where sections 1 to 13 describe the configuration in the present tense (`-Dlibbluray=enabled` among mpv's options, Vulkan and MoltenVK staying linked, a framework count that includes MoltenVK's library and Libshaderc_combined, lcms2 and Libbluray), they describe releases up to `0.3.0`.
 In releases up to `0.3.0`, supervision (3.4.10) does nothing once an item's deadline is cleared, the passthrough block is two process-wide flags, and `ao-avfoundation-compressed-hold` does not exist; mpv patch `0017` adds the stall watch, the audio session and time-jumped observers and the option (3.4.16), and scopes the block (3.2.3).
 Up to mpv patch `0016` the sink logs the player's `timeControlStatus` at verbose level only and never its reason for waiting.

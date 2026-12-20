@@ -19,3 +19,4 @@ b5c90a0e8868a7945088cf5df494ea3feaa282afb205e78b586d1b9788751895  0023-vo_avfoun
 364d5dc81ef320ae3879e79ea30eb7bc61f264a0b10be07a666da9fe895a27b8  0024-vo_avfoundation-layers-and-observers.patch
 153bd1b83411e8447d0dcadcd5bfabc23a73e58c5b982778ae9fecd4bbef1c46  0025-vo_avfoundation-add-the-video-output.patch
 103a3651057fe7f37ede0daa985994c3dba2f7c80aa630d330005d8d27cefcd5  0040-vd_lavc-tolerate-a-short-burst-of-hardware-decoding-errors.patch
+e82fdb83c2ba41a8c7aa7a8473ce82281c6754804355772e5ea220918fc3f64c  0050-command-refresh-queued-pcm-on-audio-only-speed-changes.patch
