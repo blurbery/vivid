@@ -83,6 +83,14 @@ extension View {
             .contentMargins(.top, 0, for: .scrollContent)
     }
 
+    /// A page from elsewhere in the app opened inside Settings, such as My
+    /// Requests: beside the iPhone Duo's inner-screen Settings sidebar it
+    /// lays out in the space to the sidebar's right, over Settings' backdrop.
+    /// Elsewhere it's unchanged.
+    func settingsBesideSidebar() -> some View {
+        modifier(SettingsBesideSidebar())
+    }
+
     /// The settings navigation bar, the iPad reading column and the Duo
     /// back button.
     func settingsNavigationChrome() -> some View {
@@ -93,6 +101,22 @@ extension View {
             .toolbar(.visible, for: .navigationBar)
             .modifier(SettingsReadingColumn())
             .duoStripBackButton()
+    }
+}
+
+/// See `settingsBesideSidebar()`. Padding rather than safe area, so pages
+/// that centre themselves on the whole Duo screen still keep clear.
+private struct SettingsBesideSidebar: ViewModifier {
+    @Environment(\.settingsContentInset) private var contentInset
+
+    func body(content: Content) -> some View {
+        if contentInset > 0 {
+            content
+                .padding(.leading, contentInset)
+                .background { SettingsBackdrop().ignoresSafeArea() }
+        } else {
+            content
+        }
     }
 }
 

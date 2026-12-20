@@ -505,6 +505,7 @@ private struct SmartHomeFilterPage: View {
                     .listRowBackground(SettingsStagePalette.panel)
             }
         }
+        .settingsListSideMargins()
         .settingsListChrome()
         .settingsHomeStage(rowsAt: .section(draft.id))
         .navigationTitle("")

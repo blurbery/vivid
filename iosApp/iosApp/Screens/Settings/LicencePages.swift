@@ -173,6 +173,7 @@ struct OpenSourceAcknowledgementsView: View {
                 }
             }
         }
+        .settingsListSideMargins()
         .settingsListChrome()
         .navigationTitle("")
     }

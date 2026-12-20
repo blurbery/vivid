@@ -289,6 +289,9 @@ struct AuroraErrorLabel: View {
 struct AuroraScreen<Content: View>: View {
     private let content: () -> Content
     @Environment(\.duoSideStrip) private var duoSideStrip
+    /// Settings' sidebar on the Duo's inner screen, when Add Server opens
+    /// from Settings; 0 elsewhere.
+    @Environment(\.settingsContentInset) private var settingsContentInset
 
     init(variant: AuroraVariant, scrim: AuroraScrim = .soft, @ViewBuilder content: @escaping () -> Content) {
         self.content = content
@@ -316,6 +319,8 @@ struct AuroraScreen<Content: View>: View {
                 .scrollDismissesKeyboard(.interactively)
                 .scrollBounceBehavior(.basedOnSize)
             }
+            // The column keeps clear of the sidebar; the backdrop runs under it.
+            .padding(.leading, settingsContentInset)
         }
         .preferredColorScheme(.dark)
     }

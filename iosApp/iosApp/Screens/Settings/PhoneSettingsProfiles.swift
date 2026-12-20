@@ -188,12 +188,42 @@ extension View {
     }
 
     func settingsFormChrome() -> some View {
-        settingsListChrome()
+        settingsListSideMargins()
+            .settingsListChrome()
             .listSectionSpacing(24)
             .scrollIndicators(.hidden)
-            .contentMargins(.horizontal, 20, for: .scrollContent)
             .contentMargins(.bottom, 48, for: .scrollContent)
             .navigationTitle("")
+    }
+
+    /// For a settings `List` (apply before `settingsListChrome()`): keeps
+    /// its panels 20 points inside the safe area, beside the iPhone Duo's
+    /// side strip and Settings sidebar too.
+    func settingsListSideMargins() -> some View {
+        modifier(SettingsFormSideMargins())
+    }
+}
+
+/// Keeps a settings list's panels 20 points inside the safe area, as the
+/// scrolling pages have them.
+///
+/// A list's side margins don't add to the safe area: the larger of the two
+/// wins. Beside the iPhone Duo's side strip or its Settings sidebar, the
+/// inset is wider than 20 points, so the panels lost their margin and
+/// rounded ends and ran under the strip. Adding the measured inset keeps
+/// the 20 points wherever the list sits.
+private struct SettingsFormSideMargins: ViewModifier {
+    @State private var safeLeading: CGFloat = 0
+    @State private var safeTrailing: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
+            .contentMargins(.leading, 20 + safeLeading, for: .scrollContent)
+            .contentMargins(.trailing, 20 + safeTrailing, for: .scrollContent)
+            .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { insets in
+                safeLeading = insets.leading
+                safeTrailing = insets.trailing
+            }
     }
 }
 
