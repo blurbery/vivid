@@ -584,6 +584,7 @@ Diagnostics shows the number of new reports when there are any.
 On iPhone the stage shows a miniature of the current profile’s Home over the colour of its Spotlight artwork.
 It moves up at half the list’s speed and fades as the list scrolls.
 General and Home keep the miniature above their controls, while Playback and Subtitles use a film frame to preview changes.
+The miniature and the film frame use the Home rows Vivid already holds; when a sign-in, profile switch or watched change has dropped them, Settings fills them from Home's saved snapshot or Home's own request.
 On iPad, the stage extends under a floating glass sidebar and the detail column opens on General.
 Below 700 points wide, the window uses the iPhone overview and a single navigation stack.
 Settings search on iPhone and iPad matches page titles, row titles and fixed search terms.
@@ -600,6 +601,8 @@ Settings has no search field on Apple TV.
 Selecting the current profile opens its account page.
 Profiles appears when other profiles are saved, and Add Profile appears while there’s room for another account.
 On the [iPhone Duo](#iphone-duo), the side strip can hold the account controls.
+They stay under the X when the keyboard opens; a column too long for the space left runs under the keyboard.
+Settings pages keep their panels 20 points clear of the side strip and of the inner screen's Settings sidebar.
 Settings > Profiles lists the saved profiles, marks the current one with a tick and offers Search All Profiles when there’s more than one (see [Other saved profiles](server-connections.md#other-saved-profiles)).
 Renaming a server in Settings > Servers changes its name for that profile only (see [Rename Server](server-connections.md#saved-accounts-on-apple-tv-iphone-and-ipad)).
 Profile rows use an explicit editor destination: the signed-in or a signed-out profile opens that saved account, while Add Profile opens a new-account form.
