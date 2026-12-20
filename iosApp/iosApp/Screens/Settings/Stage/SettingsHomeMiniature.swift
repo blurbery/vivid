@@ -48,9 +48,10 @@ final class SettingsMiniatureModel {
     private(set) var slideIndex = 0
 
     func load() {
-        if let cached = ResponseCache.shared.get(CacheKey.homeSections, as: SectionsResponse.self) {
-            sections = cached.sections
-        }
+        // The cache is cleared when the profile or server changes, so a miss
+        // means this profile has no saved Home yet: show nothing rather than
+        // the previous profile's rows.
+        sections = ResponseCache.shared.get(CacheKey.homeSections, as: SectionsResponse.self)?.sections ?? []
     }
 
     /// The Spotlight's slides, or none when the Spotlight is hidden.
