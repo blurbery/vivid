@@ -320,20 +320,10 @@ extension TVSettingsView {
         }
 
         var body: some View {
+            // The preview is drawn by Settings' shared pane, so it stays
+            // put as this page opens and closes; the page keeps its place.
             HStack(spacing: 89) {
-                VStack(spacing: 0) {
-                    TVSettingsPanePicture(kind: .film(.subtitles(model.effectiveSubtitleAppearance, note: previewNote)),
-                                          symbol: nil, asset: nil)
-                    if let content = TVSettingsPaneModel.shared.content, !followsDevice {
-                        content.title.font(.system(size: 38, weight: .semibold)).padding(.top, 30)
-                        content.detail?.font(.system(size: 29)).opacity(0.72)
-                            .frame(maxWidth: 560).padding(.top, 10)
-                    }
-                }
-                .multilineTextAlignment(.center)
-                .frame(width: 640)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
+                Color.clear.frame(width: 640, height: 1)
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(alignment: .leading, spacing: TVSettingsLayout.scaled(8)) {
                         TVSettingsPageHeader(title: "Appearance")
@@ -376,12 +366,27 @@ extension TVSettingsView {
             .environment(\.tvSettingsHasPane, true)
             .ignoresSafeArea()
             .tvSettingsPageSurface()
+            .tvSettingsPaneHost()
+            .onChange(of: preview, initial: true) { _, picture in
+                TVSettingsPaneModel.shared.pictureOverride = picture
+                TVSettingsPaneModel.shared.hidesWords = followsDevice
+            }
+            .onChange(of: followsDevice) { _, follows in TVSettingsPaneModel.shared.hidesWords = follows }
+            .onDisappear {
+                TVSettingsPaneModel.shared.pictureOverride = nil
+                TVSettingsPaneModel.shared.hidesWords = false
+            }
             .tvSystemAlert("Reset Custom Appearance?", isPresented: $asksToReset,
                            message: "This restores all custom subtitle appearance options to their defaults.",
                            buttons: [
                                .destructive("Reset") { Task { await model.resetCustomAppearance() } },
                                .cancel("Cancel"),
                            ])
+        }
+
+        /// The style being edited, which the shared pane shows.
+        private var preview: TVSettingsPanePictureKind {
+            .film(.subtitles(model.effectiveSubtitleAppearance, note: previewNote))
         }
 
         private var previewNote: String? {

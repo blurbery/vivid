@@ -235,6 +235,11 @@ final class TVSettingsPaneModel {
     var pageAsset: String?
     /// The page on show, which decides the picture for most of its rows.
     var page: String?
+    /// A picture a page draws for itself, such as Subtitles > Appearance's
+    /// preview of the style being edited, in place of the row's own.
+    var pictureOverride: TVSettingsPanePictureKind?
+    /// True when the page wants the picture alone, without the row's words.
+    var hidesWords = false
 
     func show(_ info: TVSettingsRowInfo) {
         content = Content(symbol: pageSymbol, asset: pageAsset, title: info.title, detail: info.detail, key: info.key)
@@ -354,6 +359,9 @@ private struct TVSettingsPaneHostTracker: UIViewControllerRepresentable {
 struct TVSettingsSharedPane: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isShown = false
+    /// Moves on with every change in whether a page keeps the pane, so a
+    /// hide scheduled for one gap can't cut a later hand-over short.
+    @State private var hostChange = 0
     private var model: TVSettingsPaneModel { .shared }
 
     var body: some View {
@@ -370,15 +378,17 @@ struct TVSettingsSharedPane: View {
         .ignoresSafeArea()
         .allowsHitTesting(false)
         .onChange(of: model.hosts.isEmpty, initial: true) { _, isEmpty in
+            hostChange &+= 1
             if !isEmpty {
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { isShown = true }
                 return
             }
             // One page hands over to the next in either order; wait a
             // moment so the pane doesn't blink between them.
+            let change = hostChange
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(80))
-                guard model.hosts.isEmpty else { return }
+                guard change == hostChange, model.hosts.isEmpty else { return }
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { isShown = false }
             }
         }
@@ -399,6 +409,7 @@ struct TVSettingsContextPane: View {
     /// The picture for what has focus. A page's own row on the overview
     /// shows that page's picture; a row inside a page shows the one for it.
     private var kind: TVSettingsPanePictureKind? {
+        if let picture = model.pictureOverride { return picture }
         guard let content = model.content else { return nil }
         return content.key.hasPrefix("page.")
             ? TVSettingsPanePictureKind.forRow("", page: String(content.key.dropFirst(5)))
@@ -423,24 +434,26 @@ struct TVSettingsContextPane: View {
                 // The words fade over each other in a space of their own, so
                 // a longer or shorter description never moves the picture.
                 ZStack(alignment: .top) {
-                    VStack(spacing: 0) {
-                        content.title
-                            .font(.system(size: 38, weight: .semibold))
-                            .foregroundStyle(TVSettingsPalette.ink)
-                            .multilineTextAlignment(.center)
-                            .padding(.top, 30)
-                        if let detail = content.detail {
-                            detail
-                                .font(.system(size: 29))
-                                .foregroundStyle(TVSettingsPalette.ink.opacity(0.72))
+                    if !model.hidesWords {
+                        VStack(spacing: 0) {
+                            content.title
+                                .font(.system(size: 38, weight: .semibold))
+                                .foregroundStyle(TVSettingsPalette.ink)
                                 .multilineTextAlignment(.center)
-                                .lineLimit(6)
-                                .frame(maxWidth: 560)
-                                .padding(.top, 10)
+                                .padding(.top, 30)
+                            if let detail = content.detail {
+                                detail
+                                    .font(.system(size: 29))
+                                    .foregroundStyle(TVSettingsPalette.ink.opacity(0.72))
+                                    .multilineTextAlignment(.center)
+                                    .lineLimit(6)
+                                    .frame(maxWidth: 560)
+                                    .padding(.top, 10)
+                            }
                         }
+                        .id(content.key)
+                        .transition(.opacity)
                     }
-                    .id(content.key)
-                    .transition(.opacity)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }

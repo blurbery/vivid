@@ -595,6 +595,7 @@ On Apple TV, focus starts on General and Up reaches the profile controls.
 The pane follows focus in the list and never takes focus itself.
 Settings draws one pane for every page that has it, so opening or leaving a page changes only the list while the pane stays put and changes its picture where it stands.
 The picture keeps one height whatever the length of the description under it.
+Subtitles > Appearance shows its live preview of the style being edited in the same pane.
 With Theme Mode set to Adaptive, the room takes its colour from the miniature, film still, subtitle scene or posters in the pane.
 A symbol, missing artwork or a page without a pane leaves the canvas black.
 Off and Spotlight Only keep Settings black.
