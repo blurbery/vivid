@@ -2,13 +2,11 @@
 import SwiftUI
 
 extension SettingsView {
-    /// Settings > General: language, theme, Home, posters, tab bar and
-    /// downloads.
+    /// Settings > General: language, Home, posters, tab bar and downloads.
     struct GeneralPage: View {
         @State private var language = VividAppLanguage.saved
         @State private var reopenLanguage: VividAppLanguage?
         @State private var showsReopen = false
-        @AppStorage(VividAppTheme.storageKey) private var theme: VividAppTheme = .graphite
         @State private var sections = HomeSectionPreferences.shared
         @State private var studios = StudiosNetworksStore.shared
         @State private var collections = HomeCollectionsStore.shared
@@ -72,15 +70,6 @@ extension SettingsView {
                     PhoneSettingsSectionHeader("Language")
                 } footer: {
                     Text("System follows this device’s language. A new choice takes effect after you close Vivid in the app switcher and open it again.")
-                }
-                Section {
-                    Picker("Theme", selection: $theme) {
-                        ForEach(VividAppTheme.allCases) { Text(verbatim: $0.title).tag($0) }
-                    }
-                } header: {
-                    PhoneSettingsSectionHeader("Themes")
-                } footer: {
-                    Text("Graphite uses the charcoal background, Black uses solid black, and Native removes Vivid’s background and uses the system appearance.")
                 }
                 homeScreenSection
                 Section {

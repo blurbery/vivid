@@ -3,7 +3,7 @@ import SwiftUI
 // The pieces that give first-run setup and sign-in the look of the rest of
 // Vivid: the server's own logo where a title's logo sits on a detail page,
 // chips like the genre chips, round glass actions like Favourite and
-// Watchlist, and a soft glow at the top of the theme backdrop.
+// Watchlist, and a soft glow at the top of the black backdrop.
 
 extension VividTextStyle {
     /// A first-run page's title. It follows Dynamic Type on iPhone and iPad.
@@ -45,7 +45,7 @@ struct ProviderLogo: View {
     }
 }
 
-/// A soft light at the top of a first-run page, over the theme backdrop, in
+/// A soft light at the top of a first-run page, over the black backdrop, in
 /// the place a detail page's artwork colours its top. It never moves.
 struct FirstRunGlow: View {
     var body: some View {

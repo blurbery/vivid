@@ -3,9 +3,9 @@ import SwiftUI
 import UIKit
 
 /// Settings > General > Appearance > Theme Mode, on Apple TV only: what
-/// colours the background over the base theme.
+/// colours the background over Vivid's black canvas.
 enum TVThemeMode: String, CaseIterable, Identifiable {
-    /// Only the base theme.
+    /// Only the black canvas.
     case off
     /// Home's first screen takes the Spotlight slide's colour.
     case spotlightOnly
@@ -34,7 +34,7 @@ enum TVThemeMode: String, CaseIterable, Identifiable {
     /// The one-line description under the Theme Mode row for this mode.
     var detail: LocalizedStringResource {
         switch self {
-        case .off: "The background stays on your Base Theme."
+        case .off: "The background stays black."
         case .spotlightOnly: "The background matches the Spotlight’s colours."
         case .adaptive: "The background matches whatever has focus."
         }
@@ -43,7 +43,7 @@ enum TVThemeMode: String, CaseIterable, Identifiable {
 
 /// The Spotlight and Adaptive backdrops' shading, shared so both look the same.
 enum TVThemeWash {
-    /// Opaque shades of the slide's own hue, so the theme behind doesn't
+    /// Opaque shades of the slide's own hue, so the canvas behind doesn't
     /// show through: near black at the bottom left, lit at the top right.
     /// Matte rather than glossy: the colour stays saturated all the way
     /// down instead of greying out in the dark, the top right is a soft

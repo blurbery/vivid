@@ -54,16 +54,15 @@ Renaming code symbols is separate implementation work.
 - Settings > General > Language is the first row on iPhone, iPad and Apple TV, and Apple TV's General page opens on it.
   It offers System and the six supported languages, each named in its own language, and takes effect after Vivid is reopened.
   See [Localisation](localisation.md).
-- Settings → General → Themes offers Graphite, Black and Native.
-  Graphite is the default and preserves the existing gradient; Black uses a solid black page canvas.
-  Native retains dark appearance and uses the same static mesh gradient on iPhone, iPad and Apple TV, with the approved blue-grey and warm charcoal colours sampled from the tvOS 27 backdrop.
-  An explicit shared palette avoids differences between transparent system hosting backgrounds.
-  The backdrop has no animation, image loading or live blur.
-  Apple TV's Theme Mode is separate from the theme and fades between colours under any of the three themes: Spotlight Only follows the Home spotlight's slides, and Adaptive follows whatever has focus on the root pages and on the library, collection and studio or network pages pushed over them.
-  The choice uses a stable app-defaults key that survives in-place app updates, independently of server and profile, so the loading logo, handoff, the saved-profile picker, first-run setup (the server choice, address and Silo setup pages, and Restore from iCloud on Apple TV; on iPhone and iPad it's a glass sheet), sign-in, Settings and browsing pages use it before login.
-  Artwork and playback controls remain visible; playback retains its black canvas. iOS detail pages are independent of Themes and retain their original artwork-colour and glass surfaces under Graphite, Black and Native.
-  On Apple TV the group is called Appearance: its first row, Base Theme, is this choice, and its second, Theme Mode, offers Off, Spotlight Only and Adaptive, described in [Apple TV Browsing](apple-tv-browsing.md#home-and-discovery-spotlight).
-  Both rows carry a one-line description, and Theme Mode's description changes with the chosen mode.
+- Vivid has one page canvas, solid black, on iPhone, iPad and Apple TV, and Settings has no theme choice.
+  The canvas has no animation, image loading or live blur.
+  The loading logo, handoff, the saved-profile picker, first-run setup (the server choice, address and Silo setup pages, and Restore from iCloud on Apple TV; on iPhone and iPad it's a glass sheet), sign-in, Settings and browsing pages all sit on it, before and after login.
+  Artwork and playback controls remain visible; playback retains its black canvas. iOS detail pages retain their original artwork-colour and glass surfaces.
+  Earlier builds offered Graphite, Black and Native under Settings → General → Themes and saved the choice on the device under `vivid.appearance.theme.v1`.
+  Vivid no longer reads that key and doesn't remove it, so a saved choice is left as it was.
+  Apple TV's Theme Mode is separate and fades between colours over the black canvas: Spotlight Only follows the Home spotlight's slides, and Adaptive follows whatever has focus on the root pages and on the library, collection and studio or network pages pushed over them.
+  On Apple TV, General's Appearance group holds one row, Theme Mode, which offers Off, Spotlight Only and Adaptive, described in [Apple TV Browsing](apple-tv-browsing.md#home-and-discovery-spotlight).
+  The row carries a one-line description that changes with the chosen mode.
   The group has no footer.
 - Theme-aware documentation assets do not mean the entire app supports automatic light/dark appearance.
   Apple TV setup uses the silver Vivid mark and neutral controls; startup assembles its two vector pieces with the Glide animation.
@@ -81,7 +80,7 @@ The spotlight's space is 960 points tall, 60 points in from every edge of the sc
 Its native focus targets use a fixed decorative gradient outline, without focus enlargement, parallax or a blurred colour glow.
 Ordinary media cards retain native `.card` focus.
 The library cards in Library's row draw their own focus instead, growing and lifting on a shadow.
-Most Apple TV cards also draw a focus ring: white on the base theme, and in the focused artwork's colour while Theme Mode is Adaptive (see [Apple TV Focus](apple-tv-focus.md)).
+Most Apple TV cards also draw a focus ring: white on the black canvas, and in the focused artwork's colour while Theme Mode is Adaptive (see [Apple TV Focus](apple-tv-focus.md)).
 Server artwork uses subject-aware cropping; Spotlight makes no TMDb requests.
 Root pages share the selected static theme canvas, except Home's first screen with Theme Mode on Spotlight Only and a spotlight on Home, and every root page with Theme Mode on Adaptive (which also covers the library, collection and studio or network pages pushed over them), and a tab bar that hangs from the top edge like a notch, with Search and Profile dividers, without a separate corner logo.
 
@@ -89,7 +88,7 @@ The bar offers Search, Home, Library, Calendar and Settings/Profile; Library rep
 Library is one page: a row of library cards above Watchlist, Favourites, Collections and (on Emby and Jellyfin) Playlists sub-tabs, with each library opening on its own pushed page.
 Sub-tabs and the Sort, Filter and A–Z pills share one height and the top bar's dark glass with its outline, and their focus is the bar's white outline rather than a white fill.
 The notch, its tucked state on a scrolled page and the library row are described in [Apple TV Browsing](apple-tv-browsing.md#tabs-and-catalogue-pages).
-Settings opens categories as separate pages on the selected theme canvas, with grey panels, inset dividers and outlined icon tiles, retaining TV-sized controls and white focus highlights.
+Settings opens categories as separate pages on the black canvas, with grey panels, inset dividers and outlined icon tiles, retaining TV-sized controls and white focus highlights.
 On Apple TV every fixed Settings font size, spacing, corner radius and width is drawn at 1.25 times its original design size through `TVSettingsLayout.scale`, keeping the same proportions while reading from across the room; the few labels that use tvOS system text styles keep those styles.
 That gives 33-point row titles, 30-point values, 24-point descriptions and footers and 23-point section headers in a 1,015-point column.
 The Profiles panel and page follow that scale inside Settings, and Who’s watching has its own layout, described under profiles below.
@@ -163,8 +162,8 @@ On iPad the Settings heading is centred in that column, and the Profiles rows fi
 Profiles uses the rows and Settings > Profiles page described in [Settings and startup](#settings-and-startup): selecting a profile there switches to it, the signed-in or a signed-out profile opens its account page, and Edit rearranges them.
 
 The mobile app shares the TV feature owners, with touch layouts.
-Home, Library, Downloads and Settings use the saved theme.
-Movie and series details retain their original artwork-colour and glass surfaces regardless of the selected theme.
+Home, Library, Downloads and Settings use the black canvas.
+Movie and series details retain their original artwork-colour and glass surfaces.
 Browsing cards use Home’s title size with left-aligned titles and years directly underneath the rendered title, without reserving an empty second title line at the default text size (see [Text size](#text-size)).
 The shared Captions setting offers Title & Year (the default), Title Only and Artwork Only across Home, Search, Library and library pages; episode cards retain episode information instead of a year, including with Title Only.
 Artwork Only hides it, except that Continue Watching stills, and Next Up stills on Emby and Jellyfin, always keep their series title and episode line.
@@ -213,7 +212,7 @@ Downloads appears immediately when enabled, without waiting for a server capabil
 Download permissions still apply when the page opens.
 Calendar is on by default and always sits just before Downloads.
 
-Search and Profile/Settings are full-screen themed pages that slide up from the bottom and slide down when closed.
+Search and Profile/Settings are full-screen pages on the black canvas that slide up from the bottom and slide down when closed.
 On the iPhone Duo the slide looks the same but is drawn differently, so the page doesn't jump as it lands; see [iPhone Duo](#iphone-duo).
 Each has one round glass X at the top left.
 Dragging down closes Search or the Settings overview; Settings subpages keep their own back navigation.
@@ -567,7 +566,7 @@ Silo’s section behaviour is unchanged.
 
 ### Settings and startup
 
-Startup hands off in two sequential fades on the same saved-theme canvas: the loading logo fades out before the profile picker or destination fades in.
+Startup hands off in two sequential fades on the same black canvas: the loading logo fades out before the profile picker or destination fades in.
 The full handoff remains 550 ms (200 ms with Reduce Motion), split 40% for the logo and 60% for the destination.
 The profile-return animation uses the same sequence.
 Controls remain disabled until the handoff finishes so the initial profile focus is applied after the reveal.
@@ -619,7 +618,7 @@ In-progress downloads offer Cancel All, and the series download sheet can cancel
 
 Settings groups are General, Playback, Subtitles, Servers, Plugins, Seerr, Metadata, Diagnostics and About, with connected menu rows and shared icons.
 Seerr shows a My Requests row under Requests whenever the account has a request source, including a Silo account whose server handles requests itself.
-General contains Themes (Appearance on Apple TV), Spotlight row selection (labelled Home Screen on iPhone and iPad), Studios & Networks, Home Sections, Collections, Poster Configuration, Tab Bar, mobile Downloads settings and, on iPhone and iPad, Calendar's New Episode Alerts and Request Alerts, and iPhone Search (iPad Search on iPad).
+General contains Appearance with Theme Mode on Apple TV, Spotlight row selection (labelled Home Screen on iPhone and iPad), Studios & Networks, Home Sections, Collections, Poster Configuration, Tab Bar, mobile Downloads settings and, on iPhone and iPad, Calendar's New Episode Alerts and Request Alerts, and iPhone Search (iPad Search on iPad).
 Plugins contains TMDb (trailers, ratings, Studios & Networks, collection rows, the Calendar's Trending and any air dates TVmaze doesn't have), OpenSubtitles, then a Watchlists group with MDBList completed-watch export and two-way watchlist settings, Simkl sign-in, completed-watch export and Plan to Watch settings (shown only in builds with Vivid's Simkl registration), and Trakt sign-in, completed-watch export and watchlist settings (shown only in builds with Vivid's Trakt registration).
 
 The MDBList page opens with a short connection and ongoing-sync explanation, one centred row of small symbol-only integration tiles and the note “Current watches and resume points stay untouched.” on iOS and tvOS, with the connection controls directly below the note.
@@ -648,7 +647,7 @@ Lucid Engine 0.4.1, which the app pins, has a compressor and a limiter, so Night
 The section's footer reads "Changes apply straight away, including to a video that’s playing.", then "While Volume Boost or Enhanced Dialogue is on, Dolby Atmos plays as standard surround sound.", which names Night Mode as well when the engine has a compressor, then, only without a limiter, "The loudest moments can distort at higher boost levels."
 Audio Delay is not in Settings; it is set in the player.
 A Theme Music section between Audio and Episodes holds the Play Theme Music toggle and a Volume slider from 5% to 100% in 5% steps, built like the subtitle Background Opacity row and dimmed and disabled while Play Theme Music is off; see [Detail pages and validation](#detail-pages-and-validation).
-On iPhone and iPad, Audio Language, Boost Level and Show Next Up open their own pages in the Settings theme, like Quality, rather than a plain pushed list, and choosing an option returns to Playback as before; Apple TV keeps its native menus.
+On iPhone and iPad, Audio Language, Boost Level and Show Next Up open their own pages in the Settings style, like Quality, rather than a plain pushed list, and choosing an option returns to Playback as before; Apple TV keeps its native menus.
 Playback offers Auto, Original Quality and three capped choices with a one-time buffering fallback; see [Quality controls](playback/README.md#quality-controls).
 Descriptions stay on one line inside the open picker, not beneath the closed Quality row.
 Existing Original and custom preferences are preserved.
@@ -836,7 +835,7 @@ The iOS Settings overview was subsequently accepted with separate Profiles and S
 Both playback builds and 26 focused language-preference checks passed.
 These observations do not establish every media format, output route or physical iPad behaviour.
 
-On iPhone and iPad, Home’s spotlight surface fades to transparency over the selected theme.
+On iPhone and iPad, Home’s spotlight surface fades to transparency over the black canvas.
 Its artwork remains mounted while scrolling beyond the carousel so the extended fade does not disappear with a lazy row; poster shelves remain lazy, and offscreen spotlight rotation pauses.
 On iPad, Home’s sharp artwork blends into a soft blur at the carousel dots and into the first row.
 This preserves the iPhone fade and tvOS presentation.

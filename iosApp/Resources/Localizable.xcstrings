@@ -15474,7 +15474,7 @@
       }
     },
     "Base Theme" : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -15789,7 +15789,7 @@
       }
     },
     "Black" : {
-      "comment" : "Appearance theme name\nSubtitle colour",
+      "comment" : "Subtitle colour",
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
@@ -34894,7 +34894,7 @@
     },
     "Graphite" : {
       "comment" : "Appearance theme name",
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -34929,7 +34929,7 @@
       }
     },
     "Graphite uses the charcoal background, Black uses solid black, and Native removes Vivid’s background and uses the system appearance." : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -44209,7 +44209,7 @@
     },
     "Native" : {
       "comment" : "Appearance theme name",
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -66312,7 +66312,7 @@
       }
     },
     "Sets the background across Vivid." : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -75980,8 +75980,43 @@
         }
       }
     },
-    "The background stays on your Base Theme." : {
+    "The background stays black." : {
       "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Hintergrund bleibt schwarz."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El fondo se mantiene en negro."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’arrière-plan reste noir."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "背景は黒のままです。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "背景保持黑色。"
+          }
+        }
+      }
+    },
+    "The background stays on your Base Theme." : {
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -77812,7 +77847,7 @@
       }
     },
     "Theme" : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -77987,7 +78022,7 @@
       }
     },
     "Themes" : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {

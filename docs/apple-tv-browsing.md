@@ -8,7 +8,7 @@
 
 ---
 
-Vivid's Apple TV Home uses a discovery spotlight above collection-based media rows on the selected app theme described in [App Design](app-design.md#appearance); with Theme Mode set to Spotlight Only and a spotlight on Home, Home's first screen sits on a backdrop in the current slide's colour and the theme returns below it.
+Vivid's Apple TV Home uses a discovery spotlight above collection-based media rows on the black canvas described in [App Design](app-design.md#appearance); with Theme Mode set to Spotlight Only and a spotlight on Home, Home's first screen sits on a backdrop in the current slide's colour and the black canvas returns below it.
 With Adaptive, every root page, and the library, collection and studio or network pages pushed over them, sits on a backdrop in the colour of whatever last had focus.
 The Library tab holds every library with Watchlist, Favourites, Collections and, on Emby and Jellyfin, Playlists, and each library opens on its own page.
 With a movie, series or mixed library, Choose for me opens a single suggestion from Library.
@@ -77,20 +77,20 @@ Keep looking continues a search that paused after a batch, and Start Over repeat
   Cards before the current one show a full pill and cards after it an empty one, so moving forward the card leaving goes out full and the one arriving comes in empty; moving back, the card leaving empties as it goes.
   Each wait is one linear animation rather than a per-frame update.
   The pill is hidden when there is only one slide and while VoiceOver is on, since the spotlight doesn't rotate then.
-  With Settings > General > Appearance > Theme Mode set to Spotlight Only (the default, Apple TV only), Home's first screen sits on an opaque backdrop in the current slide's colour instead of the theme: nearly black at the bottom left, rising to a dim shade of the colour at the top right, with a matte finish.
+  With Settings > General > Appearance > Theme Mode set to Spotlight Only (the default, Apple TV only), Home's first screen sits on an opaque backdrop in the current slide's colour instead of the black canvas: nearly black at the bottom left, rising to a dim shade of the colour at the top right, with a matte finish.
   The colour is the artwork's main colour rather than a plain average, which mixes hues into a muddy grey: a small copy of the artwork is sorted into 24 hue bins weighted by how colourful each pixel is, the strongest run of three neighbouring bins (about 45 degrees of hue) wins and only its pixels are averaged, and artwork with little colour leans back towards its average so black and white images stay neutral.
   The backdrop keeps that colour saturated all the way into the dark corner, lifts hues that look dim at the same brightness (blue, red and purple) by up to 30% so they match bright ones, and keeps the top right a soft lift rather than a sheen.
   A fixed, faint grain tile sits over it to give the matte look and break up banding; it doesn't animate and fades with the colour.
   A slide with no saved tint has it worked out once, off the main thread, by the same small image load the focus outline's tint uses (the outline uses this colour too), and the backdrop keeps the previous colour until it is ready.
   Tints saved by earlier versions are worked out again.
-  A slide with no artwork, or whose tint can't be worked out, fades the backdrop out to the theme rather than keeping the last slide's colour.
+  A slide with no artwork, or whose tint can't be worked out, fades the backdrop out to the black canvas rather than keeping the last slide's colour.
   A new slide's colour fades in over the old one across 1.6 seconds (at once with Reduce Motion), and only opacity animates.
-  The backdrop is part of the scrolling page: it is solid for the first 1,100 points and fades out over the next 520, which are off screen until Home scrolls, so the theme returns without an edge.
+  The backdrop is part of the scrolling page: it is solid for the first 1,100 points and fades out over the next 520, which are off screen until Home scrolls, so the black canvas returns without an edge.
   Slide changes update only the backdrop, not the Home feed.
-  Theme Mode is a row under Base Theme that opens an Off, Spotlight Only and Adaptive menu.
-  Its one-line description follows the chosen mode: Off says the background stays on the Base Theme, Spotlight Only that it matches the Spotlight's colours, and Adaptive that it matches whatever has focus.
+  Theme Mode is the Appearance group's only row and opens an Off, Spotlight Only and Adaptive menu.
+  Its one-line description follows the chosen mode: Off says the background stays black, Spotlight Only that it matches the Spotlight's colours, and Adaptive that it matches whatever has focus.
   It replaced an On and Off Spotlight Gradient row, and anyone who had that off starts on Off.
-  Off shows the base theme and looks up no backdrop colour, though the focus outline's tint is still prepared for each slide; Adaptive is described below.
+  Off shows the black canvas and looks up no backdrop colour, though the focus outline's tint is still prepared for each slide; Adaptive is described below.
   A Home without a spotlight has no backdrop.
   The logo, the metadata line and the overview sit on the left under the picture, all starting 100 points from the screen's left edge, the same as the detail pages' logo (their heading sits beside the poster), so the logo flies straight up when a title opens.
   The picture carries no darkening for them.
@@ -127,13 +127,13 @@ Keep looking continues a search that paused after a batch, and Start Over repeat
   Studios & Networks tiles and the tab bar don't change it, so moving from the Spotlight to Studios & Networks keeps the Spotlight's colour.
   The backdrop sits outside the pages, so changing tabs keeps the last colour until something new takes focus, and cards on detail pages and Search don't change it.
   The focused card's ring takes the same colour, brightened so it stands off the backdrop, and a detail page's episode cards, cast photos and trailers keep the colour the page was opened in (see [Apple TV Focus](apple-tv-focus.md)).
-  The pushed browsing pages are the exception: a library page, a collection's page and a studio's or network's page each open already in the colour on show instead of fading in from the base theme, and their posters drive the colour while they are the page on show.
+  The pushed browsing pages are the exception: a library page, a collection's page and a studio's or network's page each open already in the colour on show instead of fading in from the black canvas, and their posters drive the colour while they are the page on show.
   When Home shows and nothing has set a colour yet, such as just after Adaptive is turned on, it starts on the current slide's colour.
   Focus has to rest on a card for 200 ms before its colour is looked up, so moving quickly along a row does no colour work for the cards it passes; the look-up reads the bytes the card already downloaded, makes a 48-pixel thumbnail off the main thread, keeps nothing in the shared decoded-image cache, and is remembered for the session.
   Cards report focus with a plain call and only the backdrop observes the colour, so a focus move never rebuilds a page, row or card, and with Off or Spotlight Only the call returns before doing any work.
   A new colour fades in over the one on screen across 0.9 seconds (at once with Reduce Motion), and one that arrives mid-fade starts from the blend that's showing, so quick moves never snap.
   Only opacity animates.
-  The colour is kept while the player is open and starts again from the theme for a new profile or sign-in.
+  The colour is kept while the player is open and starts again from the black canvas for a new profile or sign-in.
 - Each card's space is 960 points tall (its picture is the top 720) and 120 points narrower than the available viewport, with 60-point gaps that match the side margins, so no neighbouring card shows at rest.
   Server backdrops fill the card without stretching (for an episode, its series background when one is known, the same as Home's Continue Watching and Next Up cards; a card keeps the artwork it was built with), using the existing face/head, person and saliency detection to guide cropping.
   Wide framing can still trim the image, especially with multiple subjects; detection cannot guarantee perfect composition.
@@ -590,7 +590,7 @@ The Audio group after Playback holds Audio Language, Volume Boost, Boost Level (
 The Theme Music group between Audio and Episodes holds Play Theme Music and a Volume menu of 10% to 100% in 10% steps (dimmed and skipped by focus while Play Theme Music is off, like Boost Level); a volume saved between steps shows as the nearest one, and the default is 30%.
 Playback and subtitle pages read Vivid’s local preferences without loading server-managed player settings.
 Settings > Profiles ticks the signed-in account; Who’s watching doesn't mark it, and the white ring there is the focus ring on the centre profile.
-Settings uses the selected app theme, neutral grey grouped panels, inset dividers and subtly outlined icon tiles.
+Settings uses the black canvas, neutral grey grouped panels, inset dividers and subtly outlined icon tiles.
 The overview separates the joined Profiles panel from one joined category group; secondary pages use the same grouped treatment.
 The TV retains its white focus highlight and existing control geometry.
 General's Customise Tab Bar editor saves changes automatically and arranges only Home and Library with readable move controls, without a Pin Libraries section or Done button.
@@ -604,7 +604,7 @@ Crash and problem reports are covered in Diagnostics.
 Home timing/geometry capture is opt-in through a developer launch argument, as described in the focus guide; local player stats remain available.
 The shared footer reads “© 2026 Vivid™”.
 Privacy and open-source notices use matching scrollable panels with thin focus highlights; licence text is loaded off the main thread and split into readable focusable blocks.
-Search inherits the same selected app theme.
+Search uses the same black canvas.
 
 ## Detail pages
 

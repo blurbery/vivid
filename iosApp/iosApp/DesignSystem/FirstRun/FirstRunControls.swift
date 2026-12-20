@@ -284,7 +284,7 @@ struct AuroraErrorLabel: View {
 // MARK: - Screen
 
 /// The scaffold of a first-run screen on iPhone and iPad: a centred column
-/// on the app's theme backdrop, the same one the loading logo draws, that
+/// on the app's black backdrop, the same one the loading logo draws, that
 /// scrolls when the keyboard or a long form needs it.
 struct AuroraScreen<Content: View>: View {
     private let content: () -> Content

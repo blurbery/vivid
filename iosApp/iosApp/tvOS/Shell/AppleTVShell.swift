@@ -158,7 +158,7 @@ struct TVMainTabView: View {
             .frame(width: 0, height: 0)
             .allowsHitTesting(false)
         )
-        // Another profile or server starts on the base theme, even if it
+        // Another profile or server starts on the black canvas, even if it
         // changed while the player was up.
         .onChange(of: currentAuthority) { TVAdaptiveAmbience.shared.reset() }
         .task(id: currentAuthority) {

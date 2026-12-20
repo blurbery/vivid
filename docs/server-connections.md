@@ -58,7 +58,7 @@ Restore from iCloud then shows them in the saved-profile selector, signing in le
 A fresh Apple TV opens the provider selector directly.
 On iPhone, iPad and Apple TV, Restore from iCloud below the provider cards lets you check for saved accounts manually, retry or go back to server setup.
 Its sheet uses the first-run design: on Apple TV a glass card with Try Again and Back, with focus starting on Back; on iPhone and iPad the mark, title and message on the sheet's glass, with Try Again and Back in a glass card.
-The selector sits on the theme backdrop under a soft glow at the top: "Connect to your server" over "Choose where your library lives.", then the provider cards with each server's own logo.
+The selector sits on the black backdrop under a soft glow at the top: "Connect to your server" over "Choose where your library lives.", then the provider cards with each server's own logo.
 On iPhone and iPad the silver mark stands above the title, the three cards are full-width glass, and Restore from iCloud is a glass pill under them; on Apple TV the 96-point logo is at the top left, as on the pages after it, the cards are 16:9, and Restore from iCloud sits in the layout under them, which Down reaches from any card.
 Setup and sign-in wear the look of the rest of Vivid, not a style of their own: the server's own logo heads the address and sign-in pages where a title's logo sits on a detail page, fields and the main button are glass (the main button is the glass of Play on a detail page), and small labels are chips like the genre chips.
 On iPhone and iPad the address page shows Protocol as a row of chips with a small Port field beside them, or under them when larger text leaves no room, with no card around the form; the sign-in page shows the server's address as a chip, and its other actions are round glass buttons under Sign in, like Favourite and Watchlist: the server's code sign-in (Quick Connect, Emby Connect or Device Sign-In) and, on first-run sign-in, Other server, which goes back to choose a different server.
@@ -251,7 +251,7 @@ Nothing is restored while the saved server list can't be read, and a server ID t
 Selecting or adding a Silo connection through either flow keeps it available to the other.
 Silo, Emby and Jellyfin can be added on mobile and Apple TV.
 Jellyfin uses its own [native core](cores/jellyfin.md).
-Setup and sign-in use the selected app theme and the shared Vivid footer.
+Setup and sign-in use the black canvas and the shared Vivid footer.
 See [appearance and startup](app-design.md#settings-and-startup) for the shared presentation.
 Apple TV opens the same username/password form for all three providers, except a Silo server with password sign-in turned off, which shows only Device Sign-In (see below).
 Phone-assisted setup and its Bonjour discovery stay removed; a code approved somewhere else is a second way to sign in from that form.
@@ -453,7 +453,7 @@ A Silo account can hold several viewing profiles, each with its own watchlist, h
 When Add Profile or the first sign-in reaches a Silo account with more than one, Vivid asks “Who’s watching?” and lists that account's profiles with their Silo profile pictures.
 The primary profile comes first and a lock marks profiles with a PIN.
 Long lists use rows of three on iPhone and iPad, and one row on Apple TV.
-The page uses the first-run design on the theme backdrop: the silver mark (a 96-point logo on Apple TV) over the title, and on the iPhone Duo's inner screen it's centred on the whole screen.
+The page uses the first-run design on the black backdrop: the silver mark (a 96-point logo on Apple TV) over the title, and on the iPhone Duo's inner screen it's centred on the whole screen.
 Choosing a profile with a PIN asks for it; cancelling that PIN prompt returns to the list, and Cancel signs out of the new sign-in without saving anything.
 
 - The primary profile, or an account's only profile, uses the original card, exactly as before.

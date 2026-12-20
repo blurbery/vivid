@@ -2,15 +2,14 @@
 import SwiftUI
 
 extension TVSettingsView {
-    /// Settings > General on Apple TV: language, theme, Home, posters and
-    /// the tab bar.
+    /// Settings > General on Apple TV: language, Theme Mode, Home, posters
+    /// and the tab bar.
     struct GeneralPane: View {
         let focus: FocusState<Focus?>.Binding
 
         @State private var language = VividAppLanguage.saved
         @State private var reopenLanguage: VividAppLanguage = .system
         @State private var showsReopen = false
-        @AppStorage(VividAppTheme.storageKey) private var theme: VividAppTheme = .graphite
         @AppStorage(TVThemeMode.storageKey) private var themeMode = TVThemeMode.defaultValue
         @State private var preferences = UICustomizationPreferences.shared
         @State private var sections = HomeSectionPreferences.shared
@@ -46,12 +45,6 @@ extension TVSettingsView {
                 TVSettingsFooter("A new choice takes effect after you close Vivid in the app switcher and open it again.")
                 TVSettingsSectionHeader("APPEARANCE")
                 TVSettingsGroup {
-                    OptionMenu(title: "Base Theme", detail: "Sets the background across Vivid.", value: theme.title,
-                               options: VividAppTheme.allCases.map { MenuOption(id: $0.rawValue, label: $0.title) },
-                               selection: theme.rawValue) { id in
-                        if let choice = VividAppTheme(rawValue: id) { theme = choice }
-                    }
-                    .focused(focus, equals: .theme)
                     OptionMenu(title: "Theme Mode", detail: themeMode.detail,
                                value: themeMode.title,
                                options: TVThemeMode.allCases.map { MenuOption(id: $0.rawValue, label: $0.title) },

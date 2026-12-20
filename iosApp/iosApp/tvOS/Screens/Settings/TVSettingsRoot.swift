@@ -285,7 +285,7 @@ extension TVSettingsView {
         case rail(TVSettingsCategory)
         /// The first row of a page.
         case top
-        case generalLanguage, theme, spotlight, homeSections, collections, customiseTabBar
+        case generalLanguage, spotlight, homeSections, collections, customiseTabBar
         case audioLanguage, boostLevel, themeMusicVolume, showNextUp
         case backupLanguage, behavior, useDeviceSettings
         case fontSize, fontColor, backgroundStyle, backgroundOpacity, backgroundColor, position
