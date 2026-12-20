@@ -1179,6 +1179,17 @@ final class TVSavedAccountStore {
     /// Every saved profile whose server is still saved, keyed by identity.
     /// When two share an identity, the newer change wins.
     func cloudSnapshot() -> [String: VividCloudAccountEnvelope] {
+        cloudProfiles().mapValues { profile in
+            var envelope = profile
+            envelope.session = session(profile.account.id)
+            envelope.pinRecord = stored(pinKey(profile.account.id))
+            return envelope
+        }
+    }
+
+    /// Choose the newest profile before reading credentials. A failed read
+    /// mustn't let an older copy of the same identity take its place.
+    private func cloudProfiles() -> [String: VividCloudAccountEnvelope] {
         // A profile whose server went missing would otherwise stop syncing.
         restoreMissingServers()
         var snapshot: [String: VividCloudAccountEnvelope] = [:]
@@ -1186,9 +1197,9 @@ final class TVSavedAccountStore {
             guard let server = collaborators.serverEntry(account.serverID) else { continue }
             let envelope = VividCloudAccountEnvelope(
                 account: account,
-                session: session(account.id),
+                session: nil,
                 server: server,
-                pinRecord: stored(pinKey(account.id)),
+                pinRecord: nil,
                 updatedAt: modificationDates[account.id] ?? .distantPast
             )
             let identity = VividCloudAccountIdentity.key(for: account)
@@ -1205,23 +1216,20 @@ final class TVSavedAccountStore {
     /// signed in or PIN-protected with nothing stored, is left out, so
     /// iCloud keeps its copy and the next sync tries again.
     func uploadableCloudSnapshot() -> [String: VividCloudAccountEnvelope] {
-        cloudSnapshot().filter { _, envelope in hasCompleteCredentials(envelope) }
-    }
-
-    private func hasCompleteCredentials(_ envelope: VividCloudAccountEnvelope) -> Bool {
-        let account = envelope.account
-        do {
-            let session = try keychain.getChecked(sessionKey(account.id))
-            _ = try keychain.getChecked(pinKey(account.id))
-            let waiting = pendingDeletions.blocks(sessionKey(account.id), value: session)
-            // The envelope holds what decoded, so a stored session that
-            // didn't decode shows as a difference here.
-            if session != nil, !waiting, envelope.session == nil { return false }
-            if !account.requiresLogin, envelope.session == nil { return false }
-            if account.pinEnabled == true, envelope.pinRecord == nil { return false }
-            return true
-        } catch {
-            return false
+        cloudProfiles().compactMapValues { profile in
+            let account = profile.account
+            var envelope = profile
+            do {
+                if let raw = try pendingDeletions.usableChecked(sessionKey(account.id)) {
+                    envelope.session = try JSONDecoder().decode(TVSavedAccountSession.self, from: Data(raw.utf8))
+                }
+                envelope.pinRecord = try pendingDeletions.usableChecked(pinKey(account.id))
+            } catch {
+                return nil
+            }
+            if !account.requiresLogin, envelope.session == nil { return nil }
+            if account.pinEnabled == true, envelope.pinRecord == nil { return nil }
+            return envelope
         }
     }
 

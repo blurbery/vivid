@@ -58,7 +58,7 @@ struct PendingCredentialDeletions {
         note(account, value: (try? keychain.getChecked(account)) ?? nil)
     }
 
-    private func note(_ account: String, value: String?) {
+    func note(_ account: String, value: String?) {
         records[account] = value.map(Self.digest) ?? ""
     }
 
@@ -77,7 +77,12 @@ struct PendingCredentialDeletions {
 
     /// The item's value, or nil when it is waiting to be deleted.
     func usable(_ account: String) -> String? {
-        let value = keychain.get(account)
+        try? usableChecked(account)
+    }
+
+    /// Uploads must distinguish a missing credential from a failed read.
+    func usableChecked(_ account: String) throws -> String? {
+        let value = try keychain.getChecked(account)
         return blocks(account, value: value) ? nil : value
     }
 

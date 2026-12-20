@@ -667,13 +667,17 @@ final class TVSeerrConnectionStore {
     private var key: String {
         let legacy = "vivid.seerr.\(scope)"
         guard let canonical = VividCloudPreferences.activeCredentialKey("seerr") else { return legacy }
+        Self.migrate(legacy: legacy, canonical: canonical, keychain: keychain)
+        return canonical
+    }
+
+    static func migrate(legacy: String, canonical: String, keychain: SharedKeychain) {
         // Only when the new key is known to be empty: one that can't be read
         // right now must not be replaced by the older copy.
         if case .some(.none) = try? keychain.getChecked(canonical),
            let value = keychain.get(legacy), keychain.set(value, for: canonical) {
             _ = keychain.delete(legacy)
         }
-        return canonical
     }
 
     /// Nil without a matching saved account, so nothing is read for a
@@ -681,7 +685,8 @@ final class TVSeerrConnectionStore {
     var configuration: TVSeerrConfiguration? {
         _ = revision
         guard VividCloudPreferences.matchingActiveAccount != nil,
-              let string = keychain.get(key), let data = string.data(using: .utf8) else { return nil }
+              let string = PendingCredentialDeletions(keychain: keychain).usable(key),
+              let data = string.data(using: .utf8) else { return nil }
         return try? JSONDecoder().decode(TVSeerrConfiguration.self, from: data)
     }
 

@@ -201,6 +201,7 @@ enum VividCloudPreferencePolicy {
     static func commitCredential(
         _ value: String?, now: Date = Date(), writer: String,
         read: () throws -> String?, write: (String) -> Bool, delete: () -> Bool,
+        rollbackFailed: (String) -> Void = { _ in },
         persist: (VividCloudPreference) throws -> Void
     ) throws -> VividCloudPreference {
         let oldValue = try read()
@@ -209,7 +210,10 @@ enum VividCloudPreferencePolicy {
         let entry = VividCloudPreference(value: value.map { Data($0.utf8) }, modifiedAt: now, writer: writer)
         do { try persist(entry) }
         catch {
-            if let oldValue { _ = write(oldValue) } else { _ = delete() }
+            let restored = oldValue.map(write) ?? delete()
+            // A refused Connect must not become a new login on the next
+            // capture, even if Keychain refused the rollback as well.
+            if !restored, let value, value != oldValue { rollbackFailed(value) }
             throw error
         }
         return entry
@@ -868,12 +872,17 @@ final class VividCloudPreferences {
         try load()
         let name = "keychain|" + key
         let previous = entries[name]
+        let pending = PendingCredentialDeletions(keychain: keychain)
         do {
             entries[name] = try VividCloudPreferencePolicy.commitCredential(
                 value, writer: writer,
-                read: { try keychain.getChecked(key) }, write: { keychain.set($0, for: key) },
+                read: { try pending.usableChecked(key) }, write: { keychain.set($0, for: key) },
                 delete: { keychain.delete(key) },
+                rollbackFailed: { rejected in
+                    if key.hasPrefix("vivid.cloud.credential.seerr.") { pending.note(key, value: rejected) }
+                },
                 persist: { entries[name] = $0; try persist() })
+            pending.settle(key)
         } catch {
             entries[name] = previous
             throw error
@@ -915,7 +924,8 @@ final class VividCloudPreferences {
         let keys = defaultsKeys(accounts: accounts)
         let credentials = credentialKeys(accounts: accounts)
         for key in keys { values["defaults|" + key] = try encodedDefault(key) }
-        for key in credentials { values["keychain|" + key] = keychain.get(key).map { Data($0.utf8) } }
+        let pending = PendingCredentialDeletions(keychain: keychain)
+        for key in credentials { values["keychain|" + key] = pending.usable(key).map { Data($0.utf8) } }
         var eligible = Set(keys.map { "defaults|" + $0 } + credentials.map { "keychain|" + $0 })
         if !accounts.isEmpty {
             eligible.formUnion([VividCloudAccountOrder.legacyKey, VividCloudAccountOrder.fullKey])
@@ -1069,11 +1079,13 @@ final class VividCloudPreferences {
                 }
             } else if name.hasPrefix("keychain|"), credentials.contains(String(name.dropFirst(9))) {
                 let key = String(name.dropFirst(9))
-                let stored = keychain.get(key).map { Data($0.utf8) }
+                let pending = PendingCredentialDeletions(keychain: keychain)
+                let stored = pending.usable(key).map { Data($0.utf8) }
                 guard local[name] != entry || VividCloudPreferencePolicy.needsCredentialRestore(entry, stored: stored) else { continue }
                 if let value = entry.value {
                     guard let text = String(data: value, encoding: .utf8), keychain.set(text, for: key) else { throw ServerRegistryError.persistenceFailed }
                 } else if !keychain.delete(key) { throw ServerRegistryError.persistenceFailed }
+                pending.settle(key)
                 changed = true
             }
         }

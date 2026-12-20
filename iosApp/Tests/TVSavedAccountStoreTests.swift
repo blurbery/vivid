@@ -924,6 +924,93 @@ final class TVSavedAccountStoreTests: XCTestCase {
 
     // MARK: Credential sync safety
 
+    func testOneFailedReadCannotUploadAMissingUnflaggedPIN() throws {
+        let faults = KeychainFaults()
+        let rig = try makeRig(faults: faults)
+        let server = Self.siloServerID()
+        let viewer = account("viewer", serverID: server)
+        try seed([viewer], activeID: viewer.id, in: rig)
+        try saveSession(Self.session("viewer"), for: viewer, in: rig)
+        XCTAssertTrue(rig.keychain.set("pin-record", for: Self.pinAccount(viewer.id)))
+        rig.fakes.servers[server] = Self.entry(server)
+        let store = makeStore(rig)
+        XCTAssertTrue(store.renameServer(for: viewer.id, to: "Lounge"))
+        let identity = Self.identity(viewer)
+        faults.failNextRead(Self.pinAccount(viewer.id))
+        XCTAssertNil(store.uploadableCloudSnapshot()[identity])
+        XCTAssertEqual(store.uploadableCloudSnapshot()[identity]?.pinRecord, "pin-record")
+    }
+
+    func testOnlySignInsCarriedByTheSavedVaultAreRetired() {
+        let server = Self.siloServerID()
+        let viewer = account("viewer", serverID: server)
+        let member = account("member", serverID: server, siloProfileID: "child")
+        let signIns = [Self.identity(viewer): Self.later, Self.identity(member): Self.later]
+        var vault = VividCloudAccountVault()
+        func uploaded(_ householdAvailable: Bool) -> [String: Date] {
+            VividCloudAccountSync.uploadedResurrections(signIns, in: vault, householdAvailable: householdAvailable)
+        }
+        XCTAssertTrue(uploaded(true).isEmpty, "Both profiles were held back")
+        var old = Self.envelope(viewer, session: Self.session("viewer"), changedAt: Self.seededAt)
+        old.authenticatedAt = Self.seededAt
+        vault.accounts[Self.identity(viewer)] = old
+        XCTAssertTrue(uploaded(true).isEmpty, "The previous cloud copy predates the local sign-in")
+        for profile in [viewer, member] {
+            var current = Self.envelope(profile, session: Self.session(profile.username), changedAt: Self.later)
+            current.authenticatedAt = Self.later
+            vault.accounts[Self.identity(profile)] = current
+        }
+        XCTAssertEqual(uploaded(false), [Self.identity(viewer): Self.later])
+        XCTAssertEqual(uploaded(true), signIns)
+    }
+
+    func testLegacySeerrMigrationRequiresAConfirmedEmptyDestination() throws {
+        let faults = KeychainFaults()
+        let rig = try makeRig(faults: faults)
+        let legacy = "vivid.seerr.legacy"
+        let canonical = "vivid.cloud.credential.seerr.test"
+        func migrate() {
+            TVSeerrConnectionStore.migrate(legacy: legacy, canonical: canonical, keychain: rig.keychain)
+        }
+        XCTAssertTrue(rig.keychain.set("legacy", for: legacy))
+        faults.reads = [canonical]
+        migrate()
+        faults.reads = []
+        XCTAssertNil(rig.keychain.get(canonical))
+        XCTAssertEqual(rig.keychain.get(legacy), "legacy")
+        XCTAssertTrue(rig.keychain.set("current", for: canonical))
+        migrate()
+        XCTAssertEqual(rig.keychain.get(canonical), "current")
+        XCTAssertEqual(rig.keychain.get(legacy), "legacy")
+        XCTAssertTrue(rig.keychain.delete(canonical))
+        migrate()
+        XCTAssertEqual(rig.keychain.get(canonical), "legacy")
+        XCTAssertNil(rig.keychain.get(legacy))
+    }
+
+    func testFailedSeerrRollbackCannotBeCapturedAsAConnection() throws {
+        let rig = try makeRig()
+        let key = "vivid.cloud.credential.seerr.test"
+        let pending = PendingCredentialDeletions(defaults: rig.defaults, keychain: rig.keychain)
+        for old in [nil, "previous"] as [String?] {
+            if let old { XCTAssertTrue(rig.keychain.set(old, for: key)) }
+            let previous = old.map { VividCloudPreference(value: Data($0.utf8), modifiedAt: Self.seededAt, writer: "phone") }
+            XCTAssertThrowsError(try VividCloudPreferencePolicy.commitCredential(
+                "rejected", writer: "phone", read: { try rig.keychain.getChecked(key) },
+                write: { $0 == "rejected" && rig.keychain.set($0, for: key) }, delete: { false },
+                rollbackFailed: { pending.note(key, value: $0) },
+                persist: { _ in throw ServerRegistryError.persistenceFailed }))
+            XCTAssertEqual(rig.keychain.get(key), "rejected")
+            let reopened = PendingCredentialDeletions(defaults: rig.defaults, keychain: rig.keychain)
+            let observed = reopened.usable(key).map { Data($0.utf8) }
+            XCTAssertNil(observed)
+            XCTAssertEqual(VividCloudPreferencePolicy.capturedCredential(
+                "keychain|" + key, observed: observed, previous: previous, bootstrap: false, writer: "phone"), previous)
+            reopened.retry()
+            XCTAssertNil(rig.keychain.get(key))
+        }
+    }
+
     /// Finding B. Renaming a server marks the profile as changed. If its
     /// session or PIN then can't be read, uploading the profile would tell
     /// every other device to delete theirs.
@@ -1603,6 +1690,11 @@ private final class KeychainFaults: @unchecked Sendable {
     private let lock = NSLock()
     private var unreadable: Set<String> = []
     private var undeletable: Set<String> = []
+    private var nextFailure: String?
+
+    func failNextRead(_ account: String) {
+        lock.withLock { nextFailure = account }
+    }
 
     var reads: Set<String> {
         get { lock.withLock { unreadable } }
@@ -1614,8 +1706,15 @@ private final class KeychainFaults: @unchecked Sendable {
         set { lock.withLock { undeletable = newValue } }
     }
 
+    private func shouldFailRead(_ account: String) -> Bool {
+        lock.withLock {
+            if nextFailure == account { nextFailure = nil; return true }
+            return unreadable.contains(account)
+        }
+    }
+
     func read(_ query: [String: Any]) -> (OSStatus, Data?) {
-        if let account = query[kSecAttrAccount as String] as? String, reads.contains(account) {
+        if let account = query[kSecAttrAccount as String] as? String, shouldFailRead(account) {
             return (errSecInteractionNotAllowed, nil)
         }
         var result: CFTypeRef?

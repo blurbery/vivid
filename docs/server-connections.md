@@ -895,8 +895,12 @@ A device with no saved profiles leaves the order for older builds and the order 
 When a profile is deleted, Vivid removes it from the winning order without changing the date of the last move.
 Seerr, MDBList and OpenSubtitles connections change in the vault only when someone connects or disconnects.
 A connection Keychain can't return is never taken as a disconnect, and connecting or disconnecting does nothing when the current value can't be read first.
+If Keychain accepts a Seerr login but refuses both the sync record and the attempt to undo the save, Vivid marks that login for deletion.
+It keeps the rejected login out of both Seerr and iCloud, and can restore the previous connection from the sync record.
 A saved profile is left out of a sync's upload while its session or PIN can't be read, its session can't be decoded, or it counts as signed in or PIN-protected with nothing stored, so iCloud keeps its copy and other devices keep their session and PIN.
 The next sync tries again.
+Vivid builds each upload from the same checked session and PIN reads, including PINs saved before the profile had a PIN flag.
+A new sign-in still protects a profile from an older deletion until the main or household record holds that sign-in date or a later one.
 When a profile is deleted, signed out or loses its PIN on another device and Keychain refuses to delete the session or PIN here, Vivid stops using the item and retries the deletion at the next launch or sync.
 The same applies to a Simkl or Trakt sign-in that can't be deleted with its profile.
 Vivid records the item's Keychain name in the app's defaults and, if it can read the value, a SHA-256 digest of that value.
@@ -1120,7 +1124,8 @@ The app registration has no client secret, so its client ID is public; the devic
 Simkl's 7-day access token and 180-day sliding refresh token stay in this device's Keychain, scoped to the server account and profile, and are not in the iCloud vault: each refresh ends the previous access token, so devices sharing one grant would keep cutting each other off.
 Each device signs in separately.
 Tokens refresh 12 hours before they expire, or once after a 401; a refused refresh ends the local sign-in and keeps the sync checkpoint for the same Simkl account.
-Disconnect, and removing the saved account, revoke the grant (best effort) and delete the tokens.
+Disconnecting or removing the saved account deletes the tokens and tries to revoke the grant.
+If Keychain refuses deletion during account removal, Vivid stops using the tokens and retries at the next launch or sync.
 
 Simkl sync follows Simkl's activity-gated pattern.
 Each check reads `/sync/activities` first and stops there when nothing has moved.
@@ -1163,13 +1168,15 @@ Vivid's Trakt registration isn't committed.
 The `VIVID_TRAKT_CLIENT_ID` and optional `VIVID_TRAKT_CLIENT_SECRET` build settings, empty in `iosApp/Signing/Vivid.xcconfig` and `iosApp/Signing/VividTV.xcconfig` and set in the ignored `iosApp/Signing/Local.xcconfig`, reach the app as the `VividTraktClientID` and `VividTraktClientSecret` Info.plist keys.
 Refresh also sends `redirect_uri` `urn:ietf:wg:oauth:2.0:oob`, so the Trakt app must list that redirect URI.
 While the client ID is empty, `TraktApp.isAvailable` is false: the plugin and Trakt's card and notice in Settings > About > Acknowledgements are hidden, and sign-in and sync do nothing, so CI and contributor builds need no setting and don't claim to use Trakt.
-Removing a saved account still runs `TraktSyncStore.forget`, which deletes any Trakt token, sync checkpoint and cached watchlist kept for it; without a client ID the revoke request is refused before it reaches Trakt.
+Removing a saved account still runs `TraktSyncStore.forget`, which clears the sync checkpoint and cached watchlist and tries to delete the tokens.
+Without a client ID the revoke request is refused before it reaches Trakt.
 The values end up in the built app, as any native app's would, so they're kept out of the repository rather than secret from a shipped build.
 The access and refresh tokens stay in this device's Keychain, scoped to the server account and profile, and are not in the iCloud vault: Trakt replaces the refresh token on every refresh, so devices sharing one grant would keep cutting each other off.
 Each device signs in separately.
 Expiry comes from Trakt's `expires_in`, counted from `created_at` when the device's clock is within a day of it.
 Tokens refresh an hour before they expire, or once after a 401, one refresh at a time, and the new pair is saved before it's used; a refused refresh ends the local sign-in and keeps the sync checkpoint for the same Trakt account.
-Disconnect, and removing the saved account, revoke the grant through `POST /oauth/revoke` (best effort) and delete the tokens.
+Disconnecting or removing the saved account deletes the tokens and tries to revoke the grant through `POST /oauth/revoke`.
+If Keychain refuses deletion during account removal, Vivid stops using the tokens and retries at the next launch or sync.
 
 Trakt sync reads `GET /sync/last_activities` first, and reads the watchlist (`GET /sync/watchlist/movies` and `/sync/watchlist/shows`, following Trakt's pages) only on the first check or when `movies.watchlisted_at`, `shows.watchlisted_at` or `watchlist.updated_at` moved.
 A reply that's empty, or missing more than a quarter of the cached watchlist (and more than five titles), is read once more before it's used.
