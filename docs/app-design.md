@@ -584,7 +584,7 @@ Diagnostics shows the number of new reports when there are any.
 On iPhone the stage shows a miniature of the current profile’s Home over the colour of its Spotlight artwork.
 It moves up at half the list’s speed and fades as the list scrolls.
 General and Home keep the miniature above their controls, while Playback and Subtitles use a film frame to preview changes.
-The miniature and the film frame use the Home rows Vivid already holds; when a sign-in, profile switch or watched change has dropped them, Settings fills them from Home's saved snapshot or Home's own request.
+The miniature and the film frame use the Home rows Vivid already holds; when a sign-in, profile switch or watched change has dropped them, opening either one joins Home's own request for them.
 On iPad, the stage extends under a floating glass sidebar and the detail column opens on General.
 Below 700 points wide, the window uses the iPhone overview and a single navigation stack.
 Settings search on iPhone and iPad matches page titles, row titles and fixed search terms.

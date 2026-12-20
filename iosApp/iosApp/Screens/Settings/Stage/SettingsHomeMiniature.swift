@@ -14,8 +14,7 @@ enum SettingsStagePalette {
 
 /// What the Settings miniature of Home draws: this profile's own Spotlight
 /// slides, Home rows, captions and tab bar, read from what Home has already
-/// saved. When nothing is saved in memory, it falls back to Home's snapshot
-/// on disk, then joins Home's own request for its rows.
+/// saved. When nothing is saved, it joins Home's own request for its rows.
 @MainActor
 @Observable
 final class SettingsMiniatureModel {
@@ -53,8 +52,6 @@ final class SettingsMiniatureModel {
     func stop() {
         clock?.cancel()
         clock = nil
-        refill?.cancel()
-        refill = nil
     }
 
     /// Fetching Home's rows for an empty preview, at most one at a time.
@@ -62,19 +59,19 @@ final class SettingsMiniatureModel {
 
     /// Home's rows in memory go whenever the profile or server changes or a
     /// watched change drops them, and come back only when Home loads again,
-    /// which can be after Settings opens. Home's snapshot on disk fills them
-    /// first; failing that, this joins Home's request, so the preview
-    /// doesn't stay empty until Home next loads.
-    private func refillIfEmpty() {
+    /// which can be after Settings opens. This joins Home's own request, so
+    /// the preview doesn't stay empty until Home next loads. It runs to the
+    /// end even if the stage that started it goes, so the next stage (a
+    /// film frame opened meanwhile, say) gets the rows. Home's snapshot on
+    /// disk is left alone: filling from it would also restore title details
+    /// other screens dropped on purpose.
+    func refillIfEmpty() {
         guard saved.isEmpty, refill == nil else { return }
-        TVHomeMetadataCache.shared.hydrate()
-        load()
-        guard saved.isEmpty else { return }
         refill = Task { [weak self] in
             _ = try? await StartupContentPrefetcher.fetchHomeSections()
-            guard let self, !Task.isCancelled else { return }
+            guard let self else { return }
             refill = nil
-            if owners > 0 { load() }
+            load()
         }
     }
 
@@ -795,7 +792,10 @@ struct SettingsPosterPreview: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .animation(.easeInOut(duration: 0.2), value: caption)
         .accessibilityHidden(true)
-        .onAppear { model.load() }
+        .onAppear {
+            model.load()
+            model.refillIfEmpty()
+        }
     }
 }
 
@@ -889,6 +889,7 @@ struct SettingsFilmStage: ViewModifier {
             }
             .onAppear {
                 model.load()
+                model.refillIfEmpty()
                 SettingsStageHost.shared.show(content.usesStill ? .still : .canvas, height: height)
             }
             .onChange(of: height) { _, new in SettingsStageHost.shared.height = new }
