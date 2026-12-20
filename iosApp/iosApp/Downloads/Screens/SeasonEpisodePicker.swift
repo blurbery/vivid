@@ -108,13 +108,16 @@ extension DownloadScreens {
         @ViewBuilder
         private var content: some View {
             if isLoading && episodes.isEmpty {
-                VStack(spacing: 12) {
-                    ProgressView()
-                    Text("Loading episodes…")
-                        .vividFont(.caption)
-                        .foregroundStyle(Color.vividSecondaryText)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                VividLoadingDots()
+                    .frame(maxWidth: .infinity)
+                    .overlay(alignment: .bottom) {
+                        Text("Loading episodes…")
+                            .vividFont(.caption)
+                            .foregroundStyle(Color.vividSecondaryText)
+                            .alignmentGuide(.bottom) { $0[.top] - 12 }
+                    }
+                    .frame(maxHeight: .infinity)
+                    .ignoresSafeArea(.container)
             } else if episodes.isEmpty {
                 EmptyStateView(
                     icon: "film.stack",

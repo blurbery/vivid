@@ -89,13 +89,18 @@ struct MyRequestsView: View {
                 .padding(.bottom, VividTheme.largePadding)
             }
             #if os(iOS)
+            .duoRefreshLayout()
             .onDuo { $0.duoHeaderScrollContent(spacing: 8) }
             #endif
         } else if let error = model.error {
             centredOnScreen(ErrorView(state: error, onRetry: { Task { await model.load() } }))
         } else if !model.hasLoaded {
+            #if os(iOS)
+            MobilePageLoadingDots()
+            #else
             centredOnScreen(LoadingView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity))
+            #endif
         } else {
             centredOnScreen(EmptyStateView(
                 icon: "tray",

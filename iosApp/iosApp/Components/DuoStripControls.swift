@@ -109,6 +109,24 @@ extension View {
             strip?.centresOnScreen == true ? strip?.width ?? 0 : 0
         )
     }
+
+    /// Give the native refresh control the full cover width. Only the
+    /// scroll content keeps the margin for the status strip.
+    func duoRefreshLayout() -> some View {
+        onDuo { $0.modifier(DuoRefreshLayout()) }
+    }
+}
+
+private struct DuoRefreshLayout: ViewModifier {
+    @Environment(\.duoSideStrip) private var strip
+
+    func body(content: Content) -> some View {
+        let edge: Edge.Set = strip?.isInnerScreen == false
+            ? (strip?.edge == .leading ? .leading : .trailing) : []
+        content
+            .contentMargins(edge, strip?.width, for: .scrollContent)
+            .ignoresSafeArea(.container, edges: edge)
+    }
 }
 
 private struct DuoPageHeaderModifier<Header: View>: ViewModifier {
@@ -215,7 +233,7 @@ private struct DuoStripBackButtonModifier: ViewModifier {
             .navigationBarBackButtonHidden(active || backHidden)
             .background {
                 if active, let corner {
-                    DuoSwipeBackEnabler().frame(width: 0, height: 0)
+                    VividSwipeBackEnabler().frame(width: 0, height: 0)
                     DuoNavigationCornerButton(
                         corner: corner,
                         top: corner.top,
@@ -409,8 +427,8 @@ private struct DuoNavigationCornerButton: UIViewControllerRepresentable {
 }
 
 /// Hiding a page's back button also turns off the edge swipe back. Keep the
-/// swipe for pages whose back button moved into the Duo's strip.
-private struct DuoSwipeBackEnabler: UIViewControllerRepresentable {
+/// swipe when the Duo strip or detail controls supply Back.
+struct VividSwipeBackEnabler: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> Controller { Controller() }
     func updateUIViewController(_ controller: Controller, context: Context) {}
 

@@ -259,6 +259,7 @@ extension SettingsView {
             .settingsListChrome()
             .navigationTitle("")
             .toolbar { EditButton() }
+            .duoRefreshLayout()
             .refreshable { await load() }
             .sheet(item: $smartDraft) { SmartHomeEditor($0) }
             .task { await load() }

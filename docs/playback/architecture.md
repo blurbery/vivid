@@ -236,11 +236,19 @@ Movie and series detail artwork stays attached to the card edge during scrolling
 
 On iPhone and iPad, pulling down to refresh uniformly zooms the complete spotlight artwork background and keeps its top attached to the scroll viewport.
 The stretch measures against the fixed parent viewport, including the top safe area.
-Home triggers its existing refresh action on release after a 90-point pull, using a dots-only Liquid Glass pill and an accessibility Refresh action.
-Light haptics signal reaching the pull threshold and starting a user-triggered Home refresh on supported iOS devices; background refreshes do not trigger them.
-Larger white dots sit over dark-tinted Liquid Glass for clearer contrast.
-It does not attach the native refresh control, whose active inset can clip the poster at the status bar.
-It follows the pull distance back to zero without changing the refresh action or scaling the title and controls.
+The artwork follows the pull distance back to zero without scaling the title or controls.
+
+Home and Calendar use the same pull-to-refresh gesture on iPhone and iPad.
+At 90 points, a centred glass pill shows four white dots and supported devices give a selection tick.
+Releasing at or beyond that threshold starts one refresh with a medium impact.
+Pulling back below it before release hides the pill without refreshing.
+VoiceOver’s Refresh action starts the same refresh directly.
+While the page remains active, the pill stays visible until the request finishes and at least 1.5 seconds have passed since it started.
+Home keeps the pill visible even if the refresh removes the last row and replaces the scroll view with an empty page.
+Changing Calendar pages, Trending filters or profiles dismisses the previous refresh indicator.
+Calendar refreshes the selected page and hides its full-page loading dots while the pill is visible.
+Neither page attaches the native refresh control, whose active inset can clip Home’s poster at the status bar.
+Background refreshes trigger no haptics.
 
 Mobile controls remain Vivid-owned.
 Quality, Audio, Subtitles, Song, Chapters and More use scrollable anchored popovers.

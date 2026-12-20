@@ -1,11 +1,65 @@
 import SwiftUI
 
-/// Small glass dots shown while a page refreshes in the background.
-struct RefreshStatusPill: View {
-    /// Keeps the indicator up long enough to read as a refresh, not a flicker.
-    static let minimumVisibleDuration: TimeInterval = 1.5
+#if os(iOS)
+enum PageRefreshState {
+    case idle, armed, refreshing
+}
 
-    var compactGlass: Bool = false
+/// Only a deliberate drag can arm a refresh. Pulling back before release
+/// cancels it. VoiceOver can start the same request without dragging.
+struct PagePullToRefresh: ViewModifier {
+    @Binding var state: PageRefreshState
+    @State private var phase: ScrollPhase = .idle
+
+    func body(content: Content) -> some View {
+        content
+            .scrollBounceBehavior(.always, axes: .vertical)
+            .onScrollGeometryChange(for: Bool.self) { geometry in
+                -(geometry.contentOffset.y + geometry.contentInsets.top) >= 90
+            } action: { _, pastThreshold in
+                guard phase == .interacting, state != .refreshing else { return }
+                state = pastThreshold ? .armed : .idle
+            }
+            .onScrollPhaseChange { oldPhase, newPhase in
+                phase = newPhase
+                guard state == .armed, oldPhase == .interacting else { return }
+                state = newPhase == .tracking ? .idle : .refreshing
+            }
+            .sensoryFeedback(.selection, trigger: state) { _, next in next == .armed }
+            .sensoryFeedback(.impact(weight: .medium), trigger: state) { _, next in next == .refreshing }
+            .accessibilityAction(named: Text("Refresh")) {
+                guard state == .idle else { return }
+                state = .refreshing
+            }
+            .onDisappear {
+                if state == .armed { state = .idle }
+            }
+    }
+}
+
+/// Keep the request and the minimum display time alive when Home replaces
+/// its scroll view with an empty or error state.
+struct PageRefreshTask: ViewModifier {
+    @Binding var state: PageRefreshState
+    let onRequest: @MainActor () async -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .task(id: state) { [state] in
+                guard state == .refreshing, !Task.isCancelled else { return }
+                let start = ContinuousClock.now
+                await onRequest()
+                try? await Task.sleep(until: start + .milliseconds(1500), clock: .continuous)
+                guard !Task.isCancelled else { return }
+                self.state = .idle
+            }
+            .onDisappear { state = .idle }
+    }
+}
+
+/// Home and Calendar centre the pill independently of the Duo's status strip.
+struct RefreshStatusPill: View {
+    let state: PageRefreshState
 
     var body: some View {
         VividLoadingDots(compact: true, dotDiameter: 6)
@@ -16,9 +70,16 @@ struct RefreshStatusPill: View {
             .vividGlass(in: Capsule(), tint: Color.black.opacity(0.35))
             .environment(\.colorScheme, .dark)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text("Refreshing"))
+            .accessibilityLabel(state == .armed ? Text("Refresh") : Text("Refreshing"))
+            .frame(maxWidth: .infinity)
+            .ignoresSafeArea(.container, edges: .horizontal)
+            .padding(.top, 64)
+            .allowsHitTesting(false)
+            .transition(.move(edge: .top).combined(with: .opacity))
+            .zIndex(2)
     }
 }
+#endif
 
 /// Shown over cached content while the server can't be reached.
 struct ServerUnreachablePill: View {

@@ -20,18 +20,31 @@ struct VividLoadingDots: View {
     var dotDiameter: CGFloat? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var widthClass
+    #endif
+
     var body: some View {
+        #if os(iOS)
+        let scale: CGFloat = compact ? 1 : (widthClass == .regular ? 0.75 : 0.5)
+        let midpoint = 0.0
+        #else
+        let scale: CGFloat = 1
+        let midpoint = 1.0
+        #endif
+        let diameter = dotDiameter ?? (compact ? 4 : 12 * scale)
+        let travel: CGFloat = compact ? 6 : 18 * scale
         TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { timeline in
-            HStack(spacing: compact ? 4 : 16) {
+            HStack(spacing: compact ? 4 : 16 * scale) {
                 ForEach(0..<4, id: \.self) { index in
                     let phase = timeline.date.timeIntervalSinceReferenceDate * 2 * .pi / 1.1 - Double(index) * 0.65
                     Circle()
                         .fill(.primary)
-                        .frame(width: dotDiameter ?? (compact ? 4 : 12), height: dotDiameter ?? (compact ? 4 : 12))
-                        .offset(y: reduceMotion ? 0 : -CGFloat((sin(phase) + 1) / 2) * (compact ? 6 : 18))
+                        .frame(width: diameter, height: diameter)
+                        .offset(y: reduceMotion ? 0 : -CGFloat((sin(phase) + midpoint) / 2) * travel)
                 }
             }
-            .frame(height: compact ? 20 : 48)
+            .frame(height: compact ? 20 : 48 * scale)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Loading")
