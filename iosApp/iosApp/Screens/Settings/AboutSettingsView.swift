@@ -281,6 +281,7 @@ private struct VividContactSettingsView: View {
                               || message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
+        .settingsListSideMargins()
         .settingsListChrome().navigationTitle("")
         .alert("Mail unavailable", isPresented: $mailUnavailable) {
             Button("OK", role: .cancel) {}

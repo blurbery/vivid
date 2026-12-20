@@ -229,10 +229,14 @@ extension SettingsView {
                 }
             }
             .listSectionSpacing(0)
+            .settingsListSideMargins()
             .settingsListChrome()
             .settingsHomeStage(rowsAt: previewRow)
             .navigationTitle("")
-            .duoRefreshLayout()
+            // No `duoRefreshLayout()`: beside the Duo's strip it set the
+            // list's margin to the strip's width, which left the panels
+            // touching the strip. The list keeps its own margins, as the
+            // Settings list does.
             .refreshable { await load() }
             .navigationDestination(item: $smartDraft) { SmartHomeEditor($0) }
             .task { await load() }

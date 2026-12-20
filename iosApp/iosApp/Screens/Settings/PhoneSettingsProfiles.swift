@@ -188,12 +188,19 @@ extension View {
     }
 
     func settingsFormChrome() -> some View {
-        modifier(SettingsFormSideMargins())
+        settingsListSideMargins()
             .settingsListChrome()
             .listSectionSpacing(24)
             .scrollIndicators(.hidden)
             .contentMargins(.bottom, 48, for: .scrollContent)
             .navigationTitle("")
+    }
+
+    /// For a settings `List` (apply before `settingsListChrome()`): keeps
+    /// its panels 20 points inside the safe area, beside the iPhone Duo's
+    /// side strip and Settings sidebar too.
+    func settingsListSideMargins() -> some View {
+        modifier(SettingsFormSideMargins())
     }
 }
 

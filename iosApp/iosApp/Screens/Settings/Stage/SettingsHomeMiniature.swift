@@ -68,7 +68,18 @@ final class SettingsMiniatureModel {
     func refillIfEmpty() {
         guard saved.isEmpty, refill == nil else { return }
         refill = Task { [weak self] in
-            _ = try? await StartupContentPrefetcher.fetchHomeSections()
+            // A watched change or profile switch can cut Home's request off
+            // mid-way; ask once more, for whichever profile is current then.
+            for _ in 0..<2 {
+                do {
+                    _ = try await StartupContentPrefetcher.fetchHomeSections()
+                    break
+                } catch is CancellationError {
+                    continue
+                } catch {
+                    break
+                }
+            }
             guard let self else { return }
             refill = nil
             load()
@@ -889,7 +900,8 @@ struct SettingsFilmStage: ViewModifier {
             }
             .onAppear {
                 model.load()
-                model.refillIfEmpty()
+                // Subtitles draws its own scene and never uses Home's rows.
+                if content.usesStill { model.refillIfEmpty() }
                 SettingsStageHost.shared.show(content.usesStill ? .still : .canvas, height: height)
             }
             .onChange(of: height) { _, new in SettingsStageHost.shared.height = new }

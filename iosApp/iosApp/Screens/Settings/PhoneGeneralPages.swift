@@ -371,7 +371,7 @@ extension SettingsView {
                             .homeSettingsRow()
                         }
                         if MediaRequestsSource.isAvailable {
-                            HomeSettingsLink(title: Text("My Requests"), divided: silo != nil) { MyRequestsView().duoStripBackButton() }
+                            HomeSettingsLink(title: Text("My Requests"), divided: silo != nil) { MyRequestsView().duoStripBackButton().settingsBesideSidebar() }
                         }
                     }
                 }

@@ -44,6 +44,8 @@ struct MyRequestsView: View {
             .navigationDestination(item: $opened) { title in
                 RequestDetailView(mediaType: title.mediaType, tmdbId: title.tmdbId)
                     .duoStripBackButton()
+                    // Clear of the Duo's Settings sidebar when opened from Settings.
+                    .settingsBesideSidebar()
             }
             #endif
             .task(id: MediaRequestsSource.identity) { await model.load() }

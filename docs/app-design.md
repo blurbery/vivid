@@ -603,6 +603,7 @@ Profiles appears when other profiles are saved, and Add Profile appears while th
 On the [iPhone Duo](#iphone-duo), the side strip can hold the account controls.
 They stay under the X when the keyboard opens; a column too long for the space left runs under the keyboard.
 Settings pages keep their panels 20 points clear of the side strip and of the inner screen's Settings sidebar.
+Pages from elsewhere in the app opened inside Settings, such as My Requests, a request's page and Add Server, sit to the right of that sidebar.
 Settings > Profiles lists the saved profiles, marks the current one with a tick and offers Search All Profiles when there’s more than one (see [Other saved profiles](server-connections.md#other-saved-profiles)).
 Renaming a server in Settings > Servers changes its name for that profile only (see [Rename Server](server-connections.md#saved-accounts-on-apple-tv-iphone-and-ipad)).
 Profile rows use an explicit editor destination: the signed-in or a signed-out profile opens that saved account, while Add Profile opens a new-account form.
