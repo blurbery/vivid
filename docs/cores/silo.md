@@ -265,7 +265,8 @@ A running engine exposes the server's direct listener as a loopback HTTP gateway
 A plan on the direct path has its relative stream URL resolved against that gateway instead of the server address, with the same headers, so the stream, an HLS playlist and its segments, subtitle files and font bundles all go through it.
 Because the plan's URL is relative, the saved address's path prefix is gone before the request reaches the gateway, as Silo's contract requires.
 For original files, Vivid’s [managed reader](player-engine.md) requests ranges through this gateway unless the reader is disabled.
-A gateway 421 stops new speculative requests and reaches Lucid when it reads up to the failed range.
+A gateway 421 stops new speculative requests.
+Lucid receives a read error when it reaches the failed range.
 The secret path segment and the bound loopback address keep other apps out; the account's bearer and profile headers travel in clear over loopback only.
 API calls, artwork, scrub previews, theme music and the realtime socket stay on the server address.
 

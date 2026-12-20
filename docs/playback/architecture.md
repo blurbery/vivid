@@ -817,7 +817,7 @@ The player then opens the plan's stream through a loopback gateway, `http://127.
 A gateway that has stopped gives no request, which the load treats as a failed open.
 
 For an original file, a gateway 421 stops new speculative requests.
-The reader hands Lucid the valid bytes before that range, then reports the error at the gap without retrying the gateway.
+The reader hands Lucid the valid bytes before that range, then reports a read error at the gap without retrying the gateway.
 The player can keep playing buffered media until the failure reaches it.
 
 Three things differ while a plan is on the direct path:

@@ -21,12 +21,15 @@ This guide is the reference for the app side: how the framework is loaded, the C
 
 A Silo server can serve media to a signed-in device straight over UDP, without its reverse proxy.
 The server's client contract (its Direct Connections API document) asks a native client to run an engine that registers with the server's coordination service, finds a direct UDP path to the API host, and carries media requests over it as HTTP/3.
-VDC is that engine, with one addition: a loopback HTTP/1.1 gateway, so FFmpeg and libmpv read from an ordinary `http://127.0.0.1:<port>/...` address.
+VDC is that engine, with one addition: a loopback HTTP/1.1 gateway, so the player can read from an ordinary `http://127.0.0.1:<port>/...` address.
 
 ```text
-player (FFmpeg, libmpv)  --HTTP/1.1, loopback-->  VDC gateway  --HTTP/3 over the direct UDP path-->  Silo API host
+player (URLSession or Lucid)  --HTTP/1.1, loopback-->  VDC gateway  --HTTP/3 over the direct UDP path-->  Silo API host
 app (Swift)  --C API-->  VDC  --HTTPS, system trust-->  Silo coordination service (registration, netmap, signaling)
 ```
+
+Vivid’s managed reader uses URLSession for original files.
+Lucid reads other streams and handles files when the managed reader is disabled.
 
 The app keeps everything the contract leaves to the client: reading the capability document, enrolling the device, renewing the ticket, choosing `media_transport`, and replanning on a `421`.
 VDC never holds an access token or a cookie.
