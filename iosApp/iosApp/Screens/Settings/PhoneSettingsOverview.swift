@@ -127,6 +127,7 @@ extension SettingsView {
         .task { await model.load() }
         .task { await countUnsentReports() }
         .onAppear { miniature.start() }
+        .onDisappear { miniature.release() }
         .onReceive(NotificationCenter.default.publisher(for: AppHealthStore.didChange)) { _ in
             Task { await countUnsentReports() }
         }

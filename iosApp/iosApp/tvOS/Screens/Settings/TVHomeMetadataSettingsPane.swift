@@ -10,7 +10,10 @@ struct TVHomeMetadataSettingsPane: View {
         VStack(alignment: .leading, spacing: TVSettingsLayout.scaled(12)) {
             TVSettingsGroup {
                 ForEach(cache.statuses) { status in
-                    TVHomeMetadataStatusRow(status: status) { cache.clear(status.id) }
+                    TVHomeMetadataStatusRow(status: status) {
+                        cache.clear(status.id)
+                        SettingsMiniatureModel.shared.forgetCached(status.id)
+                    }
                 }
             }
             TVSettingsFooter("Spotlight and your enabled Home rows are saved on this Apple TV for the current server and profile. Each row keeps up to 20 items; Spotlight keeps up to 10 slides.")

@@ -12,6 +12,8 @@ struct SettingsView: View {
     @State var overviewScroll: CGFloat = 0
     @State var searchText = ""
     @State var splitSelection: SettingsSplitSelection = .page(.general)
+    /// Counts choices in the iPad sidebar, so choosing the open page again resets it.
+    @State var splitChoice = 0
     @Environment(\.settingsClose) var settingsClose
     @Environment(\.settingsDuoSelection) var duoSelection
     @Environment(\.duoSideStrip) var duoSideStrip

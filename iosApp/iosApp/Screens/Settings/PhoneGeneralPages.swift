@@ -360,7 +360,7 @@ extension SettingsView {
                         if let silo {
                             LabeledContent("Silo Requests") {
                                 HStack(spacing: 6) {
-                                    if silo != .checking {
+                                    if silo.showsLight {
                                         Circle().fill(silo == .configured ? Color.green : Color.red)
                                             .frame(width: 8, height: 8).accessibilityHidden(true)
                                     }
@@ -575,7 +575,10 @@ extension SettingsView {
                                 caption(status).font(.caption).foregroundStyle(SettingsStagePalette.secondary)
                             }
                             Spacer(minLength: 0)
-                            Button { cache.clear(status.id) } label: {
+                            Button {
+                                cache.clear(status.id)
+                                SettingsMiniatureModel.shared.forgetCached(status.id)
+                            } label: {
                                 Image(systemName: "trash")
                                     .font(.system(size: 20))
                                     .frame(width: 44, height: 44)

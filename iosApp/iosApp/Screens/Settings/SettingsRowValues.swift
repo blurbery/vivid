@@ -26,25 +26,32 @@ enum SettingsRowValues {
     /// light on the Requests page.
     enum SiloRequestsStatus {
         case configured, notConfigured, checking
+        /// The check itself failed, so whether Silo takes requests isn't known.
+        case unchecked
 
         var label: String {
             switch self {
             case .configured: String(localized: "Configured")
             case .notConfigured: String(localized: "Not configured")
             case .checking: String(localized: "Checking…")
+            case .unchecked: String(localized: "Couldn’t check", comment: "Settings > Requests: Silo's request check failed, so Vivid doesn't know whether it takes requests")
             }
         }
+
+        /// Green or red only for an answer; no light while checking or after a failed check.
+        var showsLight: Bool { self == .configured || self == .notConfigured }
     }
 
     /// Nil for a profile that isn't on Silo, which has no such service.
     /// Green only when Silo has requests on, set up and allowed for this
-    /// profile; still checking shows no light.
+    /// profile; still checking, or a check that failed, shows no light.
     static func siloRequestsStatus(availability: RequestsFeatureStore.Availability, isSilo: Bool) -> SiloRequestsStatus? {
         guard isSilo else { return nil }
         switch availability {
         case .usable: return .configured
         case .unknown: return .checking
-        default: return .notConfigured
+        case .failed: return .unchecked
+        case .unavailable, .denied: return .notConfigured
         }
     }
 

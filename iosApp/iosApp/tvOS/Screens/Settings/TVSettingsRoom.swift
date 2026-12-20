@@ -40,6 +40,9 @@ final class TVSettingsRoomModel {
 
     @ObservationIgnored private var pictures: [(pane: UUID, picture: Picture)] = []
     @ObservationIgnored private var requested: Source?
+    /// False once the lookup for `requested` was cancelled, so asking for the
+    /// same picture again looks it up again rather than keeping the old room.
+    @ObservationIgnored private var requestIsLive = false
     @ObservationIgnored private var layerCount = 0
 
     private static let duration = 0.9
@@ -86,8 +89,9 @@ final class TVSettingsRoomModel {
     }
 
     func show(_ source: Source?, animated: Bool) async {
-        guard source != requested else { return }
+        guard source != requested || !requestIsLive else { return }
         requested = source
+        requestIsLive = true
         var colour: Color?
         switch source {
         case .spotlight(let raw):
@@ -98,6 +102,12 @@ final class TVSettingsRoomModel {
             colour = Self.sceneColour
         case nil:
             break
+        }
+        // A cancelled lookup applies nothing, and the next request for the
+        // same picture starts a fresh one.
+        if Task.isCancelled {
+            if requested == source { requestIsLive = false }
+            return
         }
         guard requested == source, colour != tint else { return }
         withAnimation(animated ? .easeInOut(duration: Self.duration) : nil) {

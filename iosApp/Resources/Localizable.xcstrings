@@ -25017,6 +25017,42 @@
         }
       }
     },
+    "Couldn’t check" : {
+      "comment" : "Settings > Requests: Silo's request check failed, so Vivid doesn't know whether it takes requests",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Konnte nicht geprüft werden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha podido comprobar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de vérifier"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "確認できませんでした"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法检查"
+          }
+        }
+      }
+    },
     "Couldn’t clear a deleted account’s cache. Vivid will retry on the next sync." : {
       "extractionState" : "manual",
       "localizations" : {

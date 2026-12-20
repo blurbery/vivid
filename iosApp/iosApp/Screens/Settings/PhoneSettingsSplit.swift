@@ -11,6 +11,13 @@ extension EnvironmentValues {
 }
 
 /// What the Settings sidebar has selected.
+/// The detail stack's identity: a new choice in the sidebar, even of the
+/// page already open, starts that page again from its first screen.
+struct SettingsSplitStackID: Hashable {
+    let selection: SettingsSplitSelection?
+    let choice: Int
+}
+
 enum SettingsSplitSelection: Hashable {
     case page(SettingsDestination)
     case account(String)
@@ -48,7 +55,7 @@ extension SettingsView {
                     NavigationStack {
                         splitDetail
                     }
-                    .id(splitSelection)
+                    .id(SettingsSplitStackID(selection: splitSelection, choice: splitChoice))
                     .transition(.opacity)
                     // The page sits beside the sidebar; its stage reaches
                     // back under it by this much.
@@ -56,7 +63,7 @@ extension SettingsView {
                     .padding(.leading, sidebarWidth + 10)
                     SettingsSidebarUnderlay(inset: sidebarWidth + 10)
                     SettingsSidebar(selection: $splitSelection, searchText: $searchText, unsentReports: unsentReports,
-                                    close: settingsClose)
+                                    close: settingsClose, onChoose: { splitChoice += 1 })
                         .frame(width: sidebarWidth)
                         .padding(.leading, 10)
                         .padding(.vertical, 10)
@@ -95,6 +102,9 @@ struct SettingsSidebar: View {
     let close: (() -> Void)?
     /// Beside the iPhone Duo's side strip, which already shows the profiles.
     var profilesOnly = false
+    /// Called on every choice, including the one already selected, so the
+    /// page beside the sidebar can go back to its first screen.
+    var onChoose: () -> Void = {}
 
     @State private var store = TVSavedAccountStore.shared
 
@@ -176,7 +186,7 @@ struct SettingsSidebar: View {
 
     private func row(_ target: SettingsSplitSelection, title: Text, value: Text?,
                      @ViewBuilder leading: () -> some View) -> some View {
-        Button { selection = target } label: {
+        Button { selection = target; onChoose() } label: {
             HStack(spacing: 12) {
                 leading()
                 title.font(.system(size: 17)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
@@ -209,7 +219,7 @@ struct SettingsSidebar: View {
             .padding(.top, 30)
         } else {
             ForEach(hits) { hit in
-                Button { selection = .page(hit.page) } label: {
+                Button { selection = .page(hit.page); onChoose() } label: {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(verbatim: hit.title).font(.system(size: 17))
                         if !hit.isPage {

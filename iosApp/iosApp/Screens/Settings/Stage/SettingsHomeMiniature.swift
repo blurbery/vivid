@@ -23,10 +23,15 @@ final class SettingsMiniatureModel {
     static let shared = SettingsMiniatureModel()
 
     private var clock: Task<Void, Never>?
+    /// How many stages on screen use the slides. The clock runs only while
+    /// at least one does, so it stops when Settings closes.
+    private var owners = 0
 
     /// Loads what Home has saved and moves the Spotlight on every six
     /// seconds, as Home does. With Reduce Motion it stays on one slide.
+    /// Each `start()` is matched by a `release()` when its stage goes.
     func start() {
+        owners += 1
         load()
         guard clock == nil, !UIAccessibility.isReduceMotionEnabled else { return }
         clock = Task { [weak self] in
@@ -38,12 +43,23 @@ final class SettingsMiniatureModel {
         }
     }
 
+    func release() {
+        owners = max(0, owners - 1)
+        if owners == 0 { stop() }
+    }
+
     func stop() {
         clock?.cancel()
         clock = nil
     }
 
-    private(set) var sections: [ResolvedSection] = []
+    /// Home's saved rows, less any Home Cache cleared while they were shown.
+    var sections: [ResolvedSection] { saved.filter { !cleared.contains($0.id) } }
+    private var saved: [ResolvedSection] = []
+    /// Home Cache entries cleared since `saved` was read. They stay out of
+    /// the preview until Home saves rows again.
+    private var cleared: Set<String> = []
+    private var clearedFrom: [ResolvedSection]?
     /// Which Spotlight slide is on show. Moves on every six seconds.
     private(set) var slideIndex = 0
 
@@ -51,12 +67,25 @@ final class SettingsMiniatureModel {
         // The cache is cleared when the profile or server changes, so a miss
         // means this profile has no saved Home yet: show nothing rather than
         // the previous profile's rows.
-        sections = ResponseCache.shared.get(CacheKey.homeSections, as: SectionsResponse.self)?.sections ?? []
+        let fresh = ResponseCache.shared.get(CacheKey.homeSections, as: SectionsResponse.self)?.sections ?? []
+        if fresh != clearedFrom {
+            cleared = []
+            clearedFrom = nil
+        }
+        saved = fresh
+    }
+
+    /// Home Cache cleared one entry: the Spotlight or one row. The preview
+    /// drops it at once rather than showing what was just cleared.
+    func forgetCached(_ id: String) {
+        if clearedFrom == nil { clearedFrom = saved }
+        cleared.insert(id)
     }
 
     /// The Spotlight's slides, or none when the Spotlight is hidden.
     var slides: [TVHomeSpotlightSlide] {
-        TVHomeSpotlightPreferences.shared.slides(from: sections.filter { !$0.items.isEmpty })
+        guard !cleared.contains(TVHomeMetadataCache.spotlightID) else { return [] }
+        return TVHomeSpotlightPreferences.shared.slides(from: sections.filter { !$0.items.isEmpty })
     }
 
     var slide: TVHomeSpotlightSlide? {
@@ -675,7 +704,10 @@ struct SettingsPageStage: ViewModifier {
                 SettingsStageHost.shared.show(.glow, height: height)
             }
             .onChange(of: height) { _, new in SettingsStageHost.shared.height = new }
-            .onDisappear { SettingsStageHost.shared.hide(.glow) }
+            .onDisappear {
+                model.release()
+                SettingsStageHost.shared.hide(.glow)
+            }
     }
 }
 

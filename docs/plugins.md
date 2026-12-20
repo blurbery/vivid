@@ -194,7 +194,6 @@ Vivid sends your finished movies and episodes to it and keeps your watchlist in 
 </table>
 
 This works with Silo, Emby and Jellyfin on iPhone, iPad and Apple TV.
-The Emby and Jellyfin logos on the MDBList page show that MDBList also works with those servers.
 Vivid itself only connects to MDBList.
 
 ### What it doesn't do

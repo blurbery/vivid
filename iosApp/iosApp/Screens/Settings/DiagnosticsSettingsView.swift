@@ -384,6 +384,15 @@ private struct DiagnosticsSendButton: View {
 
     var body: some View {
         DiagnosticsSendRow(title: title, status: status, disabled: reports.isEmpty, action: send)
+            // A finished result describes what was sent. Once the reports or
+            // the note change, it no longer does; a send in flight keeps its
+            // status and its guard until it finishes.
+            .onChange(of: reports) { clearFinishedStatus() }
+            .onChange(of: note) { clearFinishedStatus() }
+    }
+
+    private func clearFinishedStatus() {
+        if !status.isSending { status = .idle }
     }
 
     private func send() {

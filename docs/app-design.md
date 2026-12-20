@@ -510,8 +510,8 @@ Each poster opens the collection's page.
 Show Home Sections restores server rows only.
 To show a hidden saved library row, open Home Sections in Settings.
 The list, automatic choice, caching and saved choices are the same as on [Apple TV](apple-tv-browsing.md#collections-row).
-Settings > Home > Collections has a Show on Home toggle, a preview of the chosen posters five across, the collections A to Z, skipping a leading The, A or An (on Silo, the profile's own first) in scrolling carousels of 20 small posters (posters only; VoiceOver reads each name), and Reset to Automatic.
-Tap a carousel poster to add it or remove it.
+Settings > Home > Collections has a Show on Home toggle, a preview of the chosen posters five across, then All Collections, a grid of every collection's poster and name A to Z, skipping a leading The, A or An, with personal and server collections together, and Reset to Automatic.
+Tap a collection in the grid to add it or remove it.
 Touch and hold a preview poster to make the posters wobble and keep dragging to move it, as with Studios & Networks; − removes a poster while they wobble, and VoiceOver offers Move earlier and Move later.
 The wobble honours Reduce Motion.
 
@@ -642,7 +642,8 @@ Emby and Jellyfin also offer Episodes to Keep.
 Under Clean-Up, Keep Watched Downloads controls whether the Downloads tab suggests removing finished items.
 Used counts only the active profile’s downloads from the current server.
 
-Requests shows a My Requests row first whenever the account has a request source, including a Silo account whose server handles requests itself, then the Seerr connection.
+On a Silo profile, Requests starts with a Silo Requests row, above My Requests: a green light and Configured when the server takes requests for the profile, a red light and Not configured when it doesn't, Checking… while Vivid asks, and Couldn’t check, with no light, when the check fails.
+Requests shows a My Requests row whenever the account has a request source, including a Silo account whose server handles requests itself, then the Seerr connection.
 On a Silo profile whose server takes requests itself, a line under the Seerr connection says requests go to that server and Seerr is used only when Vivid can’t confirm that the server takes requests; on a profile the server refuses, it says the server doesn't let this profile make requests.
 General contains Language, Posters and Tab Bar.
 Apple TV adds Appearance with Theme Mode after Language.

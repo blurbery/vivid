@@ -44,7 +44,7 @@ struct TVSeerrSettingsPane: View {
                 TVSettingsGroup {
                     if let silo {
                         TVSettingsInfoRow(title: "Silo Requests", value: silo.label,
-                                          dot: silo == .checking ? nil : silo == .configured ? .green : .red)
+                                          dot: !silo.showsLight ? nil : silo == .configured ? .green : .red)
                     }
                     if MediaRequestsSource.isAvailable {
                         Button { router.navigate(to: .myRequests) } label: {

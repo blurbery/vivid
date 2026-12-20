@@ -218,7 +218,7 @@ Keep looking continues a search that paused after a batch, and Start Over repeat
   Press Play/Pause to remove it instead; Menu leaves arrange mode.
   The wobble honours Reduce Motion.
   Six to 20 brands can be picked.
-  While Show on Home is on, Done stays dimmed until the required number are chosen (six, or every brand that matches when fewer than six do), and Menu shows an alert saying how many more to choose (or to turn off Show on Home) instead of leaving, as iPhone and iPad hide Back until then.
+  While Show on Home is on and fewer than the required number are chosen (six, or every brand that matches when fewer than six do), Menu shows an alert saying how many more to choose (or to turn off Show on Home) instead of leaving, as iPhone and iPad hide Back until then; with enough chosen, Menu leaves the page.
   The preview shows six at a time and scrolls sideways, keeping a picked-up tile in view as it moves.
   Tiles that can't be picked (20 are already chosen, or a brand has fewer than six matches) are dimmed but still take focus and do nothing when selected, so every pick grid stays reachable even when none of its brands can be chosen.
   The pick grids aren't lazy, so Down from the networks always reaches the studio tiles instead of skipping to Reset to Automatic, and each row aligns at the top.

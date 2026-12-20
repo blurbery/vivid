@@ -305,7 +305,10 @@ struct TVSettingsContextPane: View {
         .onChange(of: kind?.roomPicture, initial: true) { _, picture in
             TVSettingsRoomModel.shared.show(picture, in: paneID)
         }
-        .onDisappear { TVSettingsRoomModel.shared.show(nil, in: paneID) }
+        .onDisappear {
+            SettingsMiniatureModel.shared.release()
+            TVSettingsRoomModel.shared.show(nil, in: paneID)
+        }
     }
 }
 
@@ -363,6 +366,9 @@ struct TVSettingsRowLabel: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        // Beside the pane the description is drawn in the pane, which
+        // VoiceOver skips, so the row reads it as its hint instead.
+        .accessibilityHint(hasPane ? detail ?? Text(verbatim: "") : Text(verbatim: ""))
         .preference(key: TVSettingsRowInfoKey.self, value: TVSettingsRowInfo(key: key, title: title, detail: detail))
     }
 

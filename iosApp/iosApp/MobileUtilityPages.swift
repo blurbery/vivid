@@ -86,10 +86,18 @@ struct MobileSettingsPage: View {
     @State private var duoSelection: SettingsSplitSelection = .page(.general)
     @State private var duoSearch = ""
     @State private var duoUnsentReports = 0
+    /// Counts choices in the Duo sidebar, so choosing the open page again resets it.
+    @State private var duoChoice = 0
 
     /// The iPhone Duo opened flat and turned sideways: a glass list of the
     /// pages beside the page itself.
     private var duoTwoColumns: Bool { PhoneDuo.isDuo && duoSideStrip?.isInnerScreen == true }
+
+    private func countDuoUnsentReports() async {
+        duoUnsentReports = await Task.detached(priority: .utility) {
+            AppHealthSendState.unsent(in: AppHealthStore.shared.reports()).count
+        }.value
+    }
     /// The sidebar's width with its margins.
     private static let duoSidebarInset: CGFloat = 12 + 296
 
@@ -120,8 +128,9 @@ struct MobileSettingsPage: View {
                         .environment(\.settingsClose, onDismiss)
                 }
                 // Choosing a page in the sidebar starts its side again
-                // from that page's first screen.
-                .id(duoTwoColumns ? duoSelection : nil)
+                // from that page's first screen. Unfolding or rotating keeps
+                // the stack, so a page that's open stays open.
+                .id(SettingsSplitStackID(selection: nil, choice: duoChoice))
                 .environment(\.settingsDuoSelection, duoTwoColumns ? duoSelection : nil)
                 .environment(\.settingsContentInset, duoTwoColumns ? Self.duoSidebarInset : 0)
                 .modifier(MobileTopScrollEdgeModifier())
@@ -136,6 +145,7 @@ struct MobileSettingsPage: View {
                         // whatever page is open.
                         PhoneSavedProfilesScreen.AccountCards(layout: .strip) { accountID in
                             duoSelection = accountID.map(SettingsSplitSelection.account) ?? .addProfile
+                            duoChoice += 1
                         }
                         .frame(width: 2 * PhoneDuo.ControlCorner.centreFromEdge)
                         .padding(.top, strip.controlsTop + PhoneDuo.stripControlWidth + 14)
@@ -147,14 +157,14 @@ struct MobileSettingsPage: View {
                 .overlay(alignment: .topLeading) {
                     if duoTwoColumns {
                         SettingsSidebar(selection: $duoSelection, searchText: $duoSearch,
-                                        unsentReports: duoUnsentReports, close: nil, profilesOnly: true)
+                                        unsentReports: duoUnsentReports, close: nil, profilesOnly: true,
+                                        onChoose: { duoChoice += 1 })
                             .frame(width: 296)
                             .padding(.leading, 12)
                             .padding(.vertical, 12)
-                        .task {
-                            duoUnsentReports = await Task.detached(priority: .utility) {
-                                AppHealthSendState.unsent(in: AppHealthStore.shared.reports()).count
-                            }.value
+                        .task { await countDuoUnsentReports() }
+                        .onReceive(NotificationCenter.default.publisher(for: AppHealthStore.didChange)) { _ in
+                            Task { await countDuoUnsentReports() }
                         }
                     }
                 }

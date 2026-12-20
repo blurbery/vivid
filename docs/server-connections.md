@@ -154,7 +154,7 @@ In Settings the server follows the profile's role, Admin or User, for example �
 Silo reports the account's role, and Emby and Jellyfin report whether the user is a server administrator.
 A profile saves its role whenever its session is saved, so one Vivid hasn't signed in to since shows only its server until then.
 Who’s watching puts the profiles on an arc on iPhone, iPad and Apple TV, with the chosen one in the centre inside a white ring and Add Profile as the last place (see [App Design](app-design.md)).
-The ring marks the centre profile, not the signed-in account; a ring highlights the signed-in account on the profile cards in Settings on iPhone and iPad, and Settings > Profiles ticks it.
+The ring marks the centre profile, not the signed-in account; on iPhone and iPad the Settings overview shows the signed-in profile as its own row, and Settings > Profiles ticks it.
 Selecting an inactive saved account switches sessions, while selecting the active one opens its account settings.
 
 On Apple TV, native tvOS users retain separate server lists, login credentials and saved-account selections.
@@ -469,9 +469,9 @@ Choosing a profile with a PIN asks for it; cancelling that PIN prompt returns to
   Whenever a Silo card shows its profile name, its account settings show that name as Profile above the Username used to sign in.
 - Sign In and Update Login on a card keep its profile and never ask which one to use.
   A signed-out household member's card can sign in again with [Device Sign-In](cores/silo.md#device-sign-in), approved by the same Silo account, without a password.
-- In a signed-in Silo card's account settings, Household → Search for Accounts shows “Searching for accounts”, then lists that account's profiles that aren't on this device yet, each with Add underneath.
+- In a signed-in Silo card's account settings, Household → Search for Accounts shows “Searching for accounts”, then lists that account's profiles that aren't on this device yet, each with Add: beside the name on iPhone and iPad, under the picture on Apple TV.
   Choosing one adds its card, and it leaves the list.
-  While it's being added, its picture dims under small loading dots, compact on Apple TV too so they fit inside the picture.
+  While it's being added, small loading dots take Add's place on iPhone and iPad; on Apple TV its picture dims under compact loading dots that fit inside the picture.
   No password is needed: Vivid starts a device sign-in, approves it with the signed-in session and saves the new session, so every card keeps its own session and signing one out never signs out another.
   A profile with a PIN asks for it first.
   The current card stays signed in.
@@ -1243,7 +1243,7 @@ It applies to that revision and does not establish every live account, quota, su
 
 ## Availability alerts
 
-On iPhone and iPad, including iPhone Duo, Vivid checks the current profile’s server for playable copies when you opt in under Settings > General > Calendar.
+On iPhone and iPad, including iPhone Duo, Vivid checks the current profile’s server for playable copies when you opt in under Settings > General > Notifications.
 Apple TV has no availability alerts.
 A broadcast date or a completed request alone cannot trigger an availability alert.
 Vivid asks Silo for watch details or reads the signed-in user’s item and media sources through the Emby or Jellyfin adapter.
