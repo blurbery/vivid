@@ -16,6 +16,8 @@ store = (root/'iosApp/iosApp/Plugins/SimklSyncStore.swift').read_text()
 assert store.startswith('#if os(iOS) || os(tvOS)\n') and store.endswith('#endif\n')
 assert 'init(client: SimklClient = SimklClient())' in store
 (temporary/'Store.swift').write_text(store.removeprefix('#if os(iOS) || os(tvOS)\n').removesuffix('#endif\n'))
+pending = (root/'iosApp/iosApp/tvOS/Profiles/PendingCredentialDeletions.swift').read_text()
+(temporary/'Pending.swift').write_text(pending.removeprefix('#if os(tvOS) || os(iOS)\n').removesuffix('#endif\n'))
 (temporary/'Client.swift').write_text((root/'iosApp/iosApp/Plugins/SimklClient.swift').read_text())
 PY
 cat > "$test_dir/Simulation.swift" <<'SWIFT'
@@ -32,11 +34,14 @@ struct CapturedOrdinaryRequestAuth { var account = Account(); var profileId: Str
 }
 struct HTTPRequestIdentity { let serverId: String; let serverURL: String; let profileId: String; let clientFamily: String; let credentialGenerationID: UUID }
 enum HTTPError: Error { case http(statusCode: Int, body: String) }
+typealias SharedDefaults = UserDefaults
+extension UserDefaults { static let shared = UserDefaults.standard }
 struct SharedKeychain {
     enum Audience { case currentUser }
     nonisolated(unsafe) static var values: [String: String] = [:]
     init(audience: Audience) {}
     func get(_ key: String) -> String? { Self.values[key] }
+    func getChecked(_ key: String) throws -> String? { get(key) }
     @discardableResult func set(_ value: String, for key: String) -> Bool { Self.values[key] = value; return true }
     @discardableResult func delete(_ key: String) -> Bool { Self.values[key] = nil; return true }
 }
@@ -731,5 +736,5 @@ final class FakeSimklProtocol: URLProtocol, @unchecked Sendable {
 }
 SWIFT
 swiftc -module-cache-path "$test_dir/module-cache" -parse-as-library \
-  "$test_dir/Client.swift" "$test_dir/Store.swift" "$test_dir/Simulation.swift" -o "$test_dir/vivid-simkl-simulation"
+  "$test_dir/Client.swift" "$test_dir/Store.swift" "$test_dir/Pending.swift" "$test_dir/Simulation.swift" -o "$test_dir/vivid-simkl-simulation"
 "$test_dir/vivid-simkl-simulation"

@@ -6,20 +6,26 @@ import Observation
 /// server account and profile. Nothing here joins the iCloud vault.
 struct TraktTokenVault {
     let keychain: SharedKeychain
+    private let pendingDeletions: PendingCredentialDeletions
 
-    init(keychain: SharedKeychain = SharedKeychain(audience: .currentUser)) {
+    init(keychain: SharedKeychain = SharedKeychain(audience: .currentUser), defaults: SharedDefaults = .shared) {
         self.keychain = keychain
+        pendingDeletions = PendingCredentialDeletions(defaults: defaults, keychain: keychain)
     }
 
     static func key(_ scope: String) -> String { "vivid.trakt.tokens.v1." + scope }
 
     func read(scope: String) -> TraktTokens? {
-        keychain.get(Self.key(scope)).flatMap { try? JSONDecoder().decode(TraktTokens.self, from: Data($0.utf8)) }
+        pendingDeletions.usable(Self.key(scope))
+            .flatMap { try? JSONDecoder().decode(TraktTokens.self, from: Data($0.utf8)) }
     }
 
     func write(_ tokens: TraktTokens, scope: String) -> Bool {
         guard let data = try? JSONEncoder().encode(tokens), let text = String(data: data, encoding: .utf8) else { return false }
-        return keychain.set(text, for: Self.key(scope))
+        let key = Self.key(scope)
+        guard keychain.set(text, for: key) else { return false }
+        pendingDeletions.settle(key)
+        return true
     }
 
     func delete(scope: String) -> Bool { keychain.delete(Self.key(scope)) }

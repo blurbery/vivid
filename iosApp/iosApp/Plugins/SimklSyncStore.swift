@@ -869,13 +869,17 @@ final class SimklSyncStore {
         try? FileManager.default.removeItem(at: url)
     }
 
-    private static func readTokens(_ key: String, _ keychain: SharedKeychain) -> SimklTokens? {
-        keychain.get(key).flatMap { try? JSONDecoder().decode(SimklTokens.self, from: Data($0.utf8)) }
+    static func readTokens(_ key: String, _ keychain: SharedKeychain, defaults: SharedDefaults = .shared) -> SimklTokens? {
+        PendingCredentialDeletions(defaults: defaults, keychain: keychain).usable(key)
+            .flatMap { try? JSONDecoder().decode(SimklTokens.self, from: Data($0.utf8)) }
     }
 
-    private static func writeTokens(_ tokens: SimklTokens, key: String, _ keychain: SharedKeychain) -> Bool {
+    static func writeTokens(_ tokens: SimklTokens, key: String, _ keychain: SharedKeychain,
+                            defaults: SharedDefaults = .shared) -> Bool {
         guard let data = try? JSONEncoder().encode(tokens), let text = String(data: data, encoding: .utf8) else { return false }
-        return keychain.set(text, for: key)
+        guard keychain.set(text, for: key) else { return false }
+        PendingCredentialDeletions(defaults: defaults, keychain: keychain).settle(key)
+        return true
     }
 
     private static func decoder() -> JSONDecoder {

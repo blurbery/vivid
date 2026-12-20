@@ -1022,6 +1022,46 @@ final class TVSavedAccountStoreTests: XCTestCase {
         XCTAssertEqual(reopened.savedSession(for: kept)?.accessToken, "access-kept")
     }
 
+    func testNewTrackerSignInsSurviveRetryAfterAnUnreadableDeletion() throws {
+        let faults = KeychainFaults()
+        let rig = try makeRig(faults: faults)
+        let pending = PendingCredentialDeletions(defaults: rig.defaults, keychain: rig.keychain)
+        let scope = "server|user|profile"
+        let simklKey = SimklSyncStore.tokenKeychainAccount(scope)
+        let traktKey = TraktTokenVault.key(scope)
+        let trakt = TraktTokenVault(keychain: rig.keychain, defaults: rig.defaults)
+
+        func signIn(_ token: String) {
+            let simklTokens = SimklTokens(accessToken: token, refreshToken: token, expiresAt: Self.later, scope: "media:write")
+            let traktTokens = TraktTokens(accessToken: token, refreshToken: token, expiresAt: Self.later)
+            XCTAssertTrue(SimklSyncStore.writeTokens(simklTokens, key: simklKey, rig.keychain, defaults: rig.defaults))
+            XCTAssertTrue(trakt.write(traktTokens, scope: scope))
+        }
+
+        signIn("old")
+        let otherKey = TraktTokenVault.key("server|user|other")
+        XCTAssertTrue(rig.keychain.set("unchanged", for: otherKey))
+        faults.reads = [simklKey, traktKey, otherKey]
+        faults.deletes = faults.reads
+        for key in faults.deletes {
+            XCTAssertFalse(rig.keychain.delete(key))
+            pending.note(key)
+        }
+        faults.reads = []
+        XCTAssertFalse(pending.isEmpty)
+        // A refresh mustn't revive a sign-in that the profile removal cancelled.
+        XCTAssertNil(SimklSyncStore.readTokens(simklKey, rig.keychain, defaults: rig.defaults))
+        XCTAssertNil(trakt.read(scope: scope))
+
+        signIn("new")
+        faults.deletes = []
+        pending.retry()
+        XCTAssertEqual(SimklSyncStore.readTokens(simklKey, rig.keychain, defaults: rig.defaults)?.accessToken, "new")
+        XCTAssertEqual(trakt.read(scope: scope)?.accessToken, "new")
+        XCTAssertNil(rig.keychain.get(otherKey), "An unreadable sign-in that wasn't replaced still needs deleting")
+        XCTAssertTrue(pending.isEmpty)
+    }
+
     /// Finding J. A sign-out or PIN removal made on another device must end
     /// use of the old session and PIN here even while Keychain refuses to
     /// delete them, and a later sign-in must survive the retry.

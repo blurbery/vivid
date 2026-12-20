@@ -276,7 +276,8 @@ This works with Silo, Emby and Jellyfin on iPhone, iPad and Apple TV.
 - Ratings, rewatches, live "now watching" scrobbling and custom lists aren't synced.
 - Disconnecting keeps your history and lists on Simkl.
 - Deleting the saved profile removes the sign-in from this device.
-  If Keychain can't delete it then, Vivid tries again at the next launch or sync.
+  If Keychain can't delete it straight away, Vivid stops using it and tries again at the next launch or sync.
+  If you add the profile again and sign in before then, Vivid keeps the new sign-in.
 
 ### If something goes wrong
 
@@ -380,7 +381,8 @@ This works with Silo, Emby and Jellyfin on iPhone, iPad and Apple TV.
 - Ratings, rewatches, live "now watching" scrobbling, check-ins, collections and custom lists aren't synced.
 - Disconnecting keeps your history and watchlist on Trakt.
 - Deleting the saved profile removes the sign-in from this device.
-  If Keychain can't delete it then, Vivid tries again at the next launch or sync.
+  If Keychain can't delete it straight away, Vivid stops using it and tries again at the next launch or sync.
+  If you add the profile again and sign in before then, Vivid keeps the new sign-in.
 
 ### If something goes wrong
 
