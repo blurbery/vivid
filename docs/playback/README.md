@@ -547,6 +547,10 @@ A subtitle file that can't be fetched never fails the download.
 Completed downloads from before this change, including ones the server has since revoked, fetch their files once, the next time the app opens with the server reachable.
 Emby and Jellyfin subtitle files keep the server's stream index, so a track has the same ID offline as when streaming.
 Downloads, their artwork and subtitle files remain local to that device and do not sync through the iCloud account vault.
+Downloads belong to the server and profile that made them.
+When the profile changes, Vivid loads that profile's downloads before it shows them, the Used total or Remove All Downloads, and Remove All Downloads removes nothing when the server or profile changed after the confirmation appeared.
+A paused or retried download continues from where it stopped only when the request it was started with still fits Download over Wi-Fi only.
+One started with mobile data allowed starts again from the beginning once the setting is on, and one started on Wi-Fi only stays on Wi-Fi until it finishes.
 
 Vivid reports the real playback position from the first frame and leaves partial resume rules to each server, as Silo, Emby and Jellyfin's own apps do.
 Each server decides how far in a position must be before it keeps a resume point.

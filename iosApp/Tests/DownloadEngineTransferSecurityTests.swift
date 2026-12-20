@@ -227,6 +227,23 @@ final class DownloadEngineTransferSecurityTests: XCTestCase {
         await store.clearTokens()
     }
 
+    /// A paused or retried transfer continues from its saved request only
+    /// when that request still fits Download over Wi-Fi only.
+    func testResumingFollowsTheCurrentWiFiOnlySetting() {
+        typealias Request = DownloadEngine.TransferRequest
+        // Started with mobile data allowed, then Wi-Fi only was turned on.
+        XCTAssertFalse(Request.mayResume(requestAllowsCellular: true, allowsCellular: false))
+        // A saved request that can't be read is treated as allowing mobile data.
+        XCTAssertFalse(Request.mayResume(requestAllowsCellular: nil, allowsCellular: false))
+        // Unchanged settings keep the progress made.
+        XCTAssertTrue(Request.mayResume(requestAllowsCellular: false, allowsCellular: false))
+        XCTAssertTrue(Request.mayResume(requestAllowsCellular: true, allowsCellular: true))
+        XCTAssertTrue(Request.mayResume(requestAllowsCellular: nil, allowsCellular: true))
+        // Started on Wi-Fi only, then mobile data was allowed: the stricter
+        // saved request carries on.
+        XCTAssertTrue(Request.mayResume(requestAllowsCellular: false, allowsCellular: true))
+    }
+
     func testTransfersStayOnTheServerAndEmbyGetsItsOwnHeaders() throws {
         let refused = [
             "https://other.example.test/proxy/file", "http://media.example.test/proxy/file",

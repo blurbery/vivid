@@ -5,6 +5,9 @@ import SwiftUI
 /// server type), cleanup and storage.
 struct DownloadsSettingsView: View {
     @State private var showsRemoveAll = false
+    /// The server and profile whose downloads the confirmation was shown for.
+    @State private var removeAllScope: DownloadScope?
+    @AppStorage(SharedStorage.profileIdKey, store: SharedDefaults.shared.suite) private var profileID: String?
 
     init() {}
 
@@ -67,8 +70,10 @@ struct DownloadsSettingsView: View {
                     Text(verbatim: DownloadScreens.byteText(manager.bytesOnDisk))
                         .foregroundStyle(Color.vividSecondaryText)
                 }
-                if !manager.records.isEmpty {
+                // Offered only once this profile's own downloads are loaded.
+                if let scope = manager.loadedScope, !manager.records.isEmpty {
                     Button("Remove All Downloads", role: .destructive) {
+                        removeAllScope = scope
                         showsRemoveAll = true
                     }
                 }
@@ -82,9 +87,15 @@ struct DownloadsSettingsView: View {
         .vividToolbarColorSchemeDark()
         .confirmationDialog("Remove all downloaded files?", isPresented: $showsRemoveAll, titleVisibility: .visible) {
             Button("Remove All", role: .destructive) {
-                manager.remove(recordIds: manager.records.map(\.id))
+                guard let scope = removeAllScope else { return }
+                Task { await manager.removeAllDownloads(confirmedFor: scope) }
             }
             Button("Cancel", role: .cancel) {}
+        }
+        // This page can open before the Downloads tab has loaded the
+        // profile's downloads, and the profile can change while it is open.
+        .task(id: profileID) {
+            await manager.activateScopeIfNeeded()
         }
     }
 }

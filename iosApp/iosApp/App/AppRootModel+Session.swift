@@ -56,6 +56,11 @@ extension AppRootModel {
         HomeScreenSurfaces.viewerMayHaveChanged()
         #endif
         guard router.authState == .authenticated else { return }
+        #if os(iOS)
+        // A profile change on the same server changes neither the sign-in
+        // state nor the server, so the downloads follow it from here.
+        Task { await DownloadManager.shared.onAppActive() }
+        #endif
         await UICustomizationPreferences.shared.refresh()
     }
 

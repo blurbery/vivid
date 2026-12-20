@@ -94,6 +94,7 @@ final class DownloadManager {
     @ObservationIgnored private var heldEvents: [DownloadEngine.TransferEvent] = []
     @ObservationIgnored private var completionHandler: (() -> Void)?
     @ObservationIgnored private var scopeLoad: DownloadEngine.ScopeLoad?
+    @ObservationIgnored private var storageScans = DownloadEngine.StorageScans()
     @ObservationIgnored private var saveChain: Task<Void, Never>?
     @ObservationIgnored private var backgroundHolds = 0
     #if canImport(UIKit)
@@ -221,6 +222,11 @@ final class DownloadManager {
             currentScope = target
             hasFailedCheck = false
             holdingEvents = true
+            // The previous scope's records and total must not show, or be
+            // changed, under this scope while its own file is read.
+            file = .empty
+            storageScans.invalidate()
+            bytesOnDisk = 0
         }
         var load: DownloadEngine.ScopeLoad
         if let pending = scopeLoad, pending.scope == target {
@@ -277,6 +283,29 @@ final class DownloadManager {
         rateSamples = [:]
         transferRates = [:]
         file = .empty
+        storageScans.invalidate()
+        bytesOnDisk = 0
+    }
+
+    /// The scope whose saved state is in memory: nil without a scope and
+    /// while its file is being read.
+    var loadedScope: DownloadScope? {
+        DownloadEngine.ScopeCheck.loadedScope(current: currentScope, loading: scopeLoad?.scope)
+    }
+
+    /// Removes every download of the scope the person confirmed for. Checks
+    /// the active server and profile again first, so nothing is removed when
+    /// either changed since the confirmation was shown. True when it removed.
+    @discardableResult
+    func removeAllDownloads(confirmedFor scope: DownloadScope) async -> Bool {
+        guard await activateScopeIfNeeded() else { return false }
+        // No suspension from here: the state checked is the state removed.
+        let ids = DownloadEngine.ScopeCheck.removeAllIds(
+            confirmedFor: scope, loaded: loadedScope, recordIds: Array(file.records.keys)
+        )
+        guard !ids.isEmpty else { return false }
+        remove(recordIds: ids)
+        return true
     }
 
     /// Any registration finishing after this fails, and every preparation stops.
@@ -422,19 +451,23 @@ final class DownloadManager {
 
     // MARK: Storage usage
 
-    /// Walks the scope's folder off the main actor and publishes the total.
+    /// Walks the scope's folder off the main actor and publishes the total,
+    /// unless the scope changed or a newer scan started meanwhile.
     func refreshStorageUsage() {
         guard let scope = currentScope else {
+            storageScans.invalidate()
             bytesOnDisk = 0
             return
         }
+        let scan = storageScans.begin(scope)
         Task.detached(priority: .utility) {
             let total = DownloadEngine.Disk.bytesUnder(DownloadEngine.Disk.scopeDirectory(scope))
-            await DownloadManager.shared.publishStorage(total)
+            await DownloadManager.shared.publishStorage(total, scan: scan)
         }
     }
 
-    private func publishStorage(_ total: Int64) {
+    private func publishStorage(_ total: Int64, scan: DownloadEngine.StorageScans.Scan) {
+        guard storageScans.accepts(scan, currentScope: currentScope) else { return }
         bytesOnDisk = total
     }
 
