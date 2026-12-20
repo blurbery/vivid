@@ -615,7 +615,11 @@ Vivid refuses a redirect that repeats the account token in the destination.
 An Emby or Jellyfin credential refusal ends the read without trying Silo's token refresh.
 A Silo token refreshed by progress reporting reaches the live stream without a reload, an expired token is refreshed and the read resumes at the same byte, and a dropped connection reconnects at the first byte not yet received.
 Parallel reads require a known length and a strong ETag on the first range.
-Vivid sends that tag in `If-Range` and refuses any later range with a missing, weak or different tag.
+Vivid sends the first strong ETag in `If-Range` on subsequent requests.
+The range Lucid needs can resume if the server omits the tag or returns the weak form of the same tag.
+A request started ahead of Lucid must return the exact strong tag, even if Lucid reaches that range before the response arrives.
+If the tag is missing or weakened, Vivid discards the unverified response, cancels outstanding requests ahead and reads one range at a time for the rest of the stream.
+A different opaque tag value stops playback in either case.
 Without a strong opening tag, Vivid requests one range at a time and checks the length and any available tags.
 Those checks can miss a same-length replacement without a reliable tag.
 Vivid fetches the file in closed 8 MiB ranges, up to four at once, and never more than 64 MiB ahead of Lucid, then hands Lucid the bytes in order.

@@ -203,6 +203,8 @@ final class VividManagedStreamReader: NSObject, @unchecked Sendable {
         var responseEnd: Int64 = 0
         var task: URLSessionDataTask?
         var state = TaskState.idle
+        // A seek or read can promote this request before its headers arrive.
+        var startedAhead = false
         var retriedAhead = false
         var attempts = 0
         var authAttempts = 0
@@ -265,6 +267,7 @@ final class VividManagedStreamReader: NSObject, @unchecked Sendable {
     }
     private var entityTag: String?
     private var validator: String?
+    private var allowsReadAhead = false
     private var cancelled = false
     private var refreshInFlight = false
     private var refreshFinished = false
@@ -391,7 +394,9 @@ final class VividManagedStreamReader: NSObject, @unchecked Sendable {
                 guard refreshLocked(deadline: Date().addingTimeInterval(min(refreshTimeout, remaining))) else { return -1 }
                 reconnectCount += 1
                 Self.logger.info("Managed stream credential refreshed; resuming offset=\(head.received, privacy: .public)")
-                for segment in segments where segment.state == .ended(.authentication) { startLocked(segment) }
+                for segment in segments where segment.state == .ended(.authentication) {
+                    if segment === head || allowsReadAhead { startLocked(segment) }
+                }
             }
         }
     }
@@ -463,6 +468,7 @@ final class VividManagedStreamReader: NSObject, @unchecked Sendable {
             if let totalSize, position >= totalSize { return }
             startLocked(appendSegmentLocked(at: position))
         }
+        guard allowsReadAhead else { return }
         guard !segments.contains(where: { $0.state == .ended(.fatal) || $0.state == .ended(.authentication) }) else { return }
         let now = ProcessInfo.processInfo.systemUptime
         for segment in segments.dropFirst() where segment.state == .ended(.transient) {
@@ -479,7 +485,7 @@ final class VividManagedStreamReader: NSObject, @unchecked Sendable {
         // starts: only a short or refused range shows where the file ends.
         // Unknown-length replies can be much shorter than a chunk. Do not
         // reserve a new chunk per short reply while earlier bytes are unread.
-        guard totalSize != nil, validator != nil else { return }
+        guard totalSize != nil else { return }
         let limit = maxParallel
         while segments.count(where: { !$0.isFilled }) < limit, let last = segments.last {
             if let totalSize, last.end >= totalSize { break }
@@ -519,6 +525,7 @@ final class VividManagedStreamReader: NSObject, @unchecked Sendable {
         if let validator { request.setValue(validator, forHTTPHeaderField: "If-Range") }
         let task = session.dataTask(with: request)
         task.delegate = TaskDelegate(reader: self, generation: lastRequestID)
+        segment.startedAhead = segment !== segments.first
         segment.requestID = lastRequestID
         segment.task = task
         segment.state = .connecting
@@ -614,20 +621,30 @@ final class VividManagedStreamReader: NSObject, @unchecked Sendable {
                 return .cancel
             }
             let tag = http.value(forHTTPHeaderField: "ETag")?.trimmingCharacters(in: .whitespaces)
-            if let validator {
-                guard let tag, tag.utf8.elementsEqual(validator.utf8) else {
-                    failLocked(segment, .fatal)
-                    return .cancel
-                }
-            } else if let tag {
+            if let tag {
                 let opaque = Self.opaqueTag(tag)
                 if let entityTag, opaque != entityTag {
+                    Self.logger.error("Managed stream refused: the file changed during playback")
                     failLocked(segment, .fatal)
                     return .cancel
                 }
                 entityTag = opaque
-                // A later tag cannot establish the identity of earlier bytes.
-                if !acceptedRange, Self.isStrongTag(tag) { validator = tag }
+                if validator == nil, Self.isStrongTag(tag) {
+                    validator = tag
+                    // A later validator protects reconnects but cannot prove
+                    // the identity of bytes already read.
+                    allowsReadAhead = !acceptedRange && maxParallel > 1
+                }
+            }
+            if segment.startedAhead, let validator, tag?.utf8.elementsEqual(validator.utf8) != true {
+                // Keep If-Range for sequential requests. Cancel outstanding
+                // speculation, including this request if it is now the head.
+                allowsReadAhead = false
+                for pending in segments where pending.startedAhead && pending.task != nil {
+                    cancelLocked(pending)
+                    pending.state = .idle
+                }
+                return .cancel
             }
             if http.statusCode == 206 {
                 acceptedRange = true

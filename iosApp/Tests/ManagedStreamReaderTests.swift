@@ -443,14 +443,24 @@ final class ManagedStreamReaderTests: XCTestCase {
         }
     }
 
-    func testStrongTagCannotBecomeWeak() {
-        ScriptedOrigin.respond = { request, index in
-            if index == 0 { var reply = self.ranged(request); reply.dropAfter = 500_000; return reply }
-            return self.ranged(request, etag: "W/\"v1\"")
+    func testHeadReconnectKeepsStrongValidatorWhenTagIsMissingOrWeak() {
+        for tag in [nil, "W/\"v1\""] {
+            ScriptedOrigin.reset()
+            ScriptedOrigin.respond = { request, index in
+                var reply = self.ranged(request)
+                if index == 0 { reply.dropAfter = 500_000 }
+                else { reply.headers["ETag"] = tag }
+                return reply
+            }
+            let reader = makeReader(chunkSize: 1 << 20, maxParallel: 1)
+            XCTAssertTrue(reader.open())
+            XCTAssertEqual(readAll(reader), file)
+            XCTAssertEqual(ScriptedOrigin.requests.map(offset(of:)), [0, 500_000, 1 << 20, 2 << 20])
+            for request in ScriptedOrigin.requests.dropFirst() {
+                XCTAssertEqual(request.value(forHTTPHeaderField: "If-Range"), "\"v1\"")
+            }
+            reader.cancel()
         }
-        let reader = makeReader()
-        XCTAssertTrue(reader.open())
-        XCTAssertNil(readAll(reader))
     }
 
     func testOpenFailsForAMissingSession() {
@@ -662,33 +672,103 @@ final class ManagedStreamReaderTests: XCTestCase {
     }
 
     func testOnlyStrongInitialTagAllowsReadAhead() {
+        let size = 256 << 10
         for tag in [nil, "W/\"v1\"", "invalid"] {
             ScriptedOrigin.reset()
-            ScriptedOrigin.respond = { request, _ in
+            ScriptedOrigin.respond = { request, index in
                 var reply = self.ranged(request)
-                reply.headers["ETag"] = tag
+                if index == 0 || tag == "invalid" { reply.headers["ETag"] = tag }
                 return reply
             }
-            let reader = makeReader(chunkSize: 256 << 10, rampBytes: 1)
+            let reader = makeReader(chunkSize: size, rampBytes: 1)
             XCTAssertTrue(reader.open())
             var byte: UInt8 = 0
             XCTAssertEqual(reader.read(into: &byte, count: 1), 1)
             Thread.sleep(forTimeInterval: 0.1)
             XCTAssertEqual(ScriptedOrigin.requests.count, 1)
-            XCTAssertEqual(readAll(reader), file.dropFirst())
+            XCTAssertEqual(reader.seek(to: Int64(size)), Int64(size))
+            XCTAssertEqual(reader.read(into: &byte, count: 1), 1)
+            Thread.sleep(forTimeInterval: 0.1)
+            XCTAssertEqual(ScriptedOrigin.requests.count, 2)
+            XCTAssertEqual(readAll(reader), file.dropFirst(size + 1))
+            let third = ScriptedOrigin.requests.dropFirst(2).first
+            XCTAssertEqual(third?.value(forHTTPHeaderField: "If-Range"), tag == "invalid" ? nil : "\"v1\"")
             reader.cancel()
         }
     }
 
-    func testParallelResponseMustRepeatStrongTag() {
+    func testRangeStartedAheadStillRequiresProofAfterBecomingHead() {
+        let size = file.count / 2
         ScriptedOrigin.respond = { request, index in
             var reply = self.ranged(request)
-            if index > 0 { reply.headers["ETag"] = nil }
+            if index == 1 {
+                reply.delay = 0.2
+                reply.headers["ETag"] = nil
+                reply.body = Data(repeating: 0xff, count: reply.body.count)
+            }
             return reply
         }
-        let reader = makeReader(chunkSize: 256 << 10, rampBytes: 1)
+        let reader = makeReader(chunkSize: size, rampBytes: 1)
         XCTAssertTrue(reader.open())
+        var byte: UInt8 = 0
+        XCTAssertEqual(reader.read(into: &byte, count: 1), 1)
+        XCTAssertEqual(reader.seek(to: Int64(size)), Int64(size))
+        XCTAssertEqual(readAll(reader), file.dropFirst(size))
+        XCTAssertEqual(ScriptedOrigin.requests.map(offset(of:)), [0, size, size])
+    }
+
+    func testUnverifiedRangeAheadIsDiscardedAndReadAgainSequentially() {
+        let size = 256 << 10
+        for tag in [nil, "W/\"v1\""] {
+            ScriptedOrigin.reset()
+            ScriptedOrigin.respond = { request, index in
+                var reply = self.ranged(request)
+                if index == 1 {
+                    reply.headers["ETag"] = tag
+                    reply.body = Data(repeating: 0xff, count: reply.body.count)
+                }
+                return reply
+            }
+            // Fit just one range ahead. Hold the head until its neighbour responds.
+            let reader = makeReader(window: 2 * size, chunkSize: size, rampBytes: 1)
+            XCTAssertTrue(reader.open())
+            var byte: UInt8 = 0
+            XCTAssertEqual(reader.read(into: &byte, count: 1), 1)
+            Thread.sleep(forTimeInterval: 0.1)
+            XCTAssertEqual(ScriptedOrigin.requests.map(offset(of:)), [0, size])
+            XCTAssertEqual(readAll(reader), file.dropFirst())
+            let offsets = ScriptedOrigin.requests.map(offset(of:))
+            XCTAssertEqual(offsets, [0, size] + Array(stride(from: size, to: file.count, by: size)))
+
+            // A seek and reliable tags must not turn parallel reads back on.
+            ScriptedOrigin.reset()
+            ScriptedOrigin.respond = { request, _ in
+                var reply = self.ranged(request)
+                reply.delay = 0.02
+                return reply
+            }
+            XCTAssertEqual(reader.seek(to: 0), 0)
+            XCTAssertEqual(reader.read(into: &byte, count: 1), 1)
+            Thread.sleep(forTimeInterval: 0.1)
+            XCTAssertEqual(ScriptedOrigin.requests.count, 1)
+            XCTAssertEqual(readAll(reader), file.dropFirst())
+            XCTAssertEqual(ScriptedOrigin.peakActive, 1)
+            reader.cancel()
+        }
+    }
+
+    func testDifferentTagAheadFailsWithoutRefetching() {
+        ScriptedOrigin.respond = { request, index in
+            self.ranged(request, etag: index == 0 ? "\"v1\"" : "W/\"v2\"")
+        }
+        let reader = makeReader(window: 512 << 10, chunkSize: 256 << 10, rampBytes: 1)
+        XCTAssertTrue(reader.open())
+        var byte: UInt8 = 0
+        XCTAssertEqual(reader.read(into: &byte, count: 1), 1)
+        Thread.sleep(forTimeInterval: 0.1)
+        XCTAssertEqual(ScriptedOrigin.requests.count, 2)
         XCTAssertNil(readAll(reader))
+        XCTAssertEqual(ScriptedOrigin.requests.count, 2)
     }
 
     func testProviderRejectsSignedHTTPDowngrade() {
