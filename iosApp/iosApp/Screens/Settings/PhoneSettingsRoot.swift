@@ -11,6 +11,7 @@ struct SettingsView: View {
     var miniature: SettingsMiniatureModel { .shared }
     @State var overviewScroll: CGFloat = 0
     @State var searchText = ""
+    @FocusState var searchFocused: Bool
     @State var splitSelection: SettingsSplitSelection = .page(.general)
     /// Counts choices in the iPad sidebar, so choosing the open page again resets it.
     @State var splitChoice = 0

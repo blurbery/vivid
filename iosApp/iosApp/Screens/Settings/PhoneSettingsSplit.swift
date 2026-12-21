@@ -107,6 +107,7 @@ struct SettingsSidebar: View {
     var onChoose: () -> Void = {}
 
     @State private var store = TVSavedAccountStore.shared
+    @FocusState private var searchFocused: Bool
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
@@ -117,7 +118,7 @@ struct SettingsSidebar: View {
                     .accessibilityAddTraits(.isHeader)
                     .padding(.leading, 6)
                     .padding(.bottom, 12)
-                SettingsSearchField(text: $searchText)
+                SettingsSearchField(text: $searchText, focus: $searchFocused)
                     .padding(.bottom, 18)
                 if searchText.trimmingCharacters(in: .whitespaces).isEmpty {
                     profileGroup
@@ -141,6 +142,7 @@ struct SettingsSidebar: View {
             .padding(.top, close == nil ? 22 : 78)
             .padding(.bottom, 30)
         }
+        .dismissesSearchKeyboard($searchFocused)
         .scrollIndicators(.hidden)
         .clipShape(shape)
         .vividGlass(in: shape)

@@ -308,9 +308,7 @@ struct SearchView: View {
                     .allowsHitTesting(false)
             }
         }
-        // With nothing to scroll, a swipe leaves the page where it is.
-        .scrollBounceBehavior(.basedOnSize)
-        .scrollDismissesKeyboard(.immediately)
+        .dismissesSearchKeyboard($fieldFocused, restingBounce: .basedOnSize)
         .duoHeaderScrollContent()
         .duoBottomPageTabs(isActive: showsTypeTabs && usesDuoSideTabBar) {
             typeTabs
@@ -336,8 +334,7 @@ struct SearchView: View {
     /// prompt centred in the room that's left, above the keyboard while
     /// it's up. It's as tall as the page, so there's nothing to scroll
     /// unless it can't all fit. When the recent searches leave too little
-    /// room above the keyboard for the prompt, it goes. A tap on the empty
-    /// page puts the keyboard away.
+    /// room above the keyboard for the prompt, it goes.
     private var duoStartPage: some View {
         VStack(spacing: 16) {
             if showsRecentSearches {
@@ -353,8 +350,6 @@ struct SearchView: View {
         }
         .duoCentredOnScreen(duoSideStrip)
         .frame(minHeight: duoPageHeight)
-        .contentShape(Rectangle())
-        .onTapGesture { fieldFocused = false }
     }
 
     /// The prompt takes about 125 points with the gap above it.
@@ -379,6 +374,8 @@ struct SearchView: View {
             if !model.query.isEmpty {
                 Button {
                     model.query = ""
+                    // Ready to type again, even after a filter put the keyboard away.
+                    fieldFocused = true
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 17))
@@ -424,6 +421,7 @@ struct SearchView: View {
             .padding(.horizontal, 16)
             .padding(.top, 8)
         }
+        .dismissesSearchKeyboard($fieldFocused)
         .background(VividAppBackdrop())
         .navigationTitle("Search")
         .vividNavigationTitleDisplayMode(.inline)
@@ -445,6 +443,8 @@ struct SearchView: View {
             if !model.query.isEmpty {
                 Button {
                     model.query = ""
+                    // Ready to type again, even after a filter put the keyboard away.
+                    fieldFocused = true
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .foregroundStyle(.secondary)
@@ -457,6 +457,8 @@ struct SearchView: View {
         .padding(.vertical, 12)
         .background(Color.white.opacity(0.1), in: Capsule())
         .frame(maxWidth: 640)
+        .contentShape(Capsule())
+        .onTapGesture { fieldFocused = true }
         .frame(maxWidth: .infinity)
     }
 
@@ -465,6 +467,7 @@ struct SearchView: View {
             ForEach(SearchMediaType.allCases) { type in
                 let isSelected = type == model.mediaType
                 Button {
+                    fieldFocused = false
                     model.mediaType = type
                 } label: {
                     Text(verbatim: tabTitle(type))
@@ -532,6 +535,7 @@ struct SearchView: View {
     private var recentSearchButtons: some View {
         ForEach(recentQueries, id: \.self) { query in
             Button {
+                fieldFocused = false
                 searchAgain(query)
             } label: {
                 Label {
