@@ -1440,7 +1440,11 @@ The design is Vivid's. Server names identify connections and capabilities, not t
 On iPhone, iPad and the Apple TV season page, long-pressing a season opens its native watched/unwatched menu.
 On the Apple TV series page the action sits at the end of the season selector's menu, for the shown season.
 Series menus order watched actions as Episode, Season, then Series, targeting the Play/Resume episode.
-Season writes reuse the existing optimistic episode updates and rollback on failure.
+Marking a movie or episode watched clears its resume point on the page, including when the change covers its season or series.
+Once all episodes have loaded, the season’s Watched menu and season chip both reflect whether every episode is watched.
+If the server refuses the change, the page restores the previous state.
+A season selected while the list refreshes stays selected.
+If a watched change interrupts the first season list request, Vivid fetches the list again when the change finishes.
 On tvOS, browsing episodes leaves the main resume target unchanged.
 The series menu does not include Show Series Info.
 Episode advancement waits for an unloaded season rather than skipping it, and the movie page responds to the remote Play/Pause button.

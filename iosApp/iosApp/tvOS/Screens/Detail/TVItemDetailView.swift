@@ -536,7 +536,11 @@ extension TVItemDetailView {
     private func pickMovieVersion(_ fileId: Int?) {
         viewModel.preferredVersionFileId = fileId
         let version = TVDetailPlaybackRules.effectiveVersion(of: viewModel.detail, filePick: fileId)
-        viewModel.preferredAudioTrackIndex = TVDetailPlaybackRules.sanitisedAudio(viewModel.preferredAudioTrackIndex, version: version)
+        viewModel.preferredAudioTrackIndex = DetailVersionSelection.audioIndex(
+            viewModel.preferredAudioTrackIndex, fileID: viewModel.preferredAudioFileID,
+            versions: viewModel.detail?.versions, switchingTo: version
+        )
+        viewModel.preferredAudioFileID = viewModel.preferredAudioTrackIndex == nil ? nil : version?.fileId
         viewModel.preferredSubtitleTrackIndex = TVDetailPlaybackRules.sanitisedSubtitle(viewModel.preferredSubtitleTrackIndex, version: version)
     }
 
@@ -573,7 +577,11 @@ extension TVItemDetailView {
     private func pickNextUpVersion(_ fileId: Int?) {
         viewModel.preferredNextUpFileId = fileId
         let version = TVDetailPlaybackRules.effectiveVersion(of: nextUp.detail, filePick: fileId)
-        viewModel.preferredNextUpAudioTrackIndex = sanitisedNextUpAudio(viewModel.preferredNextUpAudioTrackIndex, version: version)
+        viewModel.preferredNextUpAudioTrackIndex = DetailVersionSelection.audioIndex(
+            viewModel.preferredNextUpAudioTrackIndex, fileID: viewModel.preferredNextUpAudioFileID,
+            versions: nextUp.detail?.versions, switchingTo: version
+        )
+        viewModel.preferredNextUpAudioFileID = viewModel.preferredNextUpAudioTrackIndex == nil ? nil : version?.fileId
         viewModel.preferredNextUpSubtitleTrackIndex = sanitisedNextUpSubtitle(viewModel.preferredNextUpSubtitleTrackIndex, version: version)
     }
 

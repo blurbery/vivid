@@ -670,6 +670,9 @@ Completion latches for the current item without stopping playback or triggering 
 Selected-file credits are preferred; the loaded credits Skip Credits uses apply when the file has none or its own can't count.
 Missing or invalid markers fall back to the percentage rule.
 Silo, Emby and Jellyfin receive the actual playback position and a separate watched-state write, ordered after progress and final Stop; offline completion is also sent through the watched API at the next download sync (sign-in, a server or profile switch, foreground entry or a background refresh), not as soon as the network returns.
+The latest queued position for each download records whether that viewing reached completion.
+A partial rewatch sends the new position without marking the title watched again.
+Older queued positions without this flag still use the saved completion state.
 In the other direction, Emby and Jellyfin downloads read each downloaded item's played state and resume position from the server at each download sync and when the Downloads tab opens, so watching online marks the download watched; items with offline progress still waiting to be sent keep their local state.
 This applies to the active server/profile, not cross-server watch-state replication.
 A premature stream end retains its observed position and does not count as a natural completion.

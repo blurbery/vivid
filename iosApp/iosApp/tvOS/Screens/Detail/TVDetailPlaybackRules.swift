@@ -59,9 +59,7 @@ enum TVDetailPlaybackRules {
 
     /// The episode in progress, else the first unwatched, else the first.
     static func nextUpEpisode(in episodes: [EpisodeListItem]) -> EpisodeListItem? {
-        episodes.first { $0.userData?.isInProgress == true }
-            ?? episodes.first { $0.userData?.played != true }
-            ?? episodes.first
+        EpisodeShuffleQueue.defaultEpisode(episodes)
     }
 
     // MARK: Enrichment and warming

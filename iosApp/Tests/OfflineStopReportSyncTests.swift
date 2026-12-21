@@ -24,6 +24,20 @@ final class OfflineStopReportSyncTests: XCTestCase {
         super.tearDown()
     }
 
+    func testRewatchUsesThisEventsCompletionAndLegacyEventsStillDecode() throws {
+        let saved = [first: SavedProgress(position: 600, duration: 2_600, completed: true, updatedAt: Date())]
+        let data = try JSONEncoder().encode(entry(first))
+        var event = try JSONDecoder().decode(DownloadEngine.QueuedProgress.self, from: data)
+        XCTAssertNil(event.needsWatchedWrite)
+        XCTAssertEqual(DownloadEngine.ProgressRules.watchedWrites([event], local: saved), [first])
+
+        event.needsWatchedWrite = false
+        let rewatch = try JSONDecoder().decode(DownloadEngine.QueuedProgress.self, from: JSONEncoder().encode(event))
+        XCTAssertTrue(DownloadEngine.ProgressRules.watchedWrites([rewatch], local: saved).isEmpty)
+        event.needsWatchedWrite = true
+        XCTAssertEqual(DownloadEngine.ProgressRules.watchedWrites([event], local: [:]), [first])
+    }
+
     // MARK: - The app's own request
 
     /// `SyncProgressRequest`, encoded as `HTTPClient` encodes a body (snake

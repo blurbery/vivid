@@ -36,10 +36,12 @@ struct OfflineDownloadDetailView: View {
     }
 
     private func content(_ record: DownloadRecord) -> some View {
-        let fraction = resumeFraction(record)
+        let resume = OfflinePlaybackBuilder.resume(
+            saved: manager.savedProgress(for: record.leafMediaItemId), manifestDuration: manifest?.durationSeconds
+        )
         return ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                artworkPanel(record, fraction: fraction)
+                artworkPanel(record, fraction: resume.fraction)
                 VStack(alignment: .leading, spacing: 0) {
                     if record.type == "episode" {
                         Text(verbatim: eyebrow(record))
@@ -57,7 +59,7 @@ struct OfflineDownloadDetailView: View {
                         .padding(.top, 4)
                     DownloadScreens.AvailabilityChip(text: availability(record))
                         .padding(.top, 13)
-                    playRow(record, fraction: fraction)
+                    playRow(record, position: resume.position)
                         .padding(.top, 14)
                     if let overview = manifest?.overview, !overview.isEmpty {
                         Text(verbatim: overview)
@@ -115,11 +117,10 @@ struct OfflineDownloadDetailView: View {
         .padding(.top, 8)
     }
 
-    private func playRow(_ record: DownloadRecord, fraction: Double?) -> some View {
-        let position = manager.savedProgress(for: record.leafMediaItemId)?.position ?? 0
-        let title = position > 30
-            ? String(localized: "Resume \(PlayerTimeFormatter.formatHMS(position))", comment: "Button that resumes from a time, e.g. Resume 1:02:30")
-            : String(localized: "Play")
+    private func playRow(_ record: DownloadRecord, position: Double?) -> some View {
+        let title = position.map { position in
+            String(localized: "Resume \(PlayerTimeFormatter.formatHMS(position))", comment: "Button that resumes from a time, e.g. Resume 1:02:30")
+        } ?? String(localized: "Play")
         let restartShape = RoundedRectangle(cornerRadius: 12, style: .continuous)
         return HStack(spacing: 11) {
             PhonePrimaryPillButton(
@@ -128,7 +129,7 @@ struct OfflineDownloadDetailView: View {
                 action: { DownloadScreens.play(record, router: router) },
                 fullWidth: true
             )
-            if fraction != nil {
+            if position != nil {
                 Button {
                     guard record.isPlayableOffline else { return }
                     router.presentOfflinePlayer(
@@ -205,15 +206,6 @@ struct OfflineDownloadDetailView: View {
     }
 
     // MARK: Text
-
-    /// How far through, when it's more than 30 seconds in and not nearly
-    /// finished.
-    private func resumeFraction(_ record: DownloadRecord) -> Double? {
-        guard let progress = manager.savedProgress(for: record.leafMediaItemId),
-              progress.position > 30, progress.duration > 0 else { return nil }
-        let fraction = min(max(progress.position / progress.duration, 0), 1)
-        return fraction >= 0.98 ? nil : fraction
-    }
 
     /// "SEVERANCE · S1 · E4".
     private func eyebrow(_ record: DownloadRecord) -> String {

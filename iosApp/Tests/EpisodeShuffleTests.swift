@@ -55,6 +55,48 @@ final class EpisodeShuffleTests: XCTestCase {
         XCTAssertEqual(Set(shuffled.episodes.map(\.contentId)), ["has-file", "aired"])
     }
 
+    func testDefaultPlaySkipsUnavailableEpisodesEvenIfInProgress() {
+        var missing = episode("missing", season: 1, number: 1, files: [])
+        missing.userData = LeafItemUserData(played: false)
+        missing.userData?.isInProgress = true
+        let future = episode("future", season: 1, number: 2, airDate: "2099-01-01", files: [file])
+        let unknown = episode("unknown", season: 1, number: 3, files: nil)
+        XCTAssertNil(EpisodeShuffleQueue.defaultEpisode([missing, future], now: now))
+        XCTAssertEqual(EpisodeShuffleQueue.defaultEpisode([missing, future, unknown], now: now)?.contentId, "unknown")
+    }
+
+    @MainActor
+    func testInSeasonNextUpDoesNotNeedAnotherSeasonOrTheSeasonList() async throws {
+        let page = [
+            episode("next", season: 1, number: 3, files: [file]),
+            episode("current", season: 1, number: 1, files: [file]),
+            episode("missing", season: 1, number: 2, files: []),
+        ]
+        let next = try await PlayerViewModel.resolveNextUpEpisode(
+            contentId: "current", seriesId: "series", seriesTitle: nil, seasonNumber: 1, episodeNumber: 1,
+            fetchSeasons: { _ in throw URLError(.timedOut) },
+            fetchEpisodes: { _, number in
+                guard number == 1 else { throw URLError(.timedOut) }
+                return page
+            }
+        )
+        XCTAssertEqual(next?.contentId, "next")
+    }
+
+    @MainActor
+    func testNextUpFindsFirstAvailableEpisodeAcrossSeasonBoundary() async throws {
+        let season = try JSONDecoder().decode(Season.self, from: Data(#"{"contentId":"s2","seasonNumber":2,"episodeCount":2}"#.utf8))
+        let current = episode("current", season: 1, number: 1, files: [file])
+        let missing = episode("missing", season: 2, number: 1, files: [])
+        let available = episode("next", season: 2, number: 2, files: [file])
+        let next = try await PlayerViewModel.resolveNextUpEpisode(
+            contentId: "current", seriesId: "series", seriesTitle: nil, seasonNumber: 1, episodeNumber: 1,
+            fetchSeasons: { _ in [season] },
+            fetchEpisodes: { _, number in number == 1 ? [current] : [missing, available] }
+        )
+        XCTAssertEqual(next?.contentId, "next")
+    }
+
     func testNothingPlayableMakesNoQueue() {
         XCTAssertNil(queue([episode("special", season: 0, number: 1, files: [file])]))
     }

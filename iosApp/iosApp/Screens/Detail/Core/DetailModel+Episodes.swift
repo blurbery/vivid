@@ -149,6 +149,14 @@ extension ItemDetailViewModel {
     /// change doesn't touch seasons, so it keeps the response.
     func loadSeasonList(seriesId: String, autoSelect: Bool, pooled: Bool) async {
         let writeTurn = watchedWriteTurn
+        let selectionTurn = episodeTurn
+        let firstList = autoSelect && seasons.isEmpty
+        if firstList { initialSeasonListTurn = writeTurn }
+        // A write already in flight will start a fresh request when it finishes.
+        guard !firstList || !isWatchedWritePending else { return }
+        defer {
+            if firstList, initialSeasonListTurn == writeTurn { initialSeasonListTurn = nil }
+        }
         let response: SeasonsResponse
         do {
             response = try await requests.seasons(seriesId, pooled)
@@ -158,7 +166,7 @@ extension ItemDetailViewModel {
         guard watchedWriteTurn == writeTurn else { return }
         ResponseCache.shared.set(response, for: CacheKey.itemSeasons(seriesId))
         seasons = response.seasons.sortedForDisplay()
-        guard autoSelect, let initial = preferredInitialSeason(seasons: seasons) else { return }
+        guard autoSelect, episodeTurn == selectionTurn, let initial = preferredInitialSeason(seasons: seasons) else { return }
         #if os(iOS)
         initialResumeSeasonNumber = nil
         #endif

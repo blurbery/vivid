@@ -38,10 +38,7 @@ struct MobileSeriesPage: View {
 
     /// The episode the page offers to play next.
     private var nextUpEpisode: EpisodeListItem? {
-        let episodes = model.episodes
-        guard let id = session.seriesNextUpEpisodeId else { return MobileDetailSession.defaultEpisode(episodes) }
-        if let episode = episodes.first(where: { $0.contentId == id }) { return episode }
-        return MediaServerProvider.active == .jellyfin ? nil : MobileDetailSession.defaultEpisode(episodes)
+        session.playbackEpisode(isSeries: true)
     }
 
     var body: some View {
@@ -195,6 +192,9 @@ struct MobileSeriesPage: View {
         guard let episode = nextUpEpisode else { return String(localized: "Play") }
         let season = String(episode.seasonNumber)
         let number = String(episode.episodeNumber)
+        if MobileDetailSession.displayResumePosition(episode.userData) != nil {
+            return String(localized: "Resume S\(season)·E\(number)")
+        }
         return String(localized: "Play S\(season)·E\(number)")
     }
 
@@ -315,7 +315,7 @@ struct MobileSeriesPage: View {
 
     /// Start Over in Play's long-press menu, when the next episode is part-way.
     private var startOverAction: (() -> Void)? {
-        guard let episode = nextUpEpisode, episode.userData?.isInProgress == true else { return nil }
+        guard let episode = nextUpEpisode, MobileDetailSession.displayResumePosition(episode.userData) != nil else { return nil }
         return { play(episode, fromBeginning: true) }
     }
 
@@ -366,7 +366,7 @@ struct MobileSeriesPage: View {
     /// `pressedAt` is the Play press that led here. Resume or Start Over in
     /// the alert is a press of its own.
     private func playOrAskToResume(_ episode: EpisodeListItem, pressedAt: ViewerStartStamp) {
-        if episode.userData?.isInProgress == true {
+        if MobileDetailSession.displayResumePosition(episode.userData) != nil {
             resumeEpisode = episode
         } else {
             play(episode, fromBeginning: false, viewerStart: pressedAt)

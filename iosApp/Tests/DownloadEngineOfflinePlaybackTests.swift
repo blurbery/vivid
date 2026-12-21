@@ -5,6 +5,23 @@ import XCTest
 /// files, audio tracks, the starting track and the bitrate.
 @MainActor
 final class DownloadEngineOfflinePlaybackTests: XCTestCase {
+    func testOfflinePositionAndBarUseTheSameResumeWindow() {
+        var saved = SavedProgress(position: 30, duration: 1_000, completed: false, updatedAt: Date())
+        for position in [0.0, 30, 995, 1_000] {
+            saved.position = position
+            let resume = OfflinePlaybackBuilder.resume(saved: saved, manifestDuration: nil)
+            XCTAssertNil(resume.position)
+            XCTAssertNil(resume.fraction)
+        }
+        saved.position = 990
+        let resume = OfflinePlaybackBuilder.resume(saved: saved, manifestDuration: 1_000)
+        XCTAssertEqual(resume.position, 990)
+        XCTAssertEqual(resume.fraction, 0.99)
+        XCTAssertNil(OfflinePlaybackBuilder.resume(saved: saved, manifestDuration: 995).position)
+        XCTAssertNil(OfflinePlaybackBuilder.resume(saved: saved, manifestDuration: 1_000, override: 0).position)
+        XCTAssertEqual(OfflinePlaybackBuilder.resume(saved: saved, manifestDuration: 1_000, override: 31).position, 31)
+    }
+
     private static let surround: [String: Any] = [
         "index": 0, "title": "Surround 5.1", "language": "eng", "codec": "eac3", "layout": "5.1(side)",
         "channels": 6, "bitrate": 640_000, "sample_rate": 48_000, "default": true,

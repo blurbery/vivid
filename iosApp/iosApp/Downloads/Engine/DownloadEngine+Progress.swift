@@ -20,7 +20,7 @@ extension DownloadManager {
         state.progressQueue.removeAll { $0.mediaItemId == mediaItemId }
         state.progressQueue.append(DownloadEngine.QueuedProgress(
             id: UUID(), mediaItemId: mediaItemId, position: position, duration: duration, updatedAt: now,
-            attempts: 0, positionSent: nil
+            attempts: 0, positionSent: nil, needsWatchedWrite: completed
         ))
         file = state
         persist()
@@ -59,7 +59,7 @@ extension DownloadManager {
         // queued for the scope's next flush.
         guard let identity = await scopeIdentity(), generation == self.generation else { return }
         let batch = file.progressQueue
-        let completed = Set(batch.lazy.filter { self.file.localProgress[$0.mediaItemId]?.completed == true }.map(\.mediaItemId))
+        let completed = DownloadEngine.ProgressRules.watchedWrites(batch, local: file.localProgress)
         // Emby and Jellyfin turn each into a stop report, so an acknowledged
         // position is never sent again.
         let items = batch.filter { $0.positionSent != true }.map {
@@ -345,6 +345,14 @@ extension DownloadEngine {
                 )
             }
             return updates
+        }
+
+        /// Only legacy events infer completion from the title's history.
+        static func watchedWrites(_ batch: [QueuedProgress], local: [String: SavedProgress]) -> Set<String> {
+            Set(batch.compactMap { event in
+                let completed = event.needsWatchedWrite ?? (local[event.mediaItemId]?.completed == true)
+                return completed ? event.mediaItemId : nil
+            })
         }
 
         /// The queue after a flush. Entries match by id, so one added while

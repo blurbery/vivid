@@ -43,6 +43,9 @@ Automatic credit skipping doesn't act on these credits.
 A movie or last episode with a queued successor also opens Next Up when these credits begin.
 Without a queued successor, movies and last episodes keep Skip Credits and automatic skipping, as do credits that stop earlier.
 An episode with no marker has no Skip Credits and shows Next Up before the end according to the Show Next Up setting.
+For streaming playback in episode order, Next Up checks the rest of the current season before requesting later seasons.
+Next Up and the default Play choice on series and season pages skip episodes that have not aired or that the server lists with no files.
+These episodes stay visible in the list.
 Near the end of an episode, Next Up places the continuing 960 × 540-point player preview at the top right and Play Now with a round X along the bottom left.
 Play Now is the detail pages' glass Play pill at its fixed width, and the autoplay countdown remains beside it when active.
 The preview is the Keep Watching control: on Apple TV, moving up from the actions focuses it with a white ring and Select returns to the episode full screen (replaying the last ten seconds if it had ended), or closes the player when there is no playback left to return to.
@@ -518,6 +521,8 @@ No server's remembered audio track is used, and audio picks aren't saved to the 
 Before anything is picked, the detail page's Audio control shows the track playback will start, worked out by the same rule: a default TrueHD English track with an E-AC-3 English one beside it shows as E-AC-3, because that's what plays, and the subtitle preview beside it is worked out against that track.
 Its Auto row reads "Use your Playback audio preference" on iPhone, iPad and Apple TV.
 Apple TV's playback readout still describes the file's default track, as described in [Apple TV detail pages](../apple-tv-browsing.md#detail-pages).
+When you switch versions on a detail page, Play and Queue keep your audio choice if exactly one track in the new file matches its language and title.
+Otherwise the usual audio preferences apply.
 A manual audio choice carries through autoplay when the language is available and falls back to Settings when it is missing.
 Starting a series afresh uses its saved audio language when available, otherwise Settings.
 On iPhone and iPad the detail page's pick clears when the player closes, as its subtitle pick does; Apple TV keeps both while the page is cached.
@@ -558,6 +563,8 @@ Each request follows the Download over Wi-Fi only setting of the profile that is
 
 Vivid reports the real playback position from the first frame and leaves partial resume rules to each server, as Silo, Emby and Jellyfin's own apps do.
 Each server decides how far in a position must be before it keeps a resume point.
+On iPhone and iPad, series and season pages offer Resume and Start Over only after 30 seconds and with more than five seconds left when the duration is known.
+Downloaded titles use the same rule for playback, the Resume and Start Over buttons and the progress bar.
 Completion is separate: 90%, a valid credits marker or verified natural end can mark even short content watched.
 See [reporting and completion](architecture.md#downloads-and-external-playback) for provider and offline behaviour.
 

@@ -94,6 +94,9 @@ struct MobileSeasonPage: View {
 
     private var playTitle: String {
         guard let episode = nextUpEpisode else { return String(localized: "Play") }
+        if MobileDetailSession.displayResumePosition(episode.userData) != nil {
+            return String(localized: "Resume E\(String(episode.episodeNumber))")
+        }
         return String(localized: "Play E\(String(episode.episodeNumber))")
     }
 
@@ -203,7 +206,7 @@ struct MobileSeasonPage: View {
 
     /// Start Over in Play's long-press menu, when the next episode is part-way.
     private var startOverAction: (() -> Void)? {
-        guard let episode = nextUpEpisode, episode.userData?.isInProgress == true else { return nil }
+        guard let episode = nextUpEpisode, MobileDetailSession.displayResumePosition(episode.userData) != nil else { return nil }
         return { play(episode, fromBeginning: true) }
     }
 
@@ -220,7 +223,7 @@ struct MobileSeasonPage: View {
     /// `pressedAt` is the Play press that led here. Resume or Start Over in
     /// the alert is a press of its own.
     private func playOrAskToResume(_ episode: EpisodeListItem, pressedAt: ViewerStartStamp) {
-        if episode.userData?.isInProgress == true {
+        if MobileDetailSession.displayResumePosition(episode.userData) != nil {
             showsResumeAlert = true
         } else {
             play(episode, fromBeginning: false, viewerStart: pressedAt)

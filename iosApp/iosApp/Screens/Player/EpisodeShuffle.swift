@@ -37,6 +37,14 @@ struct EpisodeShuffleQueue {
         )
     }
 
+    /// Keep every row on screen, but only offer Play for an eligible episode.
+    static func defaultEpisode(_ episodes: [EpisodeListItem], now: Date = Date()) -> EpisodeListItem? {
+        let available = episodes.lazy.filter { canQueue($0, now: now) }
+        return available.first { $0.userData?.isInProgress == true }
+            ?? available.first { $0.userData?.played != true }
+            ?? available.first
+    }
+
     /// A viewer can queue an episode even when a provider omits both
     /// metadata fields. Explicitly missing files and future dates still rule it out.
     static func canQueue(_ episode: EpisodeListItem, now: Date = Date()) -> Bool {

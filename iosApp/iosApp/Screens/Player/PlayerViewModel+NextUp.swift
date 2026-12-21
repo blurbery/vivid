@@ -83,7 +83,9 @@ extension PlayerViewModel {
                     seriesId: seriesId,
                     seriesTitle: detail.seriesTitle,
                     seasonNumber: seasonNumber,
-                    episodeNumber: episodeNumber
+                    episodeNumber: episodeNumber,
+                    fetchSeasons: { try await VividAPI.shared.seasons(seriesId: $0).seasons },
+                    fetchEpisodes: { try await VividAPI.shared.episodes(seriesId: $0, seasonNumber: $1).episodes }
                 )
                 guard !Task.isCancelled, !self.isDisposed else { return }
                 self.nextUpEpisode = episode
@@ -207,33 +209,42 @@ extension PlayerViewModel {
         }
     }
 
-    /// The episode after the current one: the rest of its season, then the
-    /// first season after it that isn't specials.
-    private static func resolveNextUpEpisode(
+    /// Only look up later seasons when the current one has nothing left to play.
+    static func resolveNextUpEpisode(
         contentId: String,
         seriesId: String,
         seriesTitle: String?,
         seasonNumber: Int,
-        episodeNumber: Int
+        episodeNumber: Int,
+        fetchSeasons: @MainActor (String) async throws -> [Season],
+        fetchEpisodes: @MainActor (String, Int) async throws -> [EpisodeListItem]
     ) async throws -> PlayerNextUpEpisode? {
-        async let seasonsRequest = VividAPI.shared.seasons(seriesId: seriesId)
-        async let currentSeasonRequest = VividAPI.shared.episodes(seriesId: seriesId, seasonNumber: seasonNumber)
-        let seasons = try await seasonsRequest.seasons.sortedForDisplay()
-        var episodes = try await currentSeasonRequest.episodes
-
-        if let nextSeason = seasons.first(where: { !($0.isSpecials ?? false) && $0.seasonNumber > seasonNumber }) {
-            episodes += try await VividAPI.shared.episodes(seriesId: seriesId, seasonNumber: nextSeason.seasonNumber).episodes
+        func ordered(_ episodes: [EpisodeListItem]) -> [EpisodeListItem] {
+            episodes.sorted { lhs, rhs in
+                if lhs.seasonNumber != rhs.seasonNumber { return lhs.seasonNumber < rhs.seasonNumber }
+                if lhs.episodeNumber != rhs.episodeNumber { return lhs.episodeNumber < rhs.episodeNumber }
+                return lhs.contentId < rhs.contentId
+            }
+        }
+        let current = ordered(try await fetchEpisodes(seriesId, seasonNumber))
+        guard let index = current.firstIndex(where: { $0.contentId == contentId })
+            ?? current.firstIndex(where: { $0.seasonNumber == seasonNumber && $0.episodeNumber == episodeNumber })
+        else { return nil }
+        let now = Date()
+        if let next = current.dropFirst(index + 1).first(where: { EpisodeShuffleQueue.canQueue($0, now: now) }) {
+            return PlayerNextUpEpisode(episode: next, seriesId: seriesId, seriesTitle: seriesTitle)
         }
 
-        let ordered = episodes.sorted { lhs, rhs in
-            if lhs.seasonNumber != rhs.seasonNumber { return lhs.seasonNumber < rhs.seasonNumber }
-            if lhs.episodeNumber != rhs.episodeNumber { return lhs.episodeNumber < rhs.episodeNumber }
-            return lhs.contentId < rhs.contentId
+        try Task.checkCancellation()
+        let seasons = try await fetchSeasons(seriesId).sortedForDisplay()
+        for season in seasons where season.isSpecials != true && season.seasonNumber > seasonNumber {
+            try Task.checkCancellation()
+            let episodes = ordered(try await fetchEpisodes(seriesId, season.seasonNumber))
+            if let next = episodes.first(where: { EpisodeShuffleQueue.canQueue($0, now: now) }) {
+                return PlayerNextUpEpisode(episode: next, seriesId: seriesId, seriesTitle: seriesTitle)
+            }
         }
-        let currentIndex = ordered.firstIndex { $0.contentId == contentId }
-            ?? ordered.firstIndex { $0.seasonNumber == seasonNumber && $0.episodeNumber == episodeNumber }
-        guard let currentIndex, currentIndex + 1 < ordered.count else { return nil }
-        return PlayerNextUpEpisode(episode: ordered[currentIndex + 1], seriesId: seriesId, seriesTitle: seriesTitle)
+        return nil
     }
 
     // MARK: - On Deck

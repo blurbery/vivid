@@ -28,6 +28,16 @@ enum OfflinePlaybackBuilder {
         }
     }
 
+    /// The page and player use the same duration and resume cut-offs.
+    /// An explicit zero means Start Over, even with a saved position.
+    static func resume(saved: SavedProgress?, manifestDuration: Double?, override: Double? = nil)
+        -> (position: Double?, fraction: Double?) {
+        let duration = [manifestDuration, saved?.duration].compactMap { $0 }.first { $0.isFinite && $0 > 0 }
+        let candidate = [override, saved?.position].compactMap { $0 }.first { $0.isFinite && $0 >= 0 }
+        guard let position = LeafItemUserData.resumePosition(candidate, duration: duration) else { return (nil, nil) }
+        return (position, duration.map { position / $0 })
+    }
+
     /// Reads only the loaded scope's records and files. The offline launch
     /// path activates the scope first.
     @MainActor
@@ -41,24 +51,16 @@ enum OfflinePlaybackBuilder {
               FileManager.default.fileExists(atPath: mediaURL.path) else { throw LoadError.mediaMissing }
         let leafId = record.leafMediaItemId
 
-        var resume: Double?
-        if startFromBeginning {
-            resume = 0
-        } else {
-            let candidates = [resumePositionOverride, manager.savedProgress(for: leafId)?.position]
-            resume = candidates.compactMap { $0 }.first { $0.isFinite && $0 >= 0 }
-        }
-        if let position = resume, let duration = manifest.durationSeconds, duration.isFinite, duration > 0,
-           position >= duration - 5 {
-            // As streaming does: a finished item starts again.
-            resume = 0
-        }
+        let position = startFromBeginning ? 0 : resume(
+            saved: manager.savedProgress(for: leafId), manifestDuration: manifest.durationSeconds,
+            override: resumePositionOverride
+        ).position ?? 0
 
         let savedSidecars = sidecars(for: manifest, savedFiles: record.subtitleFilenames) { name in
             manager.fileURL(named: name, forRecord: record.id)
         }
         let prepared = preparedPlayback(
-            manifest: manifest, leafId: leafId, mediaURL: mediaURL, sidecars: savedSidecars, resumePosition: resume,
+            manifest: manifest, leafId: leafId, mediaURL: mediaURL, sidecars: savedSidecars, resumePosition: position,
             preferredAudioTrackIndex: preferredAudioTrackIndex,
             viewingAudioLanguage: viewingAudioLanguage ?? manifest.seriesId.flatMap {
                 SeriesTrackPreferences.shared.choices(for: seriesProfileID)[$0]?.audio

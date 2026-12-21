@@ -105,7 +105,11 @@ final class MobileDetailSession {
 
     func chooseMovieVersion(_ fileId: Int?, detail: ItemDetail) {
         movieVersionId = fileId
-        movieAudioIndex = Self.checkedAudioIndex(movieAudioIndex, in: effectiveMovieVersion(detail))
+        let version = effectiveMovieVersion(detail)
+        movieAudioIndex = DetailVersionSelection.audioIndex(
+            movieAudioIndex, fileID: movieAudioFileID, versions: detail.versions, switchingTo: version
+        )
+        movieAudioFileID = movieAudioIndex == nil ? nil : version?.fileId
     }
 
     func chooseMovieAudio(_ index: Int?, detail: ItemDetail) {
@@ -115,7 +119,11 @@ final class MobileDetailSession {
 
     func chooseNextUpVersion(_ fileId: Int?) {
         nextUpVersionId = fileId
-        nextUpAudioIndex = Self.checkedAudioIndex(nextUpAudioIndex, in: effectiveNextUpVersion)
+        let version = effectiveNextUpVersion
+        nextUpAudioIndex = DetailVersionSelection.audioIndex(
+            nextUpAudioIndex, fileID: nextUpAudioFileID, versions: nextUpDetail?.versions, switchingTo: version
+        )
+        nextUpAudioFileID = nextUpAudioIndex == nil ? nil : version?.fileId
         nextUpChoiceCount += 1
     }
 
@@ -136,18 +144,11 @@ final class MobileDetailSession {
     /// The position pages show and offer to resume from: past the first 30
     /// seconds and not in the last 5.
     nonisolated static func displayResumePosition(_ userData: LeafItemUserData?) -> Double? {
-        guard let position = userData?.positionSeconds, position > 30 else { return nil }
-        if let duration = userData?.durationSeconds, duration > 0, position >= duration - 5 { return nil }
-        return position
+        LeafItemUserData.resumePosition(userData?.positionSeconds, duration: userData?.durationSeconds)
     }
 
-    /// The position handed to the player, which also has to be finite.
     nonisolated static func playerResumePosition(_ userData: LeafItemUserData?) -> Double? {
-        guard let position = userData?.positionSeconds, position.isFinite, position > 30 else { return nil }
-        if let duration = userData?.durationSeconds, duration.isFinite, duration > 0, position >= duration - 5 {
-            return nil
-        }
-        return position
+        displayResumePosition(userData)
     }
 
     // MARK: The next episode
@@ -155,9 +156,7 @@ final class MobileDetailSession {
     /// The first episode in progress, else the first unwatched one, else
     /// the first.
     nonisolated static func defaultEpisode(_ episodes: [EpisodeListItem]) -> EpisodeListItem? {
-        episodes.first { $0.userData?.isInProgress == true }
-            ?? episodes.first { $0.userData?.played != true }
-            ?? episodes.first
+        EpisodeShuffleQueue.defaultEpisode(episodes)
     }
 
     /// The episode whose playback options the page loads. The series page
@@ -165,17 +164,10 @@ final class MobileDetailSession {
     func playbackEpisode(isSeries: Bool) -> EpisodeListItem? {
         let episodes = model.episodes
         guard isSeries, let selectedEpisodeId else { return Self.defaultEpisode(episodes) }
-        if let chosen = episodes.first(where: { $0.contentId == selectedEpisodeId }) { return chosen }
-        return MediaServerProvider.active == .jellyfin ? nil : Self.defaultEpisode(episodes)
-    }
-
-    /// The episode id the series page is told to treat as next up.
-    var seriesNextUpEpisodeId: String? {
-        let playback = playbackEpisode(isSeries: true)?.contentId
-        if MediaServerProvider.active == .jellyfin {
-            return selectedEpisodeId ?? playback
+        if let chosen = episodes.first(where: { $0.contentId == selectedEpisodeId }) {
+            return EpisodeShuffleQueue.canQueue(chosen) ? chosen : Self.defaultEpisode(episodes)
         }
-        return playback
+        return MediaServerProvider.active == .jellyfin ? nil : Self.defaultEpisode(episodes)
     }
 
     private enum NextUpResult {
@@ -349,12 +341,14 @@ final class MobileDetailSession {
     // MARK: Playing
 
     func playMovie(contentId: String, detail: ItemDetail, fromBeginning: Bool, router: AppRouter) {
-        let fileId = movieVersionId ?? (movieAudioIndex != nil ? effectiveMovieVersion(detail)?.fileId : nil)
+        let displayed = effectiveMovieVersion(detail)?.fileId
+        let pick = QueueEditionSelection(selected: movieVersionId, displayed: displayed,
+                                         audio: movieAudioFileID == displayed ? movieAudioIndex : nil)
         play(
             MobilePlayRequest(
                 contentId: contentId,
-                fileId: fileId,
-                audioTrackIndex: fileId == nil ? nil : movieAudioIndex,
+                fileId: pick.fileID,
+                audioTrackIndex: pick.audio,
                 startFromBeginning: fromBeginning,
                 resumePosition: fromBeginning ? nil : Self.playerResumePosition(detail.userData)
             ),
@@ -375,7 +369,7 @@ final class MobileDetailSession {
         var audioTrackIndex: Int?
         if playbackEpisode(isSeries: isSeries)?.contentId == episodeId {
             fileId = fileChoice ?? (nextUpAudioIndex != nil ? effectiveNextUpVersion?.fileId : nil)
-            audioTrackIndex = fileId == nil ? nil : nextUpAudioIndex
+            audioTrackIndex = fileId != nil && fileId == nextUpAudioFileID ? nextUpAudioIndex : nil
         }
         play(
             MobilePlayRequest(

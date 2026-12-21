@@ -206,6 +206,8 @@ extension DownloadEngine {
         var attempts: Int
         /// Set when the position was accepted but marking the item watched failed.
         var positionSent: Bool?
+        /// Older events use the saved completion state until replaced or sent.
+        var needsWatchedWrite: Bool?
     }
 
     /// Silo's progress generation, kept as the server sends it.
