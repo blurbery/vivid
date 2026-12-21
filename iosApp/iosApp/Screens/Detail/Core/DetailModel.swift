@@ -24,8 +24,26 @@ struct ItemDetailRequests: Sendable {
     /// Warms Silo's direct connection when a page opens.
     var noteIntentToPlay: @Sendable () -> Void
 
-    var setWatched: @Sendable (String, Bool) async throws -> Void = {
-        try await VividAPI.shared.setWatched(contentId: $0, played: $1)
+    struct WatchedTarget: Sendable {
+        let contentId: String
+        /// Set only for a whole series or season.
+        let seriesId: String?
+        let seasonNumber: Int?
+    }
+
+    var setWatched: @Sendable (WatchedTarget, Bool) async throws -> Void = { target, played in
+        #if os(iOS)
+        guard let auth = await TokenStore.shared.captureOrdinaryRequestAuth(), let profile = auth.profileId else {
+            throw HTTPError.requestIdentityChanged
+        }
+        try await VividAPI.shared.setWatched(contentId: target.contentId, played: played, expectedAuth: auth)
+        let scope = DownloadScope(serverId: auth.account.serverId, profileId: profile)
+        await DownloadManager.shared.changeState(of: scope) { state in
+            state.applyWatchedChange(target, played: played)
+        }
+        #else
+        try await VividAPI.shared.setWatched(contentId: target.contentId, played: played)
+        #endif
     }
 
     static let live = ItemDetailRequests(
@@ -182,7 +200,7 @@ class ItemDetailViewModel {
     /// Whether the write in flight covers the shown movie or episode.
     @ObservationIgnored var pendingWriteCoversLeaf = false
     @ObservationIgnored var catalogueDuringWrite: ItemDetail?
-    /// A first list interrupted by a write must reload with its original selection policy.
+    /// A list needed for the initial selection and interrupted by a write must reload with its original selection policy.
     @ObservationIgnored var initialSeasonList: (turn: Int, autoSelect: Bool)?
     @ObservationIgnored var isWatchedWritePending = false
     @ObservationIgnored var watchDetailFollowUp: Task<Void, Never>?

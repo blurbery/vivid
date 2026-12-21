@@ -45,12 +45,18 @@ enum OfflinePlaybackBuilder {
         return (position, duration.map { position / $0 })
     }
 
+    /// Retry and seek reloads keep their exact position, even in the first
+    /// 30 seconds or the last 5.
+    static func startPosition(saved: SavedProgress?, manifestDuration: Double?, startFromBeginning: Bool,
+                              override: Double?, keepsOverride: Bool) -> Double {
+        if startFromBeginning { return 0 }
+        if keepsOverride, let override, override.isFinite, override >= 0 { return override }
+        return resume(saved: saved, manifestDuration: manifestDuration, override: override).position ?? 0
+    }
+
     /// Reads only the loaded scope's records and files. The offline launch
     /// path activates the scope first.
     @MainActor
-    /// `keepsOverride` is set for a reload in place (Retry, a seek reload):
-    /// its position is where playback was, so it's used as it is, even in the
-    /// first 30 seconds or the last 5.
     static func loadPreparedPlayback(downloadId: String, startFromBeginning: Bool, resumePositionOverride: Double?,
                                      keepsOverride: Bool = false,
                                      preferredAudioTrackIndex: Int? = nil, viewingAudioLanguage: String? = nil, seriesProfileID: String? = nil,
@@ -62,17 +68,10 @@ enum OfflinePlaybackBuilder {
               FileManager.default.fileExists(atPath: mediaURL.path) else { throw LoadError.mediaMissing }
         let leafId = record.leafMediaItemId
 
-        let position: Double
-        if startFromBeginning {
-            position = 0
-        } else if keepsOverride, let override = resumePositionOverride, override.isFinite, override >= 0 {
-            position = override
-        } else {
-            position = resume(
-                saved: manager.savedProgress(for: leafId), manifestDuration: manifest.durationSeconds,
-                override: resumePositionOverride
-            ).position ?? 0
-        }
+        let position = startPosition(
+            saved: manager.savedProgress(for: leafId), manifestDuration: manifest.durationSeconds,
+            startFromBeginning: startFromBeginning, override: resumePositionOverride, keepsOverride: keepsOverride
+        )
 
         let savedSidecars = sidecars(for: manifest, savedFiles: record.subtitleFilenames) { name in
             manager.fileURL(named: name, forRecord: record.id)

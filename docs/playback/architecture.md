@@ -676,9 +676,12 @@ Selected-file credits are preferred; the loaded credits Skip Credits uses apply 
 Missing or invalid markers fall back to the percentage rule.
 Silo, Emby and Jellyfin receive the actual playback position and a separate watched-state write, ordered after progress and final Stop; offline completion is also sent through the watched API at the next download sync (sign-in, a server or profile switch, foreground entry or a background refresh), not as soon as the network returns.
 Each download keeps its latest position and any watched change still waiting for the server.
-If a rewatch starts before the first viewing syncs, the next sync sends both the new position and the outstanding watched change.
+When an offline viewing finishes, Vivid sends the position before marking the title watched.
+If a rewatch starts before the first viewing syncs, Vivid sends the outstanding watched change first so it cannot clear the newer position.
+If that change fails, both stay queued.
 Once the server accepts that change, a partial rewatch sends only the position.
 For older queued positions without a pending watched flag, Vivid checks the saved completion state.
+On iPhone and iPad, a confirmed watched or unwatched change on a detail page clears the saved position of matching downloads for that profile, except those with offline progress waiting to sync.
 In the other direction, Emby and Jellyfin downloads read each downloaded item's played state and resume position from the server at each download sync and when the Downloads tab opens, so watching online marks the download watched; items with offline progress still waiting to be sent keep their local state.
 This applies to the active server/profile, not cross-server watch-state replication.
 A premature stream end retains its observed position and does not count as a natural completion.

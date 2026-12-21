@@ -653,11 +653,11 @@ extension TVItemDetailView {
     private var seriesPlayTarget: EpisodeListItem? {
         if let activeEpisodeId {
             if let match = viewModel.episodes.first(where: { $0.contentId == activeEpisodeId }) {
-                return EpisodeShuffleQueue.canQueue(match) ? match : TVDetailPlaybackRules.nextUpEpisode(in: viewModel.episodes)
+                return EpisodeShuffleQueue.canPlay(match) ? match : TVDetailPlaybackRules.nextUpEpisode(in: viewModel.episodes)
             }
             for page in viewModel.episodesBySeason.values {
                 if let match = page.first(where: { $0.contentId == activeEpisodeId }) {
-                    return EpisodeShuffleQueue.canQueue(match) ? match : TVDetailPlaybackRules.nextUpEpisode(in: page)
+                    return EpisodeShuffleQueue.canPlay(match) ? match : TVDetailPlaybackRules.nextUpEpisode(in: page)
                 }
             }
             return nil
@@ -678,8 +678,9 @@ extension TVItemDetailView {
             ? nil
             : TVDetailPlaybackRules.resumePosition(episode?.userData?.positionSeconds, duration: episode?.userData?.durationSeconds)
         var version = nextUp.detail?.contentId == episodeId ? nextUpVersion : nil
-        // The series page shows this episode's files from the watch cache
-        // when its catalogue detail has none, so Play uses the same file.
+        // When the catalogue has no files, resolve version and track picks
+        // against the file shown from the watch cache. Without a pick the
+        // player chooses a file using the quality setting.
         if version == nil, nextUp.detail == nil || nextUp.detail?.contentId == episodeId,
            let watch: WatchDetail = ResponseCache.shared.get(CacheKey.itemWatchDetail(episodeId)),
            watch.contentId == episodeId, !watch.versions.isEmpty {

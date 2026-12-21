@@ -211,6 +211,7 @@ struct MobileSeriesPage: View {
                     shuffle: shuffleSeries,
                     queueEntry: session.queueAction(for: nextUpEpisode, in: detail)
                 )
+                .disabled(!session.canPlayEpisode(nextUpEpisode))
             } selectors: {
                 if nextUpEpisode != nil {
                     MobileSelectorsPlacement {

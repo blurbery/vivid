@@ -112,6 +112,7 @@ struct MobileSeasonPage: View {
                     startOver: startOverAction,
                     queueEntry: session.queueAction(for: nextUpEpisode, in: detail)
                 )
+                .disabled(!session.canPlayEpisode(nextUpEpisode))
             } selectors: {
                 MobileSelectorsPlacement {
                     nextUpSelectors

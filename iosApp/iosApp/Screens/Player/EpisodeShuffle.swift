@@ -39,10 +39,15 @@ struct EpisodeShuffleQueue {
 
     /// Keep every row on screen, but only offer Play for an eligible episode.
     static func defaultEpisode(_ episodes: [EpisodeListItem], now: Date = Date()) -> EpisodeListItem? {
-        let available = episodes.lazy.filter { canQueue($0, now: now) }
-        return available.first { $0.userData?.isInProgress == true }
-            ?? available.first { $0.userData?.played != true }
-            ?? available.first
+        episodes.first { $0.userData?.isInProgress == true && canPlay($0, now: now) }
+            ?? episodes.first { $0.userData?.played != true && canPlay($0, now: now) }
+            ?? episodes.first { canPlay($0, now: now) }
+    }
+
+    /// A file can arrive before the air date reaches midnight UTC.
+    static func canPlay(_ episode: EpisodeListItem, now: Date = Date()) -> Bool {
+        if let files = episode.files { return !files.isEmpty }
+        return canQueue(episode, now: now)
     }
 
     /// A viewer can queue an episode even when a provider omits both
@@ -59,7 +64,7 @@ struct EpisodeShuffleQueue {
         return date <= now
     }
 
-    /// An episode that hasn't aired yet never plays, even with a file.
+    /// Shuffle and Queue exclude future episodes, even with a file.
     /// Otherwise one with a file plays, and one whose list gives no file
     /// information plays once it has aired. Emby and Jellyfin list missing
     /// episodes with no files, and those are left out.

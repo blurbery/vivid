@@ -173,7 +173,11 @@ extension ItemDetailViewModel {
         let coversLeaf = pendingWriteCoversLeaf
         let succeeded: Bool
         do {
-            try await requests.setWatched(target, played)
+            let seriesId = seriesWide ? target : (targetSeasonNumber == nil ? nil : seriesIdInUse ?? detail?.seriesId)
+            let change = ItemDetailRequests.WatchedTarget(
+                contentId: target, seriesId: seriesId, seasonNumber: targetSeasonNumber
+            )
+            try await requests.setWatched(change, played)
             successfulWatchedTurn = watchedWriteTurn
             if coversLeaf { successfulLeafWatchedTurn = watchedWriteTurn }
             dropStaleCacheEntries(contentId: target, seriesId: seriesIdInUse, seasonNumber: targetSeasonNumber)
@@ -209,7 +213,8 @@ extension ItemDetailViewModel {
         let reload = initialSeasonList ?? interruptedList
         initialSeasonList = nil
 
-        if let reload, seasons.isEmpty, detail?.contentId == snapshotDetailId, let seriesId = seriesIdInUse {
+        if let reload, seasons.isEmpty || (reload.autoSelect && selectedSeason == nil),
+           detail?.contentId == snapshotDetailId, let seriesId = seriesIdInUse {
             let autoSelect = reload.autoSelect && episodeTurn == writeEpisodeTurn
             await loadSeasonList(seriesId: seriesId, autoSelect: autoSelect, pooled: false)
             if !reload.autoSelect, detail?.contentId == snapshotDetailId, let number = detail?.seasonNumber {

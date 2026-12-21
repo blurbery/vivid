@@ -22,6 +22,18 @@ final class DownloadEngineOfflinePlaybackTests: XCTestCase {
         XCTAssertEqual(OfflinePlaybackBuilder.resume(saved: saved, manifestDuration: 1_000, override: 31).position, 31)
     }
 
+    func testRetryKeepsTheExactPositionOutsideTheResumeWindow() {
+        for position in [12.25, 998.75] {
+            for retry in [true, false] {
+                let start = OfflinePlaybackBuilder.startPosition(
+                    saved: nil, manifestDuration: 1_000, startFromBeginning: false,
+                    override: position, keepsOverride: retry
+                )
+                XCTAssertEqual(start, retry ? position : 0)
+            }
+        }
+    }
+
     private static let surround: [String: Any] = [
         "index": 0, "title": "Surround 5.1", "language": "eng", "codec": "eac3", "layout": "5.1(side)",
         "channels": 6, "bitrate": 640_000, "sample_rate": 48_000, "default": true,
