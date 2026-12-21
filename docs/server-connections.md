@@ -1449,7 +1449,7 @@ An item detail that asks for its trailers and extras (`extras=1`, from Apple TV'
 Every other route, and every caller that reads the raw bytes (`requestData`, `getData`), gets the adapter's Silo-shaped JSON as before.
 Jellyfin's season lists, and a Jellyfin season's detail when the season may count every version, stay on the JSON route, which recounts them from the grouped episode rows.
 `EmbyTypedAdapterTests` and `JellyfinTypedAdapterTests` serve the same replies to both paths and check that they give the same models and send the same requests.
-The one intended difference is that a field of the wrong type in a reply, such as a fractional `CriticRating`, now reads as missing instead of failing the whole page's decode.
+Both paths ignore a fractional `CriticRating` and keep decimal `CommunityRating` scores, including on Apple TV when the detail page requests extras.
 
 `ServerRegistry`, the profile launch preferences and `AuthService` run on the main actor, where SwiftUI reads them, so every change to the saved servers, the active server and the remembered profiles, and every save, happens there, including the steps between awaits in sign-in, profile changes, sign-out and server switches.
 At launch, `ServerRegistry.shared` can create the profile launch preferences and migrate remembered profiles.

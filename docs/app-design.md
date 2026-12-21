@@ -869,7 +869,7 @@ Titles are matched against the library list Studios & Networks saves each day, s
 Selecting the current movie's card keeps the page in place.
 Cast & Crew uses portrait posters at the same size as More Like This on iPhone and iPad, and 180 by 270 point photos on Apple TV.
 Directors come first, then writers and creators (anyone already shown as director is left out), then the cast in the server's billing order, each later group after a thin divider with a rotated WRITERS or CAST label.
-Emby connections do not read crew, so Emby titles show only the cast.
+Emby and Jellyfin list guest stars after the regular cast, keeping each group in billing order and showing character names when supplied.
 Tapping an actor’s biography on iOS opens the full text in a scrollable sheet with a Done button.
 On tvOS, the biography preview is selectable with the same focus ring as movie and series descriptions.
 Selecting it opens the shared Liquid Glass reading panel titled Biography, with scrolling for long text and Back to dismiss.

@@ -100,7 +100,7 @@ struct EmbyAdapter {
     /// Fields copied across as they are, Emby name > Vivid name.
     private static let copiedItemFields = [
         "ProductionYear": "year", "Overview": "overview", "OfficialRating": "contentRating",
-        "Genres": "genres", "CommunityRating": "ratingTmdb", "CriticRating": "ratingRtCritic",
+        "Genres": "genres",
         "PremiereDate": "releaseDate", "DateCreated": "addedAt", "SeriesId": "seriesId",
         "SeriesName": "seriesTitle", "ParentIndexNumber": "seasonNumber", "IndexNumber": "episodeNumber",
         "ChildCount": "episodeCount", "Status": "showStatus", "SortName": "sortTitle", "EndDate": "endDate",
@@ -141,8 +141,12 @@ struct EmbyAdapter {
             },
         ]
         for (source, target) in Self.copiedItemFields { value[target] = raw[source] }
+        value["ratingRtCritic"] = MediaServerItem.number(raw["CriticRating"]) as? Int
+        value["ratingTmdb"] = MediaServerItem.number(raw["CommunityRating"])?.doubleValue
         value["originalLanguage"] = raw["OriginalLanguage"] as? String
-        value["cast"] = cast(raw["People"] as? [[String: Any]] ?? [])
+        let credits = MediaServerItem.credits(raw["People"] as? [[String: Any]] ?? []) { $0["Type"] as? String }
+        value["cast"] = members(credits.cast, cast: true)
+        value["crew"] = members(credits.crew, cast: false)
         let poster = image(raw, kind: "Primary")
         value["posterUrl"] = poster
         value["stillUrl"] = poster
@@ -164,10 +168,21 @@ struct EmbyAdapter {
         value["tvdbId"] = providers["tvdb"]
 
         switch kind {
+        case "series":
+            let children = MediaServerItem.jsonCount(raw["ChildCount"])
+            value["seasonCount"] = MediaServerItem.jsonCount(raw["SeasonCount"]) ?? children
+            value["episodeCount"] = MediaServerItem.jsonCount(raw["RecursiveItemCount"])
         case "season":
             let seasonNumber = raw["IndexNumber"] as? Int
+            let count = MediaServerItem.jsonCount(raw["RecursiveItemCount"]) ?? MediaServerItem.jsonCount(raw["ChildCount"])
             value["seasonNumber"] = seasonNumber ?? 0
-            value["episodeCount"] = raw["RecursiveItemCount"] as? Int ?? raw["ChildCount"] as? Int ?? 0
+            value["episodeCount"] = count ?? 0
+            var state = value["userData"] as? [String: Any] ?? [:]
+            let unplayed = MediaServerItem.number(user["UnplayedItemCount"]) as? Int
+            let progress = MediaServerItem.seasonProgress(total: count, unplayed: unplayed)
+            state["unplayedCount"] = progress.unplayed
+            state["watchedCount"] = progress.watched
+            value["userData"] = state
             value["isSpecials"] = seasonNumber == 0
             if let seasonNumber, seasonNumber >= 0 {
                 value["title"] = seasonNumber == 0 ? String(localized: "Specials") : String(localized: "Season \(String(seasonNumber))")
@@ -182,19 +197,26 @@ struct EmbyAdapter {
         return value
     }
 
-    /// The actors among an item's people, with their photos.
-    private func cast(_ people: [[String: Any]]) -> [[String: Any]] {
-        people.filter { $0["Type"] as? String == "Actor" }.compactMap { person in
+    func personPhoto(id: String?, tag: String?) -> String? {
+        guard let id, let tag else { return nil }
+        return try? EmbyConnection.url(
+            serverURL: connection.serverURL,
+            path: "/Items/\(EmbyConnection.id(id))/Images/Primary",
+            query: ["tag": tag, "maxWidth": "300"]
+        ).absoluteString
+    }
+
+    private func members(_ people: [[String: Any]], cast: Bool) -> [[String: Any]] {
+        people.compactMap { person in
             guard let name = person["Name"] as? String else { return nil }
             var member: [String: Any] = ["name": name]
-            member["personId"] = person["Id"]
-            member["character"] = person["Role"]
-            if let id = person["Id"] as? String, let tag = person["PrimaryImageTag"] as? String {
-                member["photoUrl"] = try? EmbyConnection.url(
-                    serverURL: connection.serverURL,
-                    path: "/Items/\(EmbyConnection.id(id))/Images/Primary",
-                    query: ["tag": tag, "maxWidth": "300"]
-                ).absoluteString
+            let id = person["Id"] as? String
+            member["personId"] = id
+            member["photoUrl"] = personPhoto(id: id, tag: person["PrimaryImageTag"] as? String)
+            if cast {
+                member["character"] = person["Role"] as? String
+            } else {
+                member["job"] = person["Role"] as? String ?? person["Type"] as? String
             }
             return member
         }
@@ -332,7 +354,10 @@ struct EmbyAdapter {
     /// The usual name for a frame size, allowing for cropped widths and
     /// heights; anything smaller than 720p keeps its own height.
     static func resolutionLabel(width: Int, height: Int) -> Int {
+        if width >= 7600 || height >= 4200 { return 4320 }
         if width >= 3800 || height >= 2100 { return 2160 }
+        // A 2560-wide frame can be 1080p ultrawide.
+        if height >= 1400 { return 1440 }
         if width >= 1900 || height >= 1050 { return 1080 }
         if width >= 1260 || height >= 700 { return 720 }
         return height

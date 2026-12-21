@@ -127,7 +127,7 @@ enum MobileHeroRules {
         if detail.type == "episode", let series = trimmingSpaces(detail.seriesTitle) {
             return series
         }
-        guard detail.type == "series", let status = trimmingSpaces(detail.status) else { return nil }
+        guard detail.type == "series", let status = trimmingSpaces(detail.showStatus) ?? trimmingSpaces(detail.status) else { return nil }
         switch status.lowercased() {
         case "continuing", "returning series", "returning":
             return String(localized: "Continuing Series")

@@ -81,7 +81,8 @@ extension JellyfinAdapter: MediaServerClient {
                   selected.parentIndexNumber == Int(seasonNumber),
                   let episodeNumber = selected.indexNumber
             else { throw JellyfinError.invalidResponse }
-            if let index = rows.firstIndex(where: { $0.id == resumeEpisodeID || $0.indexNumber == episodeNumber }) {
+            if let index = rows.firstIndex(where: { $0.id == resumeEpisodeID })
+                ?? rows.firstIndex(where: { $0.parentIndexNumber == selected.parentIndexNumber && $0.indexNumber == episodeNumber }) {
                 rows[index] = selected
             } else {
                 rows.append(selected)
@@ -130,6 +131,7 @@ extension JellyfinAdapter: MediaServerClient {
         // doesn't drop the IMDb and TMDB IDs the skip lookups need.
         let providers = Dictionary((raw.providerIds ?? [:]).map { ($0.key.lowercased(), $0.value) }) { _, last in last }
 
+        let credits = MediaServerItem.credits(raw.people, type: \.type)
         var item = MediaServerItem(
             contentId: id, title: name, type: kind == "boxset" ? "collection" : kind, runtime: runtime,
             userState: MediaItemUserState(played: played, isFavorite: raw.userData?.isFavorite ?? false, inWatchlist: watchlist.contains(id)),
@@ -139,24 +141,24 @@ extension JellyfinAdapter: MediaServerClient {
             ratingTmdb: raw.communityRating, ratingRtCritic: raw.criticRating,
             releaseDate: raw.premiereDate, addedAt: raw.dateCreated, seriesId: raw.seriesId, seriesTitle: raw.seriesName,
             seasonNumber: raw.parentIndexNumber, episodeNumber: raw.indexNumber, episodeCount: raw.childCount,
-            showStatus: raw.status, sortTitle: raw.sortName, endDate: raw.endDate, cast: cast(raw.people),
-            crew: crew(raw.people), posterUrl: poster(raw), stillUrl: image(raw, kind: "Primary"),
+            showStatus: raw.status, sortTitle: raw.sortName, endDate: raw.endDate, cast: cast(credits.cast),
+            crew: crew(credits.crew), posterUrl: poster(raw), stillUrl: image(raw, kind: "Primary"),
             backdropUrl: image(raw, kind: "Backdrop"), logoUrl: image(raw, kind: "Logo"), airDate: raw.premiereDate,
             studios: raw.studios?.compactMap(\.name), imdbId: providers["imdb"], tmdbId: providers["tmdb"],
             tvdbId: providers["tvdb"]
         )
         switch kind {
+        case "series":
+            item.seasonCount = MediaServerItem.count(raw.childCount)
+            item.episodeCount = MediaServerItem.count(raw.recursiveItemCount)
         case "season":
-            let count = raw.recursiveItemCount ?? raw.childCount ?? 0
+            let count = MediaServerItem.count(raw.recursiveItemCount) ?? MediaServerItem.count(raw.childCount)
             item.seasonNumber = raw.indexNumber ?? 0
-            item.episodeCount = count
-            // A season's state is its played flag and, when Jellyfin sends
-            // it, how many of its episodes are left.
+            item.episodeCount = count ?? 0
             item.userData = .init(played: played)
-            if let unplayed = raw.userData?.unplayedItemCount {
-                item.userData.unplayedCount = unplayed
-                item.userData.watchedCount = max(0, count - unplayed)
-            }
+            let progress = MediaServerItem.seasonProgress(total: count, unplayed: raw.userData?.unplayedItemCount)
+            item.userData.unplayedCount = progress.unplayed
+            item.userData.watchedCount = progress.watched
             item.isSpecials = raw.indexNumber == 0
             if let seasonNumber = raw.indexNumber, seasonNumber >= 0 {
                 item.title = seasonNumber == 0 ? String(localized: "Specials") : String(localized: "Season \(String(seasonNumber))")
@@ -209,7 +211,7 @@ extension JellyfinAdapter: MediaServerClient {
 
     /// The actors among an item's people, with route IDs and photos.
     private func cast(_ people: [JellyfinPersonDTO]) -> [CastMember] {
-        people.filter { $0.type == "Actor" }.compactMap { person in
+        people.compactMap { person in
             guard let name = person.name else { return nil }
             var photo: String?
             if let id = person.id, let tag = person.primaryImageTag { photo = personPhoto(id: id, tag: tag) }
@@ -222,7 +224,7 @@ extension JellyfinAdapter: MediaServerClient {
 
     /// Everyone else, with their role (or type) as the job.
     private func crew(_ people: [JellyfinPersonDTO]) -> [CrewMember] {
-        people.filter { $0.type != "Actor" }.compactMap { person in
+        people.compactMap { person in
             guard let name = person.name else { return nil }
             var routeID: String?
             var photo: String?

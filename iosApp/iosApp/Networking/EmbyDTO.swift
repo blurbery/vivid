@@ -44,6 +44,7 @@ struct EmbyItemDTO: Decodable {
     let parentIndexNumber: Int?
     let indexNumber: Int?
     let childCount: Int?
+    let seasonCount: Int?
     let recursiveItemCount: Int?
     let status: String?
     let sortName: String?
@@ -67,6 +68,7 @@ struct EmbyItemDTO: Decodable {
         case communityRating = "CommunityRating", criticRating = "CriticRating", premiereDate = "PremiereDate"
         case dateCreated = "DateCreated", seriesId = "SeriesId", seriesName = "SeriesName"
         case parentIndexNumber = "ParentIndexNumber", indexNumber = "IndexNumber", childCount = "ChildCount"
+        case seasonCount = "SeasonCount"
         case recursiveItemCount = "RecursiveItemCount", status = "Status", sortName = "SortName"
         case endDate = "EndDate", people = "People", studios = "Studios", providerIds = "ProviderIds"
         case imageTags = "ImageTags", backdropImageTags = "BackdropImageTags"
@@ -98,6 +100,7 @@ struct EmbyItemDTO: Decodable {
         parentIndexNumber = c.lenient(Int.self, .parentIndexNumber)
         indexNumber = c.lenient(Int.self, .indexNumber)
         childCount = c.lenient(Int.self, .childCount)
+        seasonCount = c.lenient(Int.self, .seasonCount)
         recursiveItemCount = c.lenient(Int.self, .recursiveItemCount)
         status = c.lenient(String.self, .status)
         sortName = c.lenient(String.self, .sortName)
@@ -119,8 +122,10 @@ struct EmbyUserDataDTO: Decodable {
     let played: Bool?
     let isFavorite: Bool?
     let playbackPositionTicks: Double?
+    let unplayedItemCount: Int?
 
     private enum CodingKeys: String, CodingKey {
+        case unplayedItemCount = "UnplayedItemCount"
         case played = "Played", isFavorite = "IsFavorite", playbackPositionTicks = "PlaybackPositionTicks"
     }
 
@@ -129,6 +134,7 @@ struct EmbyUserDataDTO: Decodable {
         // Read as the JSON route's `as? Bool` did, which also took 1 and 0.
         played = c.lenientBool(.played)
         isFavorite = c.lenientBool(.isFavorite)
+        unplayedItemCount = c.lenient(Int.self, .unplayedItemCount)
         playbackPositionTicks = c.lenient(Double.self, .playbackPositionTicks)
     }
 }

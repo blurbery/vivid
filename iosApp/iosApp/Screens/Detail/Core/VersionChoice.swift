@@ -44,7 +44,9 @@ enum DetailVersionSelection {
 
     private static func resolutionTier(_ text: String?) -> Int {
         let value = (text ?? "").lowercased()
-        if value.contains("2160") || value.contains("4k") { return 4 }
+        if value.contains("4320") || value.contains("8k") { return 6 }
+        if value.contains("2160") || value.contains("4k") { return 5 }
+        if value.contains("1440") { return 4 }
         if value.contains("1080") { return 3 }
         if value.contains("720") { return 2 }
         if value.contains("480") { return 1 }

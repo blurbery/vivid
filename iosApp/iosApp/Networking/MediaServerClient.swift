@@ -82,6 +82,7 @@ struct MediaServerItem {
     var seasonNumber: Int?
     var episodeNumber: Int?
     var episodeCount: Int?
+    var seasonCount: Int?
     var showStatus: String?
     var sortTitle: String?
     var endDate: String?
@@ -103,6 +104,43 @@ struct MediaServerItem {
     /// Every adapter item is available to play.
     static let status = "available"
 
+    /// Keep billing order within each group, with guest stars after regular actors.
+    static func credits<Person>(_ people: [Person], type: (Person) -> String?) -> (cast: [Person], crew: [Person]) {
+        var actors = [Person]()
+        var guests = [Person]()
+        var crew = [Person]()
+        for person in people {
+            switch type(person) {
+            case "Actor": actors.append(person)
+            case "GuestStar": guests.append(person)
+            default: crew.append(person)
+            }
+        }
+        return (actors + guests, crew)
+    }
+
+    /// JSON booleans bridge to NSNumber too, but the typed decoders reject them.
+    static func number(_ raw: Any?) -> NSNumber? {
+        guard let number = raw as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
+        return number
+    }
+
+    static func count(_ value: Int?) -> Int? {
+        guard let value, value >= 0 else { return nil }
+        return value
+    }
+
+    static func jsonCount(_ raw: Any?) -> Int? {
+        count(number(raw) as? Int)
+    }
+
+    static func seasonProgress(total: Int?, unplayed: Int?) -> (watched: Int?, unplayed: Int?) {
+        guard let unplayed else { return (nil, nil) }
+        guard let total, total >= 0 else { return (nil, max(0, unplayed)) }
+        let remaining = min(total, max(0, unplayed))
+        return (total - remaining, remaining)
+    }
+
     var browseItem: BrowseItem {
         BrowseItem(
             contentId: contentId, type: type, title: title, year: year, genres: genres, contentRating: contentRating,
@@ -122,7 +160,7 @@ struct MediaServerItem {
             ratingRtCritic: ratingRtCritic, ratingRtAudience: nil, imdbId: imdbId, tmdbId: tmdbId, tvdbId: tvdbId,
             cast: cast, crew: crew, studios: studios, networks: nil, countries: nil, releaseDate: releaseDate,
             firstAirDate: nil, lastAirDate: nil, posterUrl: posterUrl, posterThumbhash: nil, backdropUrl: backdropUrl,
-            backdropThumbhash: nil, logoUrl: logoUrl, seasonCount: nil, seriesId: seriesId, seriesTitle: seriesTitle,
+            backdropThumbhash: nil, logoUrl: logoUrl, seasonCount: seasonCount, seriesId: seriesId, seriesTitle: seriesTitle,
             seasonNumber: seasonNumber, episodeNumber: episodeNumber, episodeCount: episodeCount, airDate: airDate,
             isSpecials: isSpecials, userData: leafUserData, versions: versions, subtitles: nil, intro: nil,
             credits: nil, effectiveSubtitleMode: nil, effectiveShowForcedSubtitles: nil,

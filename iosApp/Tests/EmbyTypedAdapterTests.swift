@@ -39,9 +39,12 @@ final class EmbyTypedAdapterTests: XCTestCase {
       "ImageTags": {"Primary": "p-tag", "Logo": "l-tag"}, "BackdropImageTags": ["b-tag", "b2"],
       "Studios": [{"Name": "Studio A"}, {"Id": "x"}],
       "People": [
+        {"Name": "Guest", "Id": "5010", "Role": "Visitor", "Type": "GuestStar", "PrimaryImageTag": "guest"},
         {"Name": "Lead Actor", "Id": "5001", "Role": "Hero", "Type": "Actor", "PrimaryImageTag": "face"},
         {"Name": "No Photo", "Id": "5002", "Type": "Actor"},
-        {"Name": "The Director", "Id": "5003", "Type": "Director"},
+        {"Name": "The Director", "Id": "5003", "Type": "Director", "PrimaryImageTag": "dir"},
+        {"Name": "Writer", "Id": "5005", "Type": "Writer", "Role": "Screenplay"},
+        {"Name": "Producer", "Type": "Producer", "Role": null},
         {"Id": "5004", "Type": "Actor"}
       ],
       "Chapters": [
@@ -117,7 +120,7 @@ final class EmbyTypedAdapterTests: XCTestCase {
 
     private static let series = """
     {"Id": "4001", "Name": "The Show", "Type": "Series", "Status": "Continuing", "EndDate": "2026-01-01T00:00:00Z",
-     "ChildCount": 2, "Genres": null, "Studios": "not a list", "ProviderIds": "not an object",
+     "ChildCount": 2, "RecursiveItemCount": 20, "Genres": null, "Studios": "not a list", "ProviderIds": "not an object",
      "ImageTags": {"Primary": 12}, "UserData": "not an object"}
     """
 
@@ -230,6 +233,87 @@ final class EmbyTypedAdapterTests: XCTestCase {
         }
     }
 
+    func testSeriesCountsAndStatus() async throws {
+        let detail = try await legacy(standardAdapter(), "/api/v1/catalog/items/4001", [:], as: ItemDetail.self)
+        XCTAssertEqual(detail.seasonCount, 2)
+        XCTAssertEqual(detail.episodeCount, 20)
+        XCTAssertEqual(detail.status, "available")
+        #if !os(tvOS)
+        XCTAssertEqual(MobileHeroRules.eyebrow(detail), String(localized: "Continuing Series"))
+        #endif
+    }
+
+    func testSeasonProgressBoundsOnBothPaths() throws {
+        let adapter = standardAdapter()
+        let cases: [(Int?, Int, Int?, Int)] = [(10, 4, 6, 4), (10, Int.min, 10, 0), (10, Int.max, 0, 10), (nil, 3, nil, 3)]
+        for (total, remaining, watched, unplayed) in cases {
+            var raw: [String: Any] = ["Type": "Season", "Id": "42", "Name": "Two", "IndexNumber": 2,
+                                      "UserData": ["Played": false, "UnplayedItemCount": remaining]]
+            raw["ChildCount"] = total
+            let data = try JSONSerialization.data(withJSONObject: raw)
+            let mapped = try adapter.mapped(EmbyAdapter.decodeDTO(data), watchlist: [])
+            let season = try XCTUnwrap(mapped.season)
+            let json = try EmbyAdapter.decode(adapter.item(raw), as: Season.self)
+            XCTAssertEqual(try encoded(season), try encoded(json))
+            XCTAssertEqual(season.userData?.watchedCount, watched)
+            XCTAssertEqual(season.userData?.unplayedCount, unplayed)
+        }
+    }
+
+    func testExplicitSeasonCountTakesPrecedenceAndMissingEpisodesStayUnknown() async throws {
+        let adapter = adapter { _ in (200, #"{"Type":"Series","Id":"9","Name":"Show","SeasonCount":2,"ChildCount":3}"#) }
+        let path = "/api/v1/catalog/items/9"
+        try await assertSameModel(adapter, path, as: ItemDetail.self)
+        let detail = try await typed(adapter, path, [:], as: ItemDetail.self)
+        XCTAssertEqual(detail?.seasonCount, 2)
+        XCTAssertNil(detail?.episodeCount)
+    }
+
+    #if !os(tvOS)
+    func testSiloSeriesStatusFallback() throws {
+        let data = Data(#"{"contentId":"9","title":"Show","type":"series","status":"Returning Series","showStatus":" "}"#.utf8)
+        let detail = try JSONDecoder().decode(ItemDetail.self, from: data)
+        XCTAssertEqual(MobileHeroRules.eyebrow(detail), String(localized: "Continuing Series"))
+    }
+    #endif
+
+    func testNativeResolutionLabelsBadgesAndVersionRanking() throws {
+        let sizes = [(1920, 802, 1080), (2560, 1080, 1080), (2560, 1440, 1440), (3840, 1606, 2160),
+                     (7680, 3212, 4320), (7680, 4320, 4320)]
+        let adapter = standardAdapter()
+        var versions = [FileVersion]()
+        for (width, height, expected) in sizes {
+            XCTAssertEqual(EmbyAdapter.resolutionLabel(width: width, height: height), expected)
+            XCTAssertEqual(JellyfinAdapter.resolutionLabel(width: width, height: height), expected)
+            let source: [String: Any] = ["Id": "1", "MediaStreams": [["Type": "Video", "Width": width, "Height": height]]]
+            let file = try EmbyAdapter.decode(adapter.version(source), as: FileVersion.self)
+            let badge = [2160: "4K", 4320: "8K"][expected] ?? "\(expected)P"
+            #if os(tvOS)
+            XCTAssertEqual(TVHeroMetadata.sourceBadges(file).first, badge)
+            #else
+            XCTAssertEqual(MobileHeroRules.qualityBadges(version: file, summary: nil).first, badge)
+            #endif
+            versions.append(file)
+            let best = DetailVersionSelection.displayVersion(versions: versions, selectedFileId: nil, lastFileId: nil)
+            XCTAssertEqual(best?.resolution, "\(expected)p")
+        }
+        let capped = DetailVersionSelection.displayVersion(versions: versions, selectedFileId: nil, lastFileId: nil, preferredQualityId: "1080p")
+        XCTAssertEqual(capped?.resolution, "1080p")
+    }
+
+    func testSavedResolutionSortOnlyAppliesToSilo() {
+        var state = CatalogFilterState()
+        state.sort = .resolution
+        state.order = .desc
+        XCTAssertEqual(state.normalized(for: .silo), state)
+        XCTAssertTrue(CatalogSortKey.available(for: .movie, provider: .silo).contains(.resolution))
+        for provider in [MediaServerProvider.emby, .jellyfin] {
+            XCTAssertFalse(CatalogSortKey.available(for: .movie, provider: provider).contains(.resolution))
+            XCTAssertEqual(state.normalized(for: provider).sort, .title)
+            XCTAssertNil(state.normalized(for: provider).order)
+        }
+    }
+
     func testItemDetailMatchesTheJSONRoute() async throws {
         let adapter = standardAdapter()
         UserDefaults.standard.set(["1001"], forKey: ProviderWatchlistStore.listKey(adapter.storagePrefix))
@@ -268,7 +352,12 @@ final class EmbyTypedAdapterTests: XCTestCase {
         XCTAssertEqual(detail.imdbId, "tt0001")
         XCTAssertEqual(detail.tmdbId, "42")
         XCTAssertNil(detail.tvdbId)
-        XCTAssertEqual(detail.cast?.map(\.name), ["Lead Actor", "No Photo"])
+        XCTAssertEqual(detail.cast?.map(\.name), ["Lead Actor", "No Photo", "Guest"])
+        XCTAssertEqual(detail.cast?.last?.character, "Visitor")
+        XCTAssertEqual(detail.cast?.last?.personId, "5010")
+        XCTAssertEqual(detail.crew?.map(\.job), ["Director", "Screenplay", "Producer"])
+        XCTAssertEqual(detail.crew?.first?.personId, "5003")
+        XCTAssertTrue(detail.crew?.first?.photoUrl?.contains("/Items/5003/Images/Primary") == true)
         XCTAssertEqual(detail.studios, ["Studio A"])
     }
 
@@ -429,17 +518,16 @@ final class EmbyTypedAdapterTests: XCTestCase {
         try await assertSameModel(adapter, "/api/v1/catalog/series/S1/seasons", as: SeasonsResponse.self)
     }
 
-    /// The one intended difference: a field of the wrong type reads as nil
-    /// instead of failing the whole reply's decode.
     func testAFractionalCriticRatingNoLongerFailsTheDetail() async throws {
-        let adapter = adapter { _ in (200, "{\"Id\": \"9\", \"Name\": \"Odd\", \"Type\": \"Movie\", \"CriticRating\": 87.5}") }
-        do {
-            _ = try await legacy(adapter, "/api/v1/catalog/items/9", [:], as: ItemDetail.self)
-            XCTFail("the JSON route's decode refuses a fractional critic rating")
-        } catch is DecodingError {}
-        let detail = try await typed(adapter, "/api/v1/catalog/items/9", [:], as: ItemDetail.self)
-        XCTAssertEqual(detail?.title, "Odd")
-        XCTAssertNil(detail?.ratingRtCritic)
+        let adapter = adapter { _ in
+            (200, #"{"Id":"9","Name":"Odd","Type":"Movie","CriticRating":87.5,"CommunityRating":7.5,"LocalTrailerCount":0,"SpecialFeatureCount":0}"#)
+        }
+        let path = "/api/v1/catalog/items/9"
+        try await assertSameModel(adapter, path, as: ItemDetail.self)
+        let detail = try await legacy(adapter, path, ["extras": "1"], as: ItemDetail.self)
+        XCTAssertEqual(detail.title, "Odd")
+        XCTAssertNil(detail.ratingRtCritic)
+        XCTAssertEqual(detail.ratingTmdb, 7.5)
     }
 
     private static func describe(_ request: URLRequest) -> String {

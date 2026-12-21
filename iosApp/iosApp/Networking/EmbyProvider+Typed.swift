@@ -114,6 +114,7 @@ extension EmbyAdapter: MediaServerClient {
         // doesn't drop the IMDb and TMDB IDs the skip lookups need.
         let providers = Dictionary((raw.providerIds ?? [:]).map { ($0.key.lowercased(), $0.value) }) { _, last in last }
 
+        let credits = MediaServerItem.credits(raw.people, type: \.type)
         var item = MediaServerItem(
             contentId: id, title: name, type: kind == "boxset" ? "collection" : kind, runtime: runtime,
             userState: MediaItemUserState(played: played, isFavorite: raw.userData?.isFavorite ?? false, inWatchlist: watchlist.contains(id)),
@@ -123,15 +124,22 @@ extension EmbyAdapter: MediaServerClient {
             ratingTmdb: raw.communityRating, ratingRtCritic: raw.criticRating,
             releaseDate: raw.premiereDate, addedAt: raw.dateCreated, seriesId: raw.seriesId, seriesTitle: raw.seriesName,
             seasonNumber: raw.parentIndexNumber, episodeNumber: raw.indexNumber, episodeCount: raw.childCount,
-            showStatus: raw.status, sortTitle: raw.sortName, endDate: raw.endDate, cast: cast(raw.people), crew: nil,
+            showStatus: raw.status, sortTitle: raw.sortName, endDate: raw.endDate, cast: cast(credits.cast), crew: crew(credits.crew),
             posterUrl: poster, stillUrl: poster, backdropUrl: image(raw, kind: "Backdrop"), logoUrl: image(raw, kind: "Logo"),
             airDate: raw.premiereDate, studios: raw.studios?.compactMap(\.name),
             imdbId: providers["imdb"], tmdbId: providers["tmdb"], tvdbId: providers["tvdb"]
         )
         switch kind {
+        case "series":
+            item.seasonCount = MediaServerItem.count(raw.seasonCount) ?? MediaServerItem.count(raw.childCount)
+            item.episodeCount = MediaServerItem.count(raw.recursiveItemCount)
         case "season":
+            let count = MediaServerItem.count(raw.recursiveItemCount) ?? MediaServerItem.count(raw.childCount)
             item.seasonNumber = raw.indexNumber ?? 0
-            item.episodeCount = raw.recursiveItemCount ?? raw.childCount ?? 0
+            item.episodeCount = count ?? 0
+            let progress = MediaServerItem.seasonProgress(total: count, unplayed: raw.userData?.unplayedItemCount)
+            item.userData.unplayedCount = progress.unplayed
+            item.userData.watchedCount = progress.watched
             item.isSpecials = raw.indexNumber == 0
             if let seasonNumber = raw.indexNumber, seasonNumber >= 0 {
                 item.title = seasonNumber == 0 ? String(localized: "Specials") : String(localized: "Season \(String(seasonNumber))")
@@ -173,19 +181,21 @@ extension EmbyAdapter: MediaServerClient {
 
     /// The actors among an item's people, with their photos.
     private func cast(_ people: [EmbyPersonDTO]) -> [CastMember] {
-        people.filter { $0.type == "Actor" }.compactMap { person in
+        people.compactMap { person in
             guard let name = person.name else { return nil }
-            var photo: String?
-            if let id = person.id, let tag = person.primaryImageTag {
-                photo = try? EmbyConnection.url(
-                    serverURL: connection.serverURL,
-                    path: "/Items/\(EmbyConnection.id(id))/Images/Primary",
-                    query: ["tag": tag, "maxWidth": "300"]
-                ).absoluteString
-            }
             return CastMember(
                 name: name, character: person.role, order: nil, personId: person.id, tmdbId: nil, tvdbId: nil,
-                imdbId: nil, photoUrl: photo, photoThumbhash: nil
+                imdbId: nil, photoUrl: personPhoto(id: person.id, tag: person.primaryImageTag), photoThumbhash: nil
+            )
+        }
+    }
+
+    private func crew(_ people: [EmbyPersonDTO]) -> [CrewMember] {
+        people.compactMap { person in
+            guard let name = person.name else { return nil }
+            return CrewMember(
+                name: name, job: person.role ?? person.type, personId: person.id, tmdbId: nil, tvdbId: nil,
+                imdbId: nil, photoUrl: personPhoto(id: person.id, tag: person.primaryImageTag), photoThumbhash: nil
             )
         }
     }

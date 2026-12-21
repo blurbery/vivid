@@ -258,7 +258,20 @@ Native library-ID mappings are reused for five minutes, partitioned by server, J
 Watched state, favourites and pagination remain in browse responses.
 A bounded check of two 60-title movie pages reduced response size by about 91% and measured 3.4–4.4 seconds instead of about 7 seconds; these are individual server/network observations, not an on-device performance guarantee.
 
-Season metadata retains Jellyfin watched and unplayed counts.
+Jellyfin libraries omit Resolution from Sort and open a saved resolution sort in title order, A to Z.
+In a TV Shows or mixed library, In Progress first pages through resumable episodes in the library with `/Items`, `Recursive=true` and `Filters=IsResumable`.
+Vivid collects each `SeriesId` once and includes resumable movie IDs for mixed results.
+Jellyfin applies the other filters, sort and page limits to those titles with `Ids`, so two episodes of a series take one place in the grid.
+An empty set gives an empty page without requesting the whole library.
+
+Guest stars follow the regular cast with their character names.
+On iPhone and iPad, the series' `Status` supplies the Continuing Series or Complete Series label.
+A fractional critic score is left out without losing the detail page or a decimal community score.
+Version selection and badges recognise 1440p and 8K, and a 2560×1080 ultrawide file remains 1080p.
+
+For a [Jellyfin series](https://github.com/jellyfin/jellyfin/blob/master/MediaBrowser.Controller/Entities/TV/Series.cs), `ChildCount` counts seasons and can include Specials.
+Vivid uses `RecursiveItemCount` for the server's episode total and leaves missing counts blank.
+For each season, Vivid limits the unplayed count to the episode total before subtracting it to find how many episodes the viewer has watched.
 Jellyfin 12.2 can count every version of an episode in a season's `RecursiveItemCount` and `UnplayedItemCount`, and copies `RecursiveItemCount` into `ChildCount` when both are requested, so a season of 8 episodes with two versions each reports 16. The seasons request is paired with a light one asking for `ChildCount` alone, which Jellyfin returns with versions grouped.
 Only when a season's grouped count is lower does the core list the series' episodes once and recount episodes, watched and unplayed from the grouped rows of each season whose episodes have more than one version.
 A season detail page runs the same check for its own season before listing its episodes.
@@ -266,6 +279,7 @@ Seasons without versions keep the server's counts, and a failed check or listing
 Episode detail mapping retains watched flags and tick-based resume positions.
 Continue Watching carries the tapped episode ID through the iOS and tvOS season loader.
 When Jellyfin groups multiple versions under a different representative ID, the core fetches the requested episode alongside the season list and substitutes its exact ID, progress and media sources into that episode row.
+Vivid matches the exact episode ID first, then the season and episode numbers together, so a special with the same episode number keeps its place.
 Earlier unwatched episodes do not override an explicit resume selection; Next Up retains the server’s ordering.
 On iPhone, initial episode-rail positioning does not replace Jellyfin’s requested resume episode; a user scroll can change the selected episode.
 

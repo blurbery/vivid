@@ -119,7 +119,7 @@ struct JellyfinAdapter {
     /// Fields copied across as they are, Jellyfin name > Vivid name.
     private static let copiedItemFields = [
         "ProductionYear": "year", "Overview": "overview", "OfficialRating": "contentRating",
-        "Genres": "genres", "CommunityRating": "ratingTmdb", "CriticRating": "ratingRtCritic",
+        "Genres": "genres",
         "PremiereDate": "releaseDate", "DateCreated": "addedAt", "SeriesId": "seriesId",
         "SeriesName": "seriesTitle", "ParentIndexNumber": "seasonNumber", "IndexNumber": "episodeNumber",
         "ChildCount": "episodeCount", "Status": "showStatus", "SortName": "sortTitle", "EndDate": "endDate",
@@ -158,10 +158,12 @@ struct JellyfinAdapter {
             "versions": try (raw["MediaSources"] as? [[String: Any]] ?? []).map { try version($0, chapters: chapters, isEpisode: kind == "episode") },
         ]
         for (source, target) in Self.copiedItemFields { value[target] = raw[source] }
+        value["ratingRtCritic"] = MediaServerItem.number(raw["CriticRating"]) as? Int
+        value["ratingTmdb"] = MediaServerItem.number(raw["CommunityRating"])?.doubleValue
         value["originalLanguage"] = raw["OriginalLanguage"] as? String
-        let people = raw["People"] as? [[String: Any]] ?? []
-        value["cast"] = cast(people)
-        value["crew"] = crew(people)
+        let credits = MediaServerItem.credits(raw["People"] as? [[String: Any]] ?? []) { $0["Type"] as? String }
+        value["cast"] = cast(credits.cast)
+        value["crew"] = crew(credits.crew)
         value["posterUrl"] = poster(raw)
         value["stillUrl"] = image(raw, kind: "Primary")
         value["backdropUrl"] = image(raw, kind: "Backdrop")
@@ -182,16 +184,19 @@ struct JellyfinAdapter {
         value["tvdbId"] = providers["tvdb"]
 
         switch kind {
+        case "series":
+            value["seasonCount"] = MediaServerItem.jsonCount(raw["ChildCount"])
+            value["episodeCount"] = MediaServerItem.jsonCount(raw["RecursiveItemCount"])
         case "season":
             let seasonNumber = raw["IndexNumber"] as? Int
-            let count = raw["RecursiveItemCount"] as? Int ?? raw["ChildCount"] as? Int ?? 0
+            let count = MediaServerItem.jsonCount(raw["RecursiveItemCount"]) ?? MediaServerItem.jsonCount(raw["ChildCount"])
             value["seasonNumber"] = seasonNumber ?? 0
-            value["episodeCount"] = count
+            value["episodeCount"] = count ?? 0
             var state: [String: Any] = ["played": played]
-            if let unplayed = user["UnplayedItemCount"] as? Int {
-                state["unplayedCount"] = unplayed
-                state["watchedCount"] = max(0, count - unplayed)
-            }
+            let unplayed = MediaServerItem.number(user["UnplayedItemCount"]) as? Int
+            let progress = MediaServerItem.seasonProgress(total: count, unplayed: unplayed)
+            state["unplayedCount"] = progress.unplayed
+            state["watchedCount"] = progress.watched
             value["userData"] = state
             value["isSpecials"] = seasonNumber == 0
             if let seasonNumber, seasonNumber >= 0 {
@@ -209,7 +214,7 @@ struct JellyfinAdapter {
 
     /// The actors among an item's people, with route IDs and photos.
     private func cast(_ people: [[String: Any]]) -> [[String: Any]] {
-        people.filter { $0["Type"] as? String == "Actor" }.compactMap { person in
+        people.compactMap { person in
             guard let name = person["Name"] as? String else { return nil }
             var member: [String: Any] = ["name": name]
             if let id = person["Id"] as? String { member["personId"] = rememberPerson(id) }
@@ -223,7 +228,7 @@ struct JellyfinAdapter {
 
     /// Everyone else, with their role (or type) as the job.
     private func crew(_ people: [[String: Any]]) -> [[String: Any]] {
-        people.filter { $0["Type"] as? String != "Actor" }.compactMap { person in
+        people.compactMap { person in
             guard let name = person["Name"] as? String else { return nil }
             var member: [String: Any] = ["name": name]
             member["job"] = person["Role"] ?? person["Type"]
@@ -365,7 +370,10 @@ struct JellyfinAdapter {
     /// The usual name for a frame size, allowing for cropped widths and
     /// heights; anything smaller than 720p keeps its own height.
     static func resolutionLabel(width: Int, height: Int) -> Int {
+        if width >= 7600 || height >= 4200 { return 4320 }
         if width >= 3800 || height >= 2100 { return 2160 }
+        // A 2560-wide frame can be 1080p ultrawide.
+        if height >= 1400 { return 1440 }
         if width >= 1900 || height >= 1050 { return 1080 }
         if width >= 1260 || height >= 700 { return 720 }
         return height
@@ -461,9 +469,10 @@ struct JellyfinAdapter {
                   selected["ParentIndexNumber"] as? Int == Int(seasonNumber),
                   let episodeNumber = selected["IndexNumber"] as? Int
             else { throw JellyfinError.invalidResponse }
-            if let index = rows.firstIndex(where: {
-                $0["Id"] as? String == resumeEpisodeID || $0["IndexNumber"] as? Int == episodeNumber
-            }) {
+            if let index = rows.firstIndex(where: { $0["Id"] as? String == resumeEpisodeID })
+                ?? rows.firstIndex(where: {
+                    $0["ParentIndexNumber"] as? Int == Int(seasonNumber) && $0["IndexNumber"] as? Int == episodeNumber
+                }) {
                 rows[index] = selected
             } else {
                 rows.append(selected)
