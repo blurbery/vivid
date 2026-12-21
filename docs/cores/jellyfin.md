@@ -117,6 +117,10 @@ If a remembered older route returns 404, the current route is retried and the pr
 Authentication failures do not trigger fallback, and no fallback selects another provider.
 Older Jellyfin server versions still need live verification.
 
+Jellyfin sends no edition for a media source, so Vivid reads one from its file path and name, as it does for Emby (see [Emby versions](emby.md)): a `{edition-Extended}` tag, the version suffix Jellyfin groups files by (`Movie (2001) - Director's Cut.mkv`), the words after the year, or a bracketed tag.
+Files without one share the Standard edition.
+This is covered by tests and hasn't been checked against a live Jellyfin server.
+
 The library list carries each library's own image: when the server's view for a library reports a `Primary` image tag, Vivid passes that image along with the library.
 The Library tab's library cards show it on iPhone, iPad and Apple TV, and a library without one shows its symbol on a plain tile on iPhone and iPad, and a collage of its own posters on Apple TV, which keeps the symbol tile while the posters load or when none of the titles it samples has one.
 This has not been verified against a live Jellyfin server.
@@ -250,18 +254,54 @@ An episode there shows its series' poster, title and an "S1 E2 · Title" line, a
 Playlists are covered by request tests only and haven't been checked against a live Jellyfin server.
 Cast and crew route IDs, and those of people found by Search, map to native person IDs in one bounded dictionary per server and user, capped at 4,000 people.
 Older per-person defaults keys move into it on first use.
-Native library-ID mappings are reused for five minutes, partitioned by server, Jellyfin user and login epoch.
+Vivid keeps each library’s ID and collection type for five minutes, separately for each server, Jellyfin user and login.
 Watched state, favourites and pagination remain in browse responses.
 A bounded check of two 60-title movie pages reduced response size by about 91% and measured 3.4–4.4 seconds instead of about 7 seconds; these are individual server/network observations, not an on-device performance guarantee.
 
-Season metadata retains Jellyfin watched and unplayed counts.
+Jellyfin libraries omit Resolution from Sort and open a saved resolution sort in title order, A to Z.
+In Progress uses Jellyfin’s `Filters=IsResumable` directly for movies, including when mobile Browse sends only the Movies library ID.
+From [Jellyfin 12.0](https://github.com/jellyfin/jellyfin/blob/v12.0/Jellyfin.Server.Implementations/Item/BaseItemRepository.TranslateQuery.cs), the same filter finds series with an episode in progress or a mix of watched and unwatched episodes.
+Vivid uses it directly for TV Shows and mixed libraries on those servers, sharing playback’s ten-minute cache of the version from `/System/Info/Public`.
+
+On [older servers](https://github.com/jellyfin/jellyfin/blob/v10.11.6/Jellyfin.Server.Implementations/Item/BaseItemRepository.cs) or when the version is unknown, Vivid first pages through resumable episodes in the library with `/Items`, `Recursive=true` and `Filters=IsResumable`.
+This lookup only finds series with an episode stopped partway through.
+Vivid collects each `SeriesId` once and includes resumable movie IDs for mixed results.
+Jellyfin applies the other filters, sort and page limits to those titles with `Ids`, so two episodes of a series take one place in the grid.
+An empty watchlist skips the lookup, and an empty intersection with the watchlist returns an empty page.
+
+Vivid keeps the result in memory for later pages of the same query, separately for each sign-in, user and profile, for up to eight listings.
+Loading the first page again refreshes the result.
+Each lookup reads at most ten pages of 200 items and keeps at most 48 distinct title IDs of up to 64 bytes each.
+If the lookup exceeds those limits or the resulting URL would exceed 2,048 bytes, Vivid uses Jellyfin’s native resumable filter for the listing.
+On older servers that fallback checks the series’ own position and can miss a series when only its episodes have resume points.
+If the watchlist alone makes the fallback URL too long, Vivid reports the combination as unsupported.
+An empty page before the reported total or a mismatched start index fails the lookup so the grid never pages through a partial result.
+
+Guest stars follow the regular cast with their character names.
+When a crew member’s `Role` is missing, empty or all spaces, Vivid uses their `Type` for the credit.
+An explicit null still leaves the job unset.
+On iPhone and iPad, the series' `Status` supplies the Continuing Series or Complete Series label.
+A fractional critic score is left out without losing the detail page or a decimal community score.
+The version summary and player badges match the hero’s 1440P and 8K labels.
+A 2560×1080 ultrawide file remains 1080p.
+
+For a [Jellyfin series](https://github.com/jellyfin/jellyfin/blob/master/MediaBrowser.Controller/Entities/TV/Series.cs), `ChildCount` counts seasons and can include Specials.
+Vivid uses `RecursiveItemCount` for the server's episode total and leaves missing counts blank.
+For each season, Vivid limits the unplayed count to the episode total before subtracting it to find how many episodes the viewer has watched.
 Jellyfin 12.2 can count every version of an episode in a season's `RecursiveItemCount` and `UnplayedItemCount`, and copies `RecursiveItemCount` into `ChildCount` when both are requested, so a season of 8 episodes with two versions each reports 16. The seasons request is paired with a light one asking for `ChildCount` alone, which Jellyfin returns with versions grouped.
 Only when a season's grouped count is lower does the core list the series' episodes once and recount episodes, watched and unplayed from the grouped rows of each season whose episodes have more than one version.
 A season detail page runs the same check for its own season before listing its episodes.
 Seasons without versions keep the server's counts, and a failed check or listing leaves them unchanged.
+Jellyfin counts a started episode as unplayed, so Vivid leaves watched and unplayed counts unknown until an episode is watched, including when grouping versions.
+This keeps a series on Vivid’s watchlist if Trakt removes it while the viewer has started an episode but finished none.
+A confirmed empty season keeps its zero counts so the spoiler filter skips it.
+When several seasons are partly watched, the series page prefers a regular season over Specials unless a resume point or an episode in progress takes priority.
+Vivid treats an episode that Jellyfin marks as missing, virtual or offline as having no file, even when Jellyfin lists a placeholder media source for it, so Play, Next Up and downloads skip it.
+Next Up names it when it passes over it; see [Playback](../playback/README.md).
 Episode detail mapping retains watched flags and tick-based resume positions.
 Continue Watching carries the tapped episode ID through the iOS and tvOS season loader.
 When Jellyfin groups multiple versions under a different representative ID, the core fetches the requested episode alongside the season list and substitutes its exact ID, progress and media sources into that episode row.
+Vivid matches the exact episode ID first, then the season and episode numbers together, so a special with the same episode number keeps its place.
 Earlier unwatched episodes do not override an explicit resume selection; Next Up retains the server’s ordering.
 On iPhone, initial episode-rail positioning does not replace Jellyfin’s requested resume episode; a user scroll can change the selected episode.
 
@@ -304,8 +344,9 @@ Person IDs map to Vivid navigation IDs within the Jellyfin account, including cr
 More Like This uses Jellyfin’s similar-items endpoint on iOS and tvOS.
 
 Downloads respect the account's download permission.
+For a movie or single episode on Auto at Original quality, Vivid requests the media source shown in Download Options, even when Jellyfin lists another source first.
 An account that may also transcode playback (`EnableVideoPlaybackTranscoding`) can download movies, episodes, seasons and whole series at 20, 10, 5, 2 or 1 Mbps: Vivid saves the server's playback transcode of `/Videos/{Id}/stream.mp4` (H.264 with its video bitrate capped to the chosen preset, stereo AAC on top, in MP4, up to 4K at 20 Mbps, 1080p at 10 and 5 Mbps, 720p at 2 Mbps and 480p at 1 Mbps, with embedded text subtitles saved as separate files) through the background session, so it keeps downloading with the app closed.
-Progress uses an estimate until the file finishes.
+Progress uses a size estimate when the runtime gives a valid byte count, then the actual size when the file finishes.
 In a season or series download each episode's record names the series as its content ID, as Silo's do, with the episode kept as its episode ID; a single episode download keeps the episode as its content ID.
 An interrupted transfer resumes only if Apple's downloader has usable resume data, which a server can't normally offer for a transcode it's still producing, so it usually starts again.
 A 1 Mbps season was checked end to end against a live Jellyfin server from the iOS simulator.

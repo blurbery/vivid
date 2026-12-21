@@ -18040,6 +18040,41 @@
         }
       }
     },
+    "Cancelled Series" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abgesetzte Serie"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Serie cancelada"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Série annulée"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打ち切りになったシリーズ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已取消的剧集"
+          }
+        }
+      }
+    },
     "Can’t reach your server" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -22243,7 +22278,7 @@
       }
     },
     "Coming Soon" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -33022,6 +33057,42 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "第 %@ 集"
+          }
+        }
+      }
+    },
+    "Episode %@ isn't available" : {
+      "comment" : "Next Up: an episode of the season being played has no file on the server and was skipped",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Folge %@ ist nicht verfügbar"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El episodio %@ no está disponible"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’épisode %@ n’est pas disponible"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エピソード%@は利用できません"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "第 %@ 集不可用"
           }
         }
       }
@@ -66914,6 +66985,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "第 %1$@ 季第 %2$@ 集"
+          }
+        }
+      }
+    },
+    "Season %@, Episode %@ isn't available" : {
+      "comment" : "Next Up: an episode in another season has no file on the server and was skipped",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Staffel %1$@, Folge %2$@ ist nicht verfügbar"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Season %1$@, Episode %2$@ isn't available"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El episodio %2$@ de la temporada %1$@ no está disponible"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’épisode %2$@ de la saison %1$@ n’est pas disponible"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "シーズン%1$@のエピソード%2$@は利用できません"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "第 %1$@ 季第 %2$@ 集不可用"
           }
         }
       }

@@ -14,9 +14,8 @@ struct TVSeriesDetailPage: View {
     let trailerEntries: [TrailerRailEntry]
     let actions: TVDetailPageActions
     let selectSeason: (Season) -> Void
-    /// Plays an episode with the file the page sends, from the beginning
-    /// when true. The entry page makes it the Play target first.
-    let playEpisode: (String, Int?, Bool) -> Void
+    /// The entry page resolves the file and audio when Play is pressed.
+    let playEpisode: (String, Bool) -> Void
     /// Plays the series' episodes in a random order.
     let shuffle: () -> Void
 
@@ -91,36 +90,33 @@ struct TVSeriesDetailPage: View {
         return []
     }
 
-    /// The next-up file pick, sent only for the episode it was picked for.
-    private func fileId(for episodeId: String, playback: PlaybackInputs) -> Int? {
-        guard let pick = picks.fileId, playback.matching?.contentId == episodeId,
-              playback.versions.contains(where: { $0.fileId == pick }) else { return nil }
-        return pick
+    private func resumePosition(_ episode: EpisodeListItem) -> Double? {
+        TVDetailPlaybackRules.resumePosition(episode.userData?.positionSeconds, duration: episode.userData?.durationSeconds)
     }
 
-    private func playAction(_ playback: PlaybackInputs) -> TVDetailPlayAction {
+    private var playAction: TVDetailPlayAction {
         guard let target = playTarget else {
             return TVDetailPlayAction(title: nil, subtitle: nil, progress: nil, offersStartOver: false, play: {}, startOver: {},
                                       shuffle: shuffle)
         }
         let season = String(target.seasonNumber)
         let episode = String(target.episodeNumber)
-        let title = target.userData?.isInProgress == true
+        let resume = resumePosition(target)
+        let title = resume != nil
             ? String(localized: "Resume S\(season):E\(episode)")
             : String(localized: "Play S\(season):E\(episode)")
         let progress = ResumePresentation(
-            position: target.userData?.positionSeconds,
+            position: resume,
             duration: target.userData?.durationSeconds,
             episodeLabel: TVDetailEpisodeCode.spaced(season: target.seasonNumber, episode: target.episodeNumber)
         )
-        let file = fileId(for: target.contentId, playback: playback)
         return TVDetailPlayAction(
             title: title,
             subtitle: nil,
             progress: progress,
-            offersStartOver: progress != nil,
-            play: { playEpisode(target.contentId, file, false) },
-            startOver: { playEpisode(target.contentId, file, true) },
+            offersStartOver: resume != nil,
+            play: { playEpisode(target.contentId, false) },
+            startOver: { playEpisode(target.contentId, true) },
             shuffle: shuffle
         )
     }
@@ -156,7 +152,13 @@ struct TVSeriesDetailPage: View {
             )
         } summary: {
             TVDetailTechnicalRow(
-                releaseFacts: TVHeroMetadata.releaseFacts(year: detail.year, runtime: playTarget?.runtime ?? detail.runtime),
+                releaseFacts: TVHeroMetadata.releaseFacts(
+                    year: detail.year,
+                    runtime: PlaybackEditions.runtimeMinutes(
+                        version: playback.current, versions: playback.versions,
+                        fallback: playTarget?.runtime ?? detail.runtime
+                    )
+                ) + PlaybackEditions.shownLabel(versions: playback.versions, current: playback.current),
                 badges: TVHeroMetadata.sourceBadges(
                     playback.current,
                     summary: picks.fileId == nil ? (playback.matching?.overlaySummary ?? detail.overlaySummary) : nil
@@ -165,7 +167,7 @@ struct TVSeriesDetailPage: View {
             )
         } actions: {
             TVDetailActionRow(
-                play: playAction(playback),
+                play: playAction,
                 selectors: TVDetailSelectorInputs(
                     seriesID: detail.contentId,
                     version: playback.current,
@@ -189,9 +191,8 @@ struct TVSeriesDetailPage: View {
     @ViewBuilder
     private func moreMenu(_ playback: PlaybackInputs) -> some View {
         TVDetailVersionMenu(versions: playback.versions, pick: picks.fileId, onPick: picks.pickVersion)
-        if let target = playTarget, target.userData?.isInProgress == true {
-            let file = fileId(for: target.contentId, playback: playback)
-            TVDetailMoreMenuRows.startOver { playEpisode(target.contentId, file, true) }
+        if let target = playTarget, resumePosition(target) != nil {
+            TVDetailMoreMenuRows.startOver { playEpisode(target.contentId, true) }
         }
         if let playTarget {
             TVQueueMenuRows(episode: playTarget)
@@ -255,7 +256,7 @@ struct TVSeriesDetailPage: View {
                 isActionRowFocused: heroFocus?.isActionRow == true,
                 favoriteStates: viewModel.episodeFavoriteStates,
                 onSelectSeason: selectSeason,
-                onPlayEpisode: { id in playEpisode(id, fileId(for: id, playback: playback), false) },
+                onPlayEpisode: { id in playEpisode(id, false) },
                 onSetWatched: actions.setEpisodeWatched,
                 onSetFavorite: actions.setEpisodeFavorite
             )

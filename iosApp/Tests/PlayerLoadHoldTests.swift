@@ -692,7 +692,7 @@ final class PlayerLoadHoldTests: XCTestCase {
         hold.audioSessionChanged(.interruptionBegan)
         XCTAssertTrue(hold.audioInterrupted)
         let late = AppRouter()
-        session.playEpisode("episode", fromBeginning: false, fileChoice: nil, isSeries: true, router: late,
+        session.playEpisode("episode", fromBeginning: false, isSeries: true, router: late,
                             viewerStart: pressedAt)
         let carried = try XCTUnwrap(late.presentedPlayer?.viewerStart)
         XCTAssertEqual(carried, pressedAt)
@@ -701,7 +701,7 @@ final class PlayerLoadHoldTests: XCTestCase {
         // Resume or Start Over in the alert, or a press once the episode is
         // known, is a press of its own.
         let now = AppRouter()
-        session.playEpisode("episode", fromBeginning: true, fileChoice: nil, isSeries: true, router: now)
+        session.playEpisode("episode", fromBeginning: true, isSeries: true, router: now)
         XCTAssertTrue(hold.permitsPlay(.viewer(try XCTUnwrap(now.presentedPlayer?.viewerStart))))
     }
     #endif

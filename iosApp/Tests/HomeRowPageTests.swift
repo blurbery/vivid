@@ -7,6 +7,128 @@ import XCTest
 
 @MainActor
 final class HomeRowPageTests: XCTestCase {
+    #if os(tvOS)
+    func testLandscapeListFailureRollsBackToTheServerValue() {
+        for saved in [true, false] {
+            var toggle = LandscapeListToggle()
+            let first = toggle.toggle(for: "episode", serverValue: saved)
+            XCTAssertEqual(toggle.value(for: "episode", serverValue: saved), !saved)
+            toggle.rollback(first)
+            XCTAssertEqual(toggle.value(for: "episode", serverValue: saved), saved)
+
+            let older = toggle.toggle(for: "episode", serverValue: saved)
+            let newer = toggle.toggle(for: "episode", serverValue: saved)
+            XCTAssertEqual(newer.value, saved)
+            toggle.rollback(older)
+            toggle.rollback(newer)
+            XCTAssertEqual(toggle.value(for: "episode", serverValue: saved), saved)
+        }
+    }
+
+    /// Saved to true, then a failed change back to false: the card shows the
+    /// saved true, not the value it loaded with.
+    func testLandscapeFailureRestoresTheLastSavedValue() {
+        var toggle = LandscapeListToggle()
+        let add = toggle.toggle(for: "episode", serverValue: false)
+        toggle.confirm(add)
+        let remove = toggle.toggle(for: "episode", serverValue: false)
+        XCTAssertFalse(toggle.value(for: "episode", serverValue: false))
+        toggle.rollback(remove)
+        XCTAssertTrue(toggle.value(for: "episode", serverValue: false))
+
+        // The other list's save only ever publishes a confirmed value.
+        var pending = LandscapeListToggle()
+        _ = pending.toggle(for: "episode", serverValue: false)
+        XCTAssertTrue(pending.value(for: "episode", serverValue: false))
+        XCTAssertFalse(pending.confirmedValue(for: "episode", serverValue: false))
+
+        // An older tap's late success doesn't replace a newer saved value.
+        var ordered = LandscapeListToggle()
+        let first = ordered.toggle(for: "episode", serverValue: false)
+        let second = ordered.toggle(for: "episode", serverValue: false)
+        ordered.confirm(second)
+        ordered.confirm(first)
+        XCTAssertFalse(ordered.value(for: "episode", serverValue: false))
+    }
+
+    /// A refresh between two taps doesn't restart the order, so the first
+    /// tap's late reply still loses to the second's.
+    func testLandscapeTapOrderSurvivesARefreshedServerValue() {
+        var toggle = LandscapeListToggle()
+        let add = toggle.toggle(for: "episode", serverValue: false)
+        toggle.serverValueChanged()
+        XCTAssertTrue(toggle.value(for: "episode", serverValue: true))
+        let remove = toggle.toggle(for: "episode", serverValue: true)
+        toggle.confirm(remove)
+        toggle.confirm(add)
+        XCTAssertFalse(toggle.confirmedValue(for: "episode", serverValue: true))
+    }
+
+    @MainActor
+    func testOneItemsSavesToAListRunInTheOrderAsked() async {
+        var log: [String] = []
+        let (gate, release) = AsyncStream.makeStream(of: Void.self)
+        let add = Task { @MainActor in
+            await PersonalListSync.inOrder(contentId: "episode", list: .favorites) {
+                log.append("add starts")
+                for await _ in gate { break }
+                log.append("add ends")
+                return true
+            }
+        }
+        while log.isEmpty { await Task.yield() }
+        let remove = Task { @MainActor in
+            await PersonalListSync.inOrder(contentId: "episode", list: .favorites) {
+                log.append("remove")
+                return false
+            }
+        }
+        // The other list doesn't wait.
+        let watchlist = await PersonalListSync.inOrder(contentId: "episode", list: .watchlist) {
+            log.append("watchlist")
+            return true
+        }
+        XCTAssertTrue(watchlist)
+        XCTAssertEqual(log, ["add starts", "watchlist"])
+        release.yield()
+        let results = await (add.value, remove.value)
+        XCTAssertTrue(results.0)
+        XCTAssertFalse(results.1)
+        XCTAssertEqual(log, ["add starts", "watchlist", "add ends", "remove"])
+    }
+
+    func testLateLandscapeFailureCannotUndoANewerTapOrAnotherItemsChange() {
+        var toggle = LandscapeListToggle()
+        let original = toggle.toggle(for: "first", serverValue: false)
+        _ = toggle.toggle(for: "first", serverValue: false)
+        let latest = toggle.toggle(for: "first", serverValue: false)
+        toggle.rollback(original)
+        XCTAssertTrue(toggle.value(for: "first", serverValue: false))
+        XCTAssertFalse(toggle.value(for: "second", serverValue: false))
+        let other = toggle.toggle(for: "second", serverValue: false)
+        toggle.rollback(latest)
+        XCTAssertTrue(toggle.value(for: "second", serverValue: false))
+        toggle.rollback(other)
+        XCTAssertFalse(toggle.value(for: "second", serverValue: false))
+    }
+
+    func testLandscapeCardPersonalActionsRequireUserStateAndReflectBothLists() throws {
+        let unknown = EpisodeThumbCard(item: try item("unknown", type: "episode"), action: {})
+        XCTAssertNil(unknown.personalListItems)
+
+        for favorite in [true, false] {
+            let json = """
+            {"contentId":"episode","type":"episode","title":"Episode",
+             "userState":{"played":false,"isFavorite":\(favorite),"inWatchlist":\(!favorite)}}
+            """
+            let episode = try JSONDecoder().decode(SectionItem.self, from: Data(json.utf8))
+            let menu = try XCTUnwrap(EpisodeThumbCard(item: episode, action: {}).personalListItems)
+            XCTAssertEqual(menu.isFavorite, favorite)
+            XCTAssertEqual(menu.inWatchlist, !favorite)
+        }
+    }
+    #endif
+
     private func item(_ id: String, type: String = "movie") throws -> SectionItem {
         let data = try JSONSerialization.data(withJSONObject: ["contentId": id, "type": type, "title": id])
         return try JSONDecoder().decode(SectionItem.self, from: data)

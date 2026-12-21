@@ -39,9 +39,13 @@ final class EmbyTypedAdapterTests: XCTestCase {
       "ImageTags": {"Primary": "p-tag", "Logo": "l-tag"}, "BackdropImageTags": ["b-tag", "b2"],
       "Studios": [{"Name": "Studio A"}, {"Id": "x"}],
       "People": [
+        {"Name": "Guest", "Id": "5010", "Role": "Visitor", "Type": "GuestStar", "PrimaryImageTag": "guest"},
         {"Name": "Lead Actor", "Id": "5001", "Role": "Hero", "Type": "Actor", "PrimaryImageTag": "face"},
         {"Name": "No Photo", "Id": "5002", "Type": "Actor"},
-        {"Name": "The Director", "Id": "5003", "Type": "Director"},
+        {"Name": "The Director", "Id": "5003", "Type": "Director", "Role": "", "PrimaryImageTag": "dir"},
+        {"Name": "Writer", "Id": "5005", "Type": "Writer", "Role": "Screenplay"},
+        {"Name": "Producer", "Type": "Producer", "Role": null},
+        {"Name": "Second Writer", "Type": "Writer", "Role": "   "},
         {"Id": "5004", "Type": "Actor"}
       ],
       "Chapters": [
@@ -53,7 +57,8 @@ final class EmbyTypedAdapterTests: XCTestCase {
       ],
       "MediaSources": [
         {
-          "Id": "src-main", "Name": "The Long Cut 2160p", "Container": "mkv", "Size": 64000000000,
+          "Id": "src-main", "Name": "The Long Cut 2160p", "Path": "/movies/The Long Cut (2020)/The Long Cut (2020) - 2160p.mkv",
+          "Container": "mkv", "Size": 64000000000,
           "Bitrate": 48000000, "RunTimeTicks": 72345678901, "DefaultAudioStreamIndex": 2,
           "MediaStreams": [
             {"Type": "Video", "Index": 0, "Codec": "hevc", "Width": 3840, "Height": 1608, "BitRate": 40000000,
@@ -74,7 +79,8 @@ final class EmbyTypedAdapterTests: XCTestCase {
           "MediaStreams": [{"Type": "Video", "Index": 0, "Codec": "h264", "Width": 1920, "Height": 800, "VideoRange": "SDR"}]
         },
         {
-          "Id": "src-extended", "Name": "Extended", "RunTimeTicks": 90000000000,
+          "Id": "src-extended", "Name": "Extended", "Path": "/movies/The Long Cut (2020)/The Long Cut (2020) - Extended.mkv",
+          "RunTimeTicks": 90000000000,
           "MediaStreams": [{"Type": "Video", "Codec": "hevc", "Width": 1280, "Height": 536,
                             "VideoRange": "Dolby Vision", "ExtendedVideoSubType": "DoviProfile50"}]
         }
@@ -115,7 +121,7 @@ final class EmbyTypedAdapterTests: XCTestCase {
 
     private static let series = """
     {"Id": "4001", "Name": "The Show", "Type": "Series", "Status": "Continuing", "EndDate": "2026-01-01T00:00:00Z",
-     "ChildCount": 2, "Genres": null, "Studios": "not a list", "ProviderIds": "not an object",
+     "ChildCount": 2, "RecursiveItemCount": 20, "Genres": null, "Studios": "not a list", "ProviderIds": "not an object",
      "ImageTags": {"Primary": 12}, "UserData": "not an object"}
     """
 
@@ -228,12 +234,189 @@ final class EmbyTypedAdapterTests: XCTestCase {
         }
     }
 
+    func testSeriesCountsAndStatus() async throws {
+        let detail = try await legacy(standardAdapter(), "/api/v1/catalog/items/4001", [:], as: ItemDetail.self)
+        XCTAssertEqual(detail.seasonCount, 2)
+        XCTAssertEqual(detail.episodeCount, 20)
+        XCTAssertEqual(detail.status, "available")
+        #if !os(tvOS)
+        XCTAssertEqual(MobileHeroRules.eyebrow(detail), String(localized: "Continuing Series"))
+        #endif
+    }
+
+    func testBooleanRatingsAndCountsAndNegativeTotalsAreAbsentOnBothPaths() throws {
+        let adapter = standardAdapter()
+        let series = #"{"Id":"1","Name":"Show","Type":"Series","CommunityRating":true,"CriticRating":true,"SeasonCount":-1,"ChildCount":-1}"#
+        let data = Data(series.utf8)
+        let raw = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let detail = try adapter.mapped(EmbyAdapter.decodeDTO(data), watchlist: []).itemDetail
+        let json = try EmbyAdapter.decode(adapter.item(raw), as: ItemDetail.self)
+        XCTAssertEqual(try encoded(detail), try encoded(json))
+        XCTAssertNil(detail.ratingRtCritic)
+        XCTAssertNil(detail.ratingTmdb)
+        XCTAssertNil(detail.seasonCount)
+        XCTAssertNil(detail.episodeCount)
+
+        let season = #"{"Id":"2","Type":"Season","Name":"Two","IndexNumber":2,"ChildCount":10,"UserData":{"UnplayedItemCount":true}}"#
+        let seasonData = Data(season.utf8)
+        let row = try XCTUnwrap(JSONSerialization.jsonObject(with: seasonData) as? [String: Any])
+        let mapped = try adapter.mapped(EmbyAdapter.decodeDTO(seasonData), watchlist: [])
+        let typed = try XCTUnwrap(mapped.season)
+        let decoded = try EmbyAdapter.decode(adapter.item(row), as: Season.self)
+        XCTAssertEqual(try encoded(typed), try encoded(decoded))
+        XCTAssertNil(typed.userData?.unplayedCount)
+        XCTAssertNil(typed.userData?.watchedCount)
+    }
+
+    func testSeasonProgressBoundsOnBothPaths() throws {
+        let adapter = standardAdapter()
+        // A season with nothing watched keeps its counts unknown: Emby counts
+        // a started episode as unplayed, and the watchlist rule needs to know.
+        let cases: [(Int?, Int, Int?, Int?)] = [(10, 4, 6, 4), (10, Int.min, 10, 0), (10, Int.max, nil, nil), (nil, 3, nil, nil)]
+        for (total, remaining, watched, unplayed) in cases {
+            var raw: [String: Any] = ["Type": "Season", "Id": "42", "Name": "Two", "IndexNumber": 2,
+                                      "UserData": ["Played": false, "UnplayedItemCount": remaining]]
+            raw["ChildCount"] = total
+            let data = try JSONSerialization.data(withJSONObject: raw)
+            let mapped = try adapter.mapped(EmbyAdapter.decodeDTO(data), watchlist: [])
+            let season = try XCTUnwrap(mapped.season)
+            let json = try EmbyAdapter.decode(adapter.item(raw), as: Season.self)
+            XCTAssertEqual(try encoded(season), try encoded(json))
+            XCTAssertEqual(season.userData?.watchedCount, watched)
+            XCTAssertEqual(season.userData?.unplayedCount, unplayed)
+            if watched == nil {
+                XCTAssertTrue(TraktWatchlistPolicy.seriesStarted([season.userData]),
+                              "Unknown progress keeps a series on the watchlist")
+            }
+        }
+    }
+
+    func testExplicitSeasonCountTakesPrecedenceAndMissingEpisodesStayUnknown() async throws {
+        let adapter = adapter { _ in (200, #"{"Type":"Series","Id":"9","Name":"Show","SeasonCount":2,"ChildCount":3}"#) }
+        let path = "/api/v1/catalog/items/9"
+        try await assertSameModel(adapter, path, as: ItemDetail.self)
+        let detail = try await typed(adapter, path, [:], as: ItemDetail.self)
+        XCTAssertEqual(detail?.seasonCount, 2)
+        XCTAssertNil(detail?.episodeCount)
+    }
+
+    #if !os(tvOS)
+    func testSiloSeriesStatusFallback() throws {
+        let data = Data(#"{"contentId":"9","title":"Show","type":"series","status":"Returning Series","showStatus":" "}"#.utf8)
+        let detail = try JSONDecoder().decode(ItemDetail.self, from: data)
+        XCTAssertEqual(MobileHeroRules.eyebrow(detail), String(localized: "Continuing Series"))
+    }
+    #endif
+
+    func testNativeResolutionLabelsBadgesAndVersionRanking() throws {
+        let sizes = [(1920, 802, 1080), (2560, 1080, 1080), (2560, 1440, 1440), (3840, 1606, 2160),
+                     (7680, 3212, 4320), (7680, 4320, 4320)]
+        let adapter = standardAdapter()
+        var versions = [FileVersion]()
+        for (width, height, expected) in sizes {
+            XCTAssertEqual(EmbyAdapter.resolutionLabel(width: width, height: height), expected)
+            XCTAssertEqual(JellyfinAdapter.resolutionLabel(width: width, height: height), expected)
+            let source: [String: Any] = ["Id": "1", "MediaStreams": [["Type": "Video", "Width": width, "Height": height]]]
+            let file = try EmbyAdapter.decode(adapter.version(source), as: FileVersion.self)
+            let badge = [2160: "4K", 4320: "8K"][expected] ?? "\(expected)P"
+            #if os(tvOS)
+            XCTAssertEqual(TVHeroMetadata.sourceBadges(file).first, badge)
+            #else
+            XCTAssertEqual(MobileHeroRules.qualityBadges(version: file, summary: nil).first, badge)
+            #endif
+            if expected == 1440 || expected == 4320 {
+                XCTAssertTrue(DetailPlaybackFormatting.mobileVersionSummary(file).hasPrefix(badge))
+                XCTAssertEqual(PlayerMetadata.badgeLabel(forResolution: "\(expected)p"), badge)
+                #if os(tvOS)
+                XCTAssertEqual(TVDetailPlaybackSummaryValues.quality(file.resolution), badge)
+                #endif
+            }
+            versions.append(file)
+            let best = DetailVersionSelection.displayVersion(versions: versions, selectedFileId: nil, lastFileId: nil)
+            XCTAssertEqual(best?.resolution, "\(expected)p")
+        }
+        let capped = DetailVersionSelection.displayVersion(versions: versions, selectedFileId: nil, lastFileId: nil, preferredQualityId: "1080p")
+        XCTAssertEqual(capped?.resolution, "1080p")
+    }
+
+    func testPlayerAndDetailChooseTheSameResolution() throws {
+        let cases: [(String, String, String?, Int)] = [
+            ("720p", "1440p", nil, 2), ("1080p", "1440p", "original", 2),
+            ("2160p", "4320p", nil, 2), ("8K", "4K", "1080p", 1),
+            ("4320p", "2160p", "1080p", 1), ("4320p", "1080p", "1080p", 2),
+            ("720p", "1440x1080", "1080p", 2), ("1440p", "1080p", "1080p", 2)
+        ]
+        for (first, second, quality, expected) in cases {
+            let raw: [[String: Any]] = [["fileId": 1, "resolution": first], ["fileId": 2, "resolution": second]]
+            let files = try EmbyAdapter.decode(raw, as: [FileVersion].self)
+            let player = PlaybackSessionBridge.selectVersion(from: files, lastFileId: nil, preferredQuality: quality)
+            let page = DetailVersionSelection.displayVersion(
+                versions: files, selectedFileId: nil, lastFileId: nil, preferredQualityId: quality
+            )
+            XCTAssertEqual(player.fileId, expected, "Choosing between \(first) and \(second)")
+            XCTAssertEqual(player.fileId, page?.fileId)
+        }
+    }
+
+    func testOverCapVersionsAlwaysRankBelowUnknownResolutions() throws {
+        let adapter = standardAdapter()
+        let unknownLabels: [String?] = ["576p", nil]
+        for height in [2160, 4320] {
+            let source: [String: Any] = ["Id": "1", "Bitrate": 10000000, "MediaStreams": [["Type": "Video", "Height": height]]]
+            let high = try EmbyAdapter.decode(adapter.version(source), as: FileVersion.self)
+            for label in unknownLabels {
+                var raw: [String: Any] = ["fileId": 2, "bitrate": 1000]
+                raw["resolution"] = label
+                let unknown = try EmbyAdapter.decode(raw, as: FileVersion.self)
+                for cap in ["1080p", "720p"] {
+                    let best = DetailVersionSelection.displayVersion(
+                        versions: [high, unknown], selectedFileId: nil, lastFileId: nil, preferredQualityId: cap
+                    )
+                    XCTAssertEqual(best?.fileId, 2)
+                    let player = PlaybackSessionBridge.selectVersion(from: [high, unknown], lastFileId: nil, preferredQuality: cap)
+                    XCTAssertEqual(player.fileId, best?.fileId)
+                }
+            }
+        }
+    }
+
+    func testSavedResolutionSortOnlyAppliesToSilo() {
+        var state = CatalogFilterState()
+        state.sort = .resolution
+        state.order = .desc
+        XCTAssertEqual(state.normalized(for: .silo), state)
+        XCTAssertTrue(CatalogSortKey.available(for: .movie, provider: .silo).contains(.resolution))
+        for provider in [MediaServerProvider.emby, .jellyfin] {
+            XCTAssertFalse(CatalogSortKey.available(for: .movie, provider: provider).contains(.resolution))
+            XCTAssertEqual(state.normalized(for: provider).sort, .title)
+            XCTAssertNil(state.normalized(for: provider).order)
+        }
+    }
+
     func testItemDetailMatchesTheJSONRoute() async throws {
         let adapter = standardAdapter()
         UserDefaults.standard.set(["1001"], forKey: ProviderWatchlistStore.listKey(adapter.storagePrefix))
         for id in ["1001", "2001", "3001", "4001"] {
             try await assertSameModel(adapter, "/api/v1/catalog/items/\(id)", as: ItemDetail.self)
         }
+    }
+
+    func testMovieListsSkipEditionsButDetailKeepsThem() async throws {
+        let adapter = standardAdapter()
+        let raw = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(Self.movie.utf8)) as? [String: Any])
+        let row = try XCTUnwrap(adapter.convert([raw]).first)
+        let source = try XCTUnwrap((row["versions"] as? [[String: Any]])?.last)
+        XCTAssertNil(source["editionRaw"])
+        XCTAssertNil(source["editionKey"])
+
+        let page = try await adapter.typedItems()
+        let file = try XCTUnwrap(page.items.first?.versions.last)
+        XCTAssertNil(file.editionRaw)
+        XCTAssertNil(file.editionKey)
+        let detail = try await legacy(adapter, "/api/v1/catalog/items/1001", [:], as: ItemDetail.self)
+        XCTAssertEqual(detail.versions?.last?.fileId, file.fileId)
+        XCTAssertEqual(detail.versions?.last?.editionRaw, "Extended")
+        XCTAssertEqual(detail.versions?.last?.editionKey, "extended")
     }
 
     func testTheMovieDetailCarriesItsVersionsTracksAndMarkers() async throws {
@@ -256,10 +439,29 @@ final class EmbyTypedAdapterTests: XCTestCase {
         XCTAssertNil(versions[2].intro)
         XCTAssertEqual(versions[2].chapters?.count, 0)
         XCTAssertEqual(versions[2].videoTracks?.first?.dvProfile, 5)
+        // Editions come from the paths: the 4K copy is the standard cut,
+        // the third source the Extended one, and the 1080p copy, with no
+        // path, isn't taken for an edition from its name.
+        XCTAssertNil(versions[0].editionKey)
+        XCTAssertNil(versions[1].editionKey)
+        XCTAssertEqual(versions[2].editionKey, "extended")
+        XCTAssertEqual(versions[2].editionRaw, "Extended")
         XCTAssertEqual(detail.imdbId, "tt0001")
         XCTAssertEqual(detail.tmdbId, "42")
         XCTAssertNil(detail.tvdbId)
-        XCTAssertEqual(detail.cast?.map(\.name), ["Lead Actor", "No Photo"])
+        XCTAssertEqual(detail.cast?.map(\.name), ["Lead Actor", "No Photo", "Guest"])
+        XCTAssertEqual(detail.cast?.last?.character, "Visitor")
+        XCTAssertEqual(detail.cast?.last?.personId, "5010")
+        XCTAssertEqual(detail.crew?.map(\.job), ["Director", "Screenplay", "Producer", "Writer"])
+        let groups = CastCrewGrouping.groups(cast: [], crew: detail.crew ?? [])
+        XCTAssertEqual(groups.map(\.id), ["directors", "writers"])
+        XCTAssertEqual(groups.first?.people.map(\.name), ["The Director"])
+        XCTAssertEqual(groups.last?.people.map(\.name), ["Writer", "Second Writer"])
+        #if !os(tvOS)
+        XCTAssertTrue(MobileHeroRules.credit(detail)?.contains("The Director") == true)
+        #endif
+        XCTAssertEqual(detail.crew?.first?.personId, "5003")
+        XCTAssertTrue(detail.crew?.first?.photoUrl?.contains("/Items/5003/Images/Primary") == true)
         XCTAssertEqual(detail.studios, ["Studio A"])
     }
 
@@ -413,6 +615,45 @@ final class EmbyTypedAdapterTests: XCTestCase {
         try await assertSameModel(numbered, path, as: EpisodesResponse.self)
     }
 
+    /// A missing episode arrives marked as such, with a placeholder media
+    /// source. It must read as having no file, so Next Up names it instead
+    /// of trying to play it. A file that isn't on the server's own disks
+    /// (Remote) is still a file.
+    @MainActor
+    func testAMissingEpisodeHasNoFileAndNextUpNamesIt() async throws {
+        func row(_ id: String, _ number: Int, source: String, marker: String) -> String {
+            #"{"Id":"\#(id)","Name":"Part \#(number)","Type":"Episode","ParentIndexNumber":1,"IndexNumber":\#(number),"#
+                + #""PremiereDate":"2020-01-0\#(number)T00:00:00.0000000Z",\#(marker),"#
+                + #""MediaSources":[{"Id":"\#(id)","Type":"\#(source)","MediaStreams":[]}]}"#
+        }
+        let present = #""LocationType":"FileSystem""#
+        let path = "/api/v1/catalog/series/S1/seasons/1/episodes"
+        let markers = [
+            (#""LocationType":"Virtual""#, 0), (#""LocationType":"Offline""#, 0), (#""IsMissing":true"#, 0),
+            (#""IsPlaceHolder":true"#, 0), (#""IsVirtualItem":true"#, 0), (#""LocationType":"Remote""#, 1),
+        ]
+        for (marker, files) in markers {
+            let rows = [
+                row("3101", 1, source: "Default", marker: present),
+                row("3102", 2, source: files == 0 ? "Placeholder" : "Default", marker: marker),
+                row("3103", 3, source: "Default", marker: present),
+            ]
+            let adapter = adapter { request in
+                request.url!.path.hasSuffix("/Episodes") ? (200, "{\"Items\": [\(rows.joined(separator: ","))]}") : (404, "{}")
+            }
+            try await assertSameModel(adapter, path, as: EpisodesResponse.self)
+            let episodes = try await legacy(adapter, path, [:], as: EpisodesResponse.self).episodes
+            XCTAssertEqual(episodes.map { $0.files?.count }, [1, files, 1], marker)
+
+            let next = try await PlayerViewModel.resolveNextUpEpisode(
+                contentId: "3101", seriesId: "S1", seriesTitle: nil, seasonNumber: 1, episodeNumber: 1,
+                fetchSeasons: { _ in [] }, fetchEpisodes: { _, _ in episodes }
+            )
+            XCTAssertEqual(next?.contentId, files == 0 ? "3103" : "3102", marker)
+            XCTAssertEqual(next?.missingEpisode?.episodeNumber, files == 0 ? 2 : nil, marker)
+        }
+    }
+
     func testAnUnnumberedSeasonMatchesTheJSONRoute() async throws {
         let adapter = adapter { request in
             request.url!.path.hasSuffix("/Seasons") ? (200, "{\"Items\": [\(Self.unnumberedSeason)]}") : (404, "{}")
@@ -420,17 +661,16 @@ final class EmbyTypedAdapterTests: XCTestCase {
         try await assertSameModel(adapter, "/api/v1/catalog/series/S1/seasons", as: SeasonsResponse.self)
     }
 
-    /// The one intended difference: a field of the wrong type reads as nil
-    /// instead of failing the whole reply's decode.
     func testAFractionalCriticRatingNoLongerFailsTheDetail() async throws {
-        let adapter = adapter { _ in (200, "{\"Id\": \"9\", \"Name\": \"Odd\", \"Type\": \"Movie\", \"CriticRating\": 87.5}") }
-        do {
-            _ = try await legacy(adapter, "/api/v1/catalog/items/9", [:], as: ItemDetail.self)
-            XCTFail("the JSON route's decode refuses a fractional critic rating")
-        } catch is DecodingError {}
-        let detail = try await typed(adapter, "/api/v1/catalog/items/9", [:], as: ItemDetail.self)
-        XCTAssertEqual(detail?.title, "Odd")
-        XCTAssertNil(detail?.ratingRtCritic)
+        let adapter = adapter { _ in
+            (200, #"{"Id":"9","Name":"Odd","Type":"Movie","CriticRating":87.5,"CommunityRating":7.5,"LocalTrailerCount":0,"SpecialFeatureCount":0}"#)
+        }
+        let path = "/api/v1/catalog/items/9"
+        try await assertSameModel(adapter, path, as: ItemDetail.self)
+        let detail = try await legacy(adapter, path, ["extras": "1"], as: ItemDetail.self)
+        XCTAssertEqual(detail.title, "Odd")
+        XCTAssertNil(detail.ratingRtCritic)
+        XCTAssertEqual(detail.ratingTmdb, 7.5)
     }
 
     private static func describe(_ request: URLRequest) -> String {

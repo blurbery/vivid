@@ -502,28 +502,15 @@ struct SearchView: View {
         .frame(maxWidth: .infinity)
     }
 
-    /// The recent searches in one row, newest first, then a bin that clears
-    /// them all. Centred when they fit, otherwise the row scrolls sideways.
-    /// Touch and hold a search to remove only that one.
+    /// The recent searches, newest first, then a bin that clears them all,
+    /// wrapping onto as many centred lines as they need, as on the iPhone
+    /// Duo. Touch and hold a search to remove only that one.
     private var recentSearches: some View {
-        ViewThatFits(in: .horizontal) {
-            recentSearchRow
-                .frame(maxWidth: .infinity)
-            ScrollView(.horizontal, showsIndicators: false) {
-                recentSearchRow
-            }
-        }
+        duoRecentSearches
     }
 
-    private var recentSearchRow: some View {
-        HStack(spacing: 8) {
-            recentSearchButtons
-        }
-        .fixedSize()
-    }
-
-    /// On the iPhone Duo the recent searches and the bin wrap onto as many
-    /// centred lines as they need, so none is ever off screen.
+    /// The recent searches and the bin wrap onto as many centred lines as
+    /// they need, so none is ever off screen.
     private var duoRecentSearches: some View {
         FlowLayout(spacing: 8, centresLines: true) {
             recentSearchButtons
@@ -539,7 +526,9 @@ struct SearchView: View {
                 searchAgain(query)
             } label: {
                 Label {
-                    Text(verbatim: query).lineLimit(1)
+                    // Shorten the middle, so two long searches that
+                    // differ at the end still read differently.
+                    Text(verbatim: query).lineLimit(1).truncationMode(.middle)
                 } icon: {
                     Image(systemName: "clock.arrow.circlepath")
                 }

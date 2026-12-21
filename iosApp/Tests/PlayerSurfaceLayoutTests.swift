@@ -139,7 +139,11 @@ final class PlayerSurfaceLayoutTests: XCTestCase {
             #"{"contentId":"synthetic-episode-b","seasonNumber":1,"episodeNumber":2,"title":"The next chapter"}"#.utf8
         ))
         let model = PlayerViewModel()
-        model.nextUpEpisode = PlayerNextUpEpisode(episode: episode, seriesId: "synthetic-series", seriesTitle: "Playback regression fixture")
+        // The missing episode's line makes the panel its tallest.
+        model.nextUpEpisode = PlayerNextUpEpisode(
+            episode: episode, seriesId: "synthetic-series", seriesTitle: "Playback regression fixture",
+            missingEpisode: PlayerNextUpMissingEpisode(seasonNumber: 2, episodeNumber: 1, isInAnotherSeason: true)
+        )
         model.nextUpCountdownSeconds = 5
         return model
     }

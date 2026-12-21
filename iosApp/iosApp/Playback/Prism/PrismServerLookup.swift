@@ -138,13 +138,12 @@ struct PrismServerLookup: PrismLibraryLookup {
         return PrismVersion(id: String(file.fileId), name: versionName(file), durationSeconds: duration)
     }
 
-    /// The edition when the file names one, else its quality, as the detail
-    /// pages' version picker shows them.
+    /// Keep copies of the same edition distinguishable by quality.
     static func versionName(_ file: FileVersion) -> String {
-        for candidate in [file.editionRaw, file.edition] {
-            let trimmed = candidate?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            if !trimmed.isEmpty { return trimmed }
-        }
-        return DetailPlaybackFormatting.versionShortLabel(file)
+        let quality = DetailPlaybackFormatting.versionShortLabel(file)
+        guard let edition = DetailPlaybackFormatting.trimmedText(file.editionRaw)
+            ?? DetailPlaybackFormatting.trimmedText(file.edition) else { return quality }
+        if quality == String(localized: "Auto") { return edition }
+        return DetailPlaybackFormatting.joined([edition, quality])
     }
 }

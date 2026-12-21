@@ -13,6 +13,18 @@ import XCTest
 /// hold-for-2x gesture, and delay steps that stay on the grid and in range.
 @MainActor
 final class MobilePlayerControlParityTests: XCTestCase {
+    #if os(tvOS)
+    func testCountdownFollowsTheActiveOpeningSegment() throws {
+        let version = PlayerPolishFixture.version(intro: TimeRange(start: 60, end: 90),
+                                                  credits: nil, recap: TimeRange(start: 0, end: 40))
+        let model = try PlayerPolishFixture.make(in: self, position: 10, offline: true, version: version).model
+        model.loadVividMarkers(for: try XCTUnwrap(model.currentWatchDetail))
+        XCTAssertEqual(model.tvCountdownLabel, "Skip Recap")
+        model.currentTime = 70
+        XCTAssertEqual(model.tvCountdownLabel, "Intro")
+    }
+    #endif
+
     // MARK: Speed
 
     func testSpeedChoicesMatchAppleTV() {

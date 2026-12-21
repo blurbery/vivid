@@ -57,12 +57,26 @@ struct TVMovieDetailPage: View {
         )
     }
 
+    /// The shown version's runtime when the title's cuts differ in length.
+    private var shownRuntime: Int? {
+        PlaybackEditions.runtimeMinutes(version: currentVersion, versions: versions, fallback: detail.runtime)
+    }
+
+    /// The shown version's edition, after the runtime, when the title has
+    /// more than one (Theatrical and Extended, say).
+    private var shownEdition: [String] {
+        PlaybackEditions.shownLabel(versions: versions, current: currentVersion)
+    }
+
     private var selectorInputs: TVDetailSelectorInputs {
         TVDetailSelectorInputs(
             seriesID: detail.type == "episode" ? detail.seriesId : nil,
             version: currentVersion,
             subtitleContext: TVDetailPlaybackRules.subtitleContext(for: detail),
-            audioPick: viewModel.preferredAudioTrackIndex,
+            audioPick: QueueEditionSelection(
+                selected: viewModel.preferredVersionFileId, version: currentVersion,
+                audio: viewModel.preferredAudioTrackIndex, audioFileID: viewModel.preferredAudioFileID
+            ).audio,
             subtitlePick: viewModel.preferredSubtitleTrackIndex,
             onAudio: pickAudio,
             onSubtitle: pickSubtitle
@@ -155,7 +169,7 @@ struct TVMovieDetailPage: View {
                 )
             } summary: {
                 TVDetailTechnicalRow(
-                    releaseFacts: TVHeroMetadata.releaseFacts(year: detail.year, runtime: detail.runtime),
+                    releaseFacts: TVHeroMetadata.releaseFacts(year: detail.year, runtime: shownRuntime) + shownEdition,
                     badges: TVHeroMetadata.sourceBadges(
                         currentVersion,
                         summary: viewModel.preferredVersionFileId == nil ? detail.overlaySummary : nil
@@ -277,7 +291,7 @@ struct TVMovieDetailPage: View {
                 metadata: TVDetailMetadataSlots(
                     separatesSourceRow: seriesTitle != nil,
                     sourceTokens: TVHeroMetadata.olderSourceTokens(detail),
-                    facts: TVHeroMetadata.olderFacts(detail),
+                    facts: TVHeroMetadata.olderFacts(detail, runtime: shownRuntime) + shownEdition,
                     contentRating: TVHeroMetadata.contentRating(detail)
                 ),
                 overview: detail.overview,

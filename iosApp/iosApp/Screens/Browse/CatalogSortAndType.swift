@@ -90,9 +90,10 @@ enum CatalogSortKey: String, CaseIterable, Codable, Hashable {
         self == .lastEpisodeReleased || self == .lastEpisodeAdded
     }
 
-    /// Jellyfin has no sort by the newest episode's air date.
+    /// Only Silo sorts by resolution. Jellyfin lacks the newest episode air date.
     func isSupported(by provider: MediaServerProvider) -> Bool {
-        !(self == .lastEpisodeReleased && provider == .jellyfin)
+        if self == .resolution { return provider == .silo }
+        return !(self == .lastEpisodeReleased && provider == .jellyfin)
     }
 
     static func available(

@@ -363,11 +363,14 @@ actor VividAPI {
         try await http.exists("/api/v1/watchlist/\(contentId)", expectedAuth: expectedAuth)
     }
 
-    func toggleFavorite(contentId: String, isFavorite: Bool) async throws {
+    /// With `expectedAuth`, the request is sent only while that account and
+    /// profile are still the ones in use.
+    func toggleFavorite(contentId: String, isFavorite: Bool,
+                        expectedAuth: CapturedOrdinaryRequestAuth? = nil) async throws {
         if isFavorite {
-            try await http.putVoid("/api/v1/favorites/\(contentId)")
+            try await http.putVoid("/api/v1/favorites/\(contentId)", expectedAuth: expectedAuth)
         } else {
-            try await http.delete("/api/v1/favorites/\(contentId)")
+            try await http.delete("/api/v1/favorites/\(contentId)", expectedAuth: expectedAuth)
         }
     }
 

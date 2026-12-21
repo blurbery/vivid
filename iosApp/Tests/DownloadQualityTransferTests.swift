@@ -119,6 +119,38 @@ final class DownloadQualityTransferTests: XCTestCase {
         XCTAssertEqual(StreamedTranscodeDownload.maxHeight(.oneMbps), 480)
     }
 
+    func testOriginalAutoUsesThePreviewedFileOnlyOnEmbyAndJellyfin() throws {
+        let versions = try JSONDecoder().decode([FileVersion].self, from: Data("""
+            [{"fileId":1,"resolution":"720p"},{"fileId":2,"resolution":"2160p"}]
+            """.utf8))
+        func auto(_ provider: MediaServerProvider, _ quality: DownloadFormat, preferred: String = "auto") -> Int? {
+            DownloadScreens.autoVersion(provider: provider, quality: quality.rawValue, versions: versions,
+                                        lastFileId: nil, preferredQualityId: preferred)?.fileId
+        }
+        for provider in [MediaServerProvider.emby, .jellyfin] {
+            XCTAssertEqual(auto(provider, .original), 2)
+            XCTAssertEqual(auto(provider, .original, preferred: "720p"), 1)
+            XCTAssertNil(auto(provider, .twoMbps))
+        }
+        XCTAssertNil(auto(.silo, .original))
+    }
+
+    func testStreamedTranscodeOmitsAnUnrepresentableSize() throws {
+        let seconds = 1e22 / 10_000_000
+        XCTAssertNil(StreamedTranscodeDownload.estimatedBytes(format: .tenMbps, durationSeconds: seconds))
+        XCTAssertEqual(StreamedTranscodeDownload.estimatedBytes(format: .tenMbps, durationSeconds: 0.00151), 1923)
+        var entry: [String: Any] = [
+            "manifest": ["durationSeconds": seconds, "fileSize": 1000],
+            "row": ["fileSize": 1000],
+        ]
+        StreamedTranscodeDownload.apply(.tenMbps, to: &entry, source: [:])
+        for key in ["manifest", "row"] {
+            let fields = try XCTUnwrap(entry[key] as? [String: Any])
+            XCTAssertNil(fields["fileSize"])
+            XCTAssertEqual(fields["quality"] as? String, "10mbps")
+        }
+    }
+
     func testStreamedTranscodeDescribesTheSmallerFile() throws {
         let manifest: [String: Any] = [
             "quality": "original", "container": "mkv", "codecVideo": "hevc", "codecAudio": "truehd", "hdr": true,

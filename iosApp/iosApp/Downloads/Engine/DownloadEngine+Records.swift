@@ -206,6 +206,18 @@ extension DownloadEngine {
         var attempts: Int
         /// Set when the position was accepted but marking the item watched failed.
         var positionSent: Bool?
+        /// Older events use the saved completion state until replaced or sent.
+        var needsWatchedWrite: Bool?
+        /// Set when this event's own viewing finished the title, rather than
+        /// carrying a watched write over from the entry it replaced. A sync of
+        /// the older entry can't clear it.
+        var finishedThisViewing: Bool?
+        /// The event whose viewing earned the watched write, when this one
+        /// only carries it over. Nil means the event itself.
+        var watchedWriteOwner: UUID?
+
+        /// A sync only settles the watched write of the viewing it sent.
+        var watchedWriteID: UUID { watchedWriteOwner ?? id }
     }
 
     /// Silo's progress generation, kept as the server sends it.

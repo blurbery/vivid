@@ -37,12 +37,24 @@ The controls remain Vivid’s SwiftUI UI.
 Lucid Engine presents video in the existing persistent surface; Vivid’s dots provide loading presentation.
 Picture readiness comes from the active sample-buffer display layer.
 
-When an episode with another one after it has a credits marker that runs to the end of the file (ending within 10 seconds of it, and starting in the second half), Next Up opens as the credits begin instead of a Skip Credits prompt, whatever the Show Next Up setting says: the credits play on in the preview, a short countdown starts the next episode when Auto-play is on, and Play Now is the skip.
+When an episode with another one after it has a credits marker that runs to the end of the file (ending within 10 seconds of it, and starting in the second half), Next Up opens as the credits begin instead of a Skip Credits prompt, whatever the Show Next Up setting says: the credits play on in the preview, a short countdown starts the next episode when Auto-play is on (unless an episode in between is missing, see below), and Play Now is the skip.
 Returning to the episode from the preview during the credits keeps Next Up away until the episode ends or the viewer seeks back before the credits; Menu on the Apple TV remote brings it back (and closes the player from there), and on iPhone and iPad the Skip Credits button does.
 Automatic credit skipping doesn't act on these credits.
 A movie or last episode with a queued successor also opens Next Up when these credits begin.
 Without a queued successor, movies and last episodes keep Skip Credits and automatic skipping, as do credits that stop earlier.
 An episode with no marker has no Skip Credits and shows Next Up before the end according to the Show Next Up setting.
+For streaming playback in episode order, Next Up checks the rest of the current season before requesting later seasons.
+Next Up and Play on series and season pages can start an episode as soon as the server lists a file for it, even before its air date.
+They skip episodes with an empty file list and check the air date only when the server omits the list.
+When streaming in episode order, if Next Up skips an episode that has aired but that the server says has no file, it names the first one, such as "Episode 2 isn't available", or "Season 2, Episode 1 isn't available" when it's in a different season from the one playing.
+Next Up then never counts down or plays on by itself, before the end, during the credits or after the end, whatever the Auto-play setting says; Play Now still plays the episode shown.
+An episode that hasn't aired or has no known air date doesn't count as missing, and neither does an episode or season the server doesn't list.
+Shuffle, queued titles, offline playback and specials don't stop for missing episodes.
+On Emby and Jellyfin this works when the server lists missing episodes, which each user turns on in their Emby or Jellyfin display settings.
+On Silo it needs a server that offers its [missing-episodes list](../cores/silo.md#missing-episodes-in-next-up), which an administrator can turn off.
+Without either, the server leaves missing episodes out, so Next Up goes straight on to the next one listed.
+Skipped episodes stay visible in the list.
+Shuffle and Queue still exclude episodes with a future air date.
 Near the end of an episode, Next Up places the continuing 960 × 540-point player preview at the top right and Play Now with a round X along the bottom left.
 Play Now is the detail pages' glass Play pill at its fixed width, and the autoplay countdown remains beside it when active.
 The preview is the Keep Watching control: on Apple TV, moving up from the actions focuses it with a white ring and Select returns to the episode full screen (replaying the last ten seconds if it had ended), or closes the player when there is no playback left to return to.
@@ -87,7 +99,7 @@ Play Next puts the title first and Add to Queue puts it last.
 You can mix movies and episodes and add the same title more than once.
 Next Up leaves queued titles alone during a hold.
 A new queue pick can end the hold, but a pick made before a later hold began stays in the queue if the sheet was still closing in the player.
-Queued audio choices apply only to the file on which you chose them.
+If you switch versions before adding a title to the queue, your audio choice carries over only when exactly one track matches its language and title.
 The queue numbers repeats and shows the selected edition when available.
 Each entry keeps its own audio and subtitle picks for that file, including Subtitles Off and downloaded OpenSubtitles selections.
 Changing the OpenSubtitles key or profile invalidates queued downloads.
@@ -448,10 +460,15 @@ On Apple TV HD, Emby and Jellyfin still transcode a version beyond the device's 
 When a title has more than one file, a file picked on the detail page is the one the player asks for.
 If that file is no longer on the server the usual rule applies, and Silo can still play a lower file when the picked one can't play directly on the device.
 Otherwise the detail page shows the highest quality file within the Settings quality, and between files of the same resolution the one with the higher bitrate.
+The player and the detail page rank 1440p between 1080p and 4K, and 8K above 4K.
+With the 4K setting, both choose a 4K file over an 8K one; Auto and Original don't limit the resolution.
+They use the height for a size such as 1440x1080, which counts as 1080p.
+When no file has a recognised resolution within the cap, both prefer a file with an unknown resolution over one known to exceed the cap.
 A part-watched title shows the file it was last played on instead, which only Silo reports.
 A finished or unstarted title has no remembered file, so a better file added to the server since the last viewing is picked up.
 The player follows the same rule with two differences: a start from Continue Watching resumes on the last-played file when the title has one, and with Original, 4K or a capped quality set, any other start takes the best fit for that quality before the last-played file.
-Downloads default to the same file as the detail page.
+For a movie or single episode from Emby or Jellyfin, Auto at Original quality downloads the file shown in Download Options, using the same rule as the detail page.
+Silo chooses the file when Version is Auto.
 
 When playback carries its quality into another load (the next episode, a retry, a seek reload or a renewed or recovered session), it also repeats the bitrate ceiling that playback actually ran with.
 The ceiling is never re-derived from the carried quality's name, which previously turned an uncapped 1080p preference into a 10 Mbps ceiling (and Auto on a 720p file into 2 Mbps) and made the server transcode files it had been sending untouched.
@@ -518,12 +535,21 @@ No server's remembered audio track is used, and audio picks aren't saved to the 
 Before anything is picked, the detail page's Audio control shows the track playback will start, worked out by the same rule: a default TrueHD English track with an E-AC-3 English one beside it shows as E-AC-3, because that's what plays, and the subtitle preview beside it is worked out against that track.
 Its Auto row reads "Use your Playback audio preference" on iPhone, iPad and Apple TV.
 Apple TV's playback readout still describes the file's default track, as described in [Apple TV detail pages](../apple-tv-browsing.md#detail-pages).
+When you switch versions on a detail page, Play and Queue keep your audio choice if exactly one track in the new file matches its language and title.
+Vivid recognises equivalent language codes such as `en` and `eng` and ignores capitalisation in track titles.
+If there is no unique match, or a refresh changes the displayed file, the selectors, Play and Queue use the usual audio preferences.
 A manual audio choice carries through autoplay when the language is available and falls back to Settings when it is missing.
 Starting a series afresh uses its saved audio language when available, otherwise Settings.
-On iPhone and iPad the detail page's pick clears when the player closes, as its subtitle pick does; Apple TV keeps both while the page is cached.
+On iPhone and iPad, closing the player clears the detail page’s audio and subtitle picks.
+Apple TV keeps the audio pick on a cached movie page and clears the next episode’s audio and subtitle picks when you return to a series or season page.
+A subtitle track or Off chosen on the Apple TV detail page applies to the next play of that file.
 A track switched to in the player stays through quality changes, Silo replans, session renewals and Retry.
 A transcode that carries only the track it was asked for keeps that track through those reloads rather than falling back to the file's first.
 A downloaded file starts with the audio the same rule picks from the tracks it carries, not the track the server had chosen when it was downloaded.
+On iPhone and iPad, a manual audio choice on the detail page carries over only to an Original download of the same file that lists the chosen track.
+A smaller copy can have different tracks in the same positions, so Vivid uses the usual language preference for that copy.
+This applies both when you choose Play Downloaded and when Vivid plays the download automatically because the server is unreachable.
+Retry on a download keeps the track that was playing, even on an older download that saved no list of its audio tracks.
 Emby and Jellyfin progress reports name the playing audio and the viewer's subtitle selection, not the ones the session started with; a skip-back replay's track isn't reported, and an OpenSubtitles file is reported as no subtitles because the server doesn't have it.
 On a transcode, which carries only the audio it was asked for, the audio and any embedded subtitle stay as the session asked; a server subtitle file is still named.
 Volume Boost, Enhanced Dialogue, Night Mode and Audio Delay apply to whichever track plays.
@@ -558,6 +584,8 @@ Each request follows the Download over Wi-Fi only setting of the profile that is
 
 Vivid reports the real playback position from the first frame and leaves partial resume rules to each server, as Silo, Emby and Jellyfin's own apps do.
 Each server decides how far in a position must be before it keeps a resume point.
+On iPhone, iPad and Apple TV, series and season pages offer Resume and Start Over only after 30 seconds and with more than five seconds left when the duration is known.
+On iPhone and iPad the same rule applies to the downloaded series button, the downloaded episode or movie page and offline playback.
 Completion is separate: 90%, a valid credits marker or verified natural end can mark even short content watched.
 See [reporting and completion](architecture.md#downloads-and-external-playback) for provider and offline behaviour.
 

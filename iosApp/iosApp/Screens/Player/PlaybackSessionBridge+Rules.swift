@@ -379,30 +379,16 @@ extension PlaybackSessionBridge {
         )
     }
 
-    /// Ten points per resolution tier, then +5 for everything when the
-    /// preference is Original, +100 for a version within the preference, or
-    /// -50 for one above it.
     private static func rank(_ version: FileVersion, for preferredQuality: String?) -> Int {
-        let tier = resolutionTier(version.resolution)
-        guard let preferredQuality else { return tier * 10 }
-        if preferredQuality == "original" { return tier * 10 + 5 }
-        if fits(version.resolution, within: preferredQuality) { return tier * 10 + 100 }
-        if tier > resolutionTier(preferredQuality) { return tier * 10 - 50 }
-        return tier * 10
+        let cap = preferredQuality == ApplePlaybackQuality.originalId ? nil : preferredQuality
+        return DetailVersionSelection.score(version, preferenceTier: cap.map { DetailVersionSelection.resolutionTier($0) })
     }
 
     /// Whether a resolution is known and no higher than the preference.
     /// Original accepts any known resolution.
     private static func fits(_ resolution: String?, within preferredQuality: String) -> Bool {
-        let tier = resolutionTier(resolution)
+        let tier = DetailVersionSelection.resolutionTier(resolution)
         guard tier > 0 else { return false }
-        return preferredQuality == ApplePlaybackQuality.originalId || tier <= resolutionTier(preferredQuality)
-    }
-
-    /// 4 for 2160p or 4K, 3 for 1080p, 2 for 720p, 1 for 480p, 0 otherwise.
-    private static func resolutionTier(_ value: String?) -> Int {
-        guard let text = value?.lowercased() else { return 0 }
-        let tiers: [(markers: [String], tier: Int)] = [(["2160", "4k"], 4), (["1080"], 3), (["720"], 2), (["480"], 1)]
-        return tiers.first { entry in entry.markers.contains { text.contains($0) } }?.tier ?? 0
+        return preferredQuality == ApplePlaybackQuality.originalId || tier <= DetailVersionSelection.resolutionTier(preferredQuality)
     }
 }

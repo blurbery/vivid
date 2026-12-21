@@ -101,6 +101,12 @@ extension PlayerNextUpScreen {
             .lineLimit(2)
             .multilineTextAlignment(.leading)
 
+            if let missing = episode.missingEpisode {
+                Text(verbatim: missing.message)
+                    .font(.system(size: 24))
+                    .foregroundStyle(.white.opacity(0.65))
+            }
+
             if let facts = Self.factsLine(for: episode) {
                 Text(facts)
                     .font(.system(size: Self.captionSize, weight: .medium))

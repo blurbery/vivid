@@ -204,15 +204,8 @@ struct TVDetailPlaybackSummaryValues {
             ?? String(localized: "Auto")
     }
 
-    /// "4K", "FHD" or "HD" from the resolution text.
     static func quality(_ resolution: String?) -> String? {
-        let text = (resolution ?? "").lowercased()
-        let tail = text.split(separator: "x", omittingEmptySubsequences: false).last.map(String.init) ?? text
-        let height = Int(tail.filter(\.isNumber)) ?? 0
-        if text.contains("4k") || text.contains("uhd") || height >= 2160 { return "4K" }
-        if height >= 1080 || text.contains("fhd") { return "FHD" }
-        if !text.isEmpty { return "HD" }
-        return nil
+        DetailPlaybackFormatting.versionQuality(resolution)
     }
 }
 

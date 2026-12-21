@@ -37,6 +37,19 @@ struct EpisodeShuffleQueue {
         )
     }
 
+    /// Keep every row on screen, but only offer Play for an eligible episode.
+    static func defaultEpisode(_ episodes: [EpisodeListItem], now: Date = Date()) -> EpisodeListItem? {
+        episodes.first { $0.userData?.isInProgress == true && canPlay($0, now: now) }
+            ?? episodes.first { $0.userData?.played != true && canPlay($0, now: now) }
+            ?? episodes.first { canPlay($0, now: now) }
+    }
+
+    /// A file can arrive before the air date reaches midnight UTC.
+    static func canPlay(_ episode: EpisodeListItem, now: Date = Date()) -> Bool {
+        if let files = episode.files { return !files.isEmpty }
+        return canQueue(episode, now: now)
+    }
+
     /// A viewer can queue an episode even when a provider omits both
     /// metadata fields. Explicitly missing files and future dates still rule it out.
     static func canQueue(_ episode: EpisodeListItem, now: Date = Date()) -> Bool {
@@ -51,7 +64,7 @@ struct EpisodeShuffleQueue {
         return date <= now
     }
 
-    /// An episode that hasn't aired yet never plays, even with a file.
+    /// Shuffle and Queue exclude future episodes, even with a file.
     /// Otherwise one with a file plays, and one whose list gives no file
     /// information plays once it has aired. Emby and Jellyfin list missing
     /// episodes with no files, and those are left out.
@@ -60,6 +73,15 @@ struct EpisodeShuffleQueue {
         if let airDate, airDate > now { return false }
         if let files = episode.files { return !files.isEmpty }
         return airDate != nil
+    }
+
+    /// The server lists the episode with an empty file list although it has
+    /// aired. One that hasn't aired, has no known air date or comes without a
+    /// file list isn't known to be missing.
+    static func isMissing(_ episode: EpisodeListItem, now: Date) -> Bool {
+        guard episode.files?.isEmpty == true,
+              let airDate = episode.airDate.flatMap({ airDateParser.date(from: String($0.prefix(10))) }) else { return false }
+        return airDate <= now
     }
 
     /// Unchecked because ISO8601DateFormatter isn't marked Sendable. It's

@@ -1195,12 +1195,21 @@ struct WatchDetail: Codable {
 
     static func permitsNativePlayback(_ item: [String: Any]) -> Bool {
         if let access = item["PlayAccess"] as? String, access.lowercased() != "full" { return false }
-        if let location = item["LocationType"] as? String, ["virtual", "offline"].contains(location.lowercased()) {
-            return false
-        }
-        return item["IsMissing"] as? Bool != true
-            && item["IsPlaceHolder"] as? Bool != true
-            && item["IsVirtualItem"] as? Bool != true
+        return hasMediaFile(item)
+    }
+
+    /// False when Emby or Jellyfin says an item has no file behind it.
+    /// Jellyfin still lists a placeholder media source for one.
+    static func hasMediaFile(_ item: [String: Any]) -> Bool {
+        hasMediaFile(
+            locationType: item["LocationType"] as? String, isMissing: item["IsMissing"] as? Bool,
+            isPlaceHolder: item["IsPlaceHolder"] as? Bool, isVirtualItem: item["IsVirtualItem"] as? Bool
+        )
+    }
+
+    static func hasMediaFile(locationType: String?, isMissing: Bool?, isPlaceHolder: Bool?, isVirtualItem: Bool?) -> Bool {
+        if let locationType, ["virtual", "offline"].contains(locationType.lowercased()) { return false }
+        return isMissing != true && isPlaceHolder != true && isVirtualItem != true
     }
 
     let contentId: String

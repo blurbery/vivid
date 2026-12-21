@@ -33,6 +33,7 @@ extension PlayerViewModel {
         if hasStartedPlayback && !retryingQueueStart {
             request = last.resumingInPlace()
             request.preferredAudioTrackIndex = resolvedAudioTrackIndexForResume()
+            request.audioRestoredFromPlayback = request.preferredAudioTrackIndex != nil
         }
         beginFreshLoad(
             request: request,

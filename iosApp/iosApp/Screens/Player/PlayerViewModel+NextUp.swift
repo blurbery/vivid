@@ -72,6 +72,7 @@ extension PlayerViewModel {
         }
 
         isLoadingNextUpEpisode = true
+        let requests = nextUpRequests
         nextUpLookupTask = Task { @MainActor [weak self] in
             guard let self, !self.isDisposed else { return }
             defer {
@@ -83,7 +84,10 @@ extension PlayerViewModel {
                     seriesId: seriesId,
                     seriesTitle: detail.seriesTitle,
                     seasonNumber: seasonNumber,
-                    episodeNumber: episodeNumber
+                    episodeNumber: episodeNumber,
+                    fetchSeasons: requests.seasons,
+                    fetchEpisodes: requests.episodes,
+                    openMissingList: requests.missingList
                 )
                 guard !Task.isCancelled, !self.isDisposed else { return }
                 self.nextUpEpisode = episode
@@ -207,33 +211,131 @@ extension PlayerViewModel {
         }
     }
 
-    /// The episode after the current one: the rest of its season, then the
-    /// first season after it that isn't specials.
-    private static func resolveNextUpEpisode(
+    /// Only look up later seasons when the current one has nothing left to play.
+    /// The answer carries the first missing episode it passed over, if any,
+    /// unless a special is playing.
+    ///
+    /// Emby and Jellyfin list missing episodes among the others.
+    /// `openMissingList` is for a server that keeps them in a list of their
+    /// own (Silo), and gives nil when there isn't one. It's read only once the
+    /// next episode is chosen and isn't simply the next number, never changes
+    /// that choice, and holds the answer back for `missingListLimit` at most:
+    /// a late or failed list means no gap.
+    static func resolveNextUpEpisode(
         contentId: String,
         seriesId: String,
         seriesTitle: String?,
         seasonNumber: Int,
-        episodeNumber: Int
+        episodeNumber: Int,
+        fetchSeasons: @escaping @MainActor (String) async throws -> [Season],
+        fetchEpisodes: @MainActor (String, Int) async throws -> [EpisodeListItem],
+        openMissingList: @escaping @MainActor () async -> SiloMissingEpisodes.SeasonList? = { nil },
+        missingListLimit: Duration = .seconds(3)
     ) async throws -> PlayerNextUpEpisode? {
-        async let seasonsRequest = VividAPI.shared.seasons(seriesId: seriesId)
-        async let currentSeasonRequest = VividAPI.shared.episodes(seriesId: seriesId, seasonNumber: seasonNumber)
-        let seasons = try await seasonsRequest.seasons.sortedForDisplay()
-        var episodes = try await currentSeasonRequest.episodes
-
-        if let nextSeason = seasons.first(where: { !($0.isSpecials ?? false) && $0.seasonNumber > seasonNumber }) {
-            episodes += try await VividAPI.shared.episodes(seriesId: seriesId, seasonNumber: nextSeason.seasonNumber).episodes
+        let current = ordered(try await fetchEpisodes(seriesId, seasonNumber))
+        guard let index = current.firstIndex(where: { $0.contentId == contentId })
+            ?? current.firstIndex(where: { $0.seasonNumber == seasonNumber && $0.episodeNumber == episodeNumber })
+        else { return nil }
+        let playing = current[index]
+        var missing: EpisodeListItem?
+        func firstPlayable(in episodes: some Sequence<EpisodeListItem>) -> EpisodeListItem? {
+            // The time now: the season requests can cross an air date.
+            let now = Date()
+            for episode in episodes {
+                if EpisodeShuffleQueue.canPlay(episode, now: now) { return episode }
+                if missing == nil, playing.seasonNumber > 0, EpisodeShuffleQueue.isMissing(episode, now: now),
+                   number(episode) > number(playing) {
+                    missing = episode
+                }
+            }
+            return nil
         }
+        /// `seasons` when they are already loaded, in order.
+        func offer(_ next: EpisodeListItem, seasons: [Season]? = nil) async -> PlayerNextUpEpisode {
+            var gap = missing.flatMap { number($0) == number(next) ? nil : $0 }
+            let isNextNumber = next.seasonNumber == playing.seasonNumber && next.episodeNumber <= playing.episodeNumber + 1
+            if gap == nil, playing.seasonNumber > 0, !isNextNumber {
+                gap = await answer(within: missingListLimit) {
+                    guard let list = await openMissingList() else { return nil }
+                    var listed = seasons
+                    if listed == nil { listed = try? await fetchSeasons(seriesId).sortedForDisplay() }
+                    return await firstMissing(after: playing, before: next, seasons: listed ?? [], list: list)
+                }
+            }
+            return PlayerNextUpEpisode(
+                episode: next, seriesId: seriesId, seriesTitle: seriesTitle,
+                missingEpisode: gap.map {
+                    PlayerNextUpMissingEpisode(
+                        seasonNumber: $0.seasonNumber, episodeNumber: $0.episodeNumber,
+                        isInAnotherSeason: $0.seasonNumber != playing.seasonNumber
+                    )
+                }
+            )
+        }
+        if let next = firstPlayable(in: current.dropFirst(index + 1)) { return await offer(next) }
 
-        let ordered = episodes.sorted { lhs, rhs in
-            if lhs.seasonNumber != rhs.seasonNumber { return lhs.seasonNumber < rhs.seasonNumber }
-            if lhs.episodeNumber != rhs.episodeNumber { return lhs.episodeNumber < rhs.episodeNumber }
+        try Task.checkCancellation()
+        let seasons = try await fetchSeasons(seriesId).sortedForDisplay()
+        for season in seasons where season.isSpecials != true && season.seasonNumber > seasonNumber {
+            try Task.checkCancellation()
+            let episodes = ordered(try await fetchEpisodes(seriesId, season.seasonNumber))
+            if let next = firstPlayable(in: episodes) { return await offer(next, seasons: seasons) }
+        }
+        return nil
+    }
+
+    private static func ordered(_ episodes: [EpisodeListItem]) -> [EpisodeListItem] {
+        episodes.sorted { lhs, rhs in
+            if number(lhs) != number(rhs) { return number(lhs) < number(rhs) }
             return lhs.contentId < rhs.contentId
         }
-        let currentIndex = ordered.firstIndex { $0.contentId == contentId }
-            ?? ordered.firstIndex { $0.seasonNumber == seasonNumber && $0.episodeNumber == episodeNumber }
-        guard let currentIndex, currentIndex + 1 < ordered.count else { return nil }
-        return PlayerNextUpEpisode(episode: ordered[currentIndex + 1], seriesId: seriesId, seriesTitle: seriesTitle)
+    }
+
+    /// Gaps compare by number, so a second listing of the playing or the next
+    /// episode, or a special listed inside a season, is never one.
+    private static func number(_ episode: EpisodeListItem) -> (Int, Int) {
+        (episode.seasonNumber, episode.episodeNumber)
+    }
+
+    /// The first aired episode between the two in the seasons' missing lists,
+    /// read one season at a time and only until one is found.
+    private static func firstMissing(
+        after playing: EpisodeListItem, before next: EpisodeListItem,
+        seasons: [Season], list: SiloMissingEpisodes.SeasonList
+    ) async -> EpisodeListItem? {
+        for season in seasons where season.isSpecials != true
+            && season.seasonNumber >= playing.seasonNumber && season.seasonNumber <= next.seasonNumber {
+            // Nothing in a later season comes before its first episode.
+            if season.seasonNumber == next.seasonNumber, season.seasonNumber > playing.seasonNumber,
+               next.episodeNumber <= 1 { continue }
+            guard !Task.isCancelled else { return nil }
+            let rows = ordered(await list(season.contentId))
+            let now = Date()
+            if let first = rows.first(where: {
+                EpisodeShuffleQueue.isMissing($0, now: now) && number($0) > number(playing) && number($0) < number(next)
+            }) { return first }
+        }
+        return nil
+    }
+
+    /// The operation's answer, or nil once `limit` passes or the caller is
+    /// cancelled. The operation is cancelled then, but not waited for, so
+    /// work that is slow to stop can't hold Next Up back.
+    private static func answer(
+        within limit: Duration, _ operation: @escaping @MainActor () async -> EpisodeListItem?
+    ) async -> EpisodeListItem? {
+        let (answers, feed) = AsyncStream.makeStream(of: EpisodeListItem?.self, bufferingPolicy: .bufferingOldest(1))
+        let work = Task { @MainActor in _ = feed.yield(await operation()) }
+        let timer = Task {
+            try? await Task.sleep(for: limit)
+            feed.yield(nil)
+        }
+        defer {
+            work.cancel()
+            timer.cancel()
+        }
+        for await answer in answers { return answer }
+        return nil
     }
 
     // MARK: - On Deck
@@ -442,7 +544,8 @@ extension PlayerViewModel {
         // Not during a playback hold: the postroll then shows without a
         // count, as `startNextUpCountdownIfNeeded` leaves it.
         if videoEnded, wasShowingBeforeEnd, settings.autoPlayNextEpisode,
-           nextUpEpisode != nil, !nextUpAutoplayCancelled, !sleepTimer.stopsAtEndOfItem,
+           nextUpEpisode != nil, !missingEpisodeStopsNextUpAutoplay,
+           !nextUpAutoplayCancelled, !sleepTimer.stopsAtEndOfItem,
            !playbackHoldDefersNextUpAutoplay {
             playNextEpisode(startOrigin: .automatic)
             return
@@ -461,9 +564,16 @@ extension PlayerViewModel {
         !VividPlaybackHold.shared.permitsPlay(.automatic)
     }
 
+    /// True when Next Up passed over a missing episode to reach the one it
+    /// offers. Playing on would skip it unnoticed, so only Play Now does.
+    private var missingEpisodeStopsNextUpAutoplay: Bool {
+        nextUpEpisode?.missingEpisode != nil
+    }
+
     /// Before the end the countdown follows the time left in the episode.
     /// After it, a ten-second countdown runs. None runs while the sleep timer
-    /// is waiting for the end of the episode, or during a playback hold.
+    /// is waiting for the end of the episode, during a playback hold, or when
+    /// an episode in between is missing.
     func startNextUpCountdownIfNeeded() {
         cancelNextUpCountdown()
         prepareNextEpisodeStart()
@@ -472,6 +582,7 @@ extension PlayerViewModel {
               settings.autoPlayNextEpisode,
               !sleepTimer.stopsAtEndOfItem,
               nextUpEpisode != nil,
+              !missingEpisodeStopsNextUpAutoplay,
               !nextUpAutoplayCancelled else {
             return
         }
@@ -528,6 +639,7 @@ extension PlayerViewModel {
               settings.autoPlayNextEpisode,
               !sleepTimer.stopsAtEndOfItem,
               nextUpEpisode != nil,
+              !missingEpisodeStopsNextUpAutoplay,
               !nextUpAutoplayCancelled,
               duration.isFinite,
               duration > 0,
@@ -673,9 +785,11 @@ extension PlayerViewModel {
     /// the viewer's Play Now, or `.automatic` for the countdowns and the end
     /// of the episode. An origin a playback hold refuses only stops the
     /// count: no next title is loaded, reserved in the queue or sent to a
-    /// Prism group, and Next Up stays up.
+    /// Prism group, and Next Up stays up. So does an automatic one when an
+    /// episode in between is missing.
     func playNextEpisode(startOrigin: PlaybackStartOrigin) {
-        guard VividPlaybackHold.shared.permitsPlay(startOrigin) else {
+        guard VividPlaybackHold.shared.permitsPlay(startOrigin),
+              !(startOrigin.isAutomatic && missingEpisodeStopsNextUpAutoplay) else {
             cancelNextUpCountdown()
             return
         }

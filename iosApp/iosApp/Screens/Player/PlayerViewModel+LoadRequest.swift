@@ -38,6 +38,11 @@ extension PlayerViewModel {
         /// Set when this load plays one of the server's cinema intros before
         /// a movie, not the title itself. Reloads of the intro keep it.
         var cinemaIntro: CinemaIntro? = nil
+        /// Set by Retry when the audio index is the track that was playing,
+        /// read back from the same file, rather than a pick from a detail
+        /// page. An older download's saved details can't confirm it, so it's
+        /// kept for the engine to check once it opens the file.
+        var audioRestoredFromPlayback = false
 
         /// The same request, resuming at the reload's own position. A Play
         /// from Beginning ignores any resume override, so a retry or seek

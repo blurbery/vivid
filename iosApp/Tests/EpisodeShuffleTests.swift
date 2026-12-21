@@ -55,6 +55,220 @@ final class EpisodeShuffleTests: XCTestCase {
         XCTAssertEqual(Set(shuffled.episodes.map(\.contentId)), ["has-file", "aired"])
     }
 
+    func testDefaultPlaySkipsUnavailableEpisodesEvenIfInProgress() {
+        var missing = episode("missing", season: 1, number: 1, files: [])
+        missing.userData = LeafItemUserData(played: false)
+        missing.userData?.isInProgress = true
+        let future = episode("future", season: 1, number: 2, airDate: "2099-01-01", files: nil)
+        let early = episode("early", season: 1, number: 2, airDate: "2099-01-01", files: [file])
+        XCTAssertEqual(EpisodeShuffleQueue.defaultEpisode([missing, early], now: now)?.contentId, "early")
+        XCTAssertFalse(EpisodeShuffleQueue.canQueue(early, now: now))
+        let unknown = episode("unknown", season: 1, number: 3, files: nil)
+        XCTAssertNil(EpisodeShuffleQueue.defaultEpisode([missing, future], now: now))
+        XCTAssertEqual(EpisodeShuffleQueue.defaultEpisode([missing, future, unknown], now: now)?.contentId, "unknown")
+    }
+
+    #if os(iOS)
+    @MainActor
+    func testPlayCanWaitForEpisodesButDisablesWhenNoneAreAvailable() {
+        let session = MobileDetailSession()
+        session.model.episodes = [episode("missing", season: 1, number: 1, files: [])]
+        for series in [false, true] {
+            session.model.isLoadingEpisodes = true
+            XCTAssertTrue(session.canPlayEpisode(session.playbackEpisode(isSeries: series)))
+            session.model.isLoadingEpisodes = false
+            XCTAssertFalse(session.canPlayEpisode(session.playbackEpisode(isSeries: series)))
+        }
+        session.model.episodes.append(episode("next", season: 1, number: 2, files: [file]))
+        XCTAssertTrue(session.canPlayEpisode(session.playbackEpisode(isSeries: true)))
+    }
+    #endif
+
+    @MainActor
+    func testInSeasonNextUpDoesNotNeedAnotherSeasonOrTheSeasonList() async throws {
+        let page = [
+            episode("next", season: 1, number: 3, airDate: "2099-01-01", files: [file]),
+            episode("current", season: 1, number: 1, files: [file]),
+            episode("missing", season: 1, number: 2, files: []),
+        ]
+        let next = try await PlayerViewModel.resolveNextUpEpisode(
+            contentId: "current", seriesId: "series", seriesTitle: nil, seasonNumber: 1, episodeNumber: 1,
+            fetchSeasons: { _ in throw URLError(.timedOut) },
+            fetchEpisodes: { _, number in
+                guard number == 1 else { throw URLError(.timedOut) }
+                return page
+            }
+        )
+        XCTAssertEqual(next?.contentId, "next")
+    }
+
+    @MainActor
+    func testNextUpFindsFirstAvailableEpisodeAcrossSeasonBoundary() async throws {
+        let season = try JSONDecoder().decode(Season.self, from: Data(#"{"contentId":"s2","seasonNumber":2,"episodeCount":2}"#.utf8))
+        let current = episode("current", season: 1, number: 1, files: [file])
+        let missing = episode("missing", season: 2, number: 1, airDate: "2020-01-01", files: [])
+        let available = episode("next", season: 2, number: 2, files: [file])
+        let next = try await PlayerViewModel.resolveNextUpEpisode(
+            contentId: "current", seriesId: "series", seriesTitle: nil, seasonNumber: 1, episodeNumber: 1,
+            fetchSeasons: { _ in [season] },
+            fetchEpisodes: { _, number in number == 1 ? [current] : [missing, available] }
+        )
+        XCTAssertEqual(next?.contentId, "next")
+        XCTAssertEqual(next?.missingEpisode,
+                       PlayerNextUpMissingEpisode(seasonNumber: 2, episodeNumber: 1, isInAnotherSeason: true))
+        XCTAssertEqual(next?.missingEpisode?.message, "Season 2, Episode 1 isn't available")
+    }
+
+    // MARK: Missing episodes before the next one
+
+    /// Next Up after `current`, from a server that lists `episodes`.
+    @MainActor
+    private func nextUp(after current: EpisodeListItem, in episodes: [EpisodeListItem]) async throws -> PlayerNextUpEpisode? {
+        let seasons = try Set(episodes.map(\.seasonNumber)).map {
+            try JSONDecoder().decode(Season.self, from: Data(
+                #"{"contentId":"s\#($0)","seasonNumber":\#($0),"episodeCount":1}"#.utf8
+            ))
+        }
+        return try await PlayerViewModel.resolveNextUpEpisode(
+            contentId: current.contentId, seriesId: "series", seriesTitle: nil,
+            seasonNumber: current.seasonNumber, episodeNumber: current.episodeNumber,
+            fetchSeasons: { _ in seasons },
+            fetchEpisodes: { _, number in episodes.filter { $0.seasonNumber == number } }
+        )
+    }
+
+    @MainActor
+    func testNextUpNamesTheFirstMissingEpisodeInTheSeason() async throws {
+        let current = episode("e1", season: 1, number: 1, files: [file])
+        let next = try await nextUp(after: current, in: [
+            episode("e4", season: 1, number: 4, files: [file]),
+            episode("e3", season: 1, number: 3, airDate: "2020-01-08", files: []),
+            episode("e2", season: 1, number: 2, airDate: "2020-01-01T00:00:00.0000000Z", files: []),
+            current,
+        ])
+        XCTAssertEqual(next?.contentId, "e4")
+        XCTAssertEqual(next?.missingEpisode,
+                       PlayerNextUpMissingEpisode(seasonNumber: 1, episodeNumber: 2, isInAnotherSeason: false))
+        XCTAssertEqual(next?.missingEpisode?.message, "Episode 2 isn't available")
+    }
+
+    /// The end of the season is missing, so the gap comes before the season
+    /// the next episode is in.
+    @MainActor
+    func testNextUpKeepsAGapAtTheEndOfTheSeasonAcrossTheBoundary() async throws {
+        let current = episode("s1e1", season: 1, number: 1, files: [file])
+        let next = try await nextUp(after: current, in: [
+            current,
+            episode("s1e2", season: 1, number: 2, airDate: "2020-01-01", files: []),
+            episode("s2e1", season: 2, number: 1, files: [file]),
+        ])
+        XCTAssertEqual(next?.contentId, "s2e1")
+        XCTAssertEqual(next?.missingEpisode?.message, "Episode 2 isn't available")
+    }
+
+    @MainActor
+    func testNextUpNamesTheFirstEpisodeOfAMissingSeason() async throws {
+        let current = episode("s1e1", season: 1, number: 1, files: [file])
+        let next = try await nextUp(after: current, in: [
+            current,
+            episode("s2e1", season: 2, number: 1, airDate: "2020-01-01", files: []),
+            episode("s2e2", season: 2, number: 2, airDate: "2020-01-08", files: []),
+            episode("s3e1", season: 3, number: 1, files: [file]),
+        ])
+        XCTAssertEqual(next?.contentId, "s3e1")
+        XCTAssertEqual(next?.missingEpisode?.message, "Season 2, Episode 1 isn't available")
+    }
+
+    @MainActor
+    func testUnairedAndUndatedEpisodesAreNotAGap() async throws {
+        let current = episode("e1", season: 1, number: 1, files: [file])
+        let next = try await nextUp(after: current, in: [
+            current,
+            episode("unaired", season: 1, number: 2, airDate: "2099-01-01", files: []),
+            episode("undated", season: 1, number: 3, files: []),
+            episode("unaired-no-list", season: 1, number: 4, airDate: "2099-01-01", files: nil),
+            episode("next", season: 1, number: 5, files: [file]),
+        ])
+        XCTAssertEqual(next?.contentId, "next")
+        XCTAssertNil(next?.missingEpisode)
+    }
+
+    /// Nothing missing between the two: consecutive episodes, a number or a
+    /// season the server doesn't list, and a gap before the current episode
+    /// or after the next one.
+    @MainActor
+    func testNoGapWithoutAListedMissingEpisodeInBetween() async throws {
+        let earlier = episode("s1e1", season: 1, number: 1, airDate: "2020-01-01", files: [])
+        let current = episode("s1e2", season: 1, number: 2, files: [file])
+        let later = episode("later", season: 9, number: 9, airDate: "2020-01-01", files: [])
+        for (season, number) in [(1, 3), (1, 5), (3, 1)] {
+            let next = try await nextUp(after: current, in: [
+                earlier, current, episode("next", season: season, number: number, files: [file]), later,
+            ])
+            XCTAssertEqual(next?.contentId, "next", "S\(season)E\(number)")
+            XCTAssertNil(next?.missingEpisode, "S\(season)E\(number)")
+        }
+    }
+
+    /// Specials have no order to be missing from, so one that isn't there
+    /// doesn't stop the regular season after them.
+    @MainActor
+    func testAMissingSpecialIsNotAGapWhileASpecialPlays() async throws {
+        let current = episode("s0e1", season: 0, number: 1, files: [file])
+        let missing = episode("s0e2", season: 0, number: 2, airDate: "2020-01-01", files: [])
+        let first = try await nextUp(after: current, in: [current, missing, episode("s1e1", season: 1, number: 1, files: [file])])
+        XCTAssertEqual(first?.contentId, "s1e1")
+        XCTAssertNil(first?.missingEpisode)
+
+        let special = try await nextUp(after: current, in: [current, missing, episode("s0e3", season: 0, number: 3, files: [file])])
+        XCTAssertEqual(special?.contentId, "s0e3")
+        XCTAssertNil(special?.missingEpisode)
+    }
+
+    /// A server can list an episode it has a second time, without a file.
+    @MainActor
+    func testASecondListingOfAnAvailableEpisodeIsNotAGap() async throws {
+        let current = episode("e1", season: 1, number: 1, files: [file])
+        let next = try await nextUp(after: current, in: [
+            current,
+            episode("e1-missing", season: 1, number: 1, airDate: "2020-01-01", files: []),
+            episode("e2", season: 1, number: 2, files: [file]),
+            episode("a-e2-missing", season: 1, number: 2, airDate: "2020-01-01", files: []),
+        ])
+        XCTAssertEqual(next?.contentId, "e2")
+        XCTAssertNil(next?.missingEpisode)
+    }
+
+    #if os(tvOS)
+    @MainActor
+    func testCompletionAdvancesPastMissingAndUnairedEpisodes() throws {
+        let season = try JSONDecoder().decode(Season.self, from: Data(#"{"contentId":"s1","seasonNumber":1,"episodeCount":4}"#.utf8))
+        var finished = episode("finished", season: 1, number: 1, files: [file])
+        finished.userData = LeafItemUserData(played: true)
+        var missing = episode("missing", season: 1, number: 2, files: [])
+        missing.userData = LeafItemUserData(played: false)
+        missing.userData?.isInProgress = true
+        let future = episode("future", season: 1, number: 3, airDate: "2099-01-01", files: nil)
+        let next = episode("next", season: 1, number: 4, files: [file])
+        for active: String? in ["finished", nil] {
+            let result = TVDetailPlaybackRules.completionOutcome(
+                completed: ["finished"], activeEpisodeId: active, seasons: [season],
+                pages: [1: [finished, missing, future, next]]
+            )
+            XCTAssertEqual(result?.activeEpisodeId, "next")
+            XCTAssertEqual(result?.staysPending, false)
+        }
+    }
+
+    @MainActor
+    func testTVResumeWindowIgnoresShortAndNearlyFinishedPositions() {
+        XCTAssertNil(TVDetailPlaybackRules.resumePosition(30, duration: 100))
+        XCTAssertEqual(TVDetailPlaybackRules.resumePosition(31, duration: 100), 31)
+        XCTAssertEqual(TVDetailPlaybackRules.resumePosition(94, duration: 100), 94)
+        XCTAssertNil(TVDetailPlaybackRules.resumePosition(95, duration: 100))
+    }
+    #endif
+
     func testNothingPlayableMakesNoQueue() {
         XCTAssertNil(queue([episode("special", season: 0, number: 1, files: [file])]))
     }

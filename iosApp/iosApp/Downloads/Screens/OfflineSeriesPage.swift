@@ -8,6 +8,12 @@ struct OfflineSeriesBrowseView: View {
     @Environment(AppRouter.self) private var router
     @Environment(\.dismiss) private var dismiss
     @State private var chosenSeason: Int?
+    /// The play target's length from its saved manifest, which the player
+    /// also uses, by ``manifestKey(_:)``.
+    @State private var manifestDurations: [String: Double] = [:]
+    /// Downloads whose manifest has been read, found or not. Play waits for
+    /// it, so its label and the player always use the same length.
+    @State private var readManifests: Set<String> = []
 
     init(seriesId: String) {
         self.seriesId = seriesId
@@ -117,9 +123,20 @@ struct OfflineSeriesBrowseView: View {
                 },
                 fullWidth: true
             )
+            .disabled(target.map { !readManifests.contains(Self.manifestKey($0)) } ?? false)
         }
         .padding(18)
         .downloadGlassCard(cornerRadius: 20)
+        .task(id: target.map(Self.manifestKey)) {
+            guard let target else { return }
+            let key = Self.manifestKey(target)
+            guard !readManifests.contains(key) else { return }
+            if let duration = await manager.readManifest(for: target)?.durationSeconds {
+                manifestDurations[key] = duration
+            }
+            // A missing manifest leaves the saved length; playback reports it.
+            readManifests.insert(key)
+        }
         .padding(.horizontal, 16)
         .padding(.top, 8)
     }
@@ -132,6 +149,11 @@ struct OfflineSeriesBrowseView: View {
         )
     }
 
+    /// A download replaced under the same id has another file and length.
+    private static func manifestKey(_ record: DownloadRecord) -> String {
+        "\(record.id)|\(record.revision ?? 0)|\(record.mediaFileId)|\(record.format)"
+    }
+
     /// The first unwatched episode of the season, or its first episode when
     /// all are watched.
     private func playTarget(in season: DownloadedSeason?) -> DownloadRecord? {
@@ -139,11 +161,13 @@ struct OfflineSeriesBrowseView: View {
         return season.episodes.first { !manager.isFinishedWatching($0) } ?? season.episodes.first
     }
 
-    /// "Resume S1·E4" past 30 seconds in, else "Play S1·E4".
+    /// Use the same resume window as the downloaded episode page.
     private func playTitle(for target: DownloadRecord?) -> String {
         guard let target else { return String(localized: "Play") }
-        let position = manager.savedProgress(for: target.leafMediaItemId)?.position ?? 0
-        let resumes = position > 30
+        let saved = manager.savedProgress(for: target.leafMediaItemId)
+        let resumes = OfflinePlaybackBuilder.resume(
+            saved: saved, manifestDuration: manifestDurations[Self.manifestKey(target)]
+        ).position != nil
         guard let episode = target.episodeNumber else {
             return resumes ? String(localized: "Resume") : String(localized: "Play")
         }

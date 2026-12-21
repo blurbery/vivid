@@ -2,18 +2,32 @@ import Foundation
 
 /// The year line under a series poster: "2021 - Present" while it's still
 /// airing, "2005 - 2017" once it has ended in a later year, otherwise the
-/// year alone, as Emby's own apps show it. Other titles show their year.
-func seriesYearCaption(type: String, year: Int?, showStatus: String?, endDate: String?) -> String? {
+/// year alone, as Emby's own apps show it. A series in production or
+/// upcoming hasn't ended, so it reads "Present" once it has aired past its
+/// first year. Other titles show their year.
+func seriesYearCaption(type: String, year: Int?, showStatus: String?, endDate: String?, now: Date = Date()) -> String? {
     guard let year else { return nil }
     guard type == "series" else { return String(year) }
     let status = showStatus?.trimmingCharacters(in: .whitespaces).lowercased() ?? ""
-    if ["continuing", "returning", "returning series"].contains(status) {
+    let endYear = endDate.flatMap { Int($0.prefix(4)) }
+    let airedLater = endYear.map { $0 > year } ?? false
+    let notEnded = ["in production", "in_production", "upcoming"].contains(status)
+    if ["continuing", "returning", "returning series"].contains(status)
+        || (notEnded && airedLater && hasAired(endDate, now: now)) {
         return String(localized: "\(String(year)) - Present", comment: "Year line under a series poster that is still airing, e.g. 2021 - Present")
     }
-    if let endYear = endDate.flatMap({ Int($0.prefix(4)) }), endYear > year {
+    if !notEnded, let endYear, airedLater {
         return "\(year) - \(endYear)"
     }
     return String(year)
+}
+
+/// Whether a server's air date is today or earlier. Silo sends a series'
+/// premiere as its last air date until an episode has aired.
+func hasAired(_ date: String?, now: Date = Date()) -> Bool {
+    guard let day = date?.prefix(10), day.count == 10 else { return false }
+    let today = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: now)
+    return day <= String(format: "%04d-%02d-%02d", today.year ?? 0, today.month ?? 0, today.day ?? 0)
 }
 
 extension BrowseItem {

@@ -64,6 +64,24 @@ enum CreditsNextUpPolicy {
     }
 }
 
+/// An episode with no file that Next Up passed over to reach the one it
+/// offers.
+struct PlayerNextUpMissingEpisode: Hashable {
+    let seasonNumber: Int
+    let episodeNumber: Int
+    /// Not the season being played, so its number alone would be ambiguous.
+    let isInAnotherSeason: Bool
+
+    var message: String {
+        if isInAnotherSeason {
+            return String(localized: "Season \(String(seasonNumber)), Episode \(String(episodeNumber)) isn't available",
+                          comment: "Next Up: an episode in another season has no file on the server and was skipped")
+        }
+        return String(localized: "Episode \(String(episodeNumber)) isn't available",
+                      comment: "Next Up: an episode of the season being played has no file on the server and was skipped")
+    }
+}
+
 /// The episode Next Up offers after the current one.
 struct PlayerNextUpEpisode: Identifiable, Hashable {
     let contentId: String
@@ -79,6 +97,9 @@ struct PlayerNextUpEpisode: Identifiable, Hashable {
     let airDate: String?
     /// The download that plays it, when the current episode plays offline.
     let offlineDownloadId: String?
+    /// The first missing episode between the current one and this one. With
+    /// one, Next Up says so and only the viewer's Play Now plays on.
+    let missingEpisode: PlayerNextUpMissingEpisode?
 
     var id: String { contentId }
     var episodeLabel: String {
@@ -100,9 +121,11 @@ struct PlayerNextUpEpisode: Identifiable, Hashable {
         self.stillThumbhash = stillThumbhash
         self.airDate = airDate
         self.offlineDownloadId = offlineDownloadId
+        missingEpisode = nil
     }
 
-    init(episode: EpisodeListItem, seriesId: String?, seriesTitle: String?) {
+    init(episode: EpisodeListItem, seriesId: String?, seriesTitle: String?,
+         missingEpisode: PlayerNextUpMissingEpisode? = nil) {
         contentId = episode.contentId
         self.seriesId = seriesId
         self.seriesTitle = seriesTitle
@@ -120,6 +143,21 @@ struct PlayerNextUpEpisode: Identifiable, Hashable {
         stillThumbhash = episode.stillThumbhash
         airDate = episode.airDate
         offlineDownloadId = nil
+        self.missingEpisode = missingEpisode
+    }
+}
+
+/// The requests Next Up makes for the episode after the one streaming.
+struct PlayerNextUpRequests {
+    var seasons: @MainActor (_ seriesId: String) async throws -> [Season] = {
+        try await VividAPI.shared.seasons(seriesId: $0).seasons
+    }
+    var episodes: @MainActor (_ seriesId: String, _ seasonNumber: Int) async throws -> [EpisodeListItem] = {
+        try await VividAPI.shared.episodes(seriesId: $0, seasonNumber: $1).episodes
+    }
+    /// The server's own list of missing episodes, when it keeps one.
+    var missingList: @MainActor () async -> SiloMissingEpisodes.SeasonList? = {
+        await SiloMissingEpisodes.shared.seasonList()
     }
 }
 

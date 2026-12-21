@@ -17,6 +17,12 @@ extension PlayerNextUpScreen {
                         .vividFont(size: 16, weight: .semibold)
                         .foregroundStyle(.white.opacity(0.75))
                         .lineLimit(2)
+                    if let missing = episode.missingEpisode {
+                        Text(verbatim: missing.message)
+                            .vividFont(.caption)
+                            .foregroundStyle(.white.opacity(0.62))
+                            .lineLimit(2)
+                    }
                 }
             }
             // A movie shows its logo and nothing else.

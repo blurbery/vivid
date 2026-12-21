@@ -46,6 +46,7 @@ Date Last Episode Added sorts by when each show last gained an episode: Silo use
 Neither option appears in movie or mixed libraries, or on studio and network pages.
 On Silo, shows without a value go last in either order; on Emby and Jellyfin, where they land is up to the server.
 In poster grids (libraries, Search, Watchlist, Favourites, collections and person, studio and network pages), a series poster shows its year span like Emby's own apps: "2021 - Present" while it's still airing (Silo `show_status` returning, Emby and Jellyfin `Status` Continuing), "2005 - 2017" once it ended in a later year (from Silo's last air date, or Emby and Jellyfin's `EndDate`), and the year alone otherwise.
+A Silo series that is `in_production` or `upcoming` hasn't ended, so it reads "2019 - Present" once it has aired past its first year, and its year alone before then.
 Emby is asked for `Status` and `EndDate` with the other browse fields; Jellyfin sends them anyway.
 
 ## Saved accounts on Apple TV, iPhone and iPad
@@ -812,7 +813,8 @@ The searches are in [OtherProfileSearch](../iosApp/iosApp/Screens/Search/OtherPr
 Before anything is typed, Search shows the six most recent searches of the saved profile in use, newest first, on iPhone, iPad and Apple TV with Silo, Emby and Jellyfin alike.
 On Apple TV the searches and a bin sit in a row between the keyboard's divider and the Top Results, Movies and Series tabs, with about the same gap above and below.
 On iPhone and iPad they sit at the top of the page, where the tabs appear once something is typed.
-A row too wide for the screen scrolls sideways, except on the iPhone Duo, where it wraps onto centred lines.
+On iPhone, iPad and the iPhone Duo they wrap onto as many centred lines as they need, and a search too long for one line keeps its start and end with the middle shortened.
+On Apple TV a row too wide for the screen scrolls sideways.
 Choosing a search fills the field and runs it again with the current tab selected.
 A search is kept when it's submitted from the keyboard, or when a title, a person, a request, or a title or heading in another profile's row is opened from its results, so the half-typed text in between is never kept.
 One that leads to another profile is kept for the profile it was made in, before the switch starts.
@@ -1278,7 +1280,9 @@ Watchlists sync with Trakt's watchlist through `POST /sync/watchlist` and `POST 
 Server titles are matched to Trakt watchlist entries by exact TMDb, IMDb or TVDB ID and then remembered by Trakt ID; Trakt titles reach the server watchlist only after a title search with an exact ID match (20 a check, unmatched ones retried daily).
 Taking a title off Trakt's watchlist never touches history, so a removal in Vivid always goes to Trakt.
 Trakt takes a title off its watchlist itself once it's watched, so a removal on Trakt only reaches the server watchlist while the server shows the title unwatched and not in progress.
-For a series, which the server only marks watched when every episode is, that means no episode Vivid has sent to Trakt and no season showing an episode watched or in progress; a series whose seasons can't be read, or carry no episode counts (as Emby's don't), stays.
+A series stays on the watchlist if Vivid has sent any episode to Trakt or a season shows an episode watched or in progress.
+It also stays if Vivid can't read its seasons or a season has no progress counts.
+Emby and Jellyfin count a started episode as unplayed, so Vivid leaves the counts for a non-empty season unknown until at least one episode is watched.
 A 420 on an addition turns the whole batch down, so nothing is recorded: additions wait a day (Sync now ends the wait), the status says the Trakt watchlist is full, and they're sent again once the day is up; titles waiting on the hold don't count as changes, so checks meanwhile stay quick.
 A refresh that finds a newer pair saved by an earlier session for the same profile uses it instead of renewing again, and one Trakt refuses because that pair was renewed meanwhile picks up the saved one.
 A 502, 504 or 520 to 524 reply to `/sync/history` can come after Trakt recorded the plays, so it's treated like a lost reply: unconfirmed, not sent again.
@@ -1449,7 +1453,7 @@ An item detail that asks for its trailers and extras (`extras=1`, from Apple TV'
 Every other route, and every caller that reads the raw bytes (`requestData`, `getData`), gets the adapter's Silo-shaped JSON as before.
 Jellyfin's season lists, and a Jellyfin season's detail when the season may count every version, stay on the JSON route, which recounts them from the grouped episode rows.
 `EmbyTypedAdapterTests` and `JellyfinTypedAdapterTests` serve the same replies to both paths and check that they give the same models and send the same requests.
-The one intended difference is that a field of the wrong type in a reply, such as a fractional `CriticRating`, now reads as missing instead of failing the whole page's decode.
+Both paths ignore a fractional `CriticRating` and keep decimal `CommunityRating` scores, including on Apple TV when the detail page requests extras.
 
 `ServerRegistry`, the profile launch preferences and `AuthService` run on the main actor, where SwiftUI reads them, so every change to the saved servers, the active server and the remembered profiles, and every save, happens there, including the steps between awaits in sign-in, profile changes, sign-out and server switches.
 At launch, `ServerRegistry.shared` can create the profile launch preferences and migrate remembered profiles.
@@ -1506,6 +1510,10 @@ The player reads `GET /api/v2/watch/{id}/trickplay?file_id=` through the same op
 Jellyfin's come from the playing item's `Trickplay` member.
 Emby's come from the playing item's BIF file at `GET /Videos/{id}/index.bif?Width=320`, read by `Range` with the account's request headers once playback has started; see the [Emby core](cores/emby.md#playback-and-settings).
 See the [Silo core](cores/silo.md) for the details.
+
+Naming a missing episode in Next Up is v2 only on Silo too.
+The player reads `GET /api/v2/capabilities/unavailable-episodes`, then `GET /api/v2/catalog/items/{season}/unavailable-episodes` when Next Up may have passed over an episode; see [Missing episodes in Next Up](cores/silo.md#missing-episodes-in-next-up).
+Emby and Jellyfin list missing episodes with the others, so they get no extra request.
 
 The compatibility work follows the Silo v2 contract deployed from `dd8c474b40d1cc485bf37d3117f7c148a891d4a6`.
 Cast and crew identifiers remain strings, watch-state timing fields map to Vivid's existing models, and batched settings use repeated query parameters.

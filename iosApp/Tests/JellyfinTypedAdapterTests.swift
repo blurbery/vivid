@@ -44,8 +44,9 @@ final class JellyfinTypedAdapterTests: XCTestCase {
       "ImageTags": {"Primary": "p-tag", "Logo": "l-tag"}, "BackdropImageTags": ["b-tag"],
       "Studios": [{"Name": "Studio A"}],
       "People": [
+        {"Name": "Guest", "Id": "5010", "Role": "Visitor", "Type": "GuestStar", "PrimaryImageTag": "guest"},
         {"Name": "Lead Actor", "Id": "5001", "Role": "Hero", "Type": "Actor", "PrimaryImageTag": "face"},
-        {"Name": "The Director", "Id": "5003", "Type": "Director", "PrimaryImageTag": "dir"},
+        {"Name": "The Director", "Id": "5003", "Type": "Director", "Role": "   ", "PrimaryImageTag": "dir"},
         {"Name": "Credited Writer", "Id": "5004", "Role": "Screenplay", "Type": "Writer"},
         {"Name": "Null Role", "Id": "5005", "Role": null, "Type": "Producer"},
         {"Name": "No ID", "Type": "Composer"}
@@ -53,7 +54,7 @@ final class JellyfinTypedAdapterTests: XCTestCase {
       "Chapters": [{"Name": "Opening", "StartPositionTicks": 0}, {"StartPositionTicks": 600000000}],
       "MediaSources": [
         {
-          "Id": "a1b2c3", "Name": "The Long Cut", "Container": "mkv", "Size": 64000000000, "Bitrate": 48000000,
+          "Id": "a1b2c3", "Name": "The Long Cut", "Path": "/movies/The Long Cut (2020)/The Long Cut (2020).mkv", "Container": "mkv", "Size": 64000000000, "Bitrate": 48000000,
           "RunTimeTicks": 72345678901, "DefaultAudioStreamIndex": 1,
           "MediaStreams": [
             {"Type": "Video", "Index": 0, "Codec": "hevc", "Width": 3840, "Height": 2160, "VideoRange": "HDR",
@@ -65,7 +66,8 @@ final class JellyfinTypedAdapterTests: XCTestCase {
             {"Type": "Subtitle", "Codec": "ass", "IsExternal": true, "Title": "Signs"}
           ]
         },
-        {"Id": "d4e5f6", "Name": "Theatrical", "RunTimeTicks": 60000000000, "MediaStreams": [
+        {"Id": "d4e5f6", "Name": "1080p", "Path": "/movies/The Long Cut (2020) - Theatrical.mkv",
+         "RunTimeTicks": 60000000000, "MediaStreams": [
           {"Type": "Video", "Index": 0, "Codec": "h264", "Width": 1920, "Height": 1040, "DvProfile": "8"}
         ]}
       ]
@@ -105,7 +107,7 @@ final class JellyfinTypedAdapterTests: XCTestCase {
 
     private static let series = """
     {"Id": "4001", "Name": "The Show", "Type": "Series", "Status": "Ended", "EndDate": "2026-01-01T00:00:00Z",
-     "Genres": null, "ProviderIds": {"Tmdb": 99}, "UserData": []}
+     "ChildCount": 5, "RecursiveItemCount": 62, "Genres": null, "ProviderIds": {"Tmdb": 99}, "UserData": []}
     """
 
     private static func page(_ rows: [String], total: Int) -> String {
@@ -133,21 +135,25 @@ final class JellyfinTypedAdapterTests: XCTestCase {
                     "{\"Id\": \"g2\", \"ParentIndexNumber\": 2, \"MediaSourceCount\": 2}",
                 ], total: 2))
             }
-            return (200, page([episode, secondEpisode], total: 2))
+            let special = #"{"Id":"special","Name":"Extra","Type":"Episode","ParentIndexNumber":0,"IndexNumber":1}"#
+            return (200, page([special, episode, secondEpisode], total: 3))
         }
         return (404, "{}")
     }
 
     // MARK: - Harness
 
-    private func adapter(_ handler: @escaping (URLRequest) -> (Int, String) = JellyfinTypedAdapterTests.fixture) -> JellyfinAdapter {
+    private func adapter(
+        serverURL: String = "https://media.example.test/jellyfin",
+        _ handler: @escaping (URLRequest) -> (Int, String) = JellyfinTypedAdapterTests.fixture
+    ) -> JellyfinAdapter {
         TypedJellyfinStub.handler = handler
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [TypedJellyfinStub.self]
         let session = URLSession(configuration: configuration)
         self.session = session
         return JellyfinAdapter(connection: JellyfinConnection(
-            serverURL: "https://media.example.test/jellyfin", token: "test-token", userID: user, identity: nil,
+            serverURL: serverURL, token: "test-token", userID: user, identity: nil,
             sessionOverride: session
         ))
     }
@@ -231,6 +237,81 @@ final class JellyfinTypedAdapterTests: XCTestCase {
         }
     }
 
+    func testSeriesCountsAndStatus() async throws {
+        let detail = try await legacy(adapter(), "/api/v1/catalog/items/4001", [:], as: ItemDetail.self)
+        XCTAssertEqual(detail.seasonCount, 5)
+        XCTAssertEqual(detail.episodeCount, 62)
+        XCTAssertEqual(detail.status, "available")
+        #if !os(tvOS)
+        XCTAssertEqual(MobileHeroRules.eyebrow(detail), String(localized: "Complete Series"))
+        #endif
+    }
+
+    func testBooleanRatingsAndCountsAndNegativeTotalsAreAbsentOnBothPaths() throws {
+        let adapter = adapter()
+        let series = #"{"Id":"1","Name":"Show","Type":"Series","CommunityRating":true,"CriticRating":true,"SeasonCount":-1,"ChildCount":-1}"#
+        let data = Data(series.utf8)
+        let raw = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let detail = try adapter.mapped(JellyfinAdapter.decodeDTO(data), watchlist: []).itemDetail
+        let json = try JellyfinAdapter.decode(adapter.item(raw), as: ItemDetail.self)
+        XCTAssertEqual(try encoded(detail), try encoded(json))
+        XCTAssertNil(detail.ratingRtCritic)
+        XCTAssertNil(detail.ratingTmdb)
+        XCTAssertNil(detail.seasonCount)
+        XCTAssertNil(detail.episodeCount)
+
+        let season = #"{"Id":"2","Type":"Season","Name":"Two","IndexNumber":2,"ChildCount":10,"UserData":{"UnplayedItemCount":true}}"#
+        let seasonData = Data(season.utf8)
+        let row = try XCTUnwrap(JSONSerialization.jsonObject(with: seasonData) as? [String: Any])
+        let mapped = try adapter.mapped(JellyfinAdapter.decodeDTO(seasonData), watchlist: [])
+        let typed = try XCTUnwrap(mapped.season)
+        let decoded = try JellyfinAdapter.decode(adapter.item(row), as: Season.self)
+        XCTAssertEqual(try encoded(typed), try encoded(decoded))
+        XCTAssertNil(typed.userData?.unplayedCount)
+        XCTAssertNil(typed.userData?.watchedCount)
+    }
+
+    func testSeasonProgressBoundsOnBothPaths() throws {
+        let adapter = adapter()
+        let cases: [(Int?, Int, Int?, Int?)] = [
+            (10, 4, 6, 4), (10, Int.min, 10, 0), (10, Int.max, nil, nil),
+            (10, 10, nil, nil), (nil, 3, nil, nil), (0, 0, 0, 0)
+        ]
+        for (total, remaining, watched, unplayed) in cases {
+            var raw: [String: Any] = ["Type": "Season", "Id": "42", "Name": "Two", "IndexNumber": 2,
+                                      "UserData": ["Played": false, "UnplayedItemCount": remaining]]
+            raw["ChildCount"] = total
+            let data = try JSONSerialization.data(withJSONObject: raw)
+            let mapped = try adapter.mapped(JellyfinAdapter.decodeDTO(data), watchlist: [])
+            let season = try XCTUnwrap(mapped.season)
+            let json = try JellyfinAdapter.decode(adapter.item(raw), as: Season.self)
+            XCTAssertEqual(try encoded(season), try encoded(json))
+            XCTAssertEqual(season.userData?.watchedCount, watched)
+            XCTAssertEqual(season.userData?.unplayedCount, unplayed)
+            for result in [season, json] {
+                if watched == nil {
+                    XCTAssertTrue(TraktWatchlistPolicy.seriesStarted([result.userData]))
+                }
+                if total == 0 {
+                    XCTAssertNil(EpisodeSpoilerPolicy.currentPosition(seasons: [result], pages: [:]))
+                }
+            }
+        }
+    }
+
+    func testGroupedSeasonWithAStartedEpisodeStaysOnTheWatchlist() throws {
+        let raw = JellyfinAdapter.countingGroupedVersions(
+            ["contentId": "42", "seasonNumber": 2], seasonNumber: 2,
+            episodes: [["ParentIndexNumber": 2, "MediaSourceCount": 2,
+                        "UserData": ["Played": false, "PlaybackPositionTicks": 100000000]]]
+        )
+        let season = try JellyfinAdapter.decode(raw, as: Season.self)
+        XCTAssertEqual(season.episodeCount, 1)
+        XCTAssertNil(season.userData?.watchedCount)
+        XCTAssertNil(season.userData?.unplayedCount)
+        XCTAssertTrue(TraktWatchlistPolicy.seriesStarted([season.userData]))
+    }
+
     func testItemDetailMatchesTheJSONRoute() async throws {
         let adapter = adapter()
         UserDefaults.standard.set(["2001"], forKey: ProviderWatchlistStore.listKey(adapter.storagePrefix))
@@ -240,13 +321,36 @@ final class JellyfinTypedAdapterTests: XCTestCase {
         }
     }
 
+    func testMovieListsSkipEditionsButDetailReadsThePathOnBothRoutes() async throws {
+        let adapter = adapter()
+        let raw = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(Self.movie.utf8)) as? [String: Any])
+        let row = try XCTUnwrap(adapter.convert([raw]).first)
+        let source = try XCTUnwrap((row["versions"] as? [[String: Any]])?.last)
+        XCTAssertNil(source["editionRaw"])
+        XCTAssertNil(source["editionKey"])
+
+        let page = try await adapter.typedItems()
+        let file = try XCTUnwrap(page.items.first?.versions.last)
+        XCTAssertNil(file.editionRaw)
+        XCTAssertNil(file.editionKey)
+        let answer = try await assertSameModel(adapter, "/api/v1/catalog/items/1001", as: ItemDetail.self)
+        XCTAssertEqual(answer?.typed, true)
+        let detail = try XCTUnwrap(answer?.0)
+        XCTAssertEqual(detail.versions?.last?.fileId, file.fileId)
+        XCTAssertEqual(detail.versions?.last?.editionRaw, "Theatrical")
+        XCTAssertEqual(detail.versions?.last?.editionKey, "theatrical")
+    }
+
     func testTheMovieDetailCarriesCrewRouteIDsAndRanges() async throws {
         let adapter = adapter()
         let answer = try await answered(adapter, "/api/v1/catalog/items/1001", [:], as: ItemDetail.self)
         let detail = try XCTUnwrap(answer?.0)
+        XCTAssertEqual(detail.cast?.map(\.name), ["Lead Actor", "Guest"])
+        XCTAssertEqual(detail.cast?.last?.character, "Visitor")
+        XCTAssertEqual(detail.cast?.last?.personId, String(JellyfinAdapter.numberID("5010")))
         XCTAssertEqual(detail.cast?.first?.personId, String(JellyfinAdapter.numberID("5001")))
         XCTAssertEqual(detail.crew?.map(\.name), ["The Director", "Credited Writer", "Null Role", "No ID"])
-        // A sent role is the job, even when it's null; otherwise the type.
+        // A blank role uses the type. An explicit null still leaves the job unset.
         XCTAssertEqual(detail.crew?.map(\.job), ["Director", "Screenplay", nil, "Composer"])
         XCTAssertNil(detail.crew?.last?.personId)
         // The cast member's route ID round-trips to Jellyfin's own ID.
@@ -258,6 +362,8 @@ final class JellyfinTypedAdapterTests: XCTestCase {
         XCTAssertNil(detail.versions?.last?.videoTracks?.first?.dvProfile)
         XCTAssertEqual(detail.versions?.last?.chapters?.count, 2)
         XCTAssertNil(detail.versions?.first?.intro)
+        // A title ending in "Cut" isn't an edition.
+        XCTAssertNil(detail.versions?.first?.editionKey)
     }
 
     func testASeasonThatCountsVersionsIsRecountedByTheJSONRoute() async throws {
@@ -283,6 +389,214 @@ final class JellyfinTypedAdapterTests: XCTestCase {
         }
     }
 
+    private func olderServer(_ handler: @escaping (URLRequest) -> (Int, String)) -> JellyfinAdapter {
+        adapter { request in
+            if request.url!.path.hasSuffix("/System/Info/Public") { return (200, #"{"Version":"10.11.6"}"#) }
+            return handler(request)
+        }
+    }
+
+    func testInProgressUsesNativeSeriesFilteringFromJellyfin12() async throws {
+        for version in ["12.0", "12.2.0", "10.11.6", ""] {
+            let log = TypedAdapterRequestLog()
+            let native = version.hasPrefix("12.")
+            let adapter = adapter(serverURL: "https://\(UUID().uuidString).example.test") { request in
+                log.append(request.url!.lastPathComponent)
+                if request.url!.path.hasSuffix("/System/Info/Public") {
+                    return version.isEmpty ? (404, "{}") : (200, #"{"Version":"\#(version)"}"#)
+                }
+                if native {
+                    let fields = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+                    XCTAssertEqual(fields.first { $0.name == "IncludeItemTypes" }?.value, "Movie,Series")
+                    XCTAssertEqual(fields.first { $0.name == "Filters" }?.value, "IsResumable")
+                    return (200, Self.page([Self.series], total: 1))
+                }
+                return (200, Self.page([#"{"SeriesId":"4001"}"#], total: 1))
+            }
+            defer { session?.invalidateAndCancel() }
+            var input = ["type": "series", "jellyfin_watch_status": "inProgress"]
+            for offset in ["0", "60"] {
+                input["offset"] = offset
+                let query = try await adapter.catalogQuery(input)
+                XCTAssertEqual(query?["Filters"], native ? "IsResumable" : nil)
+                XCTAssertEqual(query?["Ids"], native ? nil : "4001")
+            }
+            XCTAssertEqual(log.take(), native ? ["Public"] : ["Public", "Items"])
+            if native {
+                let query = ["jellyfin_watch_status": "inProgress"]
+                let result = try await assertSameModel(adapter, "/api/v1/catalog", query: query, as: CatalogResponse.self)
+                XCTAssertEqual(result?.0.items.map(\.contentId), ["4001"])
+                XCTAssertEqual(log.take(), ["Items", "Items"], "Both routes reuse the cached version")
+            }
+        }
+    }
+
+    func testInProgressSeriesResolveBeforeCataloguePaging() async throws {
+        let adapter = olderServer { request in
+            if request.url!.path.hasSuffix("/UserViews") {
+                return (200, Self.page([#"{"Id":"17"}"#], total: 1))
+            }
+            let components = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!
+            let query = Dictionary(uniqueKeysWithValues: (components.queryItems ?? []).map { ($0.name, $0.value ?? "") })
+            XCTAssertEqual(query["ParentId"], "17")
+            XCTAssertEqual(query["Recursive"], "true")
+            if query["IncludeItemTypes"] == "Episode" {
+                XCTAssertEqual(query["Filters"], "IsResumable")
+                XCTAssertNil(query["Genres"])
+                switch query["StartIndex"] {
+                case "0": return (200, Self.page([#"{"SeriesId":"4001"}"#, #"{"SeriesId":"4001"}"#], total: 3))
+                case "2": return (200, Self.page([#"{"SeriesId":"4002"}"#], total: 3))
+                default: return (400, "{}")
+                }
+            }
+            XCTAssertEqual(query["IncludeItemTypes"], "Series")
+            XCTAssertEqual(query["Ids"], "4001,4002")
+            XCTAssertNil(query["Filters"])
+            XCTAssertEqual(query["Genres"], "Drama")
+            XCTAssertEqual(query["SortBy"], "ProductionYear")
+            XCTAssertEqual(query["SortOrder"], "Descending")
+            XCTAssertEqual(query["StartIndex"], "1")
+            XCTAssertEqual(query["Limit"], "1")
+            return (200, Self.page([Self.series], total: 2))
+        }
+        let input = ["library_id": "17", "type": "series", "jellyfin_watch_status": "inProgress",
+                     "genre": "Drama", "sort": "year", "order": "desc", "offset": "1", "limit": "1"]
+        let result = try await assertSameModel(adapter, "/api/v1/catalog", query: input, as: CatalogResponse.self)
+        XCTAssertEqual(result?.0.total, 2)
+        XCTAssertEqual(result?.0.hasMore, false)
+        XCTAssertEqual(result?.0.items.map(\.contentId), ["4001"])
+    }
+
+    func testInProgressKeepsMixedMoviesAndNeverSendsAnEmptyIDFilter() async throws {
+        let adapter = olderServer { request in
+            let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!.queryItems ?? []
+            let types = query.first { $0.name == "IncludeItemTypes" }?.value
+            if types == "Movie,Episode" {
+                return (200, Self.page([#"{"Type":"Movie","Id":"1"}"#, #"{"Type":"Episode","SeriesId":"2"}"#], total: 2))
+            }
+            XCTAssertEqual(types, "Episode")
+            return (200, Self.page([], total: 0))
+        }
+        let mixed = try await adapter.catalogQuery(["jellyfin_watch_status": "inProgress"])
+        XCTAssertEqual(mixed?["Ids"], "1,2")
+        let input = ["type": "series", "jellyfin_watch_status": "inProgress"]
+        let result = try await assertSameModel(adapter, "/api/v1/catalog", query: input, as: CatalogResponse.self)
+        XCTAssertEqual(result?.0.total, 0)
+        XCTAssertEqual(result?.0.hasMore, false)
+    }
+
+    func testInProgressWatchlistIntersectsTitlesAndSkipsEmptyWatchlists() async throws {
+        let log = TypedAdapterRequestLog()
+        let adapter = olderServer { request in
+            log.append(request.url!.path)
+            return (200, Self.page([#"{"SeriesId":"2"}"#, #"{"SeriesId":"3"}"#], total: 2))
+        }
+        let key = ProviderWatchlistStore.listKey(adapter.storagePrefix)
+        let input = ["source": "watchlist", "type": "series", "jellyfin_watch_status": "inProgress"]
+        UserDefaults.standard.set([String](), forKey: key)
+        var empty = input
+        empty["library_id"] = "17"
+        let noList = try await adapter.catalogQuery(empty)
+        XCTAssertNil(noList)
+        XCTAssertTrue(log.take().isEmpty)
+
+        UserDefaults.standard.set(["1", "2"], forKey: key)
+        let intersection = try await adapter.catalogQuery(input)
+        XCTAssertEqual(intersection?["Ids"], "2")
+        XCTAssertNil(intersection?["Filters"])
+        UserDefaults.standard.set(["1"], forKey: key)
+        let noMatches = try await adapter.catalogQuery(input)
+        XCTAssertNil(noMatches)
+    }
+
+    func testInProgressMovieQueriesNeverLookUpEpisodes() async throws {
+        let log = TypedAdapterRequestLog()
+        let adapter = adapter { request in
+            log.append(request.url!.lastPathComponent)
+            return (200, Self.page([#"{"Id":"17","CollectionType":"movies"}"#], total: 1))
+        }
+        let movies = try await adapter.catalogQuery(["type": "movie", "jellyfin_watch_status": "inProgress"])
+        XCTAssertTrue(log.take().isEmpty)
+        let mobile = try await adapter.catalogQuery(["library_id": "17", "jellyfin_watch_status": "inProgress"])
+        XCTAssertEqual(log.take(), ["UserViews"])
+        for query in [movies, mobile] {
+            XCTAssertEqual(query?["IncludeItemTypes"], "Movie")
+            XCTAssertEqual(query?["Filters"], "IsResumable")
+            XCTAssertNil(query?["Ids"])
+        }
+    }
+
+    func testInProgressReusesLaterPagesAndRefreshesOnResetOrFilterChange() async throws {
+        let log = TypedAdapterRequestLog()
+        let adapter = olderServer { request in
+            log.append(request.url!.lastPathComponent)
+            return (200, Self.page([#"{"SeriesId":"1"}"#, #"{"SeriesId":"2"}"#], total: 2))
+        }
+        var input = ["type": "series", "jellyfin_watch_status": "inProgress", "limit": "1", "offset": "0"]
+        let first = try await adapter.catalogQuery(input)
+        input["offset"] = "1"
+        let next = try await adapter.catalogQuery(input)
+        XCTAssertEqual(first?["Ids"], "1,2")
+        XCTAssertEqual(next?["Ids"], first?["Ids"])
+        XCTAssertEqual(next?["StartIndex"], "1")
+        XCTAssertEqual(log.take(), ["Items"])
+        input["genre"] = "Drama"
+        _ = try await adapter.catalogQuery(input)
+        input["offset"] = "0"
+        _ = try await adapter.catalogQuery(input)
+        XCTAssertEqual(log.take(), ["Items", "Items"])
+    }
+
+    func testInProgressFallsBackForTooManyIDsAndTooManyPages() async throws {
+        let log = TypedAdapterRequestLog()
+        let adapter = olderServer { request in
+            log.append(request.url!.lastPathComponent)
+            let items = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!.queryItems ?? []
+            if items.first(where: { $0.name == "IncludeItemTypes" })?.value == "Movie,Episode" {
+                return (200, Self.page([#"{"SeriesId":"1"}"#], total: 11))
+            }
+            let rows = (1...49).map { #"{"SeriesId":"\#($0)"}"# }
+            return (200, Self.page(rows, total: rows.count))
+        }
+        var input = ["type": "series", "jellyfin_watch_status": "inProgress"]
+        let capped = try await adapter.catalogQuery(input)
+        input["offset"] = "60"
+        let next = try await adapter.catalogQuery(input)
+        XCTAssertEqual(log.take().count, 1)
+        let tooManyPages = try await adapter.catalogQuery(["jellyfin_watch_status": "inProgress"])
+        XCTAssertEqual(log.take().count, 10)
+        for query in [capped, next, tooManyPages] {
+            XCTAssertEqual(query?["Filters"], "IsResumable")
+            XCTAssertNil(query?["Ids"])
+        }
+    }
+
+    func testInProgressBoundsTheEncodedURLAsWellAsTheIDCount() async throws {
+        let adapter = olderServer { _ in
+            let rows = (1...40).map { #"{"SeriesId":"\#(String(repeating: "a", count: 56))\#($0)"}"# }
+            return (200, Self.page(rows, total: rows.count))
+        }
+        let query = try await adapter.catalogQuery(["type": "series", "jellyfin_watch_status": "inProgress"])
+        XCTAssertEqual(query?["Filters"], "IsResumable")
+        XCTAssertNil(query?["Ids"])
+    }
+
+    func testInProgressRejectsIncompleteOrMisalignedLookupPages() async throws {
+        let adapter = olderServer { request in
+            let items = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!.queryItems ?? []
+            if items.first(where: { $0.name == "IncludeItemTypes" })?.value == "Episode" {
+                return (200, Self.page([], total: 1))
+            }
+            return (200, #"{"Items":[{"SeriesId":"1"}],"TotalRecordCount":1,"StartIndex":1}"#)
+        }
+        for type in ["series", "mixed"] {
+            do {
+                _ = try await adapter.catalogQuery(["type": type, "jellyfin_watch_status": "inProgress"])
+                XCTFail("Expected the invalid page to fail")
+            } catch JellyfinError.invalidResponse {}
+        }
+    }
+
     func testAnEmptyWatchlistMatchesTheJSONRoute() async throws {
         try await assertSameModel(adapter(), "/api/v1/watchlist", as: CatalogResponse.self)
     }
@@ -292,10 +606,63 @@ final class JellyfinTypedAdapterTests: XCTestCase {
         let path = "/api/v1/catalog/series/S1/seasons/1/episodes"
         try await assertSameModel(adapter, path, as: EpisodesResponse.self)
         let resumed = try await assertSameModel(adapter, path, query: ["resume_episode_id": "2005"], as: EpisodesResponse.self)
-        XCTAssertEqual(resumed?.0.episodes.map(\.contentId), ["2005", "2002"])
+        XCTAssertEqual(resumed?.0.episodes.map(\.contentId), ["special", "2005", "2002"])
         // A deleted resume version leaves the season as it is.
         let missing = try await assertSameModel(adapter, path, query: ["resume_episode_id": "2099"], as: EpisodesResponse.self)
-        XCTAssertEqual(missing?.0.episodes.map(\.contentId), ["2001", "2002"])
+        XCTAssertEqual(missing?.0.episodes.map(\.contentId), ["special", "2001", "2002"])
+    }
+
+    /// A missing episode arrives marked as such, with a placeholder media
+    /// source. It must read as having no file, so Next Up names it instead
+    /// of trying to play it. A file that isn't on the server's own disks
+    /// (Remote) is still a file.
+    @MainActor
+    func testAMissingEpisodeHasNoFileAndNextUpNamesIt() async throws {
+        func row(_ id: String, _ number: Int, source: String, marker: String) -> String {
+            #"{"Id":"\#(id)","Name":"Part \#(number)","Type":"Episode","ParentIndexNumber":1,"IndexNumber":\#(number),"#
+                + #""PremiereDate":"2020-01-0\#(number)T00:00:00.0000000Z",\#(marker),"#
+                + #""MediaSources":[{"Id":"\#(id)","Type":"\#(source)","MediaStreams":[]}]}"#
+        }
+        let present = #""LocationType":"FileSystem""#
+        let path = "/api/v1/catalog/series/S1/seasons/1/episodes"
+        let markers = [
+            (#""LocationType":"Virtual""#, 0), (#""LocationType":"Offline""#, 0), (#""IsMissing":true"#, 0),
+            (#""IsPlaceHolder":true"#, 0), (#""IsVirtualItem":true"#, 0), (#""LocationType":"Remote""#, 1),
+        ]
+        for (marker, files) in markers {
+            let rows = [
+                row("3101", 1, source: "Default", marker: present),
+                row("3102", 2, source: files == 0 ? "Placeholder" : "Default", marker: marker),
+                row("3103", 3, source: "Default", marker: present),
+            ]
+            let adapter = adapter { request in
+                request.url!.path.hasSuffix("/Episodes") ? (200, "{\"Items\": [\(rows.joined(separator: ","))]}") : (404, "{}")
+            }
+            try await assertSameModel(adapter, path, as: EpisodesResponse.self)
+            let episodes = try await legacy(adapter, path, [:], as: EpisodesResponse.self).episodes
+            XCTAssertEqual(episodes.map { $0.files?.count }, [1, files, 1], marker)
+
+            let next = try await PlayerViewModel.resolveNextUpEpisode(
+                contentId: "3101", seriesId: "S1", seriesTitle: nil, seasonNumber: 1, episodeNumber: 1,
+                fetchSeasons: { _ in [] }, fetchEpisodes: { _, _ in episodes }
+            )
+            XCTAssertEqual(next?.contentId, files == 0 ? "3103" : "3102", marker)
+            XCTAssertEqual(next?.missingEpisode?.episodeNumber, files == 0 ? 2 : nil, marker)
+        }
+    }
+
+    func testResumeKeepsSpecialsAndPrefersAnExactIDOverTheSameEpisodeNumber() async throws {
+        let special = #"{"Id":"special","Name":"Extra","Type":"Episode","ParentIndexNumber":0,"IndexNumber":1}"#
+        let adapter = adapter { request in
+            if request.url!.path.hasSuffix("/Episodes") {
+                return (200, Self.page([special, Self.episode, Self.resumeVersion], total: 3))
+            }
+            return Self.fixture(request)
+        }
+        let result = try await assertSameModel(
+            adapter, "/api/v1/catalog/series/S1/seasons/1/episodes", query: ["resume_episode_id": "2005"], as: EpisodesResponse.self
+        )
+        XCTAssertEqual(result?.0.episodes.map(\.contentId), ["special", "2001", "2005"])
     }
 
     func testAResumeVersionFromAnotherSeasonFailsOnBothPaths() async throws {
@@ -381,17 +748,16 @@ final class JellyfinTypedAdapterTests: XCTestCase {
         }
     }
 
-    /// The one intended difference: a field of the wrong type reads as nil
-    /// instead of failing the whole reply's decode.
     func testAFractionalCriticRatingNoLongerFailsTheDetail() async throws {
-        let adapter = adapter { _ in (200, "{\"Id\": \"9\", \"Name\": \"Odd\", \"Type\": \"Movie\", \"CriticRating\": 87.5}") }
-        do {
-            _ = try await legacy(adapter, "/api/v1/catalog/items/9", [:], as: ItemDetail.self)
-            XCTFail("the JSON route's decode refuses a fractional critic rating")
-        } catch is DecodingError {}
-        let detail = try await answered(adapter, "/api/v1/catalog/items/9", [:], as: ItemDetail.self)?.0
-        XCTAssertEqual(detail?.title, "Odd")
-        XCTAssertNil(detail?.ratingRtCritic)
+        let adapter = adapter { _ in
+            (200, #"{"Id":"9","Name":"Odd","Type":"Movie","CriticRating":87.5,"CommunityRating":7.5,"LocalTrailerCount":0,"SpecialFeatureCount":0}"#)
+        }
+        let path = "/api/v1/catalog/items/9"
+        try await assertSameModel(adapter, path, as: ItemDetail.self)
+        let detail = try await legacy(adapter, path, ["extras": "1"], as: ItemDetail.self)
+        XCTAssertEqual(detail.title, "Odd")
+        XCTAssertNil(detail.ratingRtCritic)
+        XCTAssertEqual(detail.ratingTmdb, 7.5)
     }
 
     func testRepliesThatArentObjectsFailAsTheJSONRouteDoes() throws {

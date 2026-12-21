@@ -116,6 +116,73 @@ final class TVLibraryGridRefreshTests: XCTestCase {
         XCTAssertEqual(model.items.map(\.contentId), ["a", "b", "c"])
     }
 
+    func testSortKeepsTheLetterAndAllRestoresTitleAscending() async throws {
+        let response = try page(["a"])
+        var query: [String: String] = [:]
+        let model = TVLibraryGridViewModel(libraryId: library(990_501), libraryType: "movies") {
+            query = $0
+            return response
+        }
+        await model.setSort(.year)
+        await model.jumpToPrefix("A")
+        XCTAssertEqual(model.filter.sort, .title)
+        XCTAssertEqual(model.filter.effectiveOrder, .asc)
+
+        await model.setSort(.year)
+        XCTAssertEqual(query["name_prefix"], "A")
+        let order = model.filter.effectiveOrder
+        await model.setSort(.year)
+        XCTAssertEqual(model.filter.effectiveOrder, order.flipped)
+        XCTAssertEqual(query["name_prefix"], "A")
+
+        await model.jumpToPrefix(nil)
+        XCTAssertNil(query["name_prefix"])
+        XCTAssertEqual(model.filter.sort, .title)
+        XCTAssertEqual(model.filter.effectiveOrder, .asc)
+    }
+
+    func testLaterPageWaitsForRetryAndReusesTheOffsetAndSnapshot() async throws {
+        let first = try page(["a", "b"], snapshot: "original", hasMore: true)
+        let next = try page(["c"])
+        var queries: [[String: String]] = []
+        let model = TVLibraryGridViewModel(libraryId: library(990_502), libraryType: "movies") { query in
+            queries.append(query)
+            if queries.count == 1 { return first }
+            if queries.count < 4 { throw URLError(.timedOut) }
+            return next
+        }
+        await model.loadInitial()
+        await model.loadMoreIfNeeded()
+        XCTAssertTrue(model.loadMoreFailed)
+        XCTAssertTrue(model.hasMore)
+        XCTAssertNil(model.error)
+        XCTAssertEqual(model.items.map(\.contentId), ["a", "b"])
+        await model.loadMoreIfNeeded()
+        XCTAssertEqual(queries.count, 2, "Focus near the end must not trigger another request")
+
+        await model.loadMoreIfNeeded(retry: true)
+        XCTAssertTrue(model.loadMoreFailed)
+        await model.loadMoreIfNeeded(retry: true)
+        XCTAssertEqual(queries.dropFirst().map { $0["offset"] }, ["2", "2", "2"])
+        XCTAssertEqual(queries.dropFirst().map { $0["snapshot"] }, ["original", "original", "original"])
+        XCTAssertEqual(model.items.map(\.contentId), ["a", "b", "c"])
+        XCTAssertFalse(model.loadMoreFailed)
+        XCTAssertFalse(model.hasMore)
+    }
+
+    func testChangingTheLetterDropsThePreviousPageFailure() async throws {
+        let first = try page(["a"], hasMore: true)
+        let model = TVLibraryGridViewModel(libraryId: library(990_503), libraryType: "movies") { query in
+            if query["offset"] == "0" { return first }
+            throw URLError(.timedOut)
+        }
+        await model.loadInitial()
+        await model.loadMoreIfNeeded()
+        XCTAssertTrue(model.loadMoreFailed)
+        await model.jumpToPrefix("A")
+        XCTAssertFalse(model.loadMoreFailed)
+    }
+
     func testSortChangeDuringRefetchWins() async throws {
         let id = library(990_401)
         await seedCache(libraryId: id, try page(["a", "b"]))
@@ -143,6 +210,27 @@ final class TVLibraryGridRefreshTests: XCTestCase {
         XCTAssertEqual(model.items.map(\.contentId), ["sorted"])
         XCTAssertFalse(model.isRefreshing)
         XCTAssertFalse(model.isLoading)
+    }
+
+    func testSortAndFilterChangesClearALaterPageFailure() async throws {
+        let first = try page(["a"], hasMore: true)
+        let model = TVLibraryGridViewModel(libraryId: library(990_504), libraryType: "movies") { query in
+            if query["offset"] == "0" { return first }
+            throw URLError(.timedOut)
+        }
+        await model.loadInitial()
+        await model.loadMoreIfNeeded()
+        XCTAssertTrue(model.loadMoreFailed)
+        await model.setSort(.year)
+        XCTAssertFalse(model.loadMoreFailed)
+
+        await model.loadMoreIfNeeded()
+        XCTAssertTrue(model.loadMoreFailed)
+        var filter = model.filter
+        filter.genres = ["Comedy"]
+        await model.applyFilter(filter)
+        XCTAssertFalse(model.loadMoreFailed)
+        XCTAssertEqual(model.items.map(\.contentId), ["a"])
     }
 }
 #endif

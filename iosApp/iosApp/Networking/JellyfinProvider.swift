@@ -553,9 +553,9 @@ struct JellyfinLogin: Sendable, Equatable {
 
 // MARK: - Directory
 
-/// Library IDs from Views, under the number Vivid uses for each, kept for
-/// five minutes per credential owner and user (at most eight). Only this
-/// directory is cached, never catalogue or user state.
+/// Library IDs and types from Views, under the number Vivid uses for each, kept for
+/// five minutes per credential owner and user (at most eight). Catalogue
+/// paging keeps its own short-lived results in JellyfinResumeListings.
 actor JellyfinLibraryDirectory {
     static let shared = JellyfinLibraryDirectory()
 
@@ -564,30 +564,43 @@ actor JellyfinLibraryDirectory {
         let user: String
     }
 
+    struct Library: Sendable {
+        let id: String
+        let type: String?
+
+        init?(_ row: [String: Any]) {
+            guard let id = row["Id"] as? String else { return nil }
+            self.id = id
+            type = row["CollectionType"] as? String
+        }
+    }
+
     private struct Entry {
         let expires: Date
-        let ids: [String: String]
+        let libraries: [String: Library]
     }
 
     private var entries: [Key: Entry] = [:]
 
     func remember(_ rows: [[String: Any]], connection: JellyfinConnection, now: Date = Date()) {
-        remember(ids: rows.compactMap { $0["Id"] as? String }, connection: connection, now: now)
+        remember(libraries: rows.compactMap(Library.init), connection: connection, now: now)
     }
 
-    /// `remember` with the libraries' IDs rather than their rows, so the
-    /// caller's rows never cross into the actor.
-    func remember(ids: [String], connection: JellyfinConnection, now: Date = Date()) {
+    func remember(libraries: [Library], connection: JellyfinConnection, now: Date = Date()) {
         guard let key = Self.key(connection) else { return }
         entries = entries.filter { $0.value.expires > now }
         if entries.count >= 8, entries[key] == nil { entries.removeAll() }
-        let pairs = ids.map { id in (String(JellyfinAdapter.numberID(id)), id) }
-        entries[key] = Entry(expires: now.addingTimeInterval(300), ids: Dictionary(pairs) { first, _ in first })
+        let pairs = libraries.map { (String(JellyfinAdapter.numberID($0.id)), $0) }
+        entries[key] = Entry(expires: now.addingTimeInterval(300), libraries: Dictionary(pairs) { first, _ in first })
     }
 
     func nativeID(_ number: String, connection: JellyfinConnection, now: Date = Date()) -> String? {
+        library(number, connection: connection, now: now)?.id
+    }
+
+    func library(_ number: String, connection: JellyfinConnection, now: Date = Date()) -> Library? {
         guard let key = Self.key(connection), let entry = entries[key], entry.expires > now else { return nil }
-        return entry.ids[number]
+        return entry.libraries[number]
     }
 
     private static func key(_ connection: JellyfinConnection) -> Key? {

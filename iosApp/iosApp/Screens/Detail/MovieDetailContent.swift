@@ -80,7 +80,7 @@ struct MobileMoviePage: View {
 
     // MARK: Hero
 
-    private var heroContent: MobileHeroContent {
+    var heroContent: MobileHeroContent {
         var content = MobileHeroContent(title: detail.title)
         content.seriesTitle = isEpisode ? detail.seriesTitle : nil
         content.logoUrl = isEpisode ? (model.episodeSeriesLogoUrl ?? detail.logoUrl) : detail.logoUrl
@@ -94,16 +94,29 @@ struct MobileMoviePage: View {
         content.ageRating = MobileHeroRules.ageRating(detail)
         content.overview = detail.overview
         content.credit = MobileHeroRules.credit(detail)
-        content.factsTokens = MobileHeroRules.movieFacts(detail)
+        content.factsTokens = MobileHeroRules.movieFacts(detail, runtime: shownRuntime) + shownEdition
         content.parallax = VividMediaType.isMovieLibrary(detail.type)
         content.tmdbScore = tmdbScore?.value(for: contentId)
         content.headingTokens = isEpisode ? [] : [String(localized: "Movie")]
-        content.releaseFacts = MobileHeroRules.releaseFacts(year: detail.year, runtime: detail.runtime)
+        // Take just the air date or year from the phone facts, keeping iPad's compact runtime.
+        content.releaseFacts = MobileHeroRules.movieFacts(detail, runtime: 0)
+            + MobileHeroRules.releaseFacts(year: nil, runtime: shownRuntime) + shownEdition
         content.qualityBadges = MobileHeroRules.qualityBadges(
             version: effectiveVersion,
             summary: session.movieVersionId == nil ? detail.overlaySummary : nil
         )
         return content
+    }
+
+    /// The shown version's runtime when the title's cuts differ in length.
+    private var shownRuntime: Int? {
+        PlaybackEditions.runtimeMinutes(version: effectiveVersion, versions: detail.versions ?? [], fallback: detail.runtime)
+    }
+
+    /// The shown version's edition, after the runtime, when there's more
+    /// than one.
+    private var shownEdition: [String] {
+        PlaybackEditions.shownLabel(versions: detail.versions ?? [], current: effectiveVersion)
     }
 
     /// An episode shows its season's poster, else the series poster.
@@ -141,7 +154,7 @@ struct MobileMoviePage: View {
             versions: detail.versions ?? [],
             currentVersion: effectiveVersion,
             chosenVersionId: session.movieVersionId,
-            chosenAudioIndex: session.movieAudioIndex,
+            chosenAudioIndex: session.movieSelection(detail).audio,
             onChooseVersion: { session.chooseMovieVersion($0, detail: detail) },
             onChooseAudio: { session.chooseMovieAudio($0, detail: detail) }
         )
@@ -174,6 +187,13 @@ struct MobileMoviePage: View {
         )
     }
 
+    /// Five actions (with More) stay on one row of equal columns on
+    /// iPhone, on episodes as on movies.
+    private var usesEqualActionColumns: Bool {
+        (detail.type == "movie" || isEpisode) && UIDevice.current.userInterfaceIdiom == .phone
+            && !PhoneDuo.usesWideDetailLayout(horizontalSizeClass)
+    }
+
     private var usesStackedMovieActions: Bool {
         detail.type == "movie" && UIDevice.current.userInterfaceIdiom == .phone
             && !PhoneDuo.usesWideDetailLayout(horizontalSizeClass)
@@ -190,7 +210,7 @@ struct MobileMoviePage: View {
                     }
                 }
             } actions: {
-                PhoneLabeledActionRow(evenlySpaceFive: usesStackedMovieActions && canQueue) {
+                PhoneLabeledActionRow(evenlySpaceFive: usesEqualActionColumns && canQueue) {
                     actionRow
                 }
             }
@@ -330,8 +350,7 @@ struct MobileMoviePage: View {
         let download = choice == nil ? OpenSubtitlesStore.shared.queueSelection(
             contentID: contentId, fileID: version?.fileId
         ) : nil
-        let pick = QueueEditionSelection(selected: session.movieVersionId, displayed: version?.fileId,
-                                         audio: session.movieAudioFileID == version?.fileId ? session.movieAudioIndex : nil)
+        let pick = session.movieSelection(detail)
         let fileId = pick.fileID ?? (choice != nil || download != nil ? version?.fileId : nil)
         return PlaybackQueueEntry(
             contentId: contentId, title: detail.title, seriesId: detail.seriesId,

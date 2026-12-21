@@ -160,6 +160,14 @@ final class SiloSubtitleTranslationTests: XCTestCase {
 
     // MARK: - One translation
 
+    func testExtremeLineCountsStayWithinTheLiveProgressRange() throws {
+        var session = try session()
+        _ = session.apply(.lines(jobID: 7, lines: [], done: .max, total: 1))
+        XCTAssertEqual(session.percent, 99)
+        _ = session.apply(.lines(jobID: 7, lines: [], done: .min, total: 1))
+        XCTAssertEqual(session.percent, 0)
+    }
+
     func testLinesBecomeCuesAndCountTowardsProgress() throws {
         var session = try session()
         XCTAssertNil(session.percent, "nothing is known until Silo says")

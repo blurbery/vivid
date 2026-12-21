@@ -103,7 +103,8 @@ Keep looking continues a search that paused after a batch, and Start Over repeat
   The type is semibold in the brightest text level and the genres after it are medium in the quiet facts level; an episode's line is split the same way after the word Episode.
   The overview under it is in the Body level, a step brighter than those facts, as every synopsis on the detail pages is.
   It is set at the heading's own size, 29 points with a 22-point badge, so it reads from across a room.
-  An episode's line keeps its own format: Episode, its episode code, title and runtime, then its content rating, also at 29 points.
+  An episode's line shows Episode, its episode code, title and runtime, then its content rating, also at 29 points.
+  If the server gives no runtime and the duration is missing or too large to express in minutes, the line leaves out the runtime.
   Either line sits in a slot 44 points tall and 900 points wide, the same for every slide, so two genres and a badge fit without shrinking.
   Under them, the item's overview is left-aligned, set at 28 points, 900 points wide and up to three lines.
   A slide with no logo shows its title instead, in up to two lines within the same 900 points.
@@ -198,7 +199,9 @@ Keep looking continues a search that paused after a batch, and Start Over repeat
   A series a network only streams still isn't included when TMDb and the server credit it to another channel.
 - A brand page shows the logo, then Popular TV Shows and Popular Movies (up to 20 each, at the Home poster size), then the All in Your Library grid.
   A filter menu at the end of the grid's heading row shows All, Movies or TV Shows (offered when the brand has both), and has Sort and Genre submenus.
-  Sort offers the libraries' keys (Title, Date Added, Release Date, Year, Runtime and Resolution), newest added first to begin with; choosing the current key again flips its order, and the current key shows its direction as in the libraries' Sort menu.
+  Sort offers Title, Date Added, Release Date, Year and Runtime, plus Resolution on Silo.
+  It starts with the newest additions first.
+  Choosing the current key again reverses the order, and the key shows its direction as in the library's Sort menu.
   Genre narrows to one genre.
   The button shows the type and any genre, and is highlighted while either narrows the grid.
   Titles without a value for the sort go last in either order, and changing the type drops a genre none of its titles have, so the grid never empties.
@@ -445,9 +448,12 @@ A library added later appears at the end of the row.
 Opening a library paints its saved first page straight away, then fetches that page again once and swaps the new one in behind the posters already showing.
 The saved page is kept in memory until the app quits or the profile changes, and later pages are fenced to the time the first page loaded, so without this refetch a newly added title stayed hidden everywhere in the grid until the sort changed or the app restarted.
 Coming back from a title or returning to Vivid with a grid on screen doesn't refetch, and once the grid has loaded past its first page it is left as it is, so your place in the list is kept; opening the library again, changing the sort or filter, or choosing a letter loads it fresh.
+If a later page fails, the posters stay in place and Try Again below the grid requests the same page.
+The spinner replaces Try Again during the request, and a sort or filter change starts a fresh grid without the old retry.
 
 Sort, Filter and A–Z use native tvOS menus.
 A–Z is available whatever the sort; choosing a letter switches that library to Title A to Z, as on iPhone and iPad.
+Changing the sort keeps the selected letter, and choosing All clears the letter and restores Title A to Z.
 On a library page, **Save to Home** stays available while filter options load.
 The Filter menu shows the options when ready or **Retry filters** if loading fails.
 The menu owns focus while presented and restores it to its trigger on dismissal.
@@ -705,6 +711,10 @@ Moving up to the action row prepares the shelf for entry again, so it shows the 
 Rapid boundary crossings still need confirmation on Apple TV.
 Episode artwork shows a compact duration or minutes-remaining badge, watched state and a progress bar along its bottom edge when applicable.
 Focusing an episode updates the selected season.
+The shelf checks episode favourites in batches of six when a season opens, including prefetched seasons and visits from Continue Watching.
+Moving between seasons keeps each completed batch and any saved changes, so returning to a season only requests missing answers.
+Returning to the detail page from another screen checks the shown season again, keeping the existing flags visible until the answers arrive.
+A change saved during that check takes precedence over the server's earlier answer.
 
 The route warms remaining season metadata sequentially in nearby-season order, with only six stills per warmed season.
 Missing pages retain a Load Season action.
@@ -726,6 +736,8 @@ No claim of matching Apple's frame timing is made.
 
 Outside the continuous series shelf, captions under posters use 24-point titles and 22-point secondary text, aligned to the left.
 Continue Watching, Next Up, the other landscape episode rows on Home and the Library row's library cards use the same 24-point titles and 22-point secondary text, on cards that keep their size.
+When the server supplies the viewer's list status, holding Select on a landscape media card on Home or in See All offers Favourite and Watchlist actions.
+If the latest change fails, the menu returns to the server's value for that title.
 The same caption setting applies to catalogue posters, Home, Continue Watching and series episode cards.
 Long titles remain truncated.
 Emby season selectors use numbered labels such as Season 4, with Specials for season zero; Silo’s season titles are unchanged.
@@ -752,7 +764,7 @@ The ring stands a little outside the text, so it never touches the letters, with
 The sizes are chosen to read from across the room: the heading is 29 points, the credit line 27 points, and the technical row 29 points with 22-point badges.
 Selecting it opens a compact Liquid Glass panel sized to the description, with scrolling for longer text.
 Starring retains its fixed baseline.
-The bottom row shows year and runtime, white-filled resolution badges, including 1080P and 4K, with outlined dynamic-range, ATMOS and CC badges.
+The bottom row shows the year and runtime (followed by the shown edition, such as Extended, when a title has more than one), white-filled resolution badges, including 1080P and 4K, with outlined dynamic-range, ATMOS and CC badges.
 Once the file's video details load, the dynamic-range badge names its format as one badge (for example DV P8.1, DV P7, DV P5, HDR10+, HDR10, HLG or HDR), and an SDR file shows its video codec instead; until then the catalogue summary's DV or HDR mark is shown.
 ATMOS appears only when the source default audio metadata identifies it, and CC indicates available subtitle tracks.
 There are no Apple TV, Dolby or Atmos logos, SDH badges or AD badges.
@@ -773,14 +785,19 @@ Long-pressing the primary movie or series action opens a native menu with Start 
 It uses the existing playback action and selected file without adding another button to the row.
 
 On other detail pages, the equal-width Version and Audio playback pills use white icons, a translucent background and a thin glass-style edge.
-Resolution is displayed as 4K, FHD for 1080, or HD below 1080; the file's dynamic range appears when present (for example DV P8.1, DV P7, HDR10+, HDR10, HLG or HDR), otherwise the video codec is shown.
+The Version pill shows 8K, 4K, 1440P, FHD for 1080p or HD below 1080p.
+It shows the file's dynamic range when available (for example DV P8.1, DV P7, HDR10+, HDR10, HLG or HDR), otherwise the video codec.
 Audio shows the source file’s default codec and channel layout.
 Playback audio preferences and device compatibility are applied without changing this source readout.
 There is no subtitle readout pill.
 The audio and subtitle selectors remain available; with nothing picked, they show what playback will choose from Settings (see [Audio selection and startup](playback/README.md#audio-selection-and-startup)).
 Quality badges render from the existing card/catalogue summary during opening, then use full source-track metadata when available; cached episode playback metadata is read on the first render.
-Series file and audio choices appear from cached or newly received episode metadata without waiting for playback enrichment; a failed enrichment request preserves those choices.
+Series and season pages show version, audio and subtitle choices from cached or newly received episode metadata and keep them if the playback request fails.
+The season page can show those choices from the episode's cached playback response alone, even if the catalogue request fails.
 
+After playback, the series Play button skips episodes with an empty file list.
+It accepts a listed file even before the air date and checks the date only when the server omits the file list.
+On series and season pages, Resume, the progress bar and Start Over use the same position as playback, past 30 seconds and with more than five seconds left when the duration is known.
 Continue Watching carries the exact season and episode into the detail route.
 That season takes priority over cached progress, and the episode carousel refreshes its selection when the requested episode changes.
 Playback metadata for the selected episode loads its catalogue and watch requests together; cached movie pages begin refreshing watch metadata on open.
@@ -789,7 +806,8 @@ Uncached data still requires a server response.
 Poster, collection, episode, trailer and cast cards use native `.card` focus without custom scaling or focus borders.
 Trailer and cast captions sit outside the artwork buttons; cast portraits retain circular button borders.
 Resume progress is part of the native artwork label and moves with it.
-Watched mutations hide the bar immediately, with rollback on failure.
+Marking a movie or episode watched hides the resume bar and removes Resume and Start Over, including when the action covers the episode’s season or series.
+If the server refuses the change, the page shows the progress from a refresh that arrived during the write when there is one, otherwise the progress from before the change.
 Watched posters keep their translucent tick pill, and a watched episode still shows the tick alone in its status row's pill.
 Episode buttons own the rail focus binding, accessibility description and context actions so focus-driven season updates, Play/Pause and VoiceOver activation address the same control.
 Movie and series pages now end with Media Information for the selected file or episode: separate Video & File and Audio glass panels.

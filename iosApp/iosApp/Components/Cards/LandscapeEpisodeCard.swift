@@ -1,6 +1,62 @@
 import SwiftUI
 
 #if os(tvOS)
+/// One optimistic list change. A reused card or a newer tap supersedes the
+/// request, even if the new value happens to be the same. A failed change
+/// falls back to the last value the server accepted, else the card's own.
+struct LandscapeListToggle {
+    struct Change {
+        let id = UUID()
+        let contentId: String
+        let value: Bool
+        let order: Int
+    }
+
+    private var current: Change?
+    private var accepted: Change?
+    private var nextOrder = 0
+
+    func value(for contentId: String, serverValue: Bool) -> Bool {
+        if let current, current.contentId == contentId { return current.value }
+        if let accepted, accepted.contentId == contentId { return accepted.value }
+        return serverValue
+    }
+
+    /// The last value the server accepted, ignoring a change still on its
+    /// way, so the other list's save never publishes a pending value.
+    func confirmedValue(for contentId: String, serverValue: Bool) -> Bool {
+        if let accepted, accepted.contentId == contentId { return accepted.value }
+        return serverValue
+    }
+
+    mutating func toggle(for contentId: String, serverValue: Bool) -> Change {
+        nextOrder += 1
+        let change = Change(contentId: contentId, value: !value(for: contentId, serverValue: serverValue),
+                            order: nextOrder)
+        current = change
+        return change
+    }
+
+    /// The server saved the change. A reply to an older tap never replaces
+    /// a newer accepted value.
+    mutating func confirm(_ change: Change) {
+        if let accepted, accepted.contentId == change.contentId, accepted.order > change.order { return }
+        accepted = change
+    }
+
+    /// The server sent a new value. The tap order carries on, so a late
+    /// reply to an earlier tap still can't replace a newer one.
+    mutating func serverValueChanged() {
+        current = nil
+        accepted = nil
+    }
+
+    mutating func rollback(_ change: Change) {
+        guard current?.contentId == change.contentId, current?.id == change.id else { return }
+        current = nil
+    }
+}
+
 /// A landscape still for Home rows (Continue Watching, Next Up and episode
 /// rows), with resume progress or runtime status over the artwork.
 struct EpisodeThumbCard: View {
@@ -19,12 +75,13 @@ struct EpisodeThumbCard: View {
     let showsFocusRing: Bool
 
     @State private var watchedOverride: Bool?
+    @State private var favoriteToggle = LandscapeListToggle()
+    @State private var watchlistToggle = LandscapeListToggle()
     @FocusState private var isStandaloneFocused: Bool
     @Environment(\.homeCardPresentation) private var homeCardPresentation
     @Environment(\.tvHomeStableRows) private var inHomeRows
     @Environment(\.tvHomeRowHasEpisodes) private var rowHasEpisodes
 
-    /// `initialIsFavorite` is accepted for callers' sake and not used.
     init(
         item: SectionItem,
         showProgress: Bool = false,
@@ -35,7 +92,6 @@ struct EpisodeThumbCard: View {
         contextPlayTitle: String? = nil,
         onRemoveFromContinueWatching: (() -> Void)? = nil,
         onSetWatched: ((Bool) async -> Bool)? = nil,
-        initialIsFavorite: Bool = false,
         usesRuntimeStatus: Bool = false,
         usesSeriesBackdrop: Bool = false,
         showsFocusRing: Bool = false
@@ -143,7 +199,7 @@ struct EpisodeThumbCard: View {
     }
 
     private var hasContextMenu: Bool {
-        (contextPlayTitle != nil && playAction != nil) || onSetWatched != nil || canRemove
+        (contextPlayTitle != nil && playAction != nil) || onSetWatched != nil || item.userState != nil || canRemove
     }
 
     // MARK: Body
@@ -160,6 +216,12 @@ struct EpisodeThumbCard: View {
         .frame(width: size.width)
         .focusSection()
         .onChange(of: item.userState?.played) { watchedOverride = nil }
+        .onChange(of: item.contentId) {
+            favoriteToggle = LandscapeListToggle()
+            watchlistToggle = LandscapeListToggle()
+        }
+        .onChange(of: item.userState?.isFavorite) { favoriteToggle.serverValueChanged() }
+        .onChange(of: item.userState?.inWatchlist) { watchlistToggle.serverValueChanged() }
         .onChange(of: item.positionSeconds) { watchedOverride = nil }
     }
 
@@ -242,11 +304,56 @@ struct EpisodeThumbCard: View {
                 }
             }
         }
+        if let personalListItems {
+            personalListItems
+        }
         if canRemove, let onRemoveFromContinueWatching {
             Button(role: .destructive, action: onRemoveFromContinueWatching) {
                 Label("Remove from Continue Watching", systemImage: "xmark.circle")
             }
         }
+    }
+
+    var personalListItems: PersonalListMenuItems? {
+        guard let state = item.userState else { return nil }
+        let id = item.contentId
+        return PersonalListMenuItems(
+            isFavorite: favoriteToggle.value(for: id, serverValue: state.isFavorite),
+            inWatchlist: watchlistToggle.value(for: id, serverValue: state.inWatchlist),
+            onToggleFavorite: {
+                let change = favoriteToggle.toggle(for: id, serverValue: state.isFavorite)
+                let watchlist = watchlistToggle.confirmedValue(for: id, serverValue: state.inWatchlist)
+                // The save belongs to the profile that tapped: a switch
+                // before it starts drops it, and one before it finishes keeps
+                // it out of the next profile's cache.
+                let scope = VividCacheScope.current
+                Task {
+                    let saved = await PersonalListSync.inOrder(contentId: id, list: .favorites) {
+                        let auth = await TokenStore.shared.captureOrdinaryRequestAuth()
+                        guard scope == VividCacheScope.current else { return false }
+                        return await PersonalListSync.setFavorite(
+                            contentId: id, isFavorite: change.value, inWatchlist: watchlist, expectedAuth: auth
+                        )
+                    }
+                    if saved { favoriteToggle.confirm(change) } else { favoriteToggle.rollback(change) }
+                }
+            },
+            onToggleWatchlist: {
+                let change = watchlistToggle.toggle(for: id, serverValue: state.inWatchlist)
+                let favorite = favoriteToggle.confirmedValue(for: id, serverValue: state.isFavorite)
+                let scope = VividCacheScope.current
+                Task {
+                    let saved = await PersonalListSync.inOrder(contentId: id, list: .watchlist) {
+                        let auth = await TokenStore.shared.captureOrdinaryRequestAuth()
+                        guard scope == VividCacheScope.current else { return false }
+                        return await PersonalListSync.setWatchlist(
+                            contentId: id, isFavorite: favorite, inWatchlist: change.value, expectedAuth: auth
+                        )
+                    }
+                    if saved { watchlistToggle.confirm(change) } else { watchlistToggle.rollback(change) }
+                }
+            }
+        )
     }
 
     private func toggleWatched() {
