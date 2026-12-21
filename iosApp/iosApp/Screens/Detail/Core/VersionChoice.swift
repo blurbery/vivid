@@ -118,6 +118,15 @@ enum PlaybackEditions {
     /// Files whose lengths differ by no more than this are the same cut.
     private static let cutToleranceSeconds: Double = 60
 
+    /// The shown file's edition, for the hero's facts, when the title has
+    /// more than one (Theatrical and Extended, say).
+    static func shownLabel(versions: [FileVersion], current: FileVersion?) -> [String] {
+        let all = editions(from: versions)
+        guard all.count > 1 else { return [] }
+        let shown = current.flatMap { file in all.first { $0.versions.contains { $0.fileId == file.fileId } } } ?? all.first
+        return shown.map { [$0.label] } ?? []
+    }
+
     /// The edition holding a file, if any.
     static func edition(owning fileId: Int?, in versions: [FileVersion]) -> Edition? {
         guard let fileId else { return nil }

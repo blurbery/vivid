@@ -1,8 +1,10 @@
 import SwiftUI
 
 #if !os(tvOS)
-/// Edition, Version, Audio and Subtitles for the file that will play: tiles
-/// under the overview, or circles beside Play in the iPad hero.
+/// Version, Audio and Subtitles for the file that will play: tiles under
+/// the overview, or circles beside Play in the iPad hero. A title with more
+/// than one edition lists its files under each edition in the Version menu,
+/// and the hero names the shown edition.
 struct MobilePlaybackSelectors: View {
     var seriesID: String? = nil
     let versions: [FileVersion]
@@ -17,11 +19,10 @@ struct MobilePlaybackSelectors: View {
     @Environment(\.openSubtitleDetailContext) private var subtitleContext
 
     private enum Kind: CaseIterable {
-        case edition, version, audio, subtitles
+        case version, audio, subtitles
 
         var title: String {
             switch self {
-            case .edition: String(localized: "Edition")
             case .version: String(localized: "Version")
             case .audio: String(localized: "Audio")
             case .subtitles: String(localized: "Subtitles")
@@ -30,7 +31,6 @@ struct MobilePlaybackSelectors: View {
 
         var icon: String {
             switch self {
-            case .edition: "rectangle.stack"
             case .version: "square.stack"
             case .audio: "speaker.wave.2"
             case .subtitles: "captions.bubble"
@@ -66,7 +66,6 @@ struct MobilePlaybackSelectors: View {
 
     private func kinds(for version: FileVersion) -> [Kind] {
         var kinds: [Kind] = []
-        if editions.count > 1 { kinds.append(.edition) }
         kinds.append(.version)
         if DetailPlaybackFormatting.shouldShowAudioValue(version: version) { kinds.append(.audio) }
         if DetailPlaybackFormatting.shouldShowSubtitleValue(version: version) { kinds.append(.subtitles) }
@@ -75,10 +74,8 @@ struct MobilePlaybackSelectors: View {
 
     private func canChange(_ kind: Kind, version: FileVersion) -> Bool {
         switch kind {
-        case .edition:
-            true
         case .version:
-            DetailPlaybackFormatting.shouldEnableVersionSelector(versions: versions, currentVersion: version)
+            versions.count > 1
         case .audio:
             DetailPlaybackFormatting.shouldEnableAudioSelector(version: version)
         case .subtitles:
@@ -91,7 +88,7 @@ struct MobilePlaybackSelectors: View {
         if usesTVStyle {
             HStack(spacing: 14) {
                 ForEach(kinds.filter { kind in
-                    !((kind == .edition || kind == .version) && !canChange(kind, version: version))
+                    !(kind == .version && !canChange(kind, version: version))
                 }, id: \.self) { kind in
                     control(kind, version: version)
                 }
@@ -119,9 +116,7 @@ struct MobilePlaybackSelectors: View {
             .accessibilityLabel(Text("Subtitles, \(value)"))
         } else if canChange(kind, version: version) {
             Menu {
-                Section {
-                    menuItems(kind, version: version)
-                }
+                menuItems(kind, version: version)
             } label: {
                 face(kind, value: value)
             }
@@ -152,9 +147,6 @@ struct MobilePlaybackSelectors: View {
 
     private func value(of kind: Kind, version: FileVersion) -> String {
         switch kind {
-        case .edition:
-            return DetailPlaybackFormatting.currentEdition(versions: versions, currentVersion: version)?.label
-                ?? PlaybackEditions.displayLabel(for: version)
         case .version:
             return DetailPlaybackFormatting.mobileVersionSummary(version)
         case .audio:
@@ -179,24 +171,6 @@ struct MobilePlaybackSelectors: View {
     @ViewBuilder
     private func menuItems(_ kind: Kind, version: FileVersion) -> some View {
         switch kind {
-        case .edition:
-            let current = DetailPlaybackFormatting.currentEdition(versions: versions, currentVersion: version)
-            ForEach(editions) { edition in
-                MobileSelectorMenuEntry(
-                    title: edition.label,
-                    detail: String(localized: "\(edition.versions.count) versions"),
-                    isChecked: edition.id == current?.id
-                ) {
-                    onChooseVersion(
-                        DetailVersionSelection.displayVersion(
-                            versions: edition.versions,
-                            selectedFileId: nil,
-                            lastFileId: nil,
-                            preferredQualityId: PlayerSettings.shared.preferredQuality
-                        )?.fileId
-                    )
-                }
-            }
         case .version:
             MobileSelectorMenuEntry(
                 title: String(localized: "Auto"),
@@ -205,14 +179,14 @@ struct MobilePlaybackSelectors: View {
             ) {
                 onChooseVersion(nil)
             }
-            ForEach(DetailPlaybackFormatting.versionSelectorVersions(versions: versions, currentVersion: version)) { file in
-                MobileSelectorMenuEntry(
-                    title: DetailPlaybackFormatting.versionPrimaryText(file),
-                    detail: DetailPlaybackFormatting.versionSecondaryText(file),
-                    isChecked: chosenVersionId == file.fileId
-                ) {
-                    onChooseVersion(file.fileId)
+            if editions.count > 1 {
+                ForEach(editions) { edition in
+                    Section(edition.label) {
+                        ForEach(edition.versions, content: versionEntry)
+                    }
                 }
+            } else {
+                ForEach(versions, content: versionEntry)
             }
         case .audio:
             MobileSelectorMenuEntry(
@@ -243,6 +217,18 @@ struct MobilePlaybackSelectors: View {
             }
         case .subtitles:
             EmptyView()
+        }
+    }
+}
+
+extension MobilePlaybackSelectors {
+    fileprivate func versionEntry(_ file: FileVersion) -> some View {
+        MobileSelectorMenuEntry(
+            title: DetailPlaybackFormatting.versionPrimaryText(file),
+            detail: DetailPlaybackFormatting.versionSecondaryText(file),
+            isChecked: chosenVersionId == file.fileId
+        ) {
+            onChooseVersion(file.fileId)
         }
     }
 }

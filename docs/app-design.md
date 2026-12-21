@@ -849,7 +849,7 @@ This does not establish complete converted-download or offline-playback coverage
 
 Series details expose Episode, Season and Series watched actions in that order. iOS uses the Watched menu; tvOS places them in the three-dot More menu.
 
-When a title has more than one edition (Theatrical, Extended, Director's Cut and so on), iPhone and iPad show an Edition selector, and Apple TV's Version menu in More lists the files under each edition, with the shown edition after the runtime in the technical row.
+When a title has more than one edition (Theatrical, Extended, Director's Cut and so on), the Version menu lists the files under each edition (under the overview on iPhone and iPad, in More on Apple TV), and the hero shows the edition after the runtime.
 The runtime follows the chosen file when the title's files run for different lengths or the file is a named edition; otherwise it's the title's runtime.
 
 Cast and crew pages use Home-sized filmography posters on iPhone and iPad (three columns on iPhone and compact iPad), the seven-across grid on Apple TV, and the shared, left-aligned title/year caption settings.
@@ -1391,7 +1391,7 @@ On iPad, in a regular-width window, movie, series and season details copy the Ap
 Sharp artwork stays fixed on screen while the page scrolls over it.
 In landscape the hero fills the screen; in portrait it ends about three quarters down so the seasons and the first row show.
 The logo, a heading (Movie, or Series and the season count, then genres and the outlined age rating; season pages show the episode count and genres), the synopsis, the credit and a technical row (year, runtime, quality badges such as 4K, DV P8.1 and CC, and the TMDb score) sit at the bottom left.
-Below them, a solid white Play sits beside icon-only circles for Audio and Subtitles (plus Version or Edition when there's a choice), Watchlist, Download and More.
+Below them, a solid white Play sits beside icon-only circles for Audio and Subtitles (plus Version when there's a choice), Watchlist, Download and More.
 More holds Favourite and the Watched actions, plus Start Over on movies and episodes with progress, and Shuffle first on a series.
 A blurred, darkened copy of the same fixed artwork eases in from just above the seasons, or the first supporting row, and is opaque just below them.
 It slides up over the sharp artwork as the page scrolls and covers the whole screen once its soft edge has passed the top.

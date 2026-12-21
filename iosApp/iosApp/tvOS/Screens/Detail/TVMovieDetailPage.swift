@@ -65,10 +65,7 @@ struct TVMovieDetailPage: View {
     /// The shown version's edition, after the runtime, when the title has
     /// more than one (Theatrical and Extended, say).
     private var shownEdition: [String] {
-        guard PlaybackEditions.editions(from: versions).count > 1,
-              let edition = DetailPlaybackFormatting.currentEdition(versions: versions, currentVersion: currentVersion)
-        else { return [] }
-        return [edition.label]
+        PlaybackEditions.shownLabel(versions: versions, current: currentVersion)
     }
 
     private var selectorInputs: TVDetailSelectorInputs {
