@@ -172,7 +172,7 @@ struct MobileSeriesPage: View {
                     versions: session.nextUpDetail?.versions ?? [],
                     currentVersion: version,
                     chosenVersionId: session.nextUpVersionId,
-                    chosenAudioIndex: session.nextUpAudioIndex,
+                    chosenAudioIndex: session.episodeSelection(nextUpEpisode, isSeries: true)?.audio,
                     onChooseVersion: { session.chooseNextUpVersion($0) },
                     onChooseAudio: { session.chooseNextUpAudio($0) }
                 )
@@ -381,21 +381,10 @@ struct MobileSeriesPage: View {
         session.playEpisode(
             episode.contentId,
             fromBeginning: fromBeginning,
-            fileChoice: fileChoice(for: episode),
             isSeries: true,
             router: router,
             viewerStart: viewerStart
         )
-    }
-
-    /// The chosen version, when it belongs to this episode.
-    private func fileChoice(for episode: EpisodeListItem) -> Int? {
-        guard let chosen = session.nextUpVersionId, episode.contentId == nextUpEpisode?.contentId else { return nil }
-        let versions = session.nextUpDetail?.versions ?? []
-        if !versions.isEmpty {
-            return versions.contains { $0.fileId == chosen } ? chosen : nil
-        }
-        return (episode.files ?? []).contains { $0.fileId == chosen } ? chosen : nil
     }
 
     // MARK: Below the fold

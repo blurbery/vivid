@@ -139,11 +139,11 @@ struct OfflineSeriesBrowseView: View {
         return season.episodes.first { !manager.isFinishedWatching($0) } ?? season.episodes.first
     }
 
-    /// "Resume S1·E4" past 30 seconds in, else "Play S1·E4".
+    /// Use the same resume window as the downloaded episode page.
     private func playTitle(for target: DownloadRecord?) -> String {
         guard let target else { return String(localized: "Play") }
-        let position = manager.savedProgress(for: target.leafMediaItemId)?.position ?? 0
-        let resumes = position > 30
+        let saved = manager.savedProgress(for: target.leafMediaItemId)
+        let resumes = OfflinePlaybackBuilder.resume(saved: saved, manifestDuration: nil).position != nil
         guard let episode = target.episodeNumber else {
             return resumes ? String(localized: "Resume") : String(localized: "Play")
         }

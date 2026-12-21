@@ -73,7 +73,10 @@ struct TVMovieDetailPage: View {
             seriesID: detail.type == "episode" ? detail.seriesId : nil,
             version: currentVersion,
             subtitleContext: TVDetailPlaybackRules.subtitleContext(for: detail),
-            audioPick: viewModel.preferredAudioTrackIndex,
+            audioPick: QueueEditionSelection(
+                selected: viewModel.preferredVersionFileId, version: currentVersion,
+                audio: viewModel.preferredAudioTrackIndex, audioFileID: viewModel.preferredAudioFileID
+            ).audio,
             subtitlePick: viewModel.preferredSubtitleTrackIndex,
             onAudio: pickAudio,
             onSubtitle: pickSubtitle

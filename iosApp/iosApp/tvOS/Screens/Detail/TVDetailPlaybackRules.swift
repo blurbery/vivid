@@ -231,7 +231,10 @@ enum TVDetailPlaybackRules {
         guard concerned else { return nil }
 
         let hasGap = remaining.contains { $0 == nil }
-        let isUnplayed: (EpisodeListItem) -> Bool = { $0.userData?.played != true }
+        let now = Date()
+        let isUnplayed: (EpisodeListItem) -> Bool = {
+            $0.userData?.played != true && EpisodeShuffleQueue.canQueue($0, now: now)
+        }
 
         if let resuming = candidates.first(where: { $0.userData?.isInProgress == true && isUnplayed($0) }) {
             return CompletionOutcome(activeEpisodeId: resuming.contentId, staysPending: false)

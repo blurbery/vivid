@@ -97,6 +97,36 @@ final class EpisodeShuffleTests: XCTestCase {
         XCTAssertEqual(next?.contentId, "next")
     }
 
+    #if os(tvOS)
+    @MainActor
+    func testCompletionAdvancesPastMissingAndUnairedEpisodes() throws {
+        let season = try JSONDecoder().decode(Season.self, from: Data(#"{"contentId":"s1","seasonNumber":1,"episodeCount":4}"#.utf8))
+        var finished = episode("finished", season: 1, number: 1, files: [file])
+        finished.userData = LeafItemUserData(played: true)
+        var missing = episode("missing", season: 1, number: 2, files: [])
+        missing.userData = LeafItemUserData(played: false)
+        missing.userData?.isInProgress = true
+        let future = episode("future", season: 1, number: 3, airDate: "2099-01-01", files: [file])
+        let next = episode("next", season: 1, number: 4, files: [file])
+        for active: String? in ["finished", nil] {
+            let result = TVDetailPlaybackRules.completionOutcome(
+                completed: ["finished"], activeEpisodeId: active, seasons: [season],
+                pages: [1: [finished, missing, future, next]]
+            )
+            XCTAssertEqual(result?.activeEpisodeId, "next")
+            XCTAssertEqual(result?.staysPending, false)
+        }
+    }
+
+    @MainActor
+    func testTVResumeWindowIgnoresShortAndNearlyFinishedPositions() {
+        XCTAssertNil(TVDetailPlaybackRules.resumePosition(30, duration: 100))
+        XCTAssertEqual(TVDetailPlaybackRules.resumePosition(31, duration: 100), 31)
+        XCTAssertEqual(TVDetailPlaybackRules.resumePosition(94, duration: 100), 94)
+        XCTAssertNil(TVDetailPlaybackRules.resumePosition(95, duration: 100))
+    }
+    #endif
+
     func testNothingPlayableMakesNoQueue() {
         XCTAssertNil(queue([episode("special", season: 0, number: 1, files: [file])]))
     }

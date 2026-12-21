@@ -237,6 +237,7 @@ final class DetailLoadTests: XCTestCase {
             case "written":
                 model.isWatched = false
                 model.watchedWriteTurn += 1
+                model.successfulWatchedTurn = model.watchedWriteTurn
             case "pending":
                 model.isWatched = false
                 model.isWatchedWritePending = true
@@ -248,6 +249,50 @@ final class DetailLoadTests: XCTestCase {
 
             XCTAssertEqual(model.detail?.title, "Film", change)
             XCTAssertEqual(model.isWatched, change == "none", "a payload from before the change can't undo it: \(change)")
+        }
+    }
+
+    func testCatalogueProgressSurvivesOnlyARefusedWatchedChange() async throws {
+        for succeeds in [false, true] {
+            for catalogueFirst in [false, true] {
+                let id = makeID("movie")
+                let server = DetailTestServer()
+                await server.hold("detail:\(id)")
+                await server.hold("write")
+                var requests = server.requests
+                requests.setWatched = { _, _ in try await server.write() }
+                let model = ItemDetailViewModel(requests: requests)
+                model.detail = try Self.decode(ItemDetail.self, Self.movie(id, title: "Cached", played: false))
+                model.detail?.userData?.positionSeconds = 60
+                let load = Task { await model.loadDetail(contentId: id) }
+                await server.waitForRequests("detail:\(id)", count: 1)
+                let write = Task { await model.toggleWatched() }
+                await server.waitForRequests("write", count: 1)
+                let fresh = #"""
+                {"contentId":"\#(id)","type":"movie","title":"Fresh",
+                 "userData":{"played":false,"isInProgress":true,"positionSeconds":600}}
+                """#
+                if catalogueFirst {
+                    await server.answer("detail:\(id)", fresh)
+                    await load.value
+                    XCTAssertTrue(model.isWatched)
+                    XCTAssertEqual(model.detail?.userData?.positionSeconds, 0)
+                }
+                if succeeds {
+                    await server.answer("write", "true")
+                } else {
+                    await server.fail("write", request: 0, with: URLError(.timedOut))
+                }
+                await write.value
+                if !catalogueFirst {
+                    await server.answer("detail:\(id)", fresh)
+                    await load.value
+                }
+                XCTAssertEqual(model.detail?.title, "Fresh")
+                XCTAssertEqual(model.isWatched, succeeds)
+                XCTAssertEqual(model.detail?.userData?.played, succeeds)
+                XCTAssertEqual(model.detail?.userData?.positionSeconds, succeeds ? 0 : 600)
+            }
         }
     }
 
@@ -496,11 +541,61 @@ final class DetailLoadTests: XCTestCase {
         XCTAssertTrue(log.contains("seasons:\(id) pooled=false"))
     }
 
+    func testSeasonAndEpisodeKeepTheirOwnSeasonWhenAWriteInterruptsTheFirstList() async throws {
+        for type in ["season", "episode"] {
+            for writeFirst in [false, true] {
+                let id = makeID("show")
+                let server = DetailTestServer()
+                await server.hold("write")
+                let list = Self.seasons(id, playedSeasons: [2])
+                if writeFirst {
+                    await server.set("seasons:\(id)", list)
+                } else {
+                    await server.hold("seasons:\(id)")
+                    await server.answer("seasons:\(id)", request: 1, list)
+                }
+                await server.set("episodes:\(id):2", Self.episodes(id, season: 2))
+                var requests = server.requests
+                requests.setWatched = { _, _ in try await server.write() }
+                let model = ItemDetailViewModel(requests: requests)
+                let item = try Self.decode(ItemDetail.self, #"""
+                {"contentId":"\#(id)-item","type":"\#(type)","title":"Title","seriesId":"\#(id)","seasonNumber":2}
+                """#)
+                model.detail = item
+                model.seriesIdInUse = id
+                func followUp() async {
+                    await model.runFollowUp(for: item, contentId: item.contentId, preserveSeasonSelection: false, pooled: true)
+                }
+                let original = Task {
+                    if !writeFirst { await followUp() }
+                }
+                if !writeFirst { await server.waitForRequests("seasons:\(id)", count: 1) }
+                let write = Task { await model.toggleWatched() }
+                await server.waitForRequests("write", count: 1)
+                if writeFirst { await followUp() }
+                await server.answer("write", "true")
+                await write.value
+                if !writeFirst {
+                    await server.answer("seasons:\(id)", Self.seasons(id, playedSeasons: []))
+                }
+                await original.value
+                XCTAssertNil(model.initialSeasonList)
+                XCTAssertEqual(model.seasons.count, 3)
+                XCTAssertEqual(model.selectedSeason?.seasonNumber, 2)
+                XCTAssertEqual(model.selectedSeason?.userData?.played, true)
+                XCTAssertEqual(model.episodes.map(\.seasonNumber), [2, 2])
+                let log = await server.log
+                XCTAssertTrue(log.contains("seasons:\(id) pooled=false"))
+                XCTAssertFalse(log.contains { $0.hasPrefix("episodes:\(id):1 ") })
+            }
+        }
+    }
+
     func testVersionChangeRequiresOneMatchingAudioLanguageAndTitle() throws {
         let item = try Self.decode(ItemDetail.self, #"""
         {"contentId":"pilot","type":"episode","title":"Pilot","versions":[
           {"fileId":1,"audioTracks":[{"language":"fr","title":"Main"}]},
-          {"fileId":2,"audioTracks":[{"language":"en","title":"Main"},{"language":"fr","title":"Main"}]},
+          {"fileId":2,"audioTracks":[{"language":"en","title":"Main"},{"language":"fra","title":"MAIN"}]},
           {"fileId":3,"audioTracks":[{"language":"fr","title":"Main"},{"language":"fr","title":"Main"}]},
           {"fileId":4,"audioTracks":[{"language":"fr","title":"Commentary"}]}
         ]}
@@ -529,6 +624,46 @@ final class DetailLoadTests: XCTestCase {
         session.chooseNextUpVersion(3)
         XCTAssertNil(session.nextUpAudioIndex)
         XCTAssertNil(session.nextUpAudioFileID)
+        #endif
+    }
+
+    func testReplacedResumeFileDropsAudioWithoutPinningTheNewFile() throws {
+        let item = try Self.decode(ItemDetail.self, #"""
+        {"contentId":"pilot","type":"episode","title":"Pilot",
+         "userData":{"positionSeconds":600,"lastFileId":1},"versions":[
+          {"fileId":1,"audioTracks":[{"language":"fr"}]},
+          {"fileId":2,"audioTracks":[{"language":"en"}]}
+        ]}
+        """#)
+        let versions = try XCTUnwrap(item.versions)
+        let unchanged = QueueEditionSelection(selected: nil, version: versions[0], audio: 0, audioFileID: 1)
+        XCTAssertEqual(unchanged.fileID, 1)
+        XCTAssertEqual(unchanged.audio, 0)
+        let replaced = QueueEditionSelection(selected: nil, version: versions[1], audio: 0, audioFileID: 1)
+        XCTAssertNil(replaced.fileID)
+        XCTAssertNil(replaced.audio)
+        let explicit = QueueEditionSelection(selected: 1, version: versions[1], audio: 0, audioFileID: 1)
+        XCTAssertEqual(explicit.fileID, 2)
+        XCTAssertNil(explicit.audio)
+        #if os(iOS)
+        let session = MobileDetailSession()
+        let episode = try Self.decode(EpisodeListItem.self, #"{"contentId":"pilot","seasonNumber":1,"episodeNumber":1}"#)
+        let season = try Self.decode(ItemDetail.self, #"{"contentId":"s1","type":"season","title":"Season 1"}"#)
+        session.model.episodes = [episode]
+        session.nextUpDetail = WatchDetail(catalogItem: item)
+        session.chooseNextUpAudio(0)
+        XCTAssertEqual(session.nextUpAudioFileID, 1)
+        session.nextUpDetail = try Self.decode(WatchDetail.self, #"""
+        {"contentId":"pilot","type":"episode","title":"Pilot","versions":[{"fileId":2,"audioTracks":[{"language":"en"}]}]}
+        """#)
+        let play = try XCTUnwrap(session.episodeSelection(episode, isSeries: false))
+        let queue = session.queueEntry(for: episode, in: season)
+        XCTAssertNil(play.fileID)
+        XCTAssertNil(play.audio)
+        XCTAssertEqual(queue.preferredFileId, play.fileID)
+        XCTAssertEqual(queue.audioTrackIndex, play.audio)
+        session.nextUpDetail = try Self.decode(WatchDetail.self, Self.watch("another", fileID: 1))
+        XCTAssertNil(session.episodeSelection(episode, isSeries: false))
         #endif
     }
 

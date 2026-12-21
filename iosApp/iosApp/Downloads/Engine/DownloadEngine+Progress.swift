@@ -1,31 +1,44 @@
 import Foundation
 
-extension DownloadManager {
-    // MARK: Recording
-
-    /// Offline playback progress. Kept locally and queued for the server;
-    /// completion is never undone here.
-    func recordOfflineProgress(mediaItemId: String, position: Double, duration: Double, completed: Bool) {
-        guard !mediaItemId.isEmpty, position.isFinite, position >= 0 else { return }
+extension DownloadStoreFile {
+    /// Replace the position, but keep an unsent completion until the server accepts it.
+    /// Returns whether the title became watched locally.
+    @discardableResult
+    mutating func recordOfflineProgress(mediaItemId: String, position: Double, duration: Double, completed: Bool) -> Bool {
+        guard !mediaItemId.isEmpty, position.isFinite, position >= 0 else { return false }
         let now = Date()
-        var entry = file.localProgress[mediaItemId]
+        var entry = localProgress[mediaItemId]
             ?? SavedProgress(position: 0, duration: duration, completed: false, updatedAt: now)
         let newlyCompleted = completed && !entry.completed
+        let previous = progressQueue.first { $0.mediaItemId == mediaItemId }
+        let pending = previous?.requiresWatchedWrite(saved: entry) == true
         entry.position = position
         if duration.isFinite, duration > 0 { entry.duration = duration }
         entry.completed = entry.completed || completed
         entry.updatedAt = now
-        var state = file
-        state.localProgress[mediaItemId] = entry
-        state.progressQueue.removeAll { $0.mediaItemId == mediaItemId }
-        state.progressQueue.append(DownloadEngine.QueuedProgress(
+        localProgress[mediaItemId] = entry
+        progressQueue.removeAll { $0.mediaItemId == mediaItemId }
+        progressQueue.append(DownloadEngine.QueuedProgress(
             id: UUID(), mediaItemId: mediaItemId, position: position, duration: duration, updatedAt: now,
-            attempts: 0, positionSent: nil, needsWatchedWrite: completed
+            attempts: 0, positionSent: nil, needsWatchedWrite: completed || pending
         ))
-        file = state
+        return newlyCompleted
+    }
+}
+
+extension DownloadEngine.QueuedProgress {
+    fileprivate func requiresWatchedWrite(saved: SavedProgress?) -> Bool {
+        positionSent == true || (needsWatchedWrite ?? (saved?.completed == true))
+    }
+}
+
+extension DownloadManager {
+    func recordOfflineProgress(mediaItemId: String, position: Double, duration: Double, completed: Bool) {
+        guard !mediaItemId.isEmpty, position.isFinite, position >= 0 else { return }
+        let newlyCompleted = file.recordOfflineProgress(
+            mediaItemId: mediaItemId, position: position, duration: duration, completed: completed
+        )
         persist()
-        // Emby and Jellyfin monitoring deletes it, when its rule asks, and
-        // tops the series up.
         if newlyCompleted { noteWatchedStateChanged() }
     }
 
@@ -350,22 +363,32 @@ extension DownloadEngine {
         /// Only legacy events infer completion from the title's history.
         static func watchedWrites(_ batch: [QueuedProgress], local: [String: SavedProgress]) -> Set<String> {
             Set(batch.compactMap { event in
-                let completed = event.needsWatchedWrite ?? (local[event.mediaItemId]?.completed == true)
+                let completed = event.requiresWatchedWrite(saved: local[event.mediaItemId])
                 return completed ? event.mediaItemId : nil
             })
         }
 
-        /// The queue after a flush. Entries match by id, so one added while
-        /// the request was out stays as it is. An acknowledged entry leaves
+        /// The queue after a flush. A replacement keeps its newer position
+        /// but no longer owes a watched write just acknowledged for the item.
+        /// An acknowledged entry leaves
         /// unless marking it watched failed; a rejected one gets another try
         /// until the limit, except a completed item, which is never dropped.
         static func queueAfterFlush(_ queue: [QueuedProgress], sent: [QueuedProgress],
                                     results: [String: SyncProgressResult], watchedFailed: Set<String>,
                                     completed: Set<String>, retryLimit: Int) -> [QueuedProgress] {
             let sentIds = Set(sent.map(\.id))
+            let watched = Set(sent.compactMap { event -> String? in
+                let id = event.mediaItemId
+                guard completed.contains(id), !watchedFailed.contains(id),
+                      event.positionSent == true || results[id]?.isOK == true else { return nil }
+                return id
+            })
             return queue.compactMap { entry in
-                guard sentIds.contains(entry.id) else { return entry }
                 var entry = entry
+                guard sentIds.contains(entry.id) else {
+                    if watched.contains(entry.mediaItemId) { entry.needsWatchedWrite = false }
+                    return entry
+                }
                 let result = results[entry.mediaItemId]
                 if entry.positionSent == true || result?.isOK == true {
                     guard watchedFailed.contains(entry.mediaItemId) else { return nil }

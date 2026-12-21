@@ -70,8 +70,23 @@ extension DetailVersionSelection {
               old.indices.contains(index) else { return nil }
         let pick = old[index]
         guard let language = pick.language, !language.isEmpty else { return nil }
-        let matches = tracks.indices.filter { tracks[$0].language == language && tracks[$0].title == pick.title }
+        let matches = tracks.indices.filter { index in
+            guard let candidate = tracks[index].language,
+                  SubtitleAutoResolver.languagesMatch(language, candidate) else { return false }
+            return (tracks[index].title ?? "").caseInsensitiveCompare(pick.title ?? "") == .orderedSame
+        }
         return matches.count == 1 ? matches.first : nil
+    }
+}
+
+extension QueueEditionSelection {
+    /// Both Play and Queue validate the pick against the file shown now.
+    /// Ignoring stale audio must not pin playback to a replacement file.
+    init(selected: Int?, version: FileVersion?, audio: Int?, audioFileID: Int?, subtitle: Int? = nil) {
+        let validAudio: Int? = audio.flatMap { index in
+            audioFileID == version?.fileId && version?.audioTracks?.indices.contains(index) == true ? index : nil
+        }
+        self.init(selected: selected, displayed: version?.fileId, audio: validAudio, subtitle: subtitle)
     }
 }
 
@@ -158,8 +173,11 @@ class ItemDetailViewModel {
     /// started loading earlier can't undo one. Favourite and watchlist
     /// changes don't touch either.
     @ObservationIgnored var watchedWriteTurn = 0
-    /// The first series list may need replacing after a watched write.
-    @ObservationIgnored var initialSeasonListTurn: Int?
+    /// A refused write must not mask newer catalogue data.
+    @ObservationIgnored var successfulWatchedTurn = 0
+    @ObservationIgnored var catalogueDuringWrite: ItemDetail?
+    /// A first list interrupted by a write must reload with its original selection policy.
+    @ObservationIgnored var initialSeasonList: (turn: Int, autoSelect: Bool)?
     @ObservationIgnored var isWatchedWritePending = false
     @ObservationIgnored var watchDetailFollowUp: Task<Void, Never>?
     #if os(iOS)
@@ -303,7 +321,7 @@ class ItemDetailViewModel {
 
         error = nil
         let changeTurnAtStart = localChangeTurn
-        let watchedTurnAtStart = watchedWriteTurn
+        let watchedTurnAtStart = successfulWatchedTurn
         let reads = requests
         async let favoriteAnswer = Self.answer { try await reads.isFavorite(contentId) }
         async let watchlistAnswer = Self.answer { try await reads.isInWatchlist(contentId) }
@@ -317,14 +335,17 @@ class ItemDetailViewModel {
             return
         }
 
-        if watchedWriteTurn != watchedTurnAtStart || isWatchedWritePending,
-           detail?.contentId == contentId, Self.isLeaf(fetched) {
+        let keepWatched = successfulWatchedTurn != watchedTurnAtStart || isWatchedWritePending
+        if keepWatched, publishTurn == turn, detail?.contentId == contentId, Self.isLeaf(fetched) {
+            if isWatchedWritePending, successfulWatchedTurn == watchedTurnAtStart {
+                catalogueDuringWrite = fetched
+            }
             fetched.userData = detail?.userData
         }
         guard let published = publishCatalogue(fetched, contentId: contentId, turn: turn, pooled: pooled) else { return }
         // A watched change made here since the request went out (or still
         // being sent) is newer than this payload's flag.
-        if watchedWriteTurn == watchedTurnAtStart, !isWatchedWritePending {
+        if !keepWatched {
             isWatched = published.userData?.played ?? false
         }
 

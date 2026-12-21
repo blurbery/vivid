@@ -88,8 +88,8 @@ extension ItemDetailViewModel {
         // before it can't undo it. A rail that was empty and waiting for
         // that request is reloaded once the write ends.
         let waitingSeasonNumber = isLoadingEpisodes ? (selectedSeason?.seasonNumber ?? detail?.seasonNumber) : nil
-        let reloadInitialList = initialSeasonListTurn != nil && seasons.isEmpty
-        initialSeasonListTurn = nil
+        let interruptedList = initialSeasonList
+        initialSeasonList = nil
         localChangeTurn += 1
         watchedWriteTurn += 1
         episodeTurn += 1
@@ -170,6 +170,7 @@ extension ItemDetailViewModel {
         let succeeded: Bool
         do {
             try await requests.setWatched(target, played)
+            successfulWatchedTurn = watchedWriteTurn
             dropStaleCacheEntries(contentId: target, seriesId: seriesIdInUse, seasonNumber: targetSeasonNumber)
             refreshHome()
             succeeded = true
@@ -182,19 +183,30 @@ extension ItemDetailViewModel {
                 episodesBySeason = snapshotPages
                 seasons = snapshotSeasons
                 isWatched = snapshotIsWatched
-                if let item = detail, Self.isLeaf(item), item.userData != snapshotUserData {
-                    detail?.userData = snapshotUserData
+                if let item = detail, Self.isLeaf(item) {
+                    if let fresh = catalogueDuringWrite, fresh.contentId == item.contentId {
+                        detail?.userData = fresh.userData
+                        isWatched = fresh.userData?.played ?? false
+                    } else {
+                        detail?.userData = snapshotUserData
+                    }
                     // A metadata refresh may have cached the optimistic position.
                     ResponseCache.shared.remove(CacheKey.itemDetail(item.contentId))
                 }
             }
             succeeded = false
         }
+        catalogueDuringWrite = nil
         isWatchedWritePending = false
+        let reload = initialSeasonList ?? interruptedList
+        initialSeasonList = nil
 
-        if (reloadInitialList || initialSeasonListTurn != nil), seasons.isEmpty,
-           detail?.contentId == snapshotDetailId, let seriesId = seriesIdInUse {
-            await loadSeasonList(seriesId: seriesId, autoSelect: episodeTurn == writeEpisodeTurn, pooled: false)
+        if let reload, seasons.isEmpty, detail?.contentId == snapshotDetailId, let seriesId = seriesIdInUse {
+            let autoSelect = reload.autoSelect && episodeTurn == writeEpisodeTurn
+            await loadSeasonList(seriesId: seriesId, autoSelect: autoSelect, pooled: false)
+            if !reload.autoSelect, detail?.contentId == snapshotDetailId, let number = detail?.seasonNumber {
+                selectedSeason = seasons.first { $0.seasonNumber == number }
+            }
         }
         if let waitingSeasonNumber, let seriesId = seriesIdInUse, episodeTurn == writeEpisodeTurn,
            detail?.contentId == snapshotDetailId, episodes.isEmpty,

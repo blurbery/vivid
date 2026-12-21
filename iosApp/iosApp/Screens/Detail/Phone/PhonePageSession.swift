@@ -287,6 +287,23 @@ final class MobileDetailSession {
         return !Task.isCancelled && generation == nextUpGeneration
     }
 
+    func movieSelection(_ detail: ItemDetail) -> QueueEditionSelection {
+        QueueEditionSelection(selected: movieVersionId, version: effectiveMovieVersion(detail),
+                              audio: movieAudioIndex, audioFileID: movieAudioFileID)
+    }
+
+    /// The same file and audio choice for the selectors, Play and Queue.
+    func episodeSelection(_ episode: EpisodeListItem?, isSeries: Bool) -> QueueEditionSelection? {
+        guard let episode, episode.contentId == playbackEpisode(isSeries: isSeries)?.contentId,
+              nextUpDetail?.contentId == episode.contentId else { return nil }
+        let version = effectiveNextUpVersion
+        if version == nil, let chosen = nextUpVersionId, episode.files?.contains(where: { $0.fileId == chosen }) == true {
+            return QueueEditionSelection(selected: chosen, displayed: chosen, audio: nil)
+        }
+        return QueueEditionSelection(selected: nextUpVersionId, version: version,
+                                     audio: nextUpAudioIndex, audioFileID: nextUpAudioFileID)
+    }
+
     /// The More and Play menus queue exactly the episode named by Play.
     func queueAction(for episode: EpisodeListItem?, in detail: ItemDetail) -> (() -> PlaybackQueueEntry)? {
         guard let episode, EpisodeShuffleQueue.canQueue(episode) else { return nil }
@@ -296,30 +313,19 @@ final class MobileDetailSession {
     /// A card inherits selectors only if they belong to this exact episode.
     func queueEntry(for episode: EpisodeListItem, in detail: ItemDetail) -> PlaybackQueueEntry {
         let isSeries = detail.type == "series"
-        var fileId: Int?
-        var audio: Int?
-        var version: FileVersion?
+        let pick: QueueEditionSelection?
+        let version: FileVersion?
         if detail.type == "episode", episode.contentId == detail.contentId {
             version = effectiveMovieVersion(detail)
-            let pick = QueueEditionSelection(selected: movieVersionId, displayed: version?.fileId,
-                                             audio: movieAudioFileID == version?.fileId ? movieAudioIndex : nil)
-            fileId = pick.fileID
-            audio = pick.audio
-        } else if (isSeries || detail.type == "season"),
-                  episode.contentId == playbackEpisode(isSeries: isSeries)?.contentId,
-                  nextUpDetail?.contentId == episode.contentId {
-            version = effectiveNextUpVersion
-            if let chosen = nextUpVersionId,
-               version?.fileId == chosen || (version == nil && episode.files?.contains { $0.fileId == chosen } == true) {
-                fileId = chosen
-                audio = nextUpAudioFileID == chosen ? nextUpAudioIndex : nil
-            } else {
-                let pick = QueueEditionSelection(selected: nextUpVersionId, displayed: version?.fileId,
-                                                 audio: nextUpAudioFileID == version?.fileId ? nextUpAudioIndex : nil)
-                fileId = pick.fileID
-                audio = pick.audio
-            }
+            pick = movieSelection(detail)
+        } else if isSeries || detail.type == "season" {
+            pick = episodeSelection(episode, isSeries: isSeries)
+            version = pick == nil ? nil : effectiveNextUpVersion
+        } else {
+            pick = nil
+            version = nil
         }
+        var fileId = pick?.fileID
         let choice = LucidSubtitleInventory.shared.queueChoice(
             contentID: episode.contentId, fileID: fileId ?? version?.fileId
         )
@@ -332,7 +338,7 @@ final class MobileDetailSession {
             seriesId: isSeries ? detail.contentId : detail.seriesId,
             seriesTitle: isSeries ? detail.title : detail.seriesTitle,
             seasonNumber: episode.seasonNumber, episodeNumber: episode.episodeNumber,
-            preferredFileId: fileId, audioTrackIndex: fileId == nil ? nil : audio,
+            preferredFileId: fileId, audioTrackIndex: pick?.audio,
             subtitleChoice: choice, downloadedSubtitle: download,
             editionName: fileId == nil ? nil : version.map { PlaybackEditions.displayLabel(for: $0) }
         )
@@ -341,9 +347,7 @@ final class MobileDetailSession {
     // MARK: Playing
 
     func playMovie(contentId: String, detail: ItemDetail, fromBeginning: Bool, router: AppRouter) {
-        let displayed = effectiveMovieVersion(detail)?.fileId
-        let pick = QueueEditionSelection(selected: movieVersionId, displayed: displayed,
-                                         audio: movieAudioFileID == displayed ? movieAudioIndex : nil)
+        let pick = movieSelection(detail)
         play(
             MobilePlayRequest(
                 contentId: contentId,
@@ -361,21 +365,16 @@ final class MobileDetailSession {
     /// `viewerStart` is when the viewer pressed Play, for a press that had
     /// to wait for the episode to load; nil is a press happening now.
     func playEpisode(
-        _ episodeId: String, fromBeginning: Bool, fileChoice: Int?, isSeries: Bool, router: AppRouter,
+        _ episodeId: String, fromBeginning: Bool, isSeries: Bool, router: AppRouter,
         viewerStart: ViewerStartStamp? = nil
     ) {
         let live = model.episodes.first { $0.contentId == episodeId }
-        var fileId: Int?
-        var audioTrackIndex: Int?
-        if playbackEpisode(isSeries: isSeries)?.contentId == episodeId {
-            fileId = fileChoice ?? (nextUpAudioIndex != nil ? effectiveNextUpVersion?.fileId : nil)
-            audioTrackIndex = fileId != nil && fileId == nextUpAudioFileID ? nextUpAudioIndex : nil
-        }
+        let pick = episodeSelection(live, isSeries: isSeries)
         play(
             MobilePlayRequest(
                 contentId: episodeId,
-                fileId: fileId,
-                audioTrackIndex: audioTrackIndex,
+                fileId: pick?.fileID,
+                audioTrackIndex: pick?.audio,
                 startFromBeginning: fromBeginning,
                 resumePosition: fromBeginning ? nil : Self.playerResumePosition(live?.userData)
             ),

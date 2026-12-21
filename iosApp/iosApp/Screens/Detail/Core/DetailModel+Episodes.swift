@@ -150,12 +150,12 @@ extension ItemDetailViewModel {
     func loadSeasonList(seriesId: String, autoSelect: Bool, pooled: Bool) async {
         let writeTurn = watchedWriteTurn
         let selectionTurn = episodeTurn
-        let firstList = autoSelect && seasons.isEmpty
-        if firstList { initialSeasonListTurn = writeTurn }
+        let firstList = seasons.isEmpty
+        if firstList { initialSeasonList = (writeTurn, autoSelect) }
         // A write already in flight will start a fresh request when it finishes.
         guard !firstList || !isWatchedWritePending else { return }
         defer {
-            if firstList, initialSeasonListTurn == writeTurn { initialSeasonListTurn = nil }
+            if firstList, initialSeasonList?.turn == writeTurn { initialSeasonList = nil }
         }
         let response: SeasonsResponse
         do {

@@ -522,7 +522,8 @@ Before anything is picked, the detail page's Audio control shows the track playb
 Its Auto row reads "Use your Playback audio preference" on iPhone, iPad and Apple TV.
 Apple TV's playback readout still describes the file's default track, as described in [Apple TV detail pages](../apple-tv-browsing.md#detail-pages).
 When you switch versions on a detail page, Play and Queue keep your audio choice if exactly one track in the new file matches its language and title.
-Otherwise the usual audio preferences apply.
+Vivid recognises equivalent language codes such as `en` and `eng` and ignores capitalisation in track titles.
+If there is no unique match, or a refresh changes the displayed file, the selectors, Play and Queue use the usual audio preferences.
 A manual audio choice carries through autoplay when the language is available and falls back to Settings when it is missing.
 Starting a series afresh uses its saved audio language when available, otherwise Settings.
 On iPhone and iPad the detail page's pick clears when the player closes, as its subtitle pick does; Apple TV keeps both while the page is cached.
@@ -563,8 +564,8 @@ Each request follows the Download over Wi-Fi only setting of the profile that is
 
 Vivid reports the real playback position from the first frame and leaves partial resume rules to each server, as Silo, Emby and Jellyfin's own apps do.
 Each server decides how far in a position must be before it keeps a resume point.
-On iPhone and iPad, series and season pages offer Resume and Start Over only after 30 seconds and with more than five seconds left when the duration is known.
-Downloaded titles use the same rule for playback, the Resume and Start Over buttons and the progress bar.
+On iPhone, iPad and Apple TV, series and season pages offer Resume and Start Over only after 30 seconds and with more than five seconds left when the duration is known.
+On iPhone and iPad the same rule applies to the downloaded series button, the downloaded episode or movie page and offline playback.
 Completion is separate: 90%, a valid credits marker or verified natural end can mark even short content watched.
 See [reporting and completion](architecture.md#downloads-and-external-playback) for provider and offline behaviour.
 

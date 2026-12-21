@@ -1445,6 +1445,8 @@ Once all episodes have loaded, the season’s Watched menu and season chip both 
 If the server refuses the change, the page restores the previous state.
 A season selected while the list refreshes stays selected.
 If a watched change interrupts the first season list request, Vivid fetches the list again when the change finishes.
+Season and episode pages keep their own season selected.
+If a movie or episode refreshes during a watched change that the server refuses, the page uses the refreshed progress.
 On tvOS, browsing episodes leaves the main resume target unchanged.
 The series menu does not include Show Series Info.
 Episode advancement waits for an unloaded season rather than skipping it, and the movie page responds to the remote Play/Pause button.

@@ -136,7 +136,7 @@ struct MobileSeasonPage: View {
                 versions: session.nextUpDetail?.versions ?? [],
                 currentVersion: version,
                 chosenVersionId: session.nextUpVersionId,
-                chosenAudioIndex: session.nextUpAudioIndex,
+                chosenAudioIndex: session.episodeSelection(nextUpEpisode, isSeries: false)?.audio,
                 onChooseVersion: { session.chooseNextUpVersion($0) },
                 onChooseAudio: { session.chooseNextUpAudio($0) }
             )
@@ -235,7 +235,6 @@ struct MobileSeasonPage: View {
         session.playEpisode(
             episode.contentId,
             fromBeginning: fromBeginning,
-            fileChoice: session.nextUpVersionId,
             isSeries: false,
             router: router,
             viewerStart: viewerStart

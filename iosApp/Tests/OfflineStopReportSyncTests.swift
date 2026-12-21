@@ -24,6 +24,42 @@ final class OfflineStopReportSyncTests: XCTestCase {
         super.tearDown()
     }
 
+    func testRecordingARewatchCarriesOnlyAnUnsentCompletion() throws {
+        var state = DownloadStoreFile.empty
+        state.recordOfflineProgress(mediaItemId: first, position: 2_600, duration: 2_600, completed: true)
+        let completion = try XCTUnwrap(state.progressQueue.first)
+        XCTAssertEqual(completion.needsWatchedWrite, true)
+        for retry in [false, true] {
+            for legacy in [false, true] {
+                state.progressQueue = [completion]
+                if legacy { state.progressQueue[0].needsWatchedWrite = nil }
+                if retry { state.progressQueue[0].positionSent = true }
+                state.recordOfflineProgress(mediaItemId: first, position: 600, duration: 2_600, completed: false)
+                let event = try XCTUnwrap(state.progressQueue.first)
+                XCTAssertEqual(state.progressQueue.count, 1)
+                XCTAssertNotEqual(event.id, completion.id)
+                XCTAssertEqual(event.position, 600)
+                XCTAssertNil(event.positionSent)
+                XCTAssertEqual(event.needsWatchedWrite, true)
+            }
+        }
+        // A flush already in flight can satisfy the carried write without
+        // acknowledging the replacement's newer position.
+        let accepted = SyncProgressResult(mediaItemId: first, status: "ok", error: nil)
+        state.progressQueue = DownloadEngine.ProgressRules.queueAfterFlush(
+            state.progressQueue, sent: [completion], results: [first: accepted], watchedFailed: [],
+            completed: [first], retryLimit: 4
+        )
+        XCTAssertEqual(state.progressQueue.first?.needsWatchedWrite, false)
+        XCTAssertEqual(state.progressQueue.first?.position, 600)
+        XCTAssertNil(state.progressQueue.first?.positionSent)
+        state.progressQueue.removeAll()
+        state.recordOfflineProgress(mediaItemId: first, position: 610, duration: 2_600, completed: false)
+        state.recordOfflineProgress(mediaItemId: first, position: 620, duration: 2_600, completed: false)
+        XCTAssertEqual(state.localProgress[first]?.completed, true)
+        XCTAssertEqual(state.progressQueue.first?.needsWatchedWrite, false)
+    }
+
     func testRewatchUsesThisEventsCompletionAndLegacyEventsStillDecode() throws {
         let saved = [first: SavedProgress(position: 600, duration: 2_600, completed: true, updatedAt: Date())]
         let data = try JSONEncoder().encode(entry(first))

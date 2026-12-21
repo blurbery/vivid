@@ -12,9 +12,8 @@ struct TVSeasonDetailPage: View {
     let actions: TVDetailPageActions
     let selectEpisode: (String) -> Void
     let selectSeason: (Season) -> Void
-    /// Plays an episode with the file the page sends, from the beginning
-    /// when true.
-    let playEpisode: (String, Int?, Bool) -> Void
+    /// The entry page resolves the file and audio when Play is pressed.
+    let playEpisode: (String, Bool) -> Void
 
     @FocusState private var heroFocus: TVDetailHeroFocus?
     @Namespace private var scope
@@ -72,23 +71,27 @@ struct TVSeasonDetailPage: View {
         TVDetailPlaybackRules.effectiveVersion(of: nextUp.detail, filePick: picks.fileId)
     }
 
+    private func resumePosition(_ episode: EpisodeListItem) -> Double? {
+        TVDetailPlaybackRules.resumePosition(episode.userData?.positionSeconds, duration: episode.userData?.durationSeconds)
+    }
+
     private var playAction: TVDetailPlayAction {
         guard let episode = nextUpEpisode else {
             return TVDetailPlayAction(title: nil, subtitle: nil, progress: nil, offersStartOver: false, play: {}, startOver: {})
         }
+        let resume = resumePosition(episode)
         let progress = ResumePresentation(
-            position: episode.userData?.positionSeconds,
+            position: resume,
             duration: episode.userData?.durationSeconds,
             episodeLabel: TVDetailEpisodeCode.spaced(season: episode.seasonNumber, episode: episode.episodeNumber)
         )
-        let file = picks.fileId
         return TVDetailPlayAction(
-            title: episode.userData?.isInProgress == true ? String(localized: "Resume") : String(localized: "Play"),
+            title: resume != nil ? String(localized: "Resume") : String(localized: "Play"),
             subtitle: String(localized: "S\(String(episode.seasonNumber)):E\(String(episode.episodeNumber))"),
             progress: progress,
-            offersStartOver: progress != nil,
-            play: { playEpisode(episode.contentId, file, false) },
-            startOver: { playEpisode(episode.contentId, file, true) }
+            offersStartOver: resume != nil,
+            play: { playEpisode(episode.contentId, false) },
+            startOver: { playEpisode(episode.contentId, true) }
         )
     }
 
@@ -158,8 +161,8 @@ struct TVSeasonDetailPage: View {
     @ViewBuilder
     private var moreMenu: some View {
         TVDetailVersionMenu(versions: versions, pick: picks.fileId, onPick: picks.pickVersion)
-        if let episode = nextUpEpisode, episode.userData?.isInProgress == true {
-            TVDetailMoreMenuRows.startOver { playEpisode(episode.contentId, picks.fileId, true) }
+        if let episode = nextUpEpisode, resumePosition(episode) != nil {
+            TVDetailMoreMenuRows.startOver { playEpisode(episode.contentId, true) }
         }
         if let nextUpEpisode {
             TVQueueMenuRows(episode: nextUpEpisode)

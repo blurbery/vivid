@@ -152,7 +152,7 @@ struct MobileMoviePage: View {
             versions: detail.versions ?? [],
             currentVersion: effectiveVersion,
             chosenVersionId: session.movieVersionId,
-            chosenAudioIndex: session.movieAudioIndex,
+            chosenAudioIndex: session.movieSelection(detail).audio,
             onChooseVersion: { session.chooseMovieVersion($0, detail: detail) },
             onChooseAudio: { session.chooseMovieAudio($0, detail: detail) }
         )
@@ -341,8 +341,7 @@ struct MobileMoviePage: View {
         let download = choice == nil ? OpenSubtitlesStore.shared.queueSelection(
             contentID: contentId, fileID: version?.fileId
         ) : nil
-        let pick = QueueEditionSelection(selected: session.movieVersionId, displayed: version?.fileId,
-                                         audio: session.movieAudioFileID == version?.fileId ? session.movieAudioIndex : nil)
+        let pick = session.movieSelection(detail)
         let fileId = pick.fileID ?? (choice != nil || download != nil ? version?.fileId : nil)
         return PlaybackQueueEntry(
             contentId: contentId, title: detail.title, seriesId: detail.seriesId,
