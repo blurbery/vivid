@@ -306,6 +306,9 @@ final class HomeRowPageTests: XCTestCase {
         XCTAssertEqual(refreshed, false)
         XCTAssertEqual(starts, [0, 1, 0])
         XCTAssertEqual(model.items.map(\.contentId), ["fresh"])
+        // The first page and the queued refresh each replaced the list, so a
+        // page watching the count resets after the queued one too.
+        XCTAssertEqual(model.replacements, 2)
     }
 
     func testTheFirstPageKeepsTheRowsOwnCardsButARefreshDoesNot() async throws {

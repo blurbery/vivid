@@ -50,14 +50,13 @@ struct TVHomeRowPage: View {
                 // Playback finishes, advances or moves titles in these rows.
                 // Only after playback, so marking a title here keeps the grid.
                 guard loaded, isPlaybackRow else { return }
-                Task {
-                    // Only a page the server replaced drops the titles hidden here.
-                    if await model.refresh() {
-                        removed = []
-                        // The list starts over, so the next page end must fire again.
-                        nearEndCount = nil
-                    }
-                }
+                Task { await model.refresh() }
+            }
+            .onChange(of: model.replacements) {
+                // Only a list the server replaced drops the titles hidden here,
+                // and paging starts over, so the next page end must fire again.
+                removed = []
+                nearEndCount = nil
             }
             .task(id: loaded ? pageEnd : nil) {
                 guard loaded, pageEnd == model.items.count, model.hasMore, model.error == nil else { return }
@@ -150,12 +149,10 @@ struct TVHomeRowPage: View {
         ErrorView(state: error) {
             Task {
                 // Asks again for the page or refresh that failed. A refresh
-                // that replaced the list drops the titles hidden here, as
-                // the playback refresh does.
-                if await model.retry() { removed = [] }
+                // that replaces the list resets the page through replacements.
+                await model.retry()
                 guard !Task.isCancelled, model.error == nil else { return }
                 loaded = true
-                nearEndCount = nil
             }
         }
     }

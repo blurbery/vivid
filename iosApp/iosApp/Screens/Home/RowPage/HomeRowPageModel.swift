@@ -218,6 +218,9 @@ final class HomeRowPageModel {
     /// The last request's failure. Cards already showing stay, and `retry()`
     /// asks for the same thing again.
     private(set) var error: ErrorState?
+    /// Counts the times a refresh replaced the list, however it was started,
+    /// queued behind a page or not, so a page can reset what it kept.
+    private(set) var replacements = 0
 
     @ObservationIgnored private var offset = 0
     @ObservationIgnored private var snapshot: String?
@@ -347,6 +350,7 @@ final class HomeRowPageModel {
                     let shown = showsSeed ? Dictionary(items.map { ($0.contentId, $0) }) { first, _ in first } : [:]
                     items = added.map { shown[$0.contentId] ?? $0 }
                     showsSeed = false
+                    replacements += 1
                 } else {
                     items.append(contentsOf: added)
                 }
