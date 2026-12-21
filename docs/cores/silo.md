@@ -61,6 +61,7 @@ Vivid closes the sheet itself once the code is approved, cancelled or replaced.
 
 Vivid polls as often as the server asks (`interval`, then each reply's `poll_after`), but never more than once a second, until the request's `expires_at`, and follows a later `expires_at` when a pending reply gives one, measured against the server's clock rather than the device's.
 A wait longer than the time left ends at the expiry, so one last poll still happens.
+If the time left is too large to count in whole seconds, Vivid rejects the reply and stops polling.
 A temporary failure while waiting (no connection, a timeout, rate limiting or a server error) keeps waiting.
 Rate limiting doubles the wait between polls, up to 30 seconds, and never shortens a slower pace the server asked for.
 Silo hands the tokens over once, on the poll that reports `approved`, so Vivid saves the session from that reply, exactly as it saves a password sign-in.
@@ -180,6 +181,7 @@ The file's own text streams can be translated, and so can SubRip and WebVTT file
 The language starts as the Subtitles language setting, or Vivid's language when that names none, and the menu keeps the last one chosen while the player is open.
 Vivid sends one `POST /api/v2/subtitles/ai/translate` with the file, the track's combined index, both languages, the playback session's ID and the playhead, so Silo translates from where the viewer is watching and sends the lines over that session's realtime channel (`subtitle_translation_started`, `subtitle_translation_cues`, `subtitle_translation_completed` and `subtitle_translation_failed`).
 The lines fill a live track that Vivid's subtitle overlay draws like a subtitle file's, with the viewer's styling, position and delay; playback isn't paused, and the track's row reads "Translating… 42%" until Silo finishes.
+Progress stays between 0% and 99% until the stored subtitle arrives, even if Silo reports more lines done than the total.
 Silo then stores the subtitle and names it in the completed event, and that stored subtitle takes the live track's place as an ordinary row, which reloads and later sessions list too.
 While the live track is showing, Vivid fetches the stored file first and switches once it has loaded, so the lines don't blank in between; a viewer who has picked another subtitle or Off keeps that choice, and the live track just goes.
 If the stored subtitle doesn't get a row in this session, or its file can't be fetched, a live track with lines stays as it is, and an empty one is removed after 20 seconds, with a notice that the subtitle will be listed next time when it has no row.

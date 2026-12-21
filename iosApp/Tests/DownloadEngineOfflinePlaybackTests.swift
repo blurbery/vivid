@@ -123,6 +123,49 @@ final class DownloadEngineOfflinePlaybackTests: XCTestCase {
         XCTAssertEqual(playback(manifest).session.audioTrackIndex, 0)
     }
 
+    func testPlayDownloadedKeepsThePickOnlyForItsFile() throws {
+        let detail = try JSONDecoder().decode(ItemDetail.self, from: Data("""
+            {"contentId":"movie","type":"movie","title":"Film",
+             "versions":[{"fileId":42,"audioTracks":[{"index":2},{"index":4}]}]}
+            """.utf8))
+        let session = MobileDetailSession()
+        session.chooseMovieAudio(1, detail: detail)
+        let request = MobilePlayRequest(contentId: "movie", fileId: 42, audioTrackIndex: session.movieAudioIndex,
+                                        startFromBeginning: false, resumePosition: nil)
+        XCTAssertNil(session.offlineAudioIndex(request, downloadedFileId: 43))
+        XCTAssertNil(session.offlineAudioIndex(request, downloadedFileId: nil))
+        let changed = MobilePlayRequest(contentId: "movie", fileId: 43, audioTrackIndex: session.movieAudioIndex,
+                                        startFromBeginning: false, resumePosition: nil)
+        XCTAssertNil(session.offlineAudioIndex(changed, downloadedFileId: 43), "The pick was made on file 42")
+        let router = AppRouter()
+        router.presentOfflinePlayer(downloadId: "d1", contentId: "movie",
+                                    audioTrackIndex: session.offlineAudioIndex(request, downloadedFileId: 42))
+        XCTAssertEqual(router.presentedPlayer?.audioTrackIndex, 1)
+        router.presentOfflinePlayer(downloadId: "d1", contentId: "movie")
+        XCTAssertNil(router.presentedPlayer?.audioTrackIndex)
+    }
+
+    func testPlayDownloadedChecksNextUpAudioAgainstTheEpisodeFile() throws {
+        let session = MobileDetailSession()
+        session.nextUpDetail = try JSONDecoder().decode(WatchDetail.self, from: Data("""
+            {"contentId":"episode","type":"episode","title":"Episode",
+             "versions":[{"fileId":7,"audioTracks":[{},{}]}]}
+            """.utf8))
+        session.chooseNextUpAudio(1)
+        let request = MobilePlayRequest(contentId: "episode", fileId: 7, audioTrackIndex: session.nextUpAudioIndex,
+                                        startFromBeginning: true, resumePosition: nil)
+        XCTAssertEqual(session.offlineAudioIndex(request, downloadedFileId: 7), 1)
+        XCTAssertNil(session.offlineAudioIndex(request, downloadedFileId: 8))
+    }
+
+    func testMissingManualTrackUsesTheDownloadedFilesAudioPreference() throws {
+        let copy = try manifest(["audio_tracks": [Self.surround]])
+        for ordinal in [-1, 1, Int.max] {
+            XCTAssertEqual(playback(copy, manual: ordinal, settings: "en").session.audioTrackIndex, 0)
+        }
+        XCTAssertNil(playback(try manifest(), manual: 1, settings: "en").session.audioTrackIndex)
+    }
+
     func testAudioFollowsTheAudioSettings() throws {
         let tracks: [[String: Any]] = [
             ["index": 0, "language": "eng", "codec": "truehd", "channels": 8, "default": true],

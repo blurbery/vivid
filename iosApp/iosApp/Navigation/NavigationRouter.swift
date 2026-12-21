@@ -534,6 +534,7 @@ final class AppRouter {
     func presentOfflinePlayer(
         downloadId: String,
         contentId: String,
+        audioTrackIndex: Int? = nil,
         startFromBeginning: Bool = false,
         resumePosition: Double? = nil,
         viewerStart: ViewerStartStamp? = nil
@@ -545,7 +546,7 @@ final class AppRouter {
         presentedPlayer = PlayerPresentation(
             contentId: contentId,
             fileId: nil,
-            audioTrackIndex: nil,
+            audioTrackIndex: audioTrackIndex,
             subtitleTrackIndex: nil,
             startFromBeginning: startFromBeginning,
             resumePosition: resumePosition,

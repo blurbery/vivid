@@ -645,6 +645,8 @@ For a [tracker Silo manages](server-connections.md#trackers-a-silo-server-syncs-
 
 Every mobile download sheet works the same way on Silo, Emby and Jellyfin: Choose Version, then Quality, then the Download rows.
 Download Options for a movie or a single episode (on an episode page, Download → Download This Episode) has Choose Version on its own page with the edition, version and included media, and a Quality menu with the size per hour.
+With Version on Auto and Quality on Original, Emby and Jellyfin download the file shown in the preview and use its size for the storage warning.
+On Silo, Auto leaves the file choice to the server.
 The series download sheet and Choose Episodes have the same two controls.
 Their Choose Version page lists the versions found among the episodes' files, named like a movie's (for example "2160p · HEVC · HDR" or "1080p · H.264"), with how many episodes have each and roughly how much they'd download, after Auto (each episode uses the server's usual file).
 Episode lists don't say which HDR format a file uses, so season versions read "HDR" rather than Dolby Vision.

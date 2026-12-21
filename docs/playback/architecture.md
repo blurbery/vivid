@@ -605,7 +605,9 @@ Reduced-quality downloads are a separate server operation from playback quality.
 Silo retains its prepared-download API, including smaller qualities for seasons and series where it advertises `bulk_quality`.
 Silo lists presets other than `original` in `quality_presets` only when `download.transcode_enabled` is on and the user's policy has `download_transcode_allowed`, so a server with either off offers Original only.
 On iPhone and iPad, Emby and Jellyfin accounts allowed to download and transcode playback save the server's playback transcode of `/Videos/{Id}/stream.mp4` (H.264 with its video bitrate capped to the preset, stereo AAC at 128 or 192 kbps on top, in MP4, with a height cap and a fresh play session per request; embedded text subtitles are saved as separate files because the transcode leaves them out) through the background session.
-The response has no length, so progress uses an estimate from the bitrate and runtime and the file's real size is recorded when it finishes; an interrupted transfer restarts unless Apple's downloader has usable resume data.
+The response has no length, so Vivid estimates the size from the bitrate and runtime and records the actual size when the transfer finishes.
+If the runtime is missing or the estimate is too large to store, the size stays unknown until then.
+An interrupted transfer restarts unless Apple's downloader has usable resume data.
 An Emby account that may only use sync transcoding falls back to native conversion: Vivid registers the installation as a sync target, negotiates its advertised options, creates one conversion job per movie or episode, polls until the complete file and its metadata are ready, then downloads `/Sync/JobItems/{Id}/File`.
 Completed transfers retain acknowledgement retries, and offline deletions retain hidden cleanup records.
 Reconciliation discards results after an account/profile generation change. tvOS does not offer downloads.

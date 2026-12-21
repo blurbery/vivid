@@ -454,7 +454,8 @@ Otherwise the detail page shows the highest quality file within the Settings qua
 A part-watched title shows the file it was last played on instead, which only Silo reports.
 A finished or unstarted title has no remembered file, so a better file added to the server since the last viewing is picked up.
 The player follows the same rule with two differences: a start from Continue Watching resumes on the last-played file when the title has one, and with Original, 4K or a capped quality set, any other start takes the best fit for that quality before the last-played file.
-Downloads default to the same file as the detail page.
+For a movie or single episode from Emby or Jellyfin, Auto at Original quality downloads the file shown in Download Options, using the same rule as the detail page.
+Silo chooses the file when Version is Auto.
 
 When playback carries its quality into another load (the next episode, a retry, a seek reload or a renewed or recovered session), it also repeats the bitrate ceiling that playback actually ran with.
 The ceiling is never re-derived from the carried quality's name, which previously turned an uncapped 1080p preference into a 10 Mbps ceiling (and Auto on a 720p file into 2 Mbps) and made the server transcode files it had been sending untouched.
@@ -530,6 +531,8 @@ On iPhone and iPad the detail page's pick clears when the player closes, as its 
 A track switched to in the player stays through quality changes, Silo replans, session renewals and Retry.
 A transcode that carries only the track it was asked for keeps that track through those reloads rather than falling back to the file's first.
 A downloaded file starts with the audio the same rule picks from the tracks it carries, not the track the server had chosen when it was downloaded.
+On iPhone and iPad, a manual audio choice on the detail page carries over to a download only when the file ID matches and the saved copy has that track.
+This applies both when you choose Play Downloaded and when Vivid plays the download automatically because the server is unreachable.
 Emby and Jellyfin progress reports name the playing audio and the viewer's subtitle selection, not the ones the session started with; a skip-back replay's track isn't reported, and an OpenSubtitles file is reported as no subtitles because the server doesn't have it.
 On a transcode, which carries only the audio it was asked for, the audio and any embedded subtitle stay as the session asked; a server subtitle file is still named.
 Volume Boost, Enhanced Dialogue, Night Mode and Audio Delay apply to whichever track plays.

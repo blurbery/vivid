@@ -61,7 +61,7 @@ enum OfflinePlaybackBuilder {
         }
         let prepared = preparedPlayback(
             manifest: manifest, leafId: leafId, mediaURL: mediaURL, sidecars: savedSidecars, resumePosition: position,
-            preferredAudioTrackIndex: preferredAudioTrackIndex,
+            preferredAudioTrackIndex: manifest.mediaFileId == record.mediaFileId ? preferredAudioTrackIndex : nil,
             viewingAudioLanguage: viewingAudioLanguage ?? manifest.seriesId.flatMap {
                 SeriesTrackPreferences.shared.choices(for: seriesProfileID)[$0]?.audio
             },
@@ -105,7 +105,8 @@ enum OfflinePlaybackBuilder {
                 viewing: viewingAudioLanguage, settings: audioLanguage, tracks: tracks
             )
             audioIndex = VividInitialAudioPreference.selectedOrdinal(
-                manual: preferredAudioTrackIndex, tracks: tracks, preferredLanguage: language
+                manual: preferredAudioTrackIndex.flatMap { tracks.indices.contains($0) ? $0 : nil },
+                tracks: tracks, preferredLanguage: language
             )
         } else {
             audioIndex = manifest.selectedAudioTrackIndex

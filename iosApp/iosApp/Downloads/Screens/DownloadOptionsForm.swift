@@ -2,9 +2,18 @@
 import SwiftUI
 
 extension DownloadScreens {
+    /// For an original, Emby and Jellyfin would otherwise take the first
+    /// source. Silo and smaller downloads keep their server choice.
+    static func autoVersion(provider: MediaServerProvider, quality: String, versions: [FileVersion],
+                            lastFileId: Int?, preferredQualityId: String?) -> FileVersion? {
+        guard provider == .emby || provider == .jellyfin, quality == DownloadFormat.original.rawValue else { return nil }
+        return DetailVersionSelection.displayVersion(
+            versions: versions, selectedFileId: nil, lastFileId: lastFileId, preferredQualityId: preferredQualityId
+        )
+    }
+
     /// Download options for one movie or episode: version, quality and the
-    /// Download button. Starting calls `onStart` with the file id (nil for
-    /// Auto) and the quality's raw value.
+    /// Download button. A nil file id leaves the choice to the server.
     struct OptionsSheet: View {
         let title: String
         let versions: [FileVersion]
@@ -96,7 +105,7 @@ extension DownloadScreens {
         private var downloadSection: some View {
             Section {
                 Button {
-                    onStart(isEmbyConversion ? nil : chosenFileId, qualityUsed.rawValue)
+                    onStart(downloadFileId, qualityUsed.rawValue)
                     dismiss()
                 } label: {
                     OptionRow(
@@ -137,6 +146,14 @@ extension DownloadScreens {
                 lastFileId: lastVersionFileId,
                 preferredQualityId: PlayerSettings.shared.preferredQuality
             )
+        }
+
+        private var downloadFileId: Int? {
+            guard !isEmbyConversion else { return nil }
+            return chosenFileId ?? DownloadScreens.autoVersion(
+                provider: MediaServerProvider.active, quality: qualityUsed.rawValue, versions: versions,
+                lastFileId: lastVersionFileId, preferredQualityId: PlayerSettings.shared.preferredQuality
+            )?.fileId
         }
 
         private var versionHeight: Int? {
@@ -194,7 +211,7 @@ extension DownloadScreens {
                     ?? String(localized: "Selected version"))
             }
             if qualityUsed == .original,
-               let estimate = SizeEstimate.make(versions: versions, fileId: chosenFileId) {
+               let estimate = SizeEstimate.make(versions: versions, fileId: downloadFileId) {
                 parts.append(estimate.isRange
                     ? String(localized: "\(estimate.label) depending on server choice")
                     : estimate.label)
@@ -207,7 +224,7 @@ extension DownloadScreens {
             // The quality the download will use: a smaller stored preset the
             // chosen version can't make still downloads the original.
             if !isEmbyConversion, qualityUsed == .original {
-                warning = SizeEstimate.make(versions: versions, fileId: chosenFileId)?
+                warning = SizeEstimate.make(versions: versions, fileId: downloadFileId)?
                     .warning(available: DeviceStorage.read().available)
             }
             let note = offered.count <= 1 ? DownloadScreens.originalOnlyNote : nil
@@ -388,7 +405,19 @@ extension DownloadScreens {
             return String(localized: "File \(String(version.fileId))")
         }
 
+        private var autoVersion: FileVersion? {
+            DownloadScreens.autoVersion(
+                provider: MediaServerProvider.active, quality: storedQuality, versions: versions,
+                lastFileId: lastVersionFileId, preferredQualityId: PlayerSettings.shared.preferredQuality
+            )
+        }
+
         private var autoDetail: String {
+            if let autoVersion {
+                return [DetailPlaybackFormatting.versionPrimaryText(autoVersion),
+                        SizeEstimate.make(versions: versions, fileId: autoVersion.fileId)?.label]
+                    .compactMap { $0 }.joined(separator: " · ")
+            }
             guard let estimate = SizeEstimate.make(versions: versions, fileId: nil) else {
                 return String(localized: "Let the server choose the file")
             }
@@ -399,7 +428,7 @@ extension DownloadScreens {
 
         private var sizeWarning: String? {
             guard storedQuality == DownloadFormat.original.rawValue else { return nil }
-            return SizeEstimate.make(versions: versions, fileId: chosenFileId)?
+            return SizeEstimate.make(versions: versions, fileId: chosenFileId ?? autoVersion?.fileId)?
                 .warning(available: DeviceStorage.read().available)
         }
 

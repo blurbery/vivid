@@ -285,6 +285,7 @@ Live Emby playback with these integrations still needs verification.
 
 Original-file downloads use the existing download manager with native Emby authentication and the server's download policy.
 Their detail-page progress ring, poster artwork and Downloads cards use the shared mobile presentation.
+For a movie or single episode on Auto at Original quality, Vivid requests the media source shown in Download Options, even when Emby lists another source first.
 On iPhone and iPad, an account allowed to download and to transcode playback (`EnableVideoPlaybackTranscoding`, on by default) can also download a smaller file: Vivid saves the server's playback transcode of `/Videos/{Id}/stream.mp4` (H.264 with its video bitrate capped to the chosen preset, stereo AAC at 128 or 192 kbps on top, in MP4, with a height cap) through the background session, so it keeps downloading with the app closed and needs no Emby Premiere.
 An account that may only use sync transcoding falls back to Emby's native conversion jobs, when the service advertises conversion options for this device.
 Emby builds those options from the items being synced and answers `/Sync/Options` with HTTP 500 when no `ItemIds` are named, so registration names the item it will convert and the capability check names one movie or episode from the library.

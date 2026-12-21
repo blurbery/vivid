@@ -394,6 +394,7 @@ final class MobileDetailSession {
                 router.presentOfflinePlayer(
                     downloadId: record.id,
                     contentId: record.leafMediaItemId,
+                    audioTrackIndex: offlineAudioIndex(request, downloadedFileId: record.mediaFileId),
                     startFromBeginning: request.startFromBeginning,
                     resumePosition: request.resumePosition,
                     viewerStart: viewerStart ?? VividPlaybackHold.shared.viewerStamp()
@@ -437,11 +438,22 @@ final class MobileDetailSession {
         )
     }
 
+    /// An ordinal belongs to the file the viewer picked it on. The offline
+    /// builder checks it against the tracks the saved copy actually carries.
+    func offlineAudioIndex(_ request: MobilePlayRequest, downloadedFileId: Int?) -> Int? {
+        let pickedFileId = nextUpDetail?.contentId == request.contentId ? nextUpAudioFileID : movieAudioFileID
+        guard let fileId = request.fileId, fileId == pickedFileId, fileId == downloadedFileId else { return nil }
+        return request.audioTrackIndex
+    }
+
     func playOffline(_ choice: MobileOfflineChoice, router: AppRouter) {
         refreshesWhenPlayerCloses = true
         router.presentOfflinePlayer(
             downloadId: choice.downloadId,
             contentId: choice.leafContentId,
+            audioTrackIndex: offlineAudioIndex(
+                choice.request, downloadedFileId: DownloadManager.shared.record(withId: choice.downloadId)?.mediaFileId
+            ),
             startFromBeginning: choice.request.startFromBeginning,
             resumePosition: choice.request.resumePosition,
             viewerStart: VividPlaybackHold.shared.viewerStamp()

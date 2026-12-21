@@ -103,7 +103,8 @@ Keep looking continues a search that paused after a batch, and Start Over repeat
   The type is semibold in the brightest text level and the genres after it are medium in the quiet facts level; an episode's line is split the same way after the word Episode.
   The overview under it is in the Body level, a step brighter than those facts, as every synopsis on the detail pages is.
   It is set at the heading's own size, 29 points with a 22-point badge, so it reads from across a room.
-  An episode's line keeps its own format: Episode, its episode code, title and runtime, then its content rating, also at 29 points.
+  An episode's line shows Episode, its episode code, title and runtime, then its content rating, also at 29 points.
+  If the server gives no runtime and the duration is missing or too large to express in minutes, the line leaves out the runtime.
   Either line sits in a slot 44 points tall and 900 points wide, the same for every slide, so two genres and a badge fit without shrinking.
   Under them, the item's overview is left-aligned, set at 28 points, 900 points wide and up to three lines.
   A slide with no logo shows its title instead, in up to two lines within the same 900 points.

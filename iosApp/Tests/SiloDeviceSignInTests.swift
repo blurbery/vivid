@@ -379,6 +379,20 @@ final class SiloDeviceSignInTests: XCTestCase {
         }
     }
 
+    func testUnrepresentableTimeLeftRejectsTheReplyBeforePolling() async {
+        let script = Script([])
+        let now = Date(timeIntervalSinceReferenceDate: 0)
+        let request = SiloDeviceSignIn.Request(start: start(expiresIn: .max, from: now), binding: nil)
+        do {
+            _ = try await SiloDeviceSignIn.waitForApproval(request, transport: script.transport, now: { now },
+                                                           sleep: { _ in throw CancellationError() })
+            XCTFail("The reply must be rejected")
+        } catch {
+            XCTAssertEqual(error as? SiloDeviceSignInError, .invalidReply)
+        }
+        XCTAssertTrue(script.polls.isEmpty)
+    }
+
     func testWaitFollowsTheLatestExpiryAndIgnoresTheDeviceClock() async {
         // The server's clock is an hour ahead of this device's. The code
         // lasts 9 seconds, and the second poll moves its expiry 6 seconds on.

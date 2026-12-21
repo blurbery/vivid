@@ -54,7 +54,7 @@ enum StreamedTranscodeDownload {
     static func estimatedBytes(format: DownloadFormat, durationSeconds: Double?) -> Int64? {
         guard let videoKbps = format.targetBitrateKbps, let seconds = durationSeconds, seconds > 0 else { return nil }
         let bytesPerSecond = Double(videoKbps + audioBitrateKbps(format)) * 1000 / 8
-        return Int64(bytesPerSecond * seconds)
+        return Int64(exactly: (bytesPerSecond * seconds).rounded(.towardZero))
     }
 
     // MARK: The stored registration
