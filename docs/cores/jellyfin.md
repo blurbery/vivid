@@ -296,7 +296,7 @@ Jellyfin counts a started episode as unplayed, so Vivid leaves watched and unpla
 This keeps a series on Vivid’s watchlist if Trakt removes it while the viewer has started an episode but finished none.
 A confirmed empty season keeps its zero counts so the spoiler filter skips it.
 When several seasons are partly watched, the series page prefers a regular season over Specials unless a resume point or an episode in progress takes priority.
-Vivid treats an episode that Jellyfin marks as missing, virtual or offline as having no file, even when Jellyfin lists a placeholder media source for it, so Play, Next Up and downloads skip it.
+Vivid treats an episode that Jellyfin marks as missing, virtual or offline as having no file, even when Jellyfin lists a placeholder media source for it, so Play and Next Up skip it.
 Next Up names it when it passes over it; see [Playback](../playback/README.md).
 Episode detail mapping retains watched flags and tick-based resume positions.
 Continue Watching carries the tapped episode ID through the iOS and tvOS season loader.

@@ -148,7 +148,7 @@ When several seasons are partly watched, the series page prefers a regular seaso
 A fractional critic score is left out without losing the detail page or a decimal community score.
 The version summary and player badges match the hero’s 1440P and 8K labels.
 A 2560×1080 ultrawide file remains 1080p.
-Vivid treats an episode that Emby marks as missing, virtual or offline as having no file, even when Emby lists a placeholder media source for it, so Play, Next Up and downloads skip it.
+Vivid treats an episode that Emby marks as missing, virtual or offline as having no file, even when Emby lists a placeholder media source for it, so Play and Next Up skip it.
 Next Up names it when it passes over it; see [Playback](../playback/README.md).
 
 Library browsing and search request card metadata without cast, chapters, taglines, media sources or streams; Home rows add media sources, which carry their own streams, for format badges; detail and playback requests retain the full fields.

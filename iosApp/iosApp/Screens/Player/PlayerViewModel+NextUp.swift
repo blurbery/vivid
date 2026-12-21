@@ -253,7 +253,9 @@ extension PlayerViewModel {
         /// `seasons` when they are already loaded, in order.
         func offer(_ next: EpisodeListItem, seasons: [Season]? = nil) async -> PlayerNextUpEpisode {
             var gap = missing.flatMap { number($0) == number(next) ? nil : $0 }
-            let isNextNumber = next.seasonNumber == playing.seasonNumber && next.episodeNumber <= playing.episodeNumber + 1
+            // A server can send any number, so the addition may not fit.
+            let (nextNumber, overflows) = playing.episodeNumber.addingReportingOverflow(1)
+            let isNextNumber = next.seasonNumber == playing.seasonNumber && (overflows || next.episodeNumber <= nextNumber)
             if gap == nil, playing.seasonNumber > 0, !isNextNumber {
                 gap = await answer(within: missingListLimit) {
                     guard let list = await openMissingList() else { return nil }

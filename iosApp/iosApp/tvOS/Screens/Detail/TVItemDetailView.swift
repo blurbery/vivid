@@ -629,7 +629,7 @@ extension TVItemDetailView {
         let pick = playbackSelection(version: version, current: false)
         navigateToPlayer(
             contentId: episodeId,
-            fileId: pick.fileID,
+            fileId: TVDetailPlaybackRules.playFileID(pick, shown: version),
             audio: pick.audio,
             subtitle: pick.subtitle,
             fromBeginning: fromBeginning,
@@ -707,9 +707,8 @@ extension TVItemDetailView {
             ? nil
             : TVDetailPlaybackRules.resumePosition(episode?.userData?.positionSeconds, duration: episode?.userData?.durationSeconds)
         var version = nextUp.detail?.contentId == episodeId ? nextUpVersion : nil
-        // When the catalogue has no files, resolve version and track picks
-        // against the file shown from the watch cache. Without a pick the
-        // player chooses a file using the quality setting.
+        // When the catalogue has no files, Play uses the file shown from the
+        // watch cache, and track picks are checked against it.
         if version == nil, nextUp.detail == nil || nextUp.detail?.contentId == episodeId,
            let watch: WatchDetail = ResponseCache.shared.get(CacheKey.itemWatchDetail(episodeId)),
            watch.contentId == episodeId, !watch.versions.isEmpty {
@@ -723,7 +722,7 @@ extension TVItemDetailView {
         let pick = playbackSelection(version: version, current: false)
         navigateToPlayer(
             contentId: episodeId,
-            fileId: pick.fileID,
+            fileId: TVDetailPlaybackRules.playFileID(pick, shown: version),
             audio: pick.audio,
             subtitle: pick.subtitle,
             fromBeginning: fromBeginning,

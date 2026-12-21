@@ -795,6 +795,7 @@ Quality badges render from the existing card/catalogue summary during opening, t
 Series and season pages show version, audio and subtitle choices from cached or newly received episode metadata and keep them if the playback request fails.
 The season page can show those choices from the episode's cached playback response alone, even if the catalogue request fails.
 
+Play on a series or season page opens the file the page shows, such as the one a part-watched episode was last played on.
 After playback, the series Play button skips episodes with an empty file list.
 It accepts a listed file even before the air date and checks the date only when the server omits the file list.
 On series and season pages, Resume, the progress bar and Start Over use the same position as playback, past 30 seconds and with more than five seconds left when the duration is known.

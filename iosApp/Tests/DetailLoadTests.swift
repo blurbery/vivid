@@ -296,6 +296,59 @@ final class DetailLoadTests: XCTestCase {
         }
     }
 
+    /// Another episode's watched change that finishes during the load doesn't
+    /// stop the fresh progress being restored when this title's change fails.
+    func testFreshProgressIsRestoredAfterAnUnrelatedWatchedChange() async throws {
+        let id = makeID("movie")
+        let server = DetailTestServer()
+        await server.hold("detail:\(id)")
+        await server.hold("write")
+        var requests = server.requests
+        requests.setWatched = { _, _ in try await server.write() }
+        let model = ItemDetailViewModel(requests: requests)
+        model.detail = try Self.decode(ItemDetail.self, Self.movie(id, title: "Cached", played: false))
+        model.detail?.userData?.positionSeconds = 60
+        let load = Task { await model.loadDetail(contentId: id) }
+        await server.waitForRequests("detail:\(id)", count: 1)
+        // The other change: accepted, and not covering the shown title.
+        model.watchedWriteTurn += 1
+        model.successfulWatchedTurn = model.watchedWriteTurn
+        let write = Task { await model.toggleWatched() }
+        await server.waitForRequests("write", count: 1)
+        await server.answer("detail:\(id)", #"""
+        {"contentId":"\#(id)","type":"movie","title":"Fresh",
+         "userData":{"played":false,"isInProgress":true,"positionSeconds":600}}
+        """#)
+        await load.value
+        await server.fail("write", request: 0, with: URLError(.timedOut))
+        await write.value
+        XCTAssertEqual(model.detail?.userData?.positionSeconds, 600)
+    }
+
+    #if os(tvOS)
+    /// Play on a series or season page opens the file the page shows, not
+    /// the best one for the quality setting.
+    func testAppleTVPlayAsksForTheShownFileWithoutAPick() throws {
+        let item = try Self.decode(ItemDetail.self, #"""
+        {"contentId":"pilot","type":"episode","title":"Pilot",
+         "userData":{"positionSeconds":600,"isInProgress":true,"lastFileId":1},"versions":[
+          {"fileId":1,"resolution":"720p","editionRaw":"Extended"},{"fileId":2,"resolution":"2160p"}
+        ]}
+        """#)
+        let shown = try XCTUnwrap(TVDetailPlaybackRules.effectiveVersion(of: item, filePick: nil))
+        XCTAssertEqual(shown.fileId, 1)
+        let noPick = QueueEditionSelection(selected: nil, version: shown, audio: nil, audioFileID: nil)
+        XCTAssertEqual(TVDetailPlaybackRules.playFileID(noPick, shown: shown), 1)
+
+        let picked = try XCTUnwrap(TVDetailPlaybackRules.effectiveVersion(of: item, filePick: 2))
+        let pick = QueueEditionSelection(selected: 2, version: picked, audio: nil, audioFileID: nil)
+        XCTAssertEqual(TVDetailPlaybackRules.playFileID(pick, shown: picked), 2)
+        XCTAssertNil(TVDetailPlaybackRules.playFileID(
+            QueueEditionSelection(selected: nil, version: nil, audio: nil, audioFileID: nil), shown: nil
+        ))
+    }
+    #endif
+
     func testAFavouriteChangeMadeWhileLoadingIsNotUndoneByTheLoadsAnswers() async throws {
         let id = makeID("movie")
         let server = DetailTestServer()

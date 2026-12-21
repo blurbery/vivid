@@ -26,6 +26,13 @@ enum TVDetailPlaybackRules {
         )
     }
 
+    /// The file Play asks for on a series or season page: the picked one,
+    /// else the one the page shows. The player would otherwise choose by the
+    /// quality setting, which can differ from the file being resumed.
+    static func playFileID(_ pick: QueueEditionSelection, shown: FileVersion?) -> Int? {
+        pick.fileID ?? shown?.fileId
+    }
+
     /// An audio pick survives only as a valid track index of the version.
     static func sanitisedAudio(_ pick: Int?, version: FileVersion?) -> Int? {
         guard let pick, let version else { return nil }

@@ -364,7 +364,7 @@ class ItemDetailViewModel {
         let keepsLeafProgress = successfulLeafWatchedTurn != leafTurnAtStart
             || (isWatchedWritePending && pendingWriteCoversLeaf)
         if keepsLeafProgress, publishTurn == turn, detail?.contentId == contentId, Self.isLeaf(fetched) {
-            if isWatchedWritePending, successfulWatchedTurn == watchedTurnAtStart {
+            if isWatchedWritePending, successfulLeafWatchedTurn == leafTurnAtStart {
                 catalogueDuringWrite = fetched
             }
             fetched.userData = detail?.userData

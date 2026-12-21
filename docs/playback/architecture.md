@@ -679,6 +679,7 @@ Silo, Emby and Jellyfin receive the actual playback position and a separate watc
 Each download keeps its latest position and any watched change still waiting for the server.
 When an offline viewing finishes, Vivid sends the position before marking the title watched.
 If a rewatch starts before the first viewing syncs, Vivid sends the outstanding watched change first so it cannot clear the newer position.
+Silo compares event times, so it still keeps the title watched without that position when both reach it in the same sync.
 If that change fails, both stay queued.
 Once the server accepts that change, a partial rewatch sends only the position.
 For older queued positions without a pending watched flag, Vivid checks the saved completion state.

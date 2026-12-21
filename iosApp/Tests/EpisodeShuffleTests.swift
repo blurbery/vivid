@@ -102,6 +102,20 @@ final class EpisodeShuffleTests: XCTestCase {
         XCTAssertEqual(next?.contentId, "next")
     }
 
+    /// The largest episode number a server can send doesn't crash the check
+    /// for the next one.
+    @MainActor
+    func testAnExtremeEpisodeNumberDoesNotOverflow() async throws {
+        let playing = episode("a", season: 1, number: .max, files: [file])
+        let copy = episode("b", season: 1, number: .max, files: [file])
+        let next = try await PlayerViewModel.resolveNextUpEpisode(
+            contentId: "a", seriesId: "series", seriesTitle: nil, seasonNumber: 1, episodeNumber: .max,
+            fetchSeasons: { _ in [] }, fetchEpisodes: { _, _ in [playing, copy] }
+        )
+        XCTAssertEqual(next?.contentId, "b")
+        XCTAssertNil(next?.missingEpisode)
+    }
+
     @MainActor
     func testNextUpFindsFirstAvailableEpisodeAcrossSeasonBoundary() async throws {
         let season = try JSONDecoder().decode(Season.self, from: Data(#"{"contentId":"s2","seasonNumber":2,"episodeCount":2}"#.utf8))
