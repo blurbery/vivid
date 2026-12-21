@@ -781,7 +781,8 @@ The audio and subtitle selectors remain available; with nothing picked, they sho
 Quality badges render from the existing card/catalogue summary during opening, then use full source-track metadata when available; cached episode playback metadata is read on the first render.
 Series file and audio choices appear from cached or newly received episode metadata without waiting for playback enrichment; a failed enrichment request preserves those choices.
 
-After playback, the series Play button skips missing episodes and episodes that have not aired.
+After playback, the series Play button skips episodes with an empty file list.
+It accepts a listed file even before the air date and checks the date only when the server omits the file list.
 On series and season pages, Resume, the progress bar and Start Over use the same position as playback, past 30 seconds and with more than five seconds left when the duration is known.
 Continue Watching carries the exact season and episode into the detail route.
 That season takes priority over cached progress, and the episode carousel refreshes its selection when the requested episode changes.

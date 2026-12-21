@@ -59,16 +59,35 @@ final class EpisodeShuffleTests: XCTestCase {
         var missing = episode("missing", season: 1, number: 1, files: [])
         missing.userData = LeafItemUserData(played: false)
         missing.userData?.isInProgress = true
-        let future = episode("future", season: 1, number: 2, airDate: "2099-01-01", files: [file])
+        let future = episode("future", season: 1, number: 2, airDate: "2099-01-01", files: nil)
+        let early = episode("early", season: 1, number: 2, airDate: "2099-01-01", files: [file])
+        XCTAssertEqual(EpisodeShuffleQueue.defaultEpisode([missing, early], now: now)?.contentId, "early")
+        XCTAssertFalse(EpisodeShuffleQueue.canQueue(early, now: now))
         let unknown = episode("unknown", season: 1, number: 3, files: nil)
         XCTAssertNil(EpisodeShuffleQueue.defaultEpisode([missing, future], now: now))
         XCTAssertEqual(EpisodeShuffleQueue.defaultEpisode([missing, future, unknown], now: now)?.contentId, "unknown")
     }
 
+    #if os(iOS)
+    @MainActor
+    func testPlayCanWaitForEpisodesButDisablesWhenNoneAreAvailable() {
+        let session = MobileDetailSession()
+        session.model.episodes = [episode("missing", season: 1, number: 1, files: [])]
+        for series in [false, true] {
+            session.model.isLoadingEpisodes = true
+            XCTAssertTrue(session.canPlayEpisode(session.playbackEpisode(isSeries: series)))
+            session.model.isLoadingEpisodes = false
+            XCTAssertFalse(session.canPlayEpisode(session.playbackEpisode(isSeries: series)))
+        }
+        session.model.episodes.append(episode("next", season: 1, number: 2, files: [file]))
+        XCTAssertTrue(session.canPlayEpisode(session.playbackEpisode(isSeries: true)))
+    }
+    #endif
+
     @MainActor
     func testInSeasonNextUpDoesNotNeedAnotherSeasonOrTheSeasonList() async throws {
         let page = [
-            episode("next", season: 1, number: 3, files: [file]),
+            episode("next", season: 1, number: 3, airDate: "2099-01-01", files: [file]),
             episode("current", season: 1, number: 1, files: [file]),
             episode("missing", season: 1, number: 2, files: []),
         ]
@@ -106,7 +125,7 @@ final class EpisodeShuffleTests: XCTestCase {
         var missing = episode("missing", season: 1, number: 2, files: [])
         missing.userData = LeafItemUserData(played: false)
         missing.userData?.isInProgress = true
-        let future = episode("future", season: 1, number: 3, airDate: "2099-01-01", files: [file])
+        let future = episode("future", season: 1, number: 3, airDate: "2099-01-01", files: nil)
         let next = episode("next", season: 1, number: 4, files: [file])
         for active: String? in ["finished", nil] {
             let result = TVDetailPlaybackRules.completionOutcome(

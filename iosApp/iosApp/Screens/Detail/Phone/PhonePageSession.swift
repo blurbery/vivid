@@ -159,13 +159,18 @@ final class MobileDetailSession {
         EpisodeShuffleQueue.defaultEpisode(episodes)
     }
 
+    /// A press while loading is remembered until the episode arrives.
+    func canPlayEpisode(_ episode: EpisodeListItem?) -> Bool {
+        episode != nil || waitingForEpisodes
+    }
+
     /// The episode whose playback options the page loads. The series page
     /// follows the episode the viewer chose; Jellyfin waits for it to load.
     func playbackEpisode(isSeries: Bool) -> EpisodeListItem? {
         let episodes = model.episodes
         guard isSeries, let selectedEpisodeId else { return Self.defaultEpisode(episodes) }
         if let chosen = episodes.first(where: { $0.contentId == selectedEpisodeId }) {
-            return EpisodeShuffleQueue.canQueue(chosen) ? chosen : Self.defaultEpisode(episodes)
+            return EpisodeShuffleQueue.canPlay(chosen) ? chosen : Self.defaultEpisode(episodes)
         }
         return MediaServerProvider.active == .jellyfin ? nil : Self.defaultEpisode(episodes)
     }

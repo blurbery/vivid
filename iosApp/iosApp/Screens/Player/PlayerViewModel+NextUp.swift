@@ -231,7 +231,7 @@ extension PlayerViewModel {
             ?? current.firstIndex(where: { $0.seasonNumber == seasonNumber && $0.episodeNumber == episodeNumber })
         else { return nil }
         let now = Date()
-        if let next = current.dropFirst(index + 1).first(where: { EpisodeShuffleQueue.canQueue($0, now: now) }) {
+        if let next = current.dropFirst(index + 1).first(where: { EpisodeShuffleQueue.canPlay($0, now: now) }) {
             return PlayerNextUpEpisode(episode: next, seriesId: seriesId, seriesTitle: seriesTitle)
         }
 
@@ -240,7 +240,7 @@ extension PlayerViewModel {
         for season in seasons where season.isSpecials != true && season.seasonNumber > seasonNumber {
             try Task.checkCancellation()
             let episodes = ordered(try await fetchEpisodes(seriesId, season.seasonNumber))
-            if let next = episodes.first(where: { EpisodeShuffleQueue.canQueue($0, now: now) }) {
+            if let next = episodes.first(where: { EpisodeShuffleQueue.canPlay($0, now: now) }) {
                 return PlayerNextUpEpisode(episode: next, seriesId: seriesId, seriesTitle: seriesTitle)
             }
         }

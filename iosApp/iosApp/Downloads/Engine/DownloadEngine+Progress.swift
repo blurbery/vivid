@@ -1,6 +1,27 @@
 import Foundation
 
 extension DownloadStoreFile {
+    /// A confirmed detail-page change clears the download's resume point too.
+    /// An offline viewing still waiting to sync owns its position.
+    mutating func applyWatchedChange(_ target: ItemDetailRequests.WatchedTarget, played: Bool) {
+        let pending = Set(progressQueue.map(\.mediaItemId))
+        let now = Date()
+        for record in records.values {
+            let id = record.leafMediaItemId
+            guard !pending.contains(id), var saved = localProgress[id] else { continue }
+            if let seriesId = target.seriesId {
+                guard OfflineNextUp.seriesKey(record) == seriesId,
+                      target.seasonNumber == nil || record.seasonNumber == target.seasonNumber else { continue }
+            } else if id != target.contentId {
+                continue
+            }
+            saved.position = 0
+            saved.completed = played
+            saved.updatedAt = now
+            localProgress[id] = saved
+        }
+    }
+
     /// Replace the position, but keep an unsent completion until the server accepts it.
     /// Returns whether the title became watched locally.
     @discardableResult
@@ -74,6 +95,50 @@ extension DownloadManager {
         guard let identity = await scopeIdentity(), generation == self.generation else { return }
         let batch = file.progressQueue
         let completed = DownloadEngine.ProgressRules.watchedWrites(batch, local: file.localProgress)
+        await Self.sendProgressQueue(
+            batch, completed: completed, isCurrent: { generation == self.generation },
+            readQueue: { self.file.progressQueue },
+            saveQueue: { self.file.progressQueue = $0; self.persist() },
+            markWatched: { try await VividAPI.shared.setWatched(contentId: $0, played: true, expectedAuth: identity) },
+            sendPositions: { try await VividAPI.shared.syncProgressBatch(items: $0, auth: identity) }
+        )
+    }
+
+    static func sendProgressQueue(
+        _ batch: [DownloadEngine.QueuedProgress], completed: Set<String>,
+        isCurrent: @MainActor () -> Bool,
+        readQueue: @MainActor () -> [DownloadEngine.QueuedProgress],
+        saveQueue: @MainActor ([DownloadEngine.QueuedProgress]) -> Void,
+        markWatched: @MainActor (String) async throws -> Void,
+        sendPositions: @MainActor ([SyncProgressItem]) async throws -> [SyncProgressResult]
+    ) async {
+        // Marking watched can reset the server's position. Settle an earlier
+        // viewing first, including legacy events whose viewing is unknown.
+        var blocked = Set<String>()
+        var remaining = completed
+        for event in batch where event.finishedThisViewing != true && event.positionSent != true
+            && completed.contains(event.mediaItemId) {
+            guard isCurrent() else { return }
+            do {
+                try await markWatched(event.mediaItemId)
+            } catch {
+                blocked.insert(event.mediaItemId)
+                continue
+            }
+            guard isCurrent() else { return }
+            remaining.remove(event.mediaItemId)
+            // Save this acknowledgement before attempting the newer stop.
+            // A replacement may already have finished another viewing.
+            var queue = readQueue()
+            if let index = queue.firstIndex(where: { $0.mediaItemId == event.mediaItemId }),
+               queue[index].finishedThisViewing != true {
+                queue[index].needsWatchedWrite = false
+                saveQueue(queue)
+            }
+        }
+        guard isCurrent() else { return }
+        let batch = batch.filter { !blocked.contains($0.mediaItemId) }
+        guard !batch.isEmpty else { return }
         // Emby and Jellyfin turn each into a stop report, so an acknowledged
         // position is never sent again.
         let items = batch.filter { $0.positionSent != true }.map {
@@ -82,29 +147,29 @@ extension DownloadManager {
         }
         let results: [SyncProgressResult]
         do {
-            results = try await VividAPI.shared.syncProgressBatch(items: items, auth: identity)
+            results = items.isEmpty ? [] : try await sendPositions(items)
         } catch {
             return
         }
-        guard generation == self.generation else { return }
+        guard isCurrent() else { return }
         var resultsById: [String: SyncProgressResult] = [:]
         for result in results where resultsById[result.mediaItemId] == nil { resultsById[result.mediaItemId] = result }
         let acknowledged = Set(batch.filter { $0.positionSent == true || resultsById[$0.mediaItemId]?.isOK == true }.map(\.mediaItemId))
         // Position sync alone can't say the credits were reached.
         var watchedFailed: Set<String> = []
-        for id in completed.sorted() where acknowledged.contains(id) {
+        for id in remaining.sorted() where acknowledged.contains(id) {
+            guard isCurrent() else { return }
             do {
-                try await VividAPI.shared.setWatched(contentId: id, played: true, expectedAuth: identity)
+                try await markWatched(id)
             } catch {
                 watchedFailed.insert(id)
             }
         }
-        guard generation == self.generation else { return }
-        file.progressQueue = DownloadEngine.ProgressRules.queueAfterFlush(
-            file.progressQueue, sent: batch, results: resultsById, watchedFailed: watchedFailed,
-            completed: completed, retryLimit: 4
-        )
-        persist()
+        guard isCurrent() else { return }
+        saveQueue(DownloadEngine.ProgressRules.queueAfterFlush(
+            readQueue(), sent: batch, results: resultsById, watchedFailed: watchedFailed,
+            completed: remaining, retryLimit: 4
+        ))
     }
 
     // MARK: Pulling

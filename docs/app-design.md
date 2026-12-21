@@ -894,6 +894,7 @@ Playback readouts remain compact equal-width glass pills.
 Long descriptions open separately.
 On iPhone and iPad, More on a movie or episode offers Play Next, Add to Queue and View Queue.
 On series and season pages, the queue actions apply to the episode on Play.
+On iPhone and iPad, Vivid remembers a press of Play while episodes load and disables Play if none are available once loading finishes.
 Downloads retain their progress rings and main-series artwork.
 Retry states use the shared glass treatment; cancelled or stale detail requests do not flash an error while closing.
 
@@ -1445,6 +1446,7 @@ Once all episodes have loaded, the season’s Watched menu and season chip both 
 If the server refuses the change, the page restores the previous state.
 A season selected while the list refreshes stays selected.
 If a watched change interrupts the first season list request, Vivid fetches the list again when the change finishes.
+This includes a refresh when the page already shows cached seasons but still needs to select one.
 Season and episode pages keep their own season selected.
 If a movie or episode refreshes during a watched change that the server refuses, the page uses the refreshed progress.
 On tvOS, browsing episodes leaves the main resume target unchanged.

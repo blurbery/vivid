@@ -44,8 +44,10 @@ A movie or last episode with a queued successor also opens Next Up when these cr
 Without a queued successor, movies and last episodes keep Skip Credits and automatic skipping, as do credits that stop earlier.
 An episode with no marker has no Skip Credits and shows Next Up before the end according to the Show Next Up setting.
 For streaming playback in episode order, Next Up checks the rest of the current season before requesting later seasons.
-Next Up and the default Play choice on series and season pages skip episodes that have not aired or that the server lists with no files.
-These episodes stay visible in the list.
+Next Up and Play on series and season pages can start an episode as soon as the server lists a file for it, even before its air date.
+They skip episodes with an empty file list and check the air date only when the server omits the list.
+Skipped episodes stay visible in the list.
+Shuffle and Queue still exclude episodes with a future air date.
 Near the end of an episode, Next Up places the continuing 960 × 540-point player preview at the top right and Play Now with a round X along the bottom left.
 Play Now is the detail pages' glass Play pill at its fixed width, and the autoplay countdown remains beside it when active.
 The preview is the Keep Watching control: on Apple TV, moving up from the actions focuses it with a white ring and Select returns to the episode full screen (replaying the last ten seconds if it had ended), or closes the player when there is no playback left to return to.
@@ -90,7 +92,7 @@ Play Next puts the title first and Add to Queue puts it last.
 You can mix movies and episodes and add the same title more than once.
 Next Up leaves queued titles alone during a hold.
 A new queue pick can end the hold, but a pick made before a later hold began stays in the queue if the sheet was still closing in the player.
-Queued audio choices apply only to the file on which you chose them.
+If you switch versions before adding a title to the queue, your audio choice carries over only when exactly one track matches its language and title.
 The queue numbers repeats and shows the selected edition when available.
 Each entry keeps its own audio and subtitle picks for that file, including Subtitles Off and downloaded OpenSubtitles selections.
 Changing the OpenSubtitles key or profile invalidates queued downloads.
@@ -526,7 +528,9 @@ Vivid recognises equivalent language codes such as `en` and `eng` and ignores ca
 If there is no unique match, or a refresh changes the displayed file, the selectors, Play and Queue use the usual audio preferences.
 A manual audio choice carries through autoplay when the language is available and falls back to Settings when it is missing.
 Starting a series afresh uses its saved audio language when available, otherwise Settings.
-On iPhone and iPad the detail page's pick clears when the player closes, as its subtitle pick does; Apple TV keeps both while the page is cached.
+On iPhone and iPad, closing the player clears the detail page’s audio and subtitle picks.
+Apple TV keeps the audio pick on a cached movie page and clears the next episode’s audio and subtitle picks when you return to a series or season page.
+A subtitle track or Off chosen on the Apple TV detail page applies to the next play of that file.
 A track switched to in the player stays through quality changes, Silo replans, session renewals and Retry.
 A transcode that carries only the track it was asked for keeps that track through those reloads rather than falling back to the file's first.
 A downloaded file starts with the audio the same rule picks from the tracks it carries, not the track the server had chosen when it was downloaded.

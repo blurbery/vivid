@@ -544,6 +544,16 @@ final class DetailLoadTests: XCTestCase {
     }
 
     func testWatchedWriteReplacesTheFirstSeasonListBeforeTheOldOneAnswers() async throws {
+        try await checkInterruptedSeasonList(cached: false)
+    }
+
+    #if os(iOS)
+    func testWatchedWriteReplacesARefreshWithCachedSeasonsButNoSelection() async throws {
+        try await checkInterruptedSeasonList(cached: true)
+    }
+    #endif
+
+    private func checkInterruptedSeasonList(cached: Bool) async throws {
         let id = makeID("show")
         let server = DetailTestServer()
         await server.hold("seasons:\(id)")
@@ -553,6 +563,13 @@ final class DetailLoadTests: XCTestCase {
         let model = ItemDetailViewModel(requests: requests)
         model.detail = try Self.decode(ItemDetail.self, Self.series(id))
         model.seriesIdInUse = id
+        if cached {
+            let list = try Self.decode(SeasonsResponse.self, Self.seasons(id, playedSeasons: []))
+            ResponseCache.shared.set(list, for: CacheKey.itemSeasons(id))
+            model.hydrateFromCache(contentId: id)
+            XCTAssertFalse(model.seasons.isEmpty)
+            XCTAssertNil(model.selectedSeason)
+        }
         let original = Task { await model.loadSeasonList(seriesId: id, autoSelect: true, pooled: true) }
         await server.waitForRequests("seasons:\(id)", count: 1)
         let write = Task { await model.toggleWatched() }
