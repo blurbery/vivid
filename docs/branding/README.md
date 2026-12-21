@@ -51,14 +51,14 @@ The stills and Spotlight banners come from an unmodified `main` build signed in 
 Dune: Part Two leads Spotlight, then The Penguin, Jurassic World Rebirth, The Boys, Verity, Superman, F1, Sinners, The Last of Us and Avengers: Doomsday.
 The captures leave out Studios & Networks, Trailers rows (their YouTube thumbnails), photos of real people and private details.
 Avengers: Doomsday's title logo carries a small Marvel Studios mark, kept by choice.
-They live in `website/public/media` as WebP stills and short H.264 clips, and every title shown is listed under Images on this website and in the App Store on the [licences page](https://vividapp.co/licences#website-images), with the note that the artwork belongs to its owners.
+They live in `website/public/media` as WebP stills and a short H.264 clip for iPhone, and every title shown is listed under Images on this website and in the App Store on the [licences page](https://vividapp.co/licences#website-images), with the note that the artwork belongs to its owners.
 Each story's background glow is that capture shrunk to a few pixels, then blurred by the page (or, on phones, in the image itself), so it takes on the colours of the artwork on screen.
 The stand-in server and the demo profile stay on the maintainer's Mac and are never pushed or shipped; the profile is removed from the test simulators after each capture.
-The simulators record Spotlight at only 15 to 30 fps, so for the Spotlight clips a local-only build slows its timings four times, records it, then plays it back at real speed, which gives the clips true 60 fps motion.
-The Apple TV clip and its poster still were recorded this way on 21 December 2026; the iPhone clip and its poster are still the November 2026 captures.
+The Apple TV story opens on a still of Dune: Part Two in Spotlight, so nothing plays behind the pinned scroll and each screen crossfades into the next over one second.
+The iPhone story opens on a Spotlight clip from November 2026: the simulators record Spotlight at only 15 to 30 fps, so its timings were slowed four times in a local-only build, recorded, then played back at real speed, which gives the clip true 60 fps motion.
 The scroll-driven zoom and rise run as CSS scroll-driven animations where Safari and Chrome support them, with the script as the fallback, and phones load glow images with the blur baked in instead of blurring them live.
 On screens wider than a phone, a story's TV starts lower only when its heading would otherwise be covered, such as a large headline in a short window; screens with room keep the designed start.
-Reduced Motion stops the clips, swaps the scroll-driven zoom and rise for a single cut between each story's start and end layouts, and lets the Spotlight banner rows be scrolled by hand instead of drifting.
+Reduced Motion stops the iPhone clip, swaps the scroll-driven zoom and rise for a single cut between each story's start and end layouts, and lets the Spotlight banner rows be scrolled by hand instead of drifting.
 The support, privacy, brand, licences and source code pages share the homepage's dark theme through the same stylesheet.
 The Get Vivid section at the bottom of the homepage uses the approved Glide entrance: two SVG pieces slide into their exact final positions once, then remain still.
 Reduced Motion and image-load failures retain the static logo. iOS and Apple TV use the same Glide timing with vector PDF pieces.
