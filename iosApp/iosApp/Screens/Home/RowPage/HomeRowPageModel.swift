@@ -265,7 +265,8 @@ final class HomeRowPageModel {
                 if added.isEmpty && more { continue }
                 // A server that can't page this row answers an empty first
                 // page. Keep the row's own cards rather than showing nothing.
-                if replacing, added.isEmpty, !items.isEmpty {
+                // A later refresh that comes back empty does empty the page.
+                if replacing, showsSeed, added.isEmpty, !items.isEmpty {
                     hasMore = false
                     return
                 }

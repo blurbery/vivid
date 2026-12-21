@@ -247,6 +247,23 @@ final class HomeRowPageTests: XCTestCase {
         XCTAssertNil(model.error)
     }
 
+    func testARefreshThatComesBackEmptyEmptiesTheLoadedPage() async throws {
+        let request = HomeRowPageRequest(sectionId: "a", sectionType: "continue_watching", title: "A",
+                                         seedItems: try row("a", count: 2).items)
+        var empty = false
+        let model = HomeRowPageModel(request: request, isCurrent: { true }) { _, _ in
+            empty ? .init(items: [], hasMore: false, snapshot: nil)
+                : try .init(items: [self.item("loaded")], hasMore: false, snapshot: nil)
+        }
+        await model.load()
+        XCTAssertEqual(model.items.map(\.contentId), ["loaded"])
+        empty = true
+        await model.refresh()
+        XCTAssertEqual(model.items, [])
+        XCTAssertFalse(model.hasMore)
+        XCTAssertNil(model.error)
+    }
+
     func testCancellationDiscardsAResponseAndAllowsRetry() async throws {
         let request = try XCTUnwrap(HomeRowPageRequest.make(for: row("next_up"), serverID: "emby:1"))
         var calls = 0

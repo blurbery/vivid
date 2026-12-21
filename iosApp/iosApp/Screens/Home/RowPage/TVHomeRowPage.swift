@@ -24,6 +24,10 @@ struct TVHomeRowPage: View {
         )
     }
 
+    private var isPlaybackRow: Bool {
+        section.isContinueWatchingSection || section.sectionType.lowercased() == "next_up"
+    }
+
     private var usesSeriesBackdrops: Bool {
         HomeSeriesBackdrops.applies(toSectionType: section.sectionType)
     }
@@ -41,6 +45,15 @@ struct TVHomeRowPage: View {
             .task {
                 // Returning from detail keeps the loaded pages and scroll position.
                 if !loaded { await load() }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .tvPlaybackStateDidRefresh)) { _ in
+                // Playback finishes, advances or moves titles in these rows.
+                // Only after playback, so marking a title here keeps the grid.
+                guard loaded, isPlaybackRow else { return }
+                Task {
+                    await model.refresh()
+                    if model.error == nil { removed = [] }
+                }
             }
             .task(id: loaded ? pageEnd : nil) {
                 guard loaded, pageEnd == model.items.count, model.hasMore, model.error == nil else { return }
@@ -160,8 +173,7 @@ struct TVHomeRowPage: View {
                 return false
             }
             refreshHome()
-            let removesCompleted = section.isContinueWatchingSection || section.sectionType.lowercased() == "next_up"
-            if played == nil || (played == true && removesCompleted) {
+            if played == nil || (played == true && isPlaybackRow) {
                 removed.insert(item.id)
             }
             return true
