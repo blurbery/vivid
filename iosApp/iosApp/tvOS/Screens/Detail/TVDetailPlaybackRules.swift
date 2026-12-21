@@ -66,6 +66,60 @@ enum TVDetailPlaybackRules {
 
     // MARK: Enrichment and warming
 
+    /// Publish a complete state on every exit, even when the parent load
+    /// reset the selectors while the catalogue request was in flight.
+    static func loadSeasonNextUp(_ episodeId: String, requests: ItemDetailRequests,
+                                 publish: (TVDetailNextUp) -> Void) async {
+        let scope = VividCacheScope.current
+        let key = CacheKey.itemDetail(episodeId)
+        let cached = seasonPlaybackDetail(for: episodeId, cached: ResponseCache.shared.get(key))
+            ?? cachedWatchEpisode(episodeId)
+        publish(TVDetailNextUp(detail: cached, isLoading: true, isLoaded: cached != nil))
+
+        let item = try? await requests.itemDetail(episodeId, false, true)
+        guard !Task.isCancelled, scope == VividCacheScope.current else { return }
+        guard let item, item.contentId == episodeId else {
+            publish(TVDetailNextUp(detail: cached, isLoaded: true))
+            return
+        }
+        if cached == nil, item.versions?.isEmpty == false {
+            publish(TVDetailNextUp(detail: item, isLoaded: true))
+        }
+        let watch = try? await requests.watchDetail(episodeId, true)
+        guard !Task.isCancelled, scope == VividCacheScope.current else { return }
+        var enriched: ItemDetail?
+        if let watch, watch.contentId == episodeId, !watch.versions.isEmpty {
+            ResponseCache.shared.set(watch, for: CacheKey.itemWatchDetail(episodeId))
+            let merged = ItemDetailViewModel.merging(watch, into: item)
+            ResponseCache.shared.set(merged, for: key)
+            enriched = merged
+        }
+        let detail = seasonPlaybackDetail(for: episodeId, enriched: enriched, cached: cached, catalogue: item)
+        publish(TVDetailNextUp(detail: detail, isLoaded: true))
+    }
+
+    /// Focus prefetch can leave just the watch response for this episode.
+    /// This is only for the selectors and never replaces the catalogue entry.
+    private static func cachedWatchEpisode(_ episodeId: String) -> ItemDetail? {
+        guard let watch: WatchDetail = ResponseCache.shared.get(CacheKey.itemWatchDetail(episodeId)),
+              watch.contentId == episodeId, !watch.versions.isEmpty else { return nil }
+        return ItemDetail(
+            contentId: episodeId, type: watch.type, status: nil, title: watch.title, sortTitle: nil,
+            originalTitle: nil, originalLanguage: nil, showStatus: nil, year: watch.year, overview: watch.overview,
+            tagline: nil, runtime: nil, contentRating: nil, genres: nil, ratingTmdb: nil, ratingRtCritic: nil,
+            ratingRtAudience: nil, imdbId: nil, tmdbId: nil, tvdbId: nil, cast: nil, crew: nil, studios: nil,
+            networks: nil, countries: nil, releaseDate: nil, firstAirDate: nil, lastAirDate: nil,
+            posterUrl: nil, posterThumbhash: nil, backdropUrl: nil, backdropThumbhash: nil, logoUrl: nil,
+            seasonCount: nil, seriesId: watch.seriesId, seriesTitle: watch.seriesTitle,
+            seasonNumber: watch.seasonNumber, episodeNumber: watch.episodeNumber, episodeCount: nil,
+            airDate: nil, isSpecials: nil, userData: watch.userData, versions: watch.versions,
+            subtitles: watch.subtitles, intro: watch.intro, credits: watch.credits,
+            effectiveSubtitleMode: watch.effectiveSubtitleMode,
+            effectiveShowForcedSubtitles: watch.effectiveShowForcedSubtitles,
+            effectiveSubtitleTrackSignature: watch.effectiveSubtitleTrackSignature, overlaySummary: nil
+        )
+    }
+
     /// A missing or empty watch response must not clear the season's selectors.
     static func seasonPlaybackDetail(for episodeId: String, enriched: ItemDetail? = nil,
                                      cached: ItemDetail?, catalogue: ItemDetail? = nil) -> ItemDetail? {

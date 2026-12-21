@@ -103,16 +103,10 @@ extension TVMainTabView {
                     hasMore: model.hasMore,
                     onItemTap: { router.navigate(to: .itemDetail(browseItem: $0)) },
                     onNearEnd: { _ in Task { await model.loadMoreIfNeeded() } },
+                    onRetry: model.loadMoreFailed ? { Task { await model.loadMoreIfNeeded(retry: true) } } : nil,
                     fixedColumnCount: VividTheme.Skyline.posterGridColumns
                 )
                 .padding(.horizontal, 80)
-                if model.loadMoreFailed {
-                    Button("Try Again") {
-                        Task { await model.loadMoreIfNeeded(retry: true) }
-                    }
-                    .frame(maxWidth: .infinity)
-                    .focusSection()
-                }
             }
         }
 

@@ -80,7 +80,7 @@ struct MobileMoviePage: View {
 
     // MARK: Hero
 
-    private var heroContent: MobileHeroContent {
+    var heroContent: MobileHeroContent {
         var content = MobileHeroContent(title: detail.title)
         content.seriesTitle = isEpisode ? detail.seriesTitle : nil
         content.logoUrl = isEpisode ? (model.episodeSeriesLogoUrl ?? detail.logoUrl) : detail.logoUrl

@@ -8,6 +8,38 @@ import XCTest
 @MainActor
 final class HomeRowPageTests: XCTestCase {
     #if os(tvOS)
+    func testLandscapeListFailureRollsBackToTheServerValue() {
+        for saved in [true, false] {
+            var toggle = LandscapeListToggle()
+            let first = toggle.toggle(for: "episode", serverValue: saved)
+            XCTAssertEqual(toggle.value(for: "episode", serverValue: saved), !saved)
+            toggle.rollback(first)
+            XCTAssertEqual(toggle.value(for: "episode", serverValue: saved), saved)
+
+            let older = toggle.toggle(for: "episode", serverValue: saved)
+            let newer = toggle.toggle(for: "episode", serverValue: saved)
+            XCTAssertEqual(newer.value, saved)
+            toggle.rollback(older)
+            toggle.rollback(newer)
+            XCTAssertEqual(toggle.value(for: "episode", serverValue: saved), saved)
+        }
+    }
+
+    func testLateLandscapeFailureCannotUndoANewerTapOrAnotherItemsChange() {
+        var toggle = LandscapeListToggle()
+        let original = toggle.toggle(for: "first", serverValue: false)
+        _ = toggle.toggle(for: "first", serverValue: false)
+        let latest = toggle.toggle(for: "first", serverValue: false)
+        toggle.rollback(original)
+        XCTAssertTrue(toggle.value(for: "first", serverValue: false))
+        XCTAssertFalse(toggle.value(for: "second", serverValue: false))
+        let other = toggle.toggle(for: "second", serverValue: false)
+        toggle.rollback(latest)
+        XCTAssertTrue(toggle.value(for: "second", serverValue: false))
+        toggle.rollback(other)
+        XCTAssertFalse(toggle.value(for: "second", serverValue: false))
+    }
+
     func testLandscapeCardPersonalActionsRequireUserStateAndReflectBothLists() throws {
         let unknown = EpisodeThumbCard(item: try item("unknown", type: "episode"), action: {})
         XCTAssertNil(unknown.personalListItems)

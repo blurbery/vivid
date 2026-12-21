@@ -523,6 +523,45 @@ final class DetailLoadTests: XCTestCase {
     }
 
     #if os(tvOS)
+    func testFailedSeasonLoadRestoresSelectorsAfterParentReset() async throws {
+        for watchOnly in [false, true] {
+            let id = makeID("season-start")
+            let json = #"{"contentId":"\#(id)","type":"episode","title":"Pilot","versions":[{"fileId":42}]}"#
+            if watchOnly {
+                ResponseCache.shared.set(try Self.decode(WatchDetail.self, json), for: CacheKey.itemWatchDetail(id))
+            } else {
+                ResponseCache.shared.set(try Self.decode(ItemDetail.self, json), for: CacheKey.itemDetail(id))
+            }
+            let server = DetailTestServer()
+            await server.hold("detail:\(id)")
+            var nextUp = TVDetailNextUp()
+            let load = Task {
+                await TVDetailPlaybackRules.loadSeasonNextUp(id, requests: server.requests) { nextUp = $0 }
+            }
+            await server.waitForRequests("detail:\(id)", count: 1)
+            XCTAssertEqual(nextUp.detail?.versions?.first?.fileId, 42)
+            nextUp = TVDetailNextUp()
+            await server.fail("detail:\(id)", request: 0, with: URLError(.timedOut))
+            await load.value
+            XCTAssertEqual(nextUp.detail?.contentId, id)
+            XCTAssertEqual(nextUp.detail?.versions?.first?.fileId, 42)
+            XCTAssertTrue(nextUp.isLoaded)
+            XCTAssertFalse(nextUp.isLoading)
+            if watchOnly {
+                XCTAssertNil(ResponseCache.shared.get(CacheKey.itemDetail(id), as: ItemDetail.self))
+            }
+        }
+    }
+
+    func testSeasonIgnoresAnotherEpisodesCachedWatchResponse() async throws {
+        let id = makeID("requested")
+        let other = try Self.decode(WatchDetail.self, Self.watch(makeID("other"), fileID: 9))
+        ResponseCache.shared.set(other, for: CacheKey.itemWatchDetail(id))
+        await TVDetailPlaybackRules.loadSeasonNextUp(id, requests: DetailTestServer().requests) { state in
+            XCTAssertNil(state.detail)
+        }
+    }
+
     func testSeasonSelectorsKeepVersionsOnlyForTheRequestedEpisode() throws {
         let id = makeID("episode")
         func detail(_ contentId: String, files: String) throws -> ItemDetail {
@@ -571,6 +610,44 @@ final class DetailLoadTests: XCTestCase {
         XCTAssertTrue(loaded)
         await model.favoriteRefresh?.value
         XCTAssertEqual(model.episodeFavoriteStates["\(id)-s3e2"], true)
+    }
+
+    func testCrossingSeasonsRetainsFavouritesAndAcceptedEditsWithoutRepeatingLookups() async throws {
+        let id = makeID("crossing")
+        let server = DetailTestServer()
+        let model = ItemDetailViewModel(requests: server.requests)
+        model.seriesIdInUse = id
+        let seasons = try Self.decode(SeasonsResponse.self, Self.seasons(id, playedSeasons: [])).seasons
+        let first = try XCTUnwrap(seasons.first { $0.seasonNumber == 1 })
+        let second = try XCTUnwrap(seasons.first { $0.seasonNumber == 2 })
+        for number in [1, 2] {
+            model.episodesBySeason[number] = try Self.decode(EpisodesResponse.self, Self.episodes(id, season: number)).episodes
+            await server.set("favorite:\(id)-s\(number)e1", "true")
+            await server.set("favorite:\(id)-s\(number)e2", "false")
+        }
+
+        await model.selectSeason(first)
+        await model.favoriteRefresh?.value
+        let edited = "\(id)-s1e2"
+        XCTAssertEqual(model.episodeFavoriteStates[edited], false)
+        let saved = await model.setEpisodeFavorite(contentId: edited, isFavorite: true) { target, value in
+            XCTAssertEqual(target, edited)
+            XCTAssertTrue(value)
+        }
+        XCTAssertTrue(saved)
+        await model.selectSeason(second)
+        await model.favoriteRefresh?.value
+        XCTAssertEqual(model.episodeFavoriteStates["\(id)-s1e1"], true)
+        XCTAssertEqual(model.episodeFavoriteStates[edited], true)
+        XCTAssertEqual(model.episodeFavoriteStates["\(id)-s2e2"], false)
+
+        await model.selectSeason(first)
+        XCTAssertNil(model.favoriteRefresh)
+        await model.favoriteRefresh?.value
+        XCTAssertEqual(model.episodeFavoriteStates[edited], true)
+        XCTAssertEqual(model.episodeFavoriteStates["\(id)-s2e1"], true)
+        let reads = await server.log.filter { $0.hasPrefix("favorite:") }
+        XCTAssertEqual(reads.count, 4)
     }
     #endif
 

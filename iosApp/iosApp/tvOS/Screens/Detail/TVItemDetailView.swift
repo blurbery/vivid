@@ -280,7 +280,16 @@ struct TVItemDetailView: View {
             viewModel.jellyfinResumeEpisode = nil
         }
 
-        nextUp = TVDetailNextUp()
+        // The season's task can already have painted its selectors.
+        if viewModel.detail?.type != "season"
+            || nextUp.detail?.contentId != TVDetailPlaybackRules.nextUpEpisode(in: viewModel.episodes)?.contentId {
+            nextUp = TVDetailNextUp()
+        }
+        // The cached model outlives the page. Only a new visit needs fresh flags.
+        if !hasLoadedOnce {
+            viewModel.cancelDeferredEpisodeFavoriteStateRefresh()
+            viewModel.episodeFavoriteStates.removeAll()
+        }
         parentSeries = nil
         failedRedirectId = nil
 
@@ -628,36 +637,8 @@ extension TVItemDetailView {
             clearNextUpPicks()
             return
         }
-        let key = CacheKey.itemDetail(episodeId)
-        let cached = TVDetailPlaybackRules.seasonPlaybackDetail(for: episodeId, cached: ResponseCache.shared.get(key))
-        nextUp = TVDetailNextUp(detail: cached, isLoading: true, isLoaded: cached != nil)
         clearNextUpPicks()
-        let pool = MetadataRequestPool.shared
-        if let item = try? await pool.itemDetail(contentId: episodeId),
-           item.contentId == episodeId {
-            guard !Task.isCancelled else { return }
-            if cached == nil, item.versions?.isEmpty == false {
-                nextUp.detail = item
-                nextUp.isLoaded = true
-                nextUp.isLoading = false
-            }
-            var enriched: ItemDetail?
-            if let watch = try? await pool.watchDetail(contentId: episodeId),
-               watch.contentId == episodeId, !watch.versions.isEmpty {
-                guard !Task.isCancelled else { return }
-                enriched = await TVDetailPlaybackRules.enrich(item, watch: watch)
-            }
-            guard !Task.isCancelled else { return }
-            nextUp.detail = TVDetailPlaybackRules.seasonPlaybackDetail(
-                for: episodeId, enriched: enriched, cached: cached, catalogue: item
-            )
-            if let enriched, enriched.versions?.isEmpty == false {
-                ResponseCache.shared.set(enriched, for: key)
-            }
-        }
-        guard !Task.isCancelled else { return }
-        nextUp.isLoaded = true
-        nextUp.isLoading = false
+        await TVDetailPlaybackRules.loadSeasonNextUp(episodeId, requests: viewModel.requests) { nextUp = $0 }
     }
 
     // MARK: Series page

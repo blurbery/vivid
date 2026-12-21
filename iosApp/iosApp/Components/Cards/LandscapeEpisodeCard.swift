@@ -1,6 +1,34 @@
 import SwiftUI
 
 #if os(tvOS)
+/// One optimistic list change. A reused card or a newer tap supersedes the
+/// request, even if the new value happens to be the same.
+struct LandscapeListToggle {
+    struct Change {
+        let id = UUID()
+        let contentId: String
+        let value: Bool
+    }
+
+    private var current: Change?
+
+    func value(for contentId: String, serverValue: Bool) -> Bool {
+        guard let current, current.contentId == contentId else { return serverValue }
+        return current.value
+    }
+
+    mutating func toggle(for contentId: String, serverValue: Bool) -> Change {
+        let change = Change(contentId: contentId, value: !value(for: contentId, serverValue: serverValue))
+        current = change
+        return change
+    }
+
+    mutating func rollback(_ change: Change) {
+        guard current?.contentId == change.contentId, current?.id == change.id else { return }
+        current = nil
+    }
+}
+
 /// A landscape still for Home rows (Continue Watching, Next Up and episode
 /// rows), with resume progress or runtime status over the artwork.
 struct EpisodeThumbCard: View {
@@ -19,8 +47,8 @@ struct EpisodeThumbCard: View {
     let showsFocusRing: Bool
 
     @State private var watchedOverride: Bool?
-    @State private var favoriteOverride: Bool?
-    @State private var watchlistOverride: Bool?
+    @State private var favoriteToggle = LandscapeListToggle()
+    @State private var watchlistToggle = LandscapeListToggle()
     @FocusState private var isStandaloneFocused: Bool
     @Environment(\.homeCardPresentation) private var homeCardPresentation
     @Environment(\.tvHomeStableRows) private var inHomeRows
@@ -160,8 +188,12 @@ struct EpisodeThumbCard: View {
         .frame(width: size.width)
         .focusSection()
         .onChange(of: item.userState?.played) { watchedOverride = nil }
-        .onChange(of: item.userState?.isFavorite) { favoriteOverride = nil }
-        .onChange(of: item.userState?.inWatchlist) { watchlistOverride = nil }
+        .onChange(of: item.contentId) {
+            favoriteToggle = LandscapeListToggle()
+            watchlistToggle = LandscapeListToggle()
+        }
+        .onChange(of: item.userState?.isFavorite) { favoriteToggle = LandscapeListToggle() }
+        .onChange(of: item.userState?.inWatchlist) { watchlistToggle = LandscapeListToggle() }
         .onChange(of: item.positionSeconds) { watchedOverride = nil }
     }
 
@@ -256,27 +288,28 @@ struct EpisodeThumbCard: View {
 
     var personalListItems: PersonalListMenuItems? {
         guard let state = item.userState else { return nil }
-        let favorite = favoriteOverride ?? state.isFavorite
-        let watchlist = watchlistOverride ?? state.inWatchlist
+        let id = item.contentId
         return PersonalListMenuItems(
-            isFavorite: favorite,
-            inWatchlist: watchlist,
+            isFavorite: favoriteToggle.value(for: id, serverValue: state.isFavorite),
+            inWatchlist: watchlistToggle.value(for: id, serverValue: state.inWatchlist),
             onToggleFavorite: {
-                favoriteOverride = !favorite
+                let change = favoriteToggle.toggle(for: id, serverValue: state.isFavorite)
+                let watchlist = watchlistToggle.value(for: id, serverValue: state.inWatchlist)
                 Task {
                     let saved = await PersonalListSync.setFavorite(
-                        contentId: item.contentId, isFavorite: !favorite, inWatchlist: watchlist
+                        contentId: id, isFavorite: change.value, inWatchlist: watchlist
                     )
-                    if !saved, favoriteOverride == !favorite { favoriteOverride = favorite }
+                    if !saved { favoriteToggle.rollback(change) }
                 }
             },
             onToggleWatchlist: {
-                watchlistOverride = !watchlist
+                let change = watchlistToggle.toggle(for: id, serverValue: state.inWatchlist)
+                let favorite = favoriteToggle.value(for: id, serverValue: state.isFavorite)
                 Task {
                     let saved = await PersonalListSync.setWatchlist(
-                        contentId: item.contentId, isFavorite: favorite, inWatchlist: !watchlist
+                        contentId: id, isFavorite: favorite, inWatchlist: change.value
                     )
-                    if !saved, watchlistOverride == !watchlist { watchlistOverride = watchlist }
+                    if !saved { watchlistToggle.rollback(change) }
                 }
             }
         )

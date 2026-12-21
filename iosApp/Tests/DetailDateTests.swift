@@ -33,17 +33,27 @@ final class DetailDateTests: XCTestCase {
     }
 
     @MainActor
-    func testTabletHeroDateUsesEpisodeAirDateOrYearWithoutDuplicatingRuntime() throws {
-        func dateFacts(_ type: String, airDate: String) throws -> [String] {
+    func testTabletHeroShowsTheAirDateOrYearThenTheSelectedCutsRuntimeAndEdition() throws {
+        func facts(_ type: String, airDate: String, year: Int? = 2023, file: Int = 2) throws -> [String] {
             let json = """
-            {"contentId":"test","type":"\(type)","title":"Test","airDate":"\(airDate)","year":2023,"runtime":50}
+            {"contentId":"test","type":"\(type)","title":"Test","airDate":"\(airDate)",
+             "year":\(year.map(String.init) ?? "null"),"runtime":50,
+             "versions":[{"fileId":1,"duration":3000,"editionRaw":"Original"},
+                         {"fileId":2,"duration":3300,"editionRaw":"Extended"}]}
             """
             let detail = try JSONDecoder().decode(ItemDetail.self, from: Data(json.utf8))
-            return MobileHeroRules.movieFacts(detail, runtime: 0)
+            let session = MobileDetailSession()
+            session.movieVersionId = file
+            return MobileMoviePage(
+                contentId: detail.contentId, detail: detail, session: session, scrollState: PhoneDetailScrollState(),
+                navigation: MobileDetailNavigation(openPerson: { _ in }, openItem: { _ in })
+            ).heroContent.releaseFacts
         }
         let day = Date(timeIntervalSince1970: 1_714_521_600)
-        XCTAssertEqual(try dateFacts("episode", airDate: "2024-05-01"), [formatter(.medium).string(from: day)])
-        XCTAssertEqual(try dateFacts("episode", airDate: " "), ["2023"])
-        XCTAssertEqual(try dateFacts("movie", airDate: "2024-05-01"), ["2023"])
+        XCTAssertEqual(try facts("episode", airDate: "2024-05-01"), [formatter(.medium).string(from: day), "55m", "Extended"])
+        XCTAssertEqual(try facts("episode", airDate: " ", file: 1), ["2023", "50m", "Original"])
+        XCTAssertEqual(try facts("movie", airDate: "2024-05-01"), ["2023", "55m", "Extended"])
+        XCTAssertEqual(try facts("movie", airDate: "", year: nil), ["55m", "Extended"])
+        XCTAssertEqual(try facts("movie", airDate: "", year: 0), ["55m", "Extended"])
     }
 }

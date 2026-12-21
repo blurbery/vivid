@@ -337,12 +337,17 @@ extension ItemDetailViewModel {
 
     /// Favourites or unfavourites one episode (or the page's own title).
     /// Nothing changes on screen until the server accepts it.
-    func setEpisodeFavorite(contentId: String, isFavorite: Bool) async -> Bool {
+    func setEpisodeFavorite(
+        contentId: String, isFavorite: Bool,
+        save: @MainActor (String, Bool) async throws -> Void = { try await VividAPI.shared.toggleFavorite(contentId: $0, isFavorite: $1) }
+    ) async -> Bool {
+        let scope = VividCacheScope.current
         do {
-            try await VividAPI.shared.toggleFavorite(contentId: contentId, isFavorite: isFavorite)
+            try await save(contentId, isFavorite)
         } catch {
             return false
         }
+        guard scope == VividCacheScope.current else { return false }
         if contentId == detail?.contentId {
             localChangeTurn += 1
             self.isFavorite = isFavorite
@@ -358,28 +363,34 @@ extension ItemDetailViewModel {
     }
 
     /// Refreshes the shown episodes' favourite flags shortly after a page
-    /// settles, at low priority: asks the server about each episode, six at
+    /// settles, at low priority: asks only about unknown episodes, six at
     /// a time, and publishes the answers if the same episodes are still
     /// shown. A flag changed here since the refresh began keeps its local
     /// value. The task re-reads its weak reference after every wait, so a
     /// model that has gone away stops it.
     private func scheduleEpisodeFavoriteRefresh(page: [EpisodeListItem], turn: Int) {
         cancelDeferredEpisodeFavoriteStateRefresh()
-        guard !page.isEmpty else { return }
-        let ids = page.map(\.contentId)
+        let pageIDs = page.map(\.contentId)
+        // The continuous shelf keeps every season mounted. A successful
+        // local edit is already the server's answer for this visit.
+        guard pageIDs.contains(where: { episodeFavoriteStates[$0] == nil }) else { return }
+        let scope = VividCacheScope.current
         let isFavorite = requests.isFavorite
         favoriteRefresh = Task(priority: .utility) { [weak self] in
             try? await Task.sleep(for: .milliseconds(1_100))
             guard !Task.isCancelled, let start = self?.beginEpisodeFavoriteRefresh(episodeTurn: turn) else { return }
+            let ids = pageIDs.filter { self?.episodeFavoriteStates[$0] == nil }
             var answers: [String: Bool] = [:]
             for batchStart in stride(from: 0, to: ids.count, by: 6) {
-                guard !Task.isCancelled, self?.favoriteRefreshTurn == start.refreshTurn else { return }
+                guard !Task.isCancelled, self?.favoriteRefreshTurn == start.refreshTurn,
+                      scope == VividCacheScope.current else { return }
                 let batch = Array(ids[batchStart..<min(batchStart + 6, ids.count)])
                 let batchAnswers = await ItemDetailViewModel.favoriteAnswers(for: batch, isFavorite: isFavorite)
                 answers.merge(batchAnswers) { _, new in new }
                 guard !Task.isCancelled, self?.favoriteRefreshTurn == start.refreshTurn else { return }
             }
-            self?.publishEpisodeFavoriteStates(answers, queried: ids, refreshTurn: start.refreshTurn,
+            guard scope == VividCacheScope.current else { return }
+            self?.publishEpisodeFavoriteStates(answers, pageIDs: pageIDs, refreshTurn: start.refreshTurn,
                                                editsAtStart: start.edits)
             guard !Task.isCancelled, self?.episodeTurn == turn else { return }
             self?.favoriteRefresh = nil
@@ -413,11 +424,11 @@ extension ItemDetailViewModel {
 
     /// Publishes a refresh's answers if its turn is still the newest and the
     /// same episodes are shown.
-    private func publishEpisodeFavoriteStates(_ answers: [String: Bool], queried ids: [String],
+    private func publishEpisodeFavoriteStates(_ answers: [String: Bool], pageIDs: [String],
                                               refreshTurn: Int, editsAtStart: [String: Int]) {
         let shown = Set(episodes.map(\.contentId))
-        guard favoriteRefreshTurn == refreshTurn, shown == Set(ids) else { return }
-        var states = episodeFavoriteStates.filter { shown.contains($0.key) }
+        guard favoriteRefreshTurn == refreshTurn, shown == Set(pageIDs) else { return }
+        var states = episodeFavoriteStates
         for (id, value) in answers where episodeFavoriteEdits[id, default: 0] == editsAtStart[id, default: 0] {
             states[id] = value
         }

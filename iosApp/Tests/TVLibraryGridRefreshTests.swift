@@ -211,5 +211,26 @@ final class TVLibraryGridRefreshTests: XCTestCase {
         XCTAssertFalse(model.isRefreshing)
         XCTAssertFalse(model.isLoading)
     }
+
+    func testSortAndFilterChangesClearALaterPageFailure() async throws {
+        let first = try page(["a"], hasMore: true)
+        let model = TVLibraryGridViewModel(libraryId: library(990_504), libraryType: "movies") { query in
+            if query["offset"] == "0" { return first }
+            throw URLError(.timedOut)
+        }
+        await model.loadInitial()
+        await model.loadMoreIfNeeded()
+        XCTAssertTrue(model.loadMoreFailed)
+        await model.setSort(.year)
+        XCTAssertFalse(model.loadMoreFailed)
+
+        await model.loadMoreIfNeeded()
+        XCTAssertTrue(model.loadMoreFailed)
+        var filter = model.filter
+        filter.genres = ["Comedy"]
+        await model.applyFilter(filter)
+        XCTAssertFalse(model.loadMoreFailed)
+        XCTAssertEqual(model.items.map(\.contentId), ["a"])
+    }
 }
 #endif
