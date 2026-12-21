@@ -44,6 +44,13 @@ struct LandscapeListToggle {
         accepted = change
     }
 
+    /// The server sent a new value. The tap order carries on, so a late
+    /// reply to an earlier tap still can't replace a newer one.
+    mutating func serverValueChanged() {
+        current = nil
+        accepted = nil
+    }
+
     mutating func rollback(_ change: Change) {
         guard current?.contentId == change.contentId, current?.id == change.id else { return }
         current = nil
@@ -213,8 +220,8 @@ struct EpisodeThumbCard: View {
             favoriteToggle = LandscapeListToggle()
             watchlistToggle = LandscapeListToggle()
         }
-        .onChange(of: item.userState?.isFavorite) { favoriteToggle = LandscapeListToggle() }
-        .onChange(of: item.userState?.inWatchlist) { watchlistToggle = LandscapeListToggle() }
+        .onChange(of: item.userState?.isFavorite) { favoriteToggle.serverValueChanged() }
+        .onChange(of: item.userState?.inWatchlist) { watchlistToggle.serverValueChanged() }
         .onChange(of: item.positionSeconds) { watchedOverride = nil }
     }
 
@@ -316,24 +323,33 @@ struct EpisodeThumbCard: View {
             onToggleFavorite: {
                 let change = favoriteToggle.toggle(for: id, serverValue: state.isFavorite)
                 let watchlist = watchlistToggle.confirmedValue(for: id, serverValue: state.inWatchlist)
+                // The save belongs to the profile that tapped: a switch
+                // before it starts drops it, and one before it finishes keeps
+                // it out of the next profile's cache.
+                let scope = VividCacheScope.current
                 Task {
-                    // The save belongs to this profile: a switch before it
-                    // finishes keeps it out of the next profile's cache.
-                    let auth = await TokenStore.shared.captureOrdinaryRequestAuth()
-                    let saved = await PersonalListSync.setFavorite(
-                        contentId: id, isFavorite: change.value, inWatchlist: watchlist, expectedAuth: auth
-                    )
+                    let saved = await PersonalListSync.inOrder(contentId: id, list: .favorites) {
+                        let auth = await TokenStore.shared.captureOrdinaryRequestAuth()
+                        guard scope == VividCacheScope.current else { return false }
+                        return await PersonalListSync.setFavorite(
+                            contentId: id, isFavorite: change.value, inWatchlist: watchlist, expectedAuth: auth
+                        )
+                    }
                     if saved { favoriteToggle.confirm(change) } else { favoriteToggle.rollback(change) }
                 }
             },
             onToggleWatchlist: {
                 let change = watchlistToggle.toggle(for: id, serverValue: state.inWatchlist)
                 let favorite = favoriteToggle.confirmedValue(for: id, serverValue: state.isFavorite)
+                let scope = VividCacheScope.current
                 Task {
-                    let auth = await TokenStore.shared.captureOrdinaryRequestAuth()
-                    let saved = await PersonalListSync.setWatchlist(
-                        contentId: id, isFavorite: favorite, inWatchlist: change.value, expectedAuth: auth
-                    )
+                    let saved = await PersonalListSync.inOrder(contentId: id, list: .watchlist) {
+                        let auth = await TokenStore.shared.captureOrdinaryRequestAuth()
+                        guard scope == VividCacheScope.current else { return false }
+                        return await PersonalListSync.setWatchlist(
+                            contentId: id, isFavorite: favorite, inWatchlist: change.value, expectedAuth: auth
+                        )
+                    }
                     if saved { watchlistToggle.confirm(change) } else { watchlistToggle.rollback(change) }
                 }
             }

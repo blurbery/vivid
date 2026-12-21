@@ -51,6 +51,52 @@ final class HomeRowPageTests: XCTestCase {
         XCTAssertFalse(ordered.value(for: "episode", serverValue: false))
     }
 
+    /// A refresh between two taps doesn't restart the order, so the first
+    /// tap's late reply still loses to the second's.
+    func testLandscapeTapOrderSurvivesARefreshedServerValue() {
+        var toggle = LandscapeListToggle()
+        let add = toggle.toggle(for: "episode", serverValue: false)
+        toggle.serverValueChanged()
+        XCTAssertTrue(toggle.value(for: "episode", serverValue: true))
+        let remove = toggle.toggle(for: "episode", serverValue: true)
+        toggle.confirm(remove)
+        toggle.confirm(add)
+        XCTAssertFalse(toggle.confirmedValue(for: "episode", serverValue: true))
+    }
+
+    @MainActor
+    func testOneItemsSavesToAListRunInTheOrderAsked() async {
+        var log: [String] = []
+        let (gate, release) = AsyncStream.makeStream(of: Void.self)
+        let add = Task { @MainActor in
+            await PersonalListSync.inOrder(contentId: "episode", list: .favorites) {
+                log.append("add starts")
+                for await _ in gate { break }
+                log.append("add ends")
+                return true
+            }
+        }
+        while log.isEmpty { await Task.yield() }
+        let remove = Task { @MainActor in
+            await PersonalListSync.inOrder(contentId: "episode", list: .favorites) {
+                log.append("remove")
+                return false
+            }
+        }
+        // The other list doesn't wait.
+        let watchlist = await PersonalListSync.inOrder(contentId: "episode", list: .watchlist) {
+            log.append("watchlist")
+            return true
+        }
+        XCTAssertTrue(watchlist)
+        XCTAssertEqual(log, ["add starts", "watchlist"])
+        release.yield()
+        let results = await (add.value, remove.value)
+        XCTAssertTrue(results.0)
+        XCTAssertFalse(results.1)
+        XCTAssertEqual(log, ["add starts", "watchlist", "add ends", "remove"])
+    }
+
     func testLateLandscapeFailureCannotUndoANewerTapOrAnotherItemsChange() {
         var toggle = LandscapeListToggle()
         let original = toggle.toggle(for: "first", serverValue: false)
