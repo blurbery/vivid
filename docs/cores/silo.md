@@ -16,7 +16,7 @@ Silo is one of the implemented server connections, alongside Emby and Jellyfin.
 Silo decides whether Next Up episodes join its Continue Watching section from the profile's `ui.next_up_mode` setting (`combined`, the default, or `separate`), when it builds Home.
 Vivid reads that setting from the server for each server and profile, and never changes it.
 Unlike Vivid's other `ui.*` settings for Silo, it isn't kept on the device or synced through iCloud.
-When Silo already combines the rows, **Combine Next Up with Continue Watching** in Settings → Home shows as on and can't be changed, with a note that the server already does it.
+When Silo already combines the rows, **Combine Next Up with Continue Watching** in Settings > Home shows as on and can't be changed, with a note that the server already does it.
 When Silo keeps them separate, the switch is Vivid's own, saved with the Home layout for that server and profile: Vivid merges Silo's Continue Watching and Next Up rows itself, as it does for Emby and Jellyfin, and [See All](../server-connections.md#see-all-on-home) pages Continue Watching, then Silo's Next Up section.
 
 ## Server ownership
