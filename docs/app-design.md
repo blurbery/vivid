@@ -218,7 +218,12 @@ Each has one round glass X at the top left.
 Dragging down closes Search or the Settings overview; Settings subpages keep their own back navigation.
 Both pages remain portrait on iPhone. iPad Search and Settings support portrait and landscape.
 On the iPhone Duo the X moves to the side strip or the top corner, and the inner screen rotates in both pages; see [iPhone Duo](#iphone-duo).
-Search opens its keyboard only after the search bar is tapped and resigns it as dismissal begins.
+Tapping the search field opens the keyboard.
+Search also opens it automatically on a half-folded iPhone Duo in portrait.
+In Search and Settings, tapping empty space in the list, dragging the list or pressing Search on the keyboard hides it without clearing the query.
+Dragging works even when all the results fit on one screen or there are no matches.
+Clear removes the query and leaves the field ready for typing.
+Closing Search hides the keyboard as the page starts to slide down.
 While the field is empty, the profile's [recent searches](server-connections.md#recent-searches) show as a row of chips with a bin at the top of the page (wrapping onto centred lines on the iPhone Duo), where the result tabs appear once something is typed.
 Movie and series results open above the retained search page, as full-screen pages on iPhone and iPad.
 People whose names match show in a [People row](server-connections.md#people) above the results, under the type tabs, on the same cards and heading as a title's Cast & Crew rail, and a person opens their person page inside Search.
@@ -1041,7 +1046,6 @@ The minimised corner tab bar and the platter glass, both first made for the Duo,
   The cover is too narrow for that, so there the field and the tabs stay beside the strip, in line with the results.
   The recent searches and the bin wrap onto as many centred lines as they need instead of scrolling sideways.
   Before anything is typed, the Search Vivid prompt is centred in the room under the recent searches and above the keyboard; when a full history leaves too little room on the cover, the prompt is left out.
-  Scrolling the results, or tapping the empty page, puts the keyboard away.
   My Requests is a second glass circle next to the X, under it in the strip and beside it in portrait, where the keyboard never covers it and it stays in reach while results are showing; the Duo's page has no My Requests button of its own.
   Beside the strip the type tabs stand at the bottom, 8 points above the keyboard while it's up.
   My Requests has no navigation bar on the Duo either: its title stands on the same line, centred like Search's field, and on the inner screen its No requests yet, loading and error messages are centred on the whole screen.

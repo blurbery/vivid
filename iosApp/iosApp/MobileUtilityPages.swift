@@ -4,6 +4,25 @@ import UIKit
 #endif
 
 #if os(iOS)
+extension View {
+    /// Let a drag dismiss the keyboard even when all the results fit.
+    /// The tap area includes the space below a short list.
+    func dismissesSearchKeyboard(
+        _ focus: FocusState<Bool>.Binding,
+        restingBounce: ScrollBounceBehavior = .automatic
+    ) -> some View {
+        scrollBounceBehavior(focus.wrappedValue ? .always : restingBounce, axes: .vertical)
+            .scrollDismissesKeyboard(.immediately)
+            .onScrollPhaseChange { _, phase in
+                // With a hardware keyboard, hiding the software keyboard
+                // alone can leave the field editing.
+                if phase == .interacting { focus.wrappedValue = false }
+            }
+            .contentShape(Rectangle())
+            .onTapGesture { focus.wrappedValue = false }
+    }
+}
+
 struct MobileSearchPage: View {
     @State private var searchRouter = AppRouter()
     @Namespace private var zoomNamespace
