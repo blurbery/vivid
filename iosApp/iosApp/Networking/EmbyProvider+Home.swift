@@ -127,6 +127,16 @@ extension EmbyAdapter {
         return ["sections": try await fetchHomeSections(requests)]
     }
 
+    /// Whether Emby itself puts Next Up inside Continue Watching. The older
+    /// Home asks Resume to include Next Up when Next Up isn't one of the
+    /// user's own Home sections. Server-defined Home sections give no such
+    /// signal, so they report separate rows.
+    func serverCombinesNextUp() async throws -> Bool {
+        guard !Self.usesServerHomeSections(version: try await serverVersion()) else { return false }
+        let types = try await legacyHomeTypes()
+        return types.contains("resume") && !types.contains("nextup")
+    }
+
     private func legacyHomeTypes() async throws -> [String] {
         let settings: [String: Any]
         do {

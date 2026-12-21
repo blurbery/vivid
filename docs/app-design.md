@@ -672,7 +672,8 @@ On a Silo profile whose server takes requests itself, a line under the Seerr con
 General contains Language, Posters and Tab Bar.
 Apple TV adds Appearance with Theme Mode after Language.
 On iPhone and iPad, General also has a Notifications group with New Episode Alerts and Request Alerts, followed by iPhone Search or iPad Search.
-Home contains Spotlight, Home Sections, Studios & Networks, Collections and, on Emby and Jellyfin, Combine Next Up with Continue Watching, then a Storage group with Home Cache.
+Home contains Spotlight, Home Sections, Studios & Networks, Collections and Combine Next Up with Continue Watching, then a Storage group with Home Cache.
+Combine Next Up with Continue Watching shows as on and locked, with a note, when the server already shows Next Up in Continue Watching (Silo's profile setting, or an older Emby Home); otherwise it's Vivid's own switch for that server and profile.
 The Spotlight row shows Automatic until a choice is saved, Off when no rows are chosen, or how many of its three places are used; Home Sections shows how many of the 12 rows are on.
 Plugins contains TMDb (trailers, ratings, Studios & Networks, collection rows, the Calendar's Trending and any air dates TVmaze doesn't have), OpenSubtitles, then a Watchlists group with MDBList completed-watch export and two-way watchlist settings, Simkl sign-in, completed-watch export and Plan to Watch settings (shown only in builds with Vivid's Simkl registration), and Trakt sign-in, completed-watch export and watchlist settings (shown only in builds with Vivid's Trakt registration).
 

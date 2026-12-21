@@ -1636,6 +1636,10 @@ struct UpdateUserCollectionGroupBody: Encodable {
 // MARK: - Settings (generic key/value)
 
 /// Generic user-setting envelope returned by `GET /api/v1/settings/{key}`.
+struct HomeNextUpModeResponse: Codable {
+    let combined: Bool
+}
+
 struct SettingEntryResponse: Codable {
     let key: String
     let value: String

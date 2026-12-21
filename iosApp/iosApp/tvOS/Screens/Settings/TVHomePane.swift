@@ -13,6 +13,7 @@ extension TVSettingsView {
         @State private var collections = HomeCollectionsStore.shared
         @State private var tmdb = TVTMDbStore.shared
         @State private var registry = ServerRegistry.shared
+        @State private var nextUp = ServerNextUpMode.shared
         @State private var showsHomeScreen = false
         @State private var showsStudios = false
         @State private var showsHomeSections = false
@@ -50,15 +51,16 @@ extension TVSettingsView {
                     }
                     .buttonStyle(TVSettingsPaneRowStyle())
                     .focused(focus, equals: .collections)
-                    if provider == .emby {
-                        TVSettingsToggleRow(title: "Combine Next Up with Continue Watching", isOn: sections.combineEmbyNextUp,
+                    if nextUp.serverCombines == true {
+                        // The server already merges them, so Vivid's switch is moot.
+                        TVSettingsToggleRow(title: "Combine Next Up with Continue Watching", isOn: true,
+                                            detail: "Your server already shows Next Up in Continue Watching.") {}
+                            .disabled(true)
+                    } else {
+                        TVSettingsToggleRow(title: "Combine Next Up with Continue Watching",
+                                            isOn: sections.combinesNextUp(for: provider),
                                             detail: "Show one row instead of two.") {
-                            sections.setCombineEmbyNextUp(!sections.combineEmbyNextUp)
-                        }
-                    } else if provider == .jellyfin {
-                        TVSettingsToggleRow(title: "Combine Next Up with Continue Watching", isOn: sections.combineJellyfinNextUp,
-                                            detail: "Show one row instead of two.") {
-                            sections.setCombineJellyfinNextUp(!sections.combineJellyfinNextUp)
+                            sections.setCombineNextUp(!sections.combinesNextUp(for: provider), for: provider)
                         }
                     }
                 }
@@ -89,6 +91,7 @@ extension TVSettingsView {
                 sections.refresh()
                 collections.refresh()
             }
+            .task(id: registry.activeServerId) { await nextUp.refresh() }
         }
     }
 }

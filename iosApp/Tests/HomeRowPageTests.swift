@@ -80,12 +80,28 @@ final class HomeRowPageTests: XCTestCase {
             }
             // Merged, Home shows one Continue Watching row.
             let merged = try XCTUnwrap(HomeRowPageRequest.make(for: row("continue_watching"), serverID: server, combined: true))
-            XCTAssertEqual(merged.source, .combined)
+            XCTAssertEqual(merged.source, .combined(nextUp: "next_up"))
             XCTAssertNil(HomeRowPageRequest.make(for: try row("next_up"), serverID: server, combined: true))
         }
         let modern = try row("server-row", type: "continue_watching")
         XCTAssertNotNil(HomeRowPageRequest.make(for: modern, serverID: "emby:1"))
         XCTAssertNil(HomeRowPageRequest.make(for: modern, serverID: "jellyfin:1"))
+    }
+
+    func testSilosMergedRowPagesItsOwnSections() throws {
+        // Vivid merges Silo's rows only when Silo keeps them separate, and
+        // pages Silo's own Next Up section after Continue Watching.
+        let merged = try row("silo-resume", type: "continue_watching")
+        let request = try XCTUnwrap(HomeRowPageRequest.make(
+            for: merged, serverID: "silo", combined: true, nextUpID: "silo-next"
+        ))
+        XCTAssertEqual(request.source, .combined(nextUp: "silo-next"))
+        XCTAssertEqual(request.query(section: "silo-next", offset: 0, snapshot: nil)["section_id"], "silo-next")
+        // Without a Next Up section there is nothing to merge.
+        XCTAssertEqual(try HomeRowPageRequest.make(for: merged, serverID: "silo", combined: true, nextUpID: nil)?.source,
+                       .section)
+        XCTAssertEqual(try HomeRowPageRequest.make(for: row("silo-next", type: "next_up"), serverID: "silo",
+                                                   combined: true, nextUpID: "silo-next")?.source, .section)
     }
 
     func testSiloSectionsUseTheProfilesCatalogueWindow() throws {
@@ -202,7 +218,7 @@ final class HomeRowPageTests: XCTestCase {
             }
         }
         let request = HomeRowPageRequest(sectionId: "resume-row", sectionType: "continue_watching", title: "A",
-                                         seedItems: [], source: .combined)
+                                         seedItems: [], source: .combined(nextUp: "next_up"))
         let model = HomeRowPageModel(request: request, isCurrent: { true }, fetch: pages.fetch)
         await model.load()
         XCTAssertEqual(model.items.map(\.contentId), ["r1", "r2"])

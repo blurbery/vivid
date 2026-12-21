@@ -28,6 +28,8 @@ extension EmbyAdapter {
             return ["profiles": [profile]]
         case "/api/v1/home/sections":
             return try await home()
+        case "/api/v1/home/next_up_mode":
+            return ["combined": try await serverCombinesNextUp()]
         default:
             break
         }

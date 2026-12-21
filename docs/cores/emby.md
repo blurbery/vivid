@@ -335,6 +335,8 @@ See [plugin behaviour and import safeguards](../server-connections.md#plugins-on
 Collection editing, realtime events and other unmapped features must not be advertised as complete.
 
 In Settings → Home, **Combine Next Up with Continue Watching** puts Emby resume items first, followed by Next Up episodes without duplicate content IDs.
+Before Emby 4.10.0.4, when Next Up isn't one of the user's own Home sections but Resume is, Emby already includes Next Up in Resume; Vivid reads that from the user's Home settings and shows the switch as on and locked.
+Server-defined Home sections give no such signal, so on newer servers the switch stays Vivid's own.
 The combined row is titled Continue Watching and replaces the separate Next Up row while enabled.
 This Vivid setting is saved per server/profile, participates in the existing private iCloud preference sync, defaults to off and is available for Emby on iPhone, iPad and Apple TV.
 Jellyfin has a separate provider-scoped preference for the same combined-row behaviour.
