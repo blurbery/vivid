@@ -575,10 +575,10 @@ The preview has a bright edge and a deep shadow so it stands off the artwork.
 The updated menus were device-tested on iPhone 16 Pro Max. iPad layout and route-specific PiP/AirPlay operation have not been separately verified for this change.
 The AirPlay video hand-off was checked on an iPhone with an Apple TV 4K and in Xcode's CarPlay Simulator; a real car hasn't been tried.
 
-Emby and Jellyfin have separate Combine Continue Watching and Next Up preferences.
+Silo, Emby and Jellyfin each have their own Combine Continue Watching and Next Up preference, saved per server and profile.
+When the server already shows Next Up in Continue Watching (Silo's profile setting, or an older Emby Home layout), the switch is on and locked.
 When enabled, Home retains resume metadata and removes duplicate items from Next Up.
-Spotlight offers the same combined Continue Watching choice, interleaving resumable and next episodes within its existing ten-item limit.
-Silo’s section behaviour is unchanged.
+Spotlight offers the same combined Continue Watching choice for all three, interleaving resumable and next episodes within its existing ten-item limit.
 
 ### Settings and startup
 
