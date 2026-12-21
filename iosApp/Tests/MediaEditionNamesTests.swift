@@ -131,6 +131,16 @@ final class MediaEditionNamesTests: XCTestCase {
         XCTAssertEqual(PlaybackEditions.runtimeMinutes(version: corrupt, versions: [corrupt], fallback: 179), 179)
     }
 
+    /// Another copy with an impossible length doesn't make the shown file
+    /// look like a different cut.
+    func testAnotherFilesBadLengthKeepsTheTitleRuntime() {
+        let file = version(1, seconds: 7_200)
+        for seconds in [30, 1e22, .infinity, -5] {
+            let versions = [file, version(2, seconds: seconds)]
+            XCTAssertEqual(PlaybackEditions.runtimeMinutes(version: file, versions: versions, fallback: 121), 121, "\(seconds)")
+        }
+    }
+
     func testNamedEditionShowsItsOwnRuntime() {
         let extended = version(1, seconds: 13_691, edition: "Extended")
         XCTAssertEqual(PlaybackEditions.runtimeMinutes(version: extended, versions: [extended], fallback: 179), 228)
