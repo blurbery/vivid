@@ -185,6 +185,13 @@ struct MobileMoviePage: View {
         )
     }
 
+    /// Five actions (with More) stay on one row of equal columns on
+    /// iPhone, on episodes as on movies.
+    private var usesEqualActionColumns: Bool {
+        (detail.type == "movie" || isEpisode) && UIDevice.current.userInterfaceIdiom == .phone
+            && !PhoneDuo.usesWideDetailLayout(horizontalSizeClass)
+    }
+
     private var usesStackedMovieActions: Bool {
         detail.type == "movie" && UIDevice.current.userInterfaceIdiom == .phone
             && !PhoneDuo.usesWideDetailLayout(horizontalSizeClass)
@@ -201,7 +208,7 @@ struct MobileMoviePage: View {
                     }
                 }
             } actions: {
-                PhoneLabeledActionRow(evenlySpaceFive: usesStackedMovieActions && canQueue) {
+                PhoneLabeledActionRow(evenlySpaceFive: usesEqualActionColumns && canQueue) {
                     actionRow
                 }
             }

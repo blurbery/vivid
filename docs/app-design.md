@@ -184,7 +184,7 @@ Text sets its size with `vividFont(size:weight:design:)` or a type-scale token s
 Each size, tokens included, grows along the iOS text style nearest it (11 points as Caption 2, 13 as Footnote, 15 as Subheadline, 17 as Body and so on), so small captions grow more than headings.
 Once the text is larger than the default, card and row titles on Home, the detail rails, Library and Collections take a second line instead of truncating, using `vividLineLimit(_:)`, and each rail reserves that line so its cards stay level.
 The detail page's metadata pills and the Home spotlight's pills wrap onto more lines instead of dropping pills, and the named actions under Play (Favourite, Watchlist, Watched, Download) wrap onto a second centred line when they no longer fit.
-The five movie actions under Play are an exception.
+The five actions under Play on iPhone movie, episode and series pages are an exception: they stay on one row in equal columns, with Download in its usual place.
 Their captions grow up to xLarge and long labels wrap within their columns so the first lines stay aligned.
 At accessibility sizes the actions return to the wrapping layout and captions use the usual xxxLarge limit.
 Beside Play on the iPhone Duo's inner screen each action is only its circle's width, so those captions stay at their design size.

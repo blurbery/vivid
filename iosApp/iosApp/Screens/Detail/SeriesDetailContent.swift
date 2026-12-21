@@ -218,7 +218,9 @@ struct MobileSeriesPage: View {
                     }
                 }
             } actions: {
-                PhoneLabeledActionRow {
+                // Five actions, as on a movie page: one row of equal columns
+                // on iPhone, so Download stays at the end as the text grows.
+                PhoneLabeledActionRow(evenlySpaceFive: usesEqualActionColumns) {
                     actionRow
                 }
             }
@@ -235,6 +237,10 @@ struct MobileSeriesPage: View {
         } message: { problem in
             Text(verbatim: problem.message)
         }
+    }
+
+    private var usesEqualActionColumns: Bool {
+        UIDevice.current.userInterfaceIdiom == .phone && !PhoneDuo.usesWideDetailLayout(horizontalSizeClass)
     }
 
     @ViewBuilder
