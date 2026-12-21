@@ -796,6 +796,19 @@ final class PrismContentResolverTests: XCTestCase {
 
     // MARK: Versions and running time
 
+    func testVersionNamesIncludeTheEditionAndAnyAvailableQuality() throws {
+        let data = Data(#"""
+        [{"fileId":1,"editionRaw":"Extended","resolution":"4K","codecVideo":"hevc"},
+         {"fileId":2,"editionRaw":"Extended","resolution":"1080p"},
+         {"fileId":3,"editionRaw":" ","edition":" Extended "},
+         {"fileId":4,"resolution":"1080p"}]
+        """#.utf8)
+        let files = try JSONDecoder().decode([FileVersion].self, from: data)
+        XCTAssertEqual(files.map(PrismServerLookup.versionName), [
+            "Extended · 4K · HEVC", "Extended · 1080p", "Extended", "1080p",
+        ])
+    }
+
     func testTheVersionClosestToTheSharedRunningTimeIsChosen() async throws {
         let theatrical = PrismVersion(id: "v-theatrical", name: "Theatrical", durationSeconds: 9_600)
         let extended = PrismVersion(id: "v-extended", name: "Extended", durationSeconds: 10_190)
