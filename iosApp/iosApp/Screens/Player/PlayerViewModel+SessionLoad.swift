@@ -387,6 +387,7 @@ extension PlayerViewModel {
                 self.handoffSourceID = sourceID
                 if let offlineContext = preparation.offlineContext {
                     self.offlinePlaybackContext = offlineContext
+                    self.reconcileOfflineAudio(acceptedIndex: preparation.acceptedOfflineAudioIndex)
                 }
                 if let artworkURL = preparation.offlineArtworkURL {
                     self.nowPlaying.setArtworkURL(artworkURL)
@@ -528,6 +529,7 @@ extension PlayerViewModel {
         let prepared: PreparedPlayback
         var offlineContext: OfflinePlaybackContext?
         var offlineArtworkURL: URL?
+        var acceptedOfflineAudioIndex: Int?
     }
 
     private func prepareFreshPlayback(
@@ -581,8 +583,19 @@ extension PlayerViewModel {
         return FreshPreparation(
             prepared: offline.prepared,
             offlineContext: OfflinePlaybackContext(downloadId: offline.downloadId, mediaItemId: offline.mediaItemId),
-            offlineArtworkURL: offline.posterFileURL
+            offlineArtworkURL: offline.posterFileURL,
+            acceptedOfflineAudioIndex: offline.acceptedAudioTrackIndex
         )
+    }
+
+    /// A rejected pick must not override the local file's audio after probing,
+    /// seed the next episode's language or return on Retry.
+    func reconcileOfflineAudio(acceptedIndex: Int?) {
+        pendingAudioFfIndex = acceptedIndex
+        lastLoadRequest?.preferredAudioTrackIndex = acceptedIndex
+        // Only a detail-page pick seeds a language. A retry may be restoring
+        // an ordinal without starting a new viewing.
+        if viewingAudioSeedOrdinal != nil { viewingAudioSeedOrdinal = acceptedIndex }
     }
 
     /// Publishes a prepared item: its session, title, metadata, tracks

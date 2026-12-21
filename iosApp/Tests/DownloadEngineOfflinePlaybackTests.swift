@@ -40,12 +40,18 @@ final class DownloadEngineOfflinePlaybackTests: XCTestCase {
         return try decoder.decode(OfflineManifest.self, from: JSONSerialization.data(withJSONObject: fields))
     }
 
+    private func record(_ fileId: Int, quality: String = "original") -> DownloadRecord {
+        DownloadRecord(id: "d1", contentId: "leaf", episodeId: nil, mediaFileId: fileId, format: quality,
+                       serverStatus: "ready", localStatus: .completed, fileSize: 100, bytesDownloaded: 100,
+                       mediaFilename: "media.mkv", registeredAt: .distantPast)
+    }
+
     private func playback(_ manifest: OfflineManifest, sidecars: [SubtitleUrl] = [], manual: Int? = nil,
                           viewing: String? = nil, settings: String? = nil) -> PreparedPlayback {
-        OfflinePlaybackBuilder.preparedPlayback(
-            manifest: manifest, leafId: "leaf", mediaURL: URL(fileURLWithPath: "/tmp/media.mkv"), sidecars: sidecars,
+        OfflinePlaybackBuilder.loadPreparedPlayback(
+            record: record(42), manifest: manifest, mediaURL: URL(fileURLWithPath: "/tmp/media.mkv"), sidecars: sidecars,
             resumePosition: nil, preferredAudioTrackIndex: manual, viewingAudioLanguage: viewing, audioLanguage: settings
-        )
+        ).prepared
     }
 
     // MARK: Subtitles
@@ -132,14 +138,18 @@ final class DownloadEngineOfflinePlaybackTests: XCTestCase {
         session.chooseMovieAudio(1, detail: detail)
         let request = MobilePlayRequest(contentId: "movie", fileId: 42, audioTrackIndex: session.movieAudioIndex,
                                         startFromBeginning: false, resumePosition: nil)
-        XCTAssertNil(session.offlineAudioIndex(request, downloadedFileId: 43))
-        XCTAssertNil(session.offlineAudioIndex(request, downloadedFileId: nil))
+        XCTAssertNil(session.offlineAudioIndex(request, record: record(43)))
+        XCTAssertNil(session.offlineAudioIndex(request, record: nil))
+        XCTAssertNil(session.offlineAudioIndex(request, record: record(42, quality: "2mbps")))
+        var smaller = record(42)
+        smaller.effectiveQuality = "2mbps"
+        XCTAssertNil(session.offlineAudioIndex(request, record: smaller))
         let changed = MobilePlayRequest(contentId: "movie", fileId: 43, audioTrackIndex: session.movieAudioIndex,
                                         startFromBeginning: false, resumePosition: nil)
-        XCTAssertNil(session.offlineAudioIndex(changed, downloadedFileId: 43), "The pick was made on file 42")
+        XCTAssertNil(session.offlineAudioIndex(changed, record: record(43)), "The pick was made on file 42")
         let router = AppRouter()
         router.presentOfflinePlayer(downloadId: "d1", contentId: "movie",
-                                    audioTrackIndex: session.offlineAudioIndex(request, downloadedFileId: 42))
+                                    audioTrackIndex: session.offlineAudioIndex(request, record: record(42)))
         XCTAssertEqual(router.presentedPlayer?.audioTrackIndex, 1)
         router.presentOfflinePlayer(downloadId: "d1", contentId: "movie")
         XCTAssertNil(router.presentedPlayer?.audioTrackIndex)
@@ -154,8 +164,8 @@ final class DownloadEngineOfflinePlaybackTests: XCTestCase {
         session.chooseNextUpAudio(1)
         let request = MobilePlayRequest(contentId: "episode", fileId: 7, audioTrackIndex: session.nextUpAudioIndex,
                                         startFromBeginning: true, resumePosition: nil)
-        XCTAssertEqual(session.offlineAudioIndex(request, downloadedFileId: 7), 1)
-        XCTAssertNil(session.offlineAudioIndex(request, downloadedFileId: 8))
+        XCTAssertEqual(session.offlineAudioIndex(request, record: record(7)), 1)
+        XCTAssertNil(session.offlineAudioIndex(request, record: record(8)))
     }
 
     func testMissingManualTrackUsesTheDownloadedFilesAudioPreference() throws {

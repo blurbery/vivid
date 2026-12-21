@@ -213,7 +213,9 @@ enum SiloDeviceSignIn {
                 try Task.checkCancellation()
                 missedReply = true
                 // Backing off never polls sooner than the server last asked.
-                if case HTTPError.http(429, _) = error { interval = max(interval, min(interval * 2, 30)) }
+                if case HTTPError.http(429, _) = error, interval < 30 {
+                    interval = min(interval * 2, 30)
+                }
             }
         }
         throw SiloDeviceSignInError.expired

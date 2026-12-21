@@ -142,6 +142,80 @@ final class OfflineNextUpTests: XCTestCase {
         XCTAssertEqual(untitled.seriesTitle, "Series")
     }
 
+    // MARK: Audio carried into the next episode
+
+    private func offlineLoad(_ record: DownloadRecord, manual: Int, changes: [String: Any] = [:],
+                             viewing: String? = nil) throws -> OfflinePreparedPlayback {
+        let tracks: [[String: Any]] = [["index": 0, "language": "eng"], ["index": 1, "language": "jpn"]]
+        var fields: [String: Any] = [
+            "downloadId": record.id, "contentId": record.leafMediaItemId, "type": "episode", "title": "Pilot",
+            "quality": "original", "mediaFileId": 1,
+            "audioTracks": tracks,
+        ]
+        fields.merge(changes) { _, new in new }
+        let manifest = try JSONDecoder().decode(OfflineManifest.self, from: JSONSerialization.data(withJSONObject: fields))
+        return OfflinePlaybackBuilder.loadPreparedPlayback(
+            record: record, manifest: manifest, mediaURL: URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("episode.mp4"),
+            sidecars: [], resumePosition: nil, preferredAudioTrackIndex: manual, viewingAudioLanguage: viewing,
+            audioLanguage: "en"
+        )
+    }
+
+    func testRejectedDownloadPickCannotOverridePlaybackOrSeedNextUp() throws {
+        let model = try PlayerPolishFixture.make(in: self, offline: true).model
+        let mismatches: [[String: Any]] = [["mediaFileId": 2], ["audioTracks": NSNull()]]
+        for changes in mismatches {
+            let load = try offlineLoad(record(1, 1), manual: 1, changes: changes)
+            XCTAssertNil(load.acceptedAudioTrackIndex)
+            XCTAssertNotEqual(load.prepared.session.audioTrackIndex, 1)
+            model.pendingAudioFfIndex = 1
+            model.viewingAudioSeedOrdinal = 1
+            model.lastLoadRequest?.preferredAudioTrackIndex = 1
+            model.reconcileOfflineAudio(acceptedIndex: load.acceptedAudioTrackIndex)
+            XCTAssertNil(model.pendingAudioFfIndex)
+            XCTAssertNil(model.viewingAudioSeedOrdinal)
+            XCTAssertNil(model.lastLoadRequest?.preferredAudioTrackIndex)
+        }
+    }
+
+    func testAcceptedOriginalPickReachesPlaybackAndSeedsNextUp() throws {
+        let load = try offlineLoad(record(1, 1), manual: 1)
+        XCTAssertEqual(load.acceptedAudioTrackIndex, 1)
+        XCTAssertEqual(load.prepared.session.audioTrackIndex, 1)
+        let model = try PlayerPolishFixture.make(in: self, offline: true).model
+        model.viewingAudioSeedOrdinal = 1
+        model.reconcileOfflineAudio(acceptedIndex: load.acceptedAudioTrackIndex)
+        XCTAssertEqual(model.pendingAudioFfIndex, 1)
+        XCTAssertEqual(model.viewingAudioSeedOrdinal, 1)
+        XCTAssertEqual(model.lastLoadRequest?.preferredAudioTrackIndex, 1)
+
+        model.viewingAudioSeedOrdinal = nil
+        model.reconcileOfflineAudio(acceptedIndex: 1)
+        XCTAssertNil(model.viewingAudioSeedOrdinal, "Restoring a track on Retry doesn't start a new viewing")
+    }
+
+    func testInvalidManualPickFallsBackToANonzeroLanguageMatch() throws {
+        let load = try offlineLoad(record(1, 1), manual: 2, viewing: "jpn")
+        XCTAssertNil(load.acceptedAudioTrackIndex)
+        XCTAssertEqual(load.prepared.session.audioTrackIndex, 1)
+    }
+
+    func testTranscodedTrackZeroDoesNotSeedTheOriginalFilesAudioChoice() throws {
+        let original = record(1, 1)
+        let source = try offlineLoad(original, manual: 0)
+        XCTAssertEqual(source.prepared.selectedVersion.audioTracks?.first?.language, "eng")
+        var smaller = original
+        smaller.format = "2mbps"
+        let tracks: [[String: Any]] = [["index": 0, "language": "jpn"]]
+        let load = try offlineLoad(smaller, manual: 0, changes: ["quality": "2mbps", "audioTracks": tracks])
+        XCTAssertEqual(load.prepared.selectedVersion.audioTracks?.first?.language, "jpn")
+        XCTAssertEqual(load.prepared.session.audioTrackIndex, 0)
+        XCTAssertNil(load.acceptedAudioTrackIndex, "The file has a track zero, but it was the source's second track")
+        // Either side can tell us this is a smaller copy.
+        XCTAssertNil(try offlineLoad(original, manual: 0, changes: ["effectiveQuality": "2mbps"]).acceptedAudioTrackIndex)
+        XCTAssertNil(try offlineLoad(smaller, manual: 0).acceptedAudioTrackIndex)
+    }
+
     // MARK: The player
 
     /// An offline fixture whose next download is `next`, looked up by the

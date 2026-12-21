@@ -1,8 +1,15 @@
 import Foundation
 
+extension DownloadRecord {
+    /// A smaller copy can keep the source ID but renumber its audio tracks.
+    var isOriginalQuality: Bool { (effectiveQuality ?? format) == DownloadFormat.original.rawValue }
+}
+
 /// A downloaded item ready for the player, with no network.
 struct OfflinePreparedPlayback {
     let prepared: PreparedPlayback
+    /// Only the manual choice, never an automatic language match.
+    let acceptedAudioTrackIndex: Int?
     let downloadId: String
     /// The leaf id: the episode, else the item itself.
     let mediaItemId: String
@@ -59,27 +66,23 @@ enum OfflinePlaybackBuilder {
         let savedSidecars = sidecars(for: manifest, savedFiles: record.subtitleFilenames) { name in
             manager.fileURL(named: name, forRecord: record.id)
         }
-        let prepared = preparedPlayback(
-            manifest: manifest, leafId: leafId, mediaURL: mediaURL, sidecars: savedSidecars, resumePosition: position,
-            preferredAudioTrackIndex: manifest.mediaFileId == record.mediaFileId ? preferredAudioTrackIndex : nil,
+        return loadPreparedPlayback(
+            record: record, manifest: manifest, mediaURL: mediaURL, sidecars: savedSidecars, resumePosition: position,
+            preferredAudioTrackIndex: preferredAudioTrackIndex,
             viewingAudioLanguage: viewingAudioLanguage ?? manifest.seriesId.flatMap {
                 SeriesTrackPreferences.shared.choices(for: seriesProfileID)[$0]?.audio
             },
-            audioLanguage: audioLanguage
-        )
-        return OfflinePreparedPlayback(
-            prepared: prepared,
-            downloadId: record.id,
-            mediaItemId: leafId,
+            audioLanguage: audioLanguage,
             posterFileURL: record.posterFilename.flatMap { manager.fileURL(named: $0, forRecord: record.id) }
         )
     }
 
-    /// The player's bridge value for a saved manifest and media file.
+    /// Assemble the local load once the record and its manifest have been read.
     @MainActor
-    static func preparedPlayback(manifest: OfflineManifest, leafId: String, mediaURL: URL, sidecars: [SubtitleUrl],
-                                 resumePosition: Double?, preferredAudioTrackIndex: Int?, viewingAudioLanguage: String?,
-                                 audioLanguage: String?) -> PreparedPlayback {
+    static func loadPreparedPlayback(record: DownloadRecord, manifest: OfflineManifest, mediaURL: URL,
+                                     sidecars: [SubtitleUrl], resumePosition: Double?, preferredAudioTrackIndex: Int?,
+                                     viewingAudioLanguage: String?, audioLanguage: String?, posterFileURL: URL? = nil) -> OfflinePreparedPlayback {
+        let leafId = record.leafMediaItemId
         // The server already merged the embedded and display titles, and the
         // engine assigns stream ids itself.
         let audioTracks = manifest.audioTracks?.map { entry in
@@ -97,16 +100,22 @@ enum OfflinePlaybackBuilder {
         )
         let detail = WatchDetail(offlineLeafContentId: leafId, manifest: manifest, version: version)
 
+        var acceptedAudioTrackIndex: Int?
         let audioIndex: Int?
         if let tracks = audioTracks, !tracks.isEmpty, let audioLanguage {
+            if let preferredAudioTrackIndex, tracks.indices.contains(preferredAudioTrackIndex),
+               record.isOriginalQuality, manifest.mediaFileId == record.mediaFileId,
+               (manifest.effectiveQuality ?? manifest.quality) == DownloadFormat.original.rawValue {
+                acceptedAudioTrackIndex = preferredAudioTrackIndex
+            }
+
             // Streaming's rule: a manual pick, then this viewing's language,
             // then Settings. The server's choice at download time isn't used.
             let language = VividInitialAudioPreference.preferredLanguage(
                 viewing: viewingAudioLanguage, settings: audioLanguage, tracks: tracks
             )
             audioIndex = VividInitialAudioPreference.selectedOrdinal(
-                manual: preferredAudioTrackIndex.flatMap { tracks.indices.contains($0) ? $0 : nil },
-                tracks: tracks, preferredLanguage: language
+                manual: acceptedAudioTrackIndex, tracks: tracks, preferredLanguage: language
             )
         } else {
             audioIndex = manifest.selectedAudioTrackIndex
@@ -118,7 +127,11 @@ enum OfflinePlaybackBuilder {
             streamUrl: mediaURL.absoluteString, audioTrackIndex: audioIndex, durationSeconds: manifest.durationSeconds,
             timelineOffsetSeconds: 0, subtitleUrls: sidecars.isEmpty ? nil : sidecars, playbackInfo: nil
         )
-        return PreparedPlayback(watchDetail: detail, selectedVersion: version, session: session)
+        return OfflinePreparedPlayback(
+            prepared: PreparedPlayback(watchDetail: detail, selectedVersion: version, session: session),
+            acceptedAudioTrackIndex: acceptedAudioTrackIndex, downloadId: record.id, mediaItemId: leafId,
+            posterFileURL: posterFileURL
+        )
     }
 
     /// The delivered file's bitrate in kbps, else the manifest's target. A

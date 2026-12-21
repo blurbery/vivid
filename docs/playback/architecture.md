@@ -302,6 +302,9 @@ Initial selection uses existing provider metadata to prefer a compatible same-la
 `VividInitialAudioPreference` is the one rule: the session bridge applies it before every start, the detail pages show its result through `DetailPlaybackFormatting.resolvedAudioOrdinal`, Continue Watching badges on Apple TV use it, and offline playback applies it to the downloaded file's own tracks.
 None of them reads a server's `effective_audio_track_index` or remembered audio prefs, and nothing writes `/api/v1/audio-prefs`.
 A pick in the player, or one made on the detail page, sets `viewingAudioLanguage`, which next episodes in the same viewing prefer when they carry that language.
+For a download, the detail page passes the audio ordinal only for the original file.
+The offline builder checks the saved quality, file ID and track list and reports the accepted pick separately from any automatic match.
+The player clears a rejected pick before opening the file so it cannot override the engine's selection, set the next episode's language or return on Retry.
 For original-file and offline sources, the platform engine resolves the ordinal against the audio inventory from its first demux open.
 An explicit source stream ID takes precedence.
 This path must not introduce a preliminary probe or second source open.

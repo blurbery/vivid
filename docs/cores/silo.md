@@ -63,7 +63,8 @@ Vivid polls as often as the server asks (`interval`, then each reply's `poll_aft
 A wait longer than the time left ends at the expiry, so one last poll still happens.
 If the time left is too large to count in whole seconds, Vivid rejects the reply and stops polling.
 A temporary failure while waiting (no connection, a timeout, rate limiting or a server error) keeps waiting.
-Rate limiting doubles the wait between polls, up to 30 seconds, and never shortens a slower pace the server asked for.
+After a rate limit response, Vivid doubles waits below 30 seconds up to a maximum of 30 seconds.
+It keeps longer intervals as supplied, even when the next poll falls at the code’s expiry.
 Silo hands the tokens over once, on the poll that reports `approved`, so Vivid saves the session from that reply, exactly as it saves a password sign-in.
 The first sign-in then enters the account's viewing profile, or asks which one when there are several.
 Sign In and Update Login keep the card's profile and refuse an approval from a different Silo account, and a signed-out household member's card can sign in again this way.
