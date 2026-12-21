@@ -272,6 +272,9 @@ targets:
       # deterministic parts of their live-check backlog.
       - path: Tests/EmbyTypedAdapterTests.swift
       - path: Tests/JellyfinTypedAdapterTests.swift
+      # Emby and Jellyfin editions from file names, and the runtime of the
+      # chosen cut.
+      - path: Tests/MediaEditionNamesTests.swift
       - path: Tests/ServerTranscodingURLTests.swift
       - path: Tests/JellyfinAirPlayQueryTests.swift
       - path: Tests/OfflineStopReportSyncTests.swift

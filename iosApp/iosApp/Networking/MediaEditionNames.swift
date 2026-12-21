@@ -119,10 +119,14 @@ enum MediaEditionNames {
     }
 
     /// The text without bracketed and braced tags or a trailing release
-    /// group, so "Rogue Cut [Remux-2160p]-FraMeSToR" reads as "Rogue Cut".
+    /// group, so "Rogue Cut [Remux-2160p]-FraMeSToR" and "Rogue Cut-FraMeSToR"
+    /// read as "Rogue Cut".
     private static func cleaned(_ text: String) -> String {
         text.replacingOccurrences(of: #"[\[\{\(][^\]\}\)]*[\]\}\)]"#, with: " ", options: .regularExpression)
             .replacingOccurrences(of: #"\s-[^\s-]+\s*$"#, with: "", options: .regularExpression)
+            .replacingOccurrences(
+                of: #"(?i)\b(cut|edition|version)-[^\s-]+\s*$"#, with: "$1", options: .regularExpression
+            )
     }
 
     // MARK: - Recognising an edition
@@ -192,11 +196,13 @@ enum MediaEditionNames {
         return Edition(label: label, key: key(for: label))
     }
 
+    /// Lowercased words without apostrophes. Letters and digits in any
+    /// script stay, so "白黒 Cut" and "カラー Cut" keep different keys.
     private static func normalize(_ text: String) -> String {
         text.lowercased()
             .replacingOccurrences(of: "\u{2019}", with: "")
             .replacingOccurrences(of: "'", with: "")
-            .replacingOccurrences(of: #"[^a-z0-9]+"#, with: " ", options: .regularExpression)
+            .replacingOccurrences(of: #"[^\p{L}\p{N}]+"#, with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespaces)
     }
 

@@ -115,7 +115,8 @@ enum PlaybackEditions {
             !(value ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
         guard differ || named || fallback == nil else { return fallback }
-        return Int((seconds / 60).rounded())
+        // A duration too large for whole minutes is bad data: keep the title's.
+        return Int(exactly: (seconds / 60).rounded()) ?? fallback
     }
 
     /// Files whose lengths differ by no more than this are the same cut.

@@ -849,9 +849,9 @@ This does not establish complete converted-download or offline-playback coverage
 
 Series details expose Episode, Season and Series watched actions in that order. iOS uses the Watched menu; tvOS places them in the three-dot More menu.
 
-When a title has more than one edition (Theatrical, Extended, Director's Cut and so on), the Version menu lists the files under each edition (under the overview on iPhone and narrow iPad, beside Play on full-width iPad, in More on Apple TV), and the hero shows the edition after the runtime.
-Series and season pages do the same for the next-up episode.
-The runtime follows the chosen file when the title's files run for different lengths or the file is a named edition; otherwise it's the title's runtime.
+When a title has more than one edition (Theatrical, Extended, Director's Cut and so on), the Version menu lists the files under each edition (under the overview on iPhone and narrow iPad, beside Play on full-width iPad, in More on Apple TV), and the hero adds the shown edition to its facts, after the runtime.
+Series and season pages name the next-up episode's edition the same way; a compact series page puts it after the year and season count, and a season page shows it on its own.
+The runtime follows the chosen file when the title's files differ in length by more than a minute, when the file is a named edition, or when the title's own runtime is unknown; otherwise it's the title's runtime.
 
 Cast and crew pages use Home-sized filmography posters on iPhone and iPad (three columns on iPhone and compact iPad), the seven-across grid on Apple TV, and the shared, left-aligned title/year caption settings.
 Cached person metadata appears on reopening while fresh metadata and filmography load concurrently.
@@ -878,7 +878,7 @@ Video/file bitrates display in Mbps, with Silo’s kbps and Emby’s bps normali
 Audio retains kbps for sub-Mbps values.
 
 Movie and series detail logos on iPhone and iPad align to the bottom of their artwork area, directly above the metadata, matching Home across different logo proportions.
-The year, runtime or season count and genres are separate slim pills on one line that never wraps; the last genre is dropped when it does not fit.
+The year, runtime or season count and genres are separate slim pills on one line that never wraps, with the shown edition's pill after the runtime when a title has more than one edition; the last genre is dropped when it does not fit.
 Once the text has grown past the default size, every pill shows and they wrap onto more lines instead (see [Text size](#text-size)).
 On iPhone and compact-width iPad windows (Slide Over and one-third Split View) the outlined age rating and TMDb score sit on a second row beneath the pills.
 Regular-width iPad windows use the Apple TV-style hero instead, with the age rating in the heading and the TMDb score in the technical row; see [Responsive layout validation](#responsive-layout-validation).
@@ -1391,7 +1391,7 @@ Each detail stays on the title that was opened, with no sideways paging between 
 On iPad, in a regular-width window, movie, series and season details copy the Apple TV hero in both orientations; Slide Over and one-third Split View keep the iPhone layout.
 Sharp artwork stays fixed on screen while the page scrolls over it.
 In landscape the hero fills the screen; in portrait it ends about three quarters down so the seasons and the first row show.
-The logo, a heading (Movie, or Series and the season count, then genres and the outlined age rating; season pages show the episode count and genres), the synopsis, the credit and a technical row (year, runtime, quality badges such as 4K, DV P8.1 and CC, and the TMDb score) sit at the bottom left.
+The logo, a heading (Movie, or Series and the season count, then genres and the outlined age rating; season pages show the episode count and genres), the synopsis, the credit and a technical row (year, runtime, the shown edition when there's more than one, quality badges such as 4K, DV P8.1 and CC, and the TMDb score) sit at the bottom left.
 Below them, a solid white Play sits beside icon-only circles for Audio and Subtitles (plus Version when there's a choice), Watchlist, Download and More.
 More holds Favourite and the Watched actions, plus Start Over on movies and episodes with progress, and Shuffle first on a series.
 A blurred, darkened copy of the same fixed artwork eases in from just above the seasons, or the first supporting row, and is opaque just below them.

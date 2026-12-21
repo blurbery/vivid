@@ -752,7 +752,7 @@ The ring stands a little outside the text, so it never touches the letters, with
 The sizes are chosen to read from across the room: the heading is 29 points, the credit line 27 points, and the technical row 29 points with 22-point badges.
 Selecting it opens a compact Liquid Glass panel sized to the description, with scrolling for longer text.
 Starring retains its fixed baseline.
-The bottom row shows year and runtime, white-filled resolution badges, including 1080P and 4K, with outlined dynamic-range, ATMOS and CC badges.
+The bottom row shows the year and runtime (followed by the shown edition, such as Extended, when a title has more than one), white-filled resolution badges, including 1080P and 4K, with outlined dynamic-range, ATMOS and CC badges.
 Once the file's video details load, the dynamic-range badge names its format as one badge (for example DV P8.1, DV P7, DV P5, HDR10+, HDR10, HLG or HDR), and an SDR file shows its video codec instead; until then the catalogue summary's DV or HDR mark is shown.
 ATMOS appears only when the source default audio metadata identifies it, and CC indicates available subtitle tracks.
 There are no Apple TV, Dolby or Atmos logos, SDH badges or AD badges.

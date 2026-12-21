@@ -355,7 +355,8 @@ extension DownloadScreens {
         }
 
         /// One row per version. Rows that would read the same get told apart
-        /// by edition, file name or file id.
+        /// by file name or file id. The rows are already one edition's, so
+        /// its name wouldn't tell them apart.
         private var versionRows: [VersionRow] {
             let plain = scopedVersions.map { version in
                 (version, DetailPlaybackFormatting.versionPrimaryText(version), DetailPlaybackFormatting.versionSecondaryText(version))
@@ -379,11 +380,6 @@ extension DownloadScreens {
         }
 
         private static func disambiguator(for version: FileVersion) -> String {
-            let raw = version.editionRaw?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let legacy = version.edition?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            if !raw.isEmpty || !legacy.isEmpty, version.editionDisplayLabel != "Standard" {
-                return version.editionDisplayLabel
-            }
             let fileName = version.fileName?
                 .components(separatedBy: "/")
                 .last?

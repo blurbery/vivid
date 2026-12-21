@@ -1,5 +1,9 @@
 import XCTest
+#if os(tvOS)
+@testable import VividTV
+#else
 @testable import Vivid
+#endif
 
 /// Editions read from Emby and Jellyfin media sources, and the runtime a
 /// detail page shows for the chosen cut.
@@ -59,6 +63,15 @@ final class MediaEditionNamesTests: XCTestCase {
         let tagged = "/m/Days of Future Past (2014) [imdbid-tt1877832] - The Rogue Cut [Bluray-2160p][HEVC]-FraMeSToR.mkv"
         XCTAssertEqual(edition(nil, tagged)?.key, "the_rogue_cut")
         XCTAssertEqual(edition(nil, "/m/Days of Future Past (2014) - The Rogue Cut 2160p.mkv")?.key, "the_rogue_cut")
+        XCTAssertEqual(edition(nil, "/m/Days of Future Past (2014) - Rogue Cut-GROUP.mkv")?.key, "rogue_cut")
+    }
+
+    func testTagsInOtherScriptsKeepTheirOwnKeys() {
+        let black = edition(nil, "/m/Movie (2001) {edition-白黒 Cut}.mkv")
+        let colour = edition(nil, "/m/Movie (2001) {edition-カラー Cut}.mkv")
+        XCTAssertEqual(black?.label, "白黒 Cut")
+        XCTAssertNotNil(black?.key)
+        XCTAssertNotEqual(black?.key, colour?.key)
     }
 
     func testANameIsReadOnlyWithoutAPathAndOnlyWhenItIsAnEdition() {
@@ -114,6 +127,8 @@ final class MediaEditionNamesTests: XCTestCase {
         let unknown = version(2, seconds: 0)
         XCTAssertNil(PlaybackEditions.runtimeMinutes(version: unknown, versions: [unknown], fallback: 0))
         XCTAssertEqual(PlaybackEditions.runtimeMinutes(version: unknown, versions: [unknown, file], fallback: 118), 118)
+        let corrupt = version(3, seconds: 1e22, edition: "Extended")
+        XCTAssertEqual(PlaybackEditions.runtimeMinutes(version: corrupt, versions: [corrupt], fallback: 179), 179)
     }
 
     func testNamedEditionShowsItsOwnRuntime() {
