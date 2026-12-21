@@ -94,7 +94,7 @@ struct EmbyAdapter {
     /// Converts a page of items, reading the watchlist once rather than per item.
     func convert(_ rows: [[String: Any]]) throws -> [[String: Any]] {
         let watchlist = Set(watchlistIDs)
-        return try rows.map { try item($0, watchlist: watchlist) }
+        return try rows.map { try item($0, watchlist: watchlist, includeEditions: false) }
     }
 
     /// Fields copied across as they are, Emby name > Vivid name.
@@ -106,7 +106,7 @@ struct EmbyAdapter {
         "ChildCount": "episodeCount", "Status": "showStatus", "SortName": "sortTitle", "EndDate": "endDate",
     ]
 
-    func item(_ raw: [String: Any], watchlist: Set<String>) throws -> [String: Any] {
+    func item(_ raw: [String: Any], watchlist: Set<String>, includeEditions: Bool = true) throws -> [String: Any] {
         guard let id = raw["Id"] as? String, let name = raw["Name"] as? String else { throw EmbyError.invalidResponse }
         _ = try EmbyConnection.id(id)
         let kind = (raw["Type"] as? String ?? "Movie").lowercased()
@@ -137,7 +137,7 @@ struct EmbyAdapter {
                 "durationSeconds": duration,
             ],
             "versions": try Self.versionSources(raw, duration: duration).map {
-                try version($0.source, chapters: $0.usesItemChapters ? chapters : [], isEpisode: kind == "episode")
+                try version($0.source, chapters: $0.usesItemChapters ? chapters : [], isEpisode: kind == "episode", includeEdition: includeEditions)
             },
         ]
         for (source, target) in Self.copiedItemFields { value[target] = raw[source] }
@@ -204,7 +204,7 @@ struct EmbyAdapter {
 
     /// One media source as a file version, with its tracks and the item's
     /// chapters. `isEpisode` reads an episode's edition only from a tag.
-    func version(_ raw: [String: Any], chapters: [[String: Any]] = [], isEpisode: Bool = false) throws -> [String: Any] {
+    func version(_ raw: [String: Any], chapters: [[String: Any]] = [], isEpisode: Bool = false, includeEdition: Bool = true) throws -> [String: Any] {
         guard let id = raw["Id"] as? String else { throw EmbyError.invalidResponse }
         let streams = raw["MediaStreams"] as? [[String: Any]] ?? []
         let videos = streams.filter { $0["Type"] as? String == "Video" }
@@ -231,7 +231,7 @@ struct EmbyAdapter {
             },
         ]
         value["fileName"] = raw["Name"]
-        if let edition = MediaEditionNames.edition(
+        if includeEdition, let edition = MediaEditionNames.edition(
             sourceName: raw["Name"] as? String, path: raw["Path"] as? String, isEpisode: isEpisode
         ) {
             value["editionRaw"] = edition.label
