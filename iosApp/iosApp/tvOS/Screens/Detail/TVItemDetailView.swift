@@ -285,7 +285,8 @@ struct TVItemDetailView: View {
             || nextUp.detail?.contentId != TVDetailPlaybackRules.nextUpEpisode(in: viewModel.episodes)?.contentId {
             nextUp = TVDetailNextUp()
         }
-        // The cached model outlives the page. Only a new visit needs fresh flags.
+        // A new page can inherit a cached model from a previous visit.
+        let scope = VividCacheScope.current
         if !hasLoadedOnce {
             viewModel.cancelDeferredEpisodeFavoriteStateRefresh()
             viewModel.episodeFavoriteStates.removeAll()
@@ -302,6 +303,10 @@ struct TVItemDetailView: View {
         }
         guard !Task.isCancelled, generation == selectionGeneration else { return }
 
+        // Recheck after the episode load, which cancels any earlier refresh.
+        if hasLoadedOnce, scope == VividCacheScope.current {
+            viewModel.recheckShownEpisodeFavorites()
+        }
         hasLoadedOnce = viewModel.detail?.contentId == contentId
         if let context, isResolved(context) {
             pendingContext = nil

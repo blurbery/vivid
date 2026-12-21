@@ -362,47 +362,41 @@ extension ItemDetailViewModel {
         return true
     }
 
-    /// Refreshes the shown episodes' favourite flags shortly after a page
-    /// settles, at low priority: asks only about unknown episodes, six at
-    /// a time, and publishes the answers if the same episodes are still
-    /// shown. A flag changed here since the refresh began keeps its local
-    /// value. The task re-reads its weak reference after every wait, so a
-    /// model that has gone away stops it.
-    private func scheduleEpisodeFavoriteRefresh(page: [EpisodeListItem], turn: Int) {
-        cancelDeferredEpisodeFavoriteStateRefresh()
-        let pageIDs = page.map(\.contentId)
-        // The continuous shelf keeps every season mounted. A successful
-        // local edit is already the server's answer for this visit.
-        guard pageIDs.contains(where: { episodeFavoriteStates[$0] == nil }) else { return }
-        let scope = VividCacheScope.current
-        let isFavorite = requests.isFavorite
-        favoriteRefresh = Task(priority: .utility) { [weak self] in
-            try? await Task.sleep(for: .milliseconds(1_100))
-            guard !Task.isCancelled, let start = self?.beginEpisodeFavoriteRefresh(episodeTurn: turn) else { return }
-            let ids = pageIDs.filter { self?.episodeFavoriteStates[$0] == nil }
-            var answers: [String: Bool] = [:]
-            for batchStart in stride(from: 0, to: ids.count, by: 6) {
-                guard !Task.isCancelled, self?.favoriteRefreshTurn == start.refreshTurn,
-                      scope == VividCacheScope.current else { return }
-                let batch = Array(ids[batchStart..<min(batchStart + 6, ids.count)])
-                let batchAnswers = await ItemDetailViewModel.favoriteAnswers(for: batch, isFavorite: isFavorite)
-                answers.merge(batchAnswers) { _, new in new }
-                guard !Task.isCancelled, self?.favoriteRefreshTurn == start.refreshTurn else { return }
-            }
-            guard scope == VividCacheScope.current else { return }
-            self?.publishEpisodeFavoriteStates(answers, pageIDs: pageIDs, refreshTurn: start.refreshTurn,
-                                               editsAtStart: start.edits)
-            guard !Task.isCancelled, self?.episodeTurn == turn else { return }
-            self?.favoriteRefresh = nil
-        }
+    /// Another detail page may have changed a favourite while this one
+    /// was covered. Keep showing the old flags until each answer arrives.
+    func recheckShownEpisodeFavorites(currentScope: @escaping @MainActor () -> String? = { VividCacheScope.current }) {
+        scheduleEpisodeFavoriteRefresh(ids: episodes.map(\.contentId), turn: episodeTurn, currentScope: currentScope)
     }
 
-    /// Takes a refresh turn and notes each episode's edit count, unless a
-    /// newer episode load has started.
-    private func beginEpisodeFavoriteRefresh(episodeTurn turn: Int) -> (refreshTurn: Int, edits: [String: Int])? {
-        guard episodeTurn == turn else { return nil }
-        favoriteRefreshTurn += 1
-        return (favoriteRefreshTurn, episodeFavoriteEdits)
+    /// Moving along the continuous shelf only needs the missing flags.
+    private func scheduleEpisodeFavoriteRefresh(page: [EpisodeListItem], turn: Int) {
+        let ids = page.map(\.contentId).filter { episodeFavoriteStates[$0] == nil }
+        scheduleEpisodeFavoriteRefresh(ids: ids, turn: turn, currentScope: { VividCacheScope.current })
+    }
+
+    /// Keep each finished batch even if a season change cancels the rest.
+    private func scheduleEpisodeFavoriteRefresh(ids: [String], turn: Int,
+                                                currentScope: @escaping @MainActor () -> String?) {
+        cancelDeferredEpisodeFavoriteStateRefresh()
+        guard !ids.isEmpty else { return }
+        let refreshTurn = favoriteRefreshTurn
+        let edits = episodeFavoriteEdits
+        let scope = currentScope()
+        let isFavorite = requests.isFavorite
+        favoriteRefresh = Task(priority: .utility) { [weak self] in
+            defer {
+                if self?.favoriteRefreshTurn == refreshTurn { self?.favoriteRefresh = nil }
+            }
+            try? await Task.sleep(for: .milliseconds(1_100))
+            for batchStart in stride(from: 0, to: ids.count, by: 6) {
+                guard !Task.isCancelled, self?.episodeTurn == turn,
+                      self?.favoriteRefreshTurn == refreshTurn, scope == currentScope() else { return }
+                let batch = Array(ids[batchStart..<min(batchStart + 6, ids.count)])
+                let answers = await ItemDetailViewModel.favoriteAnswers(for: batch, isFavorite: isFavorite)
+                guard !Task.isCancelled, self?.favoriteRefreshTurn == refreshTurn, scope == currentScope() else { return }
+                self?.publishEpisodeFavoriteStates(answers, editsAtStart: edits)
+            }
+        }
     }
 
     /// One batch of favourite lookups, asked together; a failed lookup
@@ -422,12 +416,8 @@ extension ItemDetailViewModel {
         }
     }
 
-    /// Publishes a refresh's answers if its turn is still the newest and the
-    /// same episodes are shown.
-    private func publishEpisodeFavoriteStates(_ answers: [String: Bool], pageIDs: [String],
-                                              refreshTurn: Int, editsAtStart: [String: Int]) {
-        let shown = Set(episodes.map(\.contentId))
-        guard favoriteRefreshTurn == refreshTurn, shown == Set(pageIDs) else { return }
+    /// An edit accepted after the refresh started wins over its answer.
+    private func publishEpisodeFavoriteStates(_ answers: [String: Bool], editsAtStart: [String: Int]) {
         var states = episodeFavoriteStates
         for (id, value) in answers where episodeFavoriteEdits[id, default: 0] == editsAtStart[id, default: 0] {
             states[id] = value

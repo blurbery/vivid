@@ -612,6 +612,99 @@ final class DetailLoadTests: XCTestCase {
         XCTAssertEqual(model.episodeFavoriteStates["\(id)-s3e2"], true)
     }
 
+    func testReturningPageRechecksShownFavouritesWithoutClearingTheOldFlags() async throws {
+        let id = makeID("return")
+        let server = DetailTestServer()
+        let model = ItemDetailViewModel(requests: server.requests)
+        model.episodes = try Self.decode(EpisodesResponse.self, Self.episodes(id, season: 1)).episodes
+        let changed = "\(id)-s1e1"
+        let unavailable = "\(id)-s1e2"
+        let otherSeason = "\(id)-s2e1"
+        let original = [changed: true, unavailable: true, otherSeason: false]
+        model.episodeFavoriteStates = original
+        await server.hold("favorite:\(changed)")
+
+        model.recheckShownEpisodeFavorites()
+        await server.waitForRequests("favorite:\(changed)", count: 1)
+        XCTAssertEqual(model.episodeFavoriteStates, original)
+        await server.answer("favorite:\(changed)", "false")
+        await model.favoriteRefresh?.value
+
+        XCTAssertEqual(model.episodeFavoriteStates, [changed: false, unavailable: true, otherSeason: false])
+        let otherReads = await server.count("favorite:\(otherSeason)")
+        XCTAssertEqual(otherReads, 0)
+    }
+
+    func testAnEditDuringTheReturnCheckWinsOverTheOlderAnswer() async throws {
+        let id = makeID("return-edit")
+        let server = DetailTestServer()
+        let model = ItemDetailViewModel(requests: server.requests)
+        model.episodes = try Self.decode(EpisodesResponse.self, Self.episodes(id, season: 1)).episodes
+        let edited = "\(id)-s1e1"
+        model.episodeFavoriteStates[edited] = false
+        await server.hold("favorite:\(edited)")
+
+        model.recheckShownEpisodeFavorites()
+        await server.waitForRequests("favorite:\(edited)", count: 1)
+        let saved = await model.setEpisodeFavorite(contentId: edited, isFavorite: true) { _, _ in }
+        XCTAssertTrue(saved)
+        await server.answer("favorite:\(edited)", "false")
+        await model.favoriteRefresh?.value
+        XCTAssertEqual(model.episodeFavoriteStates[edited], true)
+    }
+
+    func testProfileSwitchDuringFavouriteLookupDropsTheBatch() async throws {
+        let id = makeID("switch")
+        let server = DetailTestServer()
+        let model = ItemDetailViewModel(requests: server.requests)
+        model.episodes = try Self.decode(EpisodesResponse.self, Self.episodes(id, season: 1)).episodes
+        let held = "favorite:\(id)-s1e1"
+        await server.hold(held)
+        await server.set("favorite:\(id)-s1e2", "false")
+        var profile = "first"
+
+        model.recheckShownEpisodeFavorites { profile }
+        await server.waitForRequests(held, count: 1)
+        profile = "second"
+        await server.answer(held, "true")
+        await model.favoriteRefresh?.value
+        XCTAssertTrue(model.episodeFavoriteStates.isEmpty)
+    }
+
+    func testLeavingMidLookupKeepsCompletedBatchesAndOnlyRetriesMissingEpisodes() async throws {
+        let id = makeID("partial")
+        let server = DetailTestServer()
+        let model = ItemDetailViewModel(requests: server.requests)
+        model.seriesIdInUse = id
+        let seasons = try Self.decode(SeasonsResponse.self, Self.seasons(id, playedSeasons: [])).seasons
+        let first = try XCTUnwrap(seasons.first { $0.seasonNumber == 1 })
+        let second = try XCTUnwrap(seasons.first { $0.seasonNumber == 2 })
+        let page = try Self.decode(EpisodesResponse.self, Self.episodes(id, season: 1, count: 13))
+        model.episodesBySeason[1] = page.episodes
+        model.episodesBySeason[2] = try Self.decode(EpisodesResponse.self, Self.episodes(id, season: 2)).episodes
+        let completed = page.episodes.prefix(12).map(\.contentId)
+        for episode in completed { await server.set("favorite:\(episode)", "true") }
+        let last = try XCTUnwrap(page.episodes.last?.contentId)
+        let held = "favorite:\(last)"
+        await server.hold(held, answersAfterCancellation: true)
+
+        await model.selectSeason(first)
+        let interrupted = try XCTUnwrap(model.favoriteRefresh)
+        await server.waitForRequests(held, count: 1)
+        XCTAssertEqual(Set(model.episodeFavoriteStates.keys), Set(completed))
+        await model.selectSeason(second)
+        await server.answer(held, "false")
+        await interrupted.value
+        XCTAssertNil(model.episodeFavoriteStates[last])
+
+        await model.selectSeason(first)
+        await server.answer(held, request: 1, "true")
+        await model.favoriteRefresh?.value
+        XCTAssertEqual(model.episodeFavoriteStates[last], true)
+        let reads = await server.log.filter { $0.hasPrefix("favorite:\(id)-s1") }
+        XCTAssertEqual(reads.sorted(), (completed.map { "favorite:\($0)" } + [held, held]).sorted())
+    }
+
     func testCrossingSeasonsRetainsFavouritesAndAcceptedEditsWithoutRepeatingLookups() async throws {
         let id = makeID("crossing")
         let server = DetailTestServer()
@@ -694,9 +787,9 @@ final class DetailLoadTests: XCTestCase {
         return #"{"seasons":[\#(seasons.joined(separator: ","))]}"#
     }
 
-    /// Two episodes of one season, the second first.
-    private static func episodes(_ seriesID: String, season: Int) -> String {
-        let episodes = [2, 1].map {
+    /// Episodes of one season, in reverse order.
+    private static func episodes(_ seriesID: String, season: Int, count: Int = 2) -> String {
+        let episodes = (1...count).reversed().map {
             #"{"contentId":"\#(seriesID)-s\#(season)e\#($0)","seasonNumber":\#(season),"episodeNumber":\#($0)}"#
         }
         return #"{"episodes":[\#(episodes.joined(separator: ","))]}"#

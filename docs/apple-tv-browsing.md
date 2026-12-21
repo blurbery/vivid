@@ -708,8 +708,10 @@ Moving up to the action row prepares the shelf for entry again, so it shows the 
 Rapid boundary crossings still need confirmation on Apple TV.
 Episode artwork shows a compact duration or minutes-remaining badge, watched state and a progress bar along its bottom edge when applicable.
 Focusing an episode updates the selected season.
-The shelf checks episode favourites when a season opens, including prefetched seasons and visits from Continue Watching.
-It keeps confirmed favourites and changes across seasons for that visit and retries only missing answers when the viewer returns to a season.
+The shelf checks episode favourites in batches of six when a season opens, including prefetched seasons and visits from Continue Watching.
+Moving between seasons keeps each completed batch and any saved changes, so returning to a season only requests missing answers.
+Returning to the detail page from another screen checks the shown season again, keeping the existing flags visible until the answers arrive.
+A change saved during that check takes precedence over the server's earlier answer.
 
 The route warms remaining season metadata sequentially in nearby-season order, with only six stills per warmed season.
 Missing pages retain a Load Season action.
