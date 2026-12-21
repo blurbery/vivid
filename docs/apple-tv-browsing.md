@@ -198,7 +198,9 @@ Keep looking continues a search that paused after a batch, and Start Over repeat
   A series a network only streams still isn't included when TMDb and the server credit it to another channel.
 - A brand page shows the logo, then Popular TV Shows and Popular Movies (up to 20 each, at the Home poster size), then the All in Your Library grid.
   A filter menu at the end of the grid's heading row shows All, Movies or TV Shows (offered when the brand has both), and has Sort and Genre submenus.
-  Sort offers the libraries' keys (Title, Date Added, Release Date, Year, Runtime and Resolution), newest added first to begin with; choosing the current key again flips its order, and the current key shows its direction as in the libraries' Sort menu.
+  Sort offers Title, Date Added, Release Date, Year and Runtime, plus Resolution on Silo.
+  It starts with the newest additions first.
+  Choosing the current key again reverses the order, and the key shows its direction as in the library's Sort menu.
   Genre narrows to one genre.
   The button shows the type and any genre, and is highlighted while either narrows the grid.
   Titles without a value for the sort go last in either order, and changing the type drops a genre none of its titles have, so the grid never empties.

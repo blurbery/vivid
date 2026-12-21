@@ -202,7 +202,7 @@ struct JellyfinAdapter {
             value["episodeCount"] = count ?? 0
             var state: [String: Any] = ["played": played]
             let unplayed = MediaServerItem.number(user["UnplayedItemCount"]) as? Int
-            let progress = MediaServerItem.seasonProgress(total: count, unplayed: unplayed)
+            let progress = Self.seasonProgress(total: count, unplayed: unplayed)
             state["unplayedCount"] = progress.unplayed
             state["watchedCount"] = progress.watched
             value["userData"] = state
@@ -517,6 +517,15 @@ struct JellyfinAdapter {
         }
     }
 
+    /// A started episode still counts as unplayed. Keep progress unknown for
+    /// Trakt until an episode is watched, except for a confirmed empty season
+    /// which the spoiler policy skips when it has zero unplayed episodes.
+    static func seasonProgress(total: Int?, unplayed: Int?) -> (watched: Int?, unplayed: Int?) {
+        let progress = MediaServerItem.seasonProgress(total: total, unplayed: unplayed)
+        if (progress.watched ?? 0) > 0 || (total == 0 && unplayed == 0) { return progress }
+        return (nil, nil)
+    }
+
     func seasonRows(_ rows: [[String: Any]], episodes: [[String: Any]]? = nil) throws -> [[String: Any]] {
         let seasons = rows.filter { $0["Type"] as? String == "Season" }
         // A season in the season list carries its own poster when it has
@@ -580,7 +589,12 @@ struct JellyfinAdapter {
         let watched = rows.filter { ($0["UserData"] as? [String: Any])?["Played"] as? Bool == true }.count
         var value = season
         value["episodeCount"] = rows.count
-        value["userData"] = ["played": watched == rows.count, "watchedCount": watched, "unplayedCount": rows.count - watched]
+        var state: [String: Any] = ["played": watched == rows.count]
+        if watched > 0 {
+            state["watchedCount"] = watched
+            state["unplayedCount"] = rows.count - watched
+        }
+        value["userData"] = state
         return value
     }
 

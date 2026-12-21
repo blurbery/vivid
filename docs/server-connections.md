@@ -1278,7 +1278,9 @@ Watchlists sync with Trakt's watchlist through `POST /sync/watchlist` and `POST 
 Server titles are matched to Trakt watchlist entries by exact TMDb, IMDb or TVDB ID and then remembered by Trakt ID; Trakt titles reach the server watchlist only after a title search with an exact ID match (20 a check, unmatched ones retried daily).
 Taking a title off Trakt's watchlist never touches history, so a removal in Vivid always goes to Trakt.
 Trakt takes a title off its watchlist itself once it's watched, so a removal on Trakt only reaches the server watchlist while the server shows the title unwatched and not in progress.
-For a series, which the server only marks watched when every episode is, that means no episode Vivid has sent to Trakt and no season showing an episode watched or in progress; a series whose seasons can't be read, or carry no episode counts, stays. Emby counts a started episode as unplayed, so Vivid reports an Emby season's counts only once an episode in it is watched.
+A series stays on the watchlist if Vivid has sent any episode to Trakt or a season shows an episode watched or in progress.
+It also stays if Vivid can't read its seasons or a season has no progress counts.
+Emby and Jellyfin count a started episode as unplayed, so Vivid leaves the counts for a non-empty season unknown until at least one episode is watched.
 A 420 on an addition turns the whole batch down, so nothing is recorded: additions wait a day (Sync now ends the wait), the status says the Trakt watchlist is full, and they're sent again once the day is up; titles waiting on the hold don't count as changes, so checks meanwhile stay quick.
 A refresh that finds a newer pair saved by an earlier session for the same profile uses it instead of renewing again, and one Trakt refuses because that pair was renewed meanwhile picks up the saved one.
 A 502, 504 or 520 to 524 reply to `/sync/history` can come after Trakt recorded the plays, so it's treated like a lost reply: unconfirmed, not sent again.

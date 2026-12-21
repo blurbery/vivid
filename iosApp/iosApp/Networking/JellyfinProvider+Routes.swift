@@ -612,6 +612,11 @@ actor JellyfinResumeListings {
     /// Never page a partial set of titles. If either limit is reached,
     /// use Jellyfin's native resumable filter for the entire listing.
     private nonisolated func lookup(connection: JellyfinConnection, parent: String?, includeMovies: Bool) async throws -> Result {
+        // Jellyfin 12 also finds partly watched series with no episode stopped midway.
+        let version = await JellyfinPlayback.hlsServerVersion(connection)
+        if let major = version.split(separator: ".").first.flatMap({ Int($0) }), major >= 12 {
+            return .native
+        }
         var query = [
             "IncludeItemTypes": includeMovies ? "Movie,Episode" : "Episode",
             "Filters": "IsResumable", "Recursive": "true", "CollapseBoxSetItems": "false",

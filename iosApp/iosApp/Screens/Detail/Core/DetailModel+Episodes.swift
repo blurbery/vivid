@@ -16,14 +16,16 @@ extension ItemDetailViewModel {
         if let season = seasons.first(where: { ($0.userData?.inProgressCount ?? 0) > 0 }) {
             return season
         }
-        if let season = seasons.first(where: { season in
+        let isSpecials: (Season) -> Bool = { $0.isSpecials == true || $0.seasonNumber == 0 }
+        let partlyWatched: (Season) -> Bool = { season in
             guard let userData = season.userData else { return false }
             let watched = userData.watchedCount ?? 0
             return watched > 0 && watched < season.episodeCount
-        }) {
+        }
+        if let season = seasons.first(where: { !isSpecials($0) && partlyWatched($0) })
+            ?? seasons.first(where: partlyWatched) {
             return season
         }
-        let isSpecials: (Season) -> Bool = { $0.isSpecials == true || $0.seasonNumber == 0 }
         if let season = seasons.first(where: { !isSpecials($0) && $0.userData?.played != true })
             ?? seasons.first(where: { $0.userData?.played != true }) {
             return season

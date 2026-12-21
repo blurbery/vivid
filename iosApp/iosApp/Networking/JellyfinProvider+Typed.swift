@@ -156,7 +156,7 @@ extension JellyfinAdapter: MediaServerClient {
             item.seasonNumber = raw.indexNumber ?? 0
             item.episodeCount = count ?? 0
             item.userData = .init(played: played)
-            let progress = MediaServerItem.seasonProgress(total: count, unplayed: raw.userData?.unplayedItemCount)
+            let progress = Self.seasonProgress(total: count, unplayed: raw.userData?.unplayedItemCount)
             item.userData.unplayedCount = progress.unplayed
             item.userData.watchedCount = progress.watched
             item.isSpecials = raw.indexNumber == 0

@@ -142,14 +142,17 @@ final class JellyfinTypedAdapterTests: XCTestCase {
 
     // MARK: - Harness
 
-    private func adapter(_ handler: @escaping (URLRequest) -> (Int, String) = JellyfinTypedAdapterTests.fixture) -> JellyfinAdapter {
+    private func adapter(
+        serverURL: String = "https://media.example.test/jellyfin",
+        _ handler: @escaping (URLRequest) -> (Int, String) = JellyfinTypedAdapterTests.fixture
+    ) -> JellyfinAdapter {
         TypedJellyfinStub.handler = handler
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [TypedJellyfinStub.self]
         let session = URLSession(configuration: configuration)
         self.session = session
         return JellyfinAdapter(connection: JellyfinConnection(
-            serverURL: "https://media.example.test/jellyfin", token: "test-token", userID: user, identity: nil,
+            serverURL: serverURL, token: "test-token", userID: user, identity: nil,
             sessionOverride: session
         ))
     }
@@ -269,7 +272,10 @@ final class JellyfinTypedAdapterTests: XCTestCase {
 
     func testSeasonProgressBoundsOnBothPaths() throws {
         let adapter = adapter()
-        let cases: [(Int?, Int, Int?, Int)] = [(10, 4, 6, 4), (10, Int.min, 10, 0), (10, Int.max, 0, 10), (nil, 3, nil, 3)]
+        let cases: [(Int?, Int, Int?, Int?)] = [
+            (10, 4, 6, 4), (10, Int.min, 10, 0), (10, Int.max, nil, nil),
+            (10, 10, nil, nil), (nil, 3, nil, nil), (0, 0, 0, 0)
+        ]
         for (total, remaining, watched, unplayed) in cases {
             var raw: [String: Any] = ["Type": "Season", "Id": "42", "Name": "Two", "IndexNumber": 2,
                                       "UserData": ["Played": false, "UnplayedItemCount": remaining]]
@@ -281,7 +287,28 @@ final class JellyfinTypedAdapterTests: XCTestCase {
             XCTAssertEqual(try encoded(season), try encoded(json))
             XCTAssertEqual(season.userData?.watchedCount, watched)
             XCTAssertEqual(season.userData?.unplayedCount, unplayed)
+            for result in [season, json] {
+                if watched == nil {
+                    XCTAssertTrue(TraktWatchlistPolicy.seriesStarted([result.userData]))
+                }
+                if total == 0 {
+                    XCTAssertNil(EpisodeSpoilerPolicy.currentPosition(seasons: [result], pages: [:]))
+                }
+            }
         }
+    }
+
+    func testGroupedSeasonWithAStartedEpisodeStaysOnTheWatchlist() throws {
+        let raw = JellyfinAdapter.countingGroupedVersions(
+            ["contentId": "42", "seasonNumber": 2], seasonNumber: 2,
+            episodes: [["ParentIndexNumber": 2, "MediaSourceCount": 2,
+                        "UserData": ["Played": false, "PlaybackPositionTicks": 100000000]]]
+        )
+        let season = try JellyfinAdapter.decode(raw, as: Season.self)
+        XCTAssertEqual(season.episodeCount, 1)
+        XCTAssertNil(season.userData?.watchedCount)
+        XCTAssertNil(season.userData?.unplayedCount)
+        XCTAssertTrue(TraktWatchlistPolicy.seriesStarted([season.userData]))
     }
 
     func testItemDetailMatchesTheJSONRoute() async throws {
@@ -341,8 +368,50 @@ final class JellyfinTypedAdapterTests: XCTestCase {
         }
     }
 
+    private func olderServer(_ handler: @escaping (URLRequest) -> (Int, String)) -> JellyfinAdapter {
+        adapter { request in
+            if request.url!.path.hasSuffix("/System/Info/Public") { return (200, #"{"Version":"10.11.6"}"#) }
+            return handler(request)
+        }
+    }
+
+    func testInProgressUsesNativeSeriesFilteringFromJellyfin12() async throws {
+        for version in ["12.0", "12.2.0", "10.11.6", ""] {
+            let log = TypedAdapterRequestLog()
+            let native = version.hasPrefix("12.")
+            let adapter = adapter(serverURL: "https://\(UUID().uuidString).example.test") { request in
+                log.append(request.url!.lastPathComponent)
+                if request.url!.path.hasSuffix("/System/Info/Public") {
+                    return version.isEmpty ? (404, "{}") : (200, #"{"Version":"\#(version)"}"#)
+                }
+                if native {
+                    let fields = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+                    XCTAssertEqual(fields.first { $0.name == "IncludeItemTypes" }?.value, "Movie,Series")
+                    XCTAssertEqual(fields.first { $0.name == "Filters" }?.value, "IsResumable")
+                    return (200, Self.page([Self.series], total: 1))
+                }
+                return (200, Self.page([#"{"SeriesId":"4001"}"#], total: 1))
+            }
+            defer { session?.invalidateAndCancel() }
+            var input = ["type": "series", "jellyfin_watch_status": "inProgress"]
+            for offset in ["0", "60"] {
+                input["offset"] = offset
+                let query = try await adapter.catalogQuery(input)
+                XCTAssertEqual(query?["Filters"], native ? "IsResumable" : nil)
+                XCTAssertEqual(query?["Ids"], native ? nil : "4001")
+            }
+            XCTAssertEqual(log.take(), native ? ["Public"] : ["Public", "Items"])
+            if native {
+                let query = ["jellyfin_watch_status": "inProgress"]
+                let result = try await assertSameModel(adapter, "/api/v1/catalog", query: query, as: CatalogResponse.self)
+                XCTAssertEqual(result?.0.items.map(\.contentId), ["4001"])
+                XCTAssertEqual(log.take(), ["Items", "Items"], "Both routes reuse the cached version")
+            }
+        }
+    }
+
     func testInProgressSeriesResolveBeforeCataloguePaging() async throws {
-        let adapter = adapter { request in
+        let adapter = olderServer { request in
             if request.url!.path.hasSuffix("/UserViews") {
                 return (200, Self.page([#"{"Id":"17"}"#], total: 1))
             }
@@ -378,7 +447,7 @@ final class JellyfinTypedAdapterTests: XCTestCase {
     }
 
     func testInProgressKeepsMixedMoviesAndNeverSendsAnEmptyIDFilter() async throws {
-        let adapter = adapter { request in
+        let adapter = olderServer { request in
             let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!.queryItems ?? []
             let types = query.first { $0.name == "IncludeItemTypes" }?.value
             if types == "Movie,Episode" {
@@ -397,7 +466,7 @@ final class JellyfinTypedAdapterTests: XCTestCase {
 
     func testInProgressWatchlistIntersectsTitlesAndSkipsEmptyWatchlists() async throws {
         let log = TypedAdapterRequestLog()
-        let adapter = adapter { request in
+        let adapter = olderServer { request in
             log.append(request.url!.path)
             return (200, Self.page([#"{"SeriesId":"2"}"#, #"{"SeriesId":"3"}"#], total: 2))
         }
@@ -438,7 +507,7 @@ final class JellyfinTypedAdapterTests: XCTestCase {
 
     func testInProgressReusesLaterPagesAndRefreshesOnResetOrFilterChange() async throws {
         let log = TypedAdapterRequestLog()
-        let adapter = adapter { request in
+        let adapter = olderServer { request in
             log.append(request.url!.lastPathComponent)
             return (200, Self.page([#"{"SeriesId":"1"}"#, #"{"SeriesId":"2"}"#], total: 2))
         }
@@ -459,7 +528,7 @@ final class JellyfinTypedAdapterTests: XCTestCase {
 
     func testInProgressFallsBackForTooManyIDsAndTooManyPages() async throws {
         let log = TypedAdapterRequestLog()
-        let adapter = adapter { request in
+        let adapter = olderServer { request in
             log.append(request.url!.lastPathComponent)
             let items = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!.queryItems ?? []
             if items.first(where: { $0.name == "IncludeItemTypes" })?.value == "Movie,Episode" {
@@ -482,7 +551,7 @@ final class JellyfinTypedAdapterTests: XCTestCase {
     }
 
     func testInProgressBoundsTheEncodedURLAsWellAsTheIDCount() async throws {
-        let adapter = adapter { _ in
+        let adapter = olderServer { _ in
             let rows = (1...40).map { #"{"SeriesId":"\#(String(repeating: "a", count: 56))\#($0)"}"# }
             return (200, Self.page(rows, total: rows.count))
         }
@@ -492,7 +561,7 @@ final class JellyfinTypedAdapterTests: XCTestCase {
     }
 
     func testInProgressRejectsIncompleteOrMisalignedLookupPages() async throws {
-        let adapter = adapter { request in
+        let adapter = olderServer { request in
             let items = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!.queryItems ?? []
             if items.first(where: { $0.name == "IncludeItemTypes" })?.value == "Episode" {
                 return (200, Self.page([], total: 1))

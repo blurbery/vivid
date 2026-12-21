@@ -260,7 +260,11 @@ A bounded check of two 60-title movie pages reduced response size by about 91% a
 
 Jellyfin libraries omit Resolution from Sort and open a saved resolution sort in title order, A to Z.
 In Progress uses Jellyfin’s `Filters=IsResumable` directly for movies, including when mobile Browse sends only the Movies library ID.
-In a TV Shows or mixed library, In Progress first pages through resumable episodes in the library with `/Items`, `Recursive=true` and `Filters=IsResumable`.
+From [Jellyfin 12.0](https://github.com/jellyfin/jellyfin/blob/v12.0/Jellyfin.Server.Implementations/Item/BaseItemRepository.TranslateQuery.cs), the same filter finds series with an episode in progress or a mix of watched and unwatched episodes.
+Vivid uses it directly for TV Shows and mixed libraries on those servers, sharing playback’s ten-minute cache of the version from `/System/Info/Public`.
+
+On [older servers](https://github.com/jellyfin/jellyfin/blob/v10.11.6/Jellyfin.Server.Implementations/Item/BaseItemRepository.cs) or when the version is unknown, Vivid first pages through resumable episodes in the library with `/Items`, `Recursive=true` and `Filters=IsResumable`.
+This lookup only finds series with an episode stopped partway through.
 Vivid collects each `SeriesId` once and includes resumable movie IDs for mixed results.
 Jellyfin applies the other filters, sort and page limits to those titles with `Ids`, so two episodes of a series take one place in the grid.
 An empty watchlist skips the lookup, and an empty intersection with the watchlist returns an empty page.
@@ -269,7 +273,7 @@ Vivid keeps the result in memory for later pages of the same query, separately f
 Loading the first page again refreshes the result.
 Each lookup reads at most ten pages of 200 items and keeps at most 48 distinct title IDs of up to 64 bytes each.
 If the lookup exceeds those limits or the resulting URL would exceed 2,048 bytes, Vivid uses Jellyfin’s native resumable filter for the listing.
-That fallback can omit a series when only its episodes have resume points.
+On older servers that fallback checks the series’ own position and can miss a series when only its episodes have resume points.
 If the watchlist alone makes the fallback URL too long, Vivid reports the combination as unsupported.
 An empty page before the reported total or a mismatched start index fails the lookup so the grid never pages through a partial result.
 
@@ -288,6 +292,10 @@ Jellyfin 12.2 can count every version of an episode in a season's `RecursiveItem
 Only when a season's grouped count is lower does the core list the series' episodes once and recount episodes, watched and unplayed from the grouped rows of each season whose episodes have more than one version.
 A season detail page runs the same check for its own season before listing its episodes.
 Seasons without versions keep the server's counts, and a failed check or listing leaves them unchanged.
+Jellyfin counts a started episode as unplayed, so Vivid leaves watched and unplayed counts unknown until an episode is watched, including when grouping versions.
+This keeps a series on Vivid’s watchlist if Trakt removes it while the viewer has started an episode but finished none.
+A confirmed empty season keeps its zero counts so the spoiler filter skips it.
+When several seasons are partly watched, the series page prefers a regular season over Specials unless a resume point or an episode in progress takes priority.
 Episode detail mapping retains watched flags and tick-based resume positions.
 Continue Watching carries the tapped episode ID through the iOS and tvOS season loader.
 When Jellyfin groups multiple versions under a different representative ID, the core fetches the requested episode alongside the season list and substitutes its exact ID, progress and media sources into that episode row.

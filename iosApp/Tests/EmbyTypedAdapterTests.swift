@@ -339,6 +339,25 @@ final class EmbyTypedAdapterTests: XCTestCase {
         XCTAssertEqual(capped?.resolution, "1080p")
     }
 
+    func testPlayerAndDetailChooseTheSameResolution() throws {
+        let cases: [(String, String, String?, Int)] = [
+            ("720p", "1440p", nil, 2), ("1080p", "1440p", "original", 2),
+            ("2160p", "4320p", nil, 2), ("8K", "4K", "1080p", 1),
+            ("4320p", "2160p", "1080p", 1), ("4320p", "1080p", "1080p", 2),
+            ("720p", "1440x1080", "1080p", 2), ("1440p", "1080p", "1080p", 2)
+        ]
+        for (first, second, quality, expected) in cases {
+            let raw: [[String: Any]] = [["fileId": 1, "resolution": first], ["fileId": 2, "resolution": second]]
+            let files = try EmbyAdapter.decode(raw, as: [FileVersion].self)
+            let player = PlaybackSessionBridge.selectVersion(from: files, lastFileId: nil, preferredQuality: quality)
+            let page = DetailVersionSelection.displayVersion(
+                versions: files, selectedFileId: nil, lastFileId: nil, preferredQualityId: quality
+            )
+            XCTAssertEqual(player.fileId, expected, "Choosing between \(first) and \(second)")
+            XCTAssertEqual(player.fileId, page?.fileId)
+        }
+    }
+
     func testOverCapVersionsAlwaysRankBelowUnknownResolutions() throws {
         let adapter = standardAdapter()
         let unknownLabels: [String?] = ["576p", nil]
@@ -354,6 +373,8 @@ final class EmbyTypedAdapterTests: XCTestCase {
                         versions: [high, unknown], selectedFileId: nil, lastFileId: nil, preferredQualityId: cap
                     )
                     XCTAssertEqual(best?.fileId, 2)
+                    let player = PlaybackSessionBridge.selectVersion(from: [high, unknown], lastFileId: nil, preferredQuality: cap)
+                    XCTAssertEqual(player.fileId, best?.fileId)
                 }
             }
         }

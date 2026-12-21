@@ -379,6 +379,21 @@ final class DetailLoadTests: XCTestCase {
 
     // MARK: Series, seasons and episodes
 
+    func testPartlyWatchedRegularSeasonOpensBeforePartlyWatchedSpecials() throws {
+        let seasons = try JSONDecoder().decode([Season].self, from: Data(#"""
+        [
+          {"contentId":"specials","seasonNumber":0,"episodeCount":2,"userData":{"played":false,"watchedCount":1}},
+          {"contentId":"one","seasonNumber":1,"episodeCount":8},
+          {"contentId":"two","seasonNumber":2,"episodeCount":8,"userData":{"played":false,"watchedCount":3}}
+        ]
+        """#.utf8))
+        let model = ItemDetailViewModel()
+        XCTAssertEqual(model.preferredInitialSeason(seasons: seasons)?.seasonNumber, 2)
+        XCTAssertEqual(model.preferredInitialSeason(seasons: Array(seasons.prefix(2)))?.seasonNumber, 0)
+        model.initialResumeSeasonNumber = 0
+        XCTAssertEqual(model.preferredInitialSeason(seasons: seasons)?.seasonNumber, 0)
+    }
+
     func testASeriesLoadsItsSeasonsAndOpensTheFirstUnwatchedOne() async throws {
         let id = makeID("series")
         let server = DetailTestServer()
