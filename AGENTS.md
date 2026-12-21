@@ -96,8 +96,10 @@ App Store Connect is configured for iOS and tvOS TestFlight, but Apple signing a
   When an approved formatting change is requested, give human-facing guides the same Vivid style: compact centred silver logo and Vivid name, clear title, navigation links, full-width bordered tables and a small number of useful coloured callouts.
   Keep technical details in their relevant guides.
   Preserve legal wording and vendored fixture payloads.
-- Keep the project disclosure in the README: "Yes, I use AI to help develop Vivid.
-  I design the app and all of its development, and use AI to assist me."
+- Keep the project disclosure in the README: "**Yes, Vivid is built with AI.**
+  AI coding tools, mainly Claude Code, write most of the code.
+  I decide what goes into the app, design every screen, review the changes and test it on Apple TV, iPhone and iPad.
+  Pull requests run automated tests and usually get a CodeRabbit review, and each one says which AI tool was used."
   Describe human direction and actual device testing accurately.
 - Treat Silo, Emby and Jellyfin as server providers, not Vivid branding.
   Present Vivid as its own app; do not add a “based on Silo” origin story or promotional credit.

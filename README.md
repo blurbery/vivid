@@ -30,7 +30,6 @@
 
 I’m building Vivid as an open-source media app for iPhone, iPad and Apple TV.
 Connect your own media server and browse and watch your library across your Apple devices.
-I'm also one of the core developers of [Silo](https://siloserver.org), and Vivid grew out of my work on its Apple app.
 
 > [!NOTE]
 > Vivid is free on the [App Store](https://apps.apple.com/app/id6809770754) for iPhone, iPad and Apple TV.
@@ -121,8 +120,8 @@ The [plugins guide](docs/plugins.md) shows how to set each one up and what you g
 > [!IMPORTANT]
 > **Yes, Vivid is built with AI.**
 > AI coding tools, mainly Claude Code, write most of the code.
-> I decide what goes into the app, design every screen, review the changes and test each build on a real Apple TV, iPhone and iPad.
-> Every pull request runs automated tests and a CodeRabbit review before it's merged, and each one says which AI tool was used.
+> I decide what goes into the app, design every screen, review the changes and test it on Apple TV, iPhone and iPad.
+> Pull requests run automated tests and usually get a CodeRabbit review, and each one says which AI tool was used.
 
 ## Updates
 
