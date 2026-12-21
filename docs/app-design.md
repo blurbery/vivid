@@ -82,7 +82,12 @@ Ordinary media cards retain native `.card` focus.
 The library cards in Library's row draw their own focus instead, growing and lifting on a shadow.
 Most Apple TV cards also draw a focus ring: white on the black canvas, and in the focused artwork's colour while Theme Mode is Adaptive (see [Apple TV Focus](apple-tv-focus.md)).
 Server artwork uses subject-aware cropping; Spotlight makes no TMDb requests.
-Root pages share the black canvas, except Home's first screen with Theme Mode on Spotlight Only and a spotlight on Home, and every root page with Theme Mode on Adaptive (which also covers the library, collection and studio or network pages pushed over them), and a tab bar that hangs from the top edge like a notch, with Search and Profile dividers, without a separate corner logo.
+Root pages share the black canvas, except Home's first screen with Theme Mode on Spotlight Only and a spotlight on Home, and every root page with Theme Mode on Adaptive (which also covers See All, library, collection and studio or network pages pushed over them), and a tab bar that hangs from the top edge like a notch, with Search and Profile dividers, without a separate corner logo.
+
+When a Home row has more titles to show, a **See All** tile with an arrow follows the last card and matches its size and focus lift.
+It opens a page with the row's title and a grid of seven posters or four landscape cards across.
+Continue Watching and Next Up keep their landscape cards, and selecting a Continue Watching episode opens its series at that episode when the series and season are known.
+Back returns to the tile.
 
 The bar offers Search, Home, Library, Calendar and Settings/Profile; Library replaces the earlier Movies, Series and For You tabs and is always shown.
 Library is one page: a row of library cards above Watchlist, Favourites, Collections and (on Emby and Jellyfin) Playlists sub-tabs, with each library opening on its own pushed page.

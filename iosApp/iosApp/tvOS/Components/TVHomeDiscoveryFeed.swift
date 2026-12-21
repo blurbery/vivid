@@ -109,12 +109,12 @@ struct TVHomeDiscoveryFeed: View {
                                     presentation: homeCards.presentation) { index, section in
                         SectionRow(
                             section: section,
-                            onItemTap: { id, item in
+                            onOpen: {
                                 spotlightOpenedDetail = false
                                 studiosNetworksOpenedDetail = false
                                 collectionsOpenedDetail = false
-                                onItemTap(id, item)
                             },
+                            onItemTap: onItemTap,
                             onRemoveFromContinueWatching: onRemoveFromContinueWatching,
                             onSetWatched: onSetWatched,
                             showsHeadingIcon: false,
@@ -127,12 +127,16 @@ struct TVHomeDiscoveryFeed: View {
                                 ? 0 : detailReturnFocusRequest,
                             onMoveUp: index == 0 && slides.isEmpty && !StudiosNetworksStore.shared.showsRow
                                 ? { onTopMenuFocusRequest?() } : nil,
-                            onItemFocus: { item in
-                                scrollDiagnostics.focus(row: index, card: section.items.firstIndex { $0.contentId == item.contentId } ?? -1)
+                            onItemFocus: { card in
+                                let position = card.item == nil ? section.items.count
+                                    : section.items.firstIndex { $0.contentId == card.id } ?? -1
+                                scrollDiagnostics.focus(row: index, card: position)
                                 rowArtworkWindow.focus(index: index)
-                                rowFocusMemory.items[section.id] = item.contentId
+                                rowFocusMemory.items[section.id] = card.id
                                 if rowFocusOwnership.rowID != section.id { rowFocusOwnership.rowID = section.id }
-                                TVAdaptiveAmbience.shared.focused(artwork: adaptiveArtwork(for: item, in: section))
+                                if let item = card.item {
+                                    TVAdaptiveAmbience.shared.focused(artwork: adaptiveArtwork(for: item, in: section))
+                                }
                             },
                             cardWidth: VividTheme.Skyline.densePosterCardWidth,
                             homeRowIndex: index,

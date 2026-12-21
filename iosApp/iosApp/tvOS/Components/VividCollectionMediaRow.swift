@@ -4,6 +4,38 @@ import Combine
 import SwiftUI
 import UIKit
 
+/// The last slot can be an action. Keep it out of the media list used for
+/// artwork, playback and choosing a neighbour after a removal.
+struct TVHomeRowCard: Identifiable {
+    static let seeAllID = "vivid.home.seeAll"
+    let item: SectionItem?
+    var id: String { item?.contentId ?? Self.seeAllID }
+}
+
+/// Both collections read the same slots without copying the row.
+private struct CollectionRowCards: RandomAccessCollection {
+    let items: [SectionItem]
+    let showsSeeAll: Bool
+    var startIndex: Int { 0 }
+    var endIndex: Int { items.count + (showsSeeAll ? 1 : 0) }
+
+    subscript(index: Int) -> TVHomeRowCard {
+        TVHomeRowCard(item: index == items.count ? nil : items[index])
+    }
+
+    var ids: [String] {
+        var result = items.map(\.contentId)
+        if showsSeeAll { result.append(TVHomeRowCard.seeAllID) }
+        return result
+    }
+
+    func index(for id: String?) -> Int? {
+        guard let id else { return nil }
+        if showsSeeAll, id == TVHomeRowCard.seeAllID { return items.count }
+        return items.firstIndex { $0.contentId == id }
+    }
+}
+
 /// A Home row on Apple TV. The long-feed trial uses fixed UIKit geometry.
 /// The cards' own buttons own focus. Focus enters, returns from a
 /// detail page and moves on from a removed card through explicit requests,
@@ -19,7 +51,7 @@ struct VividCollectionMediaRow: View, @preconcurrency Equatable {
     let onSetWatched: (SectionItem, Bool) async -> Bool
     var onRemove: ((SectionItem) -> Void)?
     var onSeeAll: (() -> Void)?
-    var onItemFocus: ((SectionItem) -> Void)?
+    var onItemFocus: ((TVHomeRowCard) -> Void)?
     var onMoveUp: (() -> Void)?
     var focusRequest = 0
     var detailReturnFocusRequest = 0
@@ -63,14 +95,13 @@ struct VividCollectionMediaRow: View, @preconcurrency Equatable {
     var body: some View {
         let _ = diagnostics?.event("collectionRow.body", index: rowIndex)
         let geometry = nativeGeometry
-        let fillsRow = (geometry?.extent(count: section.items.count) ?? 0) >= TVHomeSpotlightCarousel.screen.width
+        let fillsRow = (geometry?.extent(count: cards.count) ?? 0) >= TVHomeSpotlightCarousel.screen.width
         VStack(alignment: .leading, spacing: TVHomeRowGeometry.headingSpacing) {
             HStack {
                 Text(section.title)
                     .font(.system(size: 36, weight: .semibold))
                     .lineLimit(1)
                 Spacer()
-                if let onSeeAll { Button("See All", action: onSeeAll) }
             }
             .frame(height: TVHomeRowGeometry.headingHeight)
             .padding(.horizontal, VividTheme.safePadding)
@@ -94,15 +125,21 @@ struct VividCollectionMediaRow: View, @preconcurrency Equatable {
             guard request > appliedReturn else { return }
             appliedReturn = request
             guard ownsReturnFocus?.wrappedValue == true else { return }
-            restore(focus.lastItemID ?? rememberedItemID)
+            let id = focus.lastItemID ?? rememberedItemID
+            // A refresh while the page was open can move the tile past the viewport.
+            restore(id, forceScroll: id == TVHomeRowCard.seeAllID)
         }
-        .onChange(of: CollectionRowItems(id: section.id, ids: section.items.map(\.contentId))) { old, new in
+        .onChange(of: CollectionRowItems(id: section.id, ids: section.items.map(\.contentId),
+                                         showsSeeAll: onSeeAll != nil)) { old, new in
             let oldIDs = old.ids
             let newIDs = new.ids
             guard old.id == new.id, ownsReturnFocus?.wrappedValue == true,
-                  let removed = focus.lastItemID ?? rememberedItemID,
-                  let index = oldIDs.firstIndex(of: removed),
-                  !newIDs.contains(removed), !newIDs.isEmpty else { return }
+                  let removed = focus.lastItemID ?? rememberedItemID, !newIDs.isEmpty else { return }
+            if removed == TVHomeRowCard.seeAllID, old.showsSeeAll, !new.showsSeeAll {
+                restore(newIDs.last)
+                return
+            }
+            guard let index = oldIDs.firstIndex(of: removed), !newIDs.contains(removed) else { return }
             restore(newIDs[min(index, newIDs.count - 1)])
         }
         .modifier(CollectionRowUpperBoundary(onMoveUp: onMoveUp))
@@ -115,9 +152,13 @@ struct VividCollectionMediaRow: View, @preconcurrency Equatable {
         }
     }
 
+    private var cards: CollectionRowCards {
+        CollectionRowCards(items: section.items, showsSeeAll: onSeeAll != nil)
+    }
+
     private var actions: CollectionRowActions {
         CollectionRowActions(sectionID: section.id, select: onSelect, play: onPlay, watched: onSetWatched,
-                             remove: onRemove, focused: onItemFocus, owner: ownsReturnFocus)
+                             remove: onRemove, seeAll: onSeeAll, focused: onItemFocus, owner: ownsReturnFocus)
     }
 
     private var currentActions: CollectionRowActions? {
@@ -128,7 +169,10 @@ struct VividCollectionMediaRow: View, @preconcurrency Equatable {
     }
 
     private var nativeGeometry: HomeStripGeometry? {
-        guard usesNativeRail else { return nil }
+        usesNativeRail ? stripGeometry : nil
+    }
+
+    private var stripGeometry: HomeStripGeometry {
         let wide = section.tvHomeUsesLandscapeArtwork
         let style = presentation ?? TVHomeCardPreferences.shared.presentation
         let width = (wide ? VividTheme.thumbnailCardWidth : posterWidth) * style.posterSize.scale
@@ -146,11 +190,11 @@ struct VividCollectionMediaRow: View, @preconcurrency Equatable {
             HomeCollectionStrip(section: section, geometry: geometry, rememberedItemID: rememberedItemID,
                                 focus: focus, actions: actions, rowIndex: rowIndex, diagnostics: diagnostics,
                                 pool: railPool, key: cardKey) { item in
-                AnyView(renderedCell(item).id(CollectionCardID(section: section.id, item: item.contentId)))
+                AnyView(renderedCell(item).id(CollectionCardID(section: section.id, item: item.id)))
             }
             .frame(height: geometry.height + 2 * TVHomeRowGeometry.cardPadding)
         } else {
-            CollectionHStack(uniqueElements: section.items, layout: .selfSizingSameSize(rows: 1)) { item in
+            CollectionHStack(uniqueElements: cards, layout: .selfSizingSameSize(rows: 1)) { item in
                 renderedCell(item)
             }
             .proxy(proxy)
@@ -161,7 +205,7 @@ struct VividCollectionMediaRow: View, @preconcurrency Equatable {
         }
     }
 
-    private func renderedCell(_ item: SectionItem) -> some View {
+    private func renderedCell(_ item: TVHomeRowCard) -> some View {
         VividImageDiagnostics.shared.count("rail.cell.make")
         return hostedCell(item)
             .environmentObject(overlayStore)
@@ -172,18 +216,56 @@ struct VividCollectionMediaRow: View, @preconcurrency Equatable {
             .environment(\.tvHomeRowArtworkGate, artworkGate)
     }
 
-    private func hostedCell(_ item: SectionItem) -> some View {
-        CollectionMediaCell(itemID: item.contentId, coordinator: focus,
+    private func hostedCell(_ slot: TVHomeRowCard) -> some View {
+        CollectionMediaCell(itemID: slot.id, coordinator: focus,
                             isCurrent: { currentActions != nil },
                             ownsRestoration: { currentActions?.owner?.wrappedValue == true },
-                            onFocus: { currentActions?.focused?(item) }) { binding in
-            card(item, focus: binding)
+                            onFocus: { currentActions?.focused?(slot) }) { binding in
+            if let media = slot.item {
+                TVHomeMediaCard(
+                    item: media, section: section, posterWidth: posterWidth,
+                    usesSeriesBackdrops: usesSeriesBackdrops, focus: binding,
+                    select: { currentActions?.select(media.contentId) },
+                    play: { currentActions?.play(media) },
+                    remove: onRemove.map { _ in { currentActions?.remove?(media) } },
+                    watched: { played in await currentActions?.watched(media, played) ?? false }
+                )
+            } else {
+                seeAllTile(focus: binding)
+            }
         }
     }
 
-    private func cardKey(_ item: SectionItem) -> CollectionCardKey {
+    private func seeAllTile(focus: FocusState<String?>.Binding) -> some View {
+        let geometry = stripGeometry
+        let wide = section.tvHomeUsesLandscapeArtwork
+        let height = wide
+            ? (geometry.width * VividTheme.thumbnailCardHeight / VividTheme.thumbnailCardWidth).rounded()
+            : geometry.width * VividTheme.posterCardHeight / VividTheme.posterCardWidth
+        return Button {
+            currentActions?.seeAll?()
+        } label: {
+            VStack(spacing: VividTheme.smallPadding) {
+                Image(systemName: "arrow.forward")
+                    .accessibilityHidden(true)
+                Text("See All")
+                    .multilineTextAlignment(.center)
+            }
+            .vividFont(.headline)
+            .foregroundStyle(Color.vividOnSurface)
+            .padding(VividTheme.smallPadding)
+            .frame(width: geometry.width, height: height)
+            .background(Color.vividSurfaceElevated)
+            .overlay { TVFocusRing() }
+        }
+        .buttonStyle(.card)
+        .focused(focus, equals: TVHomeRowCard.seeAllID)
+        .frame(width: geometry.width, height: geometry.height, alignment: .top)
+    }
+
+    private func cardKey(_ slot: TVHomeRowCard) -> CollectionCardKey {
         CollectionCardKey(
-            item: item, sectionID: section.id, sectionType: section.sectionType,
+            item: slot.item, sectionID: section.id, sectionType: section.sectionType,
             landscape: section.tvHomeUsesLandscapeArtwork, hasEpisodes: section.tvHomeHasEpisodes,
             provider: MediaServerProvider.active, presentation: presentation,
             posterWidth: posterWidth, seriesBackdrops: usesSeriesBackdrops,
@@ -199,25 +281,66 @@ struct VividCollectionMediaRow: View, @preconcurrency Equatable {
             && HomeSeriesBackdrops.applies(toSectionType: section.sectionType)
     }
 
-    @ViewBuilder
-    private func card(_ item: SectionItem, focus: FocusState<String?>.Binding) -> some View {
+    private func restore(_ itemID: String?, allowsHandoffFallback: Bool = false, forceScroll: Bool = false) {
+        guard !section.items.isEmpty else { return }
+        let target = cards[cards.index(for: itemID) ?? 0].id
+        if usesNativeRail { focus.bind(actions) }
+        ownership?.registerCancellation(for: section.id) { [weak focus] in focus?.cancelRequest() }
+        let diagnosticRowIndex = rowIndex
+        focus.onDiagnosticEvent = diagnostics.map { diagnostics in
+            { event in diagnostics.event(event, index: diagnosticRowIndex) }
+        }
+        focus.request(target, onExpiry: allowsHandoffFallback ? {
+            guard ownsReturnFocus?.wrappedValue == true,
+                  isSpotlightHandoffPending?() == true else { return }
+            // Only an unconsumed Spotlight entry can retry, once. Detail return
+            // and ordinary directional movement never enter this fallback.
+            restore(target, forceScroll: true)
+        } : nil)
+        // Only explicit restoration may need to mount an off-screen cell.
+        // An existing cell receives the event; a newly mounted one reads it
+        // on appearance, once, while this row still owns restoration.
+        // The collection already retains its last focused card and offset.
+        // A Spotlight handoff back to that card must not scroll it sideways.
+        if forceScroll || target != focus.lastItemID {
+            if usesNativeRail {
+                focus.collection?.reveal(target, in: section.id)
+            } else {
+                proxy.scrollTo(id: target, animated: false)
+            }
+        }
+        focus.requests.send(target)
+    }
+}
+
+/// The rail and its full page keep the same playback and context actions.
+struct TVHomeMediaCard: View {
+    let item: SectionItem
+    let section: ResolvedSection
+    let posterWidth: CGFloat
+    let usesSeriesBackdrops: Bool
+    let focus: FocusState<String?>.Binding
+    let select: () -> Void
+    let play: () -> Void
+    let remove: (() -> Void)?
+    let watched: (Bool) async -> Bool
+
+    var body: some View {
         let playable = VividMediaType.isDirectlyPlayable(item.type)
-        let play: (() -> Void)? = playable ? { currentActions?.play(item) } : nil
-        let remove: (() -> Void)? = onRemove.map { _ in { currentActions?.remove?(item) } }
         let playTitle: String? = section.isContinueWatchingSection && playable
             ? ((item.positionSeconds ?? 0) > 0 ? String(localized: "Resume") : String(localized: "Play")) : nil
         if section.tvHomeUsesLandscapeArtwork {
             EpisodeThumbCard(
                 item: item,
                 showProgress: true,
-                action: { currentActions?.select(item.contentId) },
+                action: select,
                 showsEpisodeDetails: MediaServerProvider.active.usesNativeUser
                     && section.sectionType.lowercased().contains("next"),
-                playAction: play,
+                playAction: playable ? play : nil,
                 focusedItemId: focus,
                 contextPlayTitle: playTitle,
                 onRemoveFromContinueWatching: remove,
-                onSetWatched: { played in await currentActions?.watched(item, played) ?? false },
+                onSetWatched: watched,
                 initialIsFavorite: item.userState?.isFavorite == true,
                 usesRuntimeStatus: MediaRuntimeStatusOverlay.applies(
                     toType: item.type, inContinueWatching: section.isContinueWatchingSection
@@ -235,52 +358,21 @@ struct VividCollectionMediaRow: View, @preconcurrency Equatable {
                 userState: item.userState,
                 overlayData: OverlayData.from(item),
                 showsFocusRing: true,
-                action: { currentActions?.select(item.contentId) },
-                playAction: play,
+                action: select,
+                playAction: playable ? play : nil,
                 focusedItemId: focus,
                 contentId: item.contentId,
-                onSetWatched: { played in await currentActions?.watched(item, played) ?? false },
+                onSetWatched: watched,
                 cardWidthOverride: posterWidth,
                 episodeAccessibilityLabel: EpisodeCardCaption.accessibilityLabel(for: item)
             )
         }
     }
-
-    private func restore(_ itemID: String?, allowsHandoffFallback: Bool = false, forceScroll: Bool = false) {
-        guard let target = itemID.flatMap({ id in section.items.first { $0.contentId == id } })
-                ?? section.items.first else { return }
-        if usesNativeRail { focus.bind(actions) }
-        ownership?.registerCancellation(for: section.id) { [weak focus] in focus?.cancelRequest() }
-        let diagnosticRowIndex = rowIndex
-        focus.onDiagnosticEvent = diagnostics.map { diagnostics in
-            { event in diagnostics.event(event, index: diagnosticRowIndex) }
-        }
-        focus.request(target.contentId, onExpiry: allowsHandoffFallback ? {
-            guard ownsReturnFocus?.wrappedValue == true,
-                  isSpotlightHandoffPending?() == true else { return }
-            // Only an unconsumed Spotlight entry can retry, once. Detail return
-            // and ordinary directional movement never enter this fallback.
-            restore(target.contentId, forceScroll: true)
-        } : nil)
-        // Only explicit restoration may need to mount an off-screen cell.
-        // An existing cell receives the event; a newly mounted one reads it
-        // on appearance, once, while this row still owns restoration.
-        // The collection already retains its last focused card and offset.
-        // A Spotlight handoff back to that card must not scroll it sideways.
-        if forceScroll || target.contentId != focus.lastItemID {
-            if usesNativeRail {
-                focus.collection?.reveal(target.contentId, in: section.id)
-            } else {
-                proxy.scrollTo(id: target.contentId, animated: false)
-            }
-        }
-        focus.requests.send(target.contentId)
-    }
 }
 
 /// Include metadata, progress and artwork even when the media ID stays the same.
 private struct CollectionCardKey: Equatable {
-    let item: SectionItem
+    let item: SectionItem?
     let sectionID: String
     let sectionType: String
     let landscape: Bool
@@ -304,6 +396,7 @@ private struct CollectionCardID: Hashable {
 private struct CollectionRowItems: Equatable {
     let id: String
     let ids: [String]
+    let showsSeeAll: Bool
 }
 
 private struct CollectionRowActions {
@@ -312,7 +405,8 @@ private struct CollectionRowActions {
     let play: (SectionItem) -> Void
     let watched: (SectionItem, Bool) async -> Bool
     let remove: ((SectionItem) -> Void)?
-    let focused: ((SectionItem) -> Void)?
+    let seeAll: (() -> Void)?
+    let focused: ((TVHomeRowCard) -> Void)?
     let owner: Binding<Bool>?
 }
 
@@ -363,8 +457,12 @@ private struct HomeCollectionStrip: UIViewControllerRepresentable {
     let rowIndex: Int?
     let diagnostics: TVHomeScrollDiagnostics?
     let pool: TVHomeRailPool?
-    let key: (SectionItem) -> CollectionCardKey
-    let render: (SectionItem) -> AnyView
+    let key: (TVHomeRowCard) -> CollectionCardKey
+    let render: (TVHomeRowCard) -> AnyView
+
+    private var cards: CollectionRowCards {
+        CollectionRowCards(items: section.items, showsSeeAll: actions.seeAll != nil)
+    }
 
     func makeUIViewController(context: Context) -> Container { Container() }
 
@@ -433,7 +531,7 @@ private struct HomeCollectionStrip: UIViewControllerRepresentable {
         private var key: CollectionCardKey?
         private var host: UIHostingController<AnyView>?
 
-        func display(_ item: SectionItem, from source: HomeCollectionStrip) {
+        func display(_ item: TVHomeRowCard, from source: HomeCollectionStrip) {
             let next = source.key(item)
             guard key != next else { return }
             key = next
@@ -486,7 +584,7 @@ private struct HomeCollectionStrip: UIViewControllerRepresentable {
         private var offsets: [String: CGFloat] = [:]
 
         private func configure(_ cell: Cell, at index: Int, from source: HomeCollectionStrip) {
-            cell.display(source.section.items[index], from: source)
+            cell.display(source.cards[index], from: source)
             if let owner { cell.attach(to: owner) }
         }
 
@@ -533,11 +631,11 @@ private struct HomeCollectionStrip: UIViewControllerRepresentable {
                 flow.sectionInset = UIEdgeInsets(top: 0, left: geometry.inset, bottom: 0, right: geometry.inset)
                 flow.itemSize = CGSize(width: geometry.width, height: geometry.height)
             }
-            let before = changed ? [] : old?.section.items.map(\.contentId) ?? []
-            let after = changed ? [] : items.map(\.contentId)
+            let before = changed ? [] : old?.cards.ids ?? []
+            let after = changed ? [] : next.cards.ids
             if changed || (pendingPosition != nil && before != after) || (resuming && (resized || before != after)) {
                 source = next
-                let target = items.firstIndex { $0.contentId == next.rememberedItemID } ?? 0
+                let target = next.cards.index(for: next.rememberedItemID) ?? 0
                 pendingPosition = (target, resuming ? contentOffset.x : offsets[next.section.id])
                 // This slot has left the focus neighbourhood. Never animate a
                 // delete-all/insert-all diff between independent sections.
@@ -546,7 +644,7 @@ private struct HomeCollectionStrip: UIViewControllerRepresentable {
                 return
             }
 
-            if resuming, let target = items.firstIndex(where: { $0.contentId == next.rememberedItemID }) {
+            if resuming, let target = next.cards.index(for: next.rememberedItemID) {
                 // A row can leave mid-scroll. Keep its exact offset if the
                 // remembered card still fits, otherwise reveal it once.
                 pendingPosition = (target, contentOffset.x)
@@ -573,14 +671,14 @@ private struct HomeCollectionStrip: UIViewControllerRepresentable {
                 source = next
             }
             for case let cell as Cell in visibleCells {
-                guard let index = indexPath(for: cell)?.item, items.indices.contains(index) else { continue }
-                cell.display(items[index], from: next)
+                guard let index = indexPath(for: cell)?.item, next.cards.indices.contains(index) else { continue }
+                cell.display(next.cards[index], from: next)
             }
         }
 
         func reveal(_ id: String, in sectionID: String) {
             guard let source, source.section.id == sectionID,
-                  let index = source.section.items.firstIndex(where: { $0.contentId == id }) else { return }
+                  let index = source.cards.index(for: id) else { return }
             if pendingPosition != nil || bounds.width <= 0 {
                 pendingPosition = (index, nil)
                 setNeedsLayout()
@@ -592,7 +690,7 @@ private struct HomeCollectionStrip: UIViewControllerRepresentable {
         override func layoutSubviews() {
             if let pending = pendingPosition, let source, bounds.width > 0 {
                 pendingPosition = nil
-                let x = source.geometry.offset(count: source.section.items.count, target: pending.index,
+                let x = source.geometry.offset(count: source.cards.count, target: pending.index,
                                                viewport: bounds.width, previous: pending.offset)
                 bounds.origin.x = x
                 source.diagnostics?.event("rail.position.initial", index: source.rowIndex,
@@ -609,7 +707,7 @@ private struct HomeCollectionStrip: UIViewControllerRepresentable {
         }
 
         func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
-            source?.section.items.count ?? 0
+            source?.cards.count ?? 0
         }
 
         func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
@@ -627,7 +725,7 @@ private struct HomeCollectionStrip: UIViewControllerRepresentable {
                             forItemAt indexPath: IndexPath) {
             // An update while prefetched can change progress or badges.
             if let source, let cell = cell as? Cell,
-               source.section.items.indices.contains(indexPath.item) {
+               source.cards.indices.contains(indexPath.item) {
                 configure(cell, at: indexPath.item, from: source)
             }
             source?.diagnostics?.event("rail.willDisplay", index: source?.rowIndex,
