@@ -291,7 +291,7 @@ Row ownership is observed by the affected rows and a separate artwork worker, wi
 
 When Home can load more titles for a row, both collection paths put **See All** after the last card.
 The heading stays out of the focus path between rows.
-The tile has its own focus ID and uses the row's card button style, with no artwork request.
+The tile has its own focus ID and no artwork request. It keeps the cards' slot width so the rail's geometry stays uniform, and draws a round glass control at the slot's leading edge, styled like the detail page's circles: a bright rim, shadow and lift on focus, over a "See All" caption on the cards' title line.
 Focusing it keeps the last screenful of titles in the artwork window.
 Removing the last title still moves focus to the preceding title.
 

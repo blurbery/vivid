@@ -242,25 +242,10 @@ struct VividCollectionMediaRow: View, @preconcurrency Equatable {
         let height = wide
             ? (geometry.width * VividTheme.thumbnailCardHeight / VividTheme.thumbnailCardWidth).rounded()
             : geometry.width * VividTheme.posterCardHeight / VividTheme.posterCardWidth
-        return Button {
-            currentActions?.seeAll?()
-        } label: {
-            VStack(spacing: VividTheme.smallPadding) {
-                Image(systemName: "arrow.forward")
-                    .accessibilityHidden(true)
-                Text("See All")
-                    .multilineTextAlignment(.center)
-            }
-            .vividFont(.headline)
-            .foregroundStyle(Color.vividOnSurface)
-            .padding(VividTheme.smallPadding)
-            .frame(width: geometry.width, height: height)
-            .background(Color.vividSurfaceElevated)
-            .overlay { TVFocusRing() }
-        }
-        .buttonStyle(.card)
-        .focused(focus, equals: TVHomeRowCard.seeAllID)
-        .frame(width: geometry.width, height: geometry.height, alignment: .top)
+        // The slot keeps the cards' width, so the rail's geometry stays
+        // uniform; the control sits at its leading edge.
+        return TVHomeSeeAllControl(focus: focus, artworkHeight: height) { currentActions?.seeAll?() }
+            .frame(width: geometry.width, height: geometry.height, alignment: .topLeading)
     }
 
     private func cardKey(_ slot: TVHomeRowCard) -> CollectionCardKey {
@@ -367,6 +352,52 @@ struct TVHomeMediaCard: View {
                 episodeAccessibilityLabel: EpisodeCardCaption.accessibilityLabel(for: item)
             )
         }
+    }
+}
+
+/// The end of a row: a round glass control, drawn like the detail page's
+/// circles, centred on the artwork, with "See All" on the cards' title line.
+/// It reads as an action rather than a title and loads no artwork.
+private struct TVHomeSeeAllControl: View {
+    let focus: FocusState<String?>.Binding
+    let artworkHeight: CGFloat
+    let action: () -> Void
+
+    @State private var isPressed = false
+
+    private typealias Layout = TVDetailActionRowLayout
+
+    private var isFocused: Bool { focus.wrappedValue == TVHomeRowCard.seeAllID }
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: VividTheme.Skyline.posterCaptionGap) {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 31, weight: .semibold))
+                    .foregroundStyle(Color.white)
+                    .frame(width: Layout.controlHeight, height: Layout.controlHeight)
+                    .vividGlass(in: Circle(), tint: .black.opacity(0.26))
+                    .overlay {
+                        Circle()
+                            .strokeBorder(LinearGradient.vividPrimaryRim, lineWidth: 2.5)
+                            .opacity(isFocused ? 1 : 0)
+                    }
+                    .shadow(color: .black.opacity(isFocused ? 0.34 : 0), radius: isFocused ? 16 : 0, y: isFocused ? 6 : 0)
+                    .scaleEffect(isPressed ? 0.95 : isFocused ? 1.1 : 1)
+                    .frame(height: artworkHeight)
+                Text("See All")
+                    .font(.vividPosterTitle)
+                    .foregroundStyle(isFocused ? Color.vividTextPrimary : Color.vividTextStrong)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+            .frame(minWidth: Layout.controlHeight)
+            .animation(.smooth(duration: 0.28, extraBounce: 0), value: isFocused)
+            .animation(.easeOut(duration: VividTheme.fastDuration), value: isPressed)
+        }
+        .buttonStyle(TVDetailInvisibleControlStyle { isPressed = $0 })
+        .focused(focus, equals: TVHomeRowCard.seeAllID)
+        .accessibilityLabel(Text("See All"))
     }
 }
 
