@@ -20,14 +20,14 @@ final class HomeSectionPreferences {
     private(set) var combineJellyfinNextUp = false
     private(set) var combineSiloNextUp = false
 
-    /// Whether Vivid merges Continue Watching and Next Up into one row for
-    /// `provider`. Silo's own merge, when it's on, is the server's.
     /// The server's own Continue Watching row ID, from the rows Home last
     /// received, which can include an empty one Home doesn't show.
     var serverResumeRowID: String? {
         rememberedRows.first { $0.sectionType == "continue_watching" }?.id
     }
 
+    /// Whether Vivid merges Continue Watching and Next Up into one row for
+    /// `provider`. Silo's own merge, when it's on, is the server's.
     func combinesNextUp(for provider: MediaServerProvider) -> Bool {
         switch provider {
         case .emby: combineEmbyNextUp
