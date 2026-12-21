@@ -53,9 +53,7 @@ struct PluginsSettingsView: View {
         .task {
             TVTMDbStore.shared.reloadForCurrentProfile()
             OpenSubtitlesStore.shared.reload()
-            MDBListSyncStore.shared.reload()
-            if SimklApp.isAvailable { SimklSyncStore.shared.reload() }
-            if TraktApp.isAvailable { TraktSyncStore.shared.reload() }
+            await Self.refreshTrackers()
         }
         #else
         HomeSettingsContent(header: SettingsPageHeader(title: "Plugins", subtitle: "Trailers, subtitles, watch history and watchlists.",
@@ -97,11 +95,17 @@ struct PluginsSettingsView: View {
         .buttonStyle(SettingsPanelRowStyle())
         .task {
             OpenSubtitlesStore.shared.reload()
-            MDBListSyncStore.shared.reload()
-            if SimklApp.isAvailable { SimklSyncStore.shared.reload() }
-            if TraktApp.isAvailable { TraktSyncStore.shared.reload() }
+            await Self.refreshTrackers()
         }
         #endif
+    }
+
+    /// A Silo server that already syncs a tracker for the profile shows as
+    /// connected straight away.
+    private static func refreshTrackers() async {
+        await MDBListSyncStore.shared.refreshServer()
+        if SimklApp.isAvailable { await SimklSyncStore.shared.refreshServer() }
+        if TraktApp.isAvailable { await TraktSyncStore.shared.refreshServer() }
     }
 }
 
@@ -230,13 +234,16 @@ struct TVPluginDisconnectGroup: View {
 struct TVPluginSyncRows<Progress: View>: View {
     let status: String
     let syncing: Bool
-    let sync: () -> Void
+    /// Nil for a connection the server keeps, which syncs on its own schedule.
+    let sync: (() -> Void)?
     @ViewBuilder let progress: Progress
 
     var body: some View {
-        Button(action: sync) { TVSettingsRowLabel(title: "Sync now") }
-            .buttonStyle(TVSettingsPaneRowStyle())
-            .tvSettingsEnabled(!syncing)
+        if let sync {
+            Button(action: sync) { TVSettingsRowLabel(title: "Sync now") }
+                .buttonStyle(TVSettingsPaneRowStyle())
+                .tvSettingsEnabled(!syncing)
+        }
         VStack(alignment: .leading, spacing: 12) {
             if syncing { progress }
             Text(verbatim: status)
@@ -265,7 +272,8 @@ struct MDBListSettingsView: View {
             }
             TVSettingsGroup {
                 if store.isConnected {
-                    TVPluginSyncRows(status: store.status, syncing: store.isSyncing, sync: { store.syncNow() }) {
+                    TVPluginSyncRows(status: store.status, syncing: store.isSyncing,
+                                     sync: store.isServerManaged ? nil : { store.syncNow() }) {
                         syncProgress
                     }
                 } else {
@@ -286,23 +294,32 @@ struct MDBListSettingsView: View {
             if store.isConnected {
                 TVPluginDisconnectGroup(action: disconnect)
             }
-            TVSettingsFooter(TVSettingsScope.footer(message,
-                store.isConnected ? nil : String(localized: "Get your free key at mdblist.com/preferences."),
-                privacy, TVSettingsScope.synced))
+            if onServer {
+                TVSettingsFooter(TVSettingsScope.footer(message,
+                    store.isConnected ? nil : String(localized: "Get your free key at mdblist.com/preferences."),
+                    PluginServerCopy.footer))
+            } else {
+                TVSettingsFooter(TVSettingsScope.footer(message,
+                    store.isConnected ? nil : String(localized: "Get your free key at mdblist.com/preferences."),
+                    privacy, TVSettingsScope.synced))
+            }
         }
-        .task { store.reload() }
+        .task { await store.refreshServer() }
         #else
         HomeSettingsContent(header: SettingsPageHeader(title: "MDBList", subtitle: "Connect your MDBList account.", systemImage: "puzzlepiece.extension")) {
-            let footer = HomeSettingsCopy.footer(privacy, HomeSettingsCopy.synced)
+            let footer = onServer ? PluginServerCopy.footer : HomeSettingsCopy.footer(privacy, HomeSettingsCopy.synced)
             HomeSettingsGroup {
                 PluginStatusRow(status: connectionStatus, connected: store.isConnected)
             }
             HomeSettingsGroup(footer: store.isConnected ? nil : footer) {
                 if store.isConnected {
-                    Button("Sync now") { store.syncNow() }.disabled(store.isSyncing)
+                    // A connection the server keeps follows the server's schedule.
+                    if !store.isServerManaged {
+                        Button("Sync now") { store.syncNow() }.disabled(store.isSyncing)
+                    }
                     if store.isSyncing { syncProgress.homeSettingsRow(divided: true) }
                     Text(store.status).font(.subheadline).foregroundStyle(SettingsStagePalette.secondary)
-                        .homeSettingsRow(divided: true)
+                        .homeSettingsRow(divided: !store.isServerManaged)
                 } else {
                     LabeledContent("MDBList API key") {
                         SecureField("MDBList API key", text: $key, prompt: Text("Required"))
@@ -329,9 +346,13 @@ struct MDBListSettingsView: View {
             }
         }
         .buttonStyle(SettingsActionRowStyle())
-        .task { store.reload() }
+        .task { await store.refreshServer() }
         #endif
     }
+
+    /// The profile's Silo server keeps this connection, or will once
+    /// Connect is pressed.
+    private var onServer: Bool { store.isServerManaged || store.connectsOnServer }
 
     @ViewBuilder
     private var syncProgress: some View {
@@ -425,12 +446,25 @@ struct MDBListSettingsView: View {
                 try await store.connect(candidate)
                 key = ""
                 store.syncNow()
-            } catch { message = error.localizedDescription }
+            } catch {
+                message = error.localizedDescription
+                // The server took the key but not every choice.
+                if store.isConnected { key = "" }
+            }
         }
     }
 
     private func disconnect() {
-        do { try store.disconnect(); key = ""; message = nil }
-        catch { message = error.localizedDescription }
+        Task { @MainActor in
+            do { try await store.disconnect(); key = ""; message = nil }
+            catch { message = error.localizedDescription }
+        }
+    }
+}
+
+/// Plugin footers for a tracker the profile's Silo server syncs.
+enum PluginServerCopy {
+    static var footer: String {
+        String(localized: "Your server keeps this connection for the profile and syncs it for every app that uses the server. Disconnecting removes it from the server and keeps your history and lists.")
     }
 }

@@ -283,11 +283,12 @@ Local account metadata lives in Vivid defaults and session/PIN material lives in
 `VividCloudAccountSync` merges those records through encrypted CloudKit fields in the user’s private `iCloud.com.blurbery.vivid` container.
 It fetches before writing, retries record-change conflicts and applies deletion tombstones before local snapshots.
 A tombstoned server/user identity can return only after an explicit later authentication.
-The encrypted private iCloud vault syncs saved accounts, sessions, optional Vivid PINs, profile order, shared browsing/navigation/metadata preferences and configured Seerr, MDBList and OpenSubtitles credentials.
+The encrypted private iCloud vault syncs saved accounts, sessions, optional Vivid PINs, profile order, shared browsing/navigation/metadata preferences and the Seerr, MDBList and OpenSubtitles credentials Vivid manages.
 Playback, subtitle and download preferences, downloaded media and metadata/artwork caches remain device-local.
 Watched and resume state belongs to the connected media server.
-Optional MDBList sync exports newly completed or explicitly marked watches after the server confirms them, and syncs watchlist additions and removals in both directions.
-It does not import either service’s existing watched history or replace server resume positions.
+When [Vivid syncs MDBList, Simkl or Trakt itself](../server-connections.md#trackers-vivid-syncs-itself), it sends completed or explicitly marked watches after the server confirms them and syncs watchlist changes both ways.
+It doesn't import watched history or resume points.
+When [Silo manages the connection](../server-connections.md#trackers-a-silo-server-syncs-itself), it keeps the credentials and uses the viewing profile's sync settings.
 
 Fresh-install detection uses an app-container marker.
 A missing marker with no existing Vivid defaults clears the local Vivid Keychain audience before cloud restoration; an upgrade seeds the marker without clearing the current session.

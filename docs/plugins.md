@@ -10,8 +10,8 @@
 
 Vivid works fine without plugins.
 TMDb is built in.
-MDBList and OpenSubtitles are optional connections to a free service, using your own personal key, and Simkl and Trakt sign in with your account on each service.
-Each adds something on top of your media server.
+OpenSubtitles and MDBList use a personal API key, and Simkl and Trakt use a short sign-in code.
+If your Silo profile already has a tracker connected, you can skip its setup.
 This guide walks through setting each one up and what you get once it's connected.
 
 <table width="100%">
@@ -20,9 +20,9 @@ This guide walks through setting each one up and what you get once it's connecte
   </thead>
   <tbody>
     <tr><td><a href="#tmdb"><strong>TMDb</strong></a></td><td>Trailers, TMDb ratings, Studios &amp; Networks on Home, movie collection rows and the logo on a requestable title's page</td><td>Nothing. It's built in</td></tr>
-    <tr><td><a href="#mdblist"><strong>MDBList</strong></a></td><td>Finished movies and episodes sent to MDBList, and your watchlist kept in sync both ways</td><td>A free MDBList account and API key</td></tr>
-    <tr><td><a href="#simkl"><strong>Simkl</strong></a></td><td>Finished movies and episodes sent to Simkl, and your watchlist kept in step with Simkl's Plan to Watch</td><td>A free Simkl account, signed in on each device</td></tr>
-    <tr><td><a href="#trakt"><strong>Trakt</strong></a></td><td>Finished movies and episodes sent to Trakt, and your watchlist kept in step with Trakt's watchlist</td><td>A free Trakt account, signed in on each device</td></tr>
+    <tr><td><a href="#mdblist"><strong>MDBList</strong></a></td><td>Finished movies and episodes sent to MDBList, and your watchlist kept in sync both ways</td><td>A free MDBList account and API key for a new connection</td></tr>
+    <tr><td><a href="#simkl"><strong>Simkl</strong></a></td><td>Finished movies and episodes sent to Simkl, and your watchlist kept in step with Simkl's Plan to Watch</td><td>A free Simkl account</td></tr>
+    <tr><td><a href="#trakt"><strong>Trakt</strong></a></td><td>Finished movies and episodes sent to Trakt, and your watchlist kept in step with Trakt's watchlist</td><td>A free Trakt account</td></tr>
     <tr><td><a href="#opensubtitles"><strong>OpenSubtitles</strong></a></td><td>Subtitles searched and downloaded from a movie or episode page, or while you watch</td><td>A free OpenSubtitles.com account and API key</td></tr>
   </tbody>
 </table>
@@ -31,7 +31,7 @@ This guide walks through setting each one up and what you get once it's connecte
 
 > [!IMPORTANT]
 > Sign in to your server and choose your profile before connecting a plugin.
-> Each connection belongs to the server account and profile you're using, so another profile or saved account needs its own key.
+> Each connection belongs to the server account and profile you're using.
 
 To find the plugins:
 
@@ -39,7 +39,7 @@ To find the plugins:
 - **Apple TV:** select your profile picture in the top bar to open Settings, then choose **Plugins**.
 
 TMDb and OpenSubtitles come first, then MDBList, Simkl and Trakt under **Watchlists**.
-Trakt only appears in Vivid builds that include Vivid's Trakt app registration.
+Simkl and Trakt each appear only in builds that include the app registration for that service.
 
 <table width="100%">
   <thead>
@@ -54,9 +54,41 @@ Trakt only appears in Vivid builds that include Vivid's Trakt app registration.
 </table>
 
 > [!TIP]
-> Keys are saved in Keychain and sync through Vivid's encrypted iCloud vault to your other iPhone, iPad and Apple TV for the same server account and profile.
-> Set a plugin up on your iPhone or iPad and it comes through to Apple TV once it syncs, so you don't need to type a long key with the remote.
-> Simkl and Trakt are the exceptions: they sign in on each device with a short code, so there's no key to type.
+> Vivid saves your OpenSubtitles key and any MDBList key it manages in Keychain.
+> Both sync through Vivid's encrypted iCloud vault for the same server account and profile.
+> Enter the key on your iPhone or iPad to save typing it on Apple TV.
+
+## When your Silo server syncs them
+
+A Silo server can sync MDBList, Simkl and Trakt separately for each viewing profile.
+Check the note at the bottom of the plugin page to see whether your server keeps the connection.
+One connection on the server works across all the apps and devices that use that profile.
+
+<table width="100%">
+  <thead>
+    <tr><th align="left">On the server</th><th align="left" width="10000">What Vivid does</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Already connected</strong></td><td>The page shows <strong>Connected</strong> without asking for a key or sign-in.
+    There's no <strong>Sync now</strong>: the server syncs on its own schedule (Silo syncs about every hour and allows a manual sync once an hour), and watchlist changes you make in Vivid reach the tracker straight away through the server. The page says when the server last synced, or that its last sync failed.</td></tr>
+    <tr><td><strong>Offered but not connected</strong></td><td>For a new connection, Vivid sends your MDBList key to Silo or asks Silo for a Simkl or Trakt sign-in code.
+    If Vivid already syncs that tracker itself, it carries on until you connect it on the server.</td></tr>
+    <tr><td><strong>Connected later</strong></td><td>When Vivid sees the server connection, it removes its own connection and sync records for that tracker and profile.</td></tr>
+    <tr><td><strong>Not offered</strong></td><td>Vivid syncs the tracker itself, as it does on Emby and Jellyfin.</td></tr>
+  </tbody>
+</table>
+
+For a new connection, Vivid asks Silo to sync watchlist additions and removals both ways and send finished movies and episodes to the tracker.
+It also asks Silo to turn off imports of watched history and resume points from the tracker.
+If the page asks you to check what your server syncs, the connection worked but the server didn't apply those choices.
+Check your server's settings to see which changes it shares.
+
+If Silo doesn't answer when Vivid checks for a connection, Vivid puts its own sync on hold for two minutes.
+A fully watched series can stay on Silo's watchlist even when it disappears from view.
+Vivid [checks for hidden entries](server-connections.md#trackers-vivid-syncs-itself) before treating them as removed.
+
+**Disconnect** removes the server connection for every app using that profile and keeps your history and lists.
+Deleting a saved profile in Vivid leaves the server connection in place.
 
 ## TMDb
 
@@ -155,18 +187,18 @@ From there you can:
 ## MDBList
 
 MDBList keeps your watched history and a watchlist in one place that other apps can use too.
-Vivid sends your finished movies and episodes to it and keeps your watchlist in sync both ways.
+You can send finished movies and episodes to MDBList and sync your watchlist both ways.
 
 ### Set it up
 
-1. Sign in at [mdblist.com](https://mdblist.com).
-   It's free.
-2. Open [Preferences](https://mdblist.com/preferences/) and copy your API key.
+1. Open **Settings > Plugins > MDBList**.
+   If you see **Connected**, you're all set.
+2. Sign in at [mdblist.com](https://mdblist.com) and copy your API key from [Preferences](https://mdblist.com/preferences/).
    If there isn't one yet, generate it there.
-3. In Vivid, open **Settings → Plugins → MDBList**.
    On iPhone and iPad, **Get your free API key** opens the same page.
-4. Paste it into **MDBList API key** (on Apple TV, **Personal API key**) and choose **Connect**.
-5. Status shows **Connected** with a green dot, and the first sync starts straight away.
+3. Paste it into **MDBList API key** (on Apple TV, **Personal API key**) and choose **Connect**.
+   If the page says your server keeps the connection, Vivid sends the key to Silo for this profile.
+4. Look for the green dot beside **Connected**.
 
 <table width="100%">
   <thead>
@@ -182,6 +214,9 @@ Vivid sends your finished movies and episodes to it and keeps your watchlist in 
 
 ### What you get
 
+If [your Silo server syncs MDBList](#when-your-silo-server-syncs-them), its settings decide what syncs and when.
+Here's how Vivid syncs MDBList itself on iPhone, iPad and Apple TV.
+
 <table width="100%">
   <thead>
     <tr><th align="left">Feature</th><th align="left" width="10000">How it works</th></tr>
@@ -193,20 +228,20 @@ Vivid sends your finished movies and episodes to it and keeps your watchlist in 
   </tbody>
 </table>
 
-This works with Silo, Emby and Jellyfin on iPhone, iPad and Apple TV.
-Vivid itself only connects to MDBList.
-
 ### What it doesn't do
 
-- It doesn't bring history from MDBList into Vivid or your server.
+- Vivid's own sync doesn't bring history from MDBList into Vivid or your server.
   Watched status and resume points still come from your server.
 - Marking a whole season or series as watched isn't sent.
   The individual episodes you finish are.
 - Marking something unwatched doesn't remove it from MDBList.
 - Disconnecting keeps your existing history and watchlist on MDBList.
-- Deleting the saved profile removes MDBList's sync position from the device, so the profile starts a fresh comparison if you add it again.
+- Deleting the saved profile clears Vivid's own sync position on this device, so it starts a fresh comparison if you add the profile again.
 
 ### If something goes wrong
+
+If [Silo handles sync](#when-your-silo-server-syncs-them), check the status on the plugin page and the settings on your server.
+These tips cover Vivid's own MDBList connection.
 
 - **"Check your MDBList API key and try again."**
   Copy the key again from your MDBList Preferences.
@@ -225,29 +260,34 @@ Vivid itself only connects to MDBList.
 ## Simkl
 
 Simkl tracks the movies, shows and anime you watch, and keeps a Plan to Watch list.
-Vivid sends your finished movies and episodes to Simkl and keeps Plan to Watch in step with your Vivid watchlist.
+You can send finished movies and episodes to Simkl and keep Plan to Watch in step with your Vivid watchlist.
 
 ### Set it up
 
-1. Create a free account at [simkl.com](https://simkl.com) if you don't have one.
-2. In Vivid, open **Settings > Plugins > Simkl** and choose **Sign in with Simkl**.
-3. Approve Vivid on Simkl:
+1. Open **Settings > Plugins > Simkl**.
+   If you see **Connected**, you're all set.
+2. Create a free account at [simkl.com](https://simkl.com) if you need one, then choose **Sign in with Simkl** in Vivid.
+3. Approve the connection on Simkl.
    - **iPhone and iPad:** Vivid shows your code.
-     Choose **Open Simkl** to approve it in your browser, where the code is usually filled in (if it isn't, enter the code Vivid shows), or go to [simkl.com/pin](https://simkl.com/pin) on another device and enter it.
-     Sign in, allow Vivid, then come back to Vivid.
+     Choose **Open Simkl** and enter the code if it isn't filled in, or go to [simkl.com/pin](https://simkl.com/pin) on another device and enter it.
+     Sign in, approve the connection, then come back to Vivid.
    - **Apple TV:** scan the QR code with your phone, or go to [simkl.com/pin](https://simkl.com/pin) on any device and enter the code shown.
-4. Status shows **Connected** with a green dot, and the first sync starts straight away.
+4. Look for the green dot beside **Connected**.
+   When Vivid handles sync itself, it starts the first sync straight away.
 
 > [!NOTE]
-> Simkl signs in on each device separately.
+> If [your Silo server syncs Simkl](#when-your-silo-server-syncs-them), it requests the code and keeps the sign-in for your profile.
+> Otherwise, sign in separately on each device.
 > Simkl ends a sign-in's old access each time it's renewed, so one sign-in shared between devices would keep cutting the others off.
-> The sign-in stays in that device's Keychain and isn't synced through iCloud, so sign in on your iPhone, iPad and Apple TV one at a time.
-> Each one only takes a code.
+> Vivid saves the sign-in details in that device's Keychain, outside iCloud.
 
 Vivid never sees your Simkl password.
-It asks Simkl for permission to read and update your lists, and the code stops working after 15 minutes.
+When Vivid requests the code itself, it asks for permission to read and update your lists and the code lasts 15 minutes.
 
 ### What you get
+
+If [your Silo server syncs Simkl](#when-your-silo-server-syncs-them), its settings decide what syncs and when.
+Here's how Vivid syncs Simkl itself on iPhone, iPad and Apple TV.
 
 <table width="100%">
   <thead>
@@ -261,11 +301,9 @@ It asks Simkl for permission to read and update your lists, and the code stops w
   </tbody>
 </table>
 
-This works with Silo, Emby and Jellyfin on iPhone, iPad and Apple TV.
-
 ### What it doesn't do
 
-- It doesn't bring history from Simkl into Vivid or your server.
+- Vivid's own sync doesn't bring history from Simkl into Vivid or your server.
   Watched status and resume points still come from your server.
 - It doesn't send what you watched before connecting.
   Only what you finish after that is sent.
@@ -275,15 +313,17 @@ This works with Silo, Emby and Jellyfin on iPhone, iPad and Apple TV.
 - It never moves a title Simkl already has as Watching, Completed, On Hold or Dropped back to Plan to Watch, and never removes a title you've watched any of.
 - Ratings, rewatches, live "now watching" scrobbling and custom lists aren't synced.
 - Disconnecting keeps your history and lists on Simkl.
-- Deleting the saved profile removes the sign-in from this device.
+- Deleting the saved profile removes Vivid's own sign-in from this device.
   If Keychain can't delete it straight away, Vivid stops using it and tries again at the next launch or sync.
   If you add the profile again and sign in before then, Vivid keeps the new sign-in.
 
 ### If something goes wrong
 
+If [Silo handles sync](#when-your-silo-server-syncs-them), check the status on the plugin page and the settings on your server.
+These tips cover Vivid's own Simkl connection.
+
 - **"The Simkl code expired.
   Sign in again to get a new one."**
-  The code lasts 15 minutes.
   Choose **Sign in with Simkl** again.
 - **"Simkl didn't allow Vivid to update your lists.
   Sign in again and allow access."**
@@ -324,7 +364,7 @@ This works with Silo, Emby and Jellyfin on iPhone, iPad and Apple TV.
 ## Trakt
 
 Trakt keeps track of the movies and shows you watch, and keeps a watchlist.
-Vivid sends your finished movies and episodes to Trakt and keeps Trakt's watchlist in step with your Vivid watchlist.
+You can send finished movies and episodes to Trakt and sync your watchlist both ways.
 
 Vivid uses Trakt but is not endorsed or certified by Trakt.
 
@@ -335,25 +375,30 @@ Vivid uses Trakt but is not endorsed or certified by Trakt.
 
 ### Set it up
 
-1. Create a free account at [trakt.tv](https://trakt.tv) if you don't have one.
-2. In Vivid, open **Settings > Plugins > Trakt** and choose **Sign in with Trakt**.
-3. Approve Vivid on Trakt:
+1. Open **Settings > Plugins > Trakt**.
+   If you see **Connected**, you're all set.
+2. Create a free account at [trakt.tv](https://trakt.tv) if you need one, then choose **Sign in with Trakt** in Vivid.
+3. Approve the connection on Trakt.
    - **iPhone and iPad:** Vivid shows your code.
      Choose **Open Trakt** to open Trakt's activation page in your browser and enter the code, or go to [trakt.tv/activate](https://trakt.tv/activate) on another device and enter it there.
-     Sign in, allow Vivid, then come back to Vivid.
+     Sign in, approve the connection, then come back to Vivid.
    - **Apple TV:** scan the QR code with your phone, or go to [trakt.tv/activate](https://trakt.tv/activate) on any device, and enter the code shown.
-4. Status shows **Connected** with a green dot, and the first sync starts straight away.
+4. Look for the green dot beside **Connected**.
+   When Vivid handles sync itself, it starts the first sync straight away.
 
 > [!NOTE]
-> Trakt signs in on each device separately.
+> If [your Silo server syncs Trakt](#when-your-silo-server-syncs-them), it requests the code and keeps the sign-in for your profile.
+> Otherwise, sign in separately on each device.
 > Trakt replaces a sign-in's renewal key every time it's used, so one sign-in shared between devices would keep cutting the others off.
-> The sign-in stays in that device's Keychain and isn't synced through iCloud, so sign in on your iPhone, iPad and Apple TV one at a time.
-> Each one only takes a code.
+> Vivid saves the sign-in details in that device's Keychain, outside iCloud.
 
 Vivid never sees your Trakt password.
-The code stops working after the time Trakt gives it, usually 10 minutes.
+A code Vivid requests directly from Trakt usually lasts 10 minutes.
 
 ### What you get
+
+If [your Silo server syncs Trakt](#when-your-silo-server-syncs-them), its settings decide what syncs and when.
+Here's how Vivid syncs Trakt itself on iPhone, iPad and Apple TV.
 
 <table width="100%">
   <thead>
@@ -367,11 +412,9 @@ The code stops working after the time Trakt gives it, usually 10 minutes.
   </tbody>
 </table>
 
-This works with Silo, Emby and Jellyfin on iPhone, iPad and Apple TV.
-
 ### What it doesn't do
 
-- It doesn't bring history from Trakt into Vivid or your server.
+- Vivid's own sync doesn't bring history from Trakt into Vivid or your server.
   Watched status and resume points still come from your server.
 - It doesn't send what you watched before connecting.
   Only what you finish after that is sent.
@@ -380,11 +423,14 @@ This works with Silo, Emby and Jellyfin on iPhone, iPad and Apple TV.
 - Marking something unwatched doesn't remove it from Trakt.
 - Ratings, rewatches, live "now watching" scrobbling, check-ins, collections and custom lists aren't synced.
 - Disconnecting keeps your history and watchlist on Trakt.
-- Deleting the saved profile removes the sign-in from this device.
+- Deleting the saved profile removes Vivid's own sign-in from this device.
   If Keychain can't delete it straight away, Vivid stops using it and tries again at the next launch or sync.
   If you add the profile again and sign in before then, Vivid keeps the new sign-in.
 
 ### If something goes wrong
+
+If [Silo handles sync](#when-your-silo-server-syncs-them), check the status on the plugin page and the settings on your server.
+These tips cover Vivid's own Trakt connection.
 
 - **"The Trakt code expired.
   Sign in again to get a new one."**

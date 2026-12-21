@@ -9,7 +9,7 @@ struct SimklSettingsView: View {
     var body: some View {
         #if os(tvOS)
         TVPluginPage(title: "Simkl") {
-            let footer = String(localized: "The sign-in stays in this device’s Keychain for the matching server account and profile and isn’t synced through iCloud. Sync shares media identifiers, watched dates and watchlist changes, never server login details. Disconnecting keeps your Simkl history and lists. Sign in separately on each device.")
+            let footer = store.isServerManaged || store.connectsOnServer ? PluginServerCopy.footer : String(localized: "The sign-in stays in this device’s Keychain for the matching server account and profile and isn’t synced through iCloud. Sync shares media identifiers, watched dates and watchlist changes, never server login details. Disconnecting keeps your Simkl history and lists. Sign in separately on each device.")
             TVSettingsGroup {
                 TVSettingsInfoRow(title: "Status", value: connectionStatus, showsConnectedDot: store.isConnected)
             }
@@ -22,7 +22,8 @@ struct SimklSettingsView: View {
                     Button { store.beginSignIn() } label: { TVSettingsRowLabel(title: "Sign in with Simkl") }
                         .buttonStyle(TVSettingsPaneRowStyle())
                 } else {
-                    TVPluginSyncRows(status: store.status, syncing: store.isSyncing, sync: { store.syncNow() }) {
+                    TVPluginSyncRows(status: store.status, syncing: store.isSyncing,
+                                     sync: store.isServerManaged ? nil : { store.syncNow() }) {
                         syncProgress
                     }
                 }
@@ -33,10 +34,10 @@ struct SimklSettingsView: View {
             }
             TVSettingsFooter(TVSettingsScope.footer(message ?? store.signInMessage, footer))
         }
-        .task { store.reload() }
+        .task { await store.refreshServer() }
         #else
         HomeSettingsContent(header: SettingsPageHeader(title: "Simkl", subtitle: "Connect your Simkl account.", systemImage: "puzzlepiece.extension")) {
-            let footer = String(localized: "The sign-in stays in this device’s Keychain for the matching server account and profile and isn’t synced through iCloud. Sync shares media identifiers, watched dates and watchlist changes, never server login details. Disconnecting keeps your Simkl history and lists. Sign in separately on each device.")
+            let footer = store.isServerManaged || store.connectsOnServer ? PluginServerCopy.footer : String(localized: "The sign-in stays in this device’s Keychain for the matching server account and profile and isn’t synced through iCloud. Sync shares media identifiers, watched dates and watchlist changes, never server login details. Disconnecting keeps your Simkl history and lists. Sign in separately on each device.")
             HomeSettingsGroup {
                 PluginStatusRow(status: connectionStatus, connected: store.isConnected)
             }
@@ -52,10 +53,13 @@ struct SimklSettingsView: View {
                 } else if !store.isConnected {
                     Button("Sign in with Simkl") { store.beginSignIn() }
                 } else {
-                    Button("Sync now") { store.syncNow() }.disabled(store.isSyncing)
+                    // A connection the server keeps follows the server's schedule.
+                    if !store.isServerManaged {
+                        Button("Sync now") { store.syncNow() }.disabled(store.isSyncing)
+                    }
                     if store.isSyncing { syncProgress.homeSettingsRow(divided: true) }
                     Text(store.status).font(.subheadline).foregroundStyle(SettingsStagePalette.secondary)
-                        .homeSettingsRow(divided: true)
+                        .homeSettingsRow(divided: !store.isServerManaged)
                 }
                 if let notice = message ?? store.signInMessage {
                     Text(notice).font(.footnote).foregroundStyle(.secondary).homeSettingsRow(divided: true)
@@ -66,7 +70,7 @@ struct SimklSettingsView: View {
             }
         }
         .buttonStyle(SettingsActionRowStyle())
-        .task { store.reload() }
+        .task { await store.refreshServer() }
         #endif
     }
 
@@ -145,7 +149,9 @@ struct SimklSettingsView: View {
     private var privacy: String { String(localized: "Each device signs in to Simkl separately. The sign-in stays in this device’s Keychain for the matching server account and profile and isn’t synced through iCloud. Sync shares media identifiers, watched dates and watchlist changes, never server login details. Disconnecting keeps your Simkl history and lists.") }
 
     private func disconnect() {
-        do { try store.disconnect(); message = nil }
-        catch { message = error.localizedDescription }
+        Task { @MainActor in
+            do { try await store.disconnect(); message = nil }
+            catch { message = error.localizedDescription }
+        }
     }
 }

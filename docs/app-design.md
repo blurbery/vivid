@@ -619,7 +619,8 @@ Account isolation is unchanged.
 Group footers say who a change affects and where it applies.
 For example, playback preferences apply to the named profile on this device, Language applies to every profile on the device and poster captions sync through iCloud for the named profile.
 Server addresses are shared through iCloud by all profiles on that server.
-Simkl and Trakt require a separate sign-in on each device.
+When Vivid connects directly to Simkl or Trakt, the footer explains that each device needs its own sign-in.
+For a [tracker Silo manages](server-connections.md#trackers-a-silo-server-syncs-itself), it explains that the connection applies to every app using the profile and that disconnecting keeps the history and lists.
 
 Every mobile download sheet works the same way on Silo, Emby and Jellyfin: Choose Version, then Quality, then the Download rows.
 Download Options for a movie or a single episode (on an episode page, Download → Download This Episode) has Choose Version on its own page with the edition, version and included media, and a Quality menu with the size per hour.
@@ -661,10 +662,13 @@ The Spotlight row shows Automatic until a choice is saved, Off when no rows are 
 Plugins contains TMDb (trailers, ratings, Studios & Networks, collection rows, the Calendar's Trending and any air dates TVmaze doesn't have), OpenSubtitles, then a Watchlists group with MDBList completed-watch export and two-way watchlist settings, Simkl sign-in, completed-watch export and Plan to Watch settings (shown only in builds with Vivid's Simkl registration), and Trakt sign-in, completed-watch export and watchlist settings (shown only in builds with Vivid's Trakt registration).
 
 MDBList, Simkl and Trakt show connection status first, with sync controls and a separate Disconnect button when connected.
+If Silo already has the tracker connected for this profile, the page shows Connected without a key field or sign-in.
+Sync now and Disconnect then go to Silo.
+For a new connection, the page says when Silo will keep the key or sign-in.
 MDBList takes a personal API key.
 Simkl and Trakt show Waiting for approval, an activation code and Cancel during sign-in.
 On iPhone and iPad, Open Simkl or Open Trakt opens the approval page.
-Simkl can supply a link with the code filled in, while Trakt requires entering it by hand.
+When Vivid connects directly, Simkl can supply a link with the code filled in, while Trakt requires entering it by hand.
 Apple TV shows a QR code for the approval link beside the activation code.
 
 Home posters are always Large, so Settings > General > Posters controls the captions on browsing cards for the current profile.
@@ -783,9 +787,9 @@ The visible profile selector, and the Settings profile rows and Profiles page, r
 Apple TV wobble honours Reduce Motion.
 Both surfaces use the same saved order, which syncs through iCloud.
 Deletion removes the saved connection across iCloud devices and removes its saved server only when no other profile uses it.
-It does not delete the actual media-server account or library.
+It leaves the media-server account, library and any tracker connections on Silo in place.
 
-Saved profile order, Home sections, the Library row's order, the Calendar's Trending filter, spotlight choices, Studios & Networks choices, Collections choices, card captions and sizes, navigation and metadata preferences, and Seerr, MDBList and OpenSubtitles credentials travel through the encrypted private vault.
+Saved profile order, Home sections, the Library row's order, the Calendar's Trending filter, spotlight choices, Studios & Networks choices, Collections choices, card captions and sizes, navigation and metadata preferences, and the Seerr, MDBList and OpenSubtitles credentials Vivid manages travel through the encrypted private vault.
 On Emby and Jellyfin, Vivid's own watchlist (title IDs with dated additions and removals) travels the same way for the matching server user.
 On Silo, the top menu, card captions and sizes, library page state and the other interface preferences belong to Vivid: they are never read from or saved to the Silo server, so a menu or card size saved in Silo's own apps doesn't change Vivid, and Vivid's choices don't change those apps.
 Other synced values are saved on the server; if it permanently rejects one, the device keeps the server's value instead of sending it again on every launch.

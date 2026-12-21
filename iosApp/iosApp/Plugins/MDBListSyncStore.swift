@@ -13,11 +13,22 @@ import Observation
 final class MDBListSyncStore {
     static let shared = MDBListSyncStore()
 
-    private(set) var isConnected = false
+    /// Vivid's own connection for this profile, with a key in the vault.
+    private(set) var hasLocalConnection = false
     private(set) var isSyncing = false
     private(set) var syncProgress: MDBListSyncProgress?
-    private(set) var status = String(localized: "Not connected")
+    private(set) var localStatus = String(localized: "Not connected")
     private(set) var watchlistRevision = 0
+
+    /// Connected here or on the profile's Silo server.
+    var isConnected: Bool { hasLocalConnection || isServerManaged }
+    /// The profile's Silo server syncs MDBList itself, so Vivid doesn't.
+    var isServerManaged: Bool { SiloServerTrackers.shared.isConnected(.mdblist, scope: loadedScope) }
+    /// Connect sets MDBList up on the profile's Silo server.
+    var connectsOnServer: Bool { !hasLocalConnection && SiloServerTrackers.shared.offers(.mdblist, scope: loadedScope) }
+    var status: String {
+        isServerManaged ? SiloServerTrackers.shared.status(.mdblist, scope: loadedScope) : localStatus
+    }
 
     private let keychain = SharedKeychain(audience: .currentUser)
     private let client = MDBListClient()
@@ -92,10 +103,23 @@ final class MDBListSyncStore {
         }
         watchlistEntries = current.flatMap { UserDefaults.standard.data(forKey: Self.watchlistKey($0)) }
             .flatMap { try? JSONDecoder().decode([String: WatchlistEntry].self, from: $0) } ?? [:]
-        isConnected = !credential.isEmpty
-        status = isConnected ? String(localized: "Connected") : String(localized: "Not connected")
+        hasLocalConnection = !credential.isEmpty
+        localStatus = hasLocalConnection ? String(localized: "Connected") : String(localized: "Not connected")
         nextSync = .distantPast
         quotaRetryAfter = state.quotaRetryAfter ?? .distantPast
+    }
+
+    /// Asks the profile's Silo server whether it syncs MDBList itself. When it
+    /// does, the server wins: Vivid's own connection for the profile is
+    /// removed, here and through the vault on the person's other devices.
+    func refreshServer() async {
+        reload()
+        guard let capturedScope = scope, let context = await SiloServerTrackers.activeContext(),
+              context.scope == capturedScope,
+              MediaServerProvider.forServerID(context.auth.account.serverId) == .silo else { return }
+        guard (try? await SiloServerTrackers.shared.refresh(scope: capturedScope, auth: context.auth)) != nil,
+              scope == capturedScope, hasLocalConnection, isServerManaged else { return }
+        retireLocalConnection(scope: capturedScope)
     }
 
     func connect(_ input: String) async throws {
@@ -105,6 +129,21 @@ final class MDBListSyncStore {
         let key = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty, key.count <= 4096, !key.contains(where: \.isWhitespace) else {
             throw MDBListFailure.invalidKey
+        }
+        if let auth = await TokenStore.shared.captureOrdinaryRequestAuth(), auth.accessToken != nil,
+           MediaServerProvider.forServerID(auth.account.serverId) == .silo {
+            guard let context = await SiloServerTrackers.activeContext(), context.scope == capturedScope,
+                  context.auth.account == auth.account, context.auth.profileId == auth.profileId
+            else { throw CancellationError() }
+            try await SiloServerTrackers.shared.refresh(scope: capturedScope, auth: auth, force: true)
+            guard scope == capturedScope, revision == capturedRevision else { throw CancellationError() }
+            if SiloServerTrackers.shared.isConnected(.mdblist, scope: capturedScope) { return }
+            if SiloServerTrackers.shared.offers(.mdblist, scope: capturedScope) {
+                do {
+                    try await SiloServerTrackers.shared.connect(.mdblist, apiKey: key, scope: capturedScope, auth: auth)
+                } catch ServerTrackerFailure.refused { throw MDBListFailure.invalidKey }
+                return
+            }
         }
         let userID = try await client.validate(key: key)
         try Task.checkCancellation()
@@ -118,26 +157,52 @@ final class MDBListSyncStore {
         quotaRetryAfter = state.quotaRetryAfter ?? .distantPast
         credential = key
         revision = UUID()
-        isConnected = true
-        status = String(localized: "Connected")
+        hasLocalConnection = true
+        localStatus = String(localized: "Connected")
         nextSync = .distantPast
         try save()
         VividCloudPreferences.shared.schedule()
     }
 
-    func disconnect() throws {
+    /// Removes the server's connection when the server syncs MDBList, and
+    /// Vivid's own otherwise.
+    func disconnect() async throws {
         reload()
         guard let scope else { throw MDBListFailure.noProfile }
+        if isServerManaged {
+            guard let context = await SiloServerTrackers.activeContext(), context.scope == scope else { throw CancellationError() }
+            try await SiloServerTrackers.shared.disconnect(.mdblist, scope: scope, auth: context.auth)
+            return
+        }
         try VividCloudPreferences.shared.setPluginCredential(nil, for: Self.credentialKey(scope))
         credential = ""
         revision = UUID()
-        isConnected = false
-        status = String(localized: "Not connected")
+        hasLocalConnection = false
+        localStatus = String(localized: "Not connected")
         syncProgress = nil
         VividCloudPreferences.shared.schedule()
     }
 
+    /// The server owns MDBList for this profile: Vivid's key, checkpoint and
+    /// watchlist baseline for it go. MDBList keeps the person's history and
+    /// lists, and the server carries on syncing them.
+    /// A key the vault won't remove is tried again on the next check.
+    private func retireLocalConnection(scope: String) {
+        guard (try? VividCloudPreferences.shared.setPluginCredential(nil, for: Self.credentialKey(scope))) != nil else { return }
+        Self.forget(scope: scope)
+        credential = ""
+        revision = UUID()
+        hasLocalConnection = false
+        localStatus = String(localized: "Not connected")
+        syncProgress = nil
+        state = Checkpoint()
+        watchlistEntries = [:]
+        VividCloudPreferences.shared.schedule()
+    }
+
+    /// A connection the server keeps follows the server's own schedule.
     func syncNow() {
+        guard !isServerManaged else { return }
         Task { await sync(force: true) }
     }
 
@@ -146,13 +211,13 @@ final class MDBListSyncStore {
         guard let expected, let current = await TokenStore.shared.captureOrdinaryRequestAuth(),
               current.account == expected.account, current.profileId == expected.profileId else { return }
         reload()
-        guard isConnected, !state.exportedContentIDs.contains(contentID) else { return }
+        guard hasLocalConnection, !state.exportedContentIDs.contains(contentID) else { return }
         if state.pendingCompletions?[contentID] == nil {
             if state.pendingCompletions == nil { state.pendingCompletions = [:] }
             state.pendingCompletions?[contentID] = ISO8601DateFormatter().string(from: Date())
         }
         do { try save(); nextSync = .distantPast }
-        catch { status = String(localized: "Your server progress is saved. MDBList will try again later.") }
+        catch { localStatus = String(localized: "Your server progress is saved. MDBList will try again later.") }
     }
 
     func run() async {
@@ -165,7 +230,7 @@ final class MDBListSyncStore {
 
     func sync(force: Bool = false) async {
         reload()
-        guard isConnected, !isSyncing, Date() >= quotaRetryAfter,
+        guard hasLocalConnection, !isSyncing, Date() >= quotaRetryAfter,
               force || Date() >= nextSync, let scope else { return }
         isSyncing = true
         defer { isSyncing = false; syncProgress = nil }
@@ -174,10 +239,31 @@ final class MDBListSyncStore {
         guard let auth = await TokenStore.shared.captureOrdinaryRequestAuth(),
               let profile = auth.profileId, auth.accessToken != nil,
               self.scope == scope, revision == generation else { return }
+        // A Silo server that syncs MDBList for this profile owns it, so
+        // Vivid's own connection goes. One that didn't say holds this pass
+        // back rather than risk both syncing.
+        if MediaServerProvider.forServerID(auth.account.serverId) == .silo {
+            guard let context = await SiloServerTrackers.activeContext(), context.scope == scope,
+                  context.auth.account == auth.account, context.auth.profileId == auth.profileId else { return }
+            do {
+                try await SiloServerTrackers.shared.refresh(scope: scope, auth: auth)
+            } catch is CancellationError {
+                return
+            } catch {
+                nextSync = Date().addingTimeInterval(120)
+                if force { localStatus = ServerTrackerFailure.unavailable.localizedDescription }
+                return
+            }
+        }
+        guard self.scope == scope, revision == generation else { return }
+        if isServerManaged {
+            retireLocalConnection(scope: scope)
+            return
+        }
         let identity = HTTPRequestIdentity(serverId: auth.account.serverId, serverURL: auth.account.serverURL,
                                            profileId: profile, clientFamily: "apple",
                                            credentialGenerationID: auth.account.credentialGenerationID)
-        status = String(localized: "Syncing…")
+        localStatus = String(localized: "Syncing…")
         pendingWatchlistWork = false
         syncProgress = MDBListSyncProgress(step: 1, label: String(localized: "Sending completed watches"))
         // Ten-minute checks bound routine usage; failures back off as well.
@@ -241,18 +327,18 @@ final class MDBListSyncStore {
             state.lastSync = Date()
             try save()
             if unresolvedExports > 0 {
-                status = String(localized: "Sync finished. \(unresolvedExports) watched items could not be matched or confirmed and will be retried.")
+                localStatus = String(localized: "Sync finished. \(unresolvedExports) watched items could not be matched or confirmed and will be retried.")
             } else {
-                status = pendingWatchlistWork ? String(localized: "This batch is synced. More watchlist changes remain for the next check.") : String(localized: "Watched history and watchlists are synced.")
+                localStatus = pendingWatchlistWork ? String(localized: "This batch is synced. More watchlist changes remain for the next check.") : String(localized: "Watched history and watchlists are synced.")
             }
         } catch is CancellationError {
             guard revision == generation else { return }
             try? save()
-            status = String(localized: "Connected. Sync paused.")
+            localStatus = String(localized: "Connected. Sync paused.")
         } catch {
             guard revision == generation else { return }
             try? save()
-            status = (error as? MDBListFailure)?.localizedDescription ?? String(localized: "Sync interrupted. It will try again later.")
+            localStatus = (error as? MDBListFailure)?.localizedDescription ?? String(localized: "Sync interrupted. It will try again later.")
             // The quota pause outlives a relaunch, so it's saved with the checkpoint.
             if case MDBListFailure.quota = error {
                 quotaRetryAfter = Date().addingTimeInterval(3600)
@@ -267,7 +353,7 @@ final class MDBListSyncStore {
         guard let expected, let current = await TokenStore.shared.captureOrdinaryRequestAuth(),
               current.account == expected.account, current.profileId == expected.profileId else { return }
         reload()
-        guard isConnected else { return }
+        guard hasLocalConnection else { return }
         nextSync = .distantPast
     }
 
@@ -326,7 +412,12 @@ final class MDBListSyncStore {
         let remote = try await client.watchlist(key: key)
         try await validateContext()
         let local = try await catalog(path: "/api/v1/watchlist")
-        let localIDs = Set(local.map(\.contentId))
+        // Silo's listing leaves fully watched series out, so a title the last
+        // pass confirmed is asked about before it counts as removed.
+        let localIDs = try await SyncWatchlistEntries.complete(
+            listed: Set(local.map(\.contentId)),
+            alsoCheck: watchlistEntries.filter { $0.value.local }.keys,
+            auth: auth, identity: identity, validate: validateContext)
         var resolved: [String: MDBListWatchlistItem] = [:]
         // Revalidate mappings even for absent local entries: a missing library item
         // must never be mistaken for an intentional watchlist removal.
@@ -363,6 +454,9 @@ final class MDBListSyncStore {
         defer { if localWrites { watchlistRevision += 1 } }
         var remoteWrites = false
         var plans: [(String, MDBListWatchlistItem, Bool)] = []
+        // Titles this pass changed on the server, and those it added.
+        var writtenLocally = Set<String>()
+        var addedLocally = Set<String>()
         var mutations = 0
         for (index, entry) in resolved.sorted(by: { $0.key < $1.key }).enumerated() {
             let (id, item) = entry
@@ -398,6 +492,8 @@ final class MDBListSyncStore {
                 ResponseCache.shared.remove(CacheKey.watchlist)
                 ResponseCache.shared.invalidateAllItemMetadata()
                 localWrites = true
+                writtenLocally.insert(id)
+                if desired { addedLocally.insert(id) }
             }
             plans.append((id, item, desired))
         }
@@ -406,7 +502,13 @@ final class MDBListSyncStore {
         syncProgress = MDBListSyncProgress(step: 2, label: String(localized: "Verifying watchlist changes"))
         let confirmedRemote = remoteWrites ? try await client.watchlist(key: key) : remote
         try await validateContext()
-        let confirmedLocal = Set(try await catalog(path: "/api/v1/watchlist").map(\.contentId))
+        // Hidden titles this pass already found stay found; only titles it
+        // added are asked about again, as Silo's listing may hide them too.
+        let confirmedLocal = try await SyncWatchlistEntries.complete(
+            listed: Set(try await catalog(path: "/api/v1/watchlist").map(\.contentId))
+                .union(localIDs.subtracting(writtenLocally)),
+            alsoCheck: addedLocally,
+            auth: auth, identity: identity, validate: validateContext)
         var unconfirmed = false
         for (id, item, desired) in plans {
             guard confirmedLocal.contains(id) == desired,
@@ -419,7 +521,7 @@ final class MDBListSyncStore {
 
     private func validate(scope: String, revision: UUID, auth: CapturedOrdinaryRequestAuth) async throws {
         try Task.checkCancellation()
-        guard self.scope == scope, self.revision == revision, isConnected,
+        guard self.scope == scope, self.revision == revision, hasLocalConnection,
               let current = await TokenStore.shared.captureOrdinaryRequestAuth(),
               current.account == auth.account, current.profileId == auth.profileId,
               current.accessToken != nil else { throw CancellationError() }

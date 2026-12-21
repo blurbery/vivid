@@ -9,7 +9,7 @@ struct TraktSettingsView: View {
     var body: some View {
         #if os(tvOS)
         TVPluginPage(title: "Trakt") {
-            let footer = String(localized: "The sign-in stays in this device’s Keychain for the matching server account and profile and isn’t synced through iCloud. Sync shares media identifiers, watched dates and watchlist changes, never server login details. Disconnecting keeps your Trakt history and watchlist. Sign in separately on each device.")
+            let footer = store.isServerManaged || store.connectsOnServer ? PluginServerCopy.footer : String(localized: "The sign-in stays in this device’s Keychain for the matching server account and profile and isn’t synced through iCloud. Sync shares media identifiers, watched dates and watchlist changes, never server login details. Disconnecting keeps your Trakt history and watchlist. Sign in separately on each device.")
             TVSettingsGroup {
                 TVSettingsInfoRow(title: "Status", value: connectionStatus, showsConnectedDot: store.isConnected)
             }
@@ -22,7 +22,8 @@ struct TraktSettingsView: View {
                     Button { store.beginSignIn() } label: { TVSettingsRowLabel(title: "Sign in with Trakt") }
                         .buttonStyle(TVSettingsPaneRowStyle())
                 } else {
-                    TVPluginSyncRows(status: store.status, syncing: store.isSyncing, sync: { store.syncNow() }) {
+                    TVPluginSyncRows(status: store.status, syncing: store.isSyncing,
+                                     sync: store.isServerManaged ? nil : { store.syncNow() }) {
                         syncProgress
                     }
                 }
@@ -33,13 +34,13 @@ struct TraktSettingsView: View {
             }
             TVSettingsFooter(TVSettingsScope.footer(message ?? store.signInMessage, footer))
         }
-        .task { store.reload() }
+        .task { await store.refreshServer() }
         // A newer sign-in message or connection change replaces an old Disconnect error.
         .onChange(of: store.signInMessage) { message = nil }
         .onChange(of: store.isConnected) { message = nil }
         #else
         HomeSettingsContent(header: SettingsPageHeader(title: "Trakt", subtitle: "Connect your Trakt account.", systemImage: "puzzlepiece.extension")) {
-            let footer = String(localized: "The sign-in stays in this device’s Keychain for the matching server account and profile and isn’t synced through iCloud. Sync shares media identifiers, watched dates and watchlist changes, never server login details. Disconnecting keeps your Trakt history and watchlist. Sign in separately on each device.")
+            let footer = store.isServerManaged || store.connectsOnServer ? PluginServerCopy.footer : String(localized: "The sign-in stays in this device’s Keychain for the matching server account and profile and isn’t synced through iCloud. Sync shares media identifiers, watched dates and watchlist changes, never server login details. Disconnecting keeps your Trakt history and watchlist. Sign in separately on each device.")
             HomeSettingsGroup {
                 PluginStatusRow(status: connectionStatus, connected: store.isConnected)
             }
@@ -55,10 +56,13 @@ struct TraktSettingsView: View {
                 } else if !store.isConnected {
                     Button("Sign in with Trakt") { store.beginSignIn() }
                 } else {
-                    Button("Sync now") { store.syncNow() }.disabled(store.isSyncing)
+                    // A connection the server keeps follows the server's schedule.
+                    if !store.isServerManaged {
+                        Button("Sync now") { store.syncNow() }.disabled(store.isSyncing)
+                    }
                     if store.isSyncing { syncProgress.homeSettingsRow(divided: true) }
                     Text(store.status).font(.subheadline).foregroundStyle(SettingsStagePalette.secondary)
-                        .homeSettingsRow(divided: true)
+                        .homeSettingsRow(divided: !store.isServerManaged)
                 }
                 if let notice = message ?? store.signInMessage {
                     Text(notice).font(.footnote).foregroundStyle(.secondary).homeSettingsRow(divided: true)
@@ -69,7 +73,7 @@ struct TraktSettingsView: View {
             }
         }
         .buttonStyle(SettingsActionRowStyle())
-        .task { store.reload() }
+        .task { await store.refreshServer() }
         .onChange(of: store.signInMessage) { message = nil }
         .onChange(of: store.isConnected) { message = nil }
         #endif
@@ -150,7 +154,9 @@ struct TraktSettingsView: View {
     private var privacy: String { String(localized: "Each device signs in to Trakt separately. The sign-in stays in this device’s Keychain for the matching server account and profile and isn’t synced through iCloud. Sync shares media identifiers, watched dates and watchlist changes, never server login details. Disconnecting keeps your Trakt history and watchlist.") }
 
     private func disconnect() {
-        do { try store.disconnect(); message = nil }
-        catch { message = error.localizedDescription }
+        Task { @MainActor in
+            do { try await store.disconnect(); message = nil }
+            catch { message = error.localizedDescription }
+        }
     }
 }

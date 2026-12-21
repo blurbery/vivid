@@ -224,7 +224,8 @@ The song is downloaded with the account's authorisation header, never a token in
 The lookup gives up after four seconds, and opening the song, including the mp3 fallback, has 20 seconds in all; a download stops as soon as it passes 32 MB, and any failure, even a 401, just means no music: it never signs anyone out.
 The theme music path hasn't been checked against a live Jellyfin server.
 
-Apple TV's detail page, the one place that shows them, asks for them with the detail (`extras=1` on Vivid's own item route); other reads of an item, including iPhone and iPad detail pages and MDBList and Simkl sync, don't.
+Only the Apple TV detail page requests local trailers and extras (`extras=1` on Vivid's own item route).
+Other reads, including iPhone and iPad detail pages and Vivid's MDBList, Simkl and Trakt syncs, skip extras.
 The detail then asks for `LocalTrailerCount` and `SpecialFeatureCount` with its other fields and reads `GET /Items/{id}/LocalTrailers` and `GET /Items/{id}/SpecialFeatures` side by side, as the account's user.
 A server already seen to need the older routes is asked at `/Users/{userId}/Items/{id}/LocalTrailers` and `/Users/{userId}/Items/{id}/SpecialFeatures`.
 A count of zero skips its list; a count Jellyfin doesn't send doesn't.
@@ -325,7 +326,9 @@ This is covered by provider and merge tests in the iOS simulator and hasn't been
 Emby Sync jobs, server-side series subscriptions and server administration are not implemented.
 Watchlists are account-scoped: Vivid keeps its own per server and user, and syncs it between the person's iPhone, iPad and Apple TV through the private iCloud vault (see [Emby and Jellyfin watchlists](../server-connections.md#emby-and-jellyfin-watchlists)).
 Removing items from Continue Watching is a Silo feature and is not offered for Jellyfin, so Continue Watching follows the server.
-Optional MDBList and Simkl sync reconciles watchlists and exports newly confirmed watches; eligible shared preferences sync through Vivid’s private iCloud vault.
+Vivid syncs watchlist changes and sends newly confirmed watches directly to MDBList, Simkl or Trakt when connected.
+It uses the full list without the extra checks for hidden entries on Silo.
+Eligible shared preferences sync through Vivid’s private iCloud vault.
 Playback/subtitle preferences and sync checkpoints remain device-local.
 Deleting the saved profile removes the preferences kept on the device for that server and user.
 Collection browsing is supported; collection editing and Jellyfin realtime events are not implemented.

@@ -34,6 +34,42 @@ struct CapturedOrdinaryRequestAuth { var account = Account(); var profileId: Str
 }
 struct HTTPRequestIdentity { let serverId: String; let serverURL: String; let profileId: String; let clientFamily: String; let credentialGenerationID: UUID }
 enum HTTPError: Error { case http(statusCode: Int, body: String) }
+enum ServerTracker { case mdblist, simkl, trakt }
+enum ServerTrackerFailure: Error { case unavailable, refused, settingsNotApplied }
+enum MediaServerProvider { case silo, emby, jellyfin; static func forServerID(_ id: String?) -> Self { .silo } }
+/// The profile's Silo server and its own tracker sync, as each check sets it.
+@MainActor final class SiloServerTrackers {
+    static let shared = SiloServerTrackers()
+    var offered: Set<ServerTracker> = []
+    var connected: Set<ServerTracker> = []
+    var disconnected: [ServerTracker] = []
+    struct DeviceSignIn { let id = "session"; let userCode = "CODE"; let verificationURL = URL(string: "https://tracker.example/pin")!; let interval: TimeInterval = 1; let expiresAt = Date() }
+    enum PollResult { case pending, slowDown, connected, expired, declined }
+    var failRefresh = false
+    static func activeContext() async -> (scope: String, auth: CapturedOrdinaryRequestAuth)? {
+        guard let account = VividCloudPreferences.matchingActiveAccount, let profile = account.profile?.id,
+              let auth = await TokenStore.shared.captureOrdinaryRequestAuth(), auth.profileId == profile else { return nil }
+        return (VividCloudPreferences.pluginScope(server: account.serverID, user: account.userID, profile: profile), auth)
+    }
+    func offers(_ tracker: ServerTracker, scope: String?) -> Bool { offered.contains(tracker) }
+    func isConnected(_ tracker: ServerTracker, scope: String?) -> Bool { connected.contains(tracker) }
+    func status(_ tracker: ServerTracker, scope: String?) -> String { "Your server syncs this for the profile." }
+    func refresh(scope: String, auth: CapturedOrdinaryRequestAuth, force: Bool = false) async throws {
+        if failRefresh { throw ServerTrackerFailure.unavailable }
+    }
+    func connect(_ tracker: ServerTracker, apiKey: String, scope: String, auth: CapturedOrdinaryRequestAuth) async throws { connected.insert(tracker) }
+    func startSignIn(_ tracker: ServerTracker, auth: CapturedOrdinaryRequestAuth) async throws -> DeviceSignIn { DeviceSignIn() }
+    func poll(_ tracker: ServerTracker, signIn: DeviceSignIn, scope: String, auth: CapturedOrdinaryRequestAuth) async throws -> PollResult { .connected }
+    func disconnect(_ tracker: ServerTracker, scope: String, auth: CapturedOrdinaryRequestAuth) async throws { connected.remove(tracker); disconnected.append(tracker) }
+}
+/// Asks the simulated server about each title its listing doesn't show, as
+/// Vivid asks Silo one title at a time.
+@MainActor enum SyncWatchlistEntries {
+    static func complete(listed: Set<String>, alsoCheck candidates: some Sequence<String>, auth: CapturedOrdinaryRequestAuth,
+                         identity: HTTPRequestIdentity, validate: () async throws -> Void) async throws -> Set<String> {
+        listed.union(Set(candidates).filter { HTTPClient.shared.watchlist.contains($0) })
+    }
+}
 typealias SharedDefaults = UserDefaults
 extension UserDefaults { static let shared = UserDefaults.standard }
 struct SharedKeychain {
@@ -85,6 +121,11 @@ enum CacheKey { static let watchlist = "watchlist" }
     struct Response { let data: Data }
     var items: [String: ItemDetail] = [:]
     var watchlist: [String] = []
+    /// On the watchlist but left out of its listing, as Silo leaves out a
+    /// fully watched series.
+    var hidden: Set<String> = []
+    /// Watchlist writes, as "PUT id" or "DELETE id".
+    var writes: [String] = []
 
     func requestData(method: String, path: String, query: [String: String] = [:],
                      requestIdentity: HTTPRequestIdentity) async throws -> Response {
@@ -94,7 +135,7 @@ enum CacheKey { static let watchlist = "watchlist" }
             Response(data: try encoder.encode(CatalogResponse(items: ids.map { BrowseItem(contentId: $0) },
                                                               hasMore: false, total: ids.count, snapshot: "snapshot")))
         }
-        if method == "GET" && path == "/api/v1/watchlist" { return try page(watchlist) }
+        if method == "GET" && path == "/api/v1/watchlist" { return try page(watchlist.filter { !hidden.contains($0) }) }
         if method == "GET" && path == "/api/v1/catalog" {
             let words = (query["q"] ?? "").lowercased()
             return try page(items.values.filter { $0.type == query["type"] && $0.title.lowercased().contains(words) }
@@ -108,6 +149,7 @@ enum CacheKey { static let watchlist = "watchlist" }
         }
         if path.hasPrefix("/api/v1/watchlist/") {
             let id = String(path.dropFirst("/api/v1/watchlist/".count))
+            writes.append(method + " " + id)
             if method == "PUT", !watchlist.contains(id) { watchlist.append(id) }
             if method == "DELETE" { watchlist.removeAll { $0 == id } }
             return Response(data: Data())
@@ -613,6 +655,18 @@ final class FakeSimklProtocol: URLProtocol, @unchecked Sendable {
         await store.sync()
         check(fake.removals == ["Inception"], "removes Inception from Plan to Watch, by its Simkl ID")
 
+        step("\n6b. Tenet stays on the server watchlist but its listing hides it")
+        server.hidden = ["m-tenet"]
+        let writesBefore = server.writes
+        for _ in 0..<2 {
+            store = try relaunch(client)
+            await store.sync()
+        }
+        check(server.watchlist.contains("m-tenet") && server.writes == writesBefore,
+              "doesn't add Tenet to the server again or remove it (\(server.writes.dropFirst(writesBefore.count)))")
+        check(fake.removals == ["Inception"], "and doesn't take it off Plan to Watch (removed: \(fake.removals))")
+        server.hidden = []
+
         step("\n7. Heat is watched in another app, then taken off the server watchlist")
         fake.lock.withLock { fake.watchedElsewhere(500) }
         store = try relaunch(client)
@@ -728,9 +782,25 @@ final class FakeSimklProtocol: URLProtocol, @unchecked Sendable {
         check(fake.lock.withLock { fake.requests.count } == used, "and doesn't try again until Simkl resets it")
 
         step("\n14. Disconnect")
-        try store.disconnect()
+        let signedIn = SharedKeychain.values[tokenKey]
+        try await store.disconnect()
         check(await waitUntil(5) { fake.lock.withLock { fake.revoked } == ["simkl_rt_1"] }, "ends the sign-in on Simkl")
         check(!store.isConnected && SharedKeychain.values[tokenKey] == nil, "and removes it from this device")
+
+        step("\n15. A Silo server that syncs Simkl itself")
+        SharedKeychain.values[tokenKey] = signedIn
+        store.reload()
+        check(store.hasLocalConnection, "starts from this device's own sign-in")
+        SiloServerTrackers.shared.connected = [.simkl]
+        let beforeServer = fake.lock.withLock { fake.requests.count }
+        await store.refreshServer()
+        check(await waitUntil(5) { fake.lock.withLock { fake.revoked }.count == 2 }, "ends this device's sign-in on Simkl")
+        check(SharedKeychain.values[tokenKey] == nil && UserDefaults.standard.data(forKey: checkpointKey) == nil,
+              "and removes it and its sync state from this device")
+        check(!store.hasLocalConnection && store.isConnected && store.isServerManaged, "shows the server's connection")
+        check(fake.lock.withLock { fake.requests.count } == beforeServer + 1, "with no Simkl call but the revoke")
+        try await store.disconnect()
+        check(SiloServerTrackers.shared.disconnected == [.simkl] && !store.isConnected, "Disconnect goes to the server")
 
         print("\nAcross the whole run")
         let summary = fake.lock.withLock { (fake.problems, fake.shortestPostGap, fake.mostInFlight, fake.requests.count) }

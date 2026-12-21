@@ -25,7 +25,7 @@ TestFlight distribution is separate from public [App Store submission](#app-stor
 | Build tools | Recent signed archives use local Xcode 27.0; the regression workflow selects Xcode 26.3. Check Apple’s current SDK requirements before each upload. |
 | Branding | Vivid display names, gradient app icons, the TV App Store layer stack and Top Shelf artwork are included. |
 | About | Version/build, source commit, contact, privacy information, service acknowledgements and separate bundled open-source licences are present. TMDb attribution appears in Acknowledgements, with a line saying Vivid is independent and isn't made, endorsed or supported by Silo, Emby or Jellyfin, whose names and logos belong to their owners. In builds with Vivid's Trakt registration, Acknowledgements also has a Trakt card with Trakt's notice. |
-| iCloud | The encrypted private account vault includes profile order, shared preferences and Seerr, MDBList and OpenSubtitles credentials on iPhone, iPad and Apple TV. Simkl and Trakt sign-ins stay on each device. Playback and subtitle settings remain device-specific. The Production schema was deployed on 12 September 2026 and Apple TV restoration was confirmed. Check schema changes and live restoration separately from archive entitlements; see the dated build record. On a new iPhone or iPad, the first launch stops waiting for the vault after about five seconds and shows server setup, unless a session restore has already started, which is allowed to finish first; a restore that lands later never moves the person off setup. |
+| iCloud | The encrypted private account vault includes profile order, shared preferences and Seerr, MDBList and OpenSubtitles credentials on iPhone, iPad and Apple TV. Simkl and Trakt sign-ins Vivid makes itself stay on each device, and a tracker connection a Silo server keeps for the profile stays on that server. Playback and subtitle settings remain device-specific. The Production schema was deployed on 12 September 2026 and Apple TV restoration was confirmed. Check schema changes and live restoration separately from archive entitlements; see the dated build record. On a new iPhone or iPad, the first launch stops waiting for the vault after about five seconds and shows server setup, unless a session restore has already started, which is allowed to finish first; a restore that lands later never moves the person off setup. |
 | Push notifications | Neither app sends or receives push notifications; download notices are local notifications. The iOS app has no `aps-environment` entitlement. The tvOS app keeps it (development in Debug, production in Release) because App Store Connect rejects a tvOS upload that uses CloudKit without it. Keep the Push Notifications capability on the App IDs. |
 | Local device coverage | Historical development checks include iPhone 16 Pro Max on iOS 26.6.1 and Apple TV 4K (3rd generation) on tvOS 26.6. These records do not state the devices’ current OS or validate every later TestFlight build. |
 | iPad coverage | Focused simulator layout checks exist. Physical iPad playback, rotation and multitasking still need checking. |
@@ -156,7 +156,7 @@ Before conveying any new GPL-covered binary, including through TestFlight:
 ## TestFlight information
 
 The website serves the app and website privacy policy at [vividapp.co/privacy](https://vividapp.co/privacy).
-Keep it aligned with the in-app iOS and tvOS privacy text, including encrypted preference/credential sync, MDBList, Simkl and Trakt completed-watch exports and watchlists, Simkl's and Trakt's per-device sign-ins, OpenSubtitles, both timestamp services, DiceBear for Silo's preset profile pictures, on-device diagnostics reports, the service providers that handle data for Vivid and the steps for deleting the iCloud vault.
+Keep it aligned with the in-app iOS and tvOS privacy text, including encrypted preference/credential sync, MDBList, Simkl and Trakt completed-watch exports and watchlists, Vivid's per-device Simkl and Trakt sign-ins, tracker connections kept by Silo for the profile, OpenSubtitles, both timestamp services, DiceBear for Silo's preset profile pictures, on-device diagnostics reports, the service providers that handle data for Vivid and the steps for deleting the iCloud vault.
 Website source is under `website/public`; publishing it is separate from a GitHub source push and an Apple upload.
 Run the existing website build and Wrangler commands from `website/`, because the custom build resolves `build.mjs` from that working directory.
 The homepage screenshots and clips in `website/public/media` are too large to build into the Worker, so Wrangler uploads them as Workers static assets and the Worker serves them through its `ASSETS` binding with the same security headers as every other page.
@@ -250,7 +250,13 @@ They match `iosApp/iosApp/PrivacyInfo.xcprivacy`; the Top Shelf extension's mani
 
 Nothing is used for tracking or advertising, and nothing is sent until the person chooses to send it.
 Don't declare contact info, identifiers, location, contacts, browsing or search history, purchases, financial or health data, photos, videos or audio.
-Sign-in details, searches, library browsing and viewing history go only to the person's own media server; saved accounts and preferences go to their private iCloud database, which Vivid can't read; plugin data goes to services the person connects with their own key or sign-in; Silo's DiceBear preset profile pictures load from api.dicebear.com, which receives the picture's style, seed and display options; and Apple turns Apple TV voice searches into text under its own privacy policy.
+Vivid sends server sign-in details, searches, library browsing and playback updates to the person's media server.
+Saved accounts and preferences sync through the person's private iCloud database, which Vivid's developer can't read.
+Vivid sends plugin data to the services the person connects.
+MDBList, Simkl and Trakt can receive completed watches and watchlist changes directly from Vivid or through Silo.
+For connections it manages, Silo receives the MDBList key or requests the Simkl or Trakt sign-in code and keeps the connection for the profile.
+Silo's DiceBear preset profile pictures load from api.dicebear.com, which receives the picture's style, seed and display options.
+Apple turns Apple TV voice searches into text under its own privacy policy.
 
 > [!IMPORTANT]
 > "Not linked" rests on the relay: a report sent with Send carries no account, user or device identifier, and the relay keeps no address.
@@ -308,7 +314,8 @@ Start from this text, fill in the brackets, keep only the lines that apply to th
 > - Requests: a Silo server's own media requests, used automatically when the server has them turned on, or an optional connection to Seerr, a request manager the person runs alongside their server.
 >   Neither is set up for the review account.
 > - Plugins: optional connections to MDBList and OpenSubtitles using the person's own free API key, and to Simkl and Trakt, which the person signs in to with a short code they approve on that service's website (Trakt appears only in builds archived with its client settings).
->   They need the person's own accounts, so they aren't set up for the review account.
+>   A Silo server can keep the MDBList, Simkl or Trakt connection for a profile, so someone who has already connected it there can use it in Vivid without signing in again.
+>   These plugins need the person's own accounts, so they aren't set up for the review account.
 >   They don't download or run code.
 >
 > Trailers, ratings, the Calendar and Studios & Networks come from TMDb and TVmaze through Vivid's own server, with nothing to set up.
