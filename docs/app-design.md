@@ -115,15 +115,17 @@ Cast & Crew photos are 180 by 270 points.
 Detail pages keep their credit, playback-readout and action rows at fixed baselines through loading and episode changes.
 Long-pressing Play or Resume opens a native context menu: Start Over when there's something to resume, and Shuffle on a series page.
 This works on iPhone, iPad, the Duo and Apple TV.
-On iPhone and the Duo's outer screen, the row under Play holds Favourite, Watchlist, Watched, Shuffle (series only) and Download as captioned 52-point circles, 14 points apart and centred, over a hairline.
-On iPhone movie pages, including the Duo’s outer screen, Favourite, Watchlist, Watched, Download and More sit evenly spaced in one row under Play.
+On iPhone and the Duo's outer screen, the row under Play holds Favourite, Watchlist, Watched, Shuffle (series only) and Download as captioned 52-point circles over a hairline.
+On iPhone movie and episode pages whose actions include More, and on series pages, including the Duo’s outer screen, those five actions sit in one row of equal columns.
+On a movie page the order is Favourite, Watchlist, Watched, Download and More; on an episode page More comes before Download; on a series page Shuffle comes before Download.
+Other rows, such as a season page's four actions, are 14 points apart and centred.
 More opens the playback queue controls.
 On the Duo's inner screen, More stays before Download beside Play.
 If five circles cannot fit with six points between them, the controls wrap and leave room for their captions.
 When fewer than five actions are available, the standard centred row leaves no empty slot.
 Turning Favourite or Watchlist on or off gives a selection haptic, as does a movie's Watched (an episode's, series' or season's Watched is a menu); the state loading in doesn't.
 In other rows, a long caption widens its slot; when the row doesn't fit (a narrow window or long translations) the gaps close first, then the slots narrow, never below the circle, and captions scale down or, in very narrow windows, truncate.
-That applies at the default text size; once the text has grown, the row wraps instead (see [Text size](#text-size)).
+That applies at the default text size; once the text has grown, a centred row wraps instead, while the five-column row stays on one line until the accessibility sizes (see [Text size](#text-size)).
 Episode resume progress sits inside the native artwork button and moves with its focus effect.
 The button owns its focus binding, accessibility description and context actions.
 Media cards use native `.card` styling; playback readouts retain their existing equal-width icon layout.
@@ -184,7 +186,7 @@ Text sets its size with `vividFont(size:weight:design:)` or a type-scale token s
 Each size, tokens included, grows along the iOS text style nearest it (11 points as Caption 2, 13 as Footnote, 15 as Subheadline, 17 as Body and so on), so small captions grow more than headings.
 Once the text is larger than the default, card and row titles on Home, the detail rails, Library and Collections take a second line instead of truncating, using `vividLineLimit(_:)`, and each rail reserves that line so its cards stay level.
 The detail page's metadata pills and the Home spotlight's pills wrap onto more lines instead of dropping pills, and the named actions under Play (Favourite, Watchlist, Watched, Download) wrap onto a second centred line when they no longer fit.
-The five actions under Play on iPhone movie, episode and series pages are an exception: they stay on one row in equal columns, with Download in its usual place.
+The five-column row on iPhone movie and series pages, and on episode pages whose actions include More, is an exception: it stays on one row, with Download in its usual place.
 Their captions grow up to xLarge and long labels wrap within their columns so the first lines stay aligned.
 At accessibility sizes the actions return to the wrapping layout and captions use the usual xxxLarge limit.
 Beside Play on the iPhone Duo's inner screen each action is only its circle's width, so those captions stay at their design size.
