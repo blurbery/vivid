@@ -120,15 +120,22 @@ enum PlaybackEditions {
     /// know it) counts as unknown.
     static func runtimeMinutes(version: FileVersion?, versions: [FileVersion], fallback: Int?) -> Int? {
         let fallback = fallback.flatMap { $0 > 0 ? $0 : nil }
-        guard let seconds = version?.duration, seconds.isFinite, seconds >= 60 else { return fallback }
-        let lengths = versions.compactMap(\.duration).filter { $0 > 0 }
+        guard let seconds = version?.duration, let minutes = wholeMinutes(seconds) else { return fallback }
+        // A length that can't be right says nothing about the cut.
+        let lengths = versions.compactMap(\.duration).filter { wholeMinutes($0) != nil }
         let differ = (lengths.max() ?? 0) - (lengths.min() ?? 0) > cutToleranceSeconds
         let named = [version?.editionKey, version?.editionRaw, version?.edition].contains { value in
             !(value ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
         guard differ || named || fallback == nil else { return fallback }
-        // A duration too large for whole minutes is bad data: keep the title's.
-        return Int(exactly: (seconds / 60).rounded()) ?? fallback
+        return minutes
+    }
+
+    /// A file's length in minutes, or nil for bad data: under a minute, not a
+    /// number, or too large to be one.
+    private static func wholeMinutes(_ seconds: Double) -> Int? {
+        guard seconds.isFinite, seconds >= 60 else { return nil }
+        return Int(exactly: (seconds / 60).rounded())
     }
 
     /// Files whose lengths differ by no more than this are the same cut.
