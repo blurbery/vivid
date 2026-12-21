@@ -14,6 +14,9 @@ struct HomeRowPageRequest: Hashable {
         case smart(SmartHomeRow)
         case latest(parent: String)
         case section
+        /// Emby and Jellyfin's merged row: every Continue Watching title,
+        /// then Next Up's, as Home orders them.
+        case combined
     }
 
     init(sectionId: String, sectionType: String, title: String, seedItems: [SectionItem],
@@ -65,31 +68,57 @@ extension HomeRowPageRequest {
             guard section.sectionType != "collection_posters" else { return nil }
             source = .section
         } else if section.sectionType == "continue_watching" || section.sectionType == "next_up" {
-            // One provider request can't reproduce the two merged lists.
-            guard !combined else { return nil }
             if provider == .emby {
                 guard (try? EmbyConnection.id(section.id)) != nil else { return nil }
             } else {
                 guard section.id == section.sectionType else { return nil }
             }
+            // Home merges the two rows into one Continue Watching row.
+            if combined {
+                guard section.sectionType == "continue_watching" else { return nil }
+                source = .combined
+            } else {
+                source = .section
+            }
+        } else if let parent = latestParent(section, provider: provider) {
+            source = .latest(parent: parent)
+        } else if provider == .emby, section.sectionType != section.id || legacyEmbyRows.contains(section.id),
+                  (try? EmbyConnection.id(section.id)) != nil {
+            // The server's own Home sections, and the older Home's
+            // Recently Released Movies and Collections rows.
             source = .section
         } else {
-            guard section.sectionType == section.id else { return nil }
-            let prefixes = provider == .emby ? ["latestmedia_", "latest-"] : ["latestmedia_"]
-            guard let prefix = prefixes.first(where: section.id.hasPrefix) else { return nil }
-            let parent = String(section.id.dropFirst(prefix.count))
-            if provider == .emby {
-                guard (try? EmbyConnection.id(parent)) != nil else { return nil }
-            } else {
-                guard (try? JellyfinConnection.id(parent)) != nil else { return nil }
-            }
-            source = .latest(parent: parent)
+            return nil
         }
         return Self(sectionId: section.id, sectionType: section.sectionType, title: section.title,
                     seedItems: section.items, serverID: serverID, source: source)
     }
 
+    /// The older Emby Home's rows that page by section, besides the
+    /// playback and Latest rows.
+    private static let legacyEmbyRows: Set<String> = ["collections", "latestmoviereleases"]
+
+    /// The library behind an older-style Latest row, when its ID names one.
+    private static func latestParent(_ section: ResolvedSection, provider: MediaServerProvider) -> String? {
+        guard section.sectionType == section.id else { return nil }
+        let prefixes = provider == .emby ? ["latestmedia_", "latest-"] : ["latestmedia_"]
+        guard let prefix = prefixes.first(where: section.id.hasPrefix) else { return nil }
+        let parent = String(section.id.dropFirst(prefix.count))
+        if provider == .emby {
+            guard (try? EmbyConnection.id(parent)) != nil else { return nil }
+        } else {
+            guard (try? JellyfinConnection.id(parent)) != nil else { return nil }
+        }
+        return parent
+    }
+
     func query(offset: Int, snapshot: String?) -> [String: String] {
+        query(section: sectionId, offset: offset, snapshot: snapshot)
+    }
+
+    /// `section` is only read for section sources: the merged row asks for
+    /// its Next Up half by type.
+    func query(section: String, offset: Int, snapshot: String?) -> [String: String] {
         let limit = 60
         let provider = MediaServerProvider.forServerID(serverID)
         switch source {
@@ -102,8 +131,8 @@ extension HomeRowPageRequest {
             filters.order = .desc
             return CatalogQueryBuilder.build(filters, libraryId: library, mediaType: .mixed, offset: offset,
                                              limit: limit, snapshot: snapshot, includeTotal: false, provider: provider)
-        case .section:
-            var query = ["source": "section", "scope": "home", "section_id": sectionId,
+        case .section, .combined:
+            var query = ["source": "section", "scope": "home", "section_id": section,
                          "offset": String(offset), "limit": String(limit)]
             query["snapshot"] = snapshot
             return query
@@ -111,6 +140,10 @@ extension HomeRowPageRequest {
     }
 
     func fetch(offset: Int, snapshot: String?) async throws -> SmartHomeQuery.Page {
+        try await fetch(section: sectionId, offset: offset, snapshot: snapshot)
+    }
+
+    func fetch(section: String, offset: Int, snapshot: String?) async throws -> SmartHomeQuery.Page {
         let provider = MediaServerProvider.forServerID(serverID)
         let auth = try await SmartHomeQuery.captureAuth(provider: provider)
         guard auth.account.serverId == serverID else { throw CancellationError() }
@@ -119,7 +152,39 @@ extension HomeRowPageRequest {
             try SmartHomeQuery.validate(row, provider: provider, libraries: libraries)
         }
         try Task.checkCancellation()
-        return try await SmartHomeQuery.page(query(offset: offset, snapshot: snapshot), auth: auth)
+        return try await SmartHomeQuery.page(query(section: section, offset: offset, snapshot: snapshot), auth: auth)
+    }
+}
+
+/// Pages the merged Continue Watching and Next Up row: Continue Watching
+/// to its end, then Next Up from its start. The model's offset counts every
+/// card received, so Next Up's offset is what's left after Continue
+/// Watching's last card. Repeats across the two are dropped by the model.
+@MainActor
+final class HomeRowCombinedPages {
+    typealias Fetch = @MainActor (_ section: String, _ offset: Int) async throws -> SmartHomeQuery.Page
+
+    private let resumeID: String
+    private let fetchSection: Fetch
+    /// Where Next Up starts in the model's offsets, once Continue Watching ends.
+    private var nextUpStart: Int?
+
+    init(resumeID: String, fetchSection: @escaping Fetch) {
+        self.resumeID = resumeID
+        self.fetchSection = fetchSection
+    }
+
+    func fetch(offset: Int, snapshot _: String?) async throws -> SmartHomeQuery.Page {
+        if offset == 0 { nextUpStart = nil }
+        if nextUpStart == nil {
+            let page = try await fetchSection(resumeID, offset)
+            let count = page.items?.count ?? 0
+            if count > 0, page.hasMore == true { return page }
+            nextUpStart = offset + count
+            // More follows in Next Up, even when Continue Watching is done.
+            if count > 0 { return .init(items: page.items, hasMore: true, snapshot: nil) }
+        }
+        return try await fetchSection("next_up", offset - (nextUpStart ?? 0))
     }
 }
 
@@ -140,9 +205,18 @@ final class HomeRowPageModel {
 
     convenience init(request: HomeRowPageRequest) {
         let profile = AuthService.shared.profileId
+        let fetch: @MainActor (Int, String?) async throws -> SmartHomeQuery.Page
+        if case .combined = request.source {
+            let pages = HomeRowCombinedPages(resumeID: request.sectionId) { section, offset in
+                try await request.fetch(section: section, offset: offset, snapshot: nil)
+            }
+            fetch = pages.fetch
+        } else {
+            fetch = request.fetch
+        }
         self.init(request: request, isCurrent: {
             ServerRegistry.activeServerIDSnapshot == request.serverID && AuthService.shared.profileId == profile
-        }, fetch: request.fetch)
+        }, fetch: fetch)
     }
 
     init(request: HomeRowPageRequest, isCurrent: @escaping @MainActor () -> Bool,

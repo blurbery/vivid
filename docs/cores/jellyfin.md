@@ -294,7 +294,7 @@ Updates still depend on the Jellyfin server completing its library scan and retu
 [See All](../server-connections.md#see-all-on-home) opens a Latest row's parent library in date added order, newest first.
 It pages separate Continue Watching and Next Up rows through `/UserItems/Resume` and `/Shows/NextUp` with `StartIndex` and `Limit`.
 Both keep Home's video filter and fields, and Next Up keeps `EnableResumable=false`.
-The combined row has no See All.
+The combined Continue Watching row pages Continue Watching to its end, then Next Up from its start, skipping titles already shown.
 
 Home supports a Jellyfin-specific option to combine Continue Watching and Next Up.
 The shared Apple TV 12-row cap applies after combining rows.

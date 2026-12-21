@@ -38,6 +38,15 @@ extension EmbyAdapter {
         return [id, type, title].contains { excluded.contains($0.lowercased().filter { $0.isLetter || $0.isNumber }) }
     }
 
+    /// The Home layout Emby keeps for this kind of device.
+    nonisolated static var homeDisplayMode: String {
+        #if os(tvOS)
+        "tv"
+        #else
+        "mobile,desktop"
+        #endif
+    }
+
     nonisolated static func usesServerHomeSections(version: String) -> Bool {
         isVersion(version, atLeast: [4, 10, 0, 4])
     }
@@ -101,12 +110,7 @@ extension EmbyAdapter {
         }
         guard Self.usesServerHomeSections(version: try await serverVersion()) else { return try await legacyHome() }
 
-        #if os(tvOS)
-        let displayMode = "tv"
-        #else
-        let displayMode = "mobile,desktop"
-        #endif
-        let response = try await connection.request("GET", "/Users/\(userID)/HomeSections", query: ["displayMode": displayMode])
+        let response = try await connection.request("GET", "/Users/\(userID)/HomeSections", query: ["displayMode": Self.homeDisplayMode])
         guard let definitions = response as? [[String: Any]] else { throw EmbyError.invalidResponse }
         let requests = definitions.compactMap { definition -> HomeSectionRequest? in
             guard let id = definition["Id"] as? String,
@@ -154,16 +158,11 @@ extension EmbyAdapter {
                 requests += try await latestMediaRequests()
             case "collections":
                 requests.append(HomeSectionRequest(section: section("collections", String(localized: "Collections"), [:])) {
-                    try await items(query: ["IncludeItemTypes": "BoxSet", "Limit": "20", "Fields": Self.homeFields, "SortBy": "SortName"])
+                    try await collections()
                 })
             case "latestmoviereleases":
                 requests.append(HomeSectionRequest(section: section(type, String(localized: "Recently Released Movies"), [:])) {
-                    let since = Calendar(identifier: .gregorian).date(byAdding: .year, value: -1, to: Date()) ?? Date()
-                    return try await items(query: [
-                        "IncludeItemTypes": "Movie", "Limit": "20", "Fields": Self.homeFields,
-                        "SortBy": "ProductionYear,PremiereDate,SortName", "SortOrder": "Descending",
-                        "MinPremiereDate": ISO8601DateFormatter().string(from: since),
-                    ])
+                    try await recentMovieReleases()
                 })
             default:
                 continue
@@ -202,6 +201,23 @@ extension EmbyAdapter {
         return try convert(latest as? [[String: Any]] ?? [])
     }
 
+    private func collections(offset: String? = nil, limit: String = "20") async throws -> [String: Any] {
+        var query = ["IncludeItemTypes": "BoxSet", "Limit": limit, "Fields": Self.homeFields, "SortBy": "SortName"]
+        query["StartIndex"] = offset
+        return try await items(query: query)
+    }
+
+    private func recentMovieReleases(offset: String? = nil, limit: String = "20") async throws -> [String: Any] {
+        let since = Calendar(identifier: .gregorian).date(byAdding: .year, value: -1, to: Date()) ?? Date()
+        var query = [
+            "IncludeItemTypes": "Movie", "Limit": limit, "Fields": Self.homeFields,
+            "SortBy": "ProductionYear,PremiereDate,SortName", "SortOrder": "Descending",
+            "MinPremiereDate": ISO8601DateFormatter().string(from: since),
+        ]
+        query["StartIndex"] = offset
+        return try await items(query: query)
+    }
+
     private func resume(types: [String], offset: String? = nil, limit: String = "20") async throws -> [String: Any] {
         var query = [
             "Limit": limit, "Fields": Self.homeFields, "MediaTypes": "Video",
@@ -219,7 +235,18 @@ extension EmbyAdapter {
 
     func homePage(id: String, offset: String, limit: String) async throws -> [String: Any] {
         if Self.usesServerHomeSections(version: try await serverVersion()) {
-            return try await items("/Users/\(userID)/Sections/\(EmbyConnection.id(id))/Items", query: [
+            var sectionID = id
+            // The merged Continue Watching and Next Up row asks for its
+            // second half by type: the server's own Next Up section, or the
+            // Next Up Home supplies when the server has none.
+            if id == "continue_watching" || id == "next_up" {
+                guard let found = try await serverSectionID(ofType: id) else {
+                    if id == "next_up" { return try await nextUp(offset: offset, limit: limit) }
+                    return ["items": [], "total": 0]
+                }
+                sectionID = found
+            }
+            return try await items("/Users/\(userID)/Sections/\(EmbyConnection.id(sectionID))/Items", query: [
                 "StartIndex": offset, "Limit": limit, "Fields": Self.homeFields,
             ])
         }
@@ -228,9 +255,21 @@ extension EmbyAdapter {
             return try await resume(types: legacyHomeTypes(), offset: offset, limit: limit)
         case "next_up":
             return try await nextUp(offset: offset, limit: limit)
+        case "collections":
+            return try await collections(offset: offset, limit: limit)
+        case "latestmoviereleases":
+            return try await recentMovieReleases(offset: offset, limit: limit)
         default:
             throw EmbyError.unsupportedFeature
         }
+    }
+
+    /// The ID of the server Home section Vivid shows as `type`
+    /// (`continue_watching` or `next_up`), if the user's Home has one.
+    private func serverSectionID(ofType type: String) async throws -> String? {
+        let response = try await connection.request("GET", "/Users/\(userID)/HomeSections", query: ["displayMode": Self.homeDisplayMode])
+        guard let definitions = response as? [[String: Any]] else { throw EmbyError.invalidResponse }
+        return definitions.first { homeSection($0, catalog: [:])["sectionType"] as? String == type }?["Id"] as? String
     }
 
     private func fetchHomeSections(_ requests: [HomeSectionRequest]) async throws -> [[String: Any]] {

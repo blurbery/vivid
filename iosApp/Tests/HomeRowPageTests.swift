@@ -49,21 +49,39 @@ final class HomeRowPageTests: XCTestCase {
             XCTAssertEqual(query["sort"], "added_at")
             XCTAssertEqual(query["order"], "desc")
         }
-        for id in ["latestmedia_", "latestmedia_bad/id", "collections", "latestmoviereleases"] {
+        for id in ["latestmedia_", "latestmedia_bad/id"] {
             XCTAssertNil(HomeRowPageRequest.make(for: try row(id), serverID: "emby:1"))
         }
         XCTAssertNil(HomeRowPageRequest.make(for: try row("latest-12"), serverID: "jellyfin:1"))
-        XCTAssertNil(HomeRowPageRequest.make(for: try row("42", type: "LatestMedia"), serverID: "emby:1"))
     }
 
-    func testOnlySeparatePlaybackRowsCanPageOnNativeServers() throws {
+    func testEmbysOtherRowsPageBySection() throws {
+        // The server's own sections, whatever their type, and the older
+        // Home's Recently Released Movies and Collections rows.
+        for (id, type) in [("42", "LatestMedia"), ("43", "items"), ("collections", "collections"),
+                           ("latestmoviereleases", "latestmoviereleases")] {
+            XCTAssertNil(HomeRowPageRequest.make(for: try row(id, type: type, count: 19), serverID: "emby:1"))
+            let request = try XCTUnwrap(HomeRowPageRequest.make(for: row(id, type: type), serverID: "emby:1"))
+            XCTAssertEqual(request.source, .section)
+            XCTAssertEqual(request.query(offset: 60, snapshot: nil)["section_id"], id)
+            XCTAssertNil(HomeRowPageRequest.make(for: try row(id, type: type), serverID: "jellyfin:1"))
+        }
+        // An older-style row Vivid doesn't know, or an ID it can't put in a path.
+        XCTAssertNil(HomeRowPageRequest.make(for: try row("folders"), serverID: "emby:1"))
+        XCTAssertNil(HomeRowPageRequest.make(for: try row("bad/id", type: "items"), serverID: "emby:1"))
+    }
+
+    func testPlaybackRowsPageSeparatelyOrMergedOnNativeServers() throws {
         for server in ["emby:1", "jellyfin:1"] {
             for id in ["continue_watching", "next_up"] {
                 XCTAssertNil(HomeRowPageRequest.make(for: try row(id, count: 10), serverID: server))
                 XCTAssertNotNil(HomeRowPageRequest.make(for: try row(id, count: 10, total: 11), serverID: server))
-                XCTAssertNotNil(HomeRowPageRequest.make(for: try row(id), serverID: server))
-                XCTAssertNil(HomeRowPageRequest.make(for: try row(id), serverID: server, combined: true))
+                XCTAssertEqual(try HomeRowPageRequest.make(for: row(id), serverID: server)?.source, .section)
             }
+            // Merged, Home shows one Continue Watching row.
+            let merged = try XCTUnwrap(HomeRowPageRequest.make(for: row("continue_watching"), serverID: server, combined: true))
+            XCTAssertEqual(merged.source, .combined)
+            XCTAssertNil(HomeRowPageRequest.make(for: try row("next_up"), serverID: server, combined: true))
         }
         let modern = try row("server-row", type: "continue_watching")
         XCTAssertNotNil(HomeRowPageRequest.make(for: modern, serverID: "emby:1"))
@@ -171,6 +189,52 @@ final class HomeRowPageTests: XCTestCase {
         XCTAssertEqual(model.items.first?.posterUrl, "https://new/0")
     }
 
+    func testTheMergedRowPagesContinueWatchingThenNextUp() async throws {
+        var calls: [String] = []
+        let pages = HomeRowCombinedPages(resumeID: "resume-row") { section, offset in
+            calls.append("\(section)@\(offset)")
+            switch (section, offset) {
+            case ("resume-row", 0): return try .init(items: [self.item("r1"), self.item("r2")], hasMore: true, snapshot: nil)
+            case ("resume-row", 2): return try .init(items: [self.item("r3")], hasMore: false, snapshot: nil)
+            case ("next_up", 0): return try .init(items: [self.item("r3"), self.item("n1")], hasMore: true, snapshot: nil)
+            case ("next_up", 2): return try .init(items: [self.item("n2")], hasMore: false, snapshot: nil)
+            default: XCTFail("Unexpected \(section)@\(offset)"); return .init(items: [], hasMore: false, snapshot: nil)
+            }
+        }
+        let request = HomeRowPageRequest(sectionId: "resume-row", sectionType: "continue_watching", title: "A",
+                                         seedItems: [], source: .combined)
+        let model = HomeRowPageModel(request: request, isCurrent: { true }, fetch: pages.fetch)
+        await model.load()
+        XCTAssertEqual(model.items.map(\.contentId), ["r1", "r2"])
+        await model.loadMore()
+        XCTAssertEqual(model.items.map(\.contentId), ["r1", "r2", "r3"])
+        XCTAssertTrue(model.hasMore)
+        await model.loadMore()
+        await model.loadMore()
+        // Next Up repeats r3 from Continue Watching; it shows once.
+        XCTAssertEqual(model.items.map(\.contentId), ["r1", "r2", "r3", "n1", "n2"])
+        XCTAssertFalse(model.hasMore)
+        XCTAssertEqual(calls, ["resume-row@0", "resume-row@2", "next_up@0", "next_up@2"])
+
+        // Refreshing starts again from Continue Watching.
+        calls = []
+        await model.refresh()
+        XCTAssertEqual(calls, ["resume-row@0"])
+    }
+
+    func testAMergedRowWithoutContinueWatchingStartsInNextUp() async throws {
+        var calls: [String] = []
+        let pages = HomeRowCombinedPages(resumeID: "continue_watching") { section, offset in
+            calls.append("\(section)@\(offset)")
+            return section == "next_up"
+                ? try .init(items: [self.item("n1")], hasMore: false, snapshot: nil)
+                : .init(items: [], hasMore: false, snapshot: nil)
+        }
+        let page = try await pages.fetch(offset: 0, snapshot: nil)
+        XCTAssertEqual(page.items?.map(\.contentId), ["n1"])
+        XCTAssertEqual(calls, ["continue_watching@0", "next_up@0"])
+    }
+
     func testAnEmptyFirstPageKeepsTheRowsCards() async throws {
         let request = HomeRowPageRequest(sectionId: "a", sectionType: "trending", title: "A",
                                          seedItems: try row("a", count: 3).items)
@@ -211,6 +275,10 @@ final class HomeRowPageAdapterTests: XCTestCase {
             ("separate", "continue_watching", "resume"),
             ("legacy", "next_up", "next"),
             ("modern", "server-row", "section"),
+            ("legacy", "collections", "collections"),
+            ("legacy", "latestmoviereleases", "releases"),
+            ("modern", "next_up", "server-next"),
+            ("bare", "next_up", "next"),
             ("jellyfin", "continue_watching", "resume"),
             ("jellyfin", "next_up", "next"),
         ] {
@@ -245,7 +313,10 @@ private final class HomePageStub: URLProtocol {
         let body: String
         switch url.path {
         case "/emby/System/Info/Public":
-            body = host == "modern" ? #"{"Version":"4.10.0.4"}"# : #"{"Version":"4.9.0.23"}"#
+            body = host == "modern" || host == "bare" ? #"{"Version":"4.10.0.4"}"# : #"{"Version":"4.9.0.23"}"#
+        case "/emby/Users/viewer/HomeSections":
+            // "bare" has no Next Up section, so Home supplies its own.
+            body = host == "bare" ? "[]" : #"[{"Id":"server-next","SectionType":"nextup","Name":"Next Up"}]"#
         case "/emby/usersettings/viewer":
             body = host == "separate" ? #"{"homesection3":"nextup"}"# : "{}"
         default:
@@ -267,6 +338,11 @@ private final class HomePageStub: URLProtocol {
                 id = "next"
             case "/emby/Users/viewer/Sections/server-row/Items":
                 id = "section"
+            case "/emby/Users/viewer/Sections/server-next/Items":
+                id = "server-next"
+            case "/emby/Users/viewer/Items":
+                id = query["IncludeItemTypes"] == "BoxSet" ? "collections" : "releases"
+                XCTAssertEqual(query["IncludeItemTypes"], id == "collections" ? "BoxSet" : "Movie")
             case "/UserItems/Resume":
                 XCTAssertEqual(query["MediaTypes"], "Video")
                 XCTAssertNil(query["EnableResumable"])

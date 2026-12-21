@@ -633,8 +633,9 @@ Page requests leave Home and its saved rows alone.
 
 [Saved library rows](#saved-library-rows) use the same library, filters and sort order as Home.
 [Silo](cores/silo.md) resolves its own sections by ID.
-[Emby](cores/emby.md) and [Jellyfin](cores/jellyfin.md) support Latest for a known library and separate Continue Watching and Next Up rows.
-The combined row has no See All because neither server pages the two lists in Vivid's combined order.
+[Emby](cores/emby.md) and [Jellyfin](cores/jellyfin.md) support Latest for a known library and Continue Watching and Next Up, separate or combined.
+A combined row lists Continue Watching's titles, then Next Up's, in Home's order.
+Emby also pages its other Home rows.
 
 ### Saved library rows
 

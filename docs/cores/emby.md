@@ -147,8 +147,10 @@ The collection list timings in the Collections row are the only measurements rec
 [See All](../server-connections.md#see-all-on-home) opens a library's Latest row in date added order, newest first, when the row identifies its parent library.
 For separate Continue Watching and Next Up rows, Vivid sends `StartIndex` and `Limit` with the same fields and options as Home.
 Before Emby 4.10.0.4, it reads the user's Home settings to choose `IncludeNextUp` for Resume and keeps `LegacyNextUp` on for Next Up.
-On newer servers it pages the original Home section by ID.
-Other server-defined rows and the combined playback row have no See All.
+On newer servers it pages the original Home section by ID, and that covers every server-defined row.
+On older servers it also pages the Collections and Recently Released Movies rows with the same queries as Home.
+The combined Continue Watching row pages Continue Watching to its end, then Next Up from its start, skipping titles already shown.
+On newer servers the Next Up half is the user's own Next Up section, found by type in `/Users/{id}/HomeSections`, or `/Shows/NextUp` when Home supplied the row itself.
 
 Continue Watching and Next Up name the episode beneath the series title, after its unpadded season and episode number, as in `S1 E3 · Episode title`.
 An episode missing either number keeps whichever it has, as in `S1 · Episode title` or `E3 · Episode title`.
