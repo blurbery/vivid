@@ -171,6 +171,27 @@ Apply the checks relevant to the change.
 - **Regression coverage.** For a high-risk bug, describe the smallest test or device sequence that would expose it.
   Missing tests alone do not establish a defect.
 
+### Acting on review findings
+
+Follow these rules when reviewing a pull request or fixing it after feedback from a person, bot or AI agent.
+
+- **Question the approach first.** Before a line-by-line review, check whether a simpler or better-placed fix would replace most of the diff.
+  If so, explain it to blurbery before reviewing further or reworking the change.
+- **Try to disprove each finding.** Look for the caller, guard or test that rules it out, then mark it confirmed, plausible or refuted.
+  Give the proof: the line, the path through the code or the check you ran.
+  Change code only for confirmed findings; answer the others with the reason, and say what would confirm a plausible one.
+- **Fix only what the pull request caused.** That includes an older defect it exposes or makes worse.
+  If the same trigger already fails the same way on the base, leave it out of the pull request and report it to blurbery as separate work.
+- **Make one fix pass.** Batch the confirmed fixes into one push, keep each as small as possible and recheck the changed code and its callers.
+  After that push, don't request another review or make more review fixes unless blurbery asks.
+  List later findings for blurbery, then reply to and resolve their threads.
+  If a confirmed later defect from this pull request could crash the app, lose data, break sign-in or playback, or expose private information, leave its thread open and ask blurbery before merging.
+- **Prove high-risk regression tests.** When a fix for playback, sign-in, sync or downloads includes a test, run that test against the code without the fix.
+  It must fail there for the reported reason and pass with the fix; a build failure is not proof.
+  If you can't run it both ways, say so under **Validation**.
+
+These rules don't replace required CI checks or fixes for checks the pull request breaks.
+
 ## Testing Guidelines
 
 Apple tests use XCTest under `iosApp/Tests/`.
@@ -314,7 +335,7 @@ Include repository-required issue links, validation evidence, risks, and follow-
 - Upload pull request evidence to GitHub.
   Never commit PR-only assets such as `.github/pr-assets/`.
 - When babysitting a pull request, poll checks and review comments created after the last push.
-  Verify bot findings against the source, fix real issues, and dismiss false positives with a written reason.
+  Handle findings as described in [Acting on review findings](#acting-on-review-findings), and dismiss false positives with a written reason.
   Remain quiet when nothing new has appeared.
   Stop when the latest commit is green.
 
