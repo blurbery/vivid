@@ -491,6 +491,17 @@ On the detail pages the number is in the caption too: `3 · Episode title` on th
 An episode with no title of its own takes the number as its title, so that `EPISODE 3` line is left out rather than repeating it.
 Partly watched Home artwork without the status row keeps an inset white resume bar on a grey track, with the minutes left beside it.
 
+### See All on Home
+
+On iPhone and iPad, a small chevron follows a Home row's title when Vivid can load more titles than the row shows.
+Tap the heading to open the full list, or use the heading with VoiceOver.
+The page shows the cards from Home while the first page loads, then loads more as you scroll.
+Pull down to refresh.
+
+Posters use the same columns as collections, including on both [iPhone Duo](#iphone-duo) screens.
+Continue Watching and Next Up episodes keep their landscape cards, two across on iPhone and more where space allows on iPad and the Duo's inner screen.
+Tapping a card, using its Play button or touching and holding it for the menu works as it does on Home.
+
 ### Studios & Networks
 
 iPhone and iPad Home pin a Studios & Networks row directly under the spotlight, without a heading.
