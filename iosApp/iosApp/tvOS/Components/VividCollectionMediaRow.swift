@@ -268,7 +268,10 @@ struct VividCollectionMediaRow: View, @preconcurrency Equatable {
 
     private func restore(_ itemID: String?, allowsHandoffFallback: Bool = false, forceScroll: Bool = false) {
         guard !section.items.isEmpty else { return }
-        let target = cards[cards.index(for: itemID) ?? 0].id
+        // A tile that went away while its page was open hands focus to the
+        // card that was beside it.
+        let fallback = itemID == TVHomeRowCard.seeAllID ? section.items.count - 1 : 0
+        let target = cards[cards.index(for: itemID) ?? fallback].id
         if usesNativeRail { focus.bind(actions) }
         ownership?.registerCancellation(for: section.id) { [weak focus] in focus?.cancelRequest() }
         let diagnosticRowIndex = rowIndex

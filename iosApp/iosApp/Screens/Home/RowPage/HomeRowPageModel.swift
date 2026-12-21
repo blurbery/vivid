@@ -175,7 +175,9 @@ final class HomeRowCombinedPages {
     }
 
     func fetch(offset: Int, snapshot _: String?) async throws -> SmartHomeQuery.Page {
-        if offset == 0 { nextUpStart = nil }
+        // A retry of a page the model threw away asks again from before
+        // Next Up's start, so Continue Watching may not have ended there.
+        if offset == 0 || offset < (nextUpStart ?? 0) { nextUpStart = nil }
         if nextUpStart == nil {
             let page = try await fetchSection(resumeID, offset)
             let count = page.items?.count ?? 0
@@ -195,11 +197,17 @@ final class HomeRowPageModel {
     private(set) var items: [SectionItem]
     private(set) var isLoading = false
     private(set) var hasMore = true
+    /// The last request's failure. Cards already showing stay, and `retry()`
+    /// asks for the same thing again.
     private(set) var error: ErrorState?
 
     @ObservationIgnored private var offset = 0
     @ObservationIgnored private var snapshot: String?
     @ObservationIgnored private var showsSeed = true
+    /// Asked for while another request ran; each runs once that one ends.
+    @ObservationIgnored private var refreshPending = false
+    @ObservationIgnored private var morePending = false
+    @ObservationIgnored private var failedRefresh = false
     private let isCurrent: @MainActor () -> Bool
     private let fetch: @MainActor (Int, String?) async throws -> SmartHomeQuery.Page
 
@@ -233,16 +241,50 @@ final class HomeRowPageModel {
     }
 
     func loadMore() async {
-        guard offset > 0, hasMore else { return }
-        await read(replacing: false)
+        guard offset > 0, hasMore, error == nil else { return }
+        _ = await run(replacing: false)
     }
 
-    func refresh() async {
-        await read(replacing: true)
+    /// True when the page now shows what the server sent: false when the
+    /// request failed, was dropped, or waits behind another one.
+    @discardableResult
+    func refresh() async -> Bool {
+        await run(replacing: true)
     }
 
-    private func read(replacing: Bool) async {
-        guard !isLoading, !Task.isCancelled, isCurrent() else { return }
+    /// Asks again for whatever failed last.
+    func retry() async {
+        if failedRefresh || offset == 0 {
+            await refresh()
+        } else {
+            error = nil
+            await loadMore()
+        }
+    }
+
+    private func run(replacing: Bool) async -> Bool {
+        guard !isLoading else {
+            if replacing { refreshPending = true } else { morePending = true }
+            return false
+        }
+        var committed = await read(replacing: replacing)
+        // What arrived meanwhile: a refresh first, since it starts over.
+        while refreshPending || morePending, !Task.isCancelled {
+            if refreshPending {
+                refreshPending = false
+                morePending = false
+                committed = await read(replacing: true) || committed
+            } else {
+                morePending = false
+                guard offset > 0, hasMore, error == nil else { break }
+                _ = await read(replacing: false)
+            }
+        }
+        return committed
+    }
+
+    private func read(replacing: Bool) async -> Bool {
+        guard !isLoading, !Task.isCancelled, isCurrent() else { return false }
         isLoading = true
         defer { isLoading = false }
         do {
@@ -254,7 +296,7 @@ final class HomeRowPageModel {
             for _ in 0..<3 {
                 let page = try await fetch(start, cursor)
                 try Task.checkCancellation()
-                guard isCurrent() else { return }
+                guard isCurrent() else { return false }
                 guard let raw = page.items else { throw HTTPError.invalidResponse }
                 let added = raw.filter {
                     VividMediaType.isSupportedSectionItem($0.type) && seen.insert($0.contentId).inserted
@@ -267,8 +309,11 @@ final class HomeRowPageModel {
                 // page. Keep the row's own cards rather than showing nothing.
                 // A later refresh that comes back empty does empty the page.
                 if replacing, showsSeed, added.isEmpty, !items.isEmpty {
+                    showsSeed = false
                     hasMore = false
-                    return
+                    error = nil
+                    failedRefresh = false
+                    return false
                 }
                 if replacing {
                     // The first page repeats the row's own cards. Keep them,
@@ -283,16 +328,21 @@ final class HomeRowPageModel {
                 snapshot = cursor
                 hasMore = more
                 error = nil
-                return
+                failedRefresh = false
+                return replacing
             }
             hasMore = false
+            return false
         } catch {
             guard isCurrent(), !Task.isCancelled, !(error is CancellationError),
-                  (error as? URLError)?.code != .cancelled else { return }
-            if case HTTPError.requestIdentityChanged = error { return }
-            if case HTTPError.network(let underlying) = error, (underlying as? URLError)?.code == .cancelled { return }
-            hasMore = false
-            self.error = items.isEmpty ? ErrorState(error) : nil
+                  (error as? URLError)?.code != .cancelled else { return false }
+            if case HTTPError.requestIdentityChanged = error { return false }
+            if case HTTPError.network(let underlying) = error, (underlying as? URLError)?.code == .cancelled { return false }
+            // Paging stops at the failure rather than calling the list done,
+            // so the page can offer to try again.
+            self.error = ErrorState(error)
+            failedRefresh = replacing
+            return false
         }
     }
 }

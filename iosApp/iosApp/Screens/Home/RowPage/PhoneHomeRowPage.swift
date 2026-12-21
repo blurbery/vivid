@@ -62,11 +62,15 @@ struct PhoneHomeRowPage: View {
                 if cards.usesStills { Task { await refresh() } }
             }
         } else if let error = model.error {
-            ErrorView(state: error) { Task { await refresh() } }
+            ErrorView(state: error) { Task { await retry() } }
         } else if model.isLoading || !loadedFirstPage {
             MobilePageLoadingDots()
         } else {
-            EmptyStateView(icon: "play.rectangle.on.rectangle", title: "No titles found")
+            // In a scroll view so pull to refresh still reaches an emptied page.
+            ScrollView {
+                EmptyStateView(icon: "play.rectangle.on.rectangle", title: "No titles found")
+                    .containerRelativeFrame(.vertical)
+            }
         }
     }
 
@@ -127,13 +131,7 @@ struct PhoneHomeRowPage: View {
                     .vividFont(.caption)
                     .foregroundStyle(Color.vividSecondaryText)
                 Button {
-                    Task {
-                        if loadedFirstPage && model.hasMore {
-                            await model.loadMore()
-                        } else {
-                            await refresh()
-                        }
-                    }
+                    Task { await retry() }
                 } label: {
                     Label("Try Again", systemImage: "arrow.clockwise")
                         .vividFont(.body)
@@ -152,6 +150,11 @@ struct PhoneHomeRowPage: View {
     private func refresh() async {
         await model.refresh()
         loadedFirstPage = !Task.isCancelled && model.error == nil
+    }
+
+    private func retry() async {
+        await model.retry()
+        if !Task.isCancelled, model.error == nil { loadedFirstPage = true }
     }
 
     private func setWatched(_ item: SectionItem, played: Bool) async -> Bool {
