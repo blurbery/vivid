@@ -154,10 +154,12 @@ extension ItemDetailViewModel {
 
         let coversEpisode = detail?.type == "episode" && targetSeasonNumber != nil
             && detail?.seasonNumber == targetSeasonNumber
+        pendingWriteCoversLeaf = false
         if target == detail?.contentId || seriesWide || coversEpisode {
             isWatched = played
             if let item = detail, Self.isLeaf(item) {
                 detail?.userData = Self.markedUserData(item.userData, played: played)
+                pendingWriteCoversLeaf = true
             }
         } else if detail?.type == "season", let season = selectedSeason,
                   season.seasonNumber == detail?.seasonNumber, !episodes.isEmpty,
@@ -171,6 +173,7 @@ extension ItemDetailViewModel {
         do {
             try await requests.setWatched(target, played)
             successfulWatchedTurn = watchedWriteTurn
+            if pendingWriteCoversLeaf { successfulLeafWatchedTurn = watchedWriteTurn }
             dropStaleCacheEntries(contentId: target, seriesId: seriesIdInUse, seasonNumber: targetSeasonNumber)
             refreshHome()
             succeeded = true
@@ -197,6 +200,7 @@ extension ItemDetailViewModel {
             succeeded = false
         }
         catalogueDuringWrite = nil
+        pendingWriteCoversLeaf = false
         isWatchedWritePending = false
         let reload = initialSeasonList ?? interruptedList
         initialSeasonList = nil

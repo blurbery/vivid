@@ -8,6 +8,9 @@ struct OfflineSeriesBrowseView: View {
     @Environment(AppRouter.self) private var router
     @Environment(\.dismiss) private var dismiss
     @State private var chosenSeason: Int?
+    /// The play target's length from its saved manifest, which the player
+    /// also uses, keyed by download id.
+    @State private var manifestDurations: [String: Double] = [:]
 
     init(seriesId: String) {
         self.seriesId = seriesId
@@ -120,6 +123,11 @@ struct OfflineSeriesBrowseView: View {
         }
         .padding(18)
         .downloadGlassCard(cornerRadius: 20)
+        .task(id: target?.id) {
+            guard let target, manifestDurations[target.id] == nil,
+                  let duration = await manager.readManifest(for: target)?.durationSeconds else { return }
+            manifestDurations[target.id] = duration
+        }
         .padding(.horizontal, 16)
         .padding(.top, 8)
     }
@@ -143,7 +151,9 @@ struct OfflineSeriesBrowseView: View {
     private func playTitle(for target: DownloadRecord?) -> String {
         guard let target else { return String(localized: "Play") }
         let saved = manager.savedProgress(for: target.leafMediaItemId)
-        let resumes = OfflinePlaybackBuilder.resume(saved: saved, manifestDuration: nil).position != nil
+        let resumes = OfflinePlaybackBuilder.resume(
+            saved: saved, manifestDuration: manifestDurations[target.id]
+        ).position != nil
         guard let episode = target.episodeNumber else {
             return resumes ? String(localized: "Resume") : String(localized: "Play")
         }

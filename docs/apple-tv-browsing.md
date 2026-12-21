@@ -792,7 +792,7 @@ Poster, collection, episode, trailer and cast cards use native `.card` focus wit
 Trailer and cast captions sit outside the artwork buttons; cast portraits retain circular button borders.
 Resume progress is part of the native artwork label and moves with it.
 Marking a movie or episode watched hides the resume bar and removes Resume and Start Over, including when the action covers the episode’s season or series.
-If the server refuses the change, the page restores the previous progress.
+If the server refuses the change, the page shows the progress from a refresh that arrived during the write when there is one, otherwise the progress from before the change.
 Watched posters keep their translucent tick pill, and a watched episode still shows the tick alone in its status row's pill.
 Episode buttons own the rail focus binding, accessibility description and context actions so focus-driven season updates, Play/Pause and VoiceOver activation address the same control.
 Movie and series pages now end with Media Information for the selected file or episode: separate Video & File and Audio glass panels.
