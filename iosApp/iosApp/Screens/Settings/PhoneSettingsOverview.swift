@@ -412,7 +412,10 @@ struct SettingsSearchField: View {
                 .autocorrectionDisabled()
                 .submitLabel(.search)
             if !text.isEmpty {
-                Button { text = "" } label: {
+                Button {
+                    text = ""
+                    focus.wrappedValue = true
+                } label: {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(SettingsStagePalette.secondary)
                 }
                 .buttonStyle(.plain)

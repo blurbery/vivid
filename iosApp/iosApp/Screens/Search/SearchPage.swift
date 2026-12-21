@@ -374,6 +374,8 @@ struct SearchView: View {
             if !model.query.isEmpty {
                 Button {
                     model.query = ""
+                    // Ready to type again, even after a filter put the keyboard away.
+                    fieldFocused = true
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 17))
@@ -441,6 +443,8 @@ struct SearchView: View {
             if !model.query.isEmpty {
                 Button {
                     model.query = ""
+                    // Ready to type again, even after a filter put the keyboard away.
+                    fieldFocused = true
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .foregroundStyle(.secondary)
