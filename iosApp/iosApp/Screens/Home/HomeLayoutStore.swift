@@ -18,6 +18,23 @@ final class HomeSectionPreferences {
     private(set) var layoutRevision = 0
     private(set) var combineEmbyNextUp = false
     private(set) var combineJellyfinNextUp = false
+    private(set) var combineSiloNextUp = false
+
+    /// The server's own Continue Watching row ID, from the rows Home last
+    /// received, which can include an empty one Home doesn't show.
+    var serverResumeRowID: String? {
+        rememberedRows.first { $0.sectionType == "continue_watching" }?.id
+    }
+
+    /// Whether Vivid merges Continue Watching and Next Up into one row for
+    /// `provider`. Silo's own merge, when it's on, is the server's.
+    func combinesNextUp(for provider: MediaServerProvider) -> Bool {
+        switch provider {
+        case .emby: combineEmbyNextUp
+        case .jellyfin: combineJellyfinNextUp
+        case .silo: combineSiloNextUp
+        }
+    }
 
     private let defaults: SharedDefaults
     private let storageKey: @MainActor () -> String?
@@ -223,8 +240,11 @@ final class HomeSectionPreferences {
 
     func arrangedSections(_ sections: [ResolvedSection], includingHidden: Bool = false) -> [ResolvedSection] {
         let provider = MediaServerProvider.active
-        let combines = provider == .jellyfin ? combineJellyfinNextUp : combineEmbyNextUp
-        let kept = Self.combinedSections(sections, enabled: combines, provider: provider).filter { section in
+        let combines = combinesNextUp(for: provider)
+        // Home drops empty rows before this and the editor doesn't, so the
+        // merged row takes the server's own Continue Watching ID in both.
+        let resumeID = serverResumeRowID
+        let kept = Self.combinedSections(sections, enabled: combines, provider: provider, resumeID: resumeID).filter { section in
             guard includingHidden || !section.items.isEmpty else { return false }
             guard provider == .emby, section.sectionType != "smart" else { return true }
             return !EmbyAdapter.excludesHomeRow(id: section.id, type: section.sectionType, title: section.title)
@@ -363,15 +383,18 @@ final class HomeSectionPreferences {
         setCombined(enabled, for: .jellyfin)
     }
 
+    func setCombineNextUp(_ enabled: Bool, for provider: MediaServerProvider) {
+        setCombined(enabled, for: provider)
+    }
+
     private func setCombined(_ enabled: Bool, for provider: MediaServerProvider) {
         guard MediaServerProvider.active == provider else { return }
         refresh()
-        let current = provider == .jellyfin ? combineJellyfinNextUp : combineEmbyNextUp
-        guard current != enabled else { return }
-        if provider == .jellyfin {
-            combineJellyfinNextUp = enabled
-        } else {
-            combineEmbyNextUp = enabled
+        guard combinesNextUp(for: provider) != enabled else { return }
+        switch provider {
+        case .jellyfin: combineJellyfinNextUp = enabled
+        case .silo: combineSiloNextUp = enabled
+        case .emby: combineEmbyNextUp = enabled
         }
 
         if hasServerList { enforceVisibleRowLimit(in: rememberedRows) }
@@ -422,16 +445,19 @@ final class HomeSectionPreferences {
     nonisolated static func combinedSections(
         _ sections: [ResolvedSection],
         enabled: Bool,
-        provider: MediaServerProvider
+        provider: MediaServerProvider,
+        resumeID: String? = nil
     ) -> [ResolvedSection] {
-        guard enabled, provider == .emby || provider == .jellyfin else { return sections }
+        guard enabled else { return sections }
         var firstResume: Int?
         var firstNextUp: Int?
         for (index, section) in sections.enumerated() {
             if section.sectionType == "continue_watching", firstResume == nil { firstResume = index }
             if section.sectionType == "next_up", firstNextUp == nil { firstNextUp = index }
         }
-        guard let anchorIndex = firstResume ?? firstNextUp else { return sections }
+        // Without a Next Up row there is nothing to merge: the server already
+        // folds it into Continue Watching, or the profile has none.
+        guard let nextUpIndex = firstNextUp, let anchorIndex = firstResume ?? firstNextUp else { return sections }
 
         var seen = Set<String>()
         var items: [SectionItem] = []
@@ -444,8 +470,8 @@ final class HomeSectionPreferences {
         }
 
         let anchor = sections[anchorIndex]
-        let merged = ResolvedSection(
-            id: firstResume.map { sections[$0].id } ?? "continue_watching",
+        var merged = ResolvedSection(
+            id: firstResume.map { sections[$0].id } ?? resumeID ?? "continue_watching",
             sectionType: "continue_watching",
             title: String(localized: "Continue Watching"),
             featured: false,
@@ -454,6 +480,12 @@ final class HomeSectionPreferences {
             isCustom: anchor.isCustom,
             customized: anchor.customized,
             items: items
+        )
+        let parts = [firstResume, firstNextUp].compactMap { $0 }.map { sections[$0] }
+        merged.mergedFrom = MergedRowParts(
+            resume: firstResume.map { sections[$0].id },
+            nextUp: sections[nextUpIndex].id,
+            cutOff: parts.contains { HomeRowPageRequest.isCutOff($0, provider: provider) }
         )
 
         var result: [ResolvedSection] = []
@@ -477,7 +509,8 @@ final class HomeSectionPreferences {
             hidden: hiddenSectionIds,
             seen: seenSectionIds,
             combinesEmby: combineEmbyNextUp,
-            combinesJellyfin: combineJellyfinNextUp
+            combinesJellyfin: combineJellyfinNextUp,
+            combinesSilo: combineSiloNextUp
         )
     }
 
@@ -513,6 +546,7 @@ final class HomeSectionPreferences {
             orderedSectionIds = order.filter { listed.insert($0).inserted }
             combineEmbyNextUp = layout.combineEmbyNextUp ?? false
             combineJellyfinNextUp = layout.combineJellyfinNextUp ?? false
+            combineSiloNextUp = layout.combineSiloNextUp ?? false
             if let seen = layout.seenSectionIds {
                 hiddenSectionIds = Set(hidden)
                 seenSectionIds = Set(seen)
@@ -530,6 +564,7 @@ final class HomeSectionPreferences {
             seenSectionIds = []
             combineEmbyNextUp = false
             combineJellyfinNextUp = false
+            combineSiloNextUp = false
             owesSave = false
         }
         knownBytes = data
@@ -552,6 +587,7 @@ final class HomeSectionPreferences {
             hiddenSectionIds: hiddenSectionIds.sorted(),
             combineEmbyNextUp: combineEmbyNextUp,
             combineJellyfinNextUp: combineJellyfinNextUp,
+            combineSiloNextUp: combineSiloNextUp,
             seenSectionIds: seenSectionIds.sorted()
         )
         let encoder = JSONEncoder()
@@ -573,6 +609,7 @@ private struct LayoutValues: Equatable {
     let seen: Set<String>
     let combinesEmby: Bool
     let combinesJellyfin: Bool
+    let combinesSilo: Bool
 }
 
 /// The stored layout as read: every key may be missing.
@@ -583,6 +620,7 @@ private struct StoredLayout: Decodable {
     let hiddenSectionIds: [String]?
     let combineEmbyNextUp: Bool?
     let combineJellyfinNextUp: Bool?
+    let combineSiloNextUp: Bool?
     let seenSectionIds: [String]?
 
     static func decode(_ data: Data) -> StoredLayout? {
@@ -600,6 +638,7 @@ private struct SavedLayout: Encodable {
     let hiddenSectionIds: [String]
     let combineEmbyNextUp: Bool
     let combineJellyfinNextUp: Bool
+    let combineSiloNextUp: Bool
     let seenSectionIds: [String]
 }
 
@@ -733,6 +772,7 @@ struct HomeLayoutSync: Codable, Equatable {
             hiddenSectionIds: hidden.subtracting(deleted).sorted(),
             combineEmbyNextUp: base.combineEmbyNextUp ?? false,
             combineJellyfinNextUp: base.combineJellyfinNextUp ?? false,
+            combineSiloNextUp: base.combineSiloNextUp ?? false,
             seenSectionIds: Set(base.seenSectionIds ?? []).subtracting(deleted).sorted()
         )
         let encoder = JSONEncoder()
@@ -779,7 +819,7 @@ extension HomeLayoutSync {
         let fresh = SavedLayout(
             sync: sync, smartRows: rows, orderedSectionIds: (layout.orderedSectionIds ?? []).filter(ids.contains),
             hiddenSectionIds: (layout.hiddenSectionIds ?? []).filter(ids.contains),
-            combineEmbyNextUp: false, combineJellyfinNextUp: false, seenSectionIds: []
+            combineEmbyNextUp: false, combineJellyfinNextUp: false, combineSiloNextUp: false, seenSectionIds: []
         )
         guard let data = try? JSONEncoder().encode(fresh),
               let value = try? PropertyListEncoder().encode(Envelope(value: data)) else { return nil }

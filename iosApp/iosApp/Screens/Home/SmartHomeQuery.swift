@@ -34,28 +34,55 @@ enum SmartHomeQuery {
         _ row: SmartHomeRow, provider: MediaServerProvider, libraries: LibrariesResponse
     ) async throws -> [SectionItem] {
         try Task.checkCancellation()
+        try validate(row, provider: provider, libraries: libraries)
+        let auth = try await captureAuth(provider: provider)
+        return try await collect(row, provider: provider) { query in
+            try await page(query, auth: auth)
+        }
+    }
+
+    static func validate(
+        _ row: SmartHomeRow, provider: MediaServerProvider, libraries: LibrariesResponse
+    ) throws {
         guard let library = libraries.libraries.first(where: { $0.id == row.libraryId }),
               BrowseMediaType.from(libraryType: library.type) == row.mediaType
         else { throw Failure.unavailable }
         guard supports(row, provider: provider) else { throw Failure.unsupported }
+    }
+
+    static func captureAuth(provider: MediaServerProvider) async throws -> CapturedOrdinaryRequestAuth {
         let serverID = ServerRegistry.activeServerIDSnapshot
         let profileID = AuthService.shared.profileId
         guard provider == .active, let auth = await TokenStore.shared.captureOrdinaryRequestAuth(),
               auth.account.serverId == serverID, auth.profileId == profileID
         else { throw CancellationError() }
+        return auth
+    }
 
-        return try await collect(row, provider: provider) { query in
-            let page: Page
-            do {
-                page = try await VividAPI.shared.catalog(query: query, as: Page.self, expectedAuth: auth)
-            } catch EmbyError.unsupportedFeature {
-                throw Failure.unsupported
-            }
-            try Task.checkCancellation()
-            guard ServerRegistry.activeServerIDSnapshot == serverID, AuthService.shared.profileId == profileID
-            else { throw CancellationError() }
-            return page
+    static func page(_ query: [String: String], auth: CapturedOrdinaryRequestAuth) async throws -> Page {
+        let page: Page
+        do {
+            page = try await VividAPI.shared.catalog(query: query, as: Page.self, expectedAuth: auth)
+        } catch EmbyError.unsupportedFeature {
+            throw Failure.unsupported
         }
+        try Task.checkCancellation()
+        guard ServerRegistry.activeServerIDSnapshot == auth.account.serverId, AuthService.shared.profileId == auth.profileId
+        else { throw CancellationError() }
+        return page
+    }
+
+    static func query(
+        _ row: SmartHomeRow, provider: MediaServerProvider, offset: Int, limit: Int, snapshot: String?
+    ) -> [String: String] {
+        var query = CatalogQueryBuilder.build(
+            row.filters, libraryId: row.libraryId, mediaType: row.mediaType,
+            offset: offset, limit: limit, snapshot: snapshot, includeTotal: false, provider: provider
+        )
+        if provider == .emby && row.filters.sort == .lastEpisodeReleased {
+            query["emby_require_exact_sort"] = "true"
+        }
+        return query
     }
 
     static func collect(
@@ -71,13 +98,7 @@ enum SmartHomeQuery {
         // between pages, advancing by every item received, including repeats.
         for _ in 0..<3 {
             try Task.checkCancellation()
-            var query = CatalogQueryBuilder.build(
-                row.filters, libraryId: row.libraryId, mediaType: row.mediaType,
-                offset: offset, limit: limit, snapshot: snapshot, includeTotal: false, provider: provider
-            )
-            if provider == .emby && row.filters.sort == .lastEpisodeReleased {
-                query["emby_require_exact_sort"] = "true"
-            }
+            let query = query(row, provider: provider, offset: offset, limit: limit, snapshot: snapshot)
             let page = try await fetch(query)
             try Task.checkCancellation()
             guard let items = page.items, !items.isEmpty else { break }

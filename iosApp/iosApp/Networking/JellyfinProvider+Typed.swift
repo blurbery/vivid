@@ -30,7 +30,7 @@ extension JellyfinAdapter: MediaServerClient {
             }
             return .typed(try mapped(raw, watchlist: Set(watchlistIDs)).itemDetail)
         }
-        if expecting == CatalogResponse.self {
+        if expecting == CatalogResponse.self, query["source"] != "section" {
             let input: [String: String]
             switch path {
             case "/api/v1/catalog": input = query

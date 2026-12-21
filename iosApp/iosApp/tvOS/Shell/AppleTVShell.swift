@@ -298,6 +298,8 @@ struct TVMainTabView: View {
                 EmptyStateView(icon: "square.stack.3d.up", title: "No libraries")
                     .vividBackground()
             }
+        case .homeRow(let request):
+            TVHomeRowPage(request: request)
         case .libraryCollection(let libraryId, let collectionId, let title, let kind):
             LibraryCollectionDetailView(libraryId: libraryId, collectionId: collectionId, title: title, kind: kind)
         case .itemDetail(let contentId, let seed):

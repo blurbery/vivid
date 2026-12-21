@@ -82,7 +82,12 @@ Ordinary media cards retain native `.card` focus.
 The library cards in Library's row draw their own focus instead, growing and lifting on a shadow.
 Most Apple TV cards also draw a focus ring: white on the black canvas, and in the focused artwork's colour while Theme Mode is Adaptive (see [Apple TV Focus](apple-tv-focus.md)).
 Server artwork uses subject-aware cropping; Spotlight makes no TMDb requests.
-Root pages share the black canvas, except Home's first screen with Theme Mode on Spotlight Only and a spotlight on Home, and every root page with Theme Mode on Adaptive (which also covers the library, collection and studio or network pages pushed over them), and a tab bar that hangs from the top edge like a notch, with Search and Profile dividers, without a separate corner logo.
+Root pages share the black canvas, except Home's first screen with Theme Mode on Spotlight Only and a spotlight on Home, and every root page with Theme Mode on Adaptive (which also covers See All, library, collection and studio or network pages pushed over them), and a tab bar that hangs from the top edge like a notch, with Search and Profile dividers, without a separate corner logo.
+
+When a Home row has more titles to show, a **See All** control follows the last card: a round glass button with a chevron, styled like the detail page's circles, with "See All" directly under it and the pair centred on the artwork. It gains the bright rim and lifts on focus.
+It opens a page with the row's title and a grid of seven posters or four landscape cards across.
+Continue Watching and Next Up keep their landscape cards, and selecting a Continue Watching episode opens its series at that episode when the series and season are known.
+Back returns to the tile.
 
 The bar offers Search, Home, Library, Calendar and Settings/Profile; Library replaces the earlier Movies, Series and For You tabs and is always shown.
 Library is one page: a row of library cards above Watchlist, Favourites, Collections and (on Emby and Jellyfin) Playlists sub-tabs, with each library opening on its own pushed page.
@@ -218,7 +223,12 @@ Each has one round glass X at the top left.
 Dragging down closes Search or the Settings overview; Settings subpages keep their own back navigation.
 Both pages remain portrait on iPhone. iPad Search and Settings support portrait and landscape.
 On the iPhone Duo the X moves to the side strip or the top corner, and the inner screen rotates in both pages; see [iPhone Duo](#iphone-duo).
-Search opens its keyboard only after the search bar is tapped and resigns it as dismissal begins.
+Tapping the search field opens the keyboard.
+Search also opens it automatically on a half-folded iPhone Duo in portrait.
+In Search and Settings, tapping empty space in the list, dragging the list or pressing Search on the keyboard hides it without clearing the query.
+Dragging works even when all the results fit on one screen or there are no matches.
+Clear removes the query and leaves the field ready for typing.
+Closing Search hides the keyboard as the page starts to slide down.
 While the field is empty, the profile's [recent searches](server-connections.md#recent-searches) show as a row of chips with a bin at the top of the page (wrapping onto centred lines on the iPhone Duo), where the result tabs appear once something is typed.
 Movie and series results open above the retained search page, as full-screen pages on iPhone and iPad.
 People whose names match show in a [People row](server-connections.md#people) above the results, under the type tabs, on the same cards and heading as a title's Cast & Crew rail, and a person opens their person page inside Search.
@@ -491,6 +501,17 @@ On the detail pages the number is in the caption too: `3 · Episode title` on th
 An episode with no title of its own takes the number as its title, so that `EPISODE 3` line is left out rather than repeating it.
 Partly watched Home artwork without the status row keeps an inset white resume bar on a grey track, with the minutes left beside it.
 
+### See All on Home
+
+On iPhone and iPad, a small chevron follows a Home row's title when Vivid can load more titles than the row shows.
+Tap the heading to open the full list, or use the heading with VoiceOver.
+The page shows the cards from Home while the first page loads, then loads more as you scroll.
+Pull down to refresh.
+
+Posters use the same columns as collections, including on both [iPhone Duo](#iphone-duo) screens.
+Continue Watching and Next Up episodes keep their landscape cards, two across on iPhone and more where space allows on iPad and the Duo's inner screen.
+Tapping a card, using its Play button or touching and holding it for the menu works as it does on Home.
+
 ### Studios & Networks
 
 iPhone and iPad Home pin a Studios & Networks row directly under the spotlight, without a heading.
@@ -559,10 +580,10 @@ The preview has a bright edge and a deep shadow so it stands off the artwork.
 The updated menus were device-tested on iPhone 16 Pro Max. iPad layout and route-specific PiP/AirPlay operation have not been separately verified for this change.
 The AirPlay video hand-off was checked on an iPhone with an Apple TV 4K and in Xcode's CarPlay Simulator; a real car hasn't been tried.
 
-Emby and Jellyfin have separate Combine Continue Watching and Next Up preferences.
+Silo, Emby and Jellyfin each have their own Combine Continue Watching and Next Up preference, saved per server and profile.
+When the server already shows Next Up in Continue Watching (Silo's profile setting, or an older Emby Home layout), the switch is on and locked.
 When enabled, Home retains resume metadata and removes duplicate items from Next Up.
-Spotlight offers the same combined Continue Watching choice, interleaving resumable and next episodes within its existing ten-item limit.
-Silo’s section behaviour is unchanged.
+Spotlight offers the same combined Continue Watching choice for all three, interleaving resumable and next episodes within its existing ten-item limit.
 
 ### Settings and startup
 
@@ -657,7 +678,8 @@ On a Silo profile whose server takes requests itself, a line under the Seerr con
 General contains Language, Posters and Tab Bar.
 Apple TV adds Appearance with Theme Mode after Language.
 On iPhone and iPad, General also has a Notifications group with New Episode Alerts and Request Alerts, followed by iPhone Search or iPad Search.
-Home contains Spotlight, Home Sections, Studios & Networks, Collections and, on Emby and Jellyfin, Combine Next Up with Continue Watching, then a Storage group with Home Cache.
+Home contains Spotlight, Home Sections, Studios & Networks, Collections and Combine Next Up with Continue Watching, then a Storage group with Home Cache.
+Combine Next Up with Continue Watching shows as on and locked, with a note, when the server already shows Next Up in Continue Watching (Silo's profile setting, or an older Emby Home); otherwise it's Vivid's own switch for that server and profile.
 The Spotlight row shows Automatic until a choice is saved, Off when no rows are chosen, or how many of its three places are used; Home Sections shows how many of the 12 rows are on.
 Plugins contains TMDb (trailers, ratings, Studios & Networks, collection rows, the Calendar's Trending and any air dates TVmaze doesn't have), OpenSubtitles, then a Watchlists group with MDBList completed-watch export and two-way watchlist settings, Simkl sign-in, completed-watch export and Plan to Watch settings (shown only in builds with Vivid's Simkl registration), and Trakt sign-in, completed-watch export and watchlist settings (shown only in builds with Vivid's Trakt registration).
 
@@ -1046,7 +1068,6 @@ The minimised corner tab bar and the platter glass, both first made for the Duo,
   The cover is too narrow for that, so there the field and the tabs stay beside the strip, in line with the results.
   The recent searches and the bin wrap onto as many centred lines as they need instead of scrolling sideways.
   Before anything is typed, the Search Vivid prompt is centred in the room under the recent searches and above the keyboard; when a full history leaves too little room on the cover, the prompt is left out.
-  Scrolling the results, or tapping the empty page, puts the keyboard away.
   My Requests is a second glass circle next to the X, under it in the strip and beside it in portrait, where the keyboard never covers it and it stays in reach while results are showing; the Duo's page has no My Requests button of its own.
   Beside the strip the type tabs stand at the bottom, 8 points above the keyboard while it's up.
   My Requests has no navigation bar on the Duo either: its title stands on the same line, centred like Search's field, and on the inner screen its No requests yet, loading and error messages are centred on the whole screen.

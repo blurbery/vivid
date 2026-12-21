@@ -151,6 +151,7 @@ targets:
       - path: Tests/SignedArtworkCacheTests.swift
       # Emby and Jellyfin artwork widths, which Apple TV leaves as they are.
       - path: Tests/ServerArtworkSizingTests.swift
+      - path: Tests/HomeRowPageTests.swift
       - path: Tests/StudioLibraryDatabaseTests.swift
       - path: Tests/ProviderWatchlistSyncTests.swift
       - path: Tests/LibraryPlaylistsTests.swift

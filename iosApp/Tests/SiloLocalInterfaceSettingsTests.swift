@@ -182,6 +182,16 @@ final class SiloLocalInterfaceSettingsTests: XCTestCase {
         XCTAssertTrue(SiloLocalInterfaceSettings.owns(.uiLibraryPageState))
         XCTAssertFalse(SiloLocalInterfaceSettings.owns(.playbackSubtitleLanguage))
         XCTAssertFalse(SiloLocalInterfaceSettings.owns(.catalogMetadataLanguage))
+        // Silo reads it to build Home, so it stays on the server.
+        XCTAssertFalse(SiloLocalInterfaceSettings.owns(.uiNextUpMode))
+        XCTAssertFalse(VividCloudPreferencePolicy.isSharedSetting(SettingKey.uiNextUpMode.rawValue))
+    }
+
+    func testSilosNextUpModeReadsAsSiloDoes() {
+        XCTAssertTrue(ServerNextUpMode.isCombined(nil))
+        XCTAssertTrue(ServerNextUpMode.isCombined(.string("combined")))
+        XCTAssertTrue(ServerNextUpMode.isCombined(.null))
+        XCTAssertFalse(ServerNextUpMode.isCombined(.string("separate")))
     }
 
     // MARK: - Harness

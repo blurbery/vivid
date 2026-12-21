@@ -165,10 +165,13 @@ struct MainTabView: View {
                 .id(selectedID)
                 .toolbar(.hidden, for: .tabBar)
                 .safeAreaInset(edge: .bottom, spacing: duoSideStrip == nil ? 2 : 0) {
-                    if router.path.isEmpty, usesCornerTabBar {
+                    if usesCornerTabBar {
                         // The corner bar floats over the page. This keeps as
                         // much room under the content as the bar takes, so
-                        // the last row scrolls clear of it.
+                        // the last row scrolls clear of it. It stays while a
+                        // page is pushed: the root page is still on screen
+                        // during the push and pop, and losing the room would
+                        // resize it (Home's Spotlight, and every row below).
                         Color.clear
                             .frame(height: max(0, Self.cornerBarClearance - windowBottomInset))
                             .allowsHitTesting(false)
@@ -291,6 +294,8 @@ struct MainTabView: View {
         switch route {
         case .movieChoice:
             MovieChoicePage()
+        case .homeRow(let request):
+            PhoneHomeRowPage(request: request)
         case .library(let libraryId, _):
             if let library = librarySnapshot.availableLibraries(for: currentAuthority).first(where: { $0.id == libraryId }) {
                 PhoneLibraryPage(library: library)

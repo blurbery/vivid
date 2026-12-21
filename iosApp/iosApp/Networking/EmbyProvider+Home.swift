@@ -38,6 +38,15 @@ extension EmbyAdapter {
         return [id, type, title].contains { excluded.contains($0.lowercased().filter { $0.isLetter || $0.isNumber }) }
     }
 
+    /// The Home layout Emby keeps for this kind of device.
+    nonisolated static var homeDisplayMode: String {
+        #if os(tvOS)
+        "tv"
+        #else
+        "mobile,desktop"
+        #endif
+    }
+
     nonisolated static func usesServerHomeSections(version: String) -> Bool {
         isVersion(version, atLeast: [4, 10, 0, 4])
     }
@@ -101,12 +110,7 @@ extension EmbyAdapter {
         }
         guard Self.usesServerHomeSections(version: try await serverVersion()) else { return try await legacyHome() }
 
-        #if os(tvOS)
-        let displayMode = "tv"
-        #else
-        let displayMode = "mobile,desktop"
-        #endif
-        let response = try await connection.request("GET", "/Users/\(userID)/HomeSections", query: ["displayMode": displayMode])
+        let response = try await connection.request("GET", "/Users/\(userID)/HomeSections", query: ["displayMode": Self.homeDisplayMode])
         guard let definitions = response as? [[String: Any]] else { throw EmbyError.invalidResponse }
         let requests = definitions.compactMap { definition -> HomeSectionRequest? in
             guard let id = definition["Id"] as? String,
@@ -123,28 +127,54 @@ extension EmbyAdapter {
         return ["sections": try await fetchHomeSections(requests)]
     }
 
-    func legacyHome() async throws -> [String: Any] {
+    /// Whether Emby itself puts Next Up inside Continue Watching. The older
+    /// Home asks Resume to include Next Up when Next Up isn't one of the
+    /// user's own Home sections. Server-defined Home sections give no such
+    /// signal, so they report separate rows.
+    func serverCombinesNextUp() async throws -> Bool {
+        // Only Settings asks, so a refusal leaves Vivid's switch available
+        // instead of signing the user out.
+        let version: String
+        if let cached = await EmbyServerDirectory.shared.version(connection: connection) {
+            version = cached
+        } else {
+            let data = try await connection.data("GET", "/System/Info/Public", expireOnUnauthorized: false)
+            version = (try JSONSerialization.jsonObject(with: data) as? [String: Any])?["Version"] as? String ?? ""
+        }
+        guard !Self.usesServerHomeSections(version: version) else { return false }
+        return Self.mergesNextUp(try await legacyHomeTypes(expiresSession: false))
+    }
+
+    /// `expiresSession` false is for optional reads, such as Settings asking
+    /// whether Emby merges Next Up: a refused one mustn't sign the user out.
+    private func legacyHomeTypes(expiresSession: Bool = true) async throws -> [String] {
+        let read: (String, [String: String]) async throws -> [String: Any] = { path, query in
+            if expiresSession { return try await self.connection.object("GET", path, query: query) }
+            let data = try await self.connection.data("GET", path, query: query, expireOnUnauthorized: false)
+            guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                throw EmbyError.invalidResponse
+            }
+            return object
+        }
         let settings: [String: Any]
         do {
-            settings = try await connection.object("GET", "/usersettings/\(userID)")
+            settings = try await read("/usersettings/\(userID)", [:])
         } catch HTTPError.http(let status, _) where status == 404 {
-            let response = try await connection.object(
-                "GET", "/DisplayPreferences/usersettings", query: ["UserId": userID, "Client": "emby"]
-            )
+            let response = try await read("/DisplayPreferences/usersettings", ["UserId": userID, "Client": "emby"])
             settings = response["CustomPrefs"] as? [String: Any] ?? [:]
         }
 
-        let types = Self.legacyHomeSectionTypes(settings: settings)
+        return Self.legacyHomeSectionTypes(settings: settings)
+    }
+
+    func legacyHome() async throws -> [String: Any] {
+        let types = try await legacyHomeTypes()
         var requests: [HomeSectionRequest] = []
         for type in types {
             switch type {
             case "resume":
-                let query = [
-                    "Limit": "20", "Fields": Self.homeFields, "MediaTypes": "Video",
-                    "IncludeNextUp": types.contains("nextup") ? "false" : "true",
-                ]
                 requests.append(HomeSectionRequest(section: section("continue_watching", String(localized: "Continue Watching"), [:])) {
-                    try await items("/Users/\(userID)/Items/Resume", query: query)
+                    try await resume(types: types)
                 })
             case "nextup":
                 requests.append(HomeSectionRequest(section: section("next_up", String(localized: "Next Up"), [:])) {
@@ -154,22 +184,24 @@ extension EmbyAdapter {
                 requests += try await latestMediaRequests()
             case "collections":
                 requests.append(HomeSectionRequest(section: section("collections", String(localized: "Collections"), [:])) {
-                    try await items(query: ["IncludeItemTypes": "BoxSet", "Limit": "20", "Fields": Self.homeFields, "SortBy": "SortName"])
+                    try await collections()
                 })
             case "latestmoviereleases":
                 requests.append(HomeSectionRequest(section: section(type, String(localized: "Recently Released Movies"), [:])) {
-                    let since = Calendar(identifier: .gregorian).date(byAdding: .year, value: -1, to: Date()) ?? Date()
-                    return try await items(query: [
-                        "IncludeItemTypes": "Movie", "Limit": "20", "Fields": Self.homeFields,
-                        "SortBy": "ProductionYear,PremiereDate,SortName", "SortOrder": "Descending",
-                        "MinPremiereDate": ISO8601DateFormatter().string(from: since),
-                    ])
+                    try await recentMovieReleases()
                 })
             default:
                 continue
             }
         }
-        return ["sections": try await fetchHomeSections(requests)]
+        // Emby already puts Next Up in Resume here, so Vivid adds none.
+        return ["sections": try await fetchHomeSections(requests, serverMerges: Self.mergesNextUp(types))]
+    }
+
+    /// The older Home asks Resume to include Next Up when Next Up isn't one
+    /// of the user's own Home sections.
+    nonisolated static func mergesNextUp(_ types: [String]) -> Bool {
+        types.contains("resume") && !types.contains("nextup")
     }
 
     /// A Latest row for each movie, series or mixed library the user hasn't
@@ -202,16 +234,83 @@ extension EmbyAdapter {
         return try convert(latest as? [[String: Any]] ?? [])
     }
 
-    private func nextUp() async throws -> [String: Any] {
-        try await items("/Shows/NextUp", query: ["Limit": "20", "Fields": Self.homeFields, "LegacyNextUp": "true"])
+    private func collections(offset: String? = nil, limit: String = "20") async throws -> [String: Any] {
+        var query = ["IncludeItemTypes": "BoxSet", "Limit": limit, "Fields": Self.homeFields, "SortBy": "SortName"]
+        query["StartIndex"] = offset
+        return try await items(query: query)
     }
 
-    private func fetchHomeSections(_ requests: [HomeSectionRequest]) async throws -> [[String: Any]] {
+    private func recentMovieReleases(offset: String? = nil, limit: String = "20") async throws -> [String: Any] {
+        let since = Calendar(identifier: .gregorian).date(byAdding: .year, value: -1, to: Date()) ?? Date()
+        var query = [
+            "IncludeItemTypes": "Movie", "Limit": limit, "Fields": Self.homeFields,
+            "SortBy": "ProductionYear,PremiereDate,SortName", "SortOrder": "Descending",
+            "MinPremiereDate": ISO8601DateFormatter().string(from: since),
+        ]
+        query["StartIndex"] = offset
+        return try await items(query: query)
+    }
+
+    private func resume(types: [String], offset: String? = nil, limit: String = "20") async throws -> [String: Any] {
+        var query = [
+            "Limit": limit, "Fields": Self.homeFields, "MediaTypes": "Video",
+            "IncludeNextUp": types.contains("nextup") ? "false" : "true",
+        ]
+        query["StartIndex"] = offset
+        return try await items("/Users/\(userID)/Items/Resume", query: query)
+    }
+
+    private func nextUp(offset: String? = nil, limit: String = "20") async throws -> [String: Any] {
+        var query = ["Limit": limit, "Fields": Self.homeFields, "LegacyNextUp": "true"]
+        query["StartIndex"] = offset
+        return try await items("/Shows/NextUp", query: query)
+    }
+
+    func homePage(id: String, offset: String, limit: String) async throws -> [String: Any] {
+        if Self.usesServerHomeSections(version: try await serverVersion()) {
+            var sectionID = id
+            // The merged Continue Watching and Next Up row asks for its
+            // second half by type: the server's own Next Up section, or the
+            // Next Up Home supplies when the server has none.
+            if id == "continue_watching" || id == "next_up" {
+                guard let found = try await serverSectionID(ofType: id) else {
+                    if id == "next_up" { return try await nextUp(offset: offset, limit: limit) }
+                    return ["items": [], "total": 0]
+                }
+                sectionID = found
+            }
+            return try await items("/Users/\(userID)/Sections/\(EmbyConnection.id(sectionID))/Items", query: [
+                "StartIndex": offset, "Limit": limit, "Fields": Self.homeFields,
+            ])
+        }
+        switch id {
+        case "continue_watching":
+            return try await resume(types: legacyHomeTypes(), offset: offset, limit: limit)
+        case "next_up":
+            return try await nextUp(offset: offset, limit: limit)
+        case "collections":
+            return try await collections(offset: offset, limit: limit)
+        case "latestmoviereleases":
+            return try await recentMovieReleases(offset: offset, limit: limit)
+        default:
+            throw EmbyError.unsupportedFeature
+        }
+    }
+
+    /// The ID of the server Home section Vivid shows as `type`
+    /// (`continue_watching` or `next_up`), if the user's Home has one.
+    private func serverSectionID(ofType type: String) async throws -> String? {
+        let response = try await connection.request("GET", "/Users/\(userID)/HomeSections", query: ["displayMode": Self.homeDisplayMode])
+        guard let definitions = response as? [[String: Any]] else { throw EmbyError.invalidResponse }
+        return definitions.first { homeSection($0, catalog: [:])["sectionType"] as? String == type }?["Id"] as? String
+    }
+
+    private func fetchHomeSections(_ requests: [HomeSectionRequest], serverMerges: Bool = false) async throws -> [[String: Any]] {
         guard let server = connection.identity?.account.serverId else {
             return try await loadHomeSections(requests, hidden: [], spotlight: nil, combine: false)
         }
         let hidden = await HomeSectionPreferences.hiddenSections(server: server, profile: userID)
-        let combine = await HomeSectionPreferences.combinesEmbyNextUp(server: server, profile: userID)
+        let combine = serverMerges ? false : await HomeSectionPreferences.combinesEmbyNextUp(server: server, profile: userID)
         #if os(iOS) || os(tvOS)
         let spotlight = await TVHomeSpotlightPreferences.savedRowIDs(server: server, profile: userID)
         #else

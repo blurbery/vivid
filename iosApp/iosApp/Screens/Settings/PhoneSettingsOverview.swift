@@ -63,7 +63,7 @@ extension SettingsView {
                         .accessibilityAddTraits(.isHeader)
                         .padding(.horizontal, 4)
                         .padding(.bottom, 12)
-                    SettingsSearchField(text: $searchText)
+                    SettingsSearchField(text: $searchText, focus: $searchFocused)
                         .padding(.bottom, 22)
                     if searchText.trimmingCharacters(in: .whitespaces).isEmpty {
                         profilePanel
@@ -97,6 +97,7 @@ extension SettingsView {
                 .frame(maxWidth: PhoneDuo.isDuo ? 560 : .infinity)
                 .frame(maxWidth: .infinity)
             }
+            .dismissesSearchKeyboard($searchFocused)
             .ignoresSafeArea(edges: .top)
             .scrollIndicators(.hidden)
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, offset in
@@ -395,6 +396,7 @@ struct SettingsRowTile: View {
 /// The search field under the title.
 struct SettingsSearchField: View {
     @Binding var text: String
+    let focus: FocusState<Bool>.Binding
     @State private var reportRevision = 0
 
     var body: some View {
@@ -403,13 +405,17 @@ struct SettingsSearchField: View {
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(SettingsStagePalette.secondary)
             TextField("", text: $text, prompt: Text("Search").foregroundStyle(SettingsStagePalette.secondary))
+                .focused(focus)
                 .font(.system(size: 17))
                 .foregroundStyle(SettingsStagePalette.ink)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .submitLabel(.search)
             if !text.isEmpty {
-                Button { text = "" } label: {
+                Button {
+                    text = ""
+                    focus.wrappedValue = true
+                } label: {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(SettingsStagePalette.secondary)
                 }
                 .buttonStyle(.plain)
@@ -419,6 +425,8 @@ struct SettingsSearchField: View {
         .padding(.horizontal, 12)
         .frame(height: 40)
         .background(Color(red: 118 / 255, green: 118 / 255, blue: 128 / 255).opacity(0.24), in: Capsule())
+        .contentShape(Capsule())
+        .onTapGesture { focus.wrappedValue = true }
         .onReceive(NotificationCenter.default.publisher(for: AppHealthStore.didChange)) { _ in reportRevision += 1 }
         .onReceive(NotificationCenter.default.publisher(for: PlaybackSessionRecorder.didChange)) { _ in reportRevision += 1 }
         .task(id: text.isEmpty ? nil : reportRevision) {
@@ -512,10 +520,8 @@ enum SettingsSearchIndex {
                 Row(String(localized: "Studios & Networks")),
                 Row(String(localized: "Collections"))
             ]
-            let provider = MediaServerProvider.forServerID(ServerRegistry.shared.activeServerId)
-            if provider == .emby || provider == .jellyfin {
-                rows.append(Row(String(localized: "Combine Next Up with Continue Watching")))
-            }
+            // Every server has it now, locked on when the server merges the rows.
+            rows.append(Row(String(localized: "Combine Next Up with Continue Watching")))
             rows.append(Row(String(localized: "Home Cache"), "metadata clear"))
             return rows
         case .playback:

@@ -614,7 +614,7 @@ Home refreshes on the events that change it rather than on a short timer, with t
 
 The timers run only while Home is visible, the app is active and authenticated, and detail or playback navigation is not covering it.
 Silo's realtime connection belongs to a playback session, and Emby and Jellyfin Home have no event subscription in Vivid, so changes made elsewhere arrive on the next entry or the fallback.
-The fallback reloads the whole Home response, as every other refresh does; Vivid has no lighter request for just Continue Watching and Next Up.
+The fallback reloads the whole Home response, as every other Home refresh does.
 The schedule is in [HomeRefreshSchedule](../iosApp/iosApp/Screens/Home/HomeRefreshSchedule.swift), with `HomeRefreshScheduleTests` on iPhone and Apple TV.
 
 Successful final playback-progress writes and detail-page watched/unwatched changes also request a Home refresh.
@@ -622,6 +622,20 @@ Hidden Apple TV refresh requests wait until return.
 Overlapping requests are coalesced and stale responses cannot replace newer state.
 Continue Watching changes when the server response reflects the update; this is separate from the private iCloud account vault and does not guarantee immediate server-push invalidation.
 The implementation is in [HomeView](../iosApp/iosApp/Screens/Home/HomeScreen.swift) and [HomeViewModel](../iosApp/iosApp/Screens/Home/HomeFeedModel.swift).
+
+### See All on Home
+
+On iPhone, iPad and Apple TV, **See All** opens a separate page when a supported Home row reaches its limit or the server reports more titles than the row shows.
+A full row can still be the whole list.
+The page starts with the cards on Home, then asks for 60 titles at a time and skips repeated titles.
+If a request fails, the page keeps the cards it already shows.
+Page requests leave Home and its saved rows alone.
+
+[Saved library rows](#saved-library-rows) use the same library, filters and sort order as Home.
+[Silo](cores/silo.md) resolves its own sections by ID.
+[Emby](cores/emby.md) and [Jellyfin](cores/jellyfin.md) support Latest for a known library and Continue Watching and Next Up, separate or combined, and Silo's combined row pages its own Continue Watching and Next Up sections.
+A combined row lists Continue Watching's titles, then Next Up's, in Home's order.
+Emby also pages its other Home rows.
 
 ### Saved library rows
 

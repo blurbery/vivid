@@ -289,6 +289,18 @@ No delayed claims, polling, generation counters or normal-navigation focus retri
 
 Row ownership is observed by the affected rows and a separate artwork worker, without making it a dependency of the entire feed.
 
+When Home can load more titles for a row, both collection paths put **See All** after the last card.
+The heading stays out of the focus path between rows.
+The tile has its own focus ID and no artwork request. It keeps the cards' slot width so the rail's geometry stays uniform, and draws a round glass control at the slot's leading edge, styled like the detail page's circles: a bright rim, shadow and lift on focus, with "See All" directly under it, the pair centred on the artwork.
+Focusing it keeps the last screenful of titles in the artwork window.
+Removing the last title still moves focus to the preceding title.
+
+Select opens a grid with the row's existing cards and the first card as its default focus.
+The grid keys cards by content ID and loads more as the end comes into view, without requesting focus again.
+Back uses the row's single-use return request to restore the tile while it still exists.
+Check this on both short and long feeds, including a refresh that removes the tile and a return from detail inside the grid.
+The earlier row-end checks did not cover See All.
+
 Startup warms row artwork without fetching the removed marquee’s first-item backdrop, logo or tint; landscape episode cards and the independent spotlight retain their artwork. tvOS startup no longer prefetches the former Recommendations feed, library-section landings, legacy Browse page or first Series detail.
 Library and each library page load through their own caches when opened; Home and profile warmup remain active.
 Apple TV Spotlight uses the Home section payload and its artwork cache.

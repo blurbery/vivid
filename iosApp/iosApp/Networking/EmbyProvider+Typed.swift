@@ -22,7 +22,7 @@ extension EmbyAdapter: MediaServerClient {
             guard let id = route.capture("catalog/items/*"), query["extras"] != "1" else { return nil }
             return try mapped(await typedItem(id), watchlist: Set(watchlistIDs)).itemDetail
         }
-        if expecting == CatalogResponse.self {
+        if expecting == CatalogResponse.self, query["source"] != "section" {
             let input: [String: String]
             switch path {
             case "/api/v1/catalog": input = query
