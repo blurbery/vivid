@@ -812,7 +812,8 @@ The searches are in [OtherProfileSearch](../iosApp/iosApp/Screens/Search/OtherPr
 Before anything is typed, Search shows the six most recent searches of the saved profile in use, newest first, on iPhone, iPad and Apple TV with Silo, Emby and Jellyfin alike.
 On Apple TV the searches and a bin sit in a row between the keyboard's divider and the Top Results, Movies and Series tabs, with about the same gap above and below.
 On iPhone and iPad they sit at the top of the page, where the tabs appear once something is typed.
-A row too wide for the screen scrolls sideways, except on the iPhone Duo, where it wraps onto centred lines.
+On iPhone, iPad and the iPhone Duo they wrap onto as many centred lines as they need, and a search too long for one line keeps its start and end with the middle shortened.
+On Apple TV a row too wide for the screen scrolls sideways.
 Choosing a search fills the field and runs it again with the current tab selected.
 A search is kept when it's submitted from the keyboard, or when a title, a person, a request, or a title or heading in another profile's row is opened from its results, so the half-typed text in between is never kept.
 One that leads to another profile is kept for the profile it was made in, before the switch starts.

@@ -526,7 +526,9 @@ struct SearchView: View {
                 searchAgain(query)
             } label: {
                 Label {
-                    Text(verbatim: query).lineLimit(1)
+                    // Shorten the middle, so two long searches that
+                    // differ at the end still read differently.
+                    Text(verbatim: query).lineLimit(1).truncationMode(.middle)
                 } icon: {
                     Image(systemName: "clock.arrow.circlepath")
                 }
