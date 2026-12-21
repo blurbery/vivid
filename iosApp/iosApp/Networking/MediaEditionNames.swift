@@ -109,9 +109,10 @@ enum MediaEditionNames {
         text.range(of: yearPattern, options: .regularExpression) != nil
     }
 
+    private static let bracketRegex = try? NSRegularExpression(pattern: #"[\[\(]([^\]\)]+)[\]\)]"#)
+
     private static func bracketed(in text: String) -> [String] {
-        let pattern = #"[\[\(]([^\]\)]+)[\]\)]"#
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
+        guard let regex = bracketRegex else { return [] }
         let range = NSRange(text.startIndex..., in: text)
         return regex.matches(in: text, range: range).compactMap { match in
             Range(match.range(at: 1), in: text).map { String(text[$0]) }
