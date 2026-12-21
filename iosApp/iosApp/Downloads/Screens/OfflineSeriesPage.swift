@@ -11,6 +11,9 @@ struct OfflineSeriesBrowseView: View {
     /// The play target's length from its saved manifest, which the player
     /// also uses, keyed by download id.
     @State private var manifestDurations: [String: Double] = [:]
+    /// Downloads whose manifest has been read, found or not. Play waits for
+    /// it, so its label and the player always use the same length.
+    @State private var readManifests: Set<String> = []
 
     init(seriesId: String) {
         self.seriesId = seriesId
@@ -120,13 +123,17 @@ struct OfflineSeriesBrowseView: View {
                 },
                 fullWidth: true
             )
+            .disabled(target.map { !readManifests.contains($0.id) } ?? false)
         }
         .padding(18)
         .downloadGlassCard(cornerRadius: 20)
         .task(id: target?.id) {
-            guard let target, manifestDurations[target.id] == nil,
-                  let duration = await manager.readManifest(for: target)?.durationSeconds else { return }
-            manifestDurations[target.id] = duration
+            guard let target, !readManifests.contains(target.id) else { return }
+            if let duration = await manager.readManifest(for: target)?.durationSeconds {
+                manifestDurations[target.id] = duration
+            }
+            // A missing manifest leaves the saved length; playback reports it.
+            readManifests.insert(target.id)
         }
         .padding(.horizontal, 16)
         .padding(.top, 8)
