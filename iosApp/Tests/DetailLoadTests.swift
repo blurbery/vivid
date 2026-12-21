@@ -472,6 +472,32 @@ final class DetailLoadTests: XCTestCase {
         }
     }
 
+    /// A failed write to another season leaves the shown episode's fresh
+    /// progress from a refresh that arrived during it.
+    func testAFailedWriteToAnotherSeasonKeepsTheEpisodesFreshProgress() async throws {
+        let id = makeID("show")
+        let server = DetailTestServer()
+        await server.hold("write")
+        var requests = server.requests
+        requests.setWatched = { _, _ in try await server.write() }
+        let model = ItemDetailViewModel(requests: requests)
+        model.detail = try Self.decode(ItemDetail.self, #"""
+        {"contentId":"\#(id)-s1e1","type":"episode","title":"Pilot","seriesId":"\#(id)","seasonNumber":1,
+         "userData":{"played":false,"isInProgress":true,"positionSeconds":60}}
+        """#)
+        model.seriesIdInUse = id
+        model.seasons = try Self.decode(SeasonsResponse.self, Self.seasons(id, playedSeasons: [])).seasons
+        let write = Task { await model.setEpisodeWatched(contentId: "\(id)-season-2", played: true) }
+        await waitUntil { model.isWatchedWritePending }
+        XCTAssertFalse(model.pendingWriteCoversLeaf)
+        // What a refresh publishes for the shown episode during the write.
+        model.detail?.userData?.positionSeconds = 600
+        await server.fail("write", request: 0, with: URLError(.timedOut))
+        let succeeded = await write.value
+        XCTAssertFalse(succeeded)
+        XCTAssertEqual(model.detail?.userData?.positionSeconds, 600)
+    }
+
     func testSeasonWatchedFlagFollowsCompletePagesAndRollsBack() async throws {
         let id = makeID("show")
         var requests = DetailTestServer().requests

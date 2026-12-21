@@ -169,11 +169,13 @@ extension ItemDetailViewModel {
             isWatched = seasons.allSatisfy { $0.userData?.played == true }
         }
 
+        // Read before the await: a later write can change it.
+        let coversLeaf = pendingWriteCoversLeaf
         let succeeded: Bool
         do {
             try await requests.setWatched(target, played)
             successfulWatchedTurn = watchedWriteTurn
-            if pendingWriteCoversLeaf { successfulLeafWatchedTurn = watchedWriteTurn }
+            if coversLeaf { successfulLeafWatchedTurn = watchedWriteTurn }
             dropStaleCacheEntries(contentId: target, seriesId: seriesIdInUse, seasonNumber: targetSeasonNumber)
             refreshHome()
             succeeded = true
@@ -186,7 +188,9 @@ extension ItemDetailViewModel {
                 episodesBySeason = snapshotPages
                 seasons = snapshotSeasons
                 isWatched = snapshotIsWatched
-                if let item = detail, Self.isLeaf(item) {
+                // Only a write that changed the shown item restores it; a
+                // failed write to another episode leaves its fresh progress.
+                if coversLeaf, let item = detail, Self.isLeaf(item) {
                     if let fresh = catalogueDuringWrite, fresh.contentId == item.contentId {
                         detail?.userData = fresh.userData
                         isWatched = fresh.userData?.played ?? false
