@@ -849,6 +849,9 @@ This does not establish complete converted-download or offline-playback coverage
 
 Series details expose Episode, Season and Series watched actions in that order. iOS uses the Watched menu; tvOS places them in the three-dot More menu.
 
+When a title has more than one edition (Theatrical, Extended, Director's Cut and so on), iPhone and iPad show an Edition selector, and Apple TV's Version menu in More lists the files under each edition, with the shown edition after the runtime in the technical row.
+The runtime follows the chosen file when the title's files run for different lengths or the file is a named edition; otherwise it's the title's runtime.
+
 Cast and crew pages use Home-sized filmography posters on iPhone and iPad (three columns on iPhone and compact iPad), the seven-across grid on Apple TV, and the shared, left-aligned title/year caption settings.
 Cached person metadata appears on reopening while fresh metadata and filmography load concurrently.
 On iOS, iPadOS and tvOS, the shared person formatter displays Emby birth/death timestamps as calendar dates, including timestamps with seven fractional digits.

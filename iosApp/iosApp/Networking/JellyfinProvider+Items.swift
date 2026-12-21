@@ -266,6 +266,10 @@ struct JellyfinAdapter {
             },
         ]
         value["fileName"] = raw["Name"]
+        if let edition = MediaEditionNames.edition(sourceName: raw["Name"] as? String, path: raw["Path"] as? String) {
+            value["editionRaw"] = edition.label
+            value["editionKey"] = edition.key
+        }
         value["container"] = raw["Container"]
         value["fileSize"] = raw["Size"]
         value["bitrate"] = raw["Bitrate"]

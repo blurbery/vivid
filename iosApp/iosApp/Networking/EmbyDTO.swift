@@ -185,6 +185,7 @@ struct EmbyNamedDTO: Decodable {
 struct EmbyMediaSourceDTO: Decodable {
     let id: String?
     let name: String?
+    let path: String?
     let container: String?
     let size: Int64?
     let bitrate: Int?
@@ -193,7 +194,7 @@ struct EmbyMediaSourceDTO: Decodable {
     let mediaStreams: [EmbyMediaStreamDTO]
 
     private enum CodingKeys: String, CodingKey {
-        case id = "Id", name = "Name", container = "Container", size = "Size", bitrate = "Bitrate"
+        case id = "Id", name = "Name", path = "Path", container = "Container", size = "Size", bitrate = "Bitrate"
         case runTimeTicks = "RunTimeTicks", defaultAudioStreamIndex = "DefaultAudioStreamIndex"
         case mediaStreams = "MediaStreams"
     }
@@ -202,6 +203,7 @@ struct EmbyMediaSourceDTO: Decodable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = c.lenient(String.self, .id)
         name = c.lenient(String.self, .name)
+        path = c.lenient(String.self, .path)
         container = c.lenient(String.self, .container)
         size = c.lenient(Int64.self, .size)
         bitrate = c.lenient(Int.self, .bitrate)

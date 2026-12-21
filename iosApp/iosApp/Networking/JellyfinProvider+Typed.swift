@@ -246,6 +246,7 @@ extension JellyfinAdapter: MediaServerClient {
         let audios = raw.mediaStreams.filter { $0.type == "Audio" }
         let subtitles = raw.mediaStreams.filter { $0.type == "Subtitle" }
         let video = videos.first
+        let edition = MediaEditionNames.edition(sourceName: raw.name, path: raw.path)
 
         return FileVersion(
             fileId: Self.numberID(id),
@@ -270,6 +271,8 @@ extension JellyfinAdapter: MediaServerClient {
                     thumbnailUrl: nil, thumbnailThumbhash: nil
                 )
             },
+            editionRaw: edition?.label,
+            editionKey: edition?.key,
             effectiveAudioTrackIndex: raw.defaultAudioStreamIndex.flatMap { defaultIndex in
                 audios.firstIndex { $0.index == defaultIndex }
             }

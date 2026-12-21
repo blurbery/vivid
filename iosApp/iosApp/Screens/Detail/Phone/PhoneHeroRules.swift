@@ -75,14 +75,15 @@ enum MobileHeroRules {
 
     // MARK: Facts line
 
-    static func movieFacts(_ detail: ItemDetail) -> [String] {
+    /// `runtime` overrides the title's runtime with the shown version's.
+    static func movieFacts(_ detail: ItemDetail, runtime: Int? = nil) -> [String] {
         var tokens: [String] = []
         if detail.type == "episode", let aired = DetailDateFormatting.abbreviatedDate(detail.airDate) {
             tokens.append(aired)
         } else if let year = detail.year, year > 0 {
             tokens.append(String(year))
         }
-        if let runtime = detail.runtime, runtime > 0 {
+        if let runtime = runtime ?? detail.runtime, runtime > 0 {
             if runtime >= 60 {
                 tokens.append(String(localized: "\(runtime / 60)h \(runtime % 60)m"))
             } else {

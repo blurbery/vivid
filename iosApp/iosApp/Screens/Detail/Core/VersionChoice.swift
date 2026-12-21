@@ -100,6 +100,24 @@ enum PlaybackEditions {
         return String(localized: "Standard")
     }
 
+    /// The runtime in minutes a detail page shows: the shown file's own
+    /// length when it's a named edition or the title's files run for
+    /// different lengths (a Theatrical and an Extended cut), so the runtime
+    /// follows the chosen version; otherwise the title's runtime.
+    static func runtimeMinutes(version: FileVersion?, versions: [FileVersion], fallback: Int?) -> Int? {
+        guard let seconds = version?.duration, seconds >= 60 else { return fallback }
+        let lengths = versions.compactMap(\.duration).filter { $0 > 0 }
+        let differ = (lengths.max() ?? 0) - (lengths.min() ?? 0) > cutToleranceSeconds
+        let named = [version?.editionKey, version?.editionRaw, version?.edition].contains { value in
+            !(value ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+        guard differ || named || fallback == nil else { return fallback }
+        return Int((seconds / 60).rounded())
+    }
+
+    /// Files whose lengths differ by no more than this are the same cut.
+    private static let cutToleranceSeconds: Double = 60
+
     /// The edition holding a file, if any.
     static func edition(owning fileId: Int?, in versions: [FileVersion]) -> Edition? {
         guard let fileId else { return nil }

@@ -94,16 +94,21 @@ struct MobileMoviePage: View {
         content.ageRating = MobileHeroRules.ageRating(detail)
         content.overview = detail.overview
         content.credit = MobileHeroRules.credit(detail)
-        content.factsTokens = MobileHeroRules.movieFacts(detail)
+        content.factsTokens = MobileHeroRules.movieFacts(detail, runtime: shownRuntime)
         content.parallax = VividMediaType.isMovieLibrary(detail.type)
         content.tmdbScore = tmdbScore?.value(for: contentId)
         content.headingTokens = isEpisode ? [] : [String(localized: "Movie")]
-        content.releaseFacts = MobileHeroRules.releaseFacts(year: detail.year, runtime: detail.runtime)
+        content.releaseFacts = MobileHeroRules.releaseFacts(year: detail.year, runtime: shownRuntime)
         content.qualityBadges = MobileHeroRules.qualityBadges(
             version: effectiveVersion,
             summary: session.movieVersionId == nil ? detail.overlaySummary : nil
         )
         return content
+    }
+
+    /// The shown version's runtime when the title's cuts differ in length.
+    private var shownRuntime: Int? {
+        PlaybackEditions.runtimeMinutes(version: effectiveVersion, versions: detail.versions ?? [], fallback: detail.runtime)
     }
 
     /// An episode shows its season's poster, else the series poster.

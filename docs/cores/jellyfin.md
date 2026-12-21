@@ -117,6 +117,10 @@ If a remembered older route returns 404, the current route is retried and the pr
 Authentication failures do not trigger fallback, and no fallback selects another provider.
 Older Jellyfin server versions still need live verification.
 
+Jellyfin sends no edition for a media source, so Vivid reads one from its file path and name, as it does for Emby (see [Emby versions](emby.md)): a `{edition-Extended}` tag, the version suffix Jellyfin groups files by (`Movie (2001) - Director's Cut.mkv`), the words after the year, or a bracketed tag.
+Files without one share the Standard edition.
+This is covered by tests and hasn't been checked against a live Jellyfin server.
+
 The library list carries each library's own image: when the server's view for a library reports a `Primary` image tag, Vivid passes that image along with the library.
 The Library tab's library cards show it on iPhone, iPad and Apple TV, and a library without one shows its symbol on a plain tile on iPhone and iPad, and a collage of its own posters on Apple TV, which keeps the symbol tile while the posters load or when none of the titles it samples has one.
 This has not been verified against a live Jellyfin server.

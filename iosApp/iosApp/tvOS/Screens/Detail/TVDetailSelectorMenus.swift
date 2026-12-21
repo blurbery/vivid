@@ -343,33 +343,47 @@ private struct TVDetailSubtitleMenu: View {
     }
 }
 
-/// The Version submenu inside More.
+/// The Version submenu inside More. A title with more than one edition
+/// (Theatrical, Extended and so on) lists its files under each edition.
 struct TVDetailVersionMenu: View {
     let versions: [FileVersion]
     let pick: Int?
     let onPick: (Int?) -> Void
 
     var body: some View {
+        let editions = PlaybackEditions.editions(from: versions)
         Menu {
             Button {
                 onPick(nil)
             } label: {
                 TVDetailMenuRow.label(String(localized: "Auto"), isSelected: pick == nil)
             }
-            ForEach(versions, id: \.fileId) { version in
-                Button {
-                    onPick(version.fileId)
-                } label: {
-                    let text = DetailPlaybackFormatting.versionShortLabel(version)
-                        + " \u{00B7} "
-                        + DetailPlaybackFormatting.versionDetailLabel(version)
-                    TVDetailMenuRow.label(text, isSelected: pick == version.fileId)
+            if editions.count > 1 {
+                ForEach(editions) { edition in
+                    Section {
+                        ForEach(edition.versions, id: \.fileId, content: row)
+                    } header: {
+                        Text(verbatim: edition.label)
+                    }
                 }
+            } else {
+                ForEach(versions, id: \.fileId, content: row)
             }
         } label: {
             Label("Version", systemImage: "square.stack")
         }
         .disabled(versions.isEmpty)
+    }
+
+    private func row(_ version: FileVersion) -> some View {
+        Button {
+            onPick(version.fileId)
+        } label: {
+            let text = DetailPlaybackFormatting.versionShortLabel(version)
+                + " \u{00B7} "
+                + DetailPlaybackFormatting.versionDetailLabel(version)
+            TVDetailMenuRow.label(text, isSelected: pick == version.fileId)
+        }
     }
 }
 

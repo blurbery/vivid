@@ -197,6 +197,7 @@ extension EmbyAdapter: MediaServerClient {
         let audios = raw.mediaStreams.filter { $0.type == "Audio" }
         let subtitles = raw.mediaStreams.filter { $0.type == "Subtitle" }
         let video = videos.first
+        let edition = MediaEditionNames.edition(sourceName: raw.name, path: raw.path)
         let duration = Self.seconds(ticks: raw.runTimeTicks)
         let markers = Self.markerRanges(chapters: chapters.map { ($0.markerType, $0.startPositionTicks) }, duration: duration)
 
@@ -225,6 +226,8 @@ extension EmbyAdapter: MediaServerClient {
             },
             intro: markers.intro,
             credits: markers.credits,
+            editionRaw: edition?.label,
+            editionKey: edition?.key,
             effectiveAudioTrackIndex: raw.defaultAudioStreamIndex.flatMap { defaultIndex in
                 audios.firstIndex { $0.index == defaultIndex }
             }
