@@ -16,6 +16,17 @@ final class DetailVersionSelectionTests: XCTestCase {
         return try! decoder.decode([FileVersion].self, from: Data(json.utf8))
     }
 
+    /// A 1440x1080 size ranks as 1080p, inside a 1080p cap; a 1440p label
+    /// ranks above it.
+    func testSizesRankByHeightAndLabelsKeepTheirTier() {
+        XCTAssertEqual(DetailVersionSelection.resolutionTier("1440x1080"), DetailVersionSelection.resolutionTier("1080p"))
+        XCTAssertGreaterThan(DetailVersionSelection.resolutionTier("1440p"), DetailVersionSelection.resolutionTier("1080p"))
+        XCTAssertEqual(DetailVersionSelection.resolutionTier("3840x2160"), DetailVersionSelection.resolutionTier("4K"))
+        let versions = try! JSONDecoder().decode([FileVersion].self, from: Data(#"[{"fileId":1,"resolution":"1440x1080"},{"fileId":2,"resolution":"720p"}]"#.utf8))
+        XCTAssertEqual(DetailVersionSelection.displayVersion(versions: versions, selectedFileId: nil, lastFileId: nil,
+                                                            preferredQualityId: "1080p")?.fileId, 1)
+    }
+
     func testFileVersionDecodesServerEditionFields() {
         let versions = decodedVersions("""
         [

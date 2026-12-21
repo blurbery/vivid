@@ -180,8 +180,11 @@ struct EmbyAdapter {
             var state = value["userData"] as? [String: Any] ?? [:]
             let unplayed = MediaServerItem.number(user["UnplayedItemCount"]) as? Int
             let progress = MediaServerItem.seasonProgress(total: count, unplayed: unplayed)
-            state["unplayedCount"] = progress.unplayed
-            state["watchedCount"] = progress.watched
+            // As the typed route: nothing watched keeps the counts unknown.
+            if (progress.watched ?? 0) > 0 {
+                state["unplayedCount"] = progress.unplayed
+                state["watchedCount"] = progress.watched
+            }
             value["userData"] = state
             value["isSpecials"] = seasonNumber == 0
             if let seasonNumber, seasonNumber >= 0 {

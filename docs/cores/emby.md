@@ -143,6 +143,7 @@ On iPhone and iPad, a series' `Status` supplies the Continuing Series or Complet
 The season count uses [Emby's `SeasonCount`](https://dev.emby.media/reference/pluginapi/MediaBrowser.Model.Dto.BaseItemDto.html) when available, then `ChildCount`, which can include Specials.
 The episode total comes from `RecursiveItemCount` and stays blank if Emby omits it.
 For a season, Vivid limits `UserData.UnplayedItemCount` to the episode total before subtracting it to find how many episodes the viewer has watched.
+Emby counts a started episode as unplayed and gives no in-progress count, so a season's counts are only reported once an episode in it is watched; until then they stay unknown, which keeps a started series on the Trakt-synced watchlist.
 This lets the series page open on a partly watched season.
 A fractional critic score is left out without losing the detail page or a decimal community score.
 The version summary and player badges match the hero’s 1440P and 8K labels.

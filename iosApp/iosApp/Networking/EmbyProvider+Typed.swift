@@ -138,8 +138,13 @@ extension EmbyAdapter: MediaServerClient {
             item.seasonNumber = raw.indexNumber ?? 0
             item.episodeCount = count ?? 0
             let progress = MediaServerItem.seasonProgress(total: count, unplayed: raw.userData?.unplayedItemCount)
-            item.userData.unplayedCount = progress.unplayed
-            item.userData.watchedCount = progress.watched
+            // Emby counts a started episode as unplayed and gives no
+            // in-progress count, so a season with nothing watched keeps its
+            // counts unknown: a started series then stays on the watchlist.
+            if (progress.watched ?? 0) > 0 {
+                item.userData.unplayedCount = progress.unplayed
+                item.userData.watchedCount = progress.watched
+            }
             item.isSpecials = raw.indexNumber == 0
             if let seasonNumber = raw.indexNumber, seasonNumber >= 0 {
                 item.title = seasonNumber == 0 ? String(localized: "Specials") : String(localized: "Season \(String(seasonNumber))")

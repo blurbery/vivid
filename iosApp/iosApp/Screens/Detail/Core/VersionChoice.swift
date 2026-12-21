@@ -42,8 +42,15 @@ enum DetailVersionSelection {
         return cappingQualities.contains(value) ? value : nil
     }
 
-    private static func resolutionTier(_ text: String?) -> Int {
-        let value = (text ?? "").lowercased()
+    /// A `1440x1080` size is ranked by its height, so a 1080-line file stays
+    /// in the 1080p tier; a label such as `1440p` keeps its own tier.
+    static func resolutionTier(_ text: String?) -> Int {
+        var value = (text ?? "").lowercased()
+        let parts = value.split(separator: "x", omittingEmptySubsequences: false)
+        if parts.count == 2, let height = parts.last, !height.isEmpty, height.allSatisfy(\.isNumber),
+           parts[0].allSatisfy(\.isNumber) {
+            value = String(height)
+        }
         if value.contains("4320") || value.contains("8k") { return 6 }
         if value.contains("2160") || value.contains("4k") { return 5 }
         if value.contains("1440") { return 4 }

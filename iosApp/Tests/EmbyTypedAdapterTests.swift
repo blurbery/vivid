@@ -270,7 +270,9 @@ final class EmbyTypedAdapterTests: XCTestCase {
 
     func testSeasonProgressBoundsOnBothPaths() throws {
         let adapter = standardAdapter()
-        let cases: [(Int?, Int, Int?, Int)] = [(10, 4, 6, 4), (10, Int.min, 10, 0), (10, Int.max, 0, 10), (nil, 3, nil, 3)]
+        // A season with nothing watched keeps its counts unknown: Emby counts
+        // a started episode as unplayed, and the watchlist rule needs to know.
+        let cases: [(Int?, Int, Int?, Int?)] = [(10, 4, 6, 4), (10, Int.min, 10, 0), (10, Int.max, nil, nil), (nil, 3, nil, nil)]
         for (total, remaining, watched, unplayed) in cases {
             var raw: [String: Any] = ["Type": "Season", "Id": "42", "Name": "Two", "IndexNumber": 2,
                                       "UserData": ["Played": false, "UnplayedItemCount": remaining]]
@@ -282,6 +284,10 @@ final class EmbyTypedAdapterTests: XCTestCase {
             XCTAssertEqual(try encoded(season), try encoded(json))
             XCTAssertEqual(season.userData?.watchedCount, watched)
             XCTAssertEqual(season.userData?.unplayedCount, unplayed)
+            if watched == nil {
+                XCTAssertTrue(TraktWatchlistPolicy.seriesStarted([season.userData]),
+                              "Unknown progress keeps a series on the watchlist")
+            }
         }
     }
 
