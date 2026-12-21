@@ -127,14 +127,40 @@ extension EmbyAdapter {
         return ["sections": try await fetchHomeSections(requests)]
     }
 
-    private func legacyHomeTypes() async throws -> [String] {
+    /// Whether Emby itself puts Next Up inside Continue Watching. The older
+    /// Home asks Resume to include Next Up when Next Up isn't one of the
+    /// user's own Home sections. Server-defined Home sections give no such
+    /// signal, so they report separate rows.
+    func serverCombinesNextUp() async throws -> Bool {
+        // Only Settings asks, so a refusal leaves Vivid's switch available
+        // instead of signing the user out.
+        let version: String
+        if let cached = await EmbyServerDirectory.shared.version(connection: connection) {
+            version = cached
+        } else {
+            let data = try await connection.data("GET", "/System/Info/Public", expireOnUnauthorized: false)
+            version = (try JSONSerialization.jsonObject(with: data) as? [String: Any])?["Version"] as? String ?? ""
+        }
+        guard !Self.usesServerHomeSections(version: version) else { return false }
+        return Self.mergesNextUp(try await legacyHomeTypes(expiresSession: false))
+    }
+
+    /// `expiresSession` false is for optional reads, such as Settings asking
+    /// whether Emby merges Next Up: a refused one mustn't sign the user out.
+    private func legacyHomeTypes(expiresSession: Bool = true) async throws -> [String] {
+        let read: (String, [String: String]) async throws -> [String: Any] = { path, query in
+            if expiresSession { return try await self.connection.object("GET", path, query: query) }
+            let data = try await self.connection.data("GET", path, query: query, expireOnUnauthorized: false)
+            guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                throw EmbyError.invalidResponse
+            }
+            return object
+        }
         let settings: [String: Any]
         do {
-            settings = try await connection.object("GET", "/usersettings/\(userID)")
+            settings = try await read("/usersettings/\(userID)", [:])
         } catch HTTPError.http(let status, _) where status == 404 {
-            let response = try await connection.object(
-                "GET", "/DisplayPreferences/usersettings", query: ["UserId": userID, "Client": "emby"]
-            )
+            let response = try await read("/DisplayPreferences/usersettings", ["UserId": userID, "Client": "emby"])
             settings = response["CustomPrefs"] as? [String: Any] ?? [:]
         }
 
@@ -168,7 +194,14 @@ extension EmbyAdapter {
                 continue
             }
         }
-        return ["sections": try await fetchHomeSections(requests)]
+        // Emby already puts Next Up in Resume here, so Vivid adds none.
+        return ["sections": try await fetchHomeSections(requests, serverMerges: Self.mergesNextUp(types))]
+    }
+
+    /// The older Home asks Resume to include Next Up when Next Up isn't one
+    /// of the user's own Home sections.
+    nonisolated static func mergesNextUp(_ types: [String]) -> Bool {
+        types.contains("resume") && !types.contains("nextup")
     }
 
     /// A Latest row for each movie, series or mixed library the user hasn't
@@ -272,12 +305,12 @@ extension EmbyAdapter {
         return definitions.first { homeSection($0, catalog: [:])["sectionType"] as? String == type }?["Id"] as? String
     }
 
-    private func fetchHomeSections(_ requests: [HomeSectionRequest]) async throws -> [[String: Any]] {
+    private func fetchHomeSections(_ requests: [HomeSectionRequest], serverMerges: Bool = false) async throws -> [[String: Any]] {
         guard let server = connection.identity?.account.serverId else {
             return try await loadHomeSections(requests, hidden: [], spotlight: nil, combine: false)
         }
         let hidden = await HomeSectionPreferences.hiddenSections(server: server, profile: userID)
-        let combine = await HomeSectionPreferences.combinesEmbyNextUp(server: server, profile: userID)
+        let combine = serverMerges ? false : await HomeSectionPreferences.combinesEmbyNextUp(server: server, profile: userID)
         #if os(iOS) || os(tvOS)
         let spotlight = await TVHomeSpotlightPreferences.savedRowIDs(server: server, profile: userID)
         #else

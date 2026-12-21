@@ -716,7 +716,7 @@ enum FrozenSettings {
               touch: ["cards.setCaptionStyle(", "cards.reset()"], appleTV: ["cards.setCaptionStyle(", "cards.reset()"], home: .settings),
         .init("G5", "Combine Next Up with Continue Watching", .both, scope: "C", default: "off",
               keys: [("tvos.homeSections.v2.", "Screens/Home/HomeLayoutStore.swift"), ("combineEmbyNextUp", "Screens/Home/HomeLayoutStore.swift"), ("combineJellyfinNextUp", "Screens/Home/HomeLayoutStore.swift")],
-              touch: ["sections.setCombineEmbyNextUp(", "sections.setCombineJellyfinNextUp("], appleTV: ["sections.setCombineEmbyNextUp(", "sections.setCombineJellyfinNextUp("], home: .settings),
+              touch: ["sections.setCombineNextUp("], appleTV: ["sections.setCombineNextUp("], home: .settings),
         .init("G6", "New Episode Alerts", .touch, scope: "L", default: "Off",
               keys: [("vivid.calendar.newEpisodeAlerts.profile.", "Notifications/EpisodeAirNotifications.swift"), ("vivid.available.episodes.", "Notifications/AvailabilityNotifications.swift")],
               touch: ["episodeAlerts.mode"], appleTV: [], home: .settings),

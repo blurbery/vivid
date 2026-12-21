@@ -14,9 +14,18 @@ struct HomeRowPageRequest: Hashable {
         case smart(SmartHomeRow)
         case latest(parent: String)
         case section
-        /// Emby and Jellyfin's merged row: every Continue Watching title,
-        /// then Next Up's, as Home orders them.
-        case combined
+        /// The row Vivid merges: every Continue Watching title, then those of
+        /// the Next Up section `nextUp`, as Home orders them.
+        case combined(nextUp: String)
+    }
+
+    /// Whether `section` stopped short of what the server has: it reached its
+    /// limit (20 on Emby and Jellyfin and for saved rows, which set none), or
+    /// the server reports more titles than it sent.
+    nonisolated static func isCutOff(_ section: ResolvedSection, provider: MediaServerProvider) -> Bool {
+        let count = section.items.count
+        let limit = section.itemLimit ?? (section.sectionType == "smart" || provider.usesNativeUser ? 20 : 0)
+        return (limit > 0 && count >= limit) || (section.totalCount ?? 0) > count
     }
 
     init(sectionId: String, sectionType: String, title: String, seedItems: [SectionItem],
@@ -39,25 +48,21 @@ extension HomeRowPageRequest {
         if section.sectionType == "smart" {
             return make(for: section, serverID: serverID, smartRows: HomeSectionPreferences.shared.smartRows)
         }
-        if provider.usesNativeUser && (section.sectionType == "continue_watching" || section.sectionType == "next_up") {
-            let layout = HomeSectionPreferences.shared
-            let combined = provider == .jellyfin ? layout.combineJellyfinNextUp : layout.combineEmbyNextUp
-            return make(for: section, serverID: serverID, combined: combined)
-        }
         return make(for: section, serverID: serverID)
     }
 
     static func make(
-        for section: ResolvedSection, serverID: String?, combined: Bool = false, smartRows: [SmartHomeRow] = []
+        for section: ResolvedSection, serverID: String?, smartRows: [SmartHomeRow] = []
     ) -> HomeRowPageRequest? {
-        let count = section.items.count
         let provider = MediaServerProvider.forServerID(serverID)
-        let smart = section.sectionType == "smart"
-        let limit = section.itemLimit ?? (smart || provider.usesNativeUser ? 20 : 0)
-        guard count > 0, !section.id.isEmpty, !section.sectionType.isEmpty,
-              (limit > 0 && count >= limit) || (section.totalCount ?? 0) > count else { return nil }
+        let merged = section.mergedFrom
+        // A merged row has no limit of its own, so it goes by its parts.
+        guard !section.items.isEmpty, !section.id.isEmpty, !section.sectionType.isEmpty,
+              merged?.cutOff ?? isCutOff(section, provider: provider) else { return nil }
 
+        var sectionId = section.id
         let source: Source
+        let smart = section.sectionType == "smart"
         if smart {
             guard section.id.hasPrefix("smart:"), let row = smartRows.first(where: { $0.id == section.id }),
                   SmartHomeQuery.supports(row, provider: provider) else { return nil }
@@ -66,17 +71,32 @@ extension HomeRowPageRequest {
             // Silo resolves the profile's section, including library filters
             // that aren't encoded in the section ID.
             guard section.sectionType != "collection_posters" else { return nil }
-            source = .section
+            switch (merged?.resume, merged?.nextUp) {
+            case let (resume?, nextUp?):
+                sectionId = resume
+                source = .combined(nextUp: nextUp)
+            case let (nil, nextUp?):
+                // No Continue Watching row came back, so the merged row is
+                // Next Up's titles alone.
+                sectionId = nextUp
+                source = .section
+            default:
+                source = .section
+            }
         } else if section.sectionType == "continue_watching" || section.sectionType == "next_up" {
             if provider == .emby {
                 guard (try? EmbyConnection.id(section.id)) != nil else { return nil }
             } else {
                 guard section.id == section.sectionType else { return nil }
             }
-            // Home merges the two rows into one Continue Watching row.
-            if combined {
-                guard section.sectionType == "continue_watching" else { return nil }
-                source = .combined
+            // Emby and Jellyfin's adapters find each half by type. Without a
+            // Continue Watching row the merged row is Next Up alone, and
+            // paging Resume would add titles Home doesn't show.
+            if let merged, merged.resume == nil, let nextUp = merged.nextUp {
+                sectionId = nextUp
+                source = .section
+            } else if merged != nil {
+                source = .combined(nextUp: "next_up")
             } else {
                 source = .section
             }
@@ -90,7 +110,7 @@ extension HomeRowPageRequest {
         } else {
             return nil
         }
-        return Self(sectionId: section.id, sectionType: section.sectionType, title: section.title,
+        return Self(sectionId: sectionId, sectionType: section.sectionType, title: section.title,
                     seedItems: section.items, serverID: serverID, source: source)
     }
 
@@ -165,12 +185,14 @@ final class HomeRowCombinedPages {
     typealias Fetch = @MainActor (_ section: String, _ offset: Int) async throws -> SmartHomeQuery.Page
 
     private let resumeID: String
+    private let nextUpID: String
     private let fetchSection: Fetch
     /// Where Next Up starts in the model's offsets, once Continue Watching ends.
     private var nextUpStart: Int?
 
-    init(resumeID: String, fetchSection: @escaping Fetch) {
+    init(resumeID: String, nextUpID: String = "next_up", fetchSection: @escaping Fetch) {
         self.resumeID = resumeID
+        self.nextUpID = nextUpID
         self.fetchSection = fetchSection
     }
 
@@ -186,10 +208,10 @@ final class HomeRowCombinedPages {
             // Continue Watching ended here, so Next Up's first page joins it.
             // The row's own Next Up cards then stay on screen instead of
             // leaving until the next page.
-            let next = try await fetchSection("next_up", 0)
+            let next = try await fetchSection(nextUpID, 0)
             return .init(items: (page.items ?? []) + (next.items ?? []), hasMore: next.hasMore, snapshot: nil)
         }
-        return try await fetchSection("next_up", offset - (nextUpStart ?? 0))
+        return try await fetchSection(nextUpID, offset - (nextUpStart ?? 0))
     }
 }
 
@@ -220,8 +242,8 @@ final class HomeRowPageModel {
     convenience init(request: HomeRowPageRequest) {
         let profile = AuthService.shared.profileId
         let fetch: @MainActor (Int, String?) async throws -> SmartHomeQuery.Page
-        if case .combined = request.source {
-            let pages = HomeRowCombinedPages(resumeID: request.sectionId) { section, offset in
+        if case .combined(let nextUp) = request.source {
+            let pages = HomeRowCombinedPages(resumeID: request.sectionId, nextUpID: nextUp) { section, offset in
                 try await request.fetch(section: section, offset: offset, snapshot: nil)
             }
             fetch = pages.fetch

@@ -340,6 +340,9 @@ struct ResolvedSection: Codable, Identifiable, Equatable {
     let isCustom: Bool?
     let customized: Bool?
     let items: [SectionItem]
+    /// Set on the row Vivid merges from Continue Watching and Next Up: the
+    /// rows it came from, so See All can page them.
+    var mergedFrom: MergedRowParts?
 
     /// Whether this section is featured (defaults to false if nil).
     var isFeatured: Bool { featured ?? false }
@@ -377,7 +380,17 @@ struct ResolvedSection: Codable, Identifiable, Equatable {
         isCustom = try c.decodeIfPresent(Bool.self, forKey: .isCustom)
         customized = try c.decodeIfPresent(Bool.self, forKey: .customized)
         items = try c.decodeIfPresent([SectionItem].self, forKey: .items) ?? []
+        mergedFrom = try c.decodeIfPresent(MergedRowParts.self, forKey: .mergedFrom)
     }
+}
+
+/// The server rows behind a merged Continue Watching row.
+struct MergedRowParts: Codable, Equatable, Hashable {
+    /// The server's Continue Watching and Next Up rows, when it sent them.
+    let resume: String?
+    let nextUp: String?
+    /// Whether either row stopped short of what the server has.
+    let cutOff: Bool
 }
 
 struct SectionsResponse: Codable {
@@ -1636,6 +1649,10 @@ struct UpdateUserCollectionGroupBody: Encodable {
 // MARK: - Settings (generic key/value)
 
 /// Generic user-setting envelope returned by `GET /api/v1/settings/{key}`.
+struct HomeNextUpModeResponse: Codable {
+    let combined: Bool
+}
+
 struct SettingEntryResponse: Codable {
     let key: String
     let value: String

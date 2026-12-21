@@ -262,7 +262,10 @@ enum VividCloudPreferencePolicy {
         return result
     }
     static func isSharedSetting(_ key: String) -> Bool {
+        // Silo keeps the keys it reads for Home on the profile, which every
+        // device already shares, so a synced copy could only overwrite it.
         !(key.hasPrefix("playback.") || key.hasPrefix("player.") || key.hasPrefix("subtitle."))
+            && !SiloLocalInterfaceSettings.serverReadKeys.contains(key)
     }
 
     // MARK: Tab Bar switches

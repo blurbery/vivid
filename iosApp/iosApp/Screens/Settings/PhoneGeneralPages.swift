@@ -259,6 +259,7 @@ extension SettingsView {
         @State private var collections = HomeCollectionsStore.shared
         @State private var tmdb = TVTMDbStore.shared
         @State private var registry = ServerRegistry.shared
+        @State private var nextUp = ServerNextUpMode.shared
 
         private var provider: MediaServerProvider { MediaServerProvider.forServerID(registry.activeServerId) }
 
@@ -284,21 +285,7 @@ extension SettingsView {
                                      divided: true) {
                         PhoneHomeCollectionsSettingsView()
                     }
-                    if provider == .emby {
-                        Toggle("Combine Next Up with Continue Watching",
-                               isOn: Binding(get: { sections.combineEmbyNextUp }, set: {
-                                   sections.setCombineEmbyNextUp($0)
-                                   previewRow = .continueWatching
-                               }))
-                            .homeSettingsRow(divided: true)
-                    } else if provider == .jellyfin {
-                        Toggle("Combine Next Up with Continue Watching",
-                               isOn: Binding(get: { sections.combineJellyfinNextUp }, set: {
-                                   sections.setCombineJellyfinNextUp($0)
-                                   previewRow = .continueWatching
-                               }))
-                            .homeSettingsRow(divided: true)
-                    }
+                    nextUpToggle
                 }
                 HomeSettingsGroup(heading: PhoneSettingsSectionHeader("Storage"), footer: HomeSettingsCopy.profile.map {
                     String(localized: "Home rows saved for \($0) on this \(HomeSettingsCopy.device).")
@@ -309,6 +296,32 @@ extension SettingsView {
             .settingsHomeStage(rowsAt: previewRow)
             .onAppear(perform: refreshStores)
             .onChange(of: registry.activeServerId) { refreshStores() }
+            .task(id: "\(registry.activeServerId ?? "")|\(ServerNextUpMode.currentIdentity)") { await nextUp.refresh() }
+        }
+
+        /// Locked on when the server already puts Next Up inside Continue
+        /// Watching; otherwise Vivid merges the two rows itself.
+        @ViewBuilder
+        private var nextUpToggle: some View {
+            if nextUp.serverCombines == true {
+                Toggle(isOn: .constant(true)) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Combine Next Up with Continue Watching")
+                        Text("Your server already shows Next Up in Continue Watching.")
+                            .vividFont(.caption)
+                            .foregroundStyle(Color.vividSecondaryText)
+                    }
+                }
+                .disabled(true)
+                .homeSettingsRow(divided: true)
+            } else {
+                Toggle("Combine Next Up with Continue Watching",
+                       isOn: Binding(get: { sections.combinesNextUp(for: provider) }, set: {
+                           sections.setCombineNextUp($0, for: provider)
+                           previewRow = .continueWatching
+                       }))
+                    .homeSettingsRow(divided: true)
+            }
         }
 
         private func refreshStores() {

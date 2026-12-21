@@ -95921,6 +95921,42 @@
         }
       }
     },
+    "Your server already shows Next Up in Continue Watching." : {
+      "comment" : "Note under the Combine Next Up with Continue Watching switch when the media server already merges the two rows.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Server zeigt „Als Nächstes“ bereits in „Weiter ansehen“."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El servidor ya muestra A continuación en Seguir viendo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le serveur affiche déjà À suivre dans Continuer à regarder."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバーですでに「次はこちら」が「視聴中」に表示されています。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器已在“继续观看”中显示“接下来”。"
+          }
+        }
+      }
+    },
     "Your server progress is saved. MDBList will try again later." : {
       "extractionState" : "manual",
       "localizations" : {

@@ -13,6 +13,7 @@ extension TVSettingsView {
         @State private var collections = HomeCollectionsStore.shared
         @State private var tmdb = TVTMDbStore.shared
         @State private var registry = ServerRegistry.shared
+        @State private var nextUp = ServerNextUpMode.shared
         @State private var showsHomeScreen = false
         @State private var showsStudios = false
         @State private var showsHomeSections = false
@@ -50,15 +51,20 @@ extension TVSettingsView {
                     }
                     .buttonStyle(TVSettingsPaneRowStyle())
                     .focused(focus, equals: .collections)
-                    if provider == .emby {
-                        TVSettingsToggleRow(title: "Combine Next Up with Continue Watching", isOn: sections.combineEmbyNextUp,
-                                            detail: "Show one row instead of two.") {
-                            sections.setCombineEmbyNextUp(!sections.combineEmbyNextUp)
+                    if nextUp.serverCombines == true {
+                        // The server already merges them, so the row only reports it.
+                        // It still takes focus, so the side pane can say why.
+                        Button {} label: {
+                            TVSettingsValueLabel(title: Text("Combine Next Up with Continue Watching"), value: Text("On"))
+                                .tvSettingsControl("Combine Next Up with Continue Watching",
+                                                   detail: "Your server already shows Next Up in Continue Watching.")
                         }
-                    } else if provider == .jellyfin {
-                        TVSettingsToggleRow(title: "Combine Next Up with Continue Watching", isOn: sections.combineJellyfinNextUp,
+                        .buttonStyle(TVSettingsPaneRowStyle())
+                    } else {
+                        TVSettingsToggleRow(title: "Combine Next Up with Continue Watching",
+                                            isOn: sections.combinesNextUp(for: provider),
                                             detail: "Show one row instead of two.") {
-                            sections.setCombineJellyfinNextUp(!sections.combineJellyfinNextUp)
+                            sections.setCombineNextUp(!sections.combinesNextUp(for: provider), for: provider)
                         }
                     }
                 }
@@ -89,6 +95,7 @@ extension TVSettingsView {
                 sections.refresh()
                 collections.refresh()
             }
+            .task(id: "\(registry.activeServerId ?? "")|\(ServerNextUpMode.currentIdentity)") { await nextUp.refresh() }
         }
     }
 }
