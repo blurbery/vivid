@@ -188,6 +188,12 @@ final class HomeRowPageModel {
                 cursor = cursor ?? page.snapshot
                 let more = !raw.isEmpty && page.hasMore == true
                 if added.isEmpty && more { continue }
+                // A server that can't page this row answers an empty first
+                // page. Keep the row's own cards rather than showing nothing.
+                if replacing, added.isEmpty, !items.isEmpty {
+                    hasMore = false
+                    return
+                }
                 if replacing { items = added } else { items.append(contentsOf: added) }
                 offset = start
                 snapshot = cursor

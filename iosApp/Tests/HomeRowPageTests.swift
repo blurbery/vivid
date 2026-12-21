@@ -155,6 +155,18 @@ final class HomeRowPageTests: XCTestCase {
         }
     }
 
+    func testAnEmptyFirstPageKeepsTheRowsCards() async throws {
+        let request = HomeRowPageRequest(sectionId: "a", sectionType: "trending", title: "A",
+                                         seedItems: try row("a", count: 3).items)
+        let model = HomeRowPageModel(request: request, isCurrent: { true }) { _, _ in
+            .init(items: [], hasMore: false, snapshot: nil)
+        }
+        await model.load()
+        XCTAssertEqual(model.items, request.seedItems)
+        XCTAssertFalse(model.hasMore)
+        XCTAssertNil(model.error)
+    }
+
     func testCancellationDiscardsAResponseAndAllowsRetry() async throws {
         let request = try XCTUnwrap(HomeRowPageRequest.make(for: row("next_up"), serverID: "emby:1"))
         var calls = 0
