@@ -812,6 +812,7 @@ final class VividCloudPreferences {
         let plugin = Self.pluginScope(server: account.serverID, user: account.userID, profile: profile)
         OpenSubtitlesSelectionMemory.shared.clear(scope: plugin)
         MDBListSyncStore.forget(scope: plugin)
+        SiloServerTrackers.shared.forget(scope: plugin)
         for user in Set([account.userID, profile]) {
             EmbyLocalPreferences.forget(serverID: account.serverID, userID: user)
             JellyfinLocalPreferences.forget(serverID: account.serverID, userID: user)

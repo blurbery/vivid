@@ -13064,41 +13064,6 @@
         }
       }
     },
-    "App privacy information · Updated 20 December 2026" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Datenschutzinformationen der App · Aktualisiert am 20. Dezember 2026"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Información de privacidad de la app · Actualizada el 20 de diciembre de 2026"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Confidentialité de l’app · Mise à jour le 20 décembre 2026"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Appのプライバシー情報 · 2026年12月20日更新"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "App 隐私信息 · 更新于 2026 年 12 月 20 日"
-          }
-        }
-      }
-    },
     "App privacy information · Updated 20 November 2026" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -13130,6 +13095,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "App 隐私信息 · 更新于 2026 年 11 月 20 日"
+          }
+        }
+      }
+    },
+    "App privacy information · Updated 21 December 2026" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Datenschutzinformationen der App · Aktualisiert am 21. Dezember 2026"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Información de privacidad de la app · Actualizada el 21 de diciembre de 2026"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confidentialité de l’app · Mise à jour le 21 décembre 2026"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appのプライバシー情報 · 2026年12月21日更新"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App 隐私信息 · 更新于 2026 年 12 月 21 日"
           }
         }
       }
@@ -23115,6 +23115,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已连接。“搜索”中现已启用“可请求”。"
+          }
+        }
+      }
+    },
+    "Connected. Check what your server syncs in its own settings." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verbunden. Prüfe in den Einstellungen deines Servers, was er synchronisiert."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conectado. Comprueba en los ajustes de tu servidor qué sincroniza."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connecté. Vérifiez dans les réglages de votre serveur ce qu’il synchronise."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接続しました。サーバーが同期する内容はサーバーの設定で確認してください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已连接。请在服务器自己的设置中查看它同步的内容。"
           }
         }
       }
@@ -40567,6 +40602,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "最近播出"
+          }
+        }
+      }
+    },
+    "Last synced %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zuletzt synchronisiert %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Última sincronización: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dernière synchronisation : %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最終同期：%@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上次同步：%@"
           }
         }
       }
@@ -95957,6 +96027,146 @@
         }
       }
     },
+    "Your server couldn’t connect with that. Check it and try again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Server konnte sich damit nicht verbinden. Prüfe die Angabe und versuche es erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu servidor no pudo conectarse con eso. Compruébalo e inténtalo de nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre serveur n’a pas pu se connecter avec cela. Vérifiez et réessayez."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバーはその情報で接続できませんでした。確認してもう一度お試しください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器无法用此信息连接。请检查后重试。"
+          }
+        }
+      }
+    },
+    "Your server couldn’t finish its last sync. It will try again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Server konnte die letzte Synchronisierung nicht abschließen. Er versucht es erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu servidor no pudo terminar la última sincronización. Lo volverá a intentar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre serveur n’a pas pu terminer la dernière synchronisation. Il réessaiera."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバーは前回の同期を完了できませんでした。もう一度試みます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器未能完成上次同步，将会重试。"
+          }
+        }
+      }
+    },
+    "Your server didn’t answer. Try again later." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Server hat nicht geantwortet. Versuche es später erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu servidor no respondió. Inténtalo más tarde."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre serveur n’a pas répondu. Réessayez plus tard."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバーが応答しませんでした。後でもう一度お試しください。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器没有响应。请稍后重试。"
+          }
+        }
+      }
+    },
+    "Your server keeps this connection for the profile and syncs it for every app that uses the server. Disconnecting removes it from the server and keeps your history and lists." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Server speichert diese Verbindung für das Profil und synchronisiert sie für jede App, die den Server nutzt. Beim Trennen wird sie vom Server entfernt, dein Verlauf und deine Listen bleiben erhalten."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu servidor guarda esta conexión para el perfil y la sincroniza para todas las apps que usan el servidor. Al desconectar se elimina del servidor y se conservan tu historial y tus listas."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre serveur conserve cette connexion pour le profil et la synchronise pour toutes les apps qui utilisent le serveur. La déconnexion la supprime du serveur et conserve votre historique et vos listes."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このプロフィールの接続はサーバーが保持し、サーバーを使うすべてのアプリのために同期します。接続を解除するとサーバーから削除されますが、履歴とリストは残ります。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器会为此个人资料保存该连接，并为使用该服务器的每个应用同步。断开连接会将其从服务器移除，你的历史记录和列表会保留。"
+          }
+        }
+      }
+    },
     "Your server progress is saved. MDBList will try again later." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -96093,6 +96303,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "你的服务器遇到问题"
+          }
+        }
+      }
+    },
+    "Your server syncs this for the profile." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Server synchronisiert dies für das Profil."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu servidor sincroniza esto para el perfil."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre serveur synchronise ceci pour le profil."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このプロフィールはサーバーが同期しています。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器会为此个人资料同步。"
           }
         }
       }

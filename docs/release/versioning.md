@@ -338,7 +338,7 @@ Only people with triage access or above can add labels; Dependabot's pull reques
   <tbody>
     <tr><td>A <code>Package.resolved</code></td><td><code>THIRD_PARTY_NOTICES.md</code> and the in-app licences in <code>iosApp/Resources/OpenSourceLicenses/</code></td></tr>
     <tr><td>The in-app licences</td><td><code>THIRD_PARTY_NOTICES.md</code></td></tr>
-    <tr><td>What the app sends or stores: <code>Shared/Diagnostics/</code>, the MDBList, Simkl, OpenSubtitles, TMDb and Seerr clients, the trailer rail (YouTube), the privacy manifests, the app entitlements or the relay's <code>worker.mjs</code></td><td>The <a href="../../website/public/privacy.html">privacy policy</a></td></tr>
+    <tr><td>Changes to <code>Shared/Diagnostics/</code>, the MDBList, Simkl, Trakt, OpenSubtitles, TMDb and Seerr clients, <code>TraktSyncStore.swift</code>, the trailer rail (YouTube), the privacy manifests, the app entitlements or the relay's <code>worker.mjs</code></td><td>The <a href="../../website/public/privacy.html">privacy policy</a></td></tr>
     <tr><td>The <a href="../../website/public/privacy.html">privacy policy</a></td><td>The in-app privacy text on both platforms, in <code>IOSSettingsOverview.swift</code> and <code>TVSettingsComponents.swift</code></td></tr>
     <tr><td>Emby sources (<code>Emby*.swift</code>)</td><td><a href="../cores/emby.md">Emby</a></td></tr>
     <tr><td>Jellyfin sources (<code>Jellyfin*.swift</code>)</td><td><a href="../cores/jellyfin.md">Jellyfin</a></td></tr>

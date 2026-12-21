@@ -30,6 +30,39 @@ struct CapturedOrdinaryRequestAuth { var account = Account(); var profileId: Str
 @MainActor final class TokenStore { static let shared = TokenStore(); var auth = CapturedOrdinaryRequestAuth(); func captureOrdinaryRequestAuth() async -> CapturedOrdinaryRequestAuth? { auth } }
 struct HTTPRequestIdentity { let serverId: String; let serverURL: String; let profileId: String; let clientFamily: String; let credentialGenerationID: UUID }
 enum HTTPError: Error { case http(statusCode: Int, body: String) }
+enum ServerTracker { case mdblist, simkl, trakt }
+enum ServerTrackerFailure: Error { case unavailable, refused, settingsNotApplied }
+enum MediaServerProvider { case silo, emby, jellyfin; static func forServerID(_ id: String?) -> Self { .silo } }
+/// The profile's Silo server and its own tracker sync, as each check sets it.
+@MainActor final class SiloServerTrackers {
+    static let shared = SiloServerTrackers()
+    var offered: Set<ServerTracker> = []
+    var connected: Set<ServerTracker> = []
+    var disconnected: [ServerTracker] = []
+    struct DeviceSignIn { let id = "session"; let userCode = "CODE"; let verificationURL = URL(string: "https://tracker.example/pin")!; let interval: TimeInterval = 1; let expiresAt = Date() }
+    enum PollResult { case pending, slowDown, connected, expired, declined }
+    var failRefresh = false
+    static func activeContext() async -> (scope: String, auth: CapturedOrdinaryRequestAuth)? {
+        guard let account = VividCloudPreferences.matchingActiveAccount, let profile = account.profile?.id,
+              let auth = await TokenStore.shared.captureOrdinaryRequestAuth(), auth.profileId == profile else { return nil }
+        return (VividCloudPreferences.pluginScope(server: account.serverID, user: account.userID, profile: profile), auth)
+    }
+    func offers(_ tracker: ServerTracker, scope: String?) -> Bool { offered.contains(tracker) }
+    func isConnected(_ tracker: ServerTracker, scope: String?) -> Bool { connected.contains(tracker) }
+    func status(_ tracker: ServerTracker, scope: String?) -> String { "Your server syncs this for the profile." }
+    func refresh(scope: String, auth: CapturedOrdinaryRequestAuth, force: Bool = false) async throws {
+        if failRefresh { throw ServerTrackerFailure.unavailable }
+    }
+    func connect(_ tracker: ServerTracker, apiKey: String, scope: String, auth: CapturedOrdinaryRequestAuth) async throws { connected.insert(tracker) }
+    func startSignIn(_ tracker: ServerTracker, auth: CapturedOrdinaryRequestAuth) async throws -> DeviceSignIn { DeviceSignIn() }
+    func poll(_ tracker: ServerTracker, signIn: DeviceSignIn, scope: String, auth: CapturedOrdinaryRequestAuth) async throws -> PollResult { .connected }
+    func disconnect(_ tracker: ServerTracker, scope: String, auth: CapturedOrdinaryRequestAuth) async throws { connected.remove(tracker); disconnected.append(tracker) }
+}
+/// Every title the simulated server lists is its whole watchlist.
+@MainActor enum SyncWatchlistEntries {
+    static func complete(listed: Set<String>, alsoCheck candidates: some Sequence<String>, auth: CapturedOrdinaryRequestAuth,
+                         identity: HTTPRequestIdentity, validate: () async throws -> Void) async throws -> Set<String> { listed }
+}
 struct SharedKeychain {
     enum Audience { case currentUser }
     @MainActor static var values: [String: String] = [:]
@@ -123,7 +156,7 @@ enum CacheKey { static let watchlist = "watchlist" }
         HTTPClient.shared.played = false
         await reloaded.sync(force: true)
         precondition(MDBListClient.additions.count == 1)
-        try reloaded.disconnect()
+        try await reloaded.disconnect()
         await reloaded.completedWatch(contentID: "disconnected", expected: auth)
         await reloaded.sync(force: true)
         precondition(!HTTPClient.shared.paths.contains("/api/v1/catalog/items/disconnected"))
@@ -177,7 +210,27 @@ enum CacheKey { static let watchlist = "watchlist" }
         let recovered = MDBListSyncStore()
         await recovered.sync(force: true)
         precondition(MDBListClient.validations == attempts + 1, "Expired quota backoff must allow recovery")
-        print("MDBList checks passed: connect-only validation, no history scans, legacy checkpoint, retry/reload, timestamp preservation, duplicates, disconnect, unwatch, partial exports, account switching and persistent quota backoff/recovery")
+        // A Silo server that doesn't answer the check holds Vivid's pass back,
+        // and Vivid keeps its own connection.
+        SiloServerTrackers.shared.failRefresh = true
+        let beforeUnanswered = MDBListClient.validations
+        await recovered.sync(force: true)
+        precondition(MDBListClient.validations == beforeUnanswered, "No MDBList call while the server doesn't answer")
+        precondition(recovered.hasLocalConnection && SharedKeychain.values["vivid.mdblist.key.v1." + scope] != nil,
+                     "A server that didn't answer never removes Vivid's own connection")
+        SiloServerTrackers.shared.failRefresh = false
+        // A Silo server that syncs MDBList for the profile owns it: Vivid's
+        // own key and sync position go, and the page shows the server's.
+        SiloServerTrackers.shared.connected = [.mdblist]
+        let beforeServer = MDBListClient.validations
+        await recovered.sync(force: true)
+        precondition(MDBListClient.validations == beforeServer, "No MDBList call once the server owns it")
+        precondition(SharedKeychain.values["vivid.mdblist.key.v1." + scope] == nil, "Vivid's own key goes")
+        precondition(UserDefaults.standard.data(forKey: checkpointKey) == nil, "and its sync position")
+        precondition(!recovered.hasLocalConnection && recovered.isConnected && recovered.isServerManaged)
+        try await recovered.disconnect()
+        precondition(SiloServerTrackers.shared.disconnected == [.mdblist] && !recovered.isConnected, "Disconnect goes to the server")
+        print("MDBList checks passed: connect-only validation, no history scans, legacy checkpoint, retry/reload, timestamp preservation, duplicates, disconnect, unwatch, partial exports, account switching, persistent quota backoff/recovery, a Silo server that didn't answer and one that syncs MDBList itself")
     }
 }
 SWIFT

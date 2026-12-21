@@ -156,6 +156,8 @@ targets:
       - path: Tests/ProviderWatchlistSyncTests.swift
       - path: Tests/LibraryPlaylistsTests.swift
       - path: Tests/TraktClientTests.swift
+      # A Silo server's own tracker sync and its whole watchlist.
+      - path: Tests/SiloServerTrackersTests.swift
       - path: Tests/PersonSearchTests.swift
       - path: Tests/MyRequestsTests.swift
       # The Calendar's Trending filter is shared with iPhone and iPad.

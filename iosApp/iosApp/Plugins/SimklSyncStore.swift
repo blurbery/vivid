@@ -20,13 +20,24 @@ final class SimklSyncStore {
         var approvalURL: URL { completeURL ?? verificationURL }
     }
 
-    private(set) var isConnected = false
+    /// Vivid's own sign-in for this profile, in this device's Keychain.
+    private(set) var hasLocalConnection = false
     private(set) var isSyncing = false
     private(set) var signIn: SignInPrompt?
     private(set) var signInMessage: String?
     private(set) var syncProgress: SimklSyncProgress?
-    private(set) var status = String(localized: "Not connected")
+    private(set) var localStatus = String(localized: "Not connected")
     private(set) var watchlistRevision = 0
+
+    /// Connected here or on the profile's Silo server.
+    var isConnected: Bool { hasLocalConnection || isServerManaged }
+    /// The profile's Silo server syncs Simkl itself, so Vivid doesn't.
+    var isServerManaged: Bool { SiloServerTrackers.shared.isConnected(.simkl, scope: loadedScope) }
+    /// Sign-in sets Simkl up on the profile's Silo server.
+    var connectsOnServer: Bool { !hasLocalConnection && SiloServerTrackers.shared.offers(.simkl, scope: loadedScope) }
+    var status: String {
+        isServerManaged ? SiloServerTrackers.shared.status(.simkl, scope: loadedScope) : localStatus
+    }
 
     private let keychain = SharedKeychain(audience: .currentUser)
     private let client: SimklClient
@@ -131,23 +142,105 @@ final class SimklSyncStore {
         cache = nil
         state = current.flatMap { UserDefaults.standard.data(forKey: Self.checkpointKey($0)) }
             .flatMap { try? JSONDecoder().decode(Checkpoint.self, from: $0) } ?? Checkpoint()
-        isConnected = tokens != nil
-        status = isConnected ? String(localized: "Connected") : String(localized: "Not connected")
+        hasLocalConnection = tokens != nil
+        localStatus = hasLocalConnection ? String(localized: "Connected") : String(localized: "Not connected")
         nextSync = state.pendingCompletions.isEmpty
             ? (state.lastAttempt ?? .distantPast).addingTimeInterval(Self.foregroundInterval) : .distantPast
     }
 
     // MARK: Sign-in
 
+    /// Asks the profile's Silo server whether it syncs Simkl itself. When it
+    /// does, the server wins and Vivid's own sign-in for the profile goes.
+    func refreshServer() async {
+        reload()
+        guard let captured = scope, let context = await SiloServerTrackers.activeContext(),
+              context.scope == captured,
+              MediaServerProvider.forServerID(context.auth.account.serverId) == .silo else { return }
+        guard (try? await SiloServerTrackers.shared.refresh(scope: captured, auth: context.auth)) != nil,
+              scope == captured, hasLocalConnection, isServerManaged else { return }
+        retireLocalConnection(scope: captured)
+    }
+
     func beginSignIn() {
         reload()
         guard signInTask == nil, !isConnected else { return }
         signInMessage = nil
-        guard SimklApp.isAvailable else { signInMessage = SimklFailure.notConfigured.localizedDescription; return }
         guard let captured = scope else { signInMessage = SimklFailure.noProfile.localizedDescription; return }
         let id = UUID()
         signInID = id
-        signInTask = Task { [weak self] in await self?.runSignIn(id: id, scope: captured) }
+        signInTask = Task { [weak self] in await self?.routeSignIn(id: id, scope: captured) }
+    }
+
+    /// On Silo the server is asked first, so a sign-in never goes to the
+    /// device while the server offers to keep it, or already has it.
+    private func routeSignIn(id: UUID, scope captured: String) async {
+        func end(_ message: String? = nil) {
+            guard signInID == id else { return }
+            if let message { signInMessage = message }
+            signInID = nil
+            signInTask = nil
+            signIn = nil
+        }
+        if let auth = await TokenStore.shared.captureOrdinaryRequestAuth(),
+           MediaServerProvider.forServerID(auth.account.serverId) == .silo {
+            guard let context = await SiloServerTrackers.activeContext(), context.scope == captured else {
+                return end(SimklFailure.noProfile.localizedDescription)
+            }
+            do {
+                try await SiloServerTrackers.shared.refresh(scope: captured, auth: context.auth, force: true)
+            } catch is CancellationError {
+                return end()
+            } catch {
+                return end(error.localizedDescription)
+            }
+            guard signInID == id, scope == captured, !Task.isCancelled else { return end() }
+            if isServerManaged { return end() }
+            if SiloServerTrackers.shared.offers(.simkl, scope: captured) {
+                await runServerSignIn(id: id, scope: captured, auth: context.auth)
+                return
+            }
+        }
+        guard SimklApp.isAvailable else { return end(SimklFailure.notConfigured.localizedDescription) }
+        await runSignIn(id: id, scope: captured)
+    }
+
+    /// The same code sign-in, but the server asks Simkl for the code and
+    /// keeps the connection.
+    private func runServerSignIn(id: UUID, scope captured: String, auth: CapturedOrdinaryRequestAuth) async {
+        defer {
+            if signInID == id {
+                signInID = nil
+                signInTask = nil
+                signIn = nil
+            }
+        }
+        func current() -> Bool { signInID == id && scope == captured && !Task.isCancelled }
+        do {
+            let code = try await SiloServerTrackers.shared.startSignIn(.simkl, auth: auth)
+            guard current() else { return }
+            signIn = SignInPrompt(userCode: code.userCode, verificationURL: code.verificationURL,
+                                  completeURL: nil, expiresAt: code.expiresAt)
+            var interval = code.interval
+            while Date().addingTimeInterval(interval) < code.expiresAt {
+                try await Task.sleep(for: .seconds(interval))
+                guard current() else { return }
+                let result: SiloServerTrackers.PollResult
+                // Leaving Vivid to approve can drop a request. Keep waiting.
+                do { result = try await SiloServerTrackers.shared.poll(.simkl, signIn: code, scope: captured, auth: auth) }
+                catch ServerTrackerFailure.unavailable { continue }
+                switch result {
+                case .pending: continue
+                case .slowDown: interval += 5
+                case .connected: return
+                case .expired, .declined: throw SimklFailure.signInTimedOut
+                }
+            }
+            throw SimklFailure.signInTimedOut
+        } catch is CancellationError {
+        } catch {
+            if signInID == id { signInMessage = error.localizedDescription }
+        }
     }
 
     func cancelSignIn() {
@@ -232,24 +325,37 @@ final class SimklSyncStore {
         }
         self.tokens = tokens
         revision = UUID()
-        isConnected = true
-        status = String(localized: "Connected")
+        hasLocalConnection = true
+        localStatus = String(localized: "Connected")
         nextSync = .distantPast
         try save()
         syncNow()
     }
 
-    func disconnect() throws {
+    /// Removes the server's connection when the server syncs Simkl, and
+    /// Vivid's own sign-in otherwise.
+    func disconnect() async throws {
         reload()
         guard let scope else { throw SimklFailure.noProfile }
         cancelSignIn()
+        if isServerManaged {
+            guard let context = await SiloServerTrackers.activeContext(), context.scope == scope else { throw CancellationError() }
+            try await SiloServerTrackers.shared.disconnect(.simkl, scope: scope, auth: context.auth)
+            signInMessage = nil
+            return
+        }
+        try endLocalSignIn(scope: scope)
+    }
+
+    /// Deletes this device's sign-in and ends it on Simkl.
+    private func endLocalSignIn(scope: String) throws {
         let previous = tokens
         guard keychain.delete(Self.tokenKey(scope)) else { throw SimklFailure.storage }
         tokens = nil
         revision = UUID()
-        isConnected = false
+        hasLocalConnection = false
         signInMessage = nil
-        status = String(localized: "Not connected")
+        localStatus = String(localized: "Not connected")
         syncProgress = nil
         if let previous {
             let client = client
@@ -284,7 +390,24 @@ final class SimklSyncStore {
 
     // MARK: Changes from Vivid
 
+    /// The server owns Simkl for this profile: Vivid's sign-in on this
+    /// device is ended and its sync state goes. Simkl keeps the person's
+    /// history and lists, and the server carries on syncing them.
+    /// A sign-in Keychain won't delete is tried again on the next check.
+    private func retireLocalConnection(scope: String) {
+        cancelSignIn()
+        // A pass already under way stops here, even if the cleanup fails.
+        revision = UUID()
+        guard (try? endLocalSignIn(scope: scope)) != nil else { return }
+        UserDefaults.standard.removeObject(forKey: Self.checkpointKey(scope))
+        Self.removeCache(scope)
+        state = Checkpoint()
+        cache = nil
+    }
+
+    /// A connection the server keeps follows the server's own schedule.
     func syncNow() {
+        guard !isServerManaged else { return }
         Task { await sync(force: true) }
     }
 
@@ -293,21 +416,21 @@ final class SimklSyncStore {
         guard let expected, let current = await TokenStore.shared.captureOrdinaryRequestAuth(),
               current.account == expected.account, current.profileId == expected.profileId else { return }
         reload()
-        guard isConnected, state.exported[contentID] == nil else { return }
+        guard hasLocalConnection, state.exported[contentID] == nil else { return }
         if state.pendingCompletions[contentID] == nil {
             state.pendingCompletions[contentID] = PendingCompletion(watchedAt: ISO8601DateFormatter().string(from: Date()))
         }
         do {
             try save()
             nextSync = min(nextSync, Date().addingTimeInterval(Self.changeDelay))
-        } catch { status = String(localized: "Your server progress is saved. Simkl will try again later.") }
+        } catch { localStatus = String(localized: "Your server progress is saved. Simkl will try again later.") }
     }
 
     func watchlistChanged(expected: CapturedOrdinaryRequestAuth?) async {
         guard let expected, let current = await TokenStore.shared.captureOrdinaryRequestAuth(),
               current.account == expected.account, current.profileId == expected.profileId else { return }
         reload()
-        guard isConnected else { return }
+        guard hasLocalConnection else { return }
         nextSync = min(nextSync, Date().addingTimeInterval(Self.changeDelay))
     }
 
@@ -327,7 +450,7 @@ final class SimklSyncStore {
     func sync(force: Bool = false) async {
         reload()
         let now = Date()
-        guard SimklApp.isAvailable, isConnected, !isSyncing, let scope, now >= (state.retryAfter ?? .distantPast) else { return }
+        guard SimklApp.isAvailable, hasLocalConnection, !isSyncing, let scope, now >= (state.retryAfter ?? .distantPast) else { return }
         // Sync now still waits a minute between runs. Every other check also
         // waits out a failure's backoff.
         if force {
@@ -339,12 +462,33 @@ final class SimklSyncStore {
         guard let auth = await TokenStore.shared.captureOrdinaryRequestAuth(),
               let profile = auth.profileId, auth.accessToken != nil,
               self.scope == scope, revision == generation, !isSyncing else { return }
+        // A Silo server that syncs Simkl for this profile owns it, so
+        // Vivid's own sign-in goes. One that didn't say holds this pass back
+        // rather than risk both syncing.
+        if MediaServerProvider.forServerID(auth.account.serverId) == .silo {
+            guard let context = await SiloServerTrackers.activeContext(), context.scope == scope,
+                  context.auth.account == auth.account, context.auth.profileId == auth.profileId else { return }
+            do {
+                try await SiloServerTrackers.shared.refresh(scope: scope, auth: auth)
+            } catch is CancellationError {
+                return
+            } catch {
+                nextSync = Date().addingTimeInterval(120)
+                if force { localStatus = ServerTrackerFailure.unavailable.localizedDescription }
+                return
+            }
+        }
+        guard self.scope == scope, revision == generation, !isSyncing else { return }
+        if isServerManaged {
+            retireLocalConnection(scope: scope)
+            return
+        }
         let identity = HTTPRequestIdentity(serverId: auth.account.serverId, serverURL: auth.account.serverURL,
                                            profileId: profile, clientFamily: "apple",
                                            credentialGenerationID: auth.account.credentialGenerationID)
         isSyncing = true
         defer { isSyncing = false; syncProgress = nil }
-        status = String(localized: "Syncing…")
+        localStatus = String(localized: "Syncing…")
         moreWatchlistWork = false
         state.lastAttempt = now
         nextSync = now.addingTimeInterval(Self.routineInterval)
@@ -365,16 +509,16 @@ final class SimklSyncStore {
             state.backoffUntil = nil
             try save()
             if mismatched > 0 {
-                status = String(localized: "Sync finished. Simkl filed \(mismatched) watched items under a different kind of title. Check them on Simkl.")
+                localStatus = String(localized: "Sync finished. Simkl filed \(mismatched) watched items under a different kind of title. Check them on Simkl.")
             } else if unresolved > 0 {
-                status = String(localized: "Sync finished. \(unresolved) watched items could not be matched or confirmed and will be retried.")
+                localStatus = String(localized: "Sync finished. \(unresolved) watched items could not be matched or confirmed and will be retried.")
             } else {
-                status = moreWatchlistWork ? String(localized: "This batch is synced. More watchlist changes remain for the next check.") : String(localized: "Watched history and watchlist are synced.")
+                localStatus = moreWatchlistWork ? String(localized: "This batch is synced. More watchlist changes remain for the next check.") : String(localized: "Watched history and watchlist are synced.")
             }
         } catch is CancellationError {
             if revision == generation {
                 try? save()
-                status = String(localized: "Connected. Sync paused.")
+                localStatus = String(localized: "Connected. Sync paused.")
                 // Leaving Vivid stopped it part-way. The next check finishes it.
                 if Task.isCancelled { nextSync = .distantPast }
             }
@@ -405,7 +549,7 @@ final class SimklSyncStore {
             state.backoffUntil = nextSync
         }
         try? save()
-        status = failure?.localizedDescription ?? String(localized: "Sync interrupted. It will try again later.")
+        localStatus = failure?.localizedDescription ?? String(localized: "Sync interrupted. It will try again later.")
     }
 
     /// The grant can't be used any more. The checkpoint stays, so signing
@@ -416,9 +560,9 @@ final class SimklSyncStore {
         _ = keychain.delete(Self.tokenKey(scope))
         tokens = nil
         revision = UUID()
-        isConnected = false
+        hasLocalConnection = false
         syncProgress = nil
-        status = String(localized: "Not connected")
+        localStatus = String(localized: "Not connected")
         signInMessage = reason.localizedDescription
     }
 
@@ -531,9 +675,13 @@ final class SimklSyncStore {
         await VividCloudPreferences.shared.refreshProviderWatchlists()
         try await validateContext()
         let removedElsewhere = VividCloudPreferences.shared.removedProviderWatchlistIDs()
-        let local = Set(try await catalog(path: "/api/v1/watchlist").map(\.contentId))
-        let now = Date()
         let confirmedLocal = Set(state.watchlist.filter { $0.value.local }.keys)
+        // Silo's listing leaves fully watched series out, so a title the last
+        // pass confirmed is asked about before it counts as removed.
+        let local = try await SyncWatchlistEntries.complete(
+            listed: Set(try await catalog(path: "/api/v1/watchlist").map(\.contentId)),
+            alsoCheck: confirmedLocal, auth: auth, identity: identity, validate: validateContext)
+        let now = Date()
         let fullCheckDue = now >= (state.lastFullWatchlistCheck ?? .distantPast).addingTimeInterval(24 * 3600)
         // Nothing moved on either side: no server lookups and no writes.
         guard changed || local.subtracting(state.skipped).subtracting(state.unmapped) != confirmedLocal || fullCheckDue
@@ -718,7 +866,11 @@ final class SimklSyncStore {
             watchlistRevision += 1
             // Read the server back. A failed write never moves the baseline.
             syncProgress = SimklSyncProgress(step: 2, label: String(localized: "Verifying watchlist changes"))
-            let confirmed = Set(try await catalog(path: "/api/v1/watchlist").map(\.contentId))
+            // An added title Silo's listing hides still counts as added.
+            let confirmed = try await SyncWatchlistEntries.complete(
+                listed: Set(try await catalog(path: "/api/v1/watchlist").map(\.contentId)),
+                alsoCheck: localWrites.filter { $0.1 }.map { $0.0 },
+                auth: auth, identity: identity, validate: validateContext)
             for (id, present, updated) in localWrites where confirmed.contains(id) == present {
                 state.watchlist[id] = updated
             }
@@ -840,7 +992,7 @@ final class SimklSyncStore {
 
     private func validate(scope: String, revision: UUID, auth: CapturedOrdinaryRequestAuth) async throws {
         try Task.checkCancellation()
-        guard self.scope == scope, self.revision == revision, isConnected,
+        guard self.scope == scope, self.revision == revision, hasLocalConnection,
               let current = await TokenStore.shared.captureOrdinaryRequestAuth(),
               current.account == auth.account, current.profileId == auth.profileId,
               current.accessToken != nil else { throw CancellationError() }

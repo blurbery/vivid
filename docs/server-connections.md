@@ -881,7 +881,9 @@ Every device applies that tombstone before uploading its local accounts, which p
 The saved server remains when another saved account still references it.
 Deletion reaches another device at its next successful iCloud sync; an offline device may retain the card until then.
 Deleting a saved profile, on this device or another, also removes what only this device kept for it.
-That is its recent searches, the subtitle choices remembered from OpenSubtitles, MDBList's sync position, the settings rows Vivid keeps on the device for its Emby or Jellyfin user, the cached top menu and cards with any change still waiting to be sent, Vivid's on-device interface settings for a Silo profile, what sync last observed for the profile's settings, and the player and download preferences saved for it on this device.
+Vivid clears its own MDBList, Simkl and Trakt sync records and the cached answer about which trackers Silo manages for that profile.
+Deleting a saved profile leaves the [server's tracker connections](#trackers-a-silo-server-syncs-itself) in place.
+Vivid also clears recent searches, the subtitle choices remembered from OpenSubtitles, the settings rows Vivid keeps on the device for its Emby or Jellyfin user, the cached top menu and cards with any change still waiting to be sent, Vivid's on-device interface settings for a Silo profile, what sync last observed for the profile's settings, and the player and download preferences saved for it on this device.
 The last five are kept per server and profile, so they stay while another saved card uses the same server and profile.
 The player and download preferences are found by the server's main address, so they are removed only while the server is still saved.
 Downloaded media, Apple TV's shared skip-marker switch and the settings saved without a profile are not touched.
@@ -899,7 +901,8 @@ Only entering credentials again after the deletion can deliberately restore that
 A sign-in made while a sync is already running is kept: that sync skips the newly added account, and the next sync retires the deletion.
 Removing the app does not delete the private CloudKit vault or accounts from the user’s other devices; it removes data held by that installation.
 
-The encrypted private iCloud vault syncs saved accounts, their servers' [extra addresses](#extra-server-addresses), sessions, optional Vivid PINs, profile order, shared browsing/navigation/metadata preferences, saved Home row names, libraries, filters and sort orders, Home layout and row revision IDs, creation counters, [Emby and Jellyfin watchlists](#emby-and-jellyfin-watchlists) and configured Seerr, MDBList and OpenSubtitles credentials.
+The encrypted private iCloud vault syncs saved accounts, their servers' [extra addresses](#extra-server-addresses), sessions, optional Vivid PINs, profile order, shared browsing/navigation/metadata preferences, saved Home row names, libraries, filters and sort orders, Home layout and row revision IDs, creation counters, [Emby and Jellyfin watchlists](#emby-and-jellyfin-watchlists) and the Seerr, MDBList and OpenSubtitles credentials Vivid manages.
+Silo keeps its own tracker connections on the server, outside Vivid's vault.
 Shared preferences and connections belong to the matching server account and viewing profile, not to every account using the same Apple iCloud login.
 Download preferences are not synced.
 The six Downloads settings (Wi-Fi only, episodes to keep, delete watched episodes, storage limit, keep watched downloads and the Downloads sort order) are saved in the device's defaults, per profile, by `DownloadSettings`.
@@ -927,7 +930,8 @@ It is never read as deleted in between.
 A device that holds only some of the saved profiles keeps the others' places, even when moving a newly added profile.
 A device with no saved profiles leaves the order for older builds and the order that includes household members untouched during capture.
 When a profile is deleted, Vivid removes it from the winning order without changing the date of the last move.
-Seerr, MDBList and OpenSubtitles connections change in the vault only when someone connects or disconnects.
+Vivid records connections and disconnections for Seerr, MDBList and OpenSubtitles in the vault.
+It also removes its own MDBList key from the vault when it finds that Silo has connected MDBList for the same profile.
 A connection Keychain can't return is never taken as a disconnect, and connecting or disconnecting does nothing when the current value can't be read first.
 If Keychain accepts a Seerr login but refuses both the sync record and the attempt to undo the save, Vivid marks that login for deletion.
 It keeps the rejected login out of both Seerr and iCloud, and can restore the previous connection from the sync record.
@@ -1073,8 +1077,8 @@ Redact credentials and account details from diagnostic output.
 Manual server setup remains available.
 
 The vault restores saved connections and shared settings, not local caches.
-MDBList confirmed export checkpoints survive connection failures on that installation.
-Watched history is not imported from MDBList.
+When Vivid syncs MDBList itself, confirmed exports survive connection failures on that installation.
+Vivid doesn't import watched history from MDBList.
 OpenSubtitles' bounded download cache lasts only for the app session; temporary player files are removed when playback ends.
 The subtitle chosen for each title is kept on the device so it returns on resume, and is not restored by the vault.
 Restoring a key cannot recover files or checkpoints removed with an installation.
@@ -1083,7 +1087,7 @@ Restoring a key cannot recover files or checkpoints removed with an installation
 
 For step-by-step setup and what each plugin adds, see the [plugins guide](plugins.md).
 
-Settings → Plugins appears immediately below Servers, with MDBList, Simkl and Trakt in a Watchlists group below TMDb and OpenSubtitles.
+Settings > Plugins appears immediately below Servers, with MDBList, Simkl and Trakt in a Watchlists group below TMDb and OpenSubtitles.
 TMDb works without setup through Vivid's [TMDb relay](tmdb-relay.md), for trailers, ratings, Studios & Networks and collection rows, with no personal key.
 MDBList accepts a personal API key from [MDBList Preferences](https://mdblist.com/preferences/).
 A validated connection stays connected when history is empty or a later sync fails; sync messages appear separately.
@@ -1114,8 +1118,45 @@ Disconnecting OpenSubtitles or deleting the saved profile clears its selections 
 Vivid tries to remove the files, but they can remain on a device if removal fails.
 Live account downloads, subtitle timing and external playback routes still require device verification.
 
-Connect validates the API key and shows Connected without waiting for watchlist work.
-Neither service's old watched history is scanned or imported.
+### Trackers a Silo server syncs itself
+
+[SiloServerTrackers](../iosApp/iosApp/Plugins/SiloServerTrackers.swift) checks which of MDBList, Simkl and Trakt the Silo server offers (`GET /api/v2/watch-providers`) and which the active profile has connected (`GET /api/v2/watch-providers/{provider}/connection`).
+Vivid checks when you open Plugins or a tracker page and before each of its own syncs.
+It can reuse an answer for the same server, account and profile for up to a minute.
+If Silo doesn't answer, Vivid delays its own sync by two minutes to avoid syncing alongside the server, and Sync now on Vivid's own connection says the server didn't answer.
+An expired Silo session (401) counts as no answer, since this check doesn't renew the session, and is never read as a server without trackers or blamed on an MDBList key.
+Vivid reads the active profile and its sign-in together and acts only when they name the same server and profile, so an answer for one profile is never kept or acted on under another's, even during a switch.
+Simkl and Trakt sign-in check the server first, so a sign-in never starts on the device while the server keeps that tracker or offers to.
+Vivid handles sync on Emby, Jellyfin, Silo v1 and Silo v2 servers that don't offer the tracker.
+
+The paths below are relative to `/api/v2/watch-providers/{provider}`.
+
+- **Already connected.** The page shows Connected without asking for a key or sign-in.
+  There's no Sync now, because Silo keeps its own schedule (about hourly, with manual syncs limited to one an hour) and passes watchlist changes made through it on to the tracker straight away.
+  The status line says "Last synced" with the newest of the connection's `last_inbound_sync_at`, `last_outbound_sync_at` and `last_watchlist_sync_at`, or that the last sync failed when `last_error` is set.
+  Disconnect removes the connection for every app using that profile (`DELETE /connection`) and keeps the history and lists.
+- **Offered but not connected.** For a new connection, Vivid sends the MDBList key to Silo (`POST /auth/api-key`) or asks Silo for a Simkl or Trakt code (`POST /auth/device-code`) and checks for approval (`POST /auth/poll`).
+  Silo keeps the key or sign-in for the profile.
+  Vivid reads the settings with `GET /connection/settings` and sends the returned `ETag` in `If-Match` on `PATCH /connection`.
+  It asks Silo to sync the watchlist both ways, including removals, export completed watches and turn off imports of watched history and resume points.
+  If Silo refuses the settings, the connection stays and Vivid asks you to check what your server syncs.
+- **Connected later.** An existing Vivid connection keeps working until Vivid sees that Silo has connected the same tracker for that profile.
+  Vivid then stops its own sync and clears its sync records for that connection.
+  It removes its MDBList key from the vault so other devices drop it when they sync.
+  For Simkl and Trakt, each device deletes its own sign-in and tries to revoke it when it detects the server connection.
+
+### Trackers Vivid syncs itself
+
+The sign-ins, schedules and watchlist rules below apply when Vivid handles the connection.
+On Silo v2, Vivid maps `GET /api/v1/watchlist` to `GET /api/v2/catalog` with `source=watchlist`.
+That listing leaves out fully watched series and titles the profile can't see, even when they're still on the watchlist.
+For MDBList, Simkl and Trakt, `SyncWatchlistEntries.complete` checks each missing title that the previous sync confirmed or the current sync just added.
+It uses `GET /api/v1/watchlist/{id}` (`GET /api/v2/watchlist/{id}` on v2), where only a 404 counts as missing.
+This keeps Vivid from adding a hidden title on every pass or treating it as a removal and taking it off the tracker.
+Emby and Jellyfin use Vivid's unfiltered watchlists and skip these extra reads.
+
+For MDBList, Connect validates the API key and shows Connected without waiting for watchlist work.
+Vivid doesn't scan the media server or MDBList for past watches.
 Movies and individual episodes completed or marked watched in Vivid are queued for MDBList after the media server confirms the watched write.
 Offline completions join this path after their queued server update succeeds.
 Pending sends retain their original timestamp across retries, and confirmed exports are deduplicated.
@@ -1138,7 +1179,7 @@ Each pass changes at most 32 titles.
 In-app watchlist edits request another foreground check; Sync now runs a manual check.
 Watchlist changes never call watched-state or playback APIs.
 
-The API key stays in Keychain and syncs through the encrypted private iCloud account vault, like Trailers.
+Vivid saves its own MDBList key in Keychain and syncs it through the encrypted private iCloud account vault.
 Connection changes reach devices using the same iCloud account and saved server account/profile at their next successful vault sync.
 MDBList and OpenSubtitles save explicit connection changes in the encrypted sync ledger immediately.
 A missing local key does not count as a disconnect, and a successful vault sync restores the saved key even when its ledger entry has not changed.
@@ -1155,12 +1196,14 @@ Watched indicators and resume positions come from the media server.
 Existing local import records are discarded without changing either service's history.
 Sync now sends pending completed watches and checks watchlists only.
 
-Simkl signs in with Simkl's device flow (`POST /oauth2/device`, then polling `/oauth2/token`), asking for `media:read media:write`. iPhone and iPad show the code with an Open Simkl button for the approval page, pre-filled when Simkl sends an https link with the code; Apple TV shows a QR code and the short code for simkl.com/pin.
+Vivid signs in directly to Simkl with its device flow (`POST /oauth2/device`, then polling `/oauth2/token`), asking for `media:read media:write`.
+iPhone and iPad show the code with an Open Simkl button for the approval page, pre-filled when Simkl sends an HTTPS link with the code.
+Apple TV shows a QR code and the short code for simkl.com/pin.
 Polling waits Simkl's interval (at least five seconds, five more on `slow_down`) and stops when the code expires, because a declined request sends no signal.
 A grant without `media:write`, which Simkl issues silently for an unrecognised scope, is revoked and reported.
 The app registration has no client secret, so its client ID is public; the device code is never shown or logged.
-Simkl's 7-day access token and 180-day sliding refresh token stay in this device's Keychain, scoped to the server account and profile, and are not in the iCloud vault: each refresh ends the previous access token, so devices sharing one grant would keep cutting each other off.
-Each device signs in separately.
+For Vivid's own Simkl connection, each device signs in separately because each refresh ends the previous access token.
+Vivid keeps the 7-day access token and 180-day sliding refresh token in that device's Keychain for the server account and profile, outside the iCloud vault.
 Tokens refresh 12 hours before they expire, or once after a 401; a refused refresh ends the local sign-in and keeps the sync checkpoint for the same Simkl account.
 Disconnecting or removing the saved account deletes the tokens and tries to revoke the grant.
 If Keychain refuses deletion during account removal, Vivid stops using the tokens and retries at the next launch or sync.
@@ -1197,7 +1240,7 @@ Each pass changes at most 32 titles and removes at most 10 from the server watch
 Server writes are read back before the baseline moves.
 Media-server credentials are never sent to Simkl.
 
-Trakt signs in with Trakt's device flow (`POST /oauth/device/code`, then polling `POST /oauth/device/token` with the client ID, plus the client secret only when the build has one).
+Vivid signs in directly to Trakt with its device flow (`POST /oauth/device/code`, then polling `POST /oauth/device/token` with the client ID, plus the client secret only when the build has one).
 iPhone and iPad show the code with an Open Trakt button for Trakt's activation page; Apple TV shows a QR code for that page and the short code.
 Polling waits Trakt's interval (at least five seconds, five more after a 429) and stops when the code expires; a 404, 409 or 410 answer ends it as an expired code, and a 418 as declined.
 Trakt's current developer portal gives new apps a client ID and no client secret, and the device flow, refresh and revoke all accept a client ID alone.
@@ -1209,8 +1252,8 @@ While the client ID is empty, `TraktApp.isAvailable` is false: the plugin and Tr
 Removing a saved account still runs `TraktSyncStore.forget`, which clears the sync checkpoint and cached watchlist and tries to delete the tokens.
 Without a client ID the revoke request is refused before it reaches Trakt.
 The values end up in the built app, as any native app's would, so they're kept out of the repository rather than secret from a shipped build.
-The access and refresh tokens stay in this device's Keychain, scoped to the server account and profile, and are not in the iCloud vault: Trakt replaces the refresh token on every refresh, so devices sharing one grant would keep cutting each other off.
-Each device signs in separately.
+For Vivid's own Trakt connection, each device signs in separately because Trakt replaces the refresh token on every refresh.
+Vivid keeps the access and refresh tokens in that device's Keychain for the server account and profile, outside the iCloud vault.
 Expiry comes from Trakt's `expires_in`, counted from `created_at` when the device's clock is within a day of it.
 Tokens refresh an hour before they expire, or once after a 401, one refresh at a time, and the new pair is saved before it's used; a refused refresh ends the local sign-in and keeps the sync checkpoint for the same Trakt account.
 Disconnecting or removing the saved account deletes the tokens and tries to revoke the grant through `POST /oauth/revoke`.
@@ -1243,6 +1286,12 @@ Each pass changes at most 32 titles and removes at most 10 from the server watch
 Server writes are read back before the baseline moves, and the baseline's Trakt side only changes from watchlist reads.
 The baseline also remembers what Vivid last asked Trakt for, so the next read that shows it counts as Vivid's own change: adding a title and removing it again before Trakt's next read still removes it from Trakt, where Simkl's rules would leave it.
 Media-server credentials are never sent to Trakt.
+
+### Plugin verification
+
+`SiloServerTrackersTests` uses simulated responses to check profile-specific connections, missing routes, an unanswered check, an expired session, an answer for an earlier sign-in, MDBList key and settings requests, rejected keys and settings, a connection whose later requests fail, server sign-in polling, Disconnect, the last-synced status, hidden Silo entries and an unfiltered Emby list.
+The MDBList and Simkl CI simulations also check a server that doesn't answer and one that syncs the tracker itself, and the Simkl one checks that a series Silo's listing hides is neither added again nor taken off Plan to Watch.
+The new Silo connection and watchlist checks still need testing against a live server and on devices.
 
 The shared plugin UI is available with all three server providers.
 Jellyfin routes watchlist and watched writes through its own [native core](cores/jellyfin.md); live Jellyfin plugin-account scenarios still need verification.

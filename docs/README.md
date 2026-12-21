@@ -17,8 +17,8 @@ The [mobile layout guide](app-design.md#iphone-and-ipad-layout) covers the curre
   </thead>
   <tbody>
     <tr><td><a href="../CONTRIBUTING.md">Build and contribute</a></td><td>Xcode setup, local signing and validation</td></tr>
-    <tr><td><a href="server-connections.md">Server connections</a></td><td>Saved accounts, private iCloud sync and restore troubleshooting, deletion rules, profile PINs, plugins, MDBList completed-watch exports and watchlist sync and server integration status</td></tr>
-    <tr><td><a href="plugins.md">Plugins</a></td><td>How to set up TMDb, MDBList, Simkl, Trakt and OpenSubtitles, and what each one adds</td></tr>
+    <tr><td><a href="server-connections.md">Server connections</a></td><td>Saved accounts, private iCloud sync and restore troubleshooting, deletion rules, profile PINs, plugins, how Silo and Vivid sync trackers and server integration status</td></tr>
+    <tr><td><a href="plugins.md">Plugins</a></td><td>What TMDb, MDBList, Simkl, Trakt and OpenSubtitles add, how to connect them and when a Silo profile already has a connection</td></tr>
     <tr><td><a href="app-design.md">App design</a></td><td>Shared appearance, downloads, components, accessibility and diagnostics reports</td></tr>
     <tr><td><a href="localisation.md">Localisation</a></td><td>The six languages, the device default and the Language setting, metadata languages, the String Catalogs, their sync script and the translation check, writing translatable code and adding a language</td></tr>
     <tr><td><a href="apple-tv-browsing.md">Apple TV browsing</a></td><td>Discovery spotlight, native catalogue menus, detail pages, trailers, similarity, Settings and startup</td></tr>

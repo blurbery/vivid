@@ -51,12 +51,12 @@ Vivid connects to your existing media server for your library, artwork and playb
   </tbody>
 </table>
 
-Saved server accounts, login sessions, optional Vivid PINs, profile order, shared preferences, saved Home rows, Emby and Jellyfin watchlists and configured Seerr, MDBList and OpenSubtitles credentials can sync through the user’s encrypted private iCloud vault across iPhone, iPad and Apple TV for matching server accounts and viewing profiles.
+Vivid's encrypted private iCloud vault can sync saved server accounts, login sessions, optional Vivid PINs, profile order, shared preferences and saved Home rows across iPhone, iPad and Apple TV.
+It also syncs Emby and Jellyfin watchlists and the Seerr, MDBList and OpenSubtitles credentials Vivid manages for each account and profile.
 Deleting a saved account records that deletion so an older device cannot add it back.
 Downloads, artwork caches, playback and subtitle preferences stay on the device; watched and resume state remains owned by the connected media server.
-Optional MDBList and Simkl sync exports newly completed or explicitly marked watches after the server confirms them, and syncs watchlist additions and removals in both directions.
-Simkl sign-ins stay on each device rather than syncing through iCloud.
-It does not import either service’s existing watched history or replace server resume positions.
+[Silo can sync MDBList, Simkl and Trakt](docs/plugins.md#when-your-silo-server-syncs-them) across all the apps and devices that use the same viewing profile.
+When Vivid handles the connection itself, Simkl and Trakt sign-ins stay on each device.
 
 ## Apple TV
 
@@ -110,9 +110,10 @@ The [localisation guide](docs/localisation.md) covers how Vivid picks its langua
 ## Plugins
 
 TMDb is built in and brings trailers, ratings, Studios & Networks and collection rows, with nothing to set up.
-Optional plugins add more on top of your server, using your own free keys.
-MDBList sends your finished movies and episodes to MDBList and keeps your watchlist in sync both ways.
-Simkl does the same with your Simkl account, keeping your watchlist in step with Simkl's Plan to Watch.
+You can sync your watchlist both ways with MDBList, Simkl's Plan to Watch or Trakt.
+Vivid's own sync sends movies and episodes you finish or mark as watched once your server confirms them.
+It doesn't import watched history or resume points.
+When Silo handles sync, your server settings decide what it shares.
 OpenSubtitles finds and downloads subtitles from a movie or episode page, or while you watch.
 The [plugins guide](docs/plugins.md) shows how to set each one up and what you get.
 
