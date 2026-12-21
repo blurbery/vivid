@@ -1,30 +1,129 @@
 import Foundation
 import Observation
 
-/// What a Home row's See All opens: every title behind the row, on a page
-/// of its own. Home only builds this value; nothing loads until the page
-/// opens.
+/// Home only builds this value. Nothing loads until the page opens.
 struct HomeRowPageRequest: Hashable {
     let sectionId: String
     let sectionType: String
     let title: String
-    /// The cards the row already shows, painted while the first page loads.
     let seedItems: [SectionItem]
-}
+    let serverID: String?
+    let source: Source
 
-extension HomeRowPageRequest {
-    /// The See All request for `section`, or nil when the row already shows
-    /// everything it has or Vivid can't load a fuller list for it. Home calls
-    /// this while it builds each row, so it must stay cheap: no network, no
-    /// disk, no waiting.
-    @MainActor
-    static func make(for section: ResolvedSection) -> HomeRowPageRequest? {
-        nil
+    enum Source: Hashable {
+        case smart(SmartHomeRow)
+        case latest(parent: String)
+        case section
+    }
+
+    init(sectionId: String, sectionType: String, title: String, seedItems: [SectionItem],
+         serverID: String? = nil, source: Source = .section) {
+        self.sectionId = sectionId
+        self.sectionType = sectionType
+        self.title = title
+        self.seedItems = seedItems
+        self.serverID = serverID
+        self.source = source
     }
 }
 
-/// The titles behind one Home row, loaded a page at a time once its page
-/// opens. It never touches Home's own model, cache or rows.
+@MainActor
+extension HomeRowPageRequest {
+    /// Read only the in-memory values Home already uses to arrange its rows.
+    static func make(for section: ResolvedSection) -> HomeRowPageRequest? {
+        let serverID = ServerRegistry.shared.activeServerId
+        let provider = MediaServerProvider.forServerID(serverID)
+        if section.sectionType == "smart" {
+            return make(for: section, serverID: serverID, smartRows: HomeSectionPreferences.shared.smartRows)
+        }
+        if provider.usesNativeUser && (section.sectionType == "continue_watching" || section.sectionType == "next_up") {
+            let layout = HomeSectionPreferences.shared
+            let combined = provider == .jellyfin ? layout.combineJellyfinNextUp : layout.combineEmbyNextUp
+            return make(for: section, serverID: serverID, combined: combined)
+        }
+        return make(for: section, serverID: serverID)
+    }
+
+    static func make(
+        for section: ResolvedSection, serverID: String?, combined: Bool = false, smartRows: [SmartHomeRow] = []
+    ) -> HomeRowPageRequest? {
+        let count = section.items.count
+        let provider = MediaServerProvider.forServerID(serverID)
+        let smart = section.sectionType == "smart"
+        let limit = section.itemLimit ?? (smart || provider.usesNativeUser ? 20 : 0)
+        guard count > 0, !section.id.isEmpty, !section.sectionType.isEmpty,
+              (limit > 0 && count >= limit) || (section.totalCount ?? 0) > count else { return nil }
+
+        let source: Source
+        if smart {
+            guard section.id.hasPrefix("smart:"), let row = smartRows.first(where: { $0.id == section.id }),
+                  SmartHomeQuery.supports(row, provider: provider) else { return nil }
+            source = .smart(row)
+        } else if provider == .silo {
+            // Silo resolves the profile's section, including library filters
+            // that aren't encoded in the section ID.
+            guard section.sectionType != "collection_posters" else { return nil }
+            source = .section
+        } else if section.sectionType == "continue_watching" || section.sectionType == "next_up" {
+            // One provider request can't reproduce the two merged lists.
+            guard !combined else { return nil }
+            if provider == .emby {
+                guard (try? EmbyConnection.id(section.id)) != nil else { return nil }
+            } else {
+                guard section.id == section.sectionType else { return nil }
+            }
+            source = .section
+        } else {
+            guard section.sectionType == section.id else { return nil }
+            let prefixes = provider == .emby ? ["latestmedia_", "latest-"] : ["latestmedia_"]
+            guard let prefix = prefixes.first(where: section.id.hasPrefix) else { return nil }
+            let parent = String(section.id.dropFirst(prefix.count))
+            if provider == .emby {
+                guard (try? EmbyConnection.id(parent)) != nil else { return nil }
+            } else {
+                guard (try? JellyfinConnection.id(parent)) != nil else { return nil }
+            }
+            source = .latest(parent: parent)
+        }
+        return Self(sectionId: section.id, sectionType: section.sectionType, title: section.title,
+                    seedItems: section.items, serverID: serverID, source: source)
+    }
+
+    func query(offset: Int, snapshot: String?) -> [String: String] {
+        let limit = 60
+        let provider = MediaServerProvider.forServerID(serverID)
+        switch source {
+        case .smart(let row):
+            return SmartHomeQuery.query(row, provider: provider, offset: offset, limit: limit, snapshot: snapshot)
+        case .latest(let parent):
+            let library = provider == .emby ? EmbyAdapter.numberID(parent) : JellyfinAdapter.numberID(parent)
+            var filters = CatalogFilterState.none
+            filters.sort = .addedAt
+            filters.order = .desc
+            return CatalogQueryBuilder.build(filters, libraryId: library, mediaType: .mixed, offset: offset,
+                                             limit: limit, snapshot: snapshot, includeTotal: false, provider: provider)
+        case .section:
+            var query = ["source": "section", "scope": "home", "section_id": sectionId,
+                         "offset": String(offset), "limit": String(limit)]
+            query["snapshot"] = snapshot
+            return query
+        }
+    }
+
+    func fetch(offset: Int, snapshot: String?) async throws -> SmartHomeQuery.Page {
+        let provider = MediaServerProvider.forServerID(serverID)
+        let auth = try await SmartHomeQuery.captureAuth(provider: provider)
+        guard auth.account.serverId == serverID else { throw CancellationError() }
+        if offset == 0, case .smart(let row) = source {
+            let libraries = try await VividAPI.shared.libraries(expectedAuth: auth)
+            try SmartHomeQuery.validate(row, provider: provider, libraries: libraries)
+        }
+        try Task.checkCancellation()
+        return try await SmartHomeQuery.page(query(offset: offset, snapshot: snapshot), auth: auth)
+    }
+}
+
+/// The titles behind one Home row. Page results never go back to Home.
 @Observable @MainActor
 final class HomeRowPageModel {
     let request: HomeRowPageRequest
@@ -33,17 +132,77 @@ final class HomeRowPageModel {
     private(set) var hasMore = true
     private(set) var error: ErrorState?
 
-    init(request: HomeRowPageRequest) {
-        self.request = request
-        self.items = request.seedItems
+    @ObservationIgnored private var offset = 0
+    @ObservationIgnored private var snapshot: String?
+    private let isCurrent: @MainActor () -> Bool
+    private let fetch: @MainActor (Int, String?) async throws -> SmartHomeQuery.Page
+
+    convenience init(request: HomeRowPageRequest) {
+        let profile = AuthService.shared.profileId
+        self.init(request: request, isCurrent: {
+            ServerRegistry.activeServerIDSnapshot == request.serverID && AuthService.shared.profileId == profile
+        }, fetch: request.fetch)
     }
 
-    /// Loads the first page, replacing the seed cards when it arrives.
-    func load() async {}
+    init(request: HomeRowPageRequest, isCurrent: @escaping @MainActor () -> Bool,
+         fetch: @escaping @MainActor (Int, String?) async throws -> SmartHomeQuery.Page) {
+        self.request = request
+        items = request.seedItems.filter { VividMediaType.isSupportedSectionItem($0.type) }
+        self.isCurrent = isCurrent
+        self.fetch = fetch
+    }
 
-    /// Loads the next page; does nothing while a load runs or nothing is left.
-    func loadMore() async {}
+    func load() async {
+        guard offset == 0 else { return }
+        await refresh()
+    }
 
-    /// Starts again from the first page (pull to refresh).
-    func refresh() async {}
+    func loadMore() async {
+        guard offset > 0, hasMore else { return }
+        await read(replacing: false)
+    }
+
+    func refresh() async {
+        await read(replacing: true)
+    }
+
+    private func read(replacing: Bool) async {
+        guard !isLoading, !Task.isCancelled, isCurrent() else { return }
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            var start = replacing ? 0 : offset
+            var cursor = replacing ? nil : snapshot
+            var seen = replacing ? Set<String>() : Set(items.map(\.contentId))
+            // A page of repeats or unsupported cards has no new last card
+            // to trigger another load. Look ahead as Home does, with a bound.
+            for _ in 0..<3 {
+                let page = try await fetch(start, cursor)
+                try Task.checkCancellation()
+                guard isCurrent() else { return }
+                guard let raw = page.items else { throw HTTPError.invalidResponse }
+                let added = raw.filter {
+                    VividMediaType.isSupportedSectionItem($0.type) && seen.insert($0.contentId).inserted
+                }
+                start += raw.count
+                cursor = cursor ?? page.snapshot
+                let more = !raw.isEmpty && page.hasMore == true
+                if added.isEmpty && more { continue }
+                if replacing { items = added } else { items.append(contentsOf: added) }
+                offset = start
+                snapshot = cursor
+                hasMore = more
+                error = nil
+                return
+            }
+            hasMore = false
+        } catch {
+            guard isCurrent(), !Task.isCancelled, !(error is CancellationError),
+                  (error as? URLError)?.code != .cancelled else { return }
+            if case HTTPError.requestIdentityChanged = error { return }
+            if case HTTPError.network(let underlying) = error, (underlying as? URLError)?.code == .cancelled { return }
+            hasMore = false
+            self.error = items.isEmpty ? ErrorState(error) : nil
+        }
+    }
 }

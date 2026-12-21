@@ -475,6 +475,14 @@ Vivid's interface settings (the `ui.*` and `nav.*` keys, such as the top menu, c
 Silo shares those keys between every client of a device family, so reading them would let a menu or card size saved in Silo's own apps change Vivid's tabs and cards.
 Vivid never reads or writes them on the server.
 Home shows Silo's rows, but Vivid saves the order rows are first shown in, so reordering Home on the Silo server doesn't move them; new rows join the end.
+
+[See All](../server-connections.md#see-all-on-home) uses the Silo catalogue with `source=section`, `scope=home` and the section ID, so the server applies the profile's row settings, including the library for Recently Added.
+The Home endpoint's `item_limit` can only shorten a row.
+Silo v2 pages query results directly, so a random row can change and a row that hides watched titles on Home can include them here.
+For rows built by a section fetcher, including Continue Watching and Next Up, current Silo v2 servers list up to 200 titles and some return fewer.
+Older servers may not return titles for these rows.
+Rows of collection cards have no title list to open.
+
 Metadata language stays a Silo profile setting, because Silo translates overviews on the server.
 Vivid doesn't offer Silo's on-view description translation or ask the server whether it's enabled, so a description shows in the language the server returns.
 Emby and Jellyfin have their own adapters.

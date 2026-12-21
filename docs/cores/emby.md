@@ -144,6 +144,12 @@ Optimised builds before iOS/iPadOS 0.14.3 (51) and tvOS 0.14.3 (49) filed every 
 Native library-ID mappings are reused for five minutes and the server version for ten, partitioned by server, Emby user and login epoch.
 The collection list timings in the Collections row are the only measurements recorded for these Emby changes, and they are single simulator runs.
 
+[See All](../server-connections.md#see-all-on-home) opens a library's Latest row in date added order, newest first, when the row identifies its parent library.
+For separate Continue Watching and Next Up rows, Vivid sends `StartIndex` and `Limit` with the same fields and options as Home.
+Before Emby 4.10.0.4, it reads the user's Home settings to choose `IncludeNextUp` for Resume and keeps `LegacyNextUp` on for Next Up.
+On newer servers it pages the original Home section by ID.
+Other server-defined rows and the combined playback row have no See All.
+
 Continue Watching and Next Up name the episode beneath the series title, after its unpadded season and episode number, as in `S1 E3 · Episode title`.
 An episode missing either number keeps whichever it has, as in `S1 · Episode title` or `E3 · Episode title`.
 Partly watched cards use the same white progress bar along the artwork's bottom edge as episode cards on series details.

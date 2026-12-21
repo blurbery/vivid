@@ -249,8 +249,8 @@ actor VividAPI {
 
     // MARK: - Libraries
 
-    func libraries() async throws -> LibrariesResponse {
-        let libraries: [Library] = try await http.get("/api/v1/user/libraries")
+    func libraries(expectedAuth: CapturedOrdinaryRequestAuth? = nil) async throws -> LibrariesResponse {
+        let libraries: [Library] = try await http.get("/api/v1/user/libraries", expectedAuth: expectedAuth)
         return LibrariesResponse(libraries: libraries)
     }
 

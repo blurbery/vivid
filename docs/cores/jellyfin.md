@@ -291,6 +291,11 @@ A row Home has never shown is left empty instead, so one library the server can'
 Home also still fails when every row fails, the library list or user settings can't be read, or a failure isn't about one row: no connection, a timeout, rate limiting (HTTP 408 or 429), a cancelled load, or a changed or ended sign-in.
 Updates still depend on the Jellyfin server completing its library scan and returning current data.
 
+[See All](../server-connections.md#see-all-on-home) opens a Latest row's parent library in date added order, newest first.
+It pages separate Continue Watching and Next Up rows through `/UserItems/Resume` and `/Shows/NextUp` with `StartIndex` and `Limit`.
+Both keep Home's video filter and fields, and Next Up keeps `EnableResumable=false`.
+The combined row has no See All.
+
 Home supports a Jellyfin-specific option to combine Continue Watching and Next Up.
 The shared Apple TV 12-row cap applies after combining rows.
 Spotlight presents the combined Continue Watching choice too, interleaving resume and Next Up items within its ten-slide limit. iPhone, iPad and Apple TV support eight saved server-account cards.

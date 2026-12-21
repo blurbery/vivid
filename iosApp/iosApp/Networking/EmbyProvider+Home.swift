@@ -123,7 +123,7 @@ extension EmbyAdapter {
         return ["sections": try await fetchHomeSections(requests)]
     }
 
-    func legacyHome() async throws -> [String: Any] {
+    private func legacyHomeTypes() async throws -> [String] {
         let settings: [String: Any]
         do {
             settings = try await connection.object("GET", "/usersettings/\(userID)")
@@ -134,17 +134,17 @@ extension EmbyAdapter {
             settings = response["CustomPrefs"] as? [String: Any] ?? [:]
         }
 
-        let types = Self.legacyHomeSectionTypes(settings: settings)
+        return Self.legacyHomeSectionTypes(settings: settings)
+    }
+
+    func legacyHome() async throws -> [String: Any] {
+        let types = try await legacyHomeTypes()
         var requests: [HomeSectionRequest] = []
         for type in types {
             switch type {
             case "resume":
-                let query = [
-                    "Limit": "20", "Fields": Self.homeFields, "MediaTypes": "Video",
-                    "IncludeNextUp": types.contains("nextup") ? "false" : "true",
-                ]
                 requests.append(HomeSectionRequest(section: section("continue_watching", String(localized: "Continue Watching"), [:])) {
-                    try await items("/Users/\(userID)/Items/Resume", query: query)
+                    try await resume(types: types)
                 })
             case "nextup":
                 requests.append(HomeSectionRequest(section: section("next_up", String(localized: "Next Up"), [:])) {
@@ -202,8 +202,35 @@ extension EmbyAdapter {
         return try convert(latest as? [[String: Any]] ?? [])
     }
 
-    private func nextUp() async throws -> [String: Any] {
-        try await items("/Shows/NextUp", query: ["Limit": "20", "Fields": Self.homeFields, "LegacyNextUp": "true"])
+    private func resume(types: [String], offset: String? = nil, limit: String = "20") async throws -> [String: Any] {
+        var query = [
+            "Limit": limit, "Fields": Self.homeFields, "MediaTypes": "Video",
+            "IncludeNextUp": types.contains("nextup") ? "false" : "true",
+        ]
+        query["StartIndex"] = offset
+        return try await items("/Users/\(userID)/Items/Resume", query: query)
+    }
+
+    private func nextUp(offset: String? = nil, limit: String = "20") async throws -> [String: Any] {
+        var query = ["Limit": limit, "Fields": Self.homeFields, "LegacyNextUp": "true"]
+        query["StartIndex"] = offset
+        return try await items("/Shows/NextUp", query: query)
+    }
+
+    func homePage(id: String, offset: String, limit: String) async throws -> [String: Any] {
+        if Self.usesServerHomeSections(version: try await serverVersion()) {
+            return try await items("/Users/\(userID)/Sections/\(EmbyConnection.id(id))/Items", query: [
+                "StartIndex": offset, "Limit": limit, "Fields": Self.homeFields,
+            ])
+        }
+        switch id {
+        case "continue_watching":
+            return try await resume(types: legacyHomeTypes(), offset: offset, limit: limit)
+        case "next_up":
+            return try await nextUp(offset: offset, limit: limit)
+        default:
+            throw EmbyError.unsupportedFeature
+        }
     }
 
     private func fetchHomeSections(_ requests: [HomeSectionRequest]) async throws -> [[String: Any]] {
