@@ -639,18 +639,26 @@ extension TVItemDetailView {
         }
         clearNextUpPicks()
         await TVDetailPlaybackRules.loadSeasonNextUp(episodeId, requests: viewModel.requests) {
+            let previousFile = nextUpVersion?.fileId
             nextUp = $0
-            reconcileNextUpPicks()
+            reconcileNextUpPicks(previousFile: previousFile)
         }
     }
 
     /// Fresh details can replace the cached ones the viewer picked from.
     /// A file pick the new details don't have is dropped with its tracks,
-    /// so Play never asks for a file the page no longer shows.
-    private func reconcileNextUpPicks() {
+    /// so Play never asks for a file the page no longer shows. Track picks
+    /// are numbers within one file, so they're dropped whenever the file
+    /// that would play changes.
+    private func reconcileNextUpPicks(previousFile: Int?) {
         let versions = nextUp.detail?.versions ?? []
         if let file = viewModel.preferredNextUpFileId, !versions.contains(where: { $0.fileId == file }) {
             clearNextUpPicks()
+            return
+        }
+        if nextUpVersion?.fileId != previousFile {
+            viewModel.preferredNextUpAudioTrackIndex = nil
+            viewModel.preferredNextUpSubtitleTrackIndex = nil
             return
         }
         viewModel.preferredNextUpAudioTrackIndex = sanitisedNextUpAudio(
