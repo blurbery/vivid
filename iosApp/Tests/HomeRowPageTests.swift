@@ -344,12 +344,12 @@ final class HomeRowPageTests: XCTestCase {
         let model = HomeRowPageModel(request: request, isCurrent: { true }, fetch: pages.fetch)
         await model.load()
         XCTAssertEqual(model.items.map(\.contentId), ["r1", "r2"])
+        // Continue Watching ends on this page, so Next Up's first page joins
+        // it. Next Up repeats r3 from Continue Watching; it shows once.
         await model.loadMore()
-        XCTAssertEqual(model.items.map(\.contentId), ["r1", "r2", "r3"])
+        XCTAssertEqual(model.items.map(\.contentId), ["r1", "r2", "r3", "n1"])
         XCTAssertTrue(model.hasMore)
         await model.loadMore()
-        await model.loadMore()
-        // Next Up repeats r3 from Continue Watching; it shows once.
         XCTAssertEqual(model.items.map(\.contentId), ["r1", "r2", "r3", "n1", "n2"])
         XCTAssertFalse(model.hasMore)
         XCTAssertEqual(calls, ["resume-row@0", "resume-row@2", "next_up@0", "next_up@2"])
@@ -409,9 +409,10 @@ final class HomeRowPageTests: XCTestCase {
         }
         _ = try await pages.fetch(offset: 60, snapshot: nil)
         // The model threw that page away, so it asks for offset 60 again.
-        _ = try await pages.fetch(offset: 60, snapshot: nil)
-        _ = try await pages.fetch(offset: 61, snapshot: nil)
-        XCTAssertEqual(calls, ["resume@60", "resume@60", "next_up@0"])
+        let page = try await pages.fetch(offset: 60, snapshot: nil)
+        XCTAssertEqual(page.items?.map(\.contentId), ["r60", "next_up0"])
+        _ = try await pages.fetch(offset: 62, snapshot: nil)
+        XCTAssertEqual(calls, ["resume@60", "next_up@0", "resume@60", "next_up@0", "next_up@1"])
     }
 
     func testARefreshThatComesBackEmptyEmptiesTheLoadedPage() async throws {

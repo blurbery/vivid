@@ -201,8 +201,11 @@ final class HomeRowCombinedPages {
             let count = page.items?.count ?? 0
             if count > 0, page.hasMore == true { return page }
             nextUpStart = offset + count
-            // More follows in Next Up, even when Continue Watching is done.
-            if count > 0 { return .init(items: page.items, hasMore: true, snapshot: nil) }
+            // Continue Watching ended here, so Next Up's first page joins it.
+            // The row's own Next Up cards then stay on screen instead of
+            // leaving until the next page.
+            let next = try await fetchSection("next_up", 0)
+            return .init(items: (page.items ?? []) + (next.items ?? []), hasMore: next.hasMore, snapshot: nil)
         }
         return try await fetchSection(nextUpID, offset - (nextUpStart ?? 0))
     }
