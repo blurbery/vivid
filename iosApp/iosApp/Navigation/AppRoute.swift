@@ -26,6 +26,8 @@ enum Route: Hashable {
     case offlineDownloadDetail(downloadId: String)
     case tvLibraryGrid(libraryId: Int, libraryName: String, libraryType: String, filter: TVLibraryFilterPayload, subtitle: String?)
     case studioNetwork(brandId: String)
+    /// Every title behind one Home row (See All).
+    case homeRow(HomeRowPageRequest)
 
     /// The case name, as diagnostics breadcrumbs report it.
     var diagnosticsName: String {
@@ -54,6 +56,7 @@ enum Route: Hashable {
         case .offlineDownloadDetail: "offlineDownloadDetail"
         case .tvLibraryGrid: "tvLibraryGrid"
         case .studioNetwork: "studioNetwork"
+        case .homeRow: "homeRow"
         }
     }
 }
