@@ -2,25 +2,46 @@ import SwiftUI
 
 #if os(tvOS)
 /// One optimistic list change. A reused card or a newer tap supersedes the
-/// request, even if the new value happens to be the same.
+/// request, even if the new value happens to be the same. A failed change
+/// falls back to the last value the server accepted, else the card's own.
 struct LandscapeListToggle {
     struct Change {
         let id = UUID()
         let contentId: String
         let value: Bool
+        let order: Int
     }
 
     private var current: Change?
+    private var accepted: Change?
+    private var nextOrder = 0
 
     func value(for contentId: String, serverValue: Bool) -> Bool {
-        guard let current, current.contentId == contentId else { return serverValue }
-        return current.value
+        if let current, current.contentId == contentId { return current.value }
+        if let accepted, accepted.contentId == contentId { return accepted.value }
+        return serverValue
+    }
+
+    /// The last value the server accepted, ignoring a change still on its
+    /// way, so the other list's save never publishes a pending value.
+    func confirmedValue(for contentId: String, serverValue: Bool) -> Bool {
+        if let accepted, accepted.contentId == contentId { return accepted.value }
+        return serverValue
     }
 
     mutating func toggle(for contentId: String, serverValue: Bool) -> Change {
-        let change = Change(contentId: contentId, value: !value(for: contentId, serverValue: serverValue))
+        nextOrder += 1
+        let change = Change(contentId: contentId, value: !value(for: contentId, serverValue: serverValue),
+                            order: nextOrder)
         current = change
         return change
+    }
+
+    /// The server saved the change. A reply to an older tap never replaces
+    /// a newer accepted value.
+    mutating func confirm(_ change: Change) {
+        if let accepted, accepted.contentId == change.contentId, accepted.order > change.order { return }
+        accepted = change
     }
 
     mutating func rollback(_ change: Change) {
@@ -294,22 +315,26 @@ struct EpisodeThumbCard: View {
             inWatchlist: watchlistToggle.value(for: id, serverValue: state.inWatchlist),
             onToggleFavorite: {
                 let change = favoriteToggle.toggle(for: id, serverValue: state.isFavorite)
-                let watchlist = watchlistToggle.value(for: id, serverValue: state.inWatchlist)
+                let watchlist = watchlistToggle.confirmedValue(for: id, serverValue: state.inWatchlist)
                 Task {
+                    // The save belongs to this profile: a switch before it
+                    // finishes keeps it out of the next profile's cache.
+                    let auth = await TokenStore.shared.captureOrdinaryRequestAuth()
                     let saved = await PersonalListSync.setFavorite(
-                        contentId: id, isFavorite: change.value, inWatchlist: watchlist
+                        contentId: id, isFavorite: change.value, inWatchlist: watchlist, expectedAuth: auth
                     )
-                    if !saved { favoriteToggle.rollback(change) }
+                    if saved { favoriteToggle.confirm(change) } else { favoriteToggle.rollback(change) }
                 }
             },
             onToggleWatchlist: {
                 let change = watchlistToggle.toggle(for: id, serverValue: state.inWatchlist)
-                let favorite = favoriteToggle.value(for: id, serverValue: state.isFavorite)
+                let favorite = favoriteToggle.confirmedValue(for: id, serverValue: state.isFavorite)
                 Task {
+                    let auth = await TokenStore.shared.captureOrdinaryRequestAuth()
                     let saved = await PersonalListSync.setWatchlist(
-                        contentId: id, isFavorite: favorite, inWatchlist: change.value
+                        contentId: id, isFavorite: favorite, inWatchlist: change.value, expectedAuth: auth
                     )
-                    if !saved { watchlistToggle.rollback(change) }
+                    if saved { watchlistToggle.confirm(change) } else { watchlistToggle.rollback(change) }
                 }
             }
         )

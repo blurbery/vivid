@@ -25,6 +25,32 @@ final class HomeRowPageTests: XCTestCase {
         }
     }
 
+    /// Saved to true, then a failed change back to false: the card shows the
+    /// saved true, not the value it loaded with.
+    func testLandscapeFailureRestoresTheLastSavedValue() {
+        var toggle = LandscapeListToggle()
+        let add = toggle.toggle(for: "episode", serverValue: false)
+        toggle.confirm(add)
+        let remove = toggle.toggle(for: "episode", serverValue: false)
+        XCTAssertFalse(toggle.value(for: "episode", serverValue: false))
+        toggle.rollback(remove)
+        XCTAssertTrue(toggle.value(for: "episode", serverValue: false))
+
+        // The other list's save only ever publishes a confirmed value.
+        var pending = LandscapeListToggle()
+        _ = pending.toggle(for: "episode", serverValue: false)
+        XCTAssertTrue(pending.value(for: "episode", serverValue: false))
+        XCTAssertFalse(pending.confirmedValue(for: "episode", serverValue: false))
+
+        // An older tap's late success doesn't replace a newer saved value.
+        var ordered = LandscapeListToggle()
+        let first = ordered.toggle(for: "episode", serverValue: false)
+        let second = ordered.toggle(for: "episode", serverValue: false)
+        ordered.confirm(second)
+        ordered.confirm(first)
+        XCTAssertFalse(ordered.value(for: "episode", serverValue: false))
+    }
+
     func testLateLandscapeFailureCannotUndoANewerTapOrAnotherItemsChange() {
         var toggle = LandscapeListToggle()
         let original = toggle.toggle(for: "first", serverValue: false)

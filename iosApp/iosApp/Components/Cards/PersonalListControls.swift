@@ -45,12 +45,21 @@ extension View {
 /// value, so when two changes to one item overlap the later keeps the earlier.
 @MainActor
 enum PersonalListSync {
-    static func setFavorite(contentId: String, isFavorite: Bool, inWatchlist: Bool) async -> Bool {
+    /// With `expectedAuth`, the cached copy is only written while that
+    /// profile is still the one in use.
+    static func setFavorite(contentId: String, isFavorite: Bool, inWatchlist: Bool,
+                            expectedAuth: CapturedOrdinaryRequestAuth? = nil) async -> Bool {
+        let scope = VividCacheScope.current
         do {
             try await VividAPI.shared.toggleFavorite(contentId: contentId, isFavorite: isFavorite)
+            if let expectedAuth,
+               await TokenStore.shared.currentOrdinaryRequestAuth(matchingIdentityOf: expectedAuth) == nil {
+                return false
+            }
         } catch {
             return false
         }
+        if expectedAuth != nil, scope == nil || scope != VividCacheScope.current { return false }
         let cached = cachedState(contentId)
         store(UserItemState(isFavorite: isFavorite, inWatchlist: cached?.inWatchlist ?? inWatchlist), for: contentId)
         return true
