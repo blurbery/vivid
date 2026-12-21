@@ -1,5 +1,9 @@
 import XCTest
+#if os(tvOS)
+@testable import VividTV
+#else
 @testable import Vivid
+#endif
 
 @MainActor
 final class HomeRowPageTests: XCTestCase {
@@ -175,18 +179,75 @@ final class HomeRowPageTests: XCTestCase {
         XCTAssertNil(model.error)
     }
 
-    func testFailureKeepsVisibleCardsAndOnlyReportsAnEmptyPage() async throws {
+    func testAFailureKeepsTheCardsAndRetriesTheSameRequest() async throws {
         for count in [0, 1] {
             let request = HomeRowPageRequest(sectionId: "a", sectionType: "next_up", title: "A",
                                              seedItems: try row("a", count: count).items)
-            let model = HomeRowPageModel(request: request, isCurrent: { true }) { _, _ in
-                throw URLError(.timedOut)
+            var fails = true
+            var starts: [Int] = []
+            let model = HomeRowPageModel(request: request, isCurrent: { true }) { start, _ in
+                starts.append(start)
+                if fails { throw URLError(.timedOut) }
+                return try .init(items: [self.item("loaded")], hasMore: false, snapshot: nil)
             }
             await model.load()
-            XCTAssertFalse(model.hasMore)
             XCTAssertEqual(model.items, request.seedItems)
-            XCTAssertEqual(model.error != nil, count == 0)
+            XCTAssertNotNil(model.error)
+            // A failure isn't the end of the list.
+            XCTAssertTrue(model.hasMore)
+            fails = false
+            await model.retry()
+            XCTAssertEqual(model.items.map(\.contentId), ["loaded"])
+            XCTAssertNil(model.error)
+            XCTAssertEqual(starts, [0, 0])
         }
+    }
+
+    func testAFailedNextPageKeepsItsPlaceForTheRetry() async throws {
+        let request = HomeRowPageRequest(sectionId: "a", sectionType: "trending", title: "A", seedItems: [])
+        var fails = false
+        var starts: [Int] = []
+        let model = HomeRowPageModel(request: request, isCurrent: { true }) { start, _ in
+            starts.append(start)
+            if fails { throw URLError(.timedOut) }
+            return try .init(items: [self.item("p\(start)")], hasMore: start == 0, snapshot: nil)
+        }
+        await model.load()
+        fails = true
+        await model.loadMore()
+        XCTAssertEqual(model.items.map(\.contentId), ["p0"])
+        XCTAssertNotNil(model.error)
+        XCTAssertTrue(model.hasMore)
+        // Paging waits for the retry rather than asking again by itself.
+        await model.loadMore()
+        XCTAssertEqual(starts, [0, 1])
+        fails = false
+        await model.retry()
+        XCTAssertEqual(model.items.map(\.contentId), ["p0", "p1"])
+        XCTAssertNil(model.error)
+        XCTAssertEqual(starts, [0, 1, 1])
+    }
+
+    func testARefreshAskedForDuringPagingRunsWhenItEnds() async throws {
+        let request = HomeRowPageRequest(sectionId: "a", sectionType: "continue_watching", title: "A", seedItems: [])
+        var starts: [Int] = []
+        var refreshed: Bool?
+        weak var loading: HomeRowPageModel?
+        let model = HomeRowPageModel(request: request, isCurrent: { true }) { start, _ in
+            starts.append(start)
+            if start == 1, refreshed == nil {
+                refreshed = try await XCTUnwrap(loading).refresh()
+            }
+            return try .init(items: [self.item(starts.count > 2 ? "fresh" : "p\(start)")],
+                             hasMore: start == 0 && starts.count == 1, snapshot: nil)
+        }
+        loading = model
+        await model.load()
+        await model.loadMore()
+        // The refresh waited for the page, then replaced the list.
+        XCTAssertEqual(refreshed, false)
+        XCTAssertEqual(starts, [0, 1, 0])
+        XCTAssertEqual(model.items.map(\.contentId), ["fresh"])
     }
 
     func testTheFirstPageKeepsTheRowsOwnCardsButARefreshDoesNot() async throws {
@@ -261,6 +322,35 @@ final class HomeRowPageTests: XCTestCase {
         XCTAssertEqual(model.items, request.seedItems)
         XCTAssertFalse(model.hasMore)
         XCTAssertNil(model.error)
+    }
+
+    func testAnEmptyRefreshAfterAnEmptyFirstPageEmptiesThePage() async throws {
+        let request = HomeRowPageRequest(sectionId: "a", sectionType: "trending", title: "A",
+                                         seedItems: try row("a", count: 2).items)
+        let model = HomeRowPageModel(request: request, isCurrent: { true }) { _, _ in
+            .init(items: [], hasMore: false, snapshot: nil)
+        }
+        await model.load()
+        XCTAssertEqual(model.items, request.seedItems)
+        let replaced = await model.refresh()
+        XCTAssertTrue(replaced)
+        XCTAssertEqual(model.items, [])
+    }
+
+    func testTheMergedRowRetriesContinueWatchingAfterADiscardedPage() async throws {
+        var calls: [String] = []
+        let pages = HomeRowCombinedPages(resumeID: "resume") { section, offset in
+            calls.append("\(section)@\(offset)")
+            if section == "resume", offset == 60 {
+                return try .init(items: [self.item("r60")], hasMore: false, snapshot: nil)
+            }
+            return try .init(items: [self.item("\(section)\(offset)")], hasMore: true, snapshot: nil)
+        }
+        _ = try await pages.fetch(offset: 60, snapshot: nil)
+        // The model threw that page away, so it asks for offset 60 again.
+        _ = try await pages.fetch(offset: 60, snapshot: nil)
+        _ = try await pages.fetch(offset: 61, snapshot: nil)
+        XCTAssertEqual(calls, ["resume@60", "resume@60", "next_up@0"])
     }
 
     func testARefreshThatComesBackEmptyEmptiesTheLoadedPage() async throws {

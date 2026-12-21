@@ -51,8 +51,12 @@ struct TVHomeRowPage: View {
                 // Only after playback, so marking a title here keeps the grid.
                 guard loaded, isPlaybackRow else { return }
                 Task {
-                    await model.refresh()
-                    if model.error == nil { removed = [] }
+                    // Only a page the server replaced drops the titles hidden here.
+                    if await model.refresh() {
+                        removed = []
+                        // The list starts over, so the next page end must fire again.
+                        nearEndCount = nil
+                    }
                 }
             }
             .task(id: loaded ? pageEnd : nil) {
@@ -145,8 +149,11 @@ struct TVHomeRowPage: View {
     private func errorPanel(_ error: ErrorState) -> some View {
         ErrorView(state: error) {
             Task {
-                if loaded { await model.loadMore() }
-                else { await load() }
+                // Asks again for the page or refresh that failed.
+                await model.retry()
+                guard !Task.isCancelled, model.error == nil else { return }
+                loaded = true
+                nearEndCount = nil
             }
         }
     }
