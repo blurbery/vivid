@@ -14,21 +14,26 @@ import Observation
 final class ServerNextUpMode {
     static let shared = ServerNextUpMode()
 
+    private var answer: (identity: String, combines: Bool)?
+    /// Only the latest read may answer, so a slow reply for another profile
+    /// can't land after a newer one.
+    @ObservationIgnored private var generation = 0
+
     /// Nil until the server answers for the current server and profile.
-    private(set) var serverCombines: Bool?
+    var serverCombines: Bool? {
+        guard let answer, answer.identity == Self.currentIdentity else { return nil }
+        return answer.combines
+    }
 
-    @ObservationIgnored private var identity: String?
-
-    private var currentIdentity: String {
+    /// The server and profile a Settings page should read again for.
+    static var currentIdentity: String {
         "\(ServerRegistry.activeServerIDSnapshot ?? "")|\(AuthService.shared.profileId ?? "")"
     }
 
     func refresh() async {
-        let requested = currentIdentity
-        if identity != requested {
-            identity = requested
-            serverCombines = nil
-        }
+        generation += 1
+        let request = generation
+        let requested = Self.currentIdentity
         do {
             let combines: Bool
             switch MediaServerProvider.active {
@@ -40,8 +45,8 @@ final class ServerNextUpMode {
             default:
                 combines = false
             }
-            guard currentIdentity == requested else { return }
-            serverCombines = combines
+            guard request == generation, Self.currentIdentity == requested else { return }
+            answer = (requested, combines)
         } catch {
             // Unknown: Vivid's own switch stays available.
         }

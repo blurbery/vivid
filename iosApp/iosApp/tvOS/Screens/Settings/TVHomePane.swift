@@ -91,7 +91,7 @@ extension TVSettingsView {
                 sections.refresh()
                 collections.refresh()
             }
-            .task(id: registry.activeServerId) { await nextUp.refresh() }
+            .task(id: "\(registry.activeServerId ?? "")|\(ServerNextUpMode.currentIdentity)") { await nextUp.refresh() }
         }
     }
 }

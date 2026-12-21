@@ -19,6 +19,15 @@ struct HomeRowPageRequest: Hashable {
         case combined(nextUp: String)
     }
 
+    /// Whether `section` stopped short of what the server has: it reached its
+    /// limit (20 on Emby and Jellyfin and for saved rows, which set none), or
+    /// the server reports more titles than it sent.
+    nonisolated static func isCutOff(_ section: ResolvedSection, provider: MediaServerProvider) -> Bool {
+        let count = section.items.count
+        let limit = section.itemLimit ?? (section.sectionType == "smart" || provider.usesNativeUser ? 20 : 0)
+        return (limit > 0 && count >= limit) || (section.totalCount ?? 0) > count
+    }
+
     init(sectionId: String, sectionType: String, title: String, seedItems: [SectionItem],
          serverID: String? = nil, source: Source = .section) {
         self.sectionId = sectionId
@@ -39,29 +48,21 @@ extension HomeRowPageRequest {
         if section.sectionType == "smart" {
             return make(for: section, serverID: serverID, smartRows: HomeSectionPreferences.shared.smartRows)
         }
-        if section.sectionType == "continue_watching" || section.sectionType == "next_up" {
-            let layout = HomeSectionPreferences.shared
-            // Silo's Next Up section has its own ID; Emby and Jellyfin's
-            // adapters find theirs by type.
-            let nextUp = provider == .silo ? layout.serverSectionID(ofType: "next_up") : "next_up"
-            return make(for: section, serverID: serverID, combined: layout.combinesNextUp(for: provider), nextUpID: nextUp)
-        }
         return make(for: section, serverID: serverID)
     }
 
     static func make(
-        for section: ResolvedSection, serverID: String?, combined: Bool = false, nextUpID: String? = "next_up",
-        smartRows: [SmartHomeRow] = []
+        for section: ResolvedSection, serverID: String?, smartRows: [SmartHomeRow] = []
     ) -> HomeRowPageRequest? {
-        let count = section.items.count
         let provider = MediaServerProvider.forServerID(serverID)
-        let smart = section.sectionType == "smart"
-        // A merged row has no limit of its own; its parts each had 20.
-        let limit = section.itemLimit ?? (smart || provider.usesNativeUser || combined ? 20 : 0)
-        guard count > 0, !section.id.isEmpty, !section.sectionType.isEmpty,
-              (limit > 0 && count >= limit) || (section.totalCount ?? 0) > count else { return nil }
+        let merged = section.mergedFrom
+        // A merged row has no limit of its own, so it goes by its parts.
+        guard !section.items.isEmpty, !section.id.isEmpty, !section.sectionType.isEmpty,
+              merged?.cutOff ?? isCutOff(section, provider: provider) else { return nil }
 
+        var sectionId = section.id
         let source: Source
+        let smart = section.sectionType == "smart"
         if smart {
             guard section.id.hasPrefix("smart:"), let row = smartRows.first(where: { $0.id == section.id }),
                   SmartHomeQuery.supports(row, provider: provider) else { return nil }
@@ -70,9 +71,16 @@ extension HomeRowPageRequest {
             // Silo resolves the profile's section, including library filters
             // that aren't encoded in the section ID.
             guard section.sectionType != "collection_posters" else { return nil }
-            if combined, section.sectionType == "continue_watching", let nextUpID {
-                source = .combined(nextUp: nextUpID)
-            } else {
+            switch (merged?.resume, merged?.nextUp) {
+            case let (resume?, nextUp?):
+                sectionId = resume
+                source = .combined(nextUp: nextUp)
+            case let (nil, nextUp?):
+                // No Continue Watching row came back, so the merged row is
+                // Next Up's titles alone.
+                sectionId = nextUp
+                source = .section
+            default:
                 source = .section
             }
         } else if section.sectionType == "continue_watching" || section.sectionType == "next_up" {
@@ -81,9 +89,9 @@ extension HomeRowPageRequest {
             } else {
                 guard section.id == section.sectionType else { return nil }
             }
-            // Home merges the two rows into one Continue Watching row.
-            if combined {
-                guard section.sectionType == "continue_watching" else { return nil }
+            // Emby and Jellyfin's adapters find each half by type, so a
+            // missing Continue Watching row just pages empty.
+            if merged != nil {
                 source = .combined(nextUp: "next_up")
             } else {
                 source = .section
@@ -98,7 +106,7 @@ extension HomeRowPageRequest {
         } else {
             return nil
         }
-        return Self(sectionId: section.id, sectionType: section.sectionType, title: section.title,
+        return Self(sectionId: sectionId, sectionType: section.sectionType, title: section.title,
                     seedItems: section.items, serverID: serverID, source: source)
     }
 

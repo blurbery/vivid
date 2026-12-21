@@ -82,10 +82,11 @@ final class HomeRowPageTests: XCTestCase {
                 XCTAssertNotNil(HomeRowPageRequest.make(for: try row(id, count: 10, total: 11), serverID: server))
                 XCTAssertEqual(try HomeRowPageRequest.make(for: row(id), serverID: server)?.source, .section)
             }
-            // Merged, Home shows one Continue Watching row.
-            let merged = try XCTUnwrap(HomeRowPageRequest.make(for: row("continue_watching"), serverID: server, combined: true))
+            // Merged, Home shows one Continue Watching row built from both.
+            let rows = [try row("continue_watching", count: 3), try row("next_up", type: "next_up", count: 20)]
+            let home = HomeSectionPreferences.combinedSections(rows, enabled: true, provider: server == "emby:1" ? .emby : .jellyfin)
+            let merged = try XCTUnwrap(HomeRowPageRequest.make(for: XCTUnwrap(home.first), serverID: server))
             XCTAssertEqual(merged.source, .combined(nextUp: "next_up"))
-            XCTAssertNil(HomeRowPageRequest.make(for: try row("next_up"), serverID: server, combined: true))
         }
         let modern = try row("server-row", type: "continue_watching")
         XCTAssertNotNil(HomeRowPageRequest.make(for: modern, serverID: "emby:1"))
@@ -94,18 +95,36 @@ final class HomeRowPageTests: XCTestCase {
 
     func testSilosMergedRowPagesItsOwnSections() throws {
         // Vivid merges Silo's rows only when Silo keeps them separate, and
-        // pages Silo's own Next Up section after Continue Watching.
-        let merged = try row("silo-resume", type: "continue_watching")
-        let request = try XCTUnwrap(HomeRowPageRequest.make(
-            for: merged, serverID: "silo", combined: true, nextUpID: "silo-next"
-        ))
+        // pages Silo's own sections by their IDs.
+        let resume = try row("silo-resume", type: "continue_watching", count: 4, limit: 4)
+        let nextUp = try row("silo-next", type: "next_up", count: 3, limit: 10)
+        let merged = try XCTUnwrap(HomeSectionPreferences.combinedSections([resume, nextUp], enabled: true, provider: .silo).first)
+        let request = try XCTUnwrap(HomeRowPageRequest.make(for: merged, serverID: "silo"))
+        // Continue Watching filled its own limit of 4, so the merged row is cut off.
+        XCTAssertEqual(request.sectionId, "silo-resume")
         XCTAssertEqual(request.source, .combined(nextUp: "silo-next"))
-        XCTAssertEqual(request.query(section: "silo-next", offset: 0, snapshot: nil)["section_id"], "silo-next")
-        // Without a Next Up section there is nothing to merge.
-        XCTAssertEqual(try HomeRowPageRequest.make(for: merged, serverID: "silo", combined: true, nextUpID: nil)?.source,
-                       .section)
-        XCTAssertEqual(try HomeRowPageRequest.make(for: row("silo-next", type: "next_up"), serverID: "silo",
-                                                   combined: true, nextUpID: "silo-next")?.source, .section)
+
+        // No Continue Watching row: the merged row is Next Up alone.
+        let fullNextUp = try row("silo-next", type: "next_up", count: 10, limit: 10)
+        let alone = try XCTUnwrap(HomeSectionPreferences.combinedSections([fullNextUp], enabled: true, provider: .silo).first)
+        let nextOnly = try XCTUnwrap(HomeRowPageRequest.make(for: alone, serverID: "silo"))
+        XCTAssertEqual(nextOnly.sectionId, "silo-next")
+        XCTAssertEqual(nextOnly.source, .section)
+
+        // Neither part was cut off.
+        let short = HomeSectionPreferences.combinedSections(
+            [try row("silo-resume", type: "continue_watching", count: 2, limit: 4), nextUp], enabled: true, provider: .silo
+        )
+        XCTAssertNil(HomeRowPageRequest.make(for: try XCTUnwrap(short.first), serverID: "silo"))
+    }
+
+    func testWithoutANextUpRowNothingIsMerged() throws {
+        // The server already folds Next Up in, so a stale switch changes nothing.
+        let resume = try row("silo-resume", type: "continue_watching", count: 4, limit: 4)
+        XCTAssertEqual(HomeSectionPreferences.combinedSections([resume], enabled: true, provider: .silo), [resume])
+        XCTAssertTrue(EmbyAdapter.mergesNextUp(["smalllibrarytiles", "resume", "latestmedia"]))
+        XCTAssertFalse(EmbyAdapter.mergesNextUp(["resume", "nextup"]))
+        XCTAssertFalse(EmbyAdapter.mergesNextUp(["latestmedia"]))
     }
 
     func testSiloSectionsUseTheProfilesCatalogueWindow() throws {

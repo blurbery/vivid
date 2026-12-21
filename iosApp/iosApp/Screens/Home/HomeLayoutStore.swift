@@ -30,11 +30,6 @@ final class HomeSectionPreferences {
         }
     }
 
-    /// The first row of `type` the server sent, before Vivid merges rows.
-    func serverSectionID(ofType type: String) -> String? {
-        rememberedRows.first { $0.sectionType == type }?.id
-    }
-
     private let defaults: SharedDefaults
     private let storageKey: @MainActor () -> String?
     @ObservationIgnored private var loadedKey: String?
@@ -450,7 +445,9 @@ final class HomeSectionPreferences {
             if section.sectionType == "continue_watching", firstResume == nil { firstResume = index }
             if section.sectionType == "next_up", firstNextUp == nil { firstNextUp = index }
         }
-        guard let anchorIndex = firstResume ?? firstNextUp else { return sections }
+        // Without a Next Up row there is nothing to merge: the server already
+        // folds it into Continue Watching, or the profile has none.
+        guard let nextUpIndex = firstNextUp, let anchorIndex = firstResume ?? firstNextUp else { return sections }
 
         var seen = Set<String>()
         var items: [SectionItem] = []
@@ -463,7 +460,7 @@ final class HomeSectionPreferences {
         }
 
         let anchor = sections[anchorIndex]
-        let merged = ResolvedSection(
+        var merged = ResolvedSection(
             id: firstResume.map { sections[$0].id } ?? "continue_watching",
             sectionType: "continue_watching",
             title: String(localized: "Continue Watching"),
@@ -473,6 +470,12 @@ final class HomeSectionPreferences {
             isCustom: anchor.isCustom,
             customized: anchor.customized,
             items: items
+        )
+        let parts = [firstResume, firstNextUp].compactMap { $0 }.map { sections[$0] }
+        merged.mergedFrom = MergedRowParts(
+            resume: firstResume.map { sections[$0].id },
+            nextUp: sections[nextUpIndex].id,
+            cutOff: parts.contains { HomeRowPageRequest.isCutOff($0, provider: provider) }
         )
 
         var result: [ResolvedSection] = []

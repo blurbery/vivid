@@ -296,7 +296,7 @@ extension SettingsView {
             .settingsHomeStage(rowsAt: previewRow)
             .onAppear(perform: refreshStores)
             .onChange(of: registry.activeServerId) { refreshStores() }
-            .task(id: registry.activeServerId) { await nextUp.refresh() }
+            .task(id: "\(registry.activeServerId ?? "")|\(ServerNextUpMode.currentIdentity)") { await nextUp.refresh() }
         }
 
         /// Locked on when the server already puts Next Up inside Continue
