@@ -286,6 +286,8 @@ extension JellyfinAdapter {
             )
             return query.merging(["Fields": Self.browseFields]) { _, new in new }
         }
+        let watchlist = input["source"] == "watchlist" ? watchlistIDs : nil
+        if watchlist?.isEmpty == true { return nil }
         var query = [
             "Fields": Self.browseFields,
             "StartIndex": input["offset"] ?? "0",
@@ -307,72 +309,68 @@ extension JellyfinAdapter {
             if let value = input[source], !value.isEmpty { query[target] = value }
         }
         if let sort = input["sort"], let mapped = Self.catalogSorts[sort] { query["SortBy"] = mapped }
-        if let library = input["library_id"] { query["ParentId"] = try await libraryID(library) }
+        if let library = input["library_id"] {
+            let info = try await libraryInfo(library)
+            query["ParentId"] = info.id
+            // Mobile Browse omits the type even for a single-purpose library.
+            if input["jellyfin_watch_status"] == "inProgress", query["IncludeItemTypes"] == "Movie,Series" {
+                if info.type == "movies" { query["IncludeItemTypes"] = "Movie" }
+                if info.type == "tvshows" { query["IncludeItemTypes"] = "Series" }
+            }
+        }
         if let prefix = input["name_prefix"], !prefix.isEmpty {
             if prefix == "#" { query["NameLessThan"] = "A" } else { query["NameStartsWith"] = prefix }
         }
         if let person = input["person_id"] { query["PersonIds"] = try nativePersonID(person) }
-        var inProgressIDs: Set<String>?
         switch input["jellyfin_watch_status"] {
         case "watched": query["IsPlayed"] = "true"
         case "unwatched": query["IsPlayed"] = "false"
-        case "inProgress" where query["IncludeItemTypes"] == "Series" || query["IncludeItemTypes"] == "Movie,Series":
-            // Browse filters titles, but only the episodes have resume points.
-            inProgressIDs = try await resumableTitleIDs(
-                parent: query["ParentId"], includeMovies: query["IncludeItemTypes"] == "Movie,Series"
-            )
-        case "inProgress": query["Filters"] = "IsResumable"
+        case "inProgress":
+            if input["source"] == "favorites" { query["IsFavorite"] = "true" }
+            query["Filters"] = "IsResumable"
+            let mixed = query["IncludeItemTypes"] == "Movie,Series"
+            if mixed || query["IncludeItemTypes"] == "Series" {
+                let result = try await resumeListings.resolve(
+                    connection: connection, input: input, parent: query["ParentId"], includeMovies: mixed
+                )
+                try await connection.validate()
+                if case .titles(var ids) = result {
+                    if let watchlist { ids.formIntersection(watchlist) }
+                    guard !ids.isEmpty else { return nil }
+                    query["Ids"] = ids.sorted().joined(separator: ",")
+                    query["Filters"] = nil
+                    if try !fitsResumeQuery(query) {
+                        query["Ids"] = nil
+                        query["Filters"] = "IsResumable"
+                    }
+                }
+            }
         case "favorited": query["IsFavorite"] = "true"
         default: break
         }
-        switch input["source"] {
-        case "favorites":
+        if input["source"] == "favorites", input["jellyfin_watch_status"] != "inProgress" {
             query["Filters"] = "IsFavorite"
-        case "watchlist":
-            let ids = watchlistIDs
-            guard !ids.isEmpty else { return nil }
-            if inProgressIDs != nil {
-                inProgressIDs?.formIntersection(ids)
-            } else {
-                query["Ids"] = ids.joined(separator: ",")
-            }
-            if input["type"] == nil { query.removeValue(forKey: "IncludeItemTypes") }
-        default:
-            break
         }
-        if let inProgressIDs {
-            guard !inProgressIDs.isEmpty else { return nil }
-            query["Ids"] = inProgressIDs.sorted().joined(separator: ",")
+        if let watchlist, query["Ids"] == nil {
+            query["Ids"] = watchlist.joined(separator: ",")
+            if input["type"] == nil { query.removeValue(forKey: "IncludeItemTypes") }
+            if query["Filters"] == "IsResumable", try !fitsResumeQuery(query) {
+                throw JellyfinError.unsupportedFeature
+            }
         }
         return query
     }
 
-    /// Resolve the complete set before applying the catalogue offset. Jellyfin
-    /// still applies the title filters, sort and paging in a single query.
-    private func resumableTitleIDs(parent: String?, includeMovies: Bool) async throws -> Set<String> {
-        var query = [
-            "IncludeItemTypes": includeMovies ? "Movie,Episode" : "Episode",
-            "Filters": "IsResumable", "Recursive": "true", "CollapseBoxSetItems": "false",
-            "EnableImages": "false", "EnableUserData": "false", "EnableTotalRecordCount": "true",
-            "SortBy": "SortName", "SortOrder": "Ascending", "Limit": "200",
-        ]
-        query["ParentId"] = parent
-        var ids = Set<String>()
-        var offset = 0
-        while true {
-            try Task.checkCancellation()
-            query["StartIndex"] = String(offset)
-            let page = try await connection.object("GET", "/Items", query: query)
-            guard let rows = page["Items"] as? [[String: Any]], let total = page["TotalRecordCount"] as? Int,
-                  (page["StartIndex"] as? Int ?? offset) == offset else { throw JellyfinError.invalidResponse }
-            for row in rows {
-                let key = includeMovies && row["Type"] as? String == "Movie" ? "Id" : "SeriesId"
-                if let id = row[key] as? String { ids.insert(try JellyfinConnection.id(id)) }
-            }
-            offset += rows.count
-            if offset >= total { return ids }
-            guard !rows.isEmpty else { throw JellyfinError.invalidResponse }
-        }
+    /// Include the transport defaults and reserve room for later offsets,
+    /// so every page of the listing makes the same fallback decision.
+    private func fitsResumeQuery(_ query: [String: String]) throws -> Bool {
+        var fields = query
+        fields["StartIndex"] = String(Int.max)
+        fields["UserId"] = userID
+        fields["Recursive"] = "true"
+        fields["EnableUserData"] = "true"
+        let url = try JellyfinConnection.url(serverURL: connection.serverURL, path: "/Items", query: fields)
+        return url.absoluteString.utf8.count <= 2048
     }
 
     // MARK: - Watch details
@@ -560,5 +558,88 @@ struct JellyfinRoute {
             }
         }
         return captured
+    }
+}
+
+/// One bounded snapshot per catalogue query. Offset zero starts a new
+/// listing. A slow reply from an older listing cannot replace its result.
+actor JellyfinResumeListings {
+    static let shared = JellyfinResumeListings()
+
+    enum Result: Sendable {
+        case titles(Set<String>)
+        case native
+    }
+
+    private struct Key: Equatable {
+        let account: RefreshAccountIdentity?
+        let user: String?
+        let profile: String?
+        let input: [String: String]
+        let parent: String?
+        let includeMovies: Bool
+    }
+
+    private struct Listing {
+        let key: Key
+        let id = UUID()
+        var result: Result?
+    }
+
+    private var listings: [Listing] = []
+
+    func resolve(connection: JellyfinConnection, input: [String: String], parent: String?, includeMovies: Bool) async throws -> Result {
+        try Task.checkCancellation()
+        let key = Key(
+            account: connection.identity?.account, user: connection.userID, profile: connection.identity?.profileId,
+            input: input.filter { $0.key != "offset" }, parent: parent, includeMovies: includeMovies
+        )
+        if let offset = Int(input["offset"] ?? ""), offset > 0,
+           let result = listings.first(where: { $0.key == key })?.result {
+            return result
+        }
+        listings.removeAll { $0.key == key }
+        if listings.count >= 8 { listings.removeFirst() }
+        let listing = Listing(key: key)
+        listings.append(listing)
+        let result = try await lookup(connection: connection, parent: parent, includeMovies: includeMovies)
+        if let index = listings.firstIndex(where: { $0.id == listing.id }) {
+            listings[index].result = result
+        }
+        return result
+    }
+
+    /// Never page a partial set of titles. If either limit is reached,
+    /// use Jellyfin's native resumable filter for the entire listing.
+    private nonisolated func lookup(connection: JellyfinConnection, parent: String?, includeMovies: Bool) async throws -> Result {
+        var query = [
+            "IncludeItemTypes": includeMovies ? "Movie,Episode" : "Episode",
+            "Filters": "IsResumable", "Recursive": "true", "CollapseBoxSetItems": "false",
+            "EnableImages": "false", "EnableUserData": "false", "EnableTotalRecordCount": "true",
+            "SortBy": "SortName", "SortOrder": "Ascending", "Limit": "200",
+        ]
+        query["ParentId"] = parent
+        var ids = Set<String>()
+        var offset = 0
+        for _ in 0..<10 {
+            try Task.checkCancellation()
+            query["StartIndex"] = String(offset)
+            let page = try await connection.object("GET", "/Items", query: query)
+            guard let rows = page["Items"] as? [[String: Any]], let total = page["TotalRecordCount"] as? Int,
+                  total >= 0, (page["StartIndex"] as? Int ?? offset) == offset else { throw JellyfinError.invalidResponse }
+            if rows.count > 200 { return .native }
+            for row in rows {
+                let key = includeMovies && row["Type"] as? String == "Movie" ? "Id" : "SeriesId"
+                if let id = row[key] as? String {
+                    guard id.utf8.count <= 64 else { return .native }
+                    ids.insert(try JellyfinConnection.id(id))
+                    if ids.count > 48 { return .native }
+                }
+            }
+            offset += rows.count
+            if offset >= total { return .titles(ids) }
+            guard !rows.isEmpty else { throw JellyfinError.invalidResponse }
+        }
+        return .native
     }
 }

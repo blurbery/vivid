@@ -138,13 +138,15 @@ Emby libraries omit Resolution from Sort and open a saved resolution sort in tit
 
 Vivid reads cast and crew from Emby's `People`, including person IDs and photos.
 Guest stars follow the regular cast with their character names, and directors and writers appear in the existing crew groups.
+When a crew member’s `Role` is missing, empty or all spaces, Vivid uses their `Type` for the credit.
 On iPhone and iPad, a series' `Status` supplies the Continuing Series or Complete Series label.
 The season count uses [Emby's `SeasonCount`](https://dev.emby.media/reference/pluginapi/MediaBrowser.Model.Dto.BaseItemDto.html) when available, then `ChildCount`, which can include Specials.
 The episode total comes from `RecursiveItemCount` and stays blank if Emby omits it.
 For a season, Vivid limits `UserData.UnplayedItemCount` to the episode total before subtracting it to find how many episodes the viewer has watched.
 This lets the series page open on a partly watched season.
 A fractional critic score is left out without losing the detail page or a decimal community score.
-Version selection and badges recognise 1440p and 8K, and a 2560×1080 ultrawide file remains 1080p.
+The version summary and player badges match the hero’s 1440P and 8K labels.
+A 2560×1080 ultrawide file remains 1080p.
 
 Library browsing and search request card metadata without cast, chapters, taglines, media sources or streams; Home rows add media sources, which carry their own streams, for format badges; detail and playback requests retain the full fields.
 Home rows load up to three at a time and are still shown in the server's order.

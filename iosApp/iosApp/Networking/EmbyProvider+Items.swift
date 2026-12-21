@@ -216,7 +216,7 @@ struct EmbyAdapter {
             if cast {
                 member["character"] = person["Role"] as? String
             } else {
-                member["job"] = person["Role"] as? String ?? person["Type"] as? String
+                member["job"] = MediaServerItem.crewJob(role: person["Role"] as? String, type: person["Type"] as? String)
             }
             return member
         }

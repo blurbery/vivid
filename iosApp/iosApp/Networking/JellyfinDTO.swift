@@ -156,8 +156,8 @@ struct JellyfinPersonDTO: Decodable {
     let id: String?
     let name: String?
     let role: String?
-    /// Whether the reply had a `Role` key at all: a crew member's job is
-    /// their role when it's sent (even as null), otherwise their type.
+    /// A missing or blank role falls back to the type. An explicit null
+    /// keeps the job unset.
     let hasRole: Bool
     let type: String?
     let primaryImageTag: String?

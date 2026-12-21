@@ -119,6 +119,11 @@ struct MediaServerItem {
         return (actors + guests, crew)
     }
 
+    static func crewJob(role: String?, type: String?) -> String? {
+        guard let job = role?.trimmingCharacters(in: .whitespacesAndNewlines), !job.isEmpty else { return type }
+        return job
+    }
+
     /// JSON booleans bridge to NSNumber too, but the typed decoders reject them.
     static func number(_ raw: Any?) -> NSNumber? {
         guard let number = raw as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }

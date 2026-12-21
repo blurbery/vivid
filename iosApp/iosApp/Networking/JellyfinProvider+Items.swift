@@ -7,6 +7,14 @@ import Foundation
 /// versions and tracks, reads seasons and episodes, and builds Home.
 struct JellyfinAdapter {
     let connection: JellyfinConnection
+    let resumeListings: JellyfinResumeListings
+
+    init(connection: JellyfinConnection) {
+        self.connection = connection
+        // Only a captured sign-in can share entries across adapter instances.
+        resumeListings = connection.identity == nil ? JellyfinResumeListings() : .shared
+    }
+
     var userID: String { connection.userID! }
 
     static let browseFields = "Overview,Genres,Studios,ProviderIds,DateCreated,SortName,ChildCount,RecursiveItemCount,PrimaryImageAspectRatio"
@@ -231,7 +239,9 @@ struct JellyfinAdapter {
         people.compactMap { person in
             guard let name = person["Name"] as? String else { return nil }
             var member: [String: Any] = ["name": name]
-            member["job"] = person["Role"] ?? person["Type"]
+            let role = person["Role"] as? String
+            let type = person["Role"] != nil && role == nil ? nil : person["Type"] as? String
+            member["job"] = MediaServerItem.crewJob(role: role, type: type)
             if let id = person["Id"] as? String {
                 member["personId"] = rememberPerson(id)
                 if let tag = person["PrimaryImageTag"] as? String { member["photoUrl"] = personPhoto(id: id, tag: tag) }
@@ -434,23 +444,27 @@ struct JellyfinAdapter {
 
     func libraryViews() async throws -> [String: Any] {
         let result = try await connection.object("GET", "/UserViews")
-        let libraryIDs = (result["Items"] as? [[String: Any]] ?? []).compactMap { $0["Id"] as? String }
-        await JellyfinLibraryDirectory.shared.remember(ids: libraryIDs, connection: connection)
+        let libraries = (result["Items"] as? [[String: Any]] ?? []).compactMap(JellyfinLibraryDirectory.Library.init)
+        await JellyfinLibraryDirectory.shared.remember(libraries: libraries, connection: connection)
         try await connection.validate()
         return result
     }
 
     /// The Jellyfin ID of the library Vivid numbers `number`.
     func libraryID(_ number: String) async throws -> String {
+        try await libraryInfo(number).id
+    }
+
+    func libraryInfo(_ number: String) async throws -> (id: String, type: String?) {
         try await connection.validate()
-        if let cached = await JellyfinLibraryDirectory.shared.nativeID(number, connection: connection) {
+        if let cached = await JellyfinLibraryDirectory.shared.library(number, connection: connection) {
             try await connection.validate()
-            return try JellyfinConnection.id(cached)
+            return (try JellyfinConnection.id(cached.id), cached.type)
         }
         let views = try await libraryViews()
-        let ids = (views["Items"] as? [[String: Any]] ?? []).compactMap { $0["Id"] as? String }
-        guard let id = ids.first(where: { String(Self.numberID($0)) == number }) else { throw JellyfinError.invalidResponse }
-        return try JellyfinConnection.id(id)
+        let libraries = (views["Items"] as? [[String: Any]] ?? []).compactMap(JellyfinLibraryDirectory.Library.init)
+        guard let library = libraries.first(where: { String(Self.numberID($0.id)) == number }) else { throw JellyfinError.invalidResponse }
+        return (try JellyfinConnection.id(library.id), library.type)
     }
 
     // MARK: - Seasons and episodes

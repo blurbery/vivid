@@ -448,6 +448,7 @@ On Apple TV HD, Emby and Jellyfin still transcode a version beyond the device's 
 When a title has more than one file, a file picked on the detail page is the one the player asks for.
 If that file is no longer on the server the usual rule applies, and Silo can still play a lower file when the picked one can't play directly on the device.
 Otherwise the detail page shows the highest quality file within the Settings quality, and between files of the same resolution the one with the higher bitrate.
+When no file has a recognised resolution within the cap, the detail page prefers a file with an unknown resolution over one known to exceed the cap.
 A part-watched title shows the file it was last played on instead, which only Silo reports.
 A finished or unstarted title has no remembered file, so a better file added to the server since the last viewing is picked up.
 The player follows the same rule with two differences: a start from Continue Watching resumes on the last-played file when the title has one, and with Original, 4K or a capped quality set, any other start takes the best fit for that quality before the last-played file.

@@ -194,7 +194,8 @@ extension EmbyAdapter: MediaServerClient {
         people.compactMap { person in
             guard let name = person.name else { return nil }
             return CrewMember(
-                name: name, job: person.role ?? person.type, personId: person.id, tmdbId: nil, tvdbId: nil,
+                name: name, job: MediaServerItem.crewJob(role: person.role, type: person.type),
+                personId: person.id, tmdbId: nil, tvdbId: nil,
                 imdbId: nil, photoUrl: personPhoto(id: person.id, tag: person.primaryImageTag), photoThumbhash: nil
             )
         }

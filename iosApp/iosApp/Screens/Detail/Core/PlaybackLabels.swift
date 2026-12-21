@@ -13,20 +13,22 @@ enum DetailPlaybackFormatting {
     /// range (or the video codec).
     static func mobileVersionSummary(_ version: FileVersion?) -> String {
         guard let version else { return String(localized: "Auto") }
-        let resolution = (version.resolution ?? "").lowercased()
-        let height = Int(String(resolution.filter(\.isNumber))) ?? 0
-        let quality: String?
-        if resolution.contains("4k") || resolution.contains("uhd") || height >= 2160 {
-            quality = "4K"
-        } else if height >= 1080 || resolution.contains("fhd") {
-            quality = "FHD"
-        } else if resolution.isEmpty {
-            quality = nil
-        } else {
-            quality = "HD"
-        }
+        let quality = versionQuality(version.resolution)
         let range = dynamicRangeLabel(version) ?? normalizedVideoCodec(version.codecVideo)
         return joined([quality, range])
+    }
+
+    /// The compact Version readout on mobile and Apple TV.
+    static func versionQuality(_ resolution: String?) -> String? {
+        let text = (resolution ?? "").lowercased()
+        let parts = text.split(whereSeparator: { $0 == "x" || $0 == "×" })
+        let width = parts.count == 2 ? Int(parts[0].filter(\.isNumber)) ?? 0 : 0
+        let height = parts.last.flatMap { Int($0.filter(\.isNumber)) } ?? 0
+        if text.contains("8k") || width >= 7680 || height >= 4320 { return "8K" }
+        if text.contains("4k") || text.contains("uhd") || width >= 3840 || height >= 2160 { return "4K" }
+        if height == 1440 { return "1440P" }
+        if height >= 1080 || text.contains("fhd") { return "FHD" }
+        return text.isEmpty ? nil : "HD"
     }
 
     static func versionShortLabel(_ version: FileVersion?) -> String {

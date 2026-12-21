@@ -254,20 +254,32 @@ An episode there shows its series' poster, title and an "S1 E2 · Title" line, a
 Playlists are covered by request tests only and haven't been checked against a live Jellyfin server.
 Cast and crew route IDs, and those of people found by Search, map to native person IDs in one bounded dictionary per server and user, capped at 4,000 people.
 Older per-person defaults keys move into it on first use.
-Native library-ID mappings are reused for five minutes, partitioned by server, Jellyfin user and login epoch.
+Vivid keeps each library’s ID and collection type for five minutes, separately for each server, Jellyfin user and login.
 Watched state, favourites and pagination remain in browse responses.
 A bounded check of two 60-title movie pages reduced response size by about 91% and measured 3.4–4.4 seconds instead of about 7 seconds; these are individual server/network observations, not an on-device performance guarantee.
 
 Jellyfin libraries omit Resolution from Sort and open a saved resolution sort in title order, A to Z.
+In Progress uses Jellyfin’s `Filters=IsResumable` directly for movies, including when mobile Browse sends only the Movies library ID.
 In a TV Shows or mixed library, In Progress first pages through resumable episodes in the library with `/Items`, `Recursive=true` and `Filters=IsResumable`.
 Vivid collects each `SeriesId` once and includes resumable movie IDs for mixed results.
 Jellyfin applies the other filters, sort and page limits to those titles with `Ids`, so two episodes of a series take one place in the grid.
-An empty set gives an empty page without requesting the whole library.
+An empty watchlist skips the lookup, and an empty intersection with the watchlist returns an empty page.
+
+Vivid keeps the result in memory for later pages of the same query, separately for each sign-in, user and profile, for up to eight listings.
+Loading the first page again refreshes the result.
+Each lookup reads at most ten pages of 200 items and keeps at most 48 distinct title IDs of up to 64 bytes each.
+If the lookup exceeds those limits or the resulting URL would exceed 2,048 bytes, Vivid uses Jellyfin’s native resumable filter for the listing.
+That fallback can omit a series when only its episodes have resume points.
+If the watchlist alone makes the fallback URL too long, Vivid reports the combination as unsupported.
+An empty page before the reported total or a mismatched start index fails the lookup so the grid never pages through a partial result.
 
 Guest stars follow the regular cast with their character names.
+When a crew member’s `Role` is missing, empty or all spaces, Vivid uses their `Type` for the credit.
+An explicit null still leaves the job unset.
 On iPhone and iPad, the series' `Status` supplies the Continuing Series or Complete Series label.
 A fractional critic score is left out without losing the detail page or a decimal community score.
-Version selection and badges recognise 1440p and 8K, and a 2560×1080 ultrawide file remains 1080p.
+The version summary and player badges match the hero’s 1440P and 8K labels.
+A 2560×1080 ultrawide file remains 1080p.
 
 For a [Jellyfin series](https://github.com/jellyfin/jellyfin/blob/master/MediaBrowser.Controller/Entities/TV/Series.cs), `ChildCount` counts seasons and can include Specials.
 Vivid uses `RecursiveItemCount` for the server's episode total and leaves missing counts blank.

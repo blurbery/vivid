@@ -773,7 +773,8 @@ Long-pressing the primary movie or series action opens a native menu with Start 
 It uses the existing playback action and selected file without adding another button to the row.
 
 On other detail pages, the equal-width Version and Audio playback pills use white icons, a translucent background and a thin glass-style edge.
-Resolution is displayed as 4K, FHD for 1080, or HD below 1080; the file's dynamic range appears when present (for example DV P8.1, DV P7, HDR10+, HDR10, HLG or HDR), otherwise the video codec is shown.
+The Version pill shows 8K, 4K, 1440P, FHD for 1080p or HD below 1080p.
+It shows the file's dynamic range when available (for example DV P8.1, DV P7, HDR10+, HDR10, HLG or HDR), otherwise the video codec.
 Audio shows the source file’s default codec and channel layout.
 Playback audio preferences and device compatibility are applied without changing this source readout.
 There is no subtitle readout pill.

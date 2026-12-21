@@ -54,7 +54,7 @@ enum DetailVersionSelection {
     }
 
     /// Ten points per resolution tier. With a quality cap, a file within it
-    /// gains 100 and a file above it loses 50.
+    /// gains 100 and a file above it loses 100, below an unknown resolution.
     private static func score(_ version: FileVersion, preferenceTier: Int?) -> Int {
         let tier = resolutionTier(version.resolution)
         var points = tier * 10
@@ -62,7 +62,7 @@ enum DetailVersionSelection {
             if tier > 0 && tier <= preferenceTier {
                 points += 100
             } else if tier > preferenceTier {
-                points -= 50
+                points -= 100
             }
         }
         return points

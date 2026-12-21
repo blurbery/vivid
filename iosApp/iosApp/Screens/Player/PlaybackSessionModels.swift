@@ -212,11 +212,12 @@ struct PlayerMetadata: Equatable {
     }
 
     /// The short label for a raw resolution ("1920x1080", "1080p", "2160p"):
-    /// "4K", "QHD", "FHD", "HD" or "SD", or the raw value in capitals.
+    /// "8K", "4K", "1440P", "FHD", "HD" or "SD", or the raw value in capitals.
     static func badgeLabel(forResolution raw: String) -> String {
         let lower = raw.lowercased()
+        if lower.contains("4320") || lower.contains("8k") { return "8K" }
         if lower.contains("2160") || lower.contains("4k") { return "4K" }
-        if lower.contains("1440") { return "QHD" }
+        if lower.contains("1440") { return "1440P" }
         if lower.contains("1080") { return "FHD" }
         if lower.contains("720") { return "HD" }
         if lower.contains("480") { return "SD" }

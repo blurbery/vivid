@@ -232,8 +232,9 @@ extension JellyfinAdapter: MediaServerClient {
                 routeID = rememberPerson(id)
                 if let tag = person.primaryImageTag { photo = personPhoto(id: id, tag: tag) }
             }
+            let type = person.hasRole && person.role == nil ? nil : person.type
             return CrewMember(
-                name: name, job: person.hasRole ? person.role : person.type, personId: routeID, tmdbId: nil,
+                name: name, job: MediaServerItem.crewJob(role: person.role, type: type), personId: routeID, tmdbId: nil,
                 tvdbId: nil, imdbId: nil, photoUrl: photo, photoThumbhash: nil
             )
         }

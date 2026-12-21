@@ -42,9 +42,10 @@ final class EmbyTypedAdapterTests: XCTestCase {
         {"Name": "Guest", "Id": "5010", "Role": "Visitor", "Type": "GuestStar", "PrimaryImageTag": "guest"},
         {"Name": "Lead Actor", "Id": "5001", "Role": "Hero", "Type": "Actor", "PrimaryImageTag": "face"},
         {"Name": "No Photo", "Id": "5002", "Type": "Actor"},
-        {"Name": "The Director", "Id": "5003", "Type": "Director", "PrimaryImageTag": "dir"},
+        {"Name": "The Director", "Id": "5003", "Type": "Director", "Role": "", "PrimaryImageTag": "dir"},
         {"Name": "Writer", "Id": "5005", "Type": "Writer", "Role": "Screenplay"},
         {"Name": "Producer", "Type": "Producer", "Role": null},
+        {"Name": "Second Writer", "Type": "Writer", "Role": "   "},
         {"Id": "5004", "Type": "Actor"}
       ],
       "Chapters": [
@@ -243,6 +244,30 @@ final class EmbyTypedAdapterTests: XCTestCase {
         #endif
     }
 
+    func testBooleanRatingsAndCountsAndNegativeTotalsAreAbsentOnBothPaths() throws {
+        let adapter = standardAdapter()
+        let series = #"{"Id":"1","Name":"Show","Type":"Series","CommunityRating":true,"CriticRating":true,"SeasonCount":-1,"ChildCount":-1}"#
+        let data = Data(series.utf8)
+        let raw = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let detail = try adapter.mapped(EmbyAdapter.decodeDTO(data), watchlist: []).itemDetail
+        let json = try EmbyAdapter.decode(adapter.item(raw), as: ItemDetail.self)
+        XCTAssertEqual(try encoded(detail), try encoded(json))
+        XCTAssertNil(detail.ratingRtCritic)
+        XCTAssertNil(detail.ratingTmdb)
+        XCTAssertNil(detail.seasonCount)
+        XCTAssertNil(detail.episodeCount)
+
+        let season = #"{"Id":"2","Type":"Season","Name":"Two","IndexNumber":2,"ChildCount":10,"UserData":{"UnplayedItemCount":true}}"#
+        let seasonData = Data(season.utf8)
+        let row = try XCTUnwrap(JSONSerialization.jsonObject(with: seasonData) as? [String: Any])
+        let mapped = try adapter.mapped(EmbyAdapter.decodeDTO(seasonData), watchlist: [])
+        let typed = try XCTUnwrap(mapped.season)
+        let decoded = try EmbyAdapter.decode(adapter.item(row), as: Season.self)
+        XCTAssertEqual(try encoded(typed), try encoded(decoded))
+        XCTAssertNil(typed.userData?.unplayedCount)
+        XCTAssertNil(typed.userData?.watchedCount)
+    }
+
     func testSeasonProgressBoundsOnBothPaths() throws {
         let adapter = standardAdapter()
         let cases: [(Int?, Int, Int?, Int)] = [(10, 4, 6, 4), (10, Int.min, 10, 0), (10, Int.max, 0, 10), (nil, 3, nil, 3)]
@@ -293,12 +318,39 @@ final class EmbyTypedAdapterTests: XCTestCase {
             #else
             XCTAssertEqual(MobileHeroRules.qualityBadges(version: file, summary: nil).first, badge)
             #endif
+            if expected == 1440 || expected == 4320 {
+                XCTAssertTrue(DetailPlaybackFormatting.mobileVersionSummary(file).hasPrefix(badge))
+                XCTAssertEqual(PlayerMetadata.badgeLabel(forResolution: "\(expected)p"), badge)
+                #if os(tvOS)
+                XCTAssertEqual(TVDetailPlaybackSummaryValues.quality(file.resolution), badge)
+                #endif
+            }
             versions.append(file)
             let best = DetailVersionSelection.displayVersion(versions: versions, selectedFileId: nil, lastFileId: nil)
             XCTAssertEqual(best?.resolution, "\(expected)p")
         }
         let capped = DetailVersionSelection.displayVersion(versions: versions, selectedFileId: nil, lastFileId: nil, preferredQualityId: "1080p")
         XCTAssertEqual(capped?.resolution, "1080p")
+    }
+
+    func testOverCapVersionsAlwaysRankBelowUnknownResolutions() throws {
+        let adapter = standardAdapter()
+        let unknownLabels: [String?] = ["576p", nil]
+        for height in [2160, 4320] {
+            let source: [String: Any] = ["Id": "1", "Bitrate": 10000000, "MediaStreams": [["Type": "Video", "Height": height]]]
+            let high = try EmbyAdapter.decode(adapter.version(source), as: FileVersion.self)
+            for label in unknownLabels {
+                var raw: [String: Any] = ["fileId": 2, "bitrate": 1000]
+                raw["resolution"] = label
+                let unknown = try EmbyAdapter.decode(raw, as: FileVersion.self)
+                for cap in ["1080p", "720p"] {
+                    let best = DetailVersionSelection.displayVersion(
+                        versions: [high, unknown], selectedFileId: nil, lastFileId: nil, preferredQualityId: cap
+                    )
+                    XCTAssertEqual(best?.fileId, 2)
+                }
+            }
+        }
     }
 
     func testSavedResolutionSortOnlyAppliesToSilo() {
@@ -355,7 +407,14 @@ final class EmbyTypedAdapterTests: XCTestCase {
         XCTAssertEqual(detail.cast?.map(\.name), ["Lead Actor", "No Photo", "Guest"])
         XCTAssertEqual(detail.cast?.last?.character, "Visitor")
         XCTAssertEqual(detail.cast?.last?.personId, "5010")
-        XCTAssertEqual(detail.crew?.map(\.job), ["Director", "Screenplay", "Producer"])
+        XCTAssertEqual(detail.crew?.map(\.job), ["Director", "Screenplay", "Producer", "Writer"])
+        let groups = CastCrewGrouping.groups(cast: [], crew: detail.crew ?? [])
+        XCTAssertEqual(groups.map(\.id), ["directors", "writers"])
+        XCTAssertEqual(groups.first?.people.map(\.name), ["The Director"])
+        XCTAssertEqual(groups.last?.people.map(\.name), ["Writer", "Second Writer"])
+        #if !os(tvOS)
+        XCTAssertTrue(MobileHeroRules.credit(detail)?.contains("The Director") == true)
+        #endif
         XCTAssertEqual(detail.crew?.first?.personId, "5003")
         XCTAssertTrue(detail.crew?.first?.photoUrl?.contains("/Items/5003/Images/Primary") == true)
         XCTAssertEqual(detail.studios, ["Studio A"])
