@@ -118,7 +118,8 @@ struct TVSeasonDetailPage: View {
                 metadata: TVDetailMetadataSlots(
                     separatesSourceRow: false,
                     sourceTokens: sourceTokens,
-                    facts: [],
+                    // The next-up episode's edition when it has more than one.
+                    facts: PlaybackEditions.shownLabel(versions: versions, current: currentVersion),
                     contentRating: nil
                 ),
                 overview: detail.overview,

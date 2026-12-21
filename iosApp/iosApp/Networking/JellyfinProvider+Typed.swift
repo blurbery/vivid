@@ -123,7 +123,9 @@ extension JellyfinAdapter: MediaServerClient {
         let duration = Self.seconds(ticks: raw.runTimeTicks)
         let position = Self.seconds(ticks: raw.userData?.playbackPositionTicks)
         guard let runtime = Int(exactly: (duration / 60).rounded(.towardZero)) else { throw JellyfinError.invalidResponse }
-        let versions = try raw.mediaSources.map { try typedVersion($0, chapters: raw.chapters) }
+        let versions = try raw.mediaSources.map {
+            try typedVersion($0, chapters: raw.chapters, isEpisode: kind == "episode")
+        }
         // Per ID, so one null or non-text value (which Jellyfin can send)
         // doesn't drop the IMDb and TMDB IDs the skip lookups need.
         let providers = Dictionary((raw.providerIds ?? [:]).map { ($0.key.lowercased(), $0.value) }) { _, last in last }
@@ -240,13 +242,13 @@ extension JellyfinAdapter: MediaServerClient {
     /// ``version(_:chapters:)`` for a DTO. Media segments only come with the
     /// item playback opens, which the JSON route answers, so these versions
     /// carry no skip markers, as the JSON route's don't here.
-    func typedVersion(_ raw: JellyfinMediaSourceDTO, chapters: [JellyfinChapterDTO] = []) throws -> FileVersion {
+    func typedVersion(_ raw: JellyfinMediaSourceDTO, chapters: [JellyfinChapterDTO] = [], isEpisode: Bool = false) throws -> FileVersion {
         guard let id = raw.id else { throw JellyfinError.invalidResponse }
         let videos = raw.mediaStreams.filter { $0.type == "Video" }
         let audios = raw.mediaStreams.filter { $0.type == "Audio" }
         let subtitles = raw.mediaStreams.filter { $0.type == "Subtitle" }
         let video = videos.first
-        let edition = MediaEditionNames.edition(sourceName: raw.name, path: raw.path)
+        let edition = MediaEditionNames.edition(sourceName: raw.name, path: raw.path, isEpisode: isEpisode)
 
         return FileVersion(
             fileId: Self.numberID(id),

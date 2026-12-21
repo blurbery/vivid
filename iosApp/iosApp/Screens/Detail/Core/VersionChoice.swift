@@ -104,8 +104,11 @@ enum PlaybackEditions {
     /// length when it's a named edition or the title's files run for
     /// different lengths (a Theatrical and an Extended cut), so the runtime
     /// follows the chosen version; otherwise the title's runtime.
+    /// A title runtime of 0 (Emby and Jellyfin send that when they don't
+    /// know it) counts as unknown.
     static func runtimeMinutes(version: FileVersion?, versions: [FileVersion], fallback: Int?) -> Int? {
-        guard let seconds = version?.duration, seconds >= 60 else { return fallback }
+        let fallback = fallback.flatMap { $0 > 0 ? $0 : nil }
+        guard let seconds = version?.duration, seconds.isFinite, seconds >= 60 else { return fallback }
         let lengths = versions.compactMap(\.duration).filter { $0 > 0 }
         let differ = (lengths.max() ?? 0) - (lengths.min() ?? 0) > cutToleranceSeconds
         let named = [version?.editionKey, version?.editionRaw, version?.edition].contains { value in

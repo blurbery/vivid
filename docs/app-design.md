@@ -849,7 +849,8 @@ This does not establish complete converted-download or offline-playback coverage
 
 Series details expose Episode, Season and Series watched actions in that order. iOS uses the Watched menu; tvOS places them in the three-dot More menu.
 
-When a title has more than one edition (Theatrical, Extended, Director's Cut and so on), the Version menu lists the files under each edition (under the overview on iPhone and iPad, in More on Apple TV), and the hero shows the edition after the runtime.
+When a title has more than one edition (Theatrical, Extended, Director's Cut and so on), the Version menu lists the files under each edition (under the overview on iPhone and narrow iPad, beside Play on full-width iPad, in More on Apple TV), and the hero shows the edition after the runtime.
+Series and season pages do the same for the next-up episode.
 The runtime follows the chosen file when the title's files run for different lengths or the file is a named edition; otherwise it's the title's runtime.
 
 Cast and crew pages use Home-sized filmography posters on iPhone and iPad (three columns on iPhone and compact iPad), the seven-across grid on Apple TV, and the shared, left-aligned title/year caption settings.

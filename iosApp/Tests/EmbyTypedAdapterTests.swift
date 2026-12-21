@@ -53,7 +53,8 @@ final class EmbyTypedAdapterTests: XCTestCase {
       ],
       "MediaSources": [
         {
-          "Id": "src-main", "Name": "The Long Cut 2160p", "Container": "mkv", "Size": 64000000000,
+          "Id": "src-main", "Name": "The Long Cut 2160p", "Path": "/movies/The Long Cut (2020)/The Long Cut (2020) - 2160p.mkv",
+          "Container": "mkv", "Size": 64000000000,
           "Bitrate": 48000000, "RunTimeTicks": 72345678901, "DefaultAudioStreamIndex": 2,
           "MediaStreams": [
             {"Type": "Video", "Index": 0, "Codec": "hevc", "Width": 3840, "Height": 1608, "BitRate": 40000000,
@@ -74,7 +75,8 @@ final class EmbyTypedAdapterTests: XCTestCase {
           "MediaStreams": [{"Type": "Video", "Index": 0, "Codec": "h264", "Width": 1920, "Height": 800, "VideoRange": "SDR"}]
         },
         {
-          "Id": "src-extended", "Name": "Extended", "RunTimeTicks": 90000000000,
+          "Id": "src-extended", "Name": "Extended", "Path": "/movies/The Long Cut (2020)/The Long Cut (2020) - Extended.mkv",
+          "RunTimeTicks": 90000000000,
           "MediaStreams": [{"Type": "Video", "Codec": "hevc", "Width": 1280, "Height": 536,
                             "VideoRange": "Dolby Vision", "ExtendedVideoSubType": "DoviProfile50"}]
         }
@@ -256,6 +258,13 @@ final class EmbyTypedAdapterTests: XCTestCase {
         XCTAssertNil(versions[2].intro)
         XCTAssertEqual(versions[2].chapters?.count, 0)
         XCTAssertEqual(versions[2].videoTracks?.first?.dvProfile, 5)
+        // Editions come from the paths: the 4K copy is the standard cut,
+        // the third source the Extended one, and the 1080p copy, with no
+        // path, isn't taken for an edition from its name.
+        XCTAssertNil(versions[0].editionKey)
+        XCTAssertNil(versions[1].editionKey)
+        XCTAssertEqual(versions[2].editionKey, "extended")
+        XCTAssertEqual(versions[2].editionRaw, "Extended")
         XCTAssertEqual(detail.imdbId, "tt0001")
         XCTAssertEqual(detail.tmdbId, "42")
         XCTAssertNil(detail.tvdbId)

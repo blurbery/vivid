@@ -95,7 +95,7 @@ final class DetailPlaybackLabelTests: XCTestCase {
          "audio_tracks":[{"codec":"aac","language":"eng"}],
          "subtitle_tracks":[{"index":2,"codec":"srt","language":"eng"}]}
         """#)
-        XCTAssertFalse(DetailPlaybackFormatting.shouldEnableVersionSelector(versions: [single], currentVersion: single))
+        XCTAssertFalse(DetailPlaybackFormatting.shouldEnableVersionSelector(versions: [single]))
         XCTAssertTrue(DetailPlaybackFormatting.shouldShowAudioValue(version: single))
         XCTAssertFalse(DetailPlaybackFormatting.shouldEnableAudioSelector(version: single))
         XCTAssertTrue(DetailPlaybackFormatting.shouldShowSubtitleValue(version: single))
@@ -112,15 +112,19 @@ final class DetailPlaybackLabelTests: XCTestCase {
         XCTAssertTrue(DetailPlaybackFormatting.shouldEnableSubtitleSelector(version: double))
     }
 
-    func testVersionSelectorListsTheCurrentEditionOnly() throws {
+    /// One file per edition still opens the Version menu, which lists every
+    /// edition's files and names the shown edition.
+    func testVersionSelectorOffersEveryEdition() throws {
         let files = try versions(#"""
         [{"file_id":1,"resolution":"4K","edition_raw":"Theatrical","edition_key":"theatrical"},
          {"file_id":2,"resolution":"4K","edition_raw":"Extended","edition_key":"extended"},
          {"file_id":3,"resolution":"1080p","edition_raw":"Extended","edition_key":"extended"}]
         """#)
-        XCTAssertFalse(DetailPlaybackFormatting.shouldEnableVersionSelector(versions: files, currentVersion: files[0]))
-        XCTAssertTrue(DetailPlaybackFormatting.shouldEnableVersionSelector(versions: files, currentVersion: files[1]))
-        XCTAssertEqual(DetailPlaybackFormatting.versionSelectorVersions(versions: files, currentVersion: files[1]).map(\.fileId), [2, 3])
+        XCTAssertTrue(DetailPlaybackFormatting.shouldEnableVersionSelector(versions: Array(files.prefix(2))))
+        XCTAssertEqual(PlaybackEditions.editions(from: files).map(\.versions.count), [1, 2])
+        XCTAssertEqual(PlaybackEditions.shownLabel(versions: files, current: files[2]), ["Extended"])
+        XCTAssertEqual(PlaybackEditions.shownLabel(versions: files, current: nil), ["Theatrical"])
+        XCTAssertEqual(PlaybackEditions.shownLabel(versions: [files[0]], current: files[0]), [])
     }
 
     func testSingleUntaggedFileIsStandard() throws {

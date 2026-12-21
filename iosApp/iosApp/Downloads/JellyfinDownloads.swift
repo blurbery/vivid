@@ -313,7 +313,10 @@ actor JellyfinDownloads {
     /// The offline manifest for an item and one of its sources.
     static func manifest(id: String, raw: [String: Any], source: [String: Any], adapter: JellyfinAdapter) throws -> [String: Any] {
         var manifest = try adapter.item(raw)
-        let version = try adapter.version(source, chapters: raw["Chapters"] as? [[String: Any]] ?? [])
+        let version = try adapter.version(
+            source, chapters: raw["Chapters"] as? [[String: Any]] ?? [],
+            isEpisode: (raw["Type"] as? String)?.lowercased() == "episode"
+        )
         guard let sourceID = source["Id"] as? String else { throw JellyfinError.invalidResponse }
         manifest.removeValue(forKey: "versions")
         manifest["downloadId"] = id

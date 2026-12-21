@@ -91,16 +91,10 @@ enum DetailPlaybackFormatting {
             ?? PlaybackEditions.editions(from: versions).first
     }
 
-    /// With more than one edition the Version menu lists the current
-    /// edition's files only.
-    static func versionSelectorVersions(versions: [FileVersion], currentVersion: FileVersion?) -> [FileVersion] {
-        guard PlaybackEditions.editions(from: versions).count > 1,
-              let edition = currentEdition(versions: versions, currentVersion: currentVersion) else { return versions }
-        return edition.versions
-    }
-
-    static func shouldEnableVersionSelector(versions: [FileVersion], currentVersion: FileVersion?) -> Bool {
-        versionSelectorVersions(versions: versions, currentVersion: currentVersion).count > 1
+    /// The Version menu lists every file, grouped by edition when there's
+    /// more than one, so it opens whenever there's another file to choose.
+    static func shouldEnableVersionSelector(versions: [FileVersion]) -> Bool {
+        versions.count > 1
     }
 
     static func shouldShowAudioValue(version: FileVersion?) -> Bool {

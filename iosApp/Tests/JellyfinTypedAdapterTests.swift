@@ -53,7 +53,7 @@ final class JellyfinTypedAdapterTests: XCTestCase {
       "Chapters": [{"Name": "Opening", "StartPositionTicks": 0}, {"StartPositionTicks": 600000000}],
       "MediaSources": [
         {
-          "Id": "a1b2c3", "Name": "The Long Cut", "Container": "mkv", "Size": 64000000000, "Bitrate": 48000000,
+          "Id": "a1b2c3", "Name": "The Long Cut", "Path": "/movies/The Long Cut (2020)/The Long Cut (2020).mkv", "Container": "mkv", "Size": 64000000000, "Bitrate": 48000000,
           "RunTimeTicks": 72345678901, "DefaultAudioStreamIndex": 1,
           "MediaStreams": [
             {"Type": "Video", "Index": 0, "Codec": "hevc", "Width": 3840, "Height": 2160, "VideoRange": "HDR",
@@ -258,6 +258,8 @@ final class JellyfinTypedAdapterTests: XCTestCase {
         XCTAssertNil(detail.versions?.last?.videoTracks?.first?.dvProfile)
         XCTAssertEqual(detail.versions?.last?.chapters?.count, 2)
         XCTAssertNil(detail.versions?.first?.intro)
+        // A title ending in "Cut" isn't an edition.
+        XCTAssertNil(detail.versions?.first?.editionKey)
     }
 
     func testASeasonThatCountsVersionsIsRecountedByTheJSONRoute() async throws {

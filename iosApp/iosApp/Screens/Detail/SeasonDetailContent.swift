@@ -81,6 +81,12 @@ struct MobileSeasonPage: View {
         content.sourceTokens = MobileHeroRules.seasonSourceTokens(detail, liveEpisodeCount: model.episodes.count)
         content.overview = detail.overview
         content.qualityBadges = MobileHeroRules.qualityBadges(version: session.effectiveNextUpVersion, summary: nil)
+        // The next-up episode's edition when it has more than one.
+        let nextUpEdition = PlaybackEditions.shownLabel(
+            versions: session.nextUpDetail?.versions ?? [], current: session.effectiveNextUpVersion
+        )
+        content.factsTokens = nextUpEdition
+        content.releaseFacts = nextUpEdition
         return content
     }
 

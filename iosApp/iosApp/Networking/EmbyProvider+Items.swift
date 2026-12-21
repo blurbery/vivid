@@ -136,7 +136,9 @@ struct EmbyAdapter {
                 "positionSeconds": position,
                 "durationSeconds": duration,
             ],
-            "versions": try Self.versionSources(raw, duration: duration).map { try version($0.source, chapters: $0.usesItemChapters ? chapters : []) },
+            "versions": try Self.versionSources(raw, duration: duration).map {
+                try version($0.source, chapters: $0.usesItemChapters ? chapters : [], isEpisode: kind == "episode")
+            },
         ]
         for (source, target) in Self.copiedItemFields { value[target] = raw[source] }
         value["originalLanguage"] = raw["OriginalLanguage"] as? String
@@ -201,8 +203,8 @@ struct EmbyAdapter {
     // MARK: - Versions and tracks
 
     /// One media source as a file version, with its tracks and the item's
-    /// chapters.
-    func version(_ raw: [String: Any], chapters: [[String: Any]] = []) throws -> [String: Any] {
+    /// chapters. `isEpisode` reads an episode's edition only from a tag.
+    func version(_ raw: [String: Any], chapters: [[String: Any]] = [], isEpisode: Bool = false) throws -> [String: Any] {
         guard let id = raw["Id"] as? String else { throw EmbyError.invalidResponse }
         let streams = raw["MediaStreams"] as? [[String: Any]] ?? []
         let videos = streams.filter { $0["Type"] as? String == "Video" }
@@ -229,7 +231,9 @@ struct EmbyAdapter {
             },
         ]
         value["fileName"] = raw["Name"]
-        if let edition = MediaEditionNames.edition(sourceName: raw["Name"] as? String, path: raw["Path"] as? String) {
+        if let edition = MediaEditionNames.edition(
+            sourceName: raw["Name"] as? String, path: raw["Path"] as? String, isEpisode: isEpisode
+        ) {
             value["editionRaw"] = edition.label
             value["editionKey"] = edition.key
         }

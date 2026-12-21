@@ -7,41 +7,38 @@ import Foundation
 ///
 /// - a Plex-style tag in the file name, `Movie (2001) {edition-Extended}.mkv`;
 /// - the version suffix Emby and Jellyfin use to group files,
-///   `Movie (2001) - Director's Cut.mkv`, which is also the source's name;
+///   `Movie (2001) - Director's Cut.mkv`;
 /// - the words after the year, `Movie (2001) Extended Cut [Remux-1080p].mkv`;
 /// - a bracketed tag, `Movie (2001) [Theatrical].mkv`.
 ///
 /// Only those parts are read, never the title before the year, so a film
 /// called "The Final Cut" or "Extended Family" isn't taken for an edition.
+/// The source's name is read only when there's no path, and then only when
+/// it's an edition's name and nothing else, such as "Extended".
 enum MediaEditionNames {
     struct Edition: Equatable {
-        /// What the Edition selector shows.
+        /// What the Version menu and the hero show.
         let label: String
         /// Groups files of the same cut: `directors_cut`, `extended` and so on.
         let key: String
     }
 
-    /// The edition of a media source, from its file path and its name.
-    static func edition(sourceName: String?, path: String?) -> Edition? {
-        let pathStem = fileStem(path)
-        let stem = pathStem ?? trimmed(sourceName)
-        // Without a path the name is all there is; Emby and Jellyfin name an
-        // alternate version by its suffix alone, such as "Extended".
-        let readsWholeName = pathStem == nil
-        if let stem, let tagged = plexEditionTag(in: stem) {
-            // A known edition reads the same on every server: "Directors Cut"
-            // shows as "Director's Cut".
-            return knownEdition(in: tagged) ?? Edition(label: tagged, key: key(for: tagged))
+    /// The edition of a media source, from its file path and its name. An
+    /// episode's edition comes only from a tag, as its suffix is its title
+    /// ("S01E05 - The Final Cut").
+    static func edition(sourceName: String?, path: String?, isEpisode: Bool = false) -> Edition? {
+        guard let stem = fileStem(path) else {
+            // Without a path, Emby and Jellyfin name an alternate version by
+            // its suffix alone, such as "Extended".
+            guard !isEpisode, let name = trimmed(sourceName) else { return nil }
+            return plexEditionTag(in: name).map(taggedEdition) ?? exactKnownEdition(name)
         }
-        // An episode's suffix is its title ("S01E05 - The Final Cut"), so
-        // only a tag names an episode's edition.
-        if let stem, stem.range(of: #"\bS\d{1,4}E\d{1,4}\b"#, options: [.regularExpression, .caseInsensitive]) != nil {
-            return nil
-        }
-        for candidate in candidates(stem: stem, sourceName: sourceName, readsWholeName: readsWholeName) {
+        if let tagged = plexEditionTag(in: stem) { return taggedEdition(tagged) }
+        if isEpisode || looksLikeEpisode(stem: stem, path: path) { return nil }
+        for candidate in suffixCandidates(stem) + bracketed(in: afterYear(stem) ?? stem) {
             if let known = knownEdition(in: candidate) { return known }
         }
-        for candidate in suffixCandidates(stem: stem, sourceName: sourceName, readsWholeName: readsWholeName) {
+        for candidate in suffixCandidates(stem) {
             if let named = namedCut(candidate) { return named }
         }
         return nil
@@ -60,6 +57,13 @@ enum MediaEditionNames {
         return trimmed(String(name[..<dot]))
     }
 
+    /// `S01E05`, `S01E05E06`, `1x05`, or a file in a `Season 1` folder.
+    private static func looksLikeEpisode(stem: String, path: String?) -> Bool {
+        let episode = #"(^|[^a-z0-9])(s\d{1,4}(e\d{1,4})+|\d{1,2}x\d{2,3})($|[^a-z0-9])"#
+        if stem.range(of: episode, options: [.regularExpression, .caseInsensitive]) != nil { return true }
+        return (path ?? "").range(of: #"[/\\](season|series) ?\d{1,4}[/\\]"#, options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
     /// `{edition-Extended}`, as Plex, Silo and Radarr name editions.
     private static func plexEditionTag(in stem: String) -> String? {
         guard let match = stem.range(of: #"\{edition-([^}]+)\}"#, options: [.regularExpression, .caseInsensitive]) else {
@@ -69,49 +73,40 @@ enum MediaEditionNames {
         return trimmed(String(inner))
     }
 
-    /// The parts of a name that can hold only an edition or quality words,
-    /// each searched for a known edition.
-    private static func candidates(stem: String?, sourceName: String?, readsWholeName: Bool) -> [String] {
-        var parts = suffixCandidates(stem: stem, sourceName: sourceName, readsWholeName: readsWholeName)
-        if let stem {
-            // [Theatrical], (Director's Cut): bracketed tags anywhere after
-            // the title.
-            let tail = afterYear(stem) ?? stem
-            parts += bracketed(in: tail)
-        }
-        return parts
+    /// A tag keeps its own words unless it's exactly a known edition, so
+    /// "Directors Cut" shows as "Director's Cut" while "Theatrical
+    /// Remastered" stays apart from "Theatrical".
+    private static func taggedEdition(_ tag: String) -> Edition {
+        exactKnownEdition(tag) ?? Edition(label: tag, key: key(for: tag))
     }
 
-    /// The version suffix after " - ", the words after the year, and the
-    /// source's own name when it differs from the file name (Emby and
-    /// Jellyfin name an alternate version by its suffix alone).
-    private static func suffixCandidates(stem: String?, sourceName: String?, readsWholeName: Bool) -> [String] {
+    /// The version suffix after " - " and the words after the year, each
+    /// without bracketed tags or a trailing release group.
+    private static func suffixCandidates(_ stem: String) -> [String] {
         var parts: [String] = []
-        if let stem {
-            if let range = stem.range(of: " - ", options: .backwards) {
-                let suffix = String(stem[range.upperBound...])
-                // "Movie - Part 2 (2001)" has its year after the dash, so the
-                // dash is part of the title.
-                if !containsYear(suffix) { parts.append(withoutTags(suffix)) }
+        if let range = stem.range(of: " - ", options: .backwards) {
+            let suffix = String(stem[range.upperBound...])
+            // "Mission Impossible - Fallout (2018)" has its year after the
+            // dash, so the dash is part of the title. A cut's own year after
+            // the film's ("(1982) - Final Cut (2007)") doesn't count.
+            if containsYear(String(stem[..<range.lowerBound])) || !containsYear(suffix) {
+                parts.append(cleaned(suffix))
             }
-            if let tail = afterYear(stem) { parts.append(withoutTags(tail)) }
         }
-        if let name = trimmed(sourceName), name != stem || readsWholeName, !containsYear(name) {
-            parts.append(withoutTags(name))
-        }
+        if let tail = afterYear(stem) { parts.append(cleaned(tail)) }
         return parts.compactMap(trimmed)
     }
 
-    /// The text after the last `(1999)`-style year.
+    private static let yearPattern = #"[\(\[]\s*(19|20)\d{2}\s*[\)\]]"#
+
+    /// The text after the first `(1999)`-style year: the film's, not a
+    /// later cut's.
     private static func afterYear(_ stem: String) -> String? {
-        guard let range = stem.range(of: #"[\(\[]\s*(19|20)\d{2}\s*[\)\]]"#, options: [.regularExpression, .backwards]) else {
-            return nil
-        }
-        return String(stem[range.upperBound...])
+        stem.range(of: yearPattern, options: .regularExpression).map { String(stem[$0.upperBound...]) }
     }
 
     private static func containsYear(_ text: String) -> Bool {
-        text.range(of: #"[\(\[]\s*(19|20)\d{2}\s*[\)\]]"#, options: .regularExpression) != nil
+        text.range(of: yearPattern, options: .regularExpression) != nil
     }
 
     private static func bracketed(in text: String) -> [String] {
@@ -123,10 +118,11 @@ enum MediaEditionNames {
         }
     }
 
-    /// The text with bracketed and braced tags removed, so
-    /// "Extended Cut [Remux-1080p]" reads as "Extended Cut".
-    private static func withoutTags(_ text: String) -> String {
+    /// The text without bracketed and braced tags or a trailing release
+    /// group, so "Rogue Cut [Remux-2160p]-FraMeSToR" reads as "Rogue Cut".
+    private static func cleaned(_ text: String) -> String {
         text.replacingOccurrences(of: #"[\[\{\(][^\]\}\)]*[\]\}\)]"#, with: " ", options: .regularExpression)
+            .replacingOccurrences(of: #"\s-[^\s-]+\s*$"#, with: "", options: .regularExpression)
     }
 
     // MARK: - Recognising an edition
@@ -154,21 +150,43 @@ enum MediaEditionNames {
     ]
 
     private static func knownEdition(in text: String) -> Edition? {
-        let normalized = normalize(text)
+        knownEdition(normalized: normalize(text), anchored: false)
+    }
+
+    /// A known edition only when the text is that edition and nothing else.
+    private static func exactKnownEdition(_ text: String) -> Edition? {
+        knownEdition(normalized: normalize(text), anchored: true)
+    }
+
+    private static func knownEdition(normalized: String, anchored: Bool) -> Edition? {
         guard !normalized.isEmpty else { return nil }
-        for entry in known where normalized.range(of: #"\b"# + entry.pattern + #"\b"#, options: .regularExpression) != nil {
+        let (open, close) = anchored ? ("^", "$") : (#"\b"#, #"\b"#)
+        for entry in known where normalized.range(of: open + entry.pattern + close, options: .regularExpression) != nil {
             return Edition(label: entry.label, key: entry.key)
         }
         return nil
     }
 
+    /// Picture and file words that name a copy, not a cut.
+    private static let qualityWords: Set<String> = [
+        "4k", "8k", "uhd", "fhd", "hd", "sd", "hdr", "hdr10", "sdr", "dv", "dovi", "3d", "remux",
+        "bluray", "web", "webdl", "webrip", "hevc", "avc", "h264", "h265", "x264", "x265",
+    ]
+
     /// Any other "… Cut" or "… Edition" that a version suffix holds on its
     /// own, such as "Snyder Cut" or "Rogue Cut", in the server's words.
+    /// Quality words around it don't count, so "4K Rogue Cut" is "Rogue Cut"
+    /// and "4K Version" isn't an edition.
     private static func namedCut(_ text: String) -> Edition? {
-        let words = text.split(whereSeparator: { $0 == " " || $0 == "." || $0 == "_" }).map(String.init)
+        let words = text.split(whereSeparator: { $0 == " " || $0 == "." || $0 == "_" })
+            .map(String.init)
+            .filter { word in
+                let lower = word.lowercased()
+                let isResolution = lower.range(of: #"^\d{3,4}[pi]$"#, options: .regularExpression) != nil
+                return word != "-" && !isResolution && !qualityWords.contains(lower)
+            }
         guard (2...4).contains(words.count), let last = words.last?.lowercased(),
-              ["cut", "edition", "version"].contains(last),
-              !words.contains(where: { $0.contains(where: \.isNumber) && $0.lowercased().hasSuffix("p") })
+              ["cut", "edition", "version"].contains(last)
         else { return nil }
         let label = words.joined(separator: " ")
         return Edition(label: label, key: key(for: label))

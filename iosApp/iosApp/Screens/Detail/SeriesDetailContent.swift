@@ -120,7 +120,11 @@ struct MobileSeriesPage: View {
         content.ageRating = MobileHeroRules.ageRating(detail)
         content.overview = detail.overview
         content.credit = MobileHeroRules.credit(detail)
-        content.factsTokens = MobileHeroRules.seriesFacts(detail)
+        // The next-up episode's edition when it has more than one, as a
+        // movie page shows its own.
+        let nextUpVersions = session.nextUpDetail?.versions ?? []
+        let nextUpEdition = PlaybackEditions.shownLabel(versions: nextUpVersions, current: session.effectiveNextUpVersion)
+        content.factsTokens = MobileHeroRules.seriesFacts(detail) + nextUpEdition
         content.parallax = true
         content.tmdbScore = tmdbScore?.value(for: contentId)
         var heading = [
@@ -132,8 +136,11 @@ struct MobileSeriesPage: View {
         content.headingTokens = heading
         content.releaseFacts = MobileHeroRules.releaseFacts(
             year: detail.year,
-            runtime: nextUpEpisode?.runtime ?? detail.runtime
-        )
+            runtime: PlaybackEditions.runtimeMinutes(
+                version: session.effectiveNextUpVersion, versions: nextUpVersions,
+                fallback: nextUpEpisode?.runtime ?? detail.runtime
+            )
+        ) + nextUpEdition
         content.qualityBadges = MobileHeroRules.qualityBadges(
             version: session.effectiveNextUpVersion,
             summary: session.nextUpVersionId == nil ? detail.overlaySummary : nil

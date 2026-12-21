@@ -156,7 +156,13 @@ struct TVSeriesDetailPage: View {
             )
         } summary: {
             TVDetailTechnicalRow(
-                releaseFacts: TVHeroMetadata.releaseFacts(year: detail.year, runtime: playTarget?.runtime ?? detail.runtime),
+                releaseFacts: TVHeroMetadata.releaseFacts(
+                    year: detail.year,
+                    runtime: PlaybackEditions.runtimeMinutes(
+                        version: playback.current, versions: playback.versions,
+                        fallback: playTarget?.runtime ?? detail.runtime
+                    )
+                ) + PlaybackEditions.shownLabel(versions: playback.versions, current: playback.current),
                 badges: TVHeroMetadata.sourceBadges(
                     playback.current,
                     summary: picks.fileId == nil ? (playback.matching?.overlaySummary ?? detail.overlaySummary) : nil

@@ -75,7 +75,7 @@ struct MobilePlaybackSelectors: View {
     private func canChange(_ kind: Kind, version: FileVersion) -> Bool {
         switch kind {
         case .version:
-            versions.count > 1
+            DetailPlaybackFormatting.shouldEnableVersionSelector(versions: versions)
         case .audio:
             DetailPlaybackFormatting.shouldEnableAudioSelector(version: version)
         case .subtitles:
