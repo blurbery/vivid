@@ -98,7 +98,9 @@ struct MobileMoviePage: View {
         content.parallax = VividMediaType.isMovieLibrary(detail.type)
         content.tmdbScore = tmdbScore?.value(for: contentId)
         content.headingTokens = isEpisode ? [] : [String(localized: "Movie")]
-        content.releaseFacts = MobileHeroRules.releaseFacts(year: detail.year, runtime: shownRuntime) + shownEdition
+        // Take just the air date or year from the phone facts, keeping iPad's compact runtime.
+        content.releaseFacts = MobileHeroRules.movieFacts(detail, runtime: 0)
+            + MobileHeroRules.releaseFacts(year: nil, runtime: shownRuntime) + shownEdition
         content.qualityBadges = MobileHeroRules.qualityBadges(
             version: effectiveVersion,
             summary: session.movieVersionId == nil ? detail.overlaySummary : nil

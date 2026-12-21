@@ -341,6 +341,7 @@ On iPhone and iPad, an empty Playlists says "No playlists".
 See [Playlists](server-connections.md#playlists) for what each server is asked.
 Recommendations are not a Library section.
 A library page opens its catalogue directly, with native Sort and Filter menus and an A–Z menu at the right of the same control row.
+Choosing a letter or All sets the sort to Title A to Z, and changing the sort keeps the selected letter.
 On iPhone and iPad, when a filter leaves a library page empty, its "No items found" state offers a Reset filters button that does what Reset filters in the Filter menu does, keeping the sort and the A–Z letter.
 The library is chosen from Library's row, so the page has no library selector.
 Music and pinned library destinations are excluded from the Apple menu and its editor.
@@ -1392,6 +1393,7 @@ On iPad, in a regular-width window, movie, series and season details copy the Ap
 Sharp artwork stays fixed on screen while the page scrolls over it.
 In landscape the hero fills the screen; in portrait it ends about three quarters down so the seasons and the first row show.
 The logo, a heading (Movie, or Series and the season count, then genres and the outlined age rating; season pages show the episode count and genres), the synopsis, the credit and a technical row (year, runtime, the shown edition when there's more than one, quality badges such as 4K, DV P8.1 and CC, and the TMDb score) sit at the bottom left.
+For an episode, the technical row shows the abbreviated air date in place of the year when available.
 Below them, a solid white Play sits beside icon-only circles for Audio and Subtitles (plus Version when there's a choice), Watchlist, Download and More.
 More holds Favourite and the Watched actions, plus Start Over on movies and episodes with progress, and Shuffle first on a series.
 A blurred, darkened copy of the same fixed artwork eases in from just above the seasons, or the first supporting row, and is opaque just below them.

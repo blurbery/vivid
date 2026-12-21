@@ -570,6 +570,7 @@ The TheIntroDB adapter converts milliseconds and nullable boundaries to the curr
 Invalid ranges are rejected.
 For multiple segments of one kind, only the earliest structurally valid range is used; ranges are never joined across scenes.
 Recaps use the same toggle, countdown and skip control on iOS and tvOS, labelled Skip Recap within the recap range.
+The Apple TV countdown badge reads Skip Recap during a recap and Intro during an intro.
 Intro and recap markers remain separate on the timeline.
 Preview and multiple prompts per kind are not included.
 Both services and TMDB are credited under About → Acknowledgements on iOS and tvOS.

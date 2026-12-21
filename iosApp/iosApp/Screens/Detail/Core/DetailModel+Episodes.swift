@@ -46,12 +46,12 @@ extension ItemDetailViewModel {
 
         if !forceRefresh, let page = episodesBySeason[season.seasonNumber] {
             episodeTurn += 1
-            #if os(tvOS)
-            cancelDeferredEpisodeFavoriteStateRefresh()
-            #endif
             episodes = page
             shownSeasonNumber = season.seasonNumber
             isLoadingEpisodes = false
+            #if os(tvOS)
+            scheduleEpisodeFavoriteRefresh(page: page, turn: episodeTurn)
+            #endif
             return
         }
         await loadEpisodes(seriesId: seriesId, seasonNumber: season.seasonNumber,
@@ -239,6 +239,9 @@ extension ItemDetailViewModel {
             if episodesBySeason[requested] != sorted { episodesBySeason[requested] = sorted }
             if episodes != sorted { episodes = sorted }
             shownSeasonNumber = requested
+            #if os(tvOS)
+            scheduleEpisodeFavoriteRefresh(page: sorted, turn: turn)
+            #endif
         }
         if isLoadingEpisodes { isLoadingEpisodes = false }
         return list != nil && page != nil
@@ -361,8 +364,8 @@ extension ItemDetailViewModel {
     /// value. The task re-reads its weak reference after every wait, so a
     /// model that has gone away stops it.
     private func scheduleEpisodeFavoriteRefresh(page: [EpisodeListItem], turn: Int) {
+        cancelDeferredEpisodeFavoriteStateRefresh()
         guard !page.isEmpty else { return }
-        favoriteRefresh?.cancel()
         let ids = page.map(\.contentId)
         let isFavorite = requests.isFavorite
         favoriteRefresh = Task(priority: .utility) { [weak self] in

@@ -106,6 +106,13 @@ extension TVMainTabView {
                     fixedColumnCount: VividTheme.Skyline.posterGridColumns
                 )
                 .padding(.horizontal, 80)
+                if model.loadMoreFailed {
+                    Button("Try Again") {
+                        Task { await model.loadMoreIfNeeded(retry: true) }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .focusSection()
+                }
             }
         }
 

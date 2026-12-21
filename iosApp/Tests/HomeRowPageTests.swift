@@ -7,6 +7,24 @@ import XCTest
 
 @MainActor
 final class HomeRowPageTests: XCTestCase {
+    #if os(tvOS)
+    func testLandscapeCardPersonalActionsRequireUserStateAndReflectBothLists() throws {
+        let unknown = EpisodeThumbCard(item: try item("unknown", type: "episode"), action: {})
+        XCTAssertNil(unknown.personalListItems)
+
+        for favorite in [true, false] {
+            let json = """
+            {"contentId":"episode","type":"episode","title":"Episode",
+             "userState":{"played":false,"isFavorite":\(favorite),"inWatchlist":\(!favorite)}}
+            """
+            let episode = try JSONDecoder().decode(SectionItem.self, from: Data(json.utf8))
+            let menu = try XCTUnwrap(EpisodeThumbCard(item: episode, action: {}).personalListItems)
+            XCTAssertEqual(menu.isFavorite, favorite)
+            XCTAssertEqual(menu.inWatchlist, !favorite)
+        }
+    }
+    #endif
+
     private func item(_ id: String, type: String = "movie") throws -> SectionItem {
         let data = try JSONSerialization.data(withJSONObject: ["contentId": id, "type": type, "title": id])
         return try JSONDecoder().decode(SectionItem.self, from: data)

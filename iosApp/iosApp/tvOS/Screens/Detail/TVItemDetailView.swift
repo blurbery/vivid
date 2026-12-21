@@ -628,20 +628,35 @@ extension TVItemDetailView {
             clearNextUpPicks()
             return
         }
-        nextUp = TVDetailNextUp(detail: nil, isLoading: true, isLoaded: false)
+        let key = CacheKey.itemDetail(episodeId)
+        let cached = TVDetailPlaybackRules.seasonPlaybackDetail(for: episodeId, cached: ResponseCache.shared.get(key))
+        nextUp = TVDetailNextUp(detail: cached, isLoading: true, isLoaded: cached != nil)
         clearNextUpPicks()
-        do {
-            let item = try await MetadataRequestPool.shared.itemDetail(contentId: episodeId)
+        let pool = MetadataRequestPool.shared
+        if let item = try? await pool.itemDetail(contentId: episodeId),
+           item.contentId == episodeId {
             guard !Task.isCancelled else { return }
-            let enriched = await TVDetailPlaybackRules.enrich(item)
+            if cached == nil, item.versions?.isEmpty == false {
+                nextUp.detail = item
+                nextUp.isLoaded = true
+                nextUp.isLoading = false
+            }
+            var enriched: ItemDetail?
+            if let watch = try? await pool.watchDetail(contentId: episodeId),
+               watch.contentId == episodeId, !watch.versions.isEmpty {
+                guard !Task.isCancelled else { return }
+                enriched = await TVDetailPlaybackRules.enrich(item, watch: watch)
+            }
             guard !Task.isCancelled else { return }
-            nextUp.detail = enriched
-            nextUp.isLoaded = true
-        } catch {
-            guard !Task.isCancelled else { return }
-            nextUp.detail = nil
-            nextUp.isLoaded = true
+            nextUp.detail = TVDetailPlaybackRules.seasonPlaybackDetail(
+                for: episodeId, enriched: enriched, cached: cached, catalogue: item
+            )
+            if let enriched, enriched.versions?.isEmpty == false {
+                ResponseCache.shared.set(enriched, for: key)
+            }
         }
+        guard !Task.isCancelled else { return }
+        nextUp.isLoaded = true
         nextUp.isLoading = false
     }
 

@@ -12,6 +12,7 @@ final class TVLibraryGridViewModel {
 
     private(set) var items: [BrowseItem] = []
     private(set) var error: ErrorState?
+    private(set) var loadMoreFailed = false
     private(set) var isLoading = false
     private(set) var isRefreshing = false
     private(set) var hasMore = true
@@ -71,8 +72,8 @@ final class TVLibraryGridViewModel {
         await reload(usingCache: true)
     }
 
-    func loadMoreIfNeeded() async {
-        guard hasMore, !isLoading, !isRefreshing else { return }
+    func loadMoreIfNeeded(retry: Bool = false) async {
+        guard hasMore, !isLoading, !isRefreshing, loadMoreFailed == retry else { return }
         await fetch(reset: false)
     }
 
@@ -85,9 +86,9 @@ final class TVLibraryGridViewModel {
 
     // MARK: Filter
 
-    /// A letter switches to Title A to Z first; the letter itself is never saved.
+    /// Every A–Z choice, including All, switches to Title A to Z.
     func jumpToPrefix(_ letter: String?) async {
-        if letter != nil, !(filter.sort == .title && filter.effectiveOrder == .asc) {
+        if filter.sort != .title || filter.effectiveOrder != .asc {
             filter.sort = .title
             filter.order = nil
             save(filter)
@@ -114,7 +115,6 @@ final class TVLibraryGridViewModel {
             next.sort = key
             next.order = nil
         }
-        next.namePrefix = nil
         await applyFilter(next)
     }
 
@@ -160,6 +160,7 @@ final class TVLibraryGridViewModel {
         snapshot = nil
         hasLoadedLaterPage = false
         error = nil
+        loadMoreFailed = false
         hasMore = true
         if usingCache { showCachedFirstPage() }
         await fetch(reset: true)
@@ -194,6 +195,7 @@ final class TVLibraryGridViewModel {
         do {
             let response = try await requestCatalog(query)
             guard requestGeneration == generation else { return }
+            loadMoreFailed = false
             if reset {
                 items = response.items
                 ResponseCache.shared.set(response, for: cacheKey)
@@ -208,7 +210,11 @@ final class TVLibraryGridViewModel {
             hasMore = response.hasMore ?? false
         } catch {
             guard requestGeneration == generation else { return }
-            if items.isEmpty { self.error = ErrorState(error) }
+            if items.isEmpty {
+                self.error = ErrorState(error)
+            } else if !reset {
+                loadMoreFailed = true
+            }
         }
     }
 

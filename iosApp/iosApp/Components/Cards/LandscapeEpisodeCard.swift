@@ -19,12 +19,13 @@ struct EpisodeThumbCard: View {
     let showsFocusRing: Bool
 
     @State private var watchedOverride: Bool?
+    @State private var favoriteOverride: Bool?
+    @State private var watchlistOverride: Bool?
     @FocusState private var isStandaloneFocused: Bool
     @Environment(\.homeCardPresentation) private var homeCardPresentation
     @Environment(\.tvHomeStableRows) private var inHomeRows
     @Environment(\.tvHomeRowHasEpisodes) private var rowHasEpisodes
 
-    /// `initialIsFavorite` is accepted for callers' sake and not used.
     init(
         item: SectionItem,
         showProgress: Bool = false,
@@ -35,7 +36,6 @@ struct EpisodeThumbCard: View {
         contextPlayTitle: String? = nil,
         onRemoveFromContinueWatching: (() -> Void)? = nil,
         onSetWatched: ((Bool) async -> Bool)? = nil,
-        initialIsFavorite: Bool = false,
         usesRuntimeStatus: Bool = false,
         usesSeriesBackdrop: Bool = false,
         showsFocusRing: Bool = false
@@ -143,7 +143,7 @@ struct EpisodeThumbCard: View {
     }
 
     private var hasContextMenu: Bool {
-        (contextPlayTitle != nil && playAction != nil) || onSetWatched != nil || canRemove
+        (contextPlayTitle != nil && playAction != nil) || onSetWatched != nil || item.userState != nil || canRemove
     }
 
     // MARK: Body
@@ -160,6 +160,8 @@ struct EpisodeThumbCard: View {
         .frame(width: size.width)
         .focusSection()
         .onChange(of: item.userState?.played) { watchedOverride = nil }
+        .onChange(of: item.userState?.isFavorite) { favoriteOverride = nil }
+        .onChange(of: item.userState?.inWatchlist) { watchlistOverride = nil }
         .onChange(of: item.positionSeconds) { watchedOverride = nil }
     }
 
@@ -242,11 +244,42 @@ struct EpisodeThumbCard: View {
                 }
             }
         }
+        if let personalListItems {
+            personalListItems
+        }
         if canRemove, let onRemoveFromContinueWatching {
             Button(role: .destructive, action: onRemoveFromContinueWatching) {
                 Label("Remove from Continue Watching", systemImage: "xmark.circle")
             }
         }
+    }
+
+    var personalListItems: PersonalListMenuItems? {
+        guard let state = item.userState else { return nil }
+        let favorite = favoriteOverride ?? state.isFavorite
+        let watchlist = watchlistOverride ?? state.inWatchlist
+        return PersonalListMenuItems(
+            isFavorite: favorite,
+            inWatchlist: watchlist,
+            onToggleFavorite: {
+                favoriteOverride = !favorite
+                Task {
+                    let saved = await PersonalListSync.setFavorite(
+                        contentId: item.contentId, isFavorite: !favorite, inWatchlist: watchlist
+                    )
+                    if !saved, favoriteOverride == !favorite { favoriteOverride = favorite }
+                }
+            },
+            onToggleWatchlist: {
+                watchlistOverride = !watchlist
+                Task {
+                    let saved = await PersonalListSync.setWatchlist(
+                        contentId: item.contentId, isFavorite: favorite, inWatchlist: !watchlist
+                    )
+                    if !saved, watchlistOverride == !watchlist { watchlistOverride = watchlist }
+                }
+            }
+        )
     }
 
     private func toggleWatched() {

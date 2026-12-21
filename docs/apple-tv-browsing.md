@@ -445,9 +445,11 @@ A library added later appears at the end of the row.
 Opening a library paints its saved first page straight away, then fetches that page again once and swaps the new one in behind the posters already showing.
 The saved page is kept in memory until the app quits or the profile changes, and later pages are fenced to the time the first page loaded, so without this refetch a newly added title stayed hidden everywhere in the grid until the sort changed or the app restarted.
 Coming back from a title or returning to Vivid with a grid on screen doesn't refetch, and once the grid has loaded past its first page it is left as it is, so your place in the list is kept; opening the library again, changing the sort or filter, or choosing a letter loads it fresh.
+If a later page fails, the posters stay in place and Try Again below the grid requests the same page.
 
 Sort, Filter and A–Z use native tvOS menus.
 A–Z is available whatever the sort; choosing a letter switches that library to Title A to Z, as on iPhone and iPad.
+Changing the sort keeps the selected letter, and choosing All clears the letter and restores Title A to Z.
 On a library page, **Save to Home** stays available while filter options load.
 The Filter menu shows the options when ready or **Retry filters** if loading fails.
 The menu owns focus while presented and restores it to its trigger on dismissal.
@@ -705,6 +707,7 @@ Moving up to the action row prepares the shelf for entry again, so it shows the 
 Rapid boundary crossings still need confirmation on Apple TV.
 Episode artwork shows a compact duration or minutes-remaining badge, watched state and a progress bar along its bottom edge when applicable.
 Focusing an episode updates the selected season.
+The shelf refreshes the selected season's episode favourites even when it already has the episodes or opens from Continue Watching.
 
 The route warms remaining season metadata sequentially in nearby-season order, with only six stills per warmed season.
 Missing pages retain a Load Season action.
@@ -726,6 +729,7 @@ No claim of matching Apple's frame timing is made.
 
 Outside the continuous series shelf, captions under posters use 24-point titles and 22-point secondary text, aligned to the left.
 Continue Watching, Next Up, the other landscape episode rows on Home and the Library row's library cards use the same 24-point titles and 22-point secondary text, on cards that keep their size.
+When the server supplies the viewer's list status, holding Select on a landscape media card on Home or in See All offers Favourite and Watchlist actions.
 The same caption setting applies to catalogue posters, Home, Continue Watching and series episode cards.
 Long titles remain truncated.
 Emby season selectors use numbered labels such as Season 4, with Specials for season zero; Silo’s season titles are unchanged.
@@ -779,7 +783,7 @@ Playback audio preferences and device compatibility are applied without changing
 There is no subtitle readout pill.
 The audio and subtitle selectors remain available; with nothing picked, they show what playback will choose from Settings (see [Audio selection and startup](playback/README.md#audio-selection-and-startup)).
 Quality badges render from the existing card/catalogue summary during opening, then use full source-track metadata when available; cached episode playback metadata is read on the first render.
-Series file and audio choices appear from cached or newly received episode metadata without waiting for playback enrichment; a failed enrichment request preserves those choices.
+Series and season pages show version, audio and subtitle choices from cached or newly received episode metadata and keep them if the playback request fails.
 
 Continue Watching carries the exact season and episode into the detail route.
 That season takes priority over cached progress, and the episode carousel refreshes its selection when the requested episode changes.

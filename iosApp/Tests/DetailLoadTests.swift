@@ -522,6 +522,58 @@ final class DetailLoadTests: XCTestCase {
         XCTAssertEqual(seasonRequests, 2)
     }
 
+    #if os(tvOS)
+    func testSeasonSelectorsKeepVersionsOnlyForTheRequestedEpisode() throws {
+        let id = makeID("episode")
+        func detail(_ contentId: String, files: String) throws -> ItemDetail {
+            try Self.decode(ItemDetail.self, #"{"contentId":"\#(contentId)","type":"episode","title":"Episode","versions":[\#(files)]}"#)
+        }
+        let catalogue = try detail(id, files: #"{"fileId":7},{"fileId":8}"#)
+        let cached = try detail(id, files: #"{"fileId":9}"#)
+        let empty = try detail(id, files: "")
+        let other = try detail(makeID("other"), files: #"{"fileId":10}"#)
+
+        let fallback = TVDetailPlaybackRules.seasonPlaybackDetail(for: id, cached: other, catalogue: catalogue)
+        XCTAssertEqual(fallback?.versions?.map(\.fileId), [7, 8])
+        let kept = TVDetailPlaybackRules.seasonPlaybackDetail(for: id, enriched: empty, cached: cached, catalogue: catalogue)
+        XCTAssertEqual(kept?.versions?.map(\.fileId), [9])
+        XCTAssertNil(TVDetailPlaybackRules.seasonPlaybackDetail(for: id, cached: other))
+        let fresh = TVDetailPlaybackRules.seasonPlaybackDetail(for: id, enriched: catalogue, cached: cached)
+        XCTAssertEqual(fresh?.versions?.map(\.fileId), [7, 8])
+    }
+
+    func testSelectingAPrefetchedSeasonRefreshesItsEpisodeFavouritesWithoutReloadingIt() async throws {
+        let id = makeID("prefetched")
+        let server = DetailTestServer()
+        await server.set("favorite:\(id)-s2e1", "true")
+        let model = ItemDetailViewModel(requests: server.requests)
+        model.seriesIdInUse = id
+        let seasons = try Self.decode(SeasonsResponse.self, Self.seasons(id, playedSeasons: []))
+        let season = try XCTUnwrap(seasons.seasons.first { $0.seasonNumber == 2 })
+        model.episodesBySeason[2] = try Self.decode(EpisodesResponse.self, Self.episodes(id, season: 2)).episodes
+
+        await model.selectSeason(season)
+        await model.favoriteRefresh?.value
+        XCTAssertEqual(model.episodeFavoriteStates["\(id)-s2e1"], true)
+        let loads = await server.count("episodes:\(id):2")
+        XCTAssertEqual(loads, 0)
+    }
+
+    func testContinueWatchingRefreshesThePublishedEpisodesFavourites() async {
+        let id = makeID("resume")
+        let server = DetailTestServer()
+        await server.set("seasons:\(id)", Self.seasons(id, playedSeasons: []))
+        await server.set("episodes:\(id):3", Self.episodes(id, season: 3))
+        await server.set("favorite:\(id)-s3e2", "true")
+        let model = ItemDetailViewModel(requests: server.requests)
+
+        let loaded = await model.loadContinueWatchingStructure(contentId: id, seasonNumber: 3)
+        XCTAssertTrue(loaded)
+        await model.favoriteRefresh?.value
+        XCTAssertEqual(model.episodeFavoriteStates["\(id)-s3e2"], true)
+    }
+    #endif
+
     // MARK: Helpers
 
     private func makeID(_ name: String) -> String {

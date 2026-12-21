@@ -66,6 +66,15 @@ enum TVDetailPlaybackRules {
 
     // MARK: Enrichment and warming
 
+    /// A missing or empty watch response must not clear the season's selectors.
+    static func seasonPlaybackDetail(for episodeId: String, enriched: ItemDetail? = nil,
+                                     cached: ItemDetail?, catalogue: ItemDetail? = nil) -> ItemDetail? {
+        for case let detail? in [enriched, cached, catalogue] where detail.contentId == episodeId {
+            if detail.versions?.isEmpty == false { return detail }
+        }
+        return catalogue?.contentId == episodeId ? catalogue : nil
+    }
+
     /// The item with its playback fields (versions, subtitles, intro,
     /// credits and the effective subtitle settings) from its watch detail.
     /// A series comes back unchanged; any failure gives nil.

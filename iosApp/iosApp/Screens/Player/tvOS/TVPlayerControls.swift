@@ -2,6 +2,12 @@
 import SwiftUI
 import UIKit
 
+extension PlayerViewModel {
+    var tvCountdownLabel: String {
+        isRecapSkipActive ? introSkipLabel : String(localized: "Intro")
+    }
+}
+
 /// The two clock label layouts under the Apple TV timeline. A light touch on
 /// the Siri Remote clickpad flips between them.
 enum TVPlayerTimeDisplayMode: Equatable {
@@ -727,7 +733,7 @@ struct TVPlayerControls: View {
         return HStack(spacing: 10) {
             Image(systemName: "sparkles.tv")
                 .font(.system(size: 19, weight: .semibold))
-            Text("Intro")
+            Text(verbatim: viewModel.tvCountdownLabel)
                 .font(.system(size: 17, weight: .bold))
                 .textCase(.uppercase)
                 .tracking(1.0)
