@@ -42,7 +42,8 @@ extension DownloadStoreFile {
         progressQueue.append(DownloadEngine.QueuedProgress(
             id: UUID(), mediaItemId: mediaItemId, position: position, duration: duration, updatedAt: now,
             attempts: 0, positionSent: nil, needsWatchedWrite: completed || pending,
-            finishedThisViewing: completed
+            finishedThisViewing: completed,
+            watchedWriteOwner: completed || !pending ? nil : previous?.watchedWriteID
         ))
         return newlyCompleted
     }
@@ -128,10 +129,10 @@ extension DownloadManager {
             guard isCurrent() else { return }
             remaining.remove(event.mediaItemId)
             // Save this acknowledgement before attempting the newer stop.
-            // A replacement may already have finished another viewing.
+            // A replacement may already owe one for another viewing.
             var queue = readQueue()
             if let index = queue.firstIndex(where: { $0.mediaItemId == event.mediaItemId }),
-               queue[index].finishedThisViewing != true {
+               queue[index].watchedWriteID == event.watchedWriteID {
                 queue[index].needsWatchedWrite = false
                 saveQueue(queue)
             }
@@ -443,18 +444,19 @@ extension DownloadEngine {
                                     results: [String: SyncProgressResult], watchedFailed: Set<String>,
                                     completed: Set<String>, retryLimit: Int) -> [QueuedProgress] {
             let sentIds = Set(sent.map(\.id))
-            let watched = Set(sent.compactMap { event -> String? in
+            let watched = Set(sent.compactMap { event -> UUID? in
                 let id = event.mediaItemId
                 guard completed.contains(id), !watchedFailed.contains(id),
                       event.positionSent == true || results[id]?.isOK == true else { return nil }
-                return id
+                return event.watchedWriteID
             })
             return queue.compactMap { entry in
                 var entry = entry
                 guard sentIds.contains(entry.id) else {
-                    // The older entry's watched write covers one this entry
-                    // only carried over, not a viewing it finished itself.
-                    if watched.contains(entry.mediaItemId), entry.finishedThisViewing != true {
+                    // The older entry's watched write settles it only when
+                    // this entry carried that same one over, not one from a
+                    // later viewing.
+                    if watched.contains(entry.watchedWriteID) {
                         entry.needsWatchedWrite = false
                     }
                     return entry

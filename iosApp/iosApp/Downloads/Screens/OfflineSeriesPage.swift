@@ -9,7 +9,7 @@ struct OfflineSeriesBrowseView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var chosenSeason: Int?
     /// The play target's length from its saved manifest, which the player
-    /// also uses, keyed by download id.
+    /// also uses, by ``manifestKey(_:)``.
     @State private var manifestDurations: [String: Double] = [:]
     /// Downloads whose manifest has been read, found or not. Play waits for
     /// it, so its label and the player always use the same length.
@@ -123,17 +123,19 @@ struct OfflineSeriesBrowseView: View {
                 },
                 fullWidth: true
             )
-            .disabled(target.map { !readManifests.contains($0.id) } ?? false)
+            .disabled(target.map { !readManifests.contains(Self.manifestKey($0)) } ?? false)
         }
         .padding(18)
         .downloadGlassCard(cornerRadius: 20)
-        .task(id: target?.id) {
-            guard let target, !readManifests.contains(target.id) else { return }
+        .task(id: target.map(Self.manifestKey)) {
+            guard let target else { return }
+            let key = Self.manifestKey(target)
+            guard !readManifests.contains(key) else { return }
             if let duration = await manager.readManifest(for: target)?.durationSeconds {
-                manifestDurations[target.id] = duration
+                manifestDurations[key] = duration
             }
             // A missing manifest leaves the saved length; playback reports it.
-            readManifests.insert(target.id)
+            readManifests.insert(key)
         }
         .padding(.horizontal, 16)
         .padding(.top, 8)
@@ -145,6 +147,11 @@ struct OfflineSeriesBrowseView: View {
             localized: "Series · \(group.seasonTotal) seasons",
             comment: "Eyebrow above a downloaded series' title, e.g. Series · 3 seasons"
         )
+    }
+
+    /// A download replaced under the same id has another file and length.
+    private static func manifestKey(_ record: DownloadRecord) -> String {
+        "\(record.id)|\(record.revision ?? 0)|\(record.mediaFileId)|\(record.format)"
     }
 
     /// The first unwatched episode of the season, or its first episode when
@@ -159,7 +166,7 @@ struct OfflineSeriesBrowseView: View {
         guard let target else { return String(localized: "Play") }
         let saved = manager.savedProgress(for: target.leafMediaItemId)
         let resumes = OfflinePlaybackBuilder.resume(
-            saved: saved, manifestDuration: manifestDurations[target.id]
+            saved: saved, manifestDuration: manifestDurations[Self.manifestKey(target)]
         ).position != nil
         guard let episode = target.episodeNumber else {
             return resumes ? String(localized: "Resume") : String(localized: "Play")
