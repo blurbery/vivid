@@ -28,9 +28,11 @@ enum DetailVersionSelection {
     }
 
     /// Settings qualities that cap the resolution, including the capped
-    /// 1080p and 720p modes (`vivid-1080p`, `vivid-720p`). Original, Auto
-    /// and the 4K names don't, and neither does anything unrecognised.
+    /// 1080p and 720p modes (`vivid-1080p`, `vivid-720p`). 4K keeps an 8K
+    /// file out, as the player does. Original and Auto don't cap, and neither
+    /// does anything unrecognised.
     private static let cappingQualities: Set<String> = [
+        ApplePlaybackQuality.ultraHDId, PlaybackFallbackMode.ultraHD.rawValue,
         "1080p-high", "1080p-medium", "1080p", "1080p-8",
         "720p-high", "720p-medium", "720p", "480p", "328p",
         PlaybackFallbackMode.fullHD.rawValue, PlaybackFallbackMode.hd.rawValue,
@@ -39,6 +41,7 @@ enum DetailVersionSelection {
     private static func qualityPreference(_ raw: String?) -> String? {
         let value = (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if value == "420p" { return "328p" }
+        if value == "4k" || value == "uhd" { return ApplePlaybackQuality.ultraHDId }
         return cappingQualities.contains(value) ? value : nil
     }
 

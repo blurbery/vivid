@@ -449,6 +449,7 @@ When a title has more than one file, a file picked on the detail page is the one
 If that file is no longer on the server the usual rule applies, and Silo can still play a lower file when the picked one can't play directly on the device.
 Otherwise the detail page shows the highest quality file within the Settings quality, and between files of the same resolution the one with the higher bitrate.
 The player and the detail page rank 1440p between 1080p and 4K, and 8K above 4K.
+With the 4K setting, both choose a 4K file over an 8K one; Auto and Original don't limit the resolution.
 They use the height for a size such as 1440x1080, which counts as 1080p.
 When no file has a recognised resolution within the cap, both prefer a file with an unknown resolution over one known to exceed the cap.
 A part-watched title shows the file it was last played on instead, which only Silo reports.
