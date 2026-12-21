@@ -118,8 +118,10 @@ OpenSubtitles finds and downloads subtitles from a movie or episode page, or whi
 The [plugins guide](docs/plugins.md) shows how to set each one up and what you get.
 
 > [!IMPORTANT]
-> Yes, I use AI to help develop Vivid.
-> I design the app and all of its development, and use AI to assist me.
+> **Yes, Vivid is built with AI.**
+> AI coding tools, mainly Claude Code, write most of the code.
+> I decide what goes into the app, design every screen, review the changes and test it on Apple TV, iPhone and iPad.
+> Pull requests run automated tests and usually get a CodeRabbit review, and each one says which AI tool was used.
 
 ## Updates
 
