@@ -51,7 +51,8 @@ enum PersonalListSync {
                             expectedAuth: CapturedOrdinaryRequestAuth? = nil) async -> Bool {
         let scope = VividCacheScope.current
         do {
-            try await VividAPI.shared.toggleFavorite(contentId: contentId, isFavorite: isFavorite)
+            try await VividAPI.shared.toggleFavorite(contentId: contentId, isFavorite: isFavorite,
+                                                     expectedAuth: expectedAuth)
             if let expectedAuth,
                await TokenStore.shared.currentOrdinaryRequestAuth(matchingIdentityOf: expectedAuth) == nil {
                 return false
