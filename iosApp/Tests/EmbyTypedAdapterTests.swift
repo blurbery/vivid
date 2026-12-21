@@ -238,6 +238,24 @@ final class EmbyTypedAdapterTests: XCTestCase {
         }
     }
 
+    func testMovieListsSkipEditionsButDetailKeepsThem() async throws {
+        let adapter = standardAdapter()
+        let raw = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(Self.movie.utf8)) as? [String: Any])
+        let row = try XCTUnwrap(adapter.convert([raw]).first)
+        let source = try XCTUnwrap((row["versions"] as? [[String: Any]])?.last)
+        XCTAssertNil(source["editionRaw"])
+        XCTAssertNil(source["editionKey"])
+
+        let page = try await adapter.typedItems()
+        let file = try XCTUnwrap(page.items.first?.versions.last)
+        XCTAssertNil(file.editionRaw)
+        XCTAssertNil(file.editionKey)
+        let detail = try await legacy(adapter, "/api/v1/catalog/items/1001", [:], as: ItemDetail.self)
+        XCTAssertEqual(detail.versions?.last?.fileId, file.fileId)
+        XCTAssertEqual(detail.versions?.last?.editionRaw, "Extended")
+        XCTAssertEqual(detail.versions?.last?.editionKey, "extended")
+    }
+
     func testTheMovieDetailCarriesItsVersionsTracksAndMarkers() async throws {
         let adapter = standardAdapter()
         let answer = try await typed(adapter, "/api/v1/catalog/items/1001", [:], as: ItemDetail.self)
