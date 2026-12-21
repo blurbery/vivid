@@ -47,11 +47,14 @@ Never place the presentation tile inside an app icon or an in-app logo: that cre
 
 The website homepage tells Vivid's story with real app captures.
 It opens on Vivid running on Apple TV, moves through Spotlight, Home, a detail page and episodes as you scroll, then hands over to iPhone.
-The captures come from a local-only capture build of `main` that runs offline on a demo Silo library of current films and series with their TMDb artwork, led by Dune: Part Two in Spotlight, then The Penguin, Jurassic World Rebirth, The Boys and Verity, with no studio or network logos, photos of real people or private details.
+The stills and Spotlight banners come from an unmodified `main` build signed in to a local stand-in Silo server, which serves a demo library of current films and series with their TMDb artwork.
+Dune: Part Two leads Spotlight, then The Penguin, Jurassic World Rebirth, The Boys, Verity, Superman, F1, Sinners, The Last of Us and Avengers: Doomsday.
+The captures leave out Studios & Networks, Trailers rows (their YouTube thumbnails), photos of real people and private details.
+Avengers: Doomsday's title logo carries a small Marvel Studios mark, kept by choice.
 They live in `website/public/media` as WebP stills and short H.264 clips, and every title shown is listed under Images on this website and in the App Store on the [licences page](https://vividapp.co/licences#website-images), with the note that the artwork belongs to its owners.
 Each story's background glow is that capture shrunk to a few pixels, then blurred by the page (or, on phones, in the image itself), so it takes on the colours of the artwork on screen.
-The same build makes the iPhone and Apple TV App Store screenshots, and is never pushed or shipped; the iPad set still uses the Blender open-film images.
-The simulators record Spotlight at only 15 to 30 fps, so its transition was slowed four times in the capture build, recorded, then played back at real speed, which gives the clips true 60 fps motion.
+The stand-in server and the demo profile stay on the maintainer's Mac and are never pushed or shipped; the profile is removed from the test simulators after each capture.
+The two Spotlight clips and their poster stills are still the November 2026 captures from an older capture build: the simulators record Spotlight at only 15 to 30 fps, so its transition was slowed four times in that build, recorded, then played back at real speed, which gives the clips true 60 fps motion.
 The scroll-driven zoom and rise run as CSS scroll-driven animations where Safari and Chrome support them, with the script as the fallback, and phones load glow images with the blur baked in instead of blurring them live.
 On screens wider than a phone, a story's TV starts lower only when its heading would otherwise be covered, such as a large headline in a short window; screens with room keep the designed start.
 Reduced Motion stops the clips, swaps the scroll-driven zoom and rise for a single cut between each story's start and end layouts, and lets the Spotlight banner rows be scrolled by hand instead of drifting.
