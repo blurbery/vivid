@@ -193,6 +193,35 @@ final class OfflineNextUpTests: XCTestCase {
         XCTAssertNil(model.viewingAudioSeedOrdinal)
     }
 
+    /// The same through the Retry button, which has to mark the track as read
+    /// back from playback for it to survive.
+    func testRetryMarksThePlayingTrackAsRestoredSoItSurvives() throws {
+        let load = try offlineLoad(record(1, 1), manual: 1, changes: ["audioTracks": NSNull()])
+        let model = try PlayerPolishFixture.make(in: self, offline: true).model
+        var retried: PlayerViewModel.LoadRequest?
+        model.debugFreshLoadInterceptor = { request, _ in
+            retried = request
+            return true
+        }
+        model.hasStartedPlayback = true
+        model.lastLoadRequest?.preferredAudioTrackIndex = 1
+        model.lastLoadRequest?.audioRestoredFromPlayback = false
+
+        model.retry()
+        let request = try XCTUnwrap(retried)
+        XCTAssertEqual(request.preferredAudioTrackIndex, 1)
+        XCTAssertTrue(request.audioRestoredFromPlayback)
+
+        // As the load does with that request once the download is prepared.
+        model.lastLoadRequest = request
+        model.pendingAudioFfIndex = request.preferredAudioTrackIndex
+        model.reconcileOfflineAudio(
+            acceptedIndex: load.acceptedAudioTrackIndex, keepsRestoredIndex: request.audioRestoredFromPlayback
+        )
+        XCTAssertEqual(model.pendingAudioFfIndex, 1)
+        XCTAssertEqual(model.lastLoadRequest?.preferredAudioTrackIndex, 1)
+    }
+
     func testAcceptedOriginalPickReachesPlaybackAndSeedsNextUp() throws {
         let load = try offlineLoad(record(1, 1), manual: 1)
         XCTAssertEqual(load.acceptedAudioTrackIndex, 1)
