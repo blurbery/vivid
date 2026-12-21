@@ -20,7 +20,8 @@ extension DownloadStoreFile {
         progressQueue.removeAll { $0.mediaItemId == mediaItemId }
         progressQueue.append(DownloadEngine.QueuedProgress(
             id: UUID(), mediaItemId: mediaItemId, position: position, duration: duration, updatedAt: now,
-            attempts: 0, positionSent: nil, needsWatchedWrite: completed || pending
+            attempts: 0, positionSent: nil, needsWatchedWrite: completed || pending,
+            finishedThisViewing: completed
         ))
         return newlyCompleted
     }
@@ -386,7 +387,11 @@ extension DownloadEngine {
             return queue.compactMap { entry in
                 var entry = entry
                 guard sentIds.contains(entry.id) else {
-                    if watched.contains(entry.mediaItemId) { entry.needsWatchedWrite = false }
+                    // The older entry's watched write covers one this entry
+                    // only carried over, not a viewing it finished itself.
+                    if watched.contains(entry.mediaItemId), entry.finishedThisViewing != true {
+                        entry.needsWatchedWrite = false
+                    }
                     return entry
                 }
                 let result = results[entry.mediaItemId]

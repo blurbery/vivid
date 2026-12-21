@@ -208,6 +208,10 @@ extension DownloadEngine {
         var positionSent: Bool?
         /// Older events use the saved completion state until replaced or sent.
         var needsWatchedWrite: Bool?
+        /// Set when this event's own viewing finished the title, rather than
+        /// carrying a watched write over from the entry it replaced. A sync of
+        /// the older entry can't clear it.
+        var finishedThisViewing: Bool?
     }
 
     /// Silo's progress generation, kept as the server sends it.

@@ -578,6 +578,8 @@ extension PlayerViewModel {
             downloadId: downloadId,
             startFromBeginning: request.startFromBeginning,
             resumePositionOverride: resumePositionOverride,
+            // Retry and other in-place reloads pass where playback was.
+            keepsOverride: allowNearEndResume,
             preferredAudioTrackIndex: request.preferredAudioTrackIndex,
             viewingAudioLanguage: viewingAudioLanguage,
             seriesProfileID: seriesProfileID,

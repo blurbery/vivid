@@ -677,7 +677,19 @@ extension TVItemDetailView {
         let resume = fromBeginning
             ? nil
             : TVDetailPlaybackRules.resumePosition(episode?.userData?.positionSeconds, duration: episode?.userData?.durationSeconds)
-        let version = nextUp.detail?.contentId == episodeId ? nextUpVersion : nil
+        var version = nextUp.detail?.contentId == episodeId ? nextUpVersion : nil
+        // The series page shows this episode's files from the watch cache
+        // when its catalogue detail has none, so Play uses the same file.
+        if version == nil, nextUp.detail == nil || nextUp.detail?.contentId == episodeId,
+           let watch: WatchDetail = ResponseCache.shared.get(CacheKey.itemWatchDetail(episodeId)),
+           watch.contentId == episodeId, !watch.versions.isEmpty {
+            version = DetailVersionSelection.displayVersion(
+                versions: watch.versions,
+                selectedFileId: viewModel.preferredNextUpFileId,
+                lastFileId: nextUp.detail?.userData?.resumeFileId,
+                preferredQualityId: PlayerSettings.shared.preferredQuality
+            )
+        }
         let pick = playbackSelection(version: version, current: false)
         navigateToPlayer(
             contentId: episodeId,

@@ -175,6 +175,12 @@ class ItemDetailViewModel {
     @ObservationIgnored var watchedWriteTurn = 0
     /// A refused write must not mask newer catalogue data.
     @ObservationIgnored var successfulWatchedTurn = 0
+    /// Like `successfulWatchedTurn`, but only for writes that covered the
+    /// shown movie or episode, so a write to another episode or season never
+    /// hides that item's fresh progress.
+    @ObservationIgnored var successfulLeafWatchedTurn = 0
+    /// Whether the write in flight covers the shown movie or episode.
+    @ObservationIgnored var pendingWriteCoversLeaf = false
     @ObservationIgnored var catalogueDuringWrite: ItemDetail?
     /// A first list interrupted by a write must reload with its original selection policy.
     @ObservationIgnored var initialSeasonList: (turn: Int, autoSelect: Bool)?
@@ -322,6 +328,7 @@ class ItemDetailViewModel {
         error = nil
         let changeTurnAtStart = localChangeTurn
         let watchedTurnAtStart = successfulWatchedTurn
+        let leafTurnAtStart = successfulLeafWatchedTurn
         let reads = requests
         async let favoriteAnswer = Self.answer { try await reads.isFavorite(contentId) }
         async let watchlistAnswer = Self.answer { try await reads.isInWatchlist(contentId) }
@@ -336,7 +343,9 @@ class ItemDetailViewModel {
         }
 
         let keepWatched = successfulWatchedTurn != watchedTurnAtStart || isWatchedWritePending
-        if keepWatched, publishTurn == turn, detail?.contentId == contentId, Self.isLeaf(fetched) {
+        let keepsLeafProgress = successfulLeafWatchedTurn != leafTurnAtStart
+            || (isWatchedWritePending && pendingWriteCoversLeaf)
+        if keepsLeafProgress, publishTurn == turn, detail?.contentId == contentId, Self.isLeaf(fetched) {
             if isWatchedWritePending, successfulWatchedTurn == watchedTurnAtStart {
                 catalogueDuringWrite = fetched
             }
