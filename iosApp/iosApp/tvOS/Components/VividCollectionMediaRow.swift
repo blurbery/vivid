@@ -356,7 +356,7 @@ struct TVHomeMediaCard: View {
 }
 
 /// The end of a row: a round glass control, drawn like the detail page's
-/// circles, centred on the artwork, with "See All" on the cards' title line.
+/// circles, with "See All" directly under it, the pair centred on the artwork.
 /// It reads as an action rather than a title and loads no artwork.
 private struct TVHomeSeeAllControl: View {
     let focus: FocusState<String?>.Binding
@@ -371,7 +371,8 @@ private struct TVHomeSeeAllControl: View {
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: VividTheme.Skyline.posterCaptionGap) {
+            // The circle and its label sit together, centred on the artwork.
+            VStack(spacing: 18) {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 31, weight: .semibold))
                     .foregroundStyle(Color.white)
@@ -384,14 +385,13 @@ private struct TVHomeSeeAllControl: View {
                     }
                     .shadow(color: .black.opacity(isFocused ? 0.34 : 0), radius: isFocused ? 16 : 0, y: isFocused ? 6 : 0)
                     .scaleEffect(isPressed ? 0.95 : isFocused ? 1.1 : 1)
-                    .frame(height: artworkHeight)
                 Text("See All")
                     .font(.vividPosterTitle)
                     .foregroundStyle(isFocused ? Color.vividTextPrimary : Color.vividTextStrong)
                     .lineLimit(1)
                     .fixedSize()
             }
-            .frame(minWidth: Layout.controlHeight)
+            .frame(minWidth: Layout.controlHeight, minHeight: artworkHeight)
             .animation(.smooth(duration: 0.28, extraBounce: 0), value: isFocused)
             .animation(.easeOut(duration: VividTheme.fastDuration), value: isPressed)
         }
