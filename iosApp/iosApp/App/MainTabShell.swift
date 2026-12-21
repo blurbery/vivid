@@ -294,6 +294,8 @@ struct MainTabView: View {
         switch route {
         case .movieChoice:
             MovieChoicePage()
+        case .homeRow(let request):
+            PhoneHomeRowPage(request: request)
         case .library(let libraryId, _):
             if let library = librarySnapshot.availableLibraries(for: currentAuthority).first(where: { $0.id == libraryId }) {
                 PhoneLibraryPage(library: library)

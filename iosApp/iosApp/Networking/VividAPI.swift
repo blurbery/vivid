@@ -129,6 +129,12 @@ actor VividAPI {
         try await http.get("/api/v1/home/sections", query: await imageSizeQuery)
     }
 
+    /// Emby only: whether the server already puts Next Up inside Continue
+    /// Watching. Silo answers this through its settings instead.
+    func homeNextUpMode() async throws -> HomeNextUpModeResponse {
+        try await http.get("/api/v1/home/next_up_mode")
+    }
+
     func dismissContinueWatchingItem(contentId: String, progressUpdatedAt: String) async throws {
         try await http.putVoid(
             "/api/v1/home/dismissals/continue_watching/\(contentId)",
@@ -249,8 +255,8 @@ actor VividAPI {
 
     // MARK: - Libraries
 
-    func libraries() async throws -> LibrariesResponse {
-        let libraries: [Library] = try await http.get("/api/v1/user/libraries")
+    func libraries(expectedAuth: CapturedOrdinaryRequestAuth? = nil) async throws -> LibrariesResponse {
+        let libraries: [Library] = try await http.get("/api/v1/user/libraries", expectedAuth: expectedAuth)
         return LibrariesResponse(libraries: libraries)
     }
 

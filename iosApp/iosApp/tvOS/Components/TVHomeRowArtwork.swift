@@ -245,7 +245,9 @@ struct TVHomeArtworkWarmupWorker: View {
             let size = CGSize(width: width * PosterImageCache.displayScale,
                               height: height * PosterImageCache.displayScale)
             let visibleCount = max(1, Int(ceil((viewportWidth + 40) / (width + 40))))
-            let focusedIndex = section.items.firstIndex { $0.contentId == memory.items[section.id] } ?? 0
+            let remembered = memory.items[section.id]
+            let focusedIndex = remembered == TVHomeRowCard.seeAllID ? section.items.count
+                : section.items.firstIndex { $0.contentId == remembered } ?? 0
             // Each collection keeps its horizontal offset when another row
             // takes focus. Warm that destination, including the full final
             // screenful, instead of decoding card 1 again for a row at card 20.

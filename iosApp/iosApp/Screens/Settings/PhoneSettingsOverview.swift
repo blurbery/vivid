@@ -520,10 +520,8 @@ enum SettingsSearchIndex {
                 Row(String(localized: "Studios & Networks")),
                 Row(String(localized: "Collections"))
             ]
-            let provider = MediaServerProvider.forServerID(ServerRegistry.shared.activeServerId)
-            if provider == .emby || provider == .jellyfin {
-                rows.append(Row(String(localized: "Combine Next Up with Continue Watching")))
-            }
+            // Every server has it now, locked on when the server merges the rows.
+            rows.append(Row(String(localized: "Combine Next Up with Continue Watching")))
             rows.append(Row(String(localized: "Home Cache"), "metadata clear"))
             return rows
         case .playback:

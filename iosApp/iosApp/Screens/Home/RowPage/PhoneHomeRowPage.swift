@@ -1,0 +1,218 @@
+#if os(iOS)
+import SwiftUI
+
+/// All the titles behind a Home row, starting with the cards already on Home.
+struct PhoneHomeRowPage: View {
+    @State private var model: HomeRowPageModel
+    @State private var loadedFirstPage = false
+    @State private var gridWidth: CGFloat = 0
+    @State private var updating = Set<String>()
+    @State private var actionError: ErrorState?
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+    init(request: HomeRowPageRequest) {
+        _model = State(initialValue: HomeRowPageModel(request: request))
+    }
+
+    var body: some View {
+        content
+            .vividBackground()
+            .navigationTitle(model.request.title)
+            .vividNavigationTitleDisplayMode(.large)
+            .refreshable { await refresh() }
+            .task {
+                guard !loadedFirstPage else { return }
+                await model.load()
+                loadedFirstPage = !Task.isCancelled && model.error == nil
+            }
+            .alert("Couldn\u{2019}t Update Item", isPresented: Binding(
+                get: { actionError != nil },
+                set: { if !$0 { actionError = nil } }
+            ), presenting: actionError) { _ in
+                Button("OK", role: .cancel) {}
+            } message: { error in
+                Text(verbatim: error.message)
+            }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if !model.items.isEmpty {
+            let cards = HomeFeedCards(sectionType: model.request.sectionType, items: model.items)
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: VividTheme.padding) {
+                    Text(countLabel)
+                        .vividFont(.caption)
+                        .foregroundStyle(Color.vividSecondaryText)
+                    grid(cards)
+                    footer
+                }
+                .padding(.horizontal, VividTheme.padding)
+                .padding(.top, VividTheme.smallPadding)
+                .padding(.bottom, VividTheme.largePadding)
+            }
+            .duoRefreshLayout()
+            .modifier(PhoneHomeRowPaging(model: model, loadedFirstPage: loadedFirstPage))
+            .task(id: cards.usesSeriesBackdrops ? model.items.map(\.contentId) : []) {
+                if cards.usesSeriesBackdrops { await HomeSeriesBackdrops.shared.keepPrepared(model.items) }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .homeSectionsShouldRefresh)) { _ in
+                // Progress and dismissals can change which episode belongs here.
+                // A poster's menu updates its tick without losing the scrolled page.
+                if cards.usesStills { Task { await refresh() } }
+            }
+        } else if let error = model.error {
+            ErrorView(state: error) { Task { await retry() } }
+        } else if model.isLoading || !loadedFirstPage {
+            MobilePageLoadingDots()
+        } else {
+            // In a scroll view so pull to refresh still reaches an emptied page.
+            ScrollView {
+                EmptyStateView(icon: "play.rectangle.on.rectangle", title: "No titles found")
+                    .containerRelativeFrame(.vertical)
+            }
+        }
+    }
+
+    private var countLabel: String {
+        if model.hasMore { return String(localized: "\(model.items.count)+ items") }
+        return String(localized: "\(model.items.count) items")
+    }
+
+    private func grid(_ cards: HomeFeedCards) -> some View {
+        let count = columnCount(stills: cards.usesStills)
+        let spacing = VividTheme.smallPadding
+        let columns = Array(repeating: GridItem(.flexible(), spacing: spacing, alignment: .top), count: count)
+        let width = AdaptiveColumns.fittedPosterWidth(
+            containerWidth: gridWidth, columnCount: count, spacing: spacing, maximumWidth: nil
+        )
+        return LazyVGrid(columns: columns, spacing: VividTheme.spacing) {
+            ForEach(model.items, id: \.contentId) { item in
+                cards.card(
+                    item,
+                    presentation: TVHomeCardPreferences.shared.presentation,
+                    width: width,
+                    onRemoveFromContinueWatching: removeFromContinueWatching,
+                    onSetWatched: { @concurrent in await setWatched($0, played: $1) }
+                )
+                .frame(maxWidth: .infinity)
+            }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+            if abs(width - gridWidth) >= 0.5 { gridWidth = width }
+        }
+        .scrollTargetLayout()
+    }
+
+    private func columnCount(stills: Bool) -> Int {
+        let wideDuo = PhoneDuo.usesWideLayout(horizontalSizeClass)
+        let pad = UIDevice.current.userInterfaceIdiom == .pad
+        if stills {
+            guard wideDuo || pad else { return 2 }
+            let spacing = VividTheme.smallPadding
+            let count = (gridWidth + spacing) / (HomeFeedMetrics.stillWidth + spacing)
+            return max(2, Int(count.rounded()))
+        }
+        if wideDuo { return AdaptiveColumns.duoPosterCount(containerWidth: gridWidth) }
+        if pad { return AdaptiveColumns.tabletPosterCount(containerWidth: gridWidth) }
+        return 3
+    }
+
+    @ViewBuilder
+    private var footer: some View {
+        if model.isLoading && loadedFirstPage {
+            ProgressView()
+                .tint(Color.vividOnSurface)
+                .padding()
+                .frame(maxWidth: .infinity)
+        } else if model.error != nil {
+            VStack(spacing: 10) {
+                Text("Couldn’t load more titles")
+                    .vividFont(.caption)
+                    .foregroundStyle(Color.vividSecondaryText)
+                Button {
+                    Task { await retry() }
+                } label: {
+                    Label("Try Again", systemImage: "arrow.clockwise")
+                        .vividFont(.body)
+                        .foregroundStyle(Color.vividOnSurface)
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 8)
+                        .vividGlass(in: .capsule)
+                }
+                .buttonStyle(.plain)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 8)
+        }
+    }
+
+    private func refresh() async {
+        await model.refresh()
+        loadedFirstPage = !Task.isCancelled && model.error == nil
+    }
+
+    private func retry() async {
+        await model.retry()
+        if !Task.isCancelled, model.error == nil { loadedFirstPage = true }
+    }
+
+    private func setWatched(_ item: SectionItem, played: Bool) async -> Bool {
+        await update(item) {
+            try await VividAPI.shared.setWatched(contentId: item.contentId, played: played)
+        }
+    }
+
+    private func removeFromContinueWatching(_ item: SectionItem) {
+        guard item.progressUpdatedAt != nil || item.seriesId?.isEmpty == false else { return }
+        Task {
+            await update(item) {
+                if let stamp = item.progressUpdatedAt {
+                    try await VividAPI.shared.dismissContinueWatchingItem(contentId: item.contentId, progressUpdatedAt: stamp)
+                } else if let series = item.seriesId {
+                    try await VividAPI.shared.dismissNextUpItem(contentId: item.contentId, seriesId: series)
+                }
+            }
+        }
+    }
+
+    @discardableResult
+    private func update(_ item: SectionItem, send: () async throws -> Void) async -> Bool {
+        guard updating.insert(item.contentId).inserted else { return false }
+        defer { updating.remove(item.contentId) }
+        let refreshHome = StartupContentPrefetcher.homeRefreshAfterPlaybackWrite()
+        do {
+            try await send()
+            refreshHome()
+            return true
+        } catch {
+            actionError = ErrorState(error)
+            return false
+        }
+    }
+}
+
+/// Keep visibility changes local so scrolling doesn't rebuild the grid.
+private struct PhoneHomeRowPaging: ViewModifier {
+    let model: HomeRowPageModel
+    let loadedFirstPage: Bool
+    @State private var visibleIDs: [String] = []
+
+    func body(content: Content) -> some View {
+        let trigger = nextPageAfter
+        content
+            .onScrollTargetVisibilityChange(idType: String.self, threshold: 0.01) { visibleIDs = $0 }
+            .task(id: trigger) {
+                if trigger != nil { await model.loadMore() }
+            }
+    }
+
+    /// Check the last six again when the server replaces the seed cards, even
+    /// if the visible cards stayed the same.
+    private var nextPageAfter: String? {
+        guard loadedFirstPage, model.hasMore, model.error == nil,
+              model.items.suffix(6).contains(where: { visibleIDs.contains($0.contentId) }) else { return nil }
+        return model.items.last?.contentId
+    }
+}
+#endif

@@ -290,7 +290,7 @@ Keep looking continues a search that paused after a batch, and Start Over repeat
   See [Search matching](server-connections.md#library-index).
 
 Home applies the shared 12-section limit to Jellyfin as well as the other providers.
-Emby and Jellyfin each offer their own Combine Continue Watching and Next Up option.
+Silo, Emby and Jellyfin each offer their own Combine Continue Watching and Next Up option; it's on and locked when the server already shows Next Up in Continue Watching (Silo's profile setting, or an older Emby Home layout).
 When enabled, Spotlight’s Continue Watching choice includes both sources, interleaved within the ten-item limit; the Home row retains resume ordering and removes duplicate Next Up items.
 
 ## Collections row

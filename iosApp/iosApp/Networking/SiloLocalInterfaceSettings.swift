@@ -50,10 +50,15 @@ actor SiloLocalInterfaceSettings {
         self.defaults = defaults
     }
 
-    /// True for the settings that shape Vivid's interface.
+    /// True for the settings that shape Vivid's interface, except those Silo
+    /// reads itself when it builds Home, which stay on the server.
     static func owns(_ key: String) -> Bool {
-        key.hasPrefix("ui.") || key.hasPrefix("nav.")
+        (key.hasPrefix("ui.") || key.hasPrefix("nav.")) && !serverReadKeys.contains(key)
     }
+
+    /// `ui.next_up_mode` decides whether Silo's Continue Watching section
+    /// includes Next Up, so a value kept on the device would never reach it.
+    static let serverReadKeys: Set<String> = [SettingKey.uiNextUpMode.rawValue]
 
     static func owns(_ key: SettingKey) -> Bool { owns(key.rawValue) }
 

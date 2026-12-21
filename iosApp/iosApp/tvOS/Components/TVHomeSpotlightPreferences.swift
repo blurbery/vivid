@@ -36,17 +36,21 @@ final class TVHomeSpotlightPreferences {
         let home = HomeSectionPreferences.shared
         home.refresh()
         let provider = MediaServerProvider.active
-        let combined = provider == .jellyfin ? home.combineJellyfinNextUp : home.combineEmbyNextUp
-        return Self.projectedSources(sections, combined: combined, provider: provider)
+        let combined = home.combinesNextUp(for: provider)
+        // The same merged row ID as Home, so a saved Spotlight source still
+        // matches when Continue Watching comes back empty.
+        return Self.projectedSources(sections, combined: combined, provider: provider, resumeID: home.serverResumeRowID)
     }
 
-    /// Home's combined rows. On Emby and Jellyfin the combined Continue
-    /// Watching row takes turns between resume and next-up items, so a full
-    /// resume row can't crowd every next episode out of the ten slides.
+    /// Home's combined rows. When Vivid merges the rows, the combined
+    /// Continue Watching row takes turns between resume and next-up items,
+    /// so a full resume row can't crowd every next episode out of the ten
+    /// slides.
     nonisolated static func projectedSources(_ sections: [ResolvedSection], combined: Bool,
-                                             provider: MediaServerProvider) -> [ResolvedSection] {
-        let projected = HomeSectionPreferences.combinedSections(sections, enabled: combined, provider: provider)
-        guard combined, provider.usesNativeUser else { return projected }
+                                             provider: MediaServerProvider, resumeID: String? = nil) -> [ResolvedSection] {
+        let projected = HomeSectionPreferences.combinedSections(sections, enabled: combined, provider: provider,
+                                                                resumeID: resumeID)
+        guard combined else { return projected }
         let sources = sections.filter { $0.sectionType == "continue_watching" }
             + sections.filter { $0.sectionType == "next_up" }
         var seen = Set<String>()

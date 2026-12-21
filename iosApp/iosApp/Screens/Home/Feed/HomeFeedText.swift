@@ -65,39 +65,78 @@ enum HomeFeedMeta {
         return item.title
     }
 
-    static func isResumeRow(_ section: ResolvedSection) -> Bool {
-        let type = section.sectionType.lowercased()
+    static func isResumeRow(_ sectionType: String) -> Bool {
+        let type = sectionType.lowercased()
         return type == "continue_watching" || type == "in_progress"
     }
 
     /// Whether a row draws landscape stills rather than posters: Continue
     /// Watching, and Next Up when it holds episodes.
     static func usesStills(_ section: ResolvedSection) -> Bool {
-        isResumeRow(section)
-            || (section.sectionType.lowercased().contains("next") && section.items.contains { $0.type.lowercased() == "episode" })
+        usesStills(sectionType: section.sectionType, items: section.items)
+    }
+
+    static func usesStills(sectionType: String, items: [SectionItem]) -> Bool {
+        isResumeRow(sectionType)
+            || (sectionType.lowercased().contains("next") && items.contains { $0.type.lowercased() == "episode" })
     }
 }
 
 /// A Home row's title.
 struct HomeSectionHeader: View {
-    private let title: String
-
-    init(title: String) {
-        self.title = title
-    }
+    let title: String
+    var request: HomeRowPageRequest?
 
     var body: some View {
-        HStack(spacing: 7) {
-            Text(verbatim: title)
-                .vividFont(size: 17, weight: .semibold)
-                .tracking(-0.3)
-                .foregroundStyle(Color.vividOnSurface)
-                .vividLineLimit(1)
-            Spacer(minLength: 8)
+        if let request {
+            HomeRowPageButton(request: request) { heading }
+                .padding(.horizontal, HomeFeedMetrics.gutter)
+        } else {
+            HStack(spacing: 7) {
+                heading
+                Spacer(minLength: 8)
+            }
+            .padding(.horizontal, HomeFeedMetrics.gutter)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
         }
-        .padding(.horizontal, HomeFeedMetrics.gutter)
-        .accessibilityElement(children: .combine)
+    }
+
+    private var heading: some View {
+        Text(verbatim: title)
+            .vividFont(size: 17, weight: .semibold)
+            .tracking(-0.3)
+            .foregroundStyle(Color.vividOnSurface)
+            .vividLineLimit(1)
+    }
+}
+
+private struct HomeRowPageButton<Heading: View>: View {
+    let request: HomeRowPageRequest
+    @ViewBuilder let heading: () -> Heading
+    @Environment(AppRouter.self) private var router
+
+    var body: some View {
+        Button {
+            router.navigate(to: .homeRow(request))
+        } label: {
+            HStack(spacing: 7) {
+                heading()
+                Image(systemName: "chevron.right")
+                    .vividFont(size: 13, weight: .semibold)
+                    .foregroundStyle(Color.vividSecondaryText)
+                    .accessibilityHidden(true)
+            }
+            .padding(.vertical, HomeFeedMetrics.headerGap)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.vividFlat)
+        .accessibilityLabel(Text(verbatim: request.title))
+        .accessibilityHint(Text("Shows all titles in this row", comment: "VoiceOver hint for a Home row heading that opens the full list."))
         .accessibilityAddTraits(.isHeader)
+        // Borrow the gaps above and below the heading for the tap target.
+        .padding(.vertical, -HomeFeedMetrics.headerGap)
     }
 }
 

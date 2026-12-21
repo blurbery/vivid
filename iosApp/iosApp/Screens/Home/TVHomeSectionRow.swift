@@ -5,6 +5,7 @@ import SwiftUI
 /// Watching episodes open their series at the episode.
 struct SectionRow: View {
     let section: ResolvedSection
+    let onOpen: () -> Void
     let onItemTap: (_ destinationContentId: String, _ item: SectionItem) -> Void
     let onRemoveFromContinueWatching: ((SectionItem) -> Void)?
     let onSetWatched: ((SectionItem, Bool) async -> Bool)?
@@ -13,7 +14,7 @@ struct SectionRow: View {
     let focusRequestItemId: String?
     let detailReturnFocusRequest: Int
     let onMoveUp: (() -> Void)?
-    let onItemFocus: ((SectionItem) -> Void)?
+    let onItemFocus: ((TVHomeRowCard) -> Void)?
     let cardWidth: CGFloat?
     let homeRowIndex: Int?
     let focusRestorationOwner: Binding<Bool>?
@@ -25,6 +26,7 @@ struct SectionRow: View {
     /// `defaultFocusPriority` are accepted for the feed's sake and unused.
     init(
         section: ResolvedSection,
+        onOpen: @escaping () -> Void,
         onItemTap: @escaping (_ destinationContentId: String, _ item: SectionItem) -> Void,
         onRemoveFromContinueWatching: ((SectionItem) -> Void)? = nil,
         onSetWatched: ((SectionItem, Bool) async -> Bool)? = nil,
@@ -36,13 +38,14 @@ struct SectionRow: View {
         focusRequestItemId: String? = nil,
         detailReturnFocusRequest: Int = 0,
         onMoveUp: (() -> Void)? = nil,
-        onItemFocus: ((SectionItem) -> Void)? = nil,
+        onItemFocus: ((TVHomeRowCard) -> Void)? = nil,
         cardWidth: CGFloat? = nil,
         homeRowIndex: Int? = nil,
         focusRestorationOwner: Binding<Bool>? = nil,
         isSpotlightHandoffPending: (() -> Bool)? = nil
     ) {
         self.section = section
+        self.onOpen = onOpen
         self.onItemTap = onItemTap
         self.onRemoveFromContinueWatching = onRemoveFromContinueWatching
         self.onSetWatched = onSetWatched
@@ -62,13 +65,18 @@ struct SectionRow: View {
         VividCollectionMediaRow(
             section: section,
             onSelect: select,
-            onPlay: play,
+            onPlay: { Self.play($0, in: section, router: router) },
             // `@concurrent`, not the bare method: complete concurrency
             // checking would otherwise start the call on the main actor
             // instead of hopping through the concurrent pool as before.
             onSetWatched: { @concurrent in await setWatched($0, $1) },
             onRemove: section.isContinueWatchingSection ? onRemoveFromContinueWatching : nil,
-            onSeeAll: nil,
+            onSeeAll: HomeRowPageRequest.make(for: section).map { request in
+                {
+                    onOpen()
+                    router.navigate(to: .homeRow(request))
+                }
+            },
             onItemFocus: onItemFocus,
             onMoveUp: onMoveUp,
             focusRequest: focusRequest,
@@ -87,7 +95,7 @@ struct SectionRow: View {
         return await onSetWatched(item, played)
     }
 
-    private func play(_ item: SectionItem) {
+    static func play(_ item: SectionItem, in section: ResolvedSection, router: AppRouter) {
         router.presentPlayer(
             contentId: item.contentId,
             resumePosition: item.positionSeconds,
@@ -100,11 +108,13 @@ struct SectionRow: View {
 
     private func select(_ contentId: String) {
         guard let item = section.items.first(where: { $0.contentId == contentId }) else { return }
-        guard section.isContinueWatchingSection else {
-            onItemTap(contentId, item)
-            return
-        }
-        onItemTap(TVSeriesDetailNavigationContextStore.destination(for: item), item)
+        onOpen()
+        onItemTap(Self.destination(for: item, in: section), item)
+    }
+
+    static func destination(for item: SectionItem, in section: ResolvedSection) -> String {
+        section.isContinueWatchingSection
+            ? TVSeriesDetailNavigationContextStore.destination(for: item) : item.contentId
     }
 }
 #endif

@@ -144,6 +144,14 @@ Optimised builds before iOS/iPadOS 0.14.3 (51) and tvOS 0.14.3 (49) filed every 
 Native library-ID mappings are reused for five minutes and the server version for ten, partitioned by server, Emby user and login epoch.
 The collection list timings in the Collections row are the only measurements recorded for these Emby changes, and they are single simulator runs.
 
+[See All](../server-connections.md#see-all-on-home) opens a library's Latest row in date added order, newest first, when the row identifies its parent library.
+For separate Continue Watching and Next Up rows, Vivid sends `StartIndex` and `Limit` with the same fields and options as Home.
+Before Emby 4.10.0.4, it reads the user's Home settings to choose `IncludeNextUp` for Resume and keeps `LegacyNextUp` on for Next Up.
+On newer servers it pages the original Home section by ID, and that covers every server-defined row.
+On older servers it also pages the Collections and Recently Released Movies rows with the same queries as Home.
+The combined Continue Watching row pages Continue Watching to its end, then Next Up from its start, skipping titles already shown.
+On newer servers the Next Up half is the user's own Next Up section, found by type in `/Users/{id}/HomeSections`, or `/Shows/NextUp` when Home supplied the row itself.
+
 Continue Watching and Next Up name the episode beneath the series title, after its unpadded season and episode number, as in `S1 E3 · Episode title`.
 An episode missing either number keeps whichever it has, as in `S1 · Episode title` or `E3 · Episode title`.
 Partly watched cards use the same white progress bar along the artwork's bottom edge as episode cards on series details.
@@ -327,8 +335,10 @@ See [plugin behaviour and import safeguards](../server-connections.md#plugins-on
 Collection editing, realtime events and other unmapped features must not be advertised as complete.
 
 In Settings → Home, **Combine Next Up with Continue Watching** puts Emby resume items first, followed by Next Up episodes without duplicate content IDs.
+Before Emby 4.10.0.4, when Next Up isn't one of the user's own Home sections but Resume is, Emby already includes Next Up in Resume; Vivid reads that from the user's Home settings and shows the switch as on and locked.
+Server-defined Home sections give no such signal, so on newer servers the switch stays Vivid's own.
 The combined row is titled Continue Watching and replaces the separate Next Up row while enabled.
-This Vivid setting is saved per server/profile, participates in the existing private iCloud preference sync, defaults to off and is available for Emby on iPhone, iPad and Apple TV.
+This Vivid setting is saved per server/profile, participates in the existing private iCloud preference sync, defaults to off and is available for Emby on iPhone, iPad and Apple TV, except where it's locked on because the older Emby Home already merges the rows.
 Jellyfin has a separate provider-scoped preference for the same combined-row behaviour.
 The combined row retains the Continue Watching row’s identity and position when that row exists.
 If the optional Next Up request fails, loaded Home rows remain available; cancellation and account changes still stop the request.

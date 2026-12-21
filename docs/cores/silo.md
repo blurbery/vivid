@@ -11,6 +11,15 @@ It supplies server data and playback sources to the [Vivid core](vivid.md); it d
 Silo is one of the implemented server connections, alongside Emby and Jellyfin.
 “Core” describes its responsibility in the app; the existing source still contains Silo-specific models and calls in shared code, so this documentation does not claim the separation is already complete.
 
+## Next Up with Continue Watching
+
+Silo decides whether Next Up episodes join its Continue Watching section from the profile's `ui.next_up_mode` setting (`combined`, the default, or `separate`), when it builds Home.
+Vivid reads that setting from the server for each server and profile, and never changes it.
+Unlike Vivid's other `ui.*` settings for Silo, it isn't kept on the device or synced through iCloud.
+When Silo already combines the rows, **Combine Next Up with Continue Watching** in Settings > Home shows as on and can't be changed, with a note that the server already does it.
+When Silo keeps them separate, the switch is Vivid's own, saved with the Home layout for that server and profile: Vivid merges Silo's Continue Watching and Next Up rows itself, as it does for Emby and Jellyfin, and [See All](../server-connections.md#see-all-on-home) pages Silo's Continue Watching section, then its Next Up section, by their own IDs (Next Up alone when Silo sent no Continue Watching row).
+Without a separate Next Up row, nothing is merged, so a switch left on after Silo started combining the rows changes nothing.
+
 ## Server ownership
 
 The Silo server core handles Silo discovery/setup, username/password login, [Device Sign-In](#device-sign-in), account and viewing-profile identity, authenticated requests, library metadata, playable versions and track metadata, playback-session negotiation, renewal and Silo-specific realtime events.
@@ -474,7 +483,16 @@ Server artwork is displayed without Silo-configured poster-overlay pills.
 Vivid's interface settings (the `ui.*` and `nav.*` keys, such as the top menu, card size and captions, and library page state) stay in Vivid, the same as on Emby and Jellyfin: they're kept on the device and travel between your Vivid devices only through Vivid's private iCloud vault.
 Silo shares those keys between every client of a device family, so reading them would let a menu or card size saved in Silo's own apps change Vivid's tabs and cards.
 Vivid never reads or writes them on the server.
+The one exception is `ui.next_up_mode`, which Silo reads itself when it builds Home: Vivid reads it from the server, never writes it, and doesn't keep it on the device or sync it through iCloud (see [Next Up with Continue Watching](#next-up-with-continue-watching)).
 Home shows Silo's rows, but Vivid saves the order rows are first shown in, so reordering Home on the Silo server doesn't move them; new rows join the end.
+
+[See All](../server-connections.md#see-all-on-home) uses the Silo catalogue with `source=section`, `scope=home` and the section ID, so the server applies the profile's row settings, including the library for Recently Added.
+The Home endpoint's `item_limit` can only shorten a row.
+Silo v2 pages query results directly, so a random row can change and a row that hides watched titles on Home can include them here.
+For rows built by a section fetcher, including Continue Watching and Next Up, current Silo v2 servers list up to 200 titles and some return fewer.
+Older servers may not return titles for these rows.
+Rows of collection cards have no title list to open.
+
 Metadata language stays a Silo profile setting, because Silo translates overviews on the server.
 Vivid doesn't offer Silo's on-view description translation or ask the server whether it's enabled, so a description shows in the language the server returns.
 Emby and Jellyfin have their own adapters.

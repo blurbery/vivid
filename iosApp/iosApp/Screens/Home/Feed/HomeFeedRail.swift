@@ -21,25 +21,22 @@ struct HomeFeedRow: View {
         self.onSetWatched = onSetWatched
     }
 
-    private var isResumeRow: Bool { HomeFeedMeta.isResumeRow(section) }
-
-    private var isNextRow: Bool { section.sectionType.lowercased().contains("next") }
-
-    private var usesStills: Bool { HomeFeedMeta.usesStills(section) }
-
-    private var usesSeriesBackdrops: Bool {
-        usesStills && HomeSeriesBackdrops.applies(toSectionType: section.sectionType)
-    }
-
     private var itemIDs: [String] { section.items.map(\.contentId) }
 
     var body: some View {
+        let request = HomeRowPageRequest.make(for: section)
+        let cards = HomeFeedCards(sectionType: section.sectionType, items: section.items)
         VStack(alignment: .leading, spacing: HomeFeedMetrics.headerGap) {
-            HomeSectionHeader(title: section.title)
+            HomeSectionHeader(title: section.title, request: request)
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: HorizontalMediaRailLayout.cardAlignment, spacing: HomeFeedMetrics.cardSpacing) {
                     ForEach(section.items, id: \.contentId) { item in
-                        card(item)
+                        cards.card(
+                            item,
+                            presentation: homeCards.presentation,
+                            onRemoveFromContinueWatching: onRemoveFromContinueWatching,
+                            onSetWatched: onSetWatched
+                        )
                     }
                 }
                 .scrollTargetLayout()
@@ -62,14 +59,35 @@ struct HomeFeedRow: View {
             }
         }
         .task(id: itemIDs) {
-            guard usesSeriesBackdrops else { return }
+            guard cards.usesSeriesBackdrops else { return }
             await HomeSeriesBackdrops.shared.keepPrepared(section.items)
         }
     }
+}
+
+/// A rail and its full page use the same card actions, artwork and captions.
+@MainActor
+struct HomeFeedCards {
+    let usesStills: Bool
+    let usesSeriesBackdrops: Bool
+    private let isResumeRow: Bool
+    private let isNextRow: Bool
+
+    init(sectionType: String, items: [SectionItem]) {
+        usesStills = HomeFeedMeta.usesStills(sectionType: sectionType, items: items)
+        usesSeriesBackdrops = usesStills && HomeSeriesBackdrops.applies(toSectionType: sectionType)
+        isResumeRow = HomeFeedMeta.isResumeRow(sectionType)
+        isNextRow = sectionType.lowercased().contains("next")
+    }
 
     @ViewBuilder
-    private func card(_ item: SectionItem) -> some View {
-        let presentation = homeCards.presentation
+    func card(
+        _ item: SectionItem,
+        presentation: CardPresentationPreference,
+        width: CGFloat? = nil,
+        onRemoveFromContinueWatching: ((SectionItem) -> Void)?,
+        onSetWatched: ((SectionItem, Bool) async -> Bool)?
+    ) -> some View {
         let scale = presentation.posterSize.scale
         let caption = presentation.caption.forEpisodes(EpisodeCardCaption.isEpisode(item))
         let nativeNextRow = MediaServerProvider.active.usesNativeUser && isNextRow
@@ -78,7 +96,7 @@ struct HomeFeedRow: View {
         if usesStills {
             HomeStillCard(
                 item: item,
-                width: HomeFeedMetrics.stillWidth * scale,
+                width: width ?? HomeFeedMetrics.stillWidth * scale,
                 showsCaption: presentation.caption.showsTitle,
                 showsMetadata: presentation.caption.showsMetadata,
                 showsSecondLine: caption.showsMetadata,
@@ -91,7 +109,7 @@ struct HomeFeedRow: View {
         } else {
             HomePosterCard(
                 item: item,
-                width: HomeFeedMetrics.posterWidth * scale,
+                width: width ?? HomeFeedMetrics.posterWidth * scale,
                 showsCaption: presentation.caption.showsTitle,
                 showsMetadata: caption.showsMetadata,
                 showsProgress: isResumeRow,

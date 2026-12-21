@@ -334,7 +334,7 @@ final class HomeFeedBehaviourTests: XCTestCase {
             makeRow("next", type: "next_up", total: 12, items: nextUp),
         ]
 
-        for provider in [MediaServerProvider.jellyfin, .emby] {
+        for provider in [MediaServerProvider.jellyfin, .emby, .silo] {
             let spotlight = TVHomeSpotlightPreferences.projectedSources(rows, combined: true, provider: provider)
             XCTAssertEqual(spotlight.map(\.id), ["resume"])
             XCTAssertEqual(
@@ -345,7 +345,6 @@ final class HomeFeedBehaviourTests: XCTestCase {
             XCTAssertEqual(home.first?.items.dropFirst().first?.contentId, "resume-1")
             XCTAssertEqual(TVHomeSpotlightPreferences.projectedSources(rows, combined: false, provider: provider), rows)
         }
-        XCTAssertEqual(TVHomeSpotlightPreferences.projectedSources(rows, combined: true, provider: .silo), rows)
     }
 
     func testEmbyMergesNextUpIntoContinueWatching() throws {
@@ -373,6 +372,40 @@ final class HomeFeedBehaviourTests: XCTestCase {
         XCTAssertEqual(row.items.first?.progressUpdatedAt, Self.progressStamp)
     }
 
+    func testSiloRowsCombineWhenTheServerKeepsThemSeparate() throws {
+        let rows = [
+            makeRow("silo-resume", type: "continue_watching", total: 1, items: [try makeItem("resume-episode")]),
+            makeRow("silo-next", type: "next_up", total: 1, items: [try makeItem("next-episode", progressUpdatedAt: nil)]),
+        ]
+        let combined = HomeSectionPreferences.combinedSections(rows, enabled: true, provider: .silo)
+        XCTAssertEqual(combined.map(\.id), ["silo-resume"])
+        XCTAssertEqual(combined.first?.items.map(\.contentId), ["resume-episode", "next-episode"])
+    }
+
+    func testTheMergedRowKeepsTheServersResumeIDWhenItsRowWasDroppedEmpty() throws {
+        // Home drops an empty Continue Watching row before merging; the editor
+        // doesn't. Both must name the merged row the same.
+        let nextUp = makeRow("silo-next", type: "next_up", total: 1, items: [try makeItem("next-episode", progressUpdatedAt: nil)])
+        let feed = HomeSectionPreferences.combinedSections([nextUp], enabled: true, provider: .silo, resumeID: "silo-resume")
+        let editor = HomeSectionPreferences.combinedSections(
+            [makeRow("silo-resume", type: "continue_watching", total: 0, items: []), nextUp], enabled: true, provider: .silo
+        )
+        XCTAssertEqual(feed.map(\.id), ["silo-resume"])
+        XCTAssertEqual(editor.map(\.id), ["silo-resume"])
+        // Paging still only goes to the rows the feed actually has.
+        XCTAssertNil(feed.first?.mergedFrom?.resume)
+        XCTAssertEqual(feed.first?.mergedFrom?.nextUp, "silo-next")
+    }
+
+    func testSpotlightNamesTheMergedRowLikeHome() throws {
+        // Continue Watching came back empty and Home dropped it: Spotlight's
+        // merged row keeps the server's ID, so a saved source still matches.
+        let nextUp = makeRow("silo-next", type: "next_up", total: 1, items: [try makeItem("next-episode", progressUpdatedAt: nil)])
+        let spotlight = TVHomeSpotlightPreferences.projectedSources([nextUp], combined: true, provider: .silo,
+                                                                    resumeID: "silo-resume")
+        XCTAssertEqual(spotlight.map(\.id), ["silo-resume"])
+    }
+
     func testCombinedRowTakesTheFirstResumeRowsPlace() throws {
         let rows = [
             makeRow("next", type: "next_up", total: 1, items: [try makeItem("next-episode", progressUpdatedAt: nil)]),
@@ -384,9 +417,9 @@ final class HomeFeedBehaviourTests: XCTestCase {
         XCTAssertEqual(combined.last?.items.map(\.contentId), ["resume-episode", "next-episode"])
     }
 
-    func testCombiningIsOffForSiloAndWhenDisabled() throws {
+    func testCombiningIsOffWhenDisabled() throws {
         let rows = [makeRow("next", type: "next_up", total: 1, items: [try makeItem("next-episode", progressUpdatedAt: nil)])]
-        XCTAssertEqual(HomeSectionPreferences.combinedSections(rows, enabled: true, provider: .silo), rows)
+        XCTAssertEqual(HomeSectionPreferences.combinedSections(rows, enabled: false, provider: .silo), rows)
         XCTAssertEqual(HomeSectionPreferences.combinedSections(rows, enabled: false, provider: .emby), rows)
         XCTAssertEqual(HomeSectionPreferences.combinedSections(rows, enabled: false, provider: .jellyfin), rows)
     }

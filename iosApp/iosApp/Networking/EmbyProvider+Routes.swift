@@ -28,6 +28,8 @@ extension EmbyAdapter {
             return ["profiles": [profile]]
         case "/api/v1/home/sections":
             return try await home()
+        case "/api/v1/home/next_up_mode":
+            return ["combined": try await serverCombinesNextUp()]
         default:
             break
         }
@@ -38,6 +40,10 @@ extension EmbyAdapter {
         case "/api/v1/user/libraries", "/api/v1/libraries":
             return try await libraries()
         case "/api/v1/catalog":
+            if query["source"] == "section" {
+                guard query["scope"] == "home", let id = query["section_id"] else { throw EmbyError.unsupportedFeature }
+                return try await homePage(id: id, offset: query["offset"] ?? "0", limit: query["limit"] ?? "60")
+            }
             return try await catalog(query)
         case "/api/v1/favorites", "/api/v1/watchlist":
             return try await catalog(query.merging(["source": route.parts[2]]) { _, new in new })

@@ -571,16 +571,10 @@ struct JellyfinAdapter {
     func home(library: String? = nil, shown: HomeRowRecovery.ShownRows? = nil) async throws -> [String: Any] {
         let parent: String?
         if let library { parent = try await libraryID(library) } else { parent = nil }
-        var rowQuery = ["Limit": "20", "MediaTypes": "Video", "Fields": Self.homeFields]
-        if let parent { rowQuery["ParentId"] = parent }
-        let scope = rowQuery
-
         async let viewsRequest = libraryViews()
         async let userRequest = connection.object("GET", "/Users/\(userID)")
-        async let resumeRequest = homeRow { try await items("/UserItems/Resume", query: scope) }
-        async let nextRequest = homeRow {
-            try await items("/Shows/NextUp", query: scope.merging(["EnableResumable": "false"]) { _, new in new })
-        }
+        async let resumeRequest = homeRow { try await playbackRow(nextUp: false, parent: parent) }
+        async let nextRequest = homeRow { try await playbackRow(nextUp: true, parent: parent) }
         let (views, user) = try await (viewsRequest, userRequest)
 
         let excluded = Set((user["Configuration"] as? [String: Any])?["LatestItemsExcludes"] as? [String] ?? [])
@@ -682,6 +676,23 @@ struct JellyfinAdapter {
     /// Runs a row's request, keeping its failure for `home` to weigh.
     private func homeRow(_ load: () async throws -> [String: Any]) async -> Result<[String: Any], Error> {
         do { return .success(try await load()) } catch { return .failure(error) }
+    }
+
+    private func playbackRow(
+        nextUp: Bool, parent: String? = nil, offset: String? = nil, limit: String = "20"
+    ) async throws -> [String: Any] {
+        var query = ["Limit": limit, "MediaTypes": "Video", "Fields": Self.homeFields]
+        query["ParentId"] = parent
+        query["StartIndex"] = offset
+        if nextUp { query["EnableResumable"] = "false" }
+        return try await items(nextUp ? "/Shows/NextUp" : "/UserItems/Resume", query: query)
+    }
+
+    func homePage(id: String, offset: String, limit: String) async throws -> [String: Any] {
+        guard id == "continue_watching" || id == "next_up" else { throw JellyfinError.unsupportedFeature }
+        var page = try await playbackRow(nextUp: id == "next_up", offset: offset, limit: limit)
+        page["items"] = section(id, "", page)["items"]
+        return page
     }
 
     private func latest(parent: String) async throws -> [String: Any] {
