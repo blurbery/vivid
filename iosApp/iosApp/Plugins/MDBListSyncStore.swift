@@ -188,6 +188,8 @@ final class MDBListSyncStore {
     /// lists, and the server carries on syncing them.
     /// A key the vault won't remove is tried again on the next check.
     private func retireLocalConnection(scope: String) {
+        // A pass already under way stops here, even if the cleanup fails.
+        revision = UUID()
         guard (try? VividCloudPreferences.shared.setPluginCredential(nil, for: Self.credentialKey(scope))) != nil else { return }
         Self.forget(scope: scope)
         credential = ""

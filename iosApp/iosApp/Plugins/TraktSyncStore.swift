@@ -540,6 +540,8 @@ final class TraktSyncStore {
     /// A sign-in Keychain won't delete is tried again on the next check.
     private func retireLocalConnection(scope: String) {
         cancelSignIn()
+        // A pass already under way stops here, even if the cleanup fails.
+        revision = UUID()
         guard (try? endLocalSignIn(scope: scope)) != nil else { return }
         UserDefaults.standard.removeObject(forKey: Self.checkpointKey(scope))
         Self.removeCache(scope)

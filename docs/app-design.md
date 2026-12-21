@@ -663,7 +663,8 @@ Plugins contains TMDb (trailers, ratings, Studios & Networks, collection rows, t
 
 MDBList, Simkl and Trakt show connection status first, with sync controls and a separate Disconnect button when connected.
 If Silo already has the tracker connected for this profile, the page shows Connected without a key field or sign-in.
-Sync now and Disconnect then go to Silo.
+It has no Sync now, since Silo syncs on its own schedule, and the status row shows when Silo last synced or that its last sync failed.
+Disconnect then goes to Silo.
 For a new connection, the page says when Silo will keep the key or sign-in.
 MDBList takes a personal API key.
 Simkl and Trakt show Waiting for approval, an activation code and Cancel during sign-in.
