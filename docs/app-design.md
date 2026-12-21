@@ -229,7 +229,7 @@ In Search and Settings, tapping empty space in the list, dragging the list or pr
 Dragging works even when all the results fit on one screen or there are no matches.
 Clear removes the query and leaves the field ready for typing.
 Closing Search hides the keyboard as the page starts to slide down.
-While the field is empty, the profile's [recent searches](server-connections.md#recent-searches) show as a row of chips with a bin at the top of the page (wrapping onto centred lines on the iPhone Duo), where the result tabs appear once something is typed.
+While the field is empty, the profile's [recent searches](server-connections.md#recent-searches) show as chips with a bin at the top of the page, wrapping onto as many centred lines as they need on iPhone, iPhone Duo and iPad, where the result tabs appear once something is typed.
 Movie and series results open above the retained search page, as full-screen pages on iPhone and iPad.
 People whose names match show in a [People row](server-connections.md#people) above the results, under the type tabs, on the same cards and heading as a title's Cast & Crew rail, and a person opens their person page inside Search.
 On iPhone and iPad a requestable title's page is built from the same parts as a library movie's or series' page: the artwork hero with the title, the pills (year, a movie's running time or a series' seasons, and up to three genres), the age rating and TMDb score when the source sends them, the synopsis, a credit line (Directed by for a movie, Starring for a series) and a Cast & Crew rail.
