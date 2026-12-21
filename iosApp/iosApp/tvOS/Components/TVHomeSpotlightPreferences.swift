@@ -37,7 +37,9 @@ final class TVHomeSpotlightPreferences {
         home.refresh()
         let provider = MediaServerProvider.active
         let combined = home.combinesNextUp(for: provider)
-        return Self.projectedSources(sections, combined: combined, provider: provider)
+        // The same merged row ID as Home, so a saved Spotlight source still
+        // matches when Continue Watching comes back empty.
+        return Self.projectedSources(sections, combined: combined, provider: provider, resumeID: home.serverResumeRowID)
     }
 
     /// Home's combined rows. When Vivid merges the rows, the combined
@@ -45,8 +47,9 @@ final class TVHomeSpotlightPreferences {
     /// so a full resume row can't crowd every next episode out of the ten
     /// slides.
     nonisolated static func projectedSources(_ sections: [ResolvedSection], combined: Bool,
-                                             provider: MediaServerProvider) -> [ResolvedSection] {
-        let projected = HomeSectionPreferences.combinedSections(sections, enabled: combined, provider: provider)
+                                             provider: MediaServerProvider, resumeID: String? = nil) -> [ResolvedSection] {
+        let projected = HomeSectionPreferences.combinedSections(sections, enabled: combined, provider: provider,
+                                                                resumeID: resumeID)
         guard combined else { return projected }
         let sources = sections.filter { $0.sectionType == "continue_watching" }
             + sections.filter { $0.sectionType == "next_up" }

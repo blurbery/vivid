@@ -93,6 +93,29 @@ final class HomeRowPageTests: XCTestCase {
         XCTAssertNil(HomeRowPageRequest.make(for: modern, serverID: "jellyfin:1"))
     }
 
+    func testAMergedRowWithoutResumePagesNextUpAloneOnNativeServers() throws {
+        // Older Emby with Resume turned off: Home's merged row is Next Up only.
+        for (server, provider) in [("emby:1", MediaServerProvider.emby), ("jellyfin:1", .jellyfin)] {
+            let merged = try XCTUnwrap(HomeSectionPreferences.combinedSections(
+                [try row("next_up", type: "next_up", count: 20)], enabled: true, provider: provider
+            ).first)
+            let request = try XCTUnwrap(HomeRowPageRequest.make(for: merged, serverID: server))
+            XCTAssertEqual(request.sectionId, "next_up")
+            XCTAssertEqual(request.source, .section)
+        }
+    }
+
+    func testSilosMergedPagerUsesItsOwnNextUpSection() async throws {
+        var calls: [String] = []
+        let pages = HomeRowCombinedPages(resumeID: "silo-resume", nextUpID: "silo-next") { section, offset in
+            calls.append("\(section)@\(offset)")
+            return try .init(items: [self.item("\(section)\(offset)")], hasMore: section == "silo-next", snapshot: nil)
+        }
+        _ = try await pages.fetch(offset: 0, snapshot: nil)
+        _ = try await pages.fetch(offset: 2, snapshot: nil)
+        XCTAssertEqual(calls, ["silo-resume@0", "silo-next@0", "silo-next@1"])
+    }
+
     func testSilosMergedRowPagesItsOwnSections() throws {
         // Vivid merges Silo's rows only when Silo keeps them separate, and
         // pages Silo's own sections by their IDs.

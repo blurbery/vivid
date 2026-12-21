@@ -397,6 +397,15 @@ final class HomeFeedBehaviourTests: XCTestCase {
         XCTAssertEqual(feed.first?.mergedFrom?.nextUp, "silo-next")
     }
 
+    func testSpotlightNamesTheMergedRowLikeHome() throws {
+        // Continue Watching came back empty and Home dropped it: Spotlight's
+        // merged row keeps the server's ID, so a saved source still matches.
+        let nextUp = makeRow("silo-next", type: "next_up", total: 1, items: [try makeItem("next-episode", progressUpdatedAt: nil)])
+        let spotlight = TVHomeSpotlightPreferences.projectedSources([nextUp], combined: true, provider: .silo,
+                                                                    resumeID: "silo-resume")
+        XCTAssertEqual(spotlight.map(\.id), ["silo-resume"])
+    }
+
     func testCombinedRowTakesTheFirstResumeRowsPlace() throws {
         let rows = [
             makeRow("next", type: "next_up", total: 1, items: [try makeItem("next-episode", progressUpdatedAt: nil)]),

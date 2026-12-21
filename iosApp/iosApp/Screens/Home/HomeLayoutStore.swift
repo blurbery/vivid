@@ -22,6 +22,12 @@ final class HomeSectionPreferences {
 
     /// Whether Vivid merges Continue Watching and Next Up into one row for
     /// `provider`. Silo's own merge, when it's on, is the server's.
+    /// The server's own Continue Watching row ID, from the rows Home last
+    /// received, which can include an empty one Home doesn't show.
+    var serverResumeRowID: String? {
+        rememberedRows.first { $0.sectionType == "continue_watching" }?.id
+    }
+
     func combinesNextUp(for provider: MediaServerProvider) -> Bool {
         switch provider {
         case .emby: combineEmbyNextUp
@@ -237,7 +243,7 @@ final class HomeSectionPreferences {
         let combines = combinesNextUp(for: provider)
         // Home drops empty rows before this and the editor doesn't, so the
         // merged row takes the server's own Continue Watching ID in both.
-        let resumeID = rememberedRows.first { $0.sectionType == "continue_watching" }?.id
+        let resumeID = serverResumeRowID
         let kept = Self.combinedSections(sections, enabled: combines, provider: provider, resumeID: resumeID).filter { section in
             guard includingHidden || !section.items.isEmpty else { return false }
             guard provider == .emby, section.sectionType != "smart" else { return true }

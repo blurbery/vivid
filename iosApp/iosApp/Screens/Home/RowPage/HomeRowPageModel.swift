@@ -89,9 +89,13 @@ extension HomeRowPageRequest {
             } else {
                 guard section.id == section.sectionType else { return nil }
             }
-            // Emby and Jellyfin's adapters find each half by type, so a
-            // missing Continue Watching row just pages empty.
-            if merged != nil {
+            // Emby and Jellyfin's adapters find each half by type. Without a
+            // Continue Watching row the merged row is Next Up alone, and
+            // paging Resume would add titles Home doesn't show.
+            if let merged, merged.resume == nil, let nextUp = merged.nextUp {
+                sectionId = nextUp
+                source = .section
+            } else if merged != nil {
                 source = .combined(nextUp: "next_up")
             } else {
                 source = .section
@@ -204,7 +208,7 @@ final class HomeRowCombinedPages {
             // Continue Watching ended here, so Next Up's first page joins it.
             // The row's own Next Up cards then stay on screen instead of
             // leaving until the next page.
-            let next = try await fetchSection("next_up", 0)
+            let next = try await fetchSection(nextUpID, 0)
             return .init(items: (page.items ?? []) + (next.items ?? []), hasMore: next.hasMore, snapshot: nil)
         }
         return try await fetchSection(nextUpID, offset - (nextUpStart ?? 0))
