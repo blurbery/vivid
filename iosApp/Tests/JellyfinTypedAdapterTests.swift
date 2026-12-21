@@ -66,7 +66,8 @@ final class JellyfinTypedAdapterTests: XCTestCase {
             {"Type": "Subtitle", "Codec": "ass", "IsExternal": true, "Title": "Signs"}
           ]
         },
-        {"Id": "d4e5f6", "Name": "Theatrical", "RunTimeTicks": 60000000000, "MediaStreams": [
+        {"Id": "d4e5f6", "Name": "1080p", "Path": "/movies/The Long Cut (2020) - Theatrical.mkv",
+         "RunTimeTicks": 60000000000, "MediaStreams": [
           {"Type": "Video", "Index": 0, "Codec": "h264", "Width": 1920, "Height": 1040, "DvProfile": "8"}
         ]}
       ]
@@ -318,6 +319,26 @@ final class JellyfinTypedAdapterTests: XCTestCase {
             let answer = try await assertSameModel(adapter, "/api/v1/catalog/items/\(id)", as: ItemDetail.self)
             XCTAssertEqual(answer?.typed, true, id)
         }
+    }
+
+    func testMovieListsSkipEditionsButDetailReadsThePathOnBothRoutes() async throws {
+        let adapter = adapter()
+        let raw = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(Self.movie.utf8)) as? [String: Any])
+        let row = try XCTUnwrap(adapter.convert([raw]).first)
+        let source = try XCTUnwrap((row["versions"] as? [[String: Any]])?.last)
+        XCTAssertNil(source["editionRaw"])
+        XCTAssertNil(source["editionKey"])
+
+        let page = try await adapter.typedItems()
+        let file = try XCTUnwrap(page.items.first?.versions.last)
+        XCTAssertNil(file.editionRaw)
+        XCTAssertNil(file.editionKey)
+        let answer = try await assertSameModel(adapter, "/api/v1/catalog/items/1001", as: ItemDetail.self)
+        XCTAssertEqual(answer?.typed, true)
+        let detail = try XCTUnwrap(answer?.0)
+        XCTAssertEqual(detail.versions?.last?.fileId, file.fileId)
+        XCTAssertEqual(detail.versions?.last?.editionRaw, "Theatrical")
+        XCTAssertEqual(detail.versions?.last?.editionKey, "theatrical")
     }
 
     func testTheMovieDetailCarriesCrewRouteIDsAndRanges() async throws {

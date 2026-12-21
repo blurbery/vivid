@@ -46,7 +46,7 @@ extension EmbyAdapter: MediaServerClient {
             let rows = try Self.decodeDTO(data, as: EmbyItemsPageDTO.self).items.filter { $0.type == "Season" }
             let watchlist = Set(watchlistIDs)
             return SeasonsResponse(seasons: try rows.map { row in
-                guard let season = try mapped(row, watchlist: watchlist).season else {
+                guard let season = try mapped(row, watchlist: watchlist, includeEditions: false).season else {
                     throw MediaServerItem.missingField("seasonNumber", in: String(describing: SeasonsResponse.self))
                 }
                 return season
@@ -90,14 +90,14 @@ extension EmbyAdapter: MediaServerClient {
         let merged = defaults.merging(query) { _, new in new }
         let page = try Self.decodeDTO(await connection.data("GET", path ?? "/Users/\(userID)/Items", query: merged), as: EmbyItemsPageDTO.self)
         let watchlist = Set(watchlistIDs)
-        let items = try page.items.map { try mapped($0, watchlist: watchlist) }
+        let items = try page.items.map { try mapped($0, watchlist: watchlist, includeEditions: false) }
         return (items, page.totalRecordCount, Int(merged["StartIndex"] ?? "0") ?? 0)
     }
 
     // MARK: - Items
 
-    /// ``item(_:watchlist:)`` for a DTO.
-    func mapped(_ raw: EmbyItemDTO, watchlist: Set<String>) throws -> MediaServerItem {
+    /// ``item(_:watchlist:includeEditions:)`` for a DTO.
+    func mapped(_ raw: EmbyItemDTO, watchlist: Set<String>, includeEditions: Bool = true) throws -> MediaServerItem {
         guard let id = raw.id, let name = raw.name else { throw EmbyError.invalidResponse }
         _ = try EmbyConnection.id(id)
         let kind = (raw.type ?? "Movie").lowercased()
@@ -107,7 +107,7 @@ extension EmbyAdapter: MediaServerClient {
         guard let runtime = Int(exactly: (duration / 60).rounded(.towardZero)) else { throw EmbyError.invalidResponse }
         let chaptersFor = Self.usesItemChapters(runtimes: raw.mediaSources.map { Self.seconds(ticks: $0.runTimeTicks) }, duration: duration)
         let versions = try zip(raw.mediaSources, chaptersFor).map { source, usesChapters in
-            try typedVersion(source, chapters: usesChapters ? raw.chapters : [], isEpisode: kind == "episode")
+            try typedVersion(source, chapters: usesChapters ? raw.chapters : [], isEpisode: kind == "episode", includeEdition: includeEditions)
         }
         let poster = image(raw, kind: "Primary")
         // Per ID, so one null or non-text value (which Emby can send)
@@ -208,14 +208,16 @@ extension EmbyAdapter: MediaServerClient {
 
     // MARK: - Versions and tracks
 
-    /// ``version(_:chapters:)`` for a DTO.
-    func typedVersion(_ raw: EmbyMediaSourceDTO, chapters: [EmbyChapterDTO] = [], isEpisode: Bool = false) throws -> FileVersion {
+    /// ``version(_:chapters:isEpisode:includeEdition:)`` for a DTO.
+    func typedVersion(_ raw: EmbyMediaSourceDTO, chapters: [EmbyChapterDTO] = [], isEpisode: Bool = false, includeEdition: Bool = true) throws -> FileVersion {
         guard let id = raw.id else { throw EmbyError.invalidResponse }
         let videos = raw.mediaStreams.filter { $0.type == "Video" }
         let audios = raw.mediaStreams.filter { $0.type == "Audio" }
         let subtitles = raw.mediaStreams.filter { $0.type == "Subtitle" }
         let video = videos.first
-        let edition = MediaEditionNames.edition(sourceName: raw.name, path: raw.path, isEpisode: isEpisode)
+        let edition = includeEdition
+            ? MediaEditionNames.edition(sourceName: raw.name, path: raw.path, isEpisode: isEpisode)
+            : nil
         let duration = Self.seconds(ticks: raw.runTimeTicks)
         let markers = Self.markerRanges(chapters: chapters.map { ($0.markerType, $0.startPositionTicks) }, duration: duration)
 

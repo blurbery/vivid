@@ -65,7 +65,7 @@ extension JellyfinAdapter: MediaServerClient {
         let merged = defaults.merging(query) { _, new in new }
         let page = try Self.decodeDTO(await connection.data("GET", path ?? "/Items", query: merged), as: JellyfinItemsPageDTO.self)
         let watchlist = Set(watchlistIDs)
-        let items = try page.items.map { try mapped($0, watchlist: watchlist) }
+        let items = try page.items.map { try mapped($0, watchlist: watchlist, includeEditions: false) }
         return (items, page.totalRecordCount, Int(merged["StartIndex"] ?? "0") ?? 0)
     }
 
@@ -91,7 +91,7 @@ extension JellyfinAdapter: MediaServerClient {
         try await connection.validate()
         let watchlist = Set(watchlistIDs)
         return EpisodesResponse(episodes: try rows.map { row in
-            let item = try mapped(row, watchlist: watchlist)
+            let item = try mapped(row, watchlist: watchlist, includeEditions: false)
             guard let episode = item.episodeListItem else {
                 throw MediaServerItem.missingField(
                     item.seasonNumber == nil ? "seasonNumber" : "episodeNumber", in: String(describing: EpisodesResponse.self)
@@ -115,8 +115,8 @@ extension JellyfinAdapter: MediaServerClient {
 
     // MARK: - Items
 
-    /// ``item(_:watchlist:)`` for a DTO.
-    func mapped(_ raw: JellyfinItemDTO, watchlist: Set<String>) throws -> MediaServerItem {
+    /// ``item(_:watchlist:includeEditions:)`` for a DTO.
+    func mapped(_ raw: JellyfinItemDTO, watchlist: Set<String>, includeEditions: Bool = true) throws -> MediaServerItem {
         guard let id = raw.id, let name = raw.name else { throw JellyfinError.invalidResponse }
         _ = try JellyfinConnection.id(id)
         let kind = (raw.type ?? "Movie").lowercased()
@@ -125,7 +125,7 @@ extension JellyfinAdapter: MediaServerClient {
         let position = Self.seconds(ticks: raw.userData?.playbackPositionTicks)
         guard let runtime = Int(exactly: (duration / 60).rounded(.towardZero)) else { throw JellyfinError.invalidResponse }
         let versions = try raw.mediaSources.map {
-            try typedVersion($0, chapters: raw.chapters, isEpisode: kind == "episode")
+            try typedVersion($0, chapters: raw.chapters, isEpisode: kind == "episode", includeEdition: includeEditions)
         }
         // Per ID, so one null or non-text value (which Jellyfin can send)
         // doesn't drop the IMDb and TMDB IDs the skip lookups need.
@@ -242,16 +242,18 @@ extension JellyfinAdapter: MediaServerClient {
 
     // MARK: - Versions and tracks
 
-    /// ``version(_:chapters:)`` for a DTO. Media segments only come with the
+    /// ``version(_:chapters:isEpisode:includeEdition:)`` for a DTO. Media segments only come with the
     /// item playback opens, which the JSON route answers, so these versions
     /// carry no skip markers, as the JSON route's don't here.
-    func typedVersion(_ raw: JellyfinMediaSourceDTO, chapters: [JellyfinChapterDTO] = [], isEpisode: Bool = false) throws -> FileVersion {
+    func typedVersion(_ raw: JellyfinMediaSourceDTO, chapters: [JellyfinChapterDTO] = [], isEpisode: Bool = false, includeEdition: Bool = true) throws -> FileVersion {
         guard let id = raw.id else { throw JellyfinError.invalidResponse }
         let videos = raw.mediaStreams.filter { $0.type == "Video" }
         let audios = raw.mediaStreams.filter { $0.type == "Audio" }
         let subtitles = raw.mediaStreams.filter { $0.type == "Subtitle" }
         let video = videos.first
-        let edition = MediaEditionNames.edition(sourceName: raw.name, path: raw.path, isEpisode: isEpisode)
+        let edition = includeEdition
+            ? MediaEditionNames.edition(sourceName: raw.name, path: raw.path, isEpisode: isEpisode)
+            : nil
 
         return FileVersion(
             fileId: Self.numberID(id),
