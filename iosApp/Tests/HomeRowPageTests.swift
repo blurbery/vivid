@@ -212,6 +212,45 @@ final class HomeRowPageTests: XCTestCase {
         XCTAssertEqual(starts, [0, 1, 1])
     }
 
+    func testAWaitingRefreshStillRunsWhenThePageItWaitedOnIsCancelled() async throws {
+        let request = HomeRowPageRequest(sectionId: "a", sectionType: "continue_watching", title: "A", seedItems: [])
+        var starts: [Int] = []
+        weak var loading: HomeRowPageModel?
+        let model = HomeRowPageModel(request: request, isCurrent: { true }) { start, _ in
+            starts.append(start)
+            if start == 1 {
+                try await XCTUnwrap(loading).refresh()
+                withUnsafeCurrentTask { $0?.cancel() }
+            }
+            return try .init(items: [self.item(starts.count > 2 ? "fresh" : "p\(start)")],
+                             hasMore: starts.count == 1, snapshot: nil)
+        }
+        loading = model
+        await model.load()
+        await Task { await model.loadMore() }.value
+        for _ in 0..<100 where model.items.map(\.contentId) != ["fresh"] {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertEqual(starts, [0, 1, 0])
+        XCTAssertEqual(model.items.map(\.contentId), ["fresh"])
+    }
+
+    func testRetryingAFailedRefreshReportsTheReplacement() async throws {
+        let request = HomeRowPageRequest(sectionId: "a", sectionType: "continue_watching", title: "A", seedItems: [])
+        var fails = false
+        let model = HomeRowPageModel(request: request, isCurrent: { true }) { start, _ in
+            if fails { throw URLError(.timedOut) }
+            return try .init(items: [self.item("p\(start)")], hasMore: false, snapshot: nil)
+        }
+        await model.load()
+        fails = true
+        let failed = await model.refresh()
+        XCTAssertFalse(failed)
+        fails = false
+        let retried = await model.retry()
+        XCTAssertTrue(retried)
+    }
+
     func testARefreshAskedForDuringPagingRunsWhenItEnds() async throws {
         let request = HomeRowPageRequest(sectionId: "a", sectionType: "continue_watching", title: "A", seedItems: [])
         var starts: [Int] = []

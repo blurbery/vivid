@@ -253,13 +253,15 @@ final class HomeRowPageModel {
     }
 
     /// Asks again for whatever failed last.
-    func retry() async {
+    /// True when it repeated a refresh that replaced the list.
+    @discardableResult
+    func retry() async -> Bool {
         if failedRefresh || offset == 0 {
-            await refresh()
-        } else {
-            error = nil
-            await loadMore()
+            return await refresh()
         }
+        error = nil
+        await loadMore()
+        return false
     }
 
     private func run(replacing: Bool) async -> Bool {
@@ -279,6 +281,12 @@ final class HomeRowPageModel {
                 guard offset > 0, hasMore, error == nil else { break }
                 _ = await read(replacing: false)
             }
+        }
+        // A cancelled caller mustn't take a waiting refresh with it: run it
+        // on its own, where `read` still checks the server and profile.
+        if refreshPending, Task.isCancelled {
+            refreshPending = false
+            Task { [weak self] in await self?.refresh() }
         }
         return committed
     }

@@ -149,8 +149,10 @@ struct TVHomeRowPage: View {
     private func errorPanel(_ error: ErrorState) -> some View {
         ErrorView(state: error) {
             Task {
-                // Asks again for the page or refresh that failed.
-                await model.retry()
+                // Asks again for the page or refresh that failed. A refresh
+                // that replaced the list drops the titles hidden here, as
+                // the playback refresh does.
+                if await model.retry() { removed = [] }
                 guard !Task.isCancelled, model.error == nil else { return }
                 loaded = true
                 nearEndCount = nil
