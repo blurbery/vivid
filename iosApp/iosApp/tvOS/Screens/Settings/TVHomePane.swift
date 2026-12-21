@@ -52,10 +52,14 @@ extension TVSettingsView {
                     .buttonStyle(TVSettingsPaneRowStyle())
                     .focused(focus, equals: .collections)
                     if nextUp.serverCombines == true {
-                        // The server already merges them, so Vivid's switch is moot.
-                        TVSettingsToggleRow(title: "Combine Next Up with Continue Watching", isOn: true,
-                                            detail: "Your server already shows Next Up in Continue Watching.") {}
-                            .disabled(true)
+                        // The server already merges them, so the row only reports it.
+                        // It still takes focus, so the side pane can say why.
+                        Button {} label: {
+                            TVSettingsValueLabel(title: Text("Combine Next Up with Continue Watching"), value: Text("On"))
+                                .tvSettingsControl("Combine Next Up with Continue Watching",
+                                                   detail: "Your server already shows Next Up in Continue Watching.")
+                        }
+                        .buttonStyle(TVSettingsPaneRowStyle())
                     } else {
                         TVSettingsToggleRow(title: "Combine Next Up with Continue Watching",
                                             isOn: sections.combinesNextUp(for: provider),

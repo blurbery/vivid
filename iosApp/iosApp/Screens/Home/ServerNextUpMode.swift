@@ -48,7 +48,10 @@ final class ServerNextUpMode {
             guard request == generation, Self.currentIdentity == requested else { return }
             answer = (requested, combines)
         } catch {
-            // Unknown: Vivid's own switch stays available.
+            // Unknown: Vivid's own switch becomes available, unless a newer
+            // read or another profile has answered since.
+            guard request == generation, Self.currentIdentity == requested else { return }
+            answer = nil
         }
     }
 

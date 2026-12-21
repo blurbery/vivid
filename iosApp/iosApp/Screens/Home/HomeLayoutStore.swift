@@ -235,7 +235,10 @@ final class HomeSectionPreferences {
     func arrangedSections(_ sections: [ResolvedSection], includingHidden: Bool = false) -> [ResolvedSection] {
         let provider = MediaServerProvider.active
         let combines = combinesNextUp(for: provider)
-        let kept = Self.combinedSections(sections, enabled: combines, provider: provider).filter { section in
+        // Home drops empty rows before this and the editor doesn't, so the
+        // merged row takes the server's own Continue Watching ID in both.
+        let resumeID = rememberedRows.first { $0.sectionType == "continue_watching" }?.id
+        let kept = Self.combinedSections(sections, enabled: combines, provider: provider, resumeID: resumeID).filter { section in
             guard includingHidden || !section.items.isEmpty else { return false }
             guard provider == .emby, section.sectionType != "smart" else { return true }
             return !EmbyAdapter.excludesHomeRow(id: section.id, type: section.sectionType, title: section.title)
@@ -436,7 +439,8 @@ final class HomeSectionPreferences {
     nonisolated static func combinedSections(
         _ sections: [ResolvedSection],
         enabled: Bool,
-        provider: MediaServerProvider
+        provider: MediaServerProvider,
+        resumeID: String? = nil
     ) -> [ResolvedSection] {
         guard enabled else { return sections }
         var firstResume: Int?
@@ -461,7 +465,7 @@ final class HomeSectionPreferences {
 
         let anchor = sections[anchorIndex]
         var merged = ResolvedSection(
-            id: firstResume.map { sections[$0].id } ?? "continue_watching",
+            id: firstResume.map { sections[$0].id } ?? resumeID ?? "continue_watching",
             sectionType: "continue_watching",
             title: String(localized: "Continue Watching"),
             featured: false,

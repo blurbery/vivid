@@ -132,18 +132,35 @@ extension EmbyAdapter {
     /// user's own Home sections. Server-defined Home sections give no such
     /// signal, so they report separate rows.
     func serverCombinesNextUp() async throws -> Bool {
-        guard !Self.usesServerHomeSections(version: try await serverVersion()) else { return false }
-        return Self.mergesNextUp(try await legacyHomeTypes())
+        // Only Settings asks, so a refusal leaves Vivid's switch available
+        // instead of signing the user out.
+        let version: String
+        if let cached = await EmbyServerDirectory.shared.version(connection: connection) {
+            version = cached
+        } else {
+            let data = try await connection.data("GET", "/System/Info/Public", expireOnUnauthorized: false)
+            version = (try JSONSerialization.jsonObject(with: data) as? [String: Any])?["Version"] as? String ?? ""
+        }
+        guard !Self.usesServerHomeSections(version: version) else { return false }
+        return Self.mergesNextUp(try await legacyHomeTypes(expiresSession: false))
     }
 
-    private func legacyHomeTypes() async throws -> [String] {
+    /// `expiresSession` false is for optional reads, such as Settings asking
+    /// whether Emby merges Next Up: a refused one mustn't sign the user out.
+    private func legacyHomeTypes(expiresSession: Bool = true) async throws -> [String] {
+        let read: (String, [String: String]) async throws -> [String: Any] = { path, query in
+            if expiresSession { return try await self.connection.object("GET", path, query: query) }
+            let data = try await self.connection.data("GET", path, query: query, expireOnUnauthorized: false)
+            guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                throw EmbyError.invalidResponse
+            }
+            return object
+        }
         let settings: [String: Any]
         do {
-            settings = try await connection.object("GET", "/usersettings/\(userID)")
+            settings = try await read("/usersettings/\(userID)", [:])
         } catch HTTPError.http(let status, _) where status == 404 {
-            let response = try await connection.object(
-                "GET", "/DisplayPreferences/usersettings", query: ["UserId": userID, "Client": "emby"]
-            )
+            let response = try await read("/DisplayPreferences/usersettings", ["UserId": userID, "Client": "emby"])
             settings = response["CustomPrefs"] as? [String: Any] ?? [:]
         }
 

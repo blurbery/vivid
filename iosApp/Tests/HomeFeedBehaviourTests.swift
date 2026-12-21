@@ -382,6 +382,21 @@ final class HomeFeedBehaviourTests: XCTestCase {
         XCTAssertEqual(combined.first?.items.map(\.contentId), ["resume-episode", "next-episode"])
     }
 
+    func testTheMergedRowKeepsTheServersResumeIDWhenItsRowWasDroppedEmpty() throws {
+        // Home drops an empty Continue Watching row before merging; the editor
+        // doesn't. Both must name the merged row the same.
+        let nextUp = makeRow("silo-next", type: "next_up", total: 1, items: [try makeItem("next-episode", progressUpdatedAt: nil)])
+        let feed = HomeSectionPreferences.combinedSections([nextUp], enabled: true, provider: .silo, resumeID: "silo-resume")
+        let editor = HomeSectionPreferences.combinedSections(
+            [makeRow("silo-resume", type: "continue_watching", total: 0, items: []), nextUp], enabled: true, provider: .silo
+        )
+        XCTAssertEqual(feed.map(\.id), ["silo-resume"])
+        XCTAssertEqual(editor.map(\.id), ["silo-resume"])
+        // Paging still only goes to the rows the feed actually has.
+        XCTAssertNil(feed.first?.mergedFrom?.resume)
+        XCTAssertEqual(feed.first?.mergedFrom?.nextUp, "silo-next")
+    }
+
     func testCombinedRowTakesTheFirstResumeRowsPlace() throws {
         let rows = [
             makeRow("next", type: "next_up", total: 1, items: [try makeItem("next-episode", progressUpdatedAt: nil)]),
