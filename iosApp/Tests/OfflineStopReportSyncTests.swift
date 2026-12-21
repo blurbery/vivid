@@ -158,6 +158,17 @@ final class OfflineStopReportSyncTests: XCTestCase {
         )
         XCTAssertEqual(state.progressQueue.first?.needsWatchedWrite, true)
         XCTAssertEqual(state.progressQueue.first?.finishedThisViewing, true)
+        // Watched again, then restarted, before the older sync came back: the
+        // partial entry carries the later viewing's write, which still has to
+        // be sent.
+        state.recordOfflineProgress(mediaItemId: first, position: 300, duration: 2_600, completed: false)
+        state.progressQueue = DownloadEngine.ProgressRules.queueAfterFlush(
+            state.progressQueue, sent: [completion], results: [first: accepted], watchedFailed: [],
+            completed: [first], retryLimit: 4
+        )
+        XCTAssertEqual(state.progressQueue.first?.finishedThisViewing, false)
+        XCTAssertEqual(state.progressQueue.first?.needsWatchedWrite, true)
+        XCTAssertEqual(DownloadEngine.ProgressRules.watchedWrites(state.progressQueue, local: state.localProgress), [first])
         state.progressQueue.removeAll()
         state.recordOfflineProgress(mediaItemId: first, position: 610, duration: 2_600, completed: false)
         state.recordOfflineProgress(mediaItemId: first, position: 620, duration: 2_600, completed: false)
