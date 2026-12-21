@@ -155,6 +155,22 @@ final class HomeRowPageTests: XCTestCase {
         }
     }
 
+    func testTheFirstPageKeepsTheRowsOwnCardsButARefreshDoesNot() async throws {
+        let seed = try row("a", count: 2).items
+        let request = HomeRowPageRequest(sectionId: "a", sectionType: "trending", title: "A", seedItems: seed)
+        let reloaded = try JSONDecoder().decode(SectionItem.self, from: JSONSerialization.data(
+            withJSONObject: ["contentId": "seed-0", "type": "movie", "title": "seed-0", "posterUrl": "https://new/0"]
+        ))
+        let model = HomeRowPageModel(request: request, isCurrent: { true }) { _, _ in
+            try .init(items: [reloaded, self.item("new")], hasMore: false, snapshot: nil)
+        }
+        await model.load()
+        XCTAssertEqual(model.items.map(\.contentId), ["seed-0", "new"])
+        XCTAssertEqual(model.items.first, seed.first)
+        await model.refresh()
+        XCTAssertEqual(model.items.first?.posterUrl, "https://new/0")
+    }
+
     func testAnEmptyFirstPageKeepsTheRowsCards() async throws {
         let request = HomeRowPageRequest(sectionId: "a", sectionType: "trending", title: "A",
                                          seedItems: try row("a", count: 3).items)

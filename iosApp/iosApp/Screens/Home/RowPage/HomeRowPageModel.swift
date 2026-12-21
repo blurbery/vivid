@@ -134,6 +134,7 @@ final class HomeRowPageModel {
 
     @ObservationIgnored private var offset = 0
     @ObservationIgnored private var snapshot: String?
+    @ObservationIgnored private var showsSeed = true
     private let isCurrent: @MainActor () -> Bool
     private let fetch: @MainActor (Int, String?) async throws -> SmartHomeQuery.Page
 
@@ -194,7 +195,15 @@ final class HomeRowPageModel {
                     hasMore = false
                     return
                 }
-                if replacing { items = added } else { items.append(contentsOf: added) }
+                if replacing {
+                    // The first page repeats the row's own cards. Keep them,
+                    // so their artwork doesn't load again under the viewer.
+                    let shown = showsSeed ? Dictionary(items.map { ($0.contentId, $0) }) { first, _ in first } : [:]
+                    items = added.map { shown[$0.contentId] ?? $0 }
+                    showsSeed = false
+                } else {
+                    items.append(contentsOf: added)
+                }
                 offset = start
                 snapshot = cursor
                 hasMore = more
