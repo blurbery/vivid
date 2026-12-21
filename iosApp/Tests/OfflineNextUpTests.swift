@@ -178,6 +178,21 @@ final class OfflineNextUpTests: XCTestCase {
         }
     }
 
+    /// Retry on an older download (no saved audio list) keeps the track that
+    /// was playing, read back from the same file, without seeding a language.
+    func testRetryKeepsTheTrackReadBackFromTheSameFile() throws {
+        let load = try offlineLoad(record(1, 1), manual: 1, changes: ["audioTracks": NSNull()])
+        XCTAssertNil(load.acceptedAudioTrackIndex)
+        let model = try PlayerPolishFixture.make(in: self, offline: true).model
+        model.pendingAudioFfIndex = 1
+        model.viewingAudioSeedOrdinal = nil
+        model.lastLoadRequest?.preferredAudioTrackIndex = 1
+        model.reconcileOfflineAudio(acceptedIndex: load.acceptedAudioTrackIndex, keepsRestoredIndex: true)
+        XCTAssertEqual(model.pendingAudioFfIndex, 1)
+        XCTAssertEqual(model.lastLoadRequest?.preferredAudioTrackIndex, 1)
+        XCTAssertNil(model.viewingAudioSeedOrdinal)
+    }
+
     func testAcceptedOriginalPickReachesPlaybackAndSeedsNextUp() throws {
         let load = try offlineLoad(record(1, 1), manual: 1)
         XCTAssertEqual(load.acceptedAudioTrackIndex, 1)
