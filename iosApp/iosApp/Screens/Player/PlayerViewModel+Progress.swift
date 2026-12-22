@@ -32,7 +32,8 @@ extension PlayerViewModel {
                     position: self.currentTime,
                     isPaused: !self.isPlaying,
                     eligible: self.progressIsEligible,
-                    completedContentId: self.completedPlaybackContentId
+                    completedContentId: self.completedPlaybackContentId,
+                    skipsConfirmedCompletion: true
                 )
                 if result == .missingSession {
                     _ = self.attemptStaleSessionRenewal(reason: "progress", observedPosition: self.currentTime)

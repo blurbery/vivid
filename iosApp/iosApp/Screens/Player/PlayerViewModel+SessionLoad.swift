@@ -160,9 +160,7 @@ extension PlayerViewModel {
         }
         if lastLoadRequest != nil { DeviceHandoff.shared.cancelSender(self) }
         if lastLoadRequest?.contentId != request.contentId, incomingHandoff == nil { handoffSpeed = nil }
-        #if os(tvOS)
         PlaybackTrialTrace.requestPlay()
-        #endif
         if let entry = pendingQueueEntry, request.cinemaIntro == nil, entry.contentId != request.contentId {
             finishQueuedStart(started: false)
         }
@@ -212,7 +210,8 @@ extension PlayerViewModel {
         cinemaIntroLookupTask?.cancel()
         cinemaIntroLookupTask = nil
         if request.cinemaIntro == nil { cinemaIntroQueue = nil }
-        let outgoingIsCinemaIntro = isPlayingCinemaIntro
+        // Handoff can suppress the final report even after the item played.
+        let refreshOutgoingItem = !isPlayingCinemaIntro && (hasStartedPlayback || completedPlaybackContentId != nil)
         let priorProgressEligible = progressIsEligible
         let skipPriorProgress = suppressHandoffProgress
         let priorCompletedContentId = skipPriorProgress ? nil : completedPlaybackContentId
@@ -346,11 +345,11 @@ extension PlayerViewModel {
                     )
                 }
                 #if os(iOS) || os(tvOS)
-                // An intro wrote nothing for Home to show.
-                if !outgoingIsCinemaIntro { self.refreshHomeAfterPlaybackWrite?() }
+                if refreshOutgoingItem { self.refreshHomeAfterPlaybackWrite?() }
                 #endif
             }
             guard isCurrentLoad() else { return }
+            PlaybackTrialTrace.previousWritesFinished()
             await self.realtimeClient.unbind()
             guard isCurrentLoad() else { return }
 
@@ -658,7 +657,7 @@ extension PlayerViewModel {
         // hand-off the panel still describes the item being loaded, and
         // fetching its successor now would move the Play Now target again;
         // an ordinary load waits too, because On Deck reads the whole Home
-        // payload plus up to a dozen items, which competes with startup. A
+        // payload when none is cached, which competes with startup. A
         // download looks only on the device, for the next downloaded episode.
         // Nothing follows an intro but the next intro or the movie.
         nextUpPrefetchPending = !isNextUpTransitioning && request.cinemaIntro == nil

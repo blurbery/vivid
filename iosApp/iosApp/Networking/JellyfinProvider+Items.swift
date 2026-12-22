@@ -17,8 +17,9 @@ struct JellyfinAdapter {
 
     var userID: String { connection.userID! }
 
-    static let browseFields = "Overview,Genres,Studios,ProviderIds,DateCreated,SortName,ChildCount,RecursiveItemCount,PrimaryImageAspectRatio"
-    static let homeFields = browseFields + ",MediaSources,MediaStreams"
+    static let browseFields = "Overview,Genres,Studios,ProviderIds,DateCreated,SortName"
+    /// Home and See All use the same card metadata as the grid.
+    static let homeFields = browseFields
     static let fields = "Overview,Genres,Studios,People,ProviderIds,MediaSources,MediaStreams,Chapters,DateCreated,SortName,Taglines,ChildCount,RecursiveItemCount,PrimaryImageAspectRatio"
     /// The item the player opens also asks for its seek-bar preview sheets
     /// (Jellyfin 10.9 and later; older servers ignore the name).
@@ -215,6 +216,7 @@ struct JellyfinAdapter {
         case "episode":
             value["seasonNumber"] = raw["ParentIndexNumber"] as? Int ?? 0
             value["episodeNumber"] = raw["IndexNumber"] as? Int ?? 0
+            value["isFavorite"] = user["IsFavorite"] as? Bool
             value["files"] = WatchDetail.hasMediaFile(raw) ? value["versions"] : [[String: Any]]()
         default:
             break

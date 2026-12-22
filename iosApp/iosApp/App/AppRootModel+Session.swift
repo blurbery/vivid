@@ -4,6 +4,19 @@ import SwiftUI
 import TVServices
 #endif
 
+/// Inactive can mean a system prompt, including one shown on the way
+/// back from the background. Only a background visit arms another refresh.
+struct ForegroundRefresh {
+    private var pending = true
+
+    mutating func shouldRefresh(on phase: ScenePhase) -> Bool {
+        if phase == .background { pending = true }
+        guard phase == .active, pending else { return false }
+        pending = false
+        return true
+    }
+}
+
 /// Work tied to the signed-in session: what runs on sign-in, on a server or
 /// profile change and on each foreground and background.
 extension AppRootModel {
@@ -118,6 +131,7 @@ extension AppRootModel {
     // MARK: Scene phase
 
     func scenePhaseChanged(to phase: ScenePhase) {
+        let refresh = foregroundRefresh.shouldRefresh(on: phase)
         LaunchTimeline.recordScenePhase(phase.timelineToken)
         let savedAccounts = TVSavedAccountStore.shared
 
@@ -153,7 +167,7 @@ extension AppRootModel {
             break
         }
 
-        if phase == .active, allowsCloudSyncOnForeground {
+        if refresh, allowsCloudSyncOnForeground {
             let router = router
             Task { await VividCloudAccountSync.shared.synchronize(router: router) }
         }
@@ -184,10 +198,10 @@ extension AppRootModel {
         }
         #if os(iOS)
         // Catches anything that changed while Vivid was away or closed.
-        if phase == .active { HomeScreenSurfaces.viewerMayHaveChanged() }
+        if refresh { HomeScreenSurfaces.viewerMayHaveChanged() }
         #endif
 
-        guard phase == .active, router.authState == .authenticated else { return }
+        guard refresh, router.authState == .authenticated else { return }
         Task { await hydrateOverlayPreferences(phase: "foreground_refresh") }
         Task { await ImageSizeCapability.shared.refresh() }
         Task { await RequestsFeatureStore.shared.refresh() }
@@ -287,7 +301,7 @@ extension AppRootModel {
 
     func syncMDBList(scenePhase: ScenePhase) async {
         guard scenePhase == .active, router.authState == .authenticated else { return }
-        await MDBListSyncStore.shared.run()
+        await MDBListSyncStore.shared.run { self.router.presentedPlayer != nil }
     }
 
     func syncSimkl(scenePhase: ScenePhase) async {

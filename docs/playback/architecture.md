@@ -105,7 +105,9 @@ Theme music's use of the same session is described in [the player engine guide](
 
 The following episode, the On Deck items and the series or movie's logo and background that Next Up loads are fetched once the current item shows its first picture, not while its stream is opening.
 The logo and background come from one catalogue item request, kept for the next episode of the same series; if it fails, as it does offline, Next Up shows the name as text.
-On Deck reads the whole Home payload plus up to a dozen items, which would otherwise compete with startup.
+On Deck reuses cached Home rows when available and otherwise requests Home once.
+It takes horizontal artwork from cached episode stills, the Home rows or cached details, without fetching individual titles.
+A non-empty list still lets a film show Next Up before the end and supplies the last fallback background.
 Neither Apple TV nor iPhone and iPad currently shows an On Deck shelf.
 
 Unexpected or uncertain end-of-stream events must not open Next Up or mark the item completed.
@@ -618,6 +620,9 @@ Reconciliation discards results after an account/profile generation change. tvOS
 
 Each download's file is handed to the background session as soon as its manifest is saved; artwork and subtitle files follow and are backfilled on a later launch if the app closed first.
 Only the preparation step runs a few at a time, and every eligible queued download is prepared at once when the app leaves the foreground (one that would go over a monitored series' storage cap stays queued), so a whole season keeps downloading with the app closed.
+Vivid updates download progress on screen up to once a second and saves progress alone at most every 30 seconds.
+It saves outstanding progress when entering the background and still saves state changes such as pauses and completions straight away.
+The Live Activity receives the latest progress at most every five seconds, with changes to the phase, title or counts sent straight away.
 The downloads Live Activity carries an estimated timeline from the current rate, so its bar, Dynamic Island ring and time-left countdown keep moving while iOS has Vivid suspended; finished transfers wake Vivid to correct it.
 The Live Activity doesn't need notification permission.
 Vivid asks for that once, the first time a download is asked for (a movie, an episode, a season, a series or a list of episodes) or series monitoring is turned on, and never at sign-in or on returning to the app.
@@ -675,6 +680,9 @@ Seeking does not add a from-start requirement.
 Completion latches for the current item without stopping playback or triggering Next Up.
 Selected-file credits are preferred; the loaded credits Skip Credits uses apply when the file has none or its own can't count.
 Missing or invalid markers fall back to the percentage rule.
+After a successful watched write or confirmation, the ten-second progress reports for that title in the same session send only the position.
+Failed watched writes retry on the next report.
+The reports sent when the player closes or the app leaves the screen, and Stop, always send or check completion again, because a new position can bring back the resume point.
 Silo, Emby and Jellyfin receive the actual playback position and a separate watched-state write, ordered after progress and final Stop; offline completion is also sent through the watched API at the next download sync (sign-in, a server or profile switch, foreground entry or a background refresh), not as soon as the network returns.
 Each download keeps its latest position and any watched change still waiting for the server.
 When an offline viewing finishes, Vivid sends the position before marking the title watched.
@@ -760,6 +768,7 @@ A preparation logs neither the item's identifier nor its file's.
 A preparation still running when the episode starts is waited for rather than repeated, inside autoplay's 15-second limit for starting the session, and cancelling the start cancels it.
 
 A prepared start, and a dropped one with its reason (`episode`, `server`, `network` or `expired`), are recorded as essential diagnostics events with no titles, addresses or identifiers.
+On iPhone, iPad and Apple TV, `previous_writes_finished` measures time from the play request through the previous item’s progress and stop work.
 The `PlaybackTrialTrace` of a load that started a server session carries a `session_resolved` event with the time the session took to resolve and how much of it was prepared (`none`, `metadata` or `decision`), which is how a prepared start is compared with a cold one in device logs; replans and downloads have none.
 No load-to-first-frame benchmark has been recorded for it yet.
 

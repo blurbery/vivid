@@ -10,6 +10,7 @@ import SwiftUI
 final class AppRootModel {
     let router = AppRouter()
 
+    @ObservationIgnored var foregroundRefresh = ForegroundRefresh()
     var startupAttempt = 0
     private(set) var isStartupCheckRunning = false
     var showsCredentialAlert = false

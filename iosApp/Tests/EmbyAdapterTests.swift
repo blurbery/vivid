@@ -434,13 +434,13 @@ final class EmbyAdapterTests: XCTestCase {
         _ = try await adapter.items("/Shows/NextUp", query: ["Limit": "20", "Fields": EmbyAdapter.homeFields])
         let sent = fields.take(sorted: false)
         XCTAssertEqual(sent, [EmbyAdapter.browseFields, EmbyAdapter.homeFields])
-        for heavy in ["People", "Chapters", "Taglines"] {
+        for heavy in ["People", "Chapters", "Taglines", "MediaSources", "MediaStreams",
+                      "ChildCount", "RecursiveItemCount", "PrimaryImageAspectRatio"] {
             XCTAssertFalse(EmbyAdapter.browseFields.contains(heavy))
             XCTAssertFalse(EmbyAdapter.homeFields.contains(heavy))
             XCTAssertTrue(EmbyAdapter.fields.contains(heavy), "Detail keeps \(heavy)")
         }
-        XCTAssertFalse(EmbyAdapter.browseFields.contains("MediaSources"))
-        XCTAssertTrue(EmbyAdapter.homeFields.contains("MediaSources"), "Home rows keep format badges")
+        XCTAssertTrue(EmbyAdapter.homeFields.contains("UserData"))
     }
 
     func testSearchAllScopeIncludesMoviesAndSeries() async throws {

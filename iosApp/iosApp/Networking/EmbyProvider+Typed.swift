@@ -118,7 +118,8 @@ extension EmbyAdapter: MediaServerClient {
         var item = MediaServerItem(
             contentId: id, title: name, type: kind == "boxset" ? "collection" : kind, runtime: runtime,
             userState: MediaItemUserState(played: played, isFavorite: raw.userData?.isFavorite ?? false, inWatchlist: watchlist.contains(id)),
-            userData: .init(played: played, isInProgress: position > 0, positionSeconds: position, durationSeconds: duration),
+            userData: .init(played: played, isFavorite: raw.userData?.isFavorite, isInProgress: position > 0,
+                            positionSeconds: position, durationSeconds: duration),
             versions: versions, year: raw.productionYear, overview: raw.overview, contentRating: raw.officialRating,
             genres: raw.genres, originalLanguage: raw.originalLanguage,
             ratingTmdb: raw.communityRating, ratingRtCritic: raw.criticRating,

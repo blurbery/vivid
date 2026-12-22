@@ -474,6 +474,8 @@ private struct HomeSpotlight: View {
     private var isRotating: Bool {
         isOnScreen && scenePhase == .active && !reduceMotion && !voiceOverEnabled
             && !router.isItemDetailPresentationActive
+            // The shell keeps Home mounted under Search and Settings.
+            && !router.handoffOverlayPresented && router.presentedPlayer == nil
     }
 
     private func slideIndex(_ tag: Int, count: Int) -> Int {
@@ -717,12 +719,8 @@ private struct SpotlightArtworkSurface: View {
             tint
             if !reduceTransparency, let url {
                 GeometryReader { proxy in
-                    AsyncImageView(url: url, thumbhash: thumbhash, contentMode: .fill)
-                        .frame(width: proxy.size.width, height: proxy.size.height)
-                        .scaleEffect(1.18)
-                        .saturation(1.15)
-                        .brightness(-0.12)
-                        .blur(radius: 48, opaque: true)
+                    FlattenedArtworkBlur(url: url, thumbhash: thumbhash, size: proxy.size, radius: 48,
+                                         zoom: 1.18, saturation: 1.15, brightness: -0.12)
                         .overlay(tint.opacity(0.12))
                         .clipped()
                 }

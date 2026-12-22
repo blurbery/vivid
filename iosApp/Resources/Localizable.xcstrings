@@ -10066,6 +10066,76 @@
         }
       }
     },
+    "autoplay auto play" : {
+      "comment" : "Settings search terms for playing the next episode automatically. Keep the English aliases too.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "autoplay auto play automatische Wiedergabe"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "autoplay auto play reproducción automática"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "autoplay auto play lecture automatique enchaînement"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "autoplay auto play 自動再生 連続再生"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "autoplay auto play 自动播放 连播"
+          }
+        }
+      }
+    },
+    "autoskip auto skip" : {
+      "comment" : "Settings search terms for automatically skipping intros, recaps or credits. Keep the English aliases too.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "autoskip auto skip automatisch überspringen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "autoskip auto skip salto automático saltar omitir"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "autoskip auto skip saut automatique ignorer passer"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "autoskip auto skip 自動スキップ 自動で飛ばす"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "autoskip auto skip 自动跳过 略过"
+          }
+        }
+      }
+    },
     "AVPlayer buffer" : {
       "comment" : "Playback stats row",
       "extractionState" : "manual",
@@ -17016,6 +17086,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "预缓冲"
+          }
+        }
+      }
+    },
+    "buffering buffer ahead streaming" : {
+      "comment" : "Settings search terms for streaming quality and automatic buffering. Keep the English aliases too.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "buffering buffer ahead streaming Pufferung Vorpuffern Zwischenspeicher"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "buffering buffer ahead streaming búfer precarga transmisión"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "buffering buffer ahead streaming mise en mémoire tampon diffusion"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "buffering buffer ahead streaming バッファリング 先読み ストリーミング"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "buffering buffer ahead streaming 缓冲 预缓冲 串流"
           }
         }
       }
@@ -59477,6 +59582,41 @@
         }
       }
     },
+    "Remove Show from Continue Watching" : {
+      "comment" : "Silo menu action that removes the entire series from Continue Watching and Next Up.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Serie aus „Weiter ansehen“ entfernen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quitar serie de Seguir viendo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retirer la série de Continuer à regarder"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「視聴中」からシリーズを削除"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从“继续观看”中移除整部剧集"
+          }
+        }
+      }
+    },
     "REPORTS" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -64928,6 +65068,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "设置"
+          }
+        }
+      }
+    },
+    "Showing saved results. Couldn’t reach your server." : {
+      "comment" : "Search is showing matches from the saved library index because the server search failed.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gespeicherte Ergebnisse werden angezeigt. Dein Server ist nicht erreichbar."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se muestran los resultados guardados. No se pudo conectar con tu servidor."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Résultats enregistrés affichés. Impossible de joindre votre serveur."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存済みの結果を表示しています。サーバーに接続できませんでした。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在显示已保存的结果。无法连接到你的服务器。"
           }
         }
       }

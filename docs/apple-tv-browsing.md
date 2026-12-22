@@ -557,6 +557,7 @@ Native card controls, focus styling and layout are unchanged.
 The owner confirmed that the installed scrolling follow-up resolved the Movies and Series focus/artwork issue.
 
 Shared artwork loads retain a consumer for each visible image or prefetch request.
+When a visible image joins a prefetch for the same size, Vivid raises the priority of the shared download and queued decode on all platforms.
 Cancelling one consumer preserves work needed elsewhere; cancelling the last consumer stops the shared transfer and skips any decode still queued.
 Account changes continue to cancel outgoing work and prevent it from repopulating memory.
 The same cancellation behaviour applies on iPhone and iPad.
@@ -711,7 +712,8 @@ Moving up to the action row prepares the shelf for entry again, so it shows the 
 Rapid boundary crossings still need confirmation on Apple TV.
 Episode artwork shows a compact duration or minutes-remaining badge, watched state and a progress bar along its bottom edge when applicable.
 Focusing an episode updates the selected season.
-The shelf checks episode favourites in batches of six when a season opens, including prefetched seasons and visits from Continue Watching.
+The shelf takes favourite flags from an Emby or Jellyfin episode list it has just fetched.
+For Silo, and for seasons it already held, such as prefetched ones, it checks them in batches of six when the season opens, including visits from Continue Watching.
 Moving between seasons keeps each completed batch and any saved changes, so returning to a season only requests missing answers.
 Returning to the detail page from another screen checks the shown season again, keeping the existing flags visible until the answers arrive.
 A change saved during that check takes precedence over the server's earlier answer.
@@ -758,7 +760,9 @@ See [Home sections and background work](apple-tv-focus.md#apple-tv-home-sections
 Cached movie playback fields hydrate before the first render.
 
 Play owns initial detail focus, with synopsis focus enabled only after Play has received focus.
-Play stays focusable while the title loads and does nothing until it knows what to play, so focus starts on it rather than landing on another control and jumping back.
+Play stays focusable while the title loads.
+On series and season pages, pressing Play while episodes load keeps the button pressed and starts the episode once it is ready.
+Leaving the page, changing the selection, a failed load or an empty result cancels the press.
 The main synopsis aligns with the other editorial text, is set at 28 points like the Home spotlight's overview, shows up to four lines on movie and series pages (three above Read more on the older layout that season and episode pages use; the loading page shows the same number of lines for each) and gains only a white focus ring, without a focused fill or shadow.
 The ring stands a little outside the text, so it never touches the letters, without moving the text; the hero clips its editorial block to its height but leaves the ring that room at the sides.
 The sizes are chosen to read from across the room: the heading is 29 points, the credit line 27 points, and the technical row 29 points with 22-point badges.

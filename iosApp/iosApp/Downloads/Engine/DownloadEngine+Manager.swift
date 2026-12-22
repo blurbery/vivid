@@ -68,6 +68,7 @@ final class DownloadManager {
     @ObservationIgnored var deletedSinceDeactivation: Set<String> = []
     @ObservationIgnored var rateSamples: [String: DownloadEngine.RateSample] = [:]
     @ObservationIgnored var progressPublishedAt: [String: Date] = [:]
+    @ObservationIgnored var hasUnsavedProgress = false
     @ObservationIgnored var lastSaveAt = Date.distantPast
     @ObservationIgnored var flushingProgress = false
     @ObservationIgnored var flushProgressAgain = false
@@ -155,6 +156,7 @@ final class DownloadManager {
     /// Saves the scope state as it is now. Saves finish in the order asked.
     func persist() {
         guard let scope = currentScope else { return }
+        hasUnsavedProgress = false
         lastSaveAt = Date()
         let state = file
         let previous = saveChain
@@ -227,6 +229,7 @@ final class DownloadManager {
             // again would end the Live Activity kept from the last launch
             // before the saved records can claim it.
             if currentScope != nil { file = .empty }
+            hasUnsavedProgress = false
             currentScope = target
             hasFailedCheck = false
             holdingEvents = true
@@ -288,6 +291,7 @@ final class DownloadManager {
         preparingLookFailures = [:]
         deletedSinceDeactivation = []
         invalidatePendingRegistrations()
+        hasUnsavedProgress = false
         currentScope = nil
         hasFailedCheck = false
         rateSamples = [:]
@@ -405,6 +409,7 @@ final class DownloadManager {
     /// The app is going to the background: hand every queued download to the
     /// background session now, before the app is suspended.
     func handOffQueuedTransfers() {
+        if hasUnsavedProgress, loadedScope != nil { persist() }
         guard currentScope != nil, downloadsEnabled else { return }
         handOffMode = true
         runQueue()

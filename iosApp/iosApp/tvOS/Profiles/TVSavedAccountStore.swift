@@ -236,6 +236,13 @@ final class TVSavedAccountStore {
     }
 
     private func persist() {
+        // JSON object order can differ even when the saved profiles haven't changed.
+        if defaults.string(forKey: activeKey) == activeID,
+           let list = defaults.data(forKey: listKey),
+           let dates = defaults.data(forKey: modificationDatesKey),
+           (try? JSONDecoder().decode([TVSavedAccount].self, from: list)) == accounts,
+           (try? JSONDecoder().decode([String: Date].self, from: dates)) == modificationDates { return }
+
         if let data = try? JSONEncoder().encode(accounts) { defaults.set(data, forKey: listKey) }
         if let data = try? JSONEncoder().encode(modificationDates) {
             defaults.set(data, forKey: modificationDatesKey)

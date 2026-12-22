@@ -16,7 +16,7 @@ enum TVDetailHeroFocus: Hashable {
 
 /// What the Play button shows and does.
 struct TVDetailPlayAction {
-    /// Nil leaves Play disabled, reading "Play".
+    /// Nil shows the dimmed Play label while the target resolves.
     var title: String?
     var subtitle: String?
     var progress: ResumePresentation?
@@ -26,6 +26,7 @@ struct TVDetailPlayAction {
     var startOver: () -> Void
     /// Adds Shuffle to Play's long-press menu. Series pages only.
     var shuffle: (() -> Void)? = nil
+    var waiting = false
 }
 
 /// Identifies the page for the one focus claim the row makes.
@@ -244,16 +245,16 @@ private struct TVDetailPlayButton: View {
             systemImage: "play.fill",
             isExpanded: expanded == .play,
             isFocused: isFocused,
-            isPressed: isPressed,
+            isPressed: isPressed || action.waiting,
             isEnabled: action.title != nil
         ) {
             label
         } control: {
             // Play stays focusable while the title loads (a disabled control
             // can't hold focus, which sent it to another button and then
-            // jumped back), and does nothing until it knows what to play.
+            // jumped back). Series and season pages can retain one press.
             Button {
-                if action.title != nil { action.play() }
+                if !action.waiting { action.play() }
             } label: {
                 TVDetailCircleHitArea()
             }

@@ -100,14 +100,20 @@ struct VividImageRequest: Hashable, Sendable {
         hasher.combine(trimsTransparentEdges)
     }
 
-    /// True when `other` is the same artwork with the same treatment, and
-    /// differs at most in decoded size or in the width asked of the server,
-    /// so its bitmap can stand in for this one while this size loads.
+    /// Another size or, on iPhone and iPad, another signature can stand
+    /// in while the new request loads. Never cross scopes or treatments.
     func isSameArtwork(as other: Self) -> Bool {
-        (url == other.url || ServerArtworkSizing.identity(of: url) == ServerArtworkSizing.identity(of: other.url))
-            && cacheScope == other.cacheScope
-            && softening == other.softening
-            && trimsTransparentEdges == other.trimsTransparentEdges
+        guard cacheScope == other.cacheScope, softening == other.softening,
+              trimsTransparentEdges == other.trimsTransparentEdges else { return false }
+        if url == other.url || ServerArtworkSizing.identity(of: url) == ServerArtworkSizing.identity(of: other.url) {
+            return true
+        }
+        #if os(iOS)
+        let stored = storageURL
+        return stored != url && stored != other.url && stored == other.storageURL
+        #else
+        return false
+        #endif
     }
 
     /// The memory cache key. It keeps the whole link, signature included, so
@@ -565,9 +571,11 @@ final class VividImageCache: @unchecked Sendable {
     /// link stored them, and stops a download of it already under way from
     /// writing its answer. Downloads of other artwork in the scope keep
     /// theirs.
-    func removeCachedData(for request: VividImageRequest) {
+    func removeCachedData(for request: VividImageRequest, unlessCancelled: Bool = false) {
         writeLock.lock()
         defer { writeLock.unlock() }
+        // A Home replacement may have been superseded while waiting for a write.
+        if unlessCancelled && Task.isCancelled { return }
         downloads[Self.confirmationKey(request.storageURL, scope: request.cacheScope)]?.removals &+= 1
         discard(request.storageURL, scope: request.cacheScope)
     }
@@ -959,7 +967,7 @@ final class VividImageCache: @unchecked Sendable {
 /// prefetched is promoted once it's visible. Also forwards diagnostics metrics.
 ///
 /// `@unchecked Sendable`: URLSession calls it on its delegate queue while
-/// the data-flight actor raises it; its task and value are guarded by
+/// the flight actors raise it; its task and value are guarded by
 /// `lock`.
 final class VividTransferPriority: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     private let lock = NSLock()
@@ -1080,19 +1088,21 @@ final class VividImagePipeline: @unchecked Sendable {
         }
         diagnostics.count("memory.miss")
         let generation = cache.currentGeneration
-        let result = try await flights.load(request) { [self] in
+        let result = try await flights.load(request) { [self] priority in
             let dataStart = diagnostics.timestamp
-            let answer = try await imageData(for: request)
+            let answer = try await imageData(for: request, imagePriority: priority)
             diagnostics.duration("dataWait", since: dataStart)
             try Task.checkCancellation()
-            return try await decoded(answer, for: request, generation: generation)
+            return try await decoded(answer, for: request, generation: generation, priority: priority)
         }
         try Task.checkCancellation()
         return result.image
     }
 
     /// Decodes on the decode queue and stores the result in memory.
-    private func decoded(_ answer: VividImageDataFlights.Answer, for request: VividImageRequest, generation: Int) async throws -> VividImageContainer {
+    private func decoded(
+        _ answer: VividImageDataFlights.Answer, for request: VividImageRequest, generation: Int, priority: VividImagePriority
+    ) async throws -> VividImageContainer {
         let diagnostics = VividImageDiagnostics.shared
         let queuedAt = diagnostics.timestamp
         let qos = request.priority == .low ? "utility" : "demand"
@@ -1118,10 +1128,7 @@ final class VividImagePipeline: @unchecked Sendable {
                         continuation.resume(throwing: error)
                     }
                 }
-                #if os(tvOS)
-                operation.qualityOfService = request.priority == .low ? .utility : .userInitiated
-                operation.queuePriority = request.priority == .low ? .low : .normal
-                #endif
+                priority.attach(operation)
                 decoding.addOperation(operation)
             }
         } onCancel: {
@@ -1135,7 +1142,7 @@ final class VividImagePipeline: @unchecked Sendable {
         try await imageData(for: request).data
     }
 
-    private func imageData(for request: VividImageRequest) async throws -> VividImageDataFlights.Answer {
+    private func imageData(for request: VividImageRequest, imagePriority: VividImagePriority? = nil) async throws -> VividImageDataFlights.Answer {
         try Task.checkCancellation()
         if request.url.isFileURL {
             return .init(data: try Data(contentsOf: request.url, options: .mappedIfSafe))
@@ -1149,7 +1156,9 @@ final class VividImagePipeline: @unchecked Sendable {
         let original = storageURL == request.url ? nil : cache.beginSignedDownload(at: storageURL, scope: request.cacheScope)
         defer { if let original { cache.endSignedDownload(original) } }
         do {
-            let shared = try await dataFlights.answer(storageURL, scope: request.cacheScope, priority: request.priority) { [self] transfer in
+            let shared = try await dataFlights.answer(
+                storageURL, scope: request.cacheScope, priority: request.priority, imagePriority: imagePriority
+            ) { [self] transfer in
                 try await download(request, storageURL: storageURL, original: original, transfer: transfer)
             }
             // Unless the server said the bytes answer the link that asked
@@ -1170,7 +1179,9 @@ final class VividImagePipeline: @unchecked Sendable {
         try Task.checkCancellation()
         if let original { try cache.checkSignedRequest(original, scope: request.cacheScope) }
         do {
-            return try await dataFlights.answer(request.url, scope: request.cacheScope, priority: request.priority) { [self] transfer in
+            return try await dataFlights.answer(
+                request.url, scope: request.cacheScope, priority: request.priority, imagePriority: imagePriority
+            ) { [self] transfer in
                 try await download(request, storageURL: storageURL, original: original, transfer: transfer)
             }
         } catch let rejection as VividSignedLinkRejection {
@@ -1660,6 +1671,7 @@ actor VividImageDataFlights {
         _ url: URL,
         scope: String = "",
         priority: VividImageRequest.Priority = .normal,
+        imagePriority: VividImagePriority? = nil,
         operation: @escaping @Sendable (VividTransferPriority) async throws -> Answer
     ) async throws -> Answer {
         try Task.checkCancellation()
@@ -1682,6 +1694,7 @@ actor VividImageDataFlights {
             }
             flight = table.start(key, id: id, task: task, context: transfer, waiter: waiter)
         }
+        imagePriority?.attach(flight.context)
         let id = flight.id
         defer { table.release(key, id: id, waiter: waiter, cancelled: false) }
         return try await awaitFlight(flight.task, id: id, utility: false) {
@@ -1713,34 +1726,80 @@ actor VividImageDataFlights {
     }
 }
 
+/// A visible request can join before the download starts, during a shared
+/// transfer or after the decode queues. The lock serialises attachment with
+/// promotion across the two flight actors and the decoding task.
+final class VividImagePriority: @unchecked Sendable {
+    private let lock = NSLock()
+    private var priority: VividImageRequest.Priority
+    private weak var transfer: VividTransferPriority?
+    private weak var decode: Operation?
+
+    init(_ priority: VividImageRequest.Priority) {
+        self.priority = priority
+    }
+
+    func raise(to requested: VividImageRequest.Priority) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard VividTransferPriority.value(for: requested) > VividTransferPriority.value(for: priority) else { return }
+        priority = requested
+        transfer?.raise(to: requested)
+        if let decode { configure(decode) }
+    }
+
+    func attach(_ transfer: VividTransferPriority) {
+        lock.lock()
+        defer { lock.unlock() }
+        self.transfer = transfer
+        transfer.raise(to: priority)
+    }
+
+    func attach(_ decode: Operation) {
+        lock.lock()
+        defer { lock.unlock() }
+        self.decode = decode
+        configure(decode)
+    }
+
+    private func configure(_ operation: Operation) {
+        operation.queuePriority = priority == .low ? .low : priority == .high ? .high : .normal
+        #if os(tvOS)
+        operation.qualityOfService = priority == .low ? .utility : .userInitiated
+        #endif
+    }
+}
+
 /// Requests for the same size share the decode as well as the bytes. The
 /// byte download is only cancelled once its last image waiter has gone.
-private actor VividImageFlights {
-    private var table = FlightTable<VividImageRequest, VividImageContainer, Void>()
+actor VividImageFlights {
+    private var table = FlightTable<VividImageRequest, VividImageContainer, VividImagePriority>()
 
     func load(
         _ request: VividImageRequest,
-        operation: @escaping @Sendable () async throws -> VividImageContainer
+        operation: @escaping @Sendable (VividImagePriority) async throws -> VividImageContainer
     ) async throws -> VividImageContainer {
         try Task.checkCancellation()
         let waiter = UUID()
         let utility = request.priority == .low
-        let flight: FlightTable<VividImageRequest, VividImageContainer, Void>.Flight
+        let flight: FlightTable<VividImageRequest, VividImageContainer, VividImagePriority>.Flight
         if let joined = table.join(request, waiter: waiter) {
+            joined.context.raise(to: request.priority)
             flight = joined
         } else {
             let id = UUID()
             let diagnostics = VividImageDiagnostics.shared
             diagnostics.created(id, kind: "flight", utility: utility)
             let createdAt = diagnostics.timestamp
+            let priority = VividImagePriority(request.priority)
             let task = Task(priority: utility ? .utility : .userInitiated) {
                 diagnostics.duration("flightStartWait", since: createdAt)
                 defer { diagnostics.completed(id, cancelled: Task.isCancelled) }
-                let result = try await operation()
+                let result = try await operation(priority)
                 try Task.checkCancellation()
                 return result
             }
-            flight = table.start(request, id: id, task: task, context: (), waiter: waiter)
+            flight = table.start(request, id: id, task: task, context: priority, waiter: waiter)
         }
         let id = flight.id
         defer { table.release(request, id: id, waiter: waiter, cancelled: false) }
@@ -1925,10 +1984,8 @@ struct VividLazyImage<Content: View>: View {
     let request: VividImageRequest?
     let transaction: Transaction
     var isLoadingEnabled = true
-    /// When the request changes only in decoded size (a fold, a rotation or
-    /// a resized window), keeps drawing the bitmap already shown until the
-    /// new size is ready, instead of going back to the placeholder. If the
-    /// new size fails to load, the earlier bitmap stays.
+    /// Keep the bitmap across size changes and renewed signatures while
+    /// the new request loads, or if it fails.
     var keepsImageAcrossSizes = false
     @ViewBuilder let content: (VividImageState) -> Content
 
@@ -1959,7 +2016,7 @@ struct VividLazyImage<Content: View>: View {
             canPresentOrLoad: isLoadingEnabled || available != nil,
             retryGeneration: retryGeneration
         )
-        // Never counted as available: the new size still has to load.
+        // Never counted as available: the new request still has to load.
         let shown = available ?? request.flatMap(standIn(for:))
         content(VividImageState(
             image: shown.map(Image.init(uiImage:)),
@@ -2013,7 +2070,7 @@ struct VividLazyImage<Content: View>: View {
             .onDisappear { diagnostics.count("lazy.disappear") }
     }
 
-    /// The bitmap held for another size of `request`, if this view keeps one.
+    /// The bitmap held for the same artwork, if this view keeps one.
     private func standIn(for request: VividImageRequest) -> UIImage? {
         guard keepsImageAcrossSizes, let loaded, loaded.request != request,
               loaded.request.isSameArtwork(as: request)

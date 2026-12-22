@@ -235,6 +235,7 @@ final class HomeRowPageModel {
     /// Asked for while another request ran; each runs once that one ends.
     @ObservationIgnored private var refreshPending = false
     @ObservationIgnored private var morePending = false
+    @ObservationIgnored private var reloadThrough: Int?
     @ObservationIgnored private var failedRefresh = false
     private let isCurrent: @MainActor () -> Bool
     private let fetch: @MainActor (Int, String?) async throws -> SmartHomeQuery.Page
@@ -263,6 +264,11 @@ final class HomeRowPageModel {
         self.fetch = fetch
     }
 
+    func removeDismissedShow(_ item: SectionItem) {
+        guard isCurrent(), let id = item.dismissalSeriesID else { return }
+        items.removeAll { $0.dismissalSeriesID == id }
+    }
+
     func load() async {
         guard offset == 0 else { return }
         await refresh()
@@ -278,6 +284,16 @@ final class HomeRowPageModel {
     @discardableResult
     func refresh() async -> Bool {
         await run(replacing: true)
+    }
+
+    /// A changed list can move every later offset. Rebuild the loaded range
+    /// from zero and publish it together so a late failure keeps the old grid.
+    func refreshLoadedPages() async {
+        // Nothing came from the server yet, or it can't page this row, so
+        // the row's own cards stay.
+        guard offset > 0 else { return }
+        reloadThrough = offset
+        await refresh()
     }
 
     /// Asks again for whatever failed last.
@@ -327,9 +343,13 @@ final class HomeRowPageModel {
             var start = replacing ? 0 : offset
             var cursor = replacing ? nil : snapshot
             var seen = replacing ? Set<String>() : Set(items.map(\.contentId))
+            // A page that arrived while this waited belongs to the range too.
+            let end = replacing ? reloadThrough.map { max($0, offset) } : nil
+            var replacement: [SectionItem] = []
+            var emptyPages = 0
             // A page of repeats or unsupported cards has no new last card
             // to trigger another load. Look ahead as Home does, with a bound.
-            for _ in 0..<3 {
+            while emptyPages < 3 {
                 let page = try await fetch(start, cursor)
                 try Task.checkCancellation()
                 guard isCurrent() else { return false }
@@ -340,11 +360,18 @@ final class HomeRowPageModel {
                 start += raw.count
                 cursor = cursor ?? page.snapshot
                 let more = !raw.isEmpty && page.hasMore == true
-                if added.isEmpty && more { continue }
+                if replacing { replacement.append(contentsOf: added) }
+                if added.isEmpty && more {
+                    emptyPages += 1
+                    if emptyPages < 3 || end == nil { continue }
+                } else if let end, more, start < end {
+                    emptyPages = 0
+                    continue
+                }
                 // A server that can't page this row answers an empty first
                 // page. Keep the row's own cards rather than showing nothing.
                 // A later refresh that comes back empty does empty the page.
-                if replacing, showsSeed, added.isEmpty, !items.isEmpty {
+                if replacing, end == nil, showsSeed, added.isEmpty, !items.isEmpty {
                     showsSeed = false
                     hasMore = false
                     error = nil
@@ -354,8 +381,9 @@ final class HomeRowPageModel {
                 if replacing {
                     // The first page repeats the row's own cards. Keep them,
                     // so their artwork doesn't load again under the viewer.
-                    let shown = showsSeed ? Dictionary(items.map { ($0.contentId, $0) }) { first, _ in first } : [:]
-                    items = added.map { shown[$0.contentId] ?? $0 }
+                    let shown = showsSeed && end == nil ? Dictionary(items.map { ($0.contentId, $0) }) { first, _ in first } : [:]
+                    items = replacement.map { shown[$0.contentId] ?? $0 }
+                    if end != nil, !refreshPending { reloadThrough = nil }
                     showsSeed = false
                     replacements += 1
                 } else {
@@ -363,7 +391,7 @@ final class HomeRowPageModel {
                 }
                 offset = start
                 snapshot = cursor
-                hasMore = more
+                hasMore = more && emptyPages < 3
                 error = nil
                 failedRefresh = false
                 return replacing

@@ -543,10 +543,10 @@ private struct MobileTabletBackdrop: View {
         if reduceTransparency {
             Color(white: 0.06)
                 .frame(width: size.width, height: size.height)
+        } else if let artwork {
+            FlattenedArtworkBlur(url: artwork.url, thumbhash: artwork.thumbhash, size: size, radius: 40)
         } else {
             image(size: size)
-                .blur(radius: 40, opaque: true)
-                .frame(width: size.width, height: size.height)
         }
     }
 

@@ -63,6 +63,7 @@ struct PhoneStudioNetworkPage: View {
     /// All in Your Library, read from the saved library when the page opens
     /// and again whenever the brand's list changes.
     @State private var all: [BrowseItem] = []
+    @State private var filtered: [BrowseItem] = []
     @Environment(AppRouter.self) private var router
     @Environment(\.duoSideStrip) private var duoSideStrip
 
@@ -89,7 +90,7 @@ struct PhoneStudioNetworkPage: View {
                     VStack(alignment: .leading, spacing: HomeFeedMetrics.headerGap) {
                         libraryHeader(all)
                         CatalogGrid(
-                            items: filter.apply(to: all),
+                            items: filtered,
                             isLoading: false,
                             hasMore: false,
                             forcesThreeColumnsOnPhone: true,
@@ -108,7 +109,12 @@ struct PhoneStudioNetworkPage: View {
         .task { await store.loadIfNeeded() }
         .task(id: store.libraryGridKey(for: brandId)) {
             let titles = await store.libraryTitles(for: brandId)
-            if !Task.isCancelled { all = titles }
+            guard !Task.isCancelled else { return }
+            all = titles
+            filtered = filter.apply(to: titles)
+        }
+        .onChange(of: filter) { _, newFilter in
+            filtered = newFilter.apply(to: all)
         }
     }
 

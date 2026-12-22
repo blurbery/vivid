@@ -1,4 +1,5 @@
 #if os(iOS) || os(tvOS)
+import CryptoKit
 import Foundation
 import Observation
 
@@ -14,7 +15,10 @@ final class MDBListSyncStore {
     static let shared = MDBListSyncStore()
 
     /// Vivid's own connection for this profile, with a key in the vault.
-    private(set) var hasLocalConnection = false
+    private(set) var hasLocalConnection = false {
+        didSet { wakeup.wake() }
+    }
+    private let wakeup = TrackerSyncWakeup()
     private(set) var isSyncing = false
     private(set) var syncProgress: MDBListSyncProgress?
     private(set) var localStatus = String(localized: "Not connected")
@@ -59,6 +63,36 @@ final class MDBListSyncStore {
         var pendingCompletions: [String: String]? = [:]
         var quotaRetryAfter: Date?
         var lastSync: Date?
+        var watchlistCheck: WatchlistCheck?
+        var unmatchedUntil: [String: Date]?
+    }
+
+    /// A shortcut only. Never use these inputs to infer a removal.
+    struct WatchlistCheck: Codable {
+        /// How long matches stand while neither list changes, and so the
+        /// longest a title newly added to the server waits to be matched.
+        static let recheckInterval: TimeInterval = 60 * 60
+
+        let digest: Data
+        let checkedAt: Date
+
+        struct Inputs: Encodable {
+            let local: [String]
+            let remote: [MDBListWatchlistItem]
+            let removed: [String]
+            let baseline: [String: WatchlistEntry]
+        }
+
+        static func fingerprint(_ value: some Encodable) throws -> Data {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = .sortedKeys
+            return Data(SHA256.hash(data: try encoder.encode(value)))
+        }
+
+        func covers(_ inputs: Inputs, now: Date) throws -> Bool {
+            guard now >= checkedAt, now.timeIntervalSince(checkedAt) < Self.recheckInterval else { return false }
+            return try digest == Self.fingerprint(inputs)
+        }
     }
 
     var contextKey: String { scope ?? "signed-out" }
@@ -222,11 +256,13 @@ final class MDBListSyncStore {
         catch { localStatus = String(localized: "Your server progress is saved. MDBList will try again later.") }
     }
 
-    func run() async {
+    func run(playerOpen: () -> Bool) async {
         reload()
         while !Task.isCancelled {
-            await sync()
-            do { try await Task.sleep(for: .seconds(30)) } catch { return }
+            if hasLocalConnection && (!playerOpen() || state.pendingCompletions?.isEmpty == false) {
+                await sync()
+            }
+            await wakeup.wait(connected: hasLocalConnection)
         }
     }
 
@@ -324,7 +360,7 @@ final class MDBListSyncStore {
                 state.pendingCompletions?.removeValue(forKey: contentID)
                 try save()
             }
-            try await syncWatchlist(scope: scope, generation: generation, auth: auth, identity: identity, key: key)
+            try await syncWatchlist(scope: scope, generation: generation, auth: auth, identity: identity, key: key, force: force)
             try await validate(scope: scope, revision: generation, auth: auth)
             state.lastSync = Date()
             try save()
@@ -360,7 +396,7 @@ final class MDBListSyncStore {
     }
 
     private func syncWatchlist(scope: String, generation: UUID, auth: CapturedOrdinaryRequestAuth,
-                              identity: HTTPRequestIdentity, key: String) async throws {
+                              identity: HTTPRequestIdentity, key: String, force: Bool) async throws {
         func validateContext() async throws {
             try await validate(scope: scope, revision: generation, auth: auth)
         }
@@ -420,6 +456,16 @@ final class MDBListSyncStore {
             listed: Set(local.map(\.contentId)),
             alsoCheck: watchlistEntries.filter { $0.value.local }.keys,
             auth: auth, identity: identity, validate: validateContext)
+        let now = Date()
+        try await validateContext()
+        let removed = VividCloudPreferences.shared.removedProviderWatchlistIDs().sorted()
+        func inputs() -> WatchlistCheck.Inputs {
+            .init(local: localIDs.sorted(), remote: remote, removed: removed, baseline: watchlistEntries)
+        }
+        if !force, try state.watchlistCheck?.covers(inputs(), now: now) == true { return }
+        // Only a complete, settled pass can enable the shortcut again.
+        state.watchlistCheck = nil
+        var unmatched: [String: Date] = [:]
         var resolved: [String: MDBListWatchlistItem] = [:]
         // Revalidate mappings even for absent local entries: a missing library item
         // must never be mistaken for an intentional watchlist removal.
@@ -439,6 +485,11 @@ final class MDBListSyncStore {
             syncProgress = MDBListSyncProgress(step: 2, label: String(localized: "Checking watchlist matches"), completed: lookupIDs.count + index, total: lookupCount)
             guard !resolved.values.contains(where: { $0.matches(item) }) else { continue }
             guard !item.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
+            let token = try WatchlistCheck.fingerprint(item).base64EncodedString()
+            if !force, let expiry = state.unmatchedUntil?[token], expiry > now {
+                unmatched[token] = expiry
+                continue
+            }
             let candidates = try await catalog(path: "/api/v1/catalog",
                 query: ["q": item.title, "type": item.type == "show" ? "series" : "movie"])
             // Never choose from a truncated candidate set or fan out across a huge ambiguous title.
@@ -448,6 +499,7 @@ final class MDBListSyncStore {
                 syncProgress = MDBListSyncProgress(step: 2, label: String(localized: "Matching \(item.title)"), completed: candidateIndex, total: candidates.count)
                 if let found = try await detail(candidate.contentId), found.matches(item) { matches[candidate.contentId] = found }
             }
+            if matches.isEmpty { unmatched[token] = now.addingTimeInterval(WatchlistCheck.recheckInterval) }
             if matches.count == 1 { resolved.merge(matches) { current, _ in current } }
         }
         // Titles taken off Vivid's own watchlist on any device (Emby and Jellyfin).
@@ -499,7 +551,14 @@ final class MDBListSyncStore {
             }
             plans.append((id, item, desired))
         }
-        guard !plans.isEmpty else { try save(); return }
+        func rememberCheck() throws {
+            state.unmatchedUntil = unmatched
+            guard !pendingWatchlistWork, !localWrites, !remoteWrites else { return }
+            // A carried-over miss must still be retried at its original deadline.
+            let checkedAt = unmatched.values.min()?.addingTimeInterval(-WatchlistCheck.recheckInterval) ?? now
+            state.watchlistCheck = try WatchlistCheck(digest: WatchlistCheck.fingerprint(inputs()), checkedAt: checkedAt)
+        }
+        guard !plans.isEmpty else { try rememberCheck(); try save(); return }
         // Read back writes. Failed or partial responses never advance the baseline.
         syncProgress = MDBListSyncProgress(step: 2, label: String(localized: "Verifying watchlist changes"))
         let confirmedRemote = remoteWrites ? try await client.watchlist(key: key) : remote
@@ -517,6 +576,7 @@ final class MDBListSyncStore {
                   confirmedRemote.contains(where: { $0.matches(item) }) == desired else { unconfirmed = true; continue }
             watchlistEntries[id] = WatchlistEntry(item: item, local: desired, remote: desired)
         }
+        if !unconfirmed, confirmedLocal == localIDs { try rememberCheck() }
         try save()
         if unconfirmed { throw MDBListFailure.incomplete }
     }

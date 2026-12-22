@@ -58,6 +58,23 @@ final class VividImageRetryTests: XCTestCase {
         XCTAssertFalse(inner.isSameArtwork(as: trimmed))
     }
 
+    func testRenewedSignatureCanStandInWithoutSatisfyingTheNewRequest() {
+        func request(_ query: String, scope: String = "owner") -> VividImageRequest {
+            VividImageRequest(exactURL: URL(string: "https://artwork.example/poster?" + query)!, cacheScope: scope)
+        }
+        let old = request("version=1&exp=100&sig=old")
+        let renewed = request("version=1&exp=200&sig=new")
+        XCTAssertNotEqual(old, renewed)
+        XCTAssertNotEqual(old.key, renewed.key)
+        XCTAssertTrue(old.isSameArtwork(as: renewed))
+        XCTAssertFalse(old.isSameArtwork(as: request("version=2&exp=200&sig=new")))
+        XCTAssertFalse(old.isSameArtwork(as: request("version=1")))
+        XCTAssertFalse(old.isSameArtwork(as: request("version=1&exp=200&sig=new", scope: "other")))
+        var softened = renewed
+        softened.softening = 0.05
+        XCTAssertFalse(old.isSameArtwork(as: softened))
+    }
+
     func testCacheOwnershipSeparatesServerAccountAndProfile() {
         let owner = VividCacheScope.key(serverID: "s", accountID: "a", profileID: "p")
         XCTAssertEqual(owner, VividCacheScope.key(serverID: "s", accountID: "a", profileID: "p"))

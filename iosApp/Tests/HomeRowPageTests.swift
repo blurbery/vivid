@@ -318,6 +318,45 @@ final class HomeRowPageTests: XCTestCase {
         XCTAssertTrue(model.hasMore)
     }
 
+    func testReloadAfterRemovalRebuildsLoadedPagesBeforeContinuing() async throws {
+        let request = try XCTUnwrap(HomeRowPageRequest.make(for: row("next_up", limit: 20), serverID: "silo"))
+        var ids = ["a", "b", "c", "d", "e", "f"]
+        var starts = [Int]()
+        let model = HomeRowPageModel(request: request, isCurrent: { true }) { start, _ in
+            starts.append(start)
+            let page = try ids.dropFirst(start).prefix(2).map { try self.item($0) }
+            return .init(items: page, hasMore: start + page.count < ids.count, snapshot: nil)
+        }
+        await model.load()
+        await model.loadMore()
+        ids.removeFirst()
+        await model.refreshLoadedPages()
+        XCTAssertEqual(model.items.map(\.id), ["b", "c", "d", "e"])
+        await model.loadMore()
+        XCTAssertEqual(model.items.map(\.id), ids)
+        XCTAssertEqual(starts, [0, 2, 0, 2, 4])
+    }
+
+    func testAReloadQueuedBehindAPageKeepsThatPage() async throws {
+        let request = try XCTUnwrap(HomeRowPageRequest.make(for: row("next_up", limit: 20), serverID: "silo"))
+        let ids = ["a", "b", "c", "d", "e", "f"]
+        weak var loading: HomeRowPageModel?
+        var queued = false
+        let model = HomeRowPageModel(request: request, isCurrent: { true }) { start, _ in
+            if start == 2, !queued {
+                queued = true
+                await loading?.refreshLoadedPages()
+            }
+            let page = try ids.dropFirst(start).prefix(2).map { try self.item($0) }
+            return .init(items: page, hasMore: start + page.count < ids.count, snapshot: nil)
+        }
+        loading = model
+        await model.load()
+        await model.loadMore()
+        XCTAssertEqual(model.items.map(\.id), ["a", "b", "c", "d"])
+        XCTAssertTrue(model.hasMore)
+    }
+
     func testOverlappingCallsAndAStaleServerCannotReplaceSeed() async throws {
         let request = try XCTUnwrap(HomeRowPageRequest.make(for: row("next_up", limit: 20), serverID: "silo"))
         var server = "silo"

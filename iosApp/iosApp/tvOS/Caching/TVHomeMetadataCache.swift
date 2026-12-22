@@ -75,11 +75,11 @@ final class TVHomeMetadataCache {
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var enrichmentTask: Task<Void, Never>?
     @ObservationIgnored private var warmedURLs = Set<URL>()
-    #if os(iOS)
     /// Bumped each time the artwork warm is worked out again, so an earlier
     /// off-main check can't start a stale warm.
     @ObservationIgnored private var artworkWarmGeneration = 0
-    #endif
+    @ObservationIgnored private var artworkCheck: Task<Set<URL>, Never>?
+    @ObservationIgnored private var pendingRemovals = Set<URL>()
     @ObservationIgnored private let writer: HomeMetadataWriter
     @ObservationIgnored private let snapshotDirectory: URL?
     @ObservationIgnored private let currentScope: () -> String?
@@ -190,10 +190,10 @@ final class TVHomeMetadataCache {
         cancelSpotlightWork()
         prefetcher.stopPrefetching()
         warmedURLs.removeAll()
-        #if os(iOS)
-        // An artwork warm still being worked out can't start after this.
         artworkWarmGeneration &+= 1
-        #endif
+        artworkCheck?.cancel()
+        artworkCheck = nil
+        pendingRemovals.removeAll()
         loadedScope = nil
         snapshot = Snapshot()
         preparedSpotlight.removeAll()
@@ -464,13 +464,8 @@ final class TVHomeMetadataCache {
         return url
     }
 
-    /// Evicts the links in `removed`, which a snapshot stopped showing, and
-    /// returns the links in `desired` with no bytes on disk.
-    ///
-    /// Decoded images go by link. Bytes on disk go by where they are stored:
-    /// a signed link that only changed its signature still names the entry
-    /// its replacement reads, so that entry stays and the replacement isn't
-    /// downloaded again.
+    /// Disk entries follow storage URLs, so a replacement with a new
+    /// signature keeps the old bytes. Decoded images follow the full link.
     nonisolated static func evictArtwork(
         _ removed: Set<URL>,
         keeping desired: Set<URL>,
@@ -479,45 +474,70 @@ final class TVHomeMetadataCache {
     ) -> Set<URL> {
         let kept = Set(desired.map { VividImageRequest(url: $0, cacheScope: cacheScope).storageURL })
         for url in removed {
+            guard !Task.isCancelled else { return [] }
             let request = VividImageRequest(url: url, cacheScope: cacheScope)
-            if !kept.contains(request.storageURL) { cache.removeCachedData(for: request) }
-            cache.removeCachedImage(for: request, caches: .memory)
-            cache.removeCachedImage(for: PosterImageCache.cardRequest(for: url, cacheScope: cacheScope), caches: .memory)
+            if !kept.contains(request.storageURL) {
+                cache.removeCachedData(for: request, unlessCancelled: true)
+            }
         }
-        return desired.filter { !cache.containsData(for: VividImageRequest(url: $0, cacheScope: cacheScope)) }
+        var missing = Set<URL>()
+        for url in desired {
+            guard !Task.isCancelled else { return [] }
+            if !cache.containsData(for: VividImageRequest(url: url, cacheScope: cacheScope)) {
+                missing.insert(url)
+            }
+        }
+        return missing
     }
 
     /// Evicts artwork the snapshot no longer shows and warms what it does,
     /// including anything a failed download or the system evicted.
     private func replaceArtwork(previous: Set<URL>) {
-        let pipeline = VividImagePipeline.shared
+        let previousCheck = artworkCheck
+        previousCheck?.cancel()
+        artworkWarmGeneration &+= 1
+        let turn = artworkWarmGeneration
+        let scope = VividCacheScope.artwork
+        let owner = loadedScope
+        let cache = VividImagePipeline.shared.cache
         let desired = artworkURLs(in: snapshot)
         let removed = previous.subtracting(desired)
         let retained = Set(desired.map(\.absoluteString))
         preparedSpotlight = preparedSpotlight.filter { retained.contains($0.key) }
         prefetcher.stopPrefetching(with: Array(warmedURLs.subtracting(desired)))
         PosterImageCache.stopPrefetchingCardArtwork(Array(removed))
-        prefetcher.priority = .low
-        let missing = Self.evictArtwork(removed, keeping: desired, from: pipeline.cache)
-        warmedURLs = desired
-        #if os(iOS)
-        // A row card's width can already be covered by a wider copy saved
-        // earlier, which the card loads instead. Finding one reads saved
-        // responses, so it runs off the main thread, and its result is used
-        // only if the snapshot and account are still the ones it checked.
-        artworkWarmGeneration &+= 1
-        let generation = artworkWarmGeneration
-        let scope = VividCacheScope.artwork
-        Task { @MainActor [weak self, prefetcher] in
-            let uncovered = await Task.detached(priority: .utility) {
-                missing.filter { PosterImageCache.warmURL(for: $0, cacheScope: scope) == $0 }
-            }.value
-            guard let self, self.artworkWarmGeneration == generation, VividCacheScope.artwork == scope else { return }
-            prefetcher.startPrefetching(with: uncovered.map { VividImageRequest(url: $0, priority: .low) })
+        for url in removed {
+            cache.removeCachedImage(for: VividImageRequest(url: url, cacheScope: scope), caches: .memory)
+            cache.removeCachedImage(for: PosterImageCache.cardRequest(for: url, cacheScope: scope), caches: .memory)
         }
-        #else
-        prefetcher.startPrefetching(with: missing.map { VividImageRequest(url: $0, priority: .low) })
-        #endif
+        warmedURLs = desired
+
+        // Carry unfinished removals forward, but reconsider them against the
+        // newest links. Wait out any disk operation already in progress before
+        // deciding which bytes the new snapshot still needs.
+        pendingRemovals.formUnion(removed)
+        pendingRemovals.subtract(desired)
+        let removals = pendingRemovals
+        let check = Task.detached(priority: .utility) {
+            _ = await previousCheck?.value
+            guard !Task.isCancelled, VividCacheScope.artwork == scope else { return Set<URL>() }
+            let missing = Self.evictArtwork(removals, keeping: desired, from: cache, cacheScope: scope)
+            #if os(iOS)
+            return missing.filter { !Task.isCancelled && PosterImageCache.warmURL(for: $0, cacheScope: scope) == $0 }
+            #else
+            return missing
+            #endif
+        }
+        artworkCheck = check
+        Task { @MainActor [weak self] in
+            let missing = await check.value
+            guard let self, self.artworkWarmGeneration == turn, self.activeScope == owner,
+                  VividCacheScope.artwork == scope else { return }
+            self.artworkCheck = nil
+            self.pendingRemovals.removeAll()
+            self.prefetcher.priority = .low
+            self.prefetcher.startPrefetching(with: missing.map { VividImageRequest(url: $0, priority: .low, cacheScope: scope) })
+        }
     }
 
     // MARK: Spotlight details

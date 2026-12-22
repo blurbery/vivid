@@ -77,6 +77,25 @@ final class DownloadQualityTransferTests: XCTestCase {
         XCTAssertEqual(stored.qualityOptions, capability.qualityOptions)
     }
 
+    func testLiveActivityOnlyDelaysProgress() {
+        let original = DownloadActivityAttributes.ContentState(phase: .downloading, title: "A",
+            fraction: 0, bytesDownloaded: 0, bytesExpected: 100, completedCount: 0, totalCount: 1)
+        var progress = original
+        progress.bytesDownloaded = 10
+        progress.fraction = 0.1
+        progress.bytesPerSecond = 5
+        XCTAssertTrue(DownloadLiveActivityController.progressOnly(from: original, to: progress))
+        var changed = progress
+        changed.phase = .paused
+        XCTAssertFalse(DownloadLiveActivityController.progressOnly(from: original, to: changed))
+        changed = progress
+        changed.title = "B"
+        XCTAssertFalse(DownloadLiveActivityController.progressOnly(from: original, to: changed))
+        changed = progress
+        changed.totalCount = 2
+        XCTAssertFalse(DownloadLiveActivityController.progressOnly(from: original, to: changed))
+    }
+
     /// The Live Activity animates from where the bar is now to the estimated
     /// finish, so it keeps moving while Vivid is suspended.
     func testLiveActivityTimelineStartsAtTheCurrentProgress() throws {

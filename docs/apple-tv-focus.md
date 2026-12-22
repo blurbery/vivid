@@ -297,6 +297,7 @@ Removing the last title still moves focus to the preceding title.
 
 Select opens a grid with the row's existing cards and the first card as its default focus.
 The grid keys cards by content ID and loads more as the end comes into view, without requesting focus again.
+After a successful watched or list change on a detail page, the grid refreshes on return and restores focus by content ID, falling back to the same position or the last remaining card.
 Back uses the row's single-use return request to restore the tile while it still exists.
 Check this on both short and long feeds, including a refresh that removes the tile and a return from detail inside the grid.
 The earlier row-end checks did not cover See All.

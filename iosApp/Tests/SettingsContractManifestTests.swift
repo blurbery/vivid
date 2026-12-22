@@ -34,6 +34,23 @@ import XCTest
 @MainActor
 final class SettingsContractManifestTests: XCTestCase {
 
+    #if os(iOS)
+    func testPlaybackSearchAliasesOpenTheMatchingSettings() {
+        let play = String(localized: "Auto-Play Next Episode")
+        let skip = [String(localized: "Auto-Skip Intros & Recaps"), String(localized: "Auto-Skip Credits")]
+        let quality = String(localized: "Quality")
+        for (query, expected) in [
+            ("autoplay", [play]), ("auto play", [play]), ("autoskip", skip),
+            ("auto skip", skip), ("buffering", [quality]), ("buffer ahead", [quality])
+        ] {
+            let hits = SettingsSearchIndex.matches(query)
+            for title in expected {
+                XCTAssertTrue(hits.contains { $0.page == .playback && !$0.isPage && $0.title == title }, query)
+            }
+        }
+    }
+    #endif
+
     // MARK: - The manifest
 
     func testTheManifestListsEveryInventoryBehaviourOnce() {

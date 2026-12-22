@@ -159,9 +159,14 @@ extension PlayerViewModel {
                 if !Task.isCancelled { self.nextUpOnDeckTask = nil }
             }
             do {
-                let response = try await VividAPI.shared.homeSections()
+                let response: SectionsResponse
+                if let cached = ResponseCache.shared.get(CacheKey.homeSections, as: SectionsResponse.self) {
+                    response = cached
+                } else {
+                    response = try await VividAPI.shared.homeSections()
+                }
                 guard !Task.isCancelled, !self.isDisposed else { return }
-                self.nextUpOnDeckItems = await Self.onDeckItems(from: response, excluding: detail)
+                self.nextUpOnDeckItems = Self.onDeckItems(from: response, excluding: detail)
                 self.isLoadingNextUpOnDeck = false
                 self.updateNextUpPresentation(for: self.currentTime)
             } catch {
@@ -348,7 +353,7 @@ extension PlayerViewModel {
     /// Up to a dozen Home items in progress or up next, leaving out the
     /// current item and its series. Only items with horizontal artwork are
     /// kept, in Home's order.
-    private static func onDeckItems(from response: SectionsResponse, excluding current: WatchDetail) async -> [PlayerOnDeckItem] {
+    private static func onDeckItems(from response: SectionsResponse, excluding current: WatchDetail) -> [PlayerOnDeckItem] {
         var seenContentIds: Set<String> = []
         var sourceItems: [SectionItem] = []
         sections: for section in response.sections where onDeckSectionTypes.contains(section.sectionType) {
@@ -361,29 +366,20 @@ extension PlayerViewModel {
             }
         }
 
-        return await withTaskGroup(of: (Int, PlayerOnDeckItem)?.self) { group in
-            for (index, item) in sourceItems.enumerated() {
-                group.addTask {
-                    guard let artwork = await horizontalArtwork(for: item) else { return nil }
-                    return (index, PlayerOnDeckItem(item: item, artworkUrl: artwork.url,
-                                                    artworkThumbhash: artwork.thumbhash))
-                }
-            }
-            var indexed: [(Int, PlayerOnDeckItem)] = []
-            for await result in group {
-                if let result { indexed.append(result) }
-            }
-            return indexed.sorted { $0.0 < $1.0 }.map(\.1)
+        return sourceItems.compactMap { item in
+            guard let artwork = horizontalArtwork(for: item) else { return nil }
+            return PlayerOnDeckItem(item: item, artworkUrl: artwork.url, artworkThumbhash: artwork.thumbhash)
         }
     }
 
     /// 16:9 artwork for an On Deck item. Nil drops the item rather than
-    /// stretching a poster. Artwork failures never block the choice.
-    private static func horizontalArtwork(for item: SectionItem) async -> (url: String, thumbhash: String?)? {
+    /// stretching a poster. Only use artwork already held on the device.
+    private static func horizontalArtwork(for item: SectionItem) -> (url: String, thumbhash: String?)? {
         // An episode's own still is real 16:9 scene art; its backdrop is
         // usually the show's key art.
         if let seriesId = nonEmpty(item.seriesId), let seasonNumber = item.seasonNumber,
-           let response = try? await VividAPI.shared.episodes(seriesId: seriesId, seasonNumber: seasonNumber),
+           let response = ResponseCache.shared.get(CacheKey.itemEpisodes(seriesId: seriesId, seasonNumber: seasonNumber),
+                                                   as: EpisodesResponse.self),
            let episode = response.episodes.first(where: {
                $0.contentId == item.contentId || $0.episodeNumber == item.episodeNumber
            }),
@@ -393,7 +389,7 @@ extension PlayerViewModel {
         if let backdropUrl = nonEmpty(item.backdropUrl) {
             return (backdropUrl, item.backdropThumbhash)
         }
-        if let detail = try? await VividAPI.shared.itemDetail(contentId: item.contentId),
+        if let detail = ResponseCache.shared.get(CacheKey.itemDetail(item.contentId), as: ItemDetail.self),
            let backdropUrl = nonEmpty(detail.backdropUrl) {
             return (backdropUrl, detail.backdropThumbhash)
         }

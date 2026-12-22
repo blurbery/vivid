@@ -26,6 +26,8 @@ struct TVItemDetailView: View {
     @State private var shuffleProblem: EpisodeShuffleProblem?
     @State private var pendingCompletion: TVPlaybackStateRefreshEvent?
     @State private var pendingContext: TVSeriesDetailNavigationContextStore.Context?
+    @State private var loadingDetail = false
+    @State private var pendingPlay: (start: ViewerStartStamp, path: NavigationPath, season: String?, episode: String?)?
     @State private var hasLoadedOnce = false
     @State private var parentSeries: ItemDetail?
     @State private var failedRedirectId: String?
@@ -76,7 +78,9 @@ struct TVItemDetailView: View {
             .vividBackground()
             .vividNavigationTitleDisplayMode(.inline)
             .task(id: contentId) {
+                loadingDetail = true
                 await load()
+                if !Task.isCancelled { loadingDetail = false }
             }
             // An episode that's about to open its series holds the music instead.
             .themeMusicClaim(viewModel.detail.flatMap { redirectTarget(for: $0) == nil ? ThemeMusicItem($0) : nil })
@@ -85,6 +89,7 @@ struct TVItemDetailView: View {
                 probeRemoteTrailers()
             }
             .onDisappear {
+                pendingPlay = nil
                 seasonSelectionTask?.cancel()
                 Self.log.debug("itemDetail.disappear contentId=\(contentId, privacy: .public) pathDepth=\(router.path.count, privacy: .public)")
                 viewModel.cancelDeferredEpisodeFavoriteStateRefresh()
@@ -92,6 +97,8 @@ struct TVItemDetailView: View {
                 TVTrailerReturnStore.shared.clear()
             }
             .onChange(of: scenePhase) { _, phase in
+                // A waiting Play press doesn't outlast leaving the app.
+                if phase != .active { pendingPlay = nil }
                 guard phase == .active else { return }
                 probeRemoteTrailers()
                 TVTrailerReturnStore.shared.clear()
@@ -208,7 +215,10 @@ struct TVItemDetailView: View {
             trailerEntries: trailerEntries,
             actions: pageActions,
             selectSeason: { selectSeriesSeason($0) },
+            waitingForPlay: pendingPlay != nil,
+            waitForPlay: waitForPlay,
             playEpisode: { id, fromBeginning in
+                pendingPlay = nil
                 shuffleTask?.task.cancel()
                 shuffleTask = nil
                 activateEpisode(id)
@@ -229,6 +239,8 @@ struct TVItemDetailView: View {
             shuffleTask?.task.cancel()
             shuffleTask = nil
         }
+        .onChange(of: target?.contentId) { resolvePlay($1, series: true) }
+        .onChange(of: waitingForEpisodes) { _, _ in resolvePlay(target?.contentId, series: true) }
         .task(id: target?.contentId) {
             await loadSeriesNextUp(target?.contentId)
         }
@@ -251,12 +263,45 @@ struct TVItemDetailView: View {
                 guard season.contentId != detail.contentId else { return }
                 router.navigate(to: .itemDetail(contentId: season.contentId))
             },
+            waitingForPlay: pendingPlay != nil,
+            waitForPlay: waitForPlay,
             playEpisode: { id, fromBeginning in
+                pendingPlay = nil
                 playSeasonEpisode(id, fromBeginning: fromBeginning)
             }
         )
+        .onChange(of: next?.contentId) { resolvePlay($1, series: false) }
+        .onChange(of: waitingForEpisodes) { _, _ in resolvePlay(next?.contentId, series: false) }
         .task(id: next?.contentId) {
             await loadSeasonNextUp(next?.contentId)
+        }
+    }
+
+    private var waitingForEpisodes: Bool {
+        (loadingDetail || viewModel.isLoadingEpisodes) && viewModel.error == nil
+    }
+
+    private func waitForPlay() {
+        guard pendingPlay == nil, waitingForEpisodes else { return }
+        shuffleTask?.task.cancel()
+        shuffleTask = nil
+        pendingPlay = (VividPlaybackHold.shared.waitingStart(), router.path,
+                       viewModel.selectedSeason?.contentId, activeEpisodeId)
+    }
+
+    private func resolvePlay(_ id: String?, series: Bool) {
+        guard let press = pendingPlay else { return }
+        guard id != nil || !waitingForEpisodes else { return }
+        pendingPlay = nil
+        guard let id, viewModel.error == nil, router.path == press.path,
+              press.season == nil || press.season == viewModel.selectedSeason?.contentId,
+              press.episode == activeEpisodeId || (press.episode == nil && activeEpisodeId == id),
+              VividPlaybackHold.shared.permitsPlay(.viewer(press.start)) else { return }
+        if series {
+            activateEpisode(id)
+            playSeriesEpisode(id, fromBeginning: false, pressedAt: press.start)
+        } else {
+            playSeasonEpisode(id, fromBeginning: false, pressedAt: press.start)
         }
     }
 
@@ -463,6 +508,7 @@ struct TVItemDetailView: View {
         guard event.refreshedContentIds.contains(contentId),
               viewModel.detail?.type == "series",
               !event.completedContentIds.isEmpty else { return }
+        pendingPlay = nil
         viewModel.applyCompletedPlayback(contentIds: event.completedContentIds)
         guard let outcome = TVDetailPlaybackRules.completionOutcome(
             completed: event.completedContentIds,
@@ -619,7 +665,7 @@ extension TVItemDetailView {
 
     // MARK: Season page
 
-    private func playSeasonEpisode(_ episodeId: String, fromBeginning: Bool) {
+    private func playSeasonEpisode(_ episodeId: String, fromBeginning: Bool, pressedAt: ViewerStartStamp? = nil) {
         pendingCompletion = nil
         let episode = viewModel.episodes.first { $0.contentId == episodeId }
         let resume = fromBeginning
@@ -633,7 +679,8 @@ extension TVItemDetailView {
             audio: pick.audio,
             subtitle: pick.subtitle,
             fromBeginning: fromBeginning,
-            resume: resume
+            resume: resume,
+            pressedAt: pressedAt
         )
     }
 
@@ -699,7 +746,7 @@ extension TVItemDetailView {
         pendingCompletion = nil
     }
 
-    private func playSeriesEpisode(_ episodeId: String, fromBeginning: Bool) {
+    private func playSeriesEpisode(_ episodeId: String, fromBeginning: Bool, pressedAt: ViewerStartStamp? = nil) {
         pendingCompletion = nil
         let episode = viewModel.episodes.first { $0.contentId == episodeId }
             ?? viewModel.episodesBySeason.values.lazy.compactMap { $0.first { $0.contentId == episodeId } }.first
@@ -726,7 +773,8 @@ extension TVItemDetailView {
             audio: pick.audio,
             subtitle: pick.subtitle,
             fromBeginning: fromBeginning,
-            resume: resume
+            resume: resume,
+            pressedAt: pressedAt
         )
     }
 
@@ -734,6 +782,7 @@ extension TVItemDetailView {
     /// from its start. The player follows the order through Next Up. The
     /// page's Play target doesn't move, since the order isn't the series'.
     private func shuffleSeries(_ series: ItemDetail) {
+        pendingPlay = nil
         guard shuffleTask == nil else { return }
         // Shuffle was pressed now; gathering the episodes can take a while.
         let start = VividPlaybackHold.shared.waitingStart()
@@ -760,6 +809,7 @@ extension TVItemDetailView {
     /// Selects a season from the shelf. A newer request always wins, and a
     /// superseded one never starts after it.
     private func selectSeriesSeason(_ season: Season) {
+        pendingPlay = nil
         pendingContext = nil
         viewModel.initialResumeSeasonNumber = nil
         seasonSelectionTask?.cancel()

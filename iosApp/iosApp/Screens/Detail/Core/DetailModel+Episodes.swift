@@ -52,7 +52,7 @@ extension ItemDetailViewModel {
             shownSeasonNumber = season.seasonNumber
             isLoadingEpisodes = false
             #if os(tvOS)
-            scheduleEpisodeFavoriteRefresh(page: page, turn: episodeTurn)
+            scheduleEpisodeFavoriteRefresh(page: page, isFresh: false, turn: episodeTurn)
             #endif
             return
         }
@@ -73,6 +73,9 @@ extension ItemDetailViewModel {
         let turn = episodeTurn
 
         var found = episodesBySeason[seasonNumber]
+        #if os(tvOS)
+        var isFresh = false
+        #endif
         if found == nil,
            let cached = ResponseCache.shared.get(CacheKey.itemEpisodes(seriesId: seriesId, seasonNumber: seasonNumber),
                                                  as: EpisodesResponse.self) {
@@ -97,6 +100,9 @@ extension ItemDetailViewModel {
             ResponseCache.shared.set(response, for: CacheKey.itemEpisodes(seriesId: seriesId, seasonNumber: seasonNumber))
             let page = Self.sortedEpisodes(response.episodes)
             episodesBySeason[seasonNumber] = page
+            #if os(tvOS)
+            isFresh = true
+            #endif
             if mayShowEpisodes(of: seasonNumber) {
                 episodes = page
                 shownSeasonNumber = seasonNumber
@@ -119,7 +125,7 @@ extension ItemDetailViewModel {
 
         #if os(tvOS)
         if turn == episodeTurn, mayShowEpisodes(of: seasonNumber) {
-            scheduleEpisodeFavoriteRefresh(page: episodesBySeason[seasonNumber] ?? episodes, turn: turn)
+            scheduleEpisodeFavoriteRefresh(page: episodesBySeason[seasonNumber] ?? episodes, isFresh: isFresh, turn: turn)
         }
         #endif
     }
@@ -250,7 +256,7 @@ extension ItemDetailViewModel {
             if episodes != sorted { episodes = sorted }
             shownSeasonNumber = requested
             #if os(tvOS)
-            scheduleEpisodeFavoriteRefresh(page: sorted, turn: turn)
+            scheduleEpisodeFavoriteRefresh(page: sorted, isFresh: true, turn: turn)
             #endif
         }
         if isLoadingEpisodes { isLoadingEpisodes = false }
@@ -378,9 +384,20 @@ extension ItemDetailViewModel {
         scheduleEpisodeFavoriteRefresh(ids: episodes.map(\.contentId), turn: episodeTurn, currentScope: currentScope)
     }
 
-    /// Moving along the continuous shelf only needs the missing flags.
-    private func scheduleEpisodeFavoriteRefresh(page: [EpisodeListItem], turn: Int) {
-        let ids = page.map(\.contentId).filter { episodeFavoriteStates[$0] == nil }
+    /// Moving along the continuous shelf only needs the missing flags. A
+    /// page kept from earlier can hold a favourite changed since, so only a
+    /// list the server has just sent answers for its episodes.
+    private func scheduleEpisodeFavoriteRefresh(page: [EpisodeListItem], isFresh: Bool, turn: Int) {
+        var states = episodeFavoriteStates
+        var ids: [String] = []
+        for episode in page where states[episode.contentId] == nil {
+            if isFresh, let flag = episode.isFavorite {
+                states[episode.contentId] = flag
+            } else {
+                ids.append(episode.contentId)
+            }
+        }
+        if states.count != episodeFavoriteStates.count { episodeFavoriteStates = states }
         scheduleEpisodeFavoriteRefresh(ids: ids, turn: turn, currentScope: { VividCacheScope.current })
     }
 

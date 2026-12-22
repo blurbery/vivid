@@ -48,6 +48,25 @@ enum SettingsDestination: String, CaseIterable, Identifiable {
     }
 }
 
+@MainActor @Observable
+final class SettingsOverviewScroll {
+    var offset: CGFloat = 0
+    var showsTitle = false
+}
+
+private struct SettingsOverviewTitle: View {
+    let scroll: SettingsOverviewScroll
+
+    var body: some View {
+        Text("Settings")
+            .font(.headline)
+            .foregroundStyle(SettingsStagePalette.ink)
+            .opacity(scroll.showsTitle ? 1 : 0)
+            .animation(.easeInOut(duration: 0.2), value: scroll.showsTitle)
+            .accessibilityHidden(true)
+    }
+}
+
 extension SettingsView {
     /// Settings on iPhone: a miniature iPhone running this profile's Home
     /// behind the title, then the profiles and the pages in panels.
@@ -100,8 +119,13 @@ extension SettingsView {
             .dismissesSearchKeyboard($searchFocused)
             .ignoresSafeArea(edges: .top)
             .scrollIndicators(.hidden)
-            .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, offset in
-                overviewScroll = max(0, offset)
+            .onScrollGeometryChange(for: CGFloat.self) {
+                min(210, max(0, $0.contentOffset.y + $0.contentInsets.top))
+            } action: { _, offset in
+                overviewScroll.offset = offset
+                if (offset > 200) != overviewScroll.showsTitle {
+                    overviewScroll.showsTitle = offset > 200
+                }
             }
         }
         // Pinned to the top: with the keyboard up, a long column runs under
@@ -110,12 +134,7 @@ extension SettingsView {
         .navigationTitle("")
         .toolbar {
             ToolbarItem(placement: .principal) {
-                Text("Settings")
-                    .font(.headline)
-                    .foregroundStyle(SettingsStagePalette.ink)
-                    .opacity(overviewScroll > 200 ? 1 : 0)
-                    .animation(.easeInOut(duration: 0.2), value: overviewScroll > 200)
-                    .accessibilityHidden(true)
+                SettingsOverviewTitle(scroll: overviewScroll)
             }
         }
         .vividNavigationTitleDisplayMode(.inline)
@@ -262,7 +281,7 @@ struct SettingsOverviewStage: View {
     }
 
     let model: SettingsMiniatureModel
-    let scroll: CGFloat
+    let scroll: SettingsOverviewScroll
     var metrics = Metrics.phone
 
     var body: some View {
@@ -290,8 +309,8 @@ struct SettingsOverviewStage: View {
                 .frame(height: metrics.height, alignment: .bottom)
                 .modifier(SettingsStageBackground())
         }
-        .offset(y: -scroll * 0.5)
-        .opacity(max(0.0, 1.0 - Double(scroll) / 210.0))
+        .offset(y: -scroll.offset * 0.5)
+        .opacity(max(0.0, 1.0 - Double(scroll.offset) / 210.0))
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -525,8 +544,10 @@ enum SettingsSearchIndex {
             rows.append(Row(String(localized: "Home Cache"), "metadata clear"))
             return rows
         case .playback:
+            let streaming = String(localized: "buffering buffer ahead streaming")
+            let autoSkip = String(localized: "autoskip auto skip")
             var rows = [
-                Row(String(localized: "Quality"), "resolution bitrate"),
+                Row(String(localized: "Quality"), "resolution bitrate " + streaming),
                 Row(String(localized: "Background Playback"), "picture in picture")
             ]
             if CinemaIntroPolicy.isOffered { rows.append(Row(String(localized: "Cinema Intros"))) }
@@ -541,10 +562,10 @@ enum SettingsSearchIndex {
             rows += [
                 Row(String(localized: "Play Theme Music")),
                 Row(String(localized: "Volume"), String(localized: "Theme Music")),
-                Row(String(localized: "Auto-Play Next Episode")),
+                Row(String(localized: "Auto-Play Next Episode"), String(localized: "autoplay auto play")),
                 Row(String(localized: "Show Next Up"), "timing"),
-                Row(String(localized: "Auto-Skip Intros & Recaps")),
-                Row(String(localized: "Auto-Skip Credits")),
+                Row(String(localized: "Auto-Skip Intros & Recaps"), autoSkip),
+                Row(String(localized: "Auto-Skip Credits"), autoSkip),
                 Row(String(localized: "Hide Episode Spoilers")),
                 Row(String(localized: "Intro & Credit Skipper"), "skip markers"),
                 Row(String(localized: "Reset Playback Settings"))
