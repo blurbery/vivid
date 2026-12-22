@@ -315,7 +315,8 @@ struct SubtitleAppearance: Codable, Equatable {
 
     /// The nearest choice to a saved value.
     static func brightnessLevel(_ percent: Int) -> Int {
-        brightnessLevels.min { abs($0 - percent) < abs($1 - percent) } ?? 100
+        let percent = max(0, min(100, percent))
+        return brightnessLevels.min { abs($0 - percent) < abs($1 - percent) } ?? 100
     }
 
     static let fontColors: [(hex: String, label: String)] = [

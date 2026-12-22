@@ -518,7 +518,7 @@ final class PlayerSettingsTests: XCTestCase {
         await settings.resetAllDeviceSettings()
         XCTAssertEqual(levels(settings), [100, 100, 100])
         XCTAssertEqual(levels(PlayerSettings(defaults: harness.defaults)), [100, 100, 100])
-        XCTAssertEqual([0, 37, 62, 150].map(SubtitleAppearance.brightnessLevel), [40, 40, 60, 100])
+        XCTAssertEqual([.min, 0, 37, 62, 150].map(SubtitleAppearance.brightnessLevel), [40, 40, 40, 60, 100])
     }
 
     /// No player view is mounted here, as in Picture in Picture.

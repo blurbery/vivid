@@ -696,6 +696,7 @@ SDR, HDR and Dolby Vision Brightness (Settings → Subtitles → Appearance, all
 HDR covers HDR10, HDR10+ and HLG, and a Dolby Vision file uses the Dolby Vision level even on a screen that shows it as HDR10.
 They darken the colours without making the text see-through, and are saved per profile on the device.
 They apply to every subtitle Vivid draws, including image-based ones (PGS and VobSub) and styled ASS, which otherwise keep their own look.
+Subtitles a server has burnt into a transcoded picture are part of the video, so they don't change.
 Choosing an embedded track, a server subtitle file or Off, in the player or on the detail page before playing, applies to that viewing, including next episodes that play on, and leaves the Subtitles settings unchanged.
 An OpenSubtitles file stays with its own title.
 With Show Subtitles on Skip Back on in Settings → Subtitles (the default), skipping back up to a minute while subtitles are off shows them until two seconds after playback is back where the skip started, then turns them off again.
