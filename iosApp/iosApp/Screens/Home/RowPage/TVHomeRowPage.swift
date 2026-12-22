@@ -126,6 +126,9 @@ struct TVHomeRowPage: View {
                     if let end { nearEndCount = end }
                 }
             }
+            // Owns its side insets itself, like the library page. With the
+            // system's as well, the columns are narrower than landscape cards.
+            .ignoresSafeArea(edges: .horizontal)
         } else if let error = model.error {
             errorPanel(error)
         } else if !loaded || model.isLoading || model.hasMore {

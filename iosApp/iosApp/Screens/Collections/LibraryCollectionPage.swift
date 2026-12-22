@@ -69,6 +69,9 @@ struct LibraryCollectionDetailView: View {
             }
             #if os(iOS)
             .duoRefreshLayout()
+            #else
+            // Owns its side insets itself, like the library page.
+            .ignoresSafeArea(edges: .horizontal)
             #endif
         } else if let error {
             ErrorView(state: error, onRetry: { Task { await load(reset: true) } })
