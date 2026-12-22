@@ -11,6 +11,7 @@ final class PlaybackTrialTrace {
     private static let log = Logger(subsystem: "com.blurbery.vivid", category: "PlaybackTrial")
     /// When the viewer asked to play, so the next trace measures from then.
     private static var pendingPlay: Double?
+    private static var pendingPreviousWrites: Double?
     private static var pendingSession: String?
     private static weak var active: PlaybackTrialTrace?
     #if VIVID_P8_TRIAL
@@ -24,6 +25,11 @@ final class PlaybackTrialTrace {
 
     static func requestPlay() {
         pendingPlay = CACurrentMediaTime()
+        pendingPreviousWrites = nil
+    }
+
+    static func previousWritesFinished() {
+        pendingPreviousWrites = CACurrentMediaTime()
     }
 
     /// How long the server session took to resolve for the load about to
@@ -48,6 +54,10 @@ final class PlaybackTrialTrace {
         Self.active = self
         event("start", fields: "origin=\(origin) engine=\(LucidCore.name) path=\(LucidCore.path) backend=mpv")
         mark(origin, at: started)
+        if let finished = Self.pendingPreviousWrites {
+            Self.pendingPreviousWrites = nil
+            mark("previous_writes_finished", at: finished)
+        }
         if let session = Self.pendingSession {
             Self.pendingSession = nil
             event("session_resolved", fields: session)

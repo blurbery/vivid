@@ -34,7 +34,8 @@ extension DownloadManager {
         record.bytesDownloaded = written
         if expected > 0 { record.fileSize = expected }
         file.records[id] = record
-        if now.timeIntervalSince(lastSaveAt) > 2 { persist() }
+        hasUnsavedProgress = true
+        if now.timeIntervalSince(lastSaveAt) >= 30 { persist() }
     }
 
     private func sampleRate(_ id: String, bytes: Int64) {

@@ -191,7 +191,8 @@ The five-column row on iPhone movie and series pages, and on episode pages whose
 Their captions grow up to xLarge and long labels wrap within their columns so the first lines stay aligned.
 At accessibility sizes the actions return to the wrapping layout and captions use the usual xxxLarge limit.
 Beside Play on the iPhone Duo's inner screen each action is only its circle's width, so those captions stay at their design size.
-In the iPad hero, Play, the selectors and the action circles wrap onto another line once the text has grown, so a long Play label such as German's "Wiedergeben" moves onto its own line with the full width instead of truncating beside the circles.
+In the iPad hero, Play and the unlabelled circles beside it share Apple TV's look: one row of the same glass, which takes its colour from the artwork behind it (blurbery's decision, 22 December 2026).
+Play, the selectors and the action circles wrap onto another line once the text has grown, so a long Play label such as German's "Wiedergeben" moves onto its own line with the full width instead of truncating beside the circles.
 Play and the playback selector tiles keep their 52-point height as a minimum and grow taller with their text.
 Icons inside fixed circles or fixed-width columns, text inside fixed-size controls and columns (such as the player's skip and level labels and the rotated Cast and Crew divider), badges on artwork, avatars, logos, PIN keys, calendar day numbers, the sign-in page's device code, the subtitle text (which has its own size setting) and Apple TV stay at fixed sizes.
 Text that uses an iOS text style, such as the Settings forms, keeps the system's full Dynamic Type range.
@@ -205,6 +206,7 @@ Minimised, the symbol carries a VoiceOver hint that it shows all tabs and the pr
 The tabs and Search are symbols and the profile is its picture, so at the larger accessibility text sizes touching and holding one shows its name in the Large Content Viewer, as the system tab bar does.
 The open bar keeps a 20-point margin at both ends, so in a window too narrow for it the tabs tighten instead of touching the edge.
 It floats over the page and stays put while scrolling, so Search and Settings can be opened from anywhere on a page, and closing them shows the page where it was left.
+Home pauses the Spotlight timer and progress dot while Search, Settings or the player covers it.
 Pages keep room under their content for the bar, so the last row scrolls clear of it.
 This is the iPhone Duo's tab bar, on the same rimless glass; beside the Duo's side status bar it stands vertically in the strip instead; see [iPhone Duo](#iphone-duo).
 Icons do not expand into text labels or scroll sideways.
@@ -236,7 +238,7 @@ While the field is empty, the profile's [recent searches](server-connections.md#
 Movie and series results open above the retained search page, as full-screen pages on iPhone and iPad.
 People whose names match show in a [People row](server-connections.md#people) above the results, under the type tabs, on the same cards and heading as a title's Cast & Crew rail, and a person opens their person page inside Search.
 On iPhone and iPad a requestable title's page is built from the same parts as a library movie's or series' page: the artwork hero with the title, the pills (year, a movie's running time or a series' seasons, and up to three genres), the age rating and TMDb score when the source sends them, the synopsis, a credit line (Directed by for a movie, Starring for a series) and a Cast & Crew rail.
-The request button is the page's Play button, so it has the same glass, and it keeps the glass in iPad's hero too, where a library page's Play is a white capsule; its symbol and title show whether the title can be requested, is being requested, is pending, on the way, in the library, declined or unavailable, and it is disabled in every state but the first.
+The request button is the page's Play button, so it has the same glass, with its own rounded shape in iPad's hero, where a library page's Play is a capsule; its symbol and title show whether the title can be requested, is being requested, is pending, on the way, in the library, declined or unavailable, and it is disabled in every state but the first.
 It fills the width on a narrow page and is as wide as its title on a wide one.
 A press within a second of the page opening is ignored on every platform, so the double tap or second Select that opened the page doesn't send a request; that guard hasn't been tried on screen.
 A series whose source lists more than one season shows them under the button as chips (S1, S2 and so on) while it can be requested: they all start chosen, tapping one leaves it out, and a season the library already has whole, or one already requested, can't be chosen.
@@ -300,6 +302,8 @@ If no libraries load, the row's place shows the error with Retry, and the lists 
 The row holds every movie, series and mixed library once, as landscape cards about 60% of a Continue Watching card's width.
 Each card shows the library's own image, or its symbol on a plain tile when the server has none, with the server's name for the library underneath.
 Tapping a library pushes a page with a back button, the library's name and the Sort, Filter and A–Z controls over the poster grid.
+On iPhone and iPad, each visible catalogue row loads posters two rows ahead at low priority, using the same image size as the cards.
+Leaving the row cancels its remaining work.
 If more titles can't be loaded while scrolling, the end of the grid shows “Couldn’t load more titles” with a Try Again button, and the page asks again by itself when the device's connection, or a Silo server that had stopped answering, comes back.
 Holding a library card picks it up: the row zooms out a little so more libraries fit, the card follows the finger, and holding it near either end scrolls the row.
 Letting go drops the card and keeps the row on it.
@@ -351,7 +355,7 @@ Music and pinned library destinations are excluded from the Apple menu and its e
 The client no longer reads, caches or retries navigation-shortcut preferences; older cache entries are discarded while card settings and supported tab order remain.
 Emby also removes retired shortcut rows from the current account’s local settings without changing its playback preferences.
 Legacy Recommended/Library/Collections landing pages are removed; direct library links open the catalogue grid. iOS startup no longer fetches library-section landings, their artwork or the obsolete recommendations feed.
-The full Home cache, current Spotlight and normal browse-page caches remain. iOS Spotlight reads Emby metadata from the shared persistent Home cache, including parent-series metadata for episode slides. iOS episode lists no longer request unused per-episode favourite states; tvOS keeps those lookups for its current menus.
+The full Home cache, current Spotlight and normal browse-page caches remain. iOS Spotlight reads Emby metadata from the shared persistent Home cache, including parent-series metadata for episode slides. iOS episode lists no longer request unused per-episode favourite states; tvOS uses the flags of a freshly fetched episode list for its menus and looks up the rest.
 Season-page caching remains unchanged.
 
 Calendar, on iPhone and iPad, switches between Upcoming and Trending with the same glass control as Library's page tabs.
@@ -474,6 +478,7 @@ The line never wraps; the last genre is dropped when it does not fit.
 The logo and metadata sit just above the page indicators near the first row heading.
 On iPhone and iPad the background scrolls more slowly than the foreground, using the shared detail artwork component.
 The decorative fade geometry is computed once and reused; its blur, parallax and appearance are retained.
+The blurred copy behind it is drawn at a quarter size, blurred once and stretched, so scrolling never blurs it again.
 An opaque blurred artwork layer sits beneath the sharp image.
 On iPhone, the sharp image blends into it over a broad transition near the logo, then the softened colour extends behind the first row before an uneven fade reaches black.
 On iPad, a faint blend reaches the carousel dots, softens into the first row and fades gradually to black.
@@ -523,6 +528,7 @@ Logo tiles are half the width of a Continue Watching still at Home's Large poste
 The row stays when the spotlight is turned off.
 Each opens a brand page with the logo as its title, Popular TV Shows and Popular Movies rows and an All in Your Library grid, using the same matching, time windows, caching and saved picks as [Apple TV](apple-tv-browsing.md#studios--networks).
 The grid's filter menu is a chip at the end of its heading row, in the library's Sort and Filter chip style, with the same type, sort and genre choices.
+On iPhone and iPad the grid filters and sorts the titles when the list or filter changes.
 In Settings → Home → Studios & Networks, touch and hold a preview tile to make the tiles wobble and keep dragging to move it, as with saved profile cards.
 While the tiles wobble, a short hold picks one up again, the order saves when you let go, and − removes a tile; VoiceOver offers Move earlier and Move later.
 The wobble honours Reduce Motion.
@@ -609,11 +615,13 @@ Diagnostics shows the number of new reports when there are any.
 
 On iPhone the stage shows a miniature of the current profile’s Home over the colour of its Spotlight artwork.
 It moves up at half the list’s speed and fades as the list scrolls.
+The overview stops tracking the scroll distance once the miniature has faded out at 210 points.
 General and Home keep the miniature above their controls, while Playback and Subtitles use a film frame to preview changes.
 The miniature and the film frame use the Home rows Vivid already holds; when a sign-in, profile switch or watched change has dropped them, opening either one joins Home's own request for them.
 On iPad, the stage extends under a floating glass sidebar and the detail column opens on General.
 Below 700 points wide, the window uses the iPhone overview and a single navigation stack.
 Settings search on iPhone and iPad matches page titles, row titles and fixed search terms.
+Searching for “autoplay” finds Auto-Play Next Episode, “autoskip” finds both Auto-Skip controls and “buffering” finds Quality in the Streaming section.
 It excludes saved values, profile names and server addresses.
 Selecting a result opens the page containing the control, including Appearance for subtitle styles.
 
@@ -892,6 +900,7 @@ Once the text has grown past the default size, every pill shows and they wrap on
 On iPhone and compact-width iPad windows (Slide Over and one-third Split View) the outlined age rating and TMDb score sit on a second row beneath the pills.
 Regular-width iPad windows use the Apple TV-style hero instead, with the age rating in the heading and the TMDb score in the technical row; see [Responsive layout validation](#responsive-layout-validation).
 The Play button is a 12-point rounded rectangle.
+On detail pages, as on Home, the blurred background is a small flat image that is blurred once and stretched.
 Compact iPhone movie and series details retain the blurred artwork background while sharp artwork moves upwards at roughly half the metadata’s speed.
 Pulling down keeps artwork attached to the card’s top.
 The full-screen iPhone presentation uses the system’s interactive zoom to return to its source card; the artwork’s parent does not clip its top-edge compensation.
@@ -1403,7 +1412,7 @@ Sharp artwork stays fixed on screen while the page scrolls over it.
 In landscape the hero fills the screen; in portrait it ends about three quarters down so the seasons and the first row show.
 The logo, a heading (Movie, or Series and the season count, then genres and the outlined age rating; season pages show the episode count and genres), the synopsis, the credit and a technical row (year, runtime, the shown edition when there's more than one, quality badges such as 4K, DV P8.1 and CC, and the TMDb score) sit at the bottom left.
 For an episode, the technical row shows the abbreviated air date in place of the year when available.
-Below them, a solid white Play sits beside icon-only circles for Audio and Subtitles (plus Version when there's a choice), Watchlist, Download and More.
+Below them, a glass Play sits beside icon-only glass circles for Audio and Subtitles (plus Version when there's a choice), Watchlist, Download and More.
 More holds Favourite and the Watched actions, plus Start Over on movies and episodes with progress, and Shuffle first on a series.
 A blurred, darkened copy of the same fixed artwork eases in from just above the seasons, or the first supporting row, and is opaque just below them.
 It slides up over the sharp artwork as the page scrolls and covers the whole screen once its soft edge has passed the top.

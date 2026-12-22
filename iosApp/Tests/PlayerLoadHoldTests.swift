@@ -53,8 +53,13 @@ final class PlayerLoadHoldTests: XCTestCase {
     func testAPlayerPageCarriesAStampOnlyWhenItWasPushedWithOne() {
         let router = AppRouter()
         let page = Route.player(contentId: "movie", startFromBeginning: false, resumePosition: nil)
+        XCTAssertFalse(router.isPlayerOpen)
         router.navigate(to: page)
         XCTAssertNil(router.viewerStart(forPlayerRoute: page))
+        XCTAssertTrue(router.isPlayerOpen)
+        router.goBack()
+        XCTAssertFalse(router.isPlayerOpen)
+        router.navigate(to: page)
 
         let stamp = hold.viewerStamp()
         router.navigate(to: page, viewerStart: stamp)

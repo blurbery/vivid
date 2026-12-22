@@ -208,8 +208,7 @@ struct DownloadActionButton: View {
     private func labelled<Glyph: View>(glyph: Glyph, active: Bool, caption: String, captionColour: Color) -> some View {
         VStack(spacing: 6) {
             ZStack {
-                Circle()
-                    .fill(Color.white.opacity(active ? 0.18 : 0.10))
+                MobileActionCircleSurface(isActive: active)
                 glyph
             }
             .frame(width: metrics.circle, height: metrics.circle)

@@ -371,11 +371,16 @@ final class VividCloudAccountSync {
     /// has since replaced, and sign-ins still waiting to be uploaded.
     private func retireUploadedRecords(syncedResurrections: [String: Date]) {
         var retainedTombstones = loadTombstones()
-        for identity in loadResurrections().keys {
+        let originalCount = retainedTombstones.count
+        let signIns = loadResurrections()
+        for identity in signIns.keys {
             retainedTombstones.removeValue(forKey: identity)
         }
-        save(retainedTombstones, key: Self.tombstoneDefaultsKey)
-        let pendingResurrections = Self.resurrections(loadResurrections(), afterUploading: syncedResurrections)
+        if retainedTombstones.count != originalCount {
+            save(retainedTombstones, key: Self.tombstoneDefaultsKey)
+        }
+        let pendingResurrections = Self.resurrections(signIns, afterUploading: syncedResurrections)
+        guard pendingResurrections != signIns else { return }
         if pendingResurrections.isEmpty {
             defaults.removeObject(forKey: Self.resurrectionDefaultsKey)
         } else {

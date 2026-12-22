@@ -100,13 +100,18 @@ final class AppRouter {
         let viewerStart: ViewerStartStamp?
     }
 
-    /// The player pages the viewer asked for that are still on the stack
-    /// (Apple TV), by their depth in `path`. A page is forgotten when it is
-    /// popped or replaced, so its stamp never reaches an equal route pushed
-    /// later.
+    /// The player pages, and any other page the viewer asked for, that are
+    /// still on the stack (Apple TV), by their depth in `path`. A page is
+    /// forgotten when it is popped or replaced, so its stamp never reaches an
+    /// equal route pushed later.
     @ObservationIgnored private var pushedPages: [Int: PushedPage] = [:]
     /// The page `path` is about to gain.
     @ObservationIgnored private var pagePushing: PushedPage?
+    /// A player is showing: presented on its own, or as a page on the stack
+    /// as Apple TV's Play does.
+    var isPlayerOpen: Bool {
+        presentedPlayer != nil || pushedPages.values.contains { $0.route.isPlayer }
+    }
     var requestedTab: AppTab?
 
     /// Only the mounted, foreground Home can claim an offer. A disappearing
@@ -304,11 +309,11 @@ final class AppRouter {
         pushedPages.filter { $0.value.route == route }.max { $0.key < $1.key }?.value.viewerStart
     }
 
-    /// Adds `route` to the main stack. A stamped page is remembered at the
-    /// depth it lands on, and so is an unstamped one pushed over an equal
-    /// page that was stamped, so the two don't share the stamp.
+    /// Adds `route` to the main stack. A stamped page or a player is
+    /// remembered at the depth it lands on, and so is an unstamped page pushed
+    /// over an equal one that was stamped, so the two don't share the stamp.
     private func appendToPath(_ route: Route, viewerStart: ViewerStartStamp?) {
-        if viewerStart != nil || pushedPages.values.contains(where: { $0.route == route }) {
+        if viewerStart != nil || route.isPlayer || pushedPages.values.contains(where: { $0.route == route }) {
             pagePushing = PushedPage(route: route, viewerStart: viewerStart)
         }
         path.append(route)

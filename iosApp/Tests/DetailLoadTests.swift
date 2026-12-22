@@ -994,6 +994,34 @@ final class DetailLoadTests: XCTestCase {
         XCTAssertEqual(fresh?.versions?.map(\.fileId), [7, 8])
     }
 
+    func testOnlyAFreshEpisodeListAnswersForItsFavourites() async throws {
+        let id = makeID("listed")
+        let server = DetailTestServer()
+        await server.set("episodes:\(id):2", """
+            {"episodes":[{"contentId":"\(id)-1","seasonNumber":2,"episodeNumber":1,"isFavorite":false},
+             {"contentId":"\(id)-2","seasonNumber":2,"episodeNumber":2,"isFavorite":true},
+             {"contentId":"\(id)-3","seasonNumber":2,"episodeNumber":3}]}
+            """)
+        for episode in 1...3 { await server.set("favorite:\(id)-\(episode)", "true") }
+        let model = ItemDetailViewModel(requests: server.requests)
+        model.seriesIdInUse = id
+        let seasons = try Self.decode(SeasonsResponse.self, Self.seasons(id, playedSeasons: []))
+        let season = try XCTUnwrap(seasons.seasons.first { $0.seasonNumber == 2 })
+
+        await model.selectSeason(season, forceRefresh: true)
+        await model.favoriteRefresh?.value
+        XCTAssertEqual(model.episodeFavoriteStates, ["\(id)-1": false, "\(id)-2": true, "\(id)-3": true])
+        let asked = await server.count("favorite:\(id)-1")
+        XCTAssertEqual(asked, 0, "the list had just answered")
+
+        // A later visit keeps the page but not the flags. Episode 1 was made
+        // a favourite in between, so the kept list's "false" is out of date.
+        model.episodeFavoriteStates = [:]
+        await model.selectSeason(season)
+        await model.favoriteRefresh?.value
+        XCTAssertEqual(model.episodeFavoriteStates["\(id)-1"], true)
+    }
+
     func testSelectingAPrefetchedSeasonRefreshesItsEpisodeFavouritesWithoutReloadingIt() async throws {
         let id = makeID("prefetched")
         let server = DetailTestServer()

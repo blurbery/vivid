@@ -355,6 +355,35 @@ final class SiloServerTrackers {
     }
 }
 
+/// Each foreground scene waits for the next local tracker change. Only
+/// connected trackers need a timer. Cancelling the scene ends its wait.
+@MainActor
+final class TrackerSyncWakeup {
+    private var waiters: [UUID: AsyncStream<Void>.Continuation] = [:]
+
+    func wake() {
+        for waiter in waiters.values { waiter.finish() }
+    }
+
+    func wait(connected: Bool) async {
+        let id = UUID()
+        let (events, continuation) = AsyncStream.makeStream(of: Void.self)
+        waiters[id] = continuation
+        var timer: Task<Void, Never>?
+        if connected {
+            timer = Task {
+                do { try await Task.sleep(for: .seconds(30)) } catch { return }
+                continuation.finish()
+            }
+        }
+        defer {
+            timer?.cancel()
+            waiters[id] = nil
+        }
+        for await _ in events { break }
+    }
+}
+
 /// Silo's watchlist listing is for display: it leaves out fully watched
 /// series, which stay on the watchlist, and titles the profile can't see.
 /// Tracker sync has to compare against the whole list, or a hidden title reads

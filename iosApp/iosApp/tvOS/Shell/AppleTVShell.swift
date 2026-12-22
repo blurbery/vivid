@@ -92,6 +92,7 @@ struct TVMainTabView: View {
     /// Shared by the Spotlight cards and the detail pages they zoom into.
     @Namespace private var spotlightZoomSpace
     @Environment(\.isEnabled) private var isEnabled
+    @State private var libraryForeground = ForegroundRefresh()
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -171,8 +172,10 @@ struct TVMainTabView: View {
             await loadLibraries(for: authority)
         }
         .task { await UICustomizationPreferences.shared.refresh() }
-        .onChange(of: scenePhase) {
-            guard scenePhase == .active else { return }
+        .onChange(of: scenePhase, initial: true) { old, phase in
+            // The authority task already loads libraries on appearance.
+            let returned = libraryForeground.shouldRefresh(on: phase)
+            guard old != phase, returned || (phase == .active && libraries.isEmpty) else { return }
             let authority = currentAuthority
             Task { await loadLibraries(for: authority) }
         }

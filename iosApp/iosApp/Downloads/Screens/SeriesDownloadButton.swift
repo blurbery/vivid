@@ -159,8 +159,7 @@ struct SeriesDownloadMenuButton: View {
         let monitored = isMonitored
         return VStack(spacing: 6) {
             ZStack {
-                Circle()
-                    .fill(Color.white.opacity(busy || monitored ? 0.18 : 0.10))
+                MobileActionCircleSurface(isActive: busy || monitored)
                 Group {
                     if busy {
                         Image(systemName: "arrow.down")
@@ -189,8 +188,7 @@ struct SeriesDownloadMenuButton: View {
     private var crossedOutLabel: some View {
         VStack(spacing: 6) {
             ZStack {
-                Circle()
-                    .fill(Color.white.opacity(0.10))
+                MobileActionCircleSurface(isActive: false)
                 DownloadScreens.CrossedOutGlyph(size: metrics.iconSize)
             }
             .frame(width: metrics.circle, height: metrics.circle)

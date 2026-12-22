@@ -1,5 +1,6 @@
 import XCTest
 import ImageIO
+import UIKit
 #if os(tvOS)
 @testable import VividTV
 #else
@@ -379,6 +380,44 @@ private final class ArtworkProtocol: URLProtocol {
 }
 
 final class VividTransferPriorityTests: XCTestCase {
+    func testSameSizeJoinPromotesTransferAndQueuedDecode() async throws {
+        let flights = VividImageFlights()
+        let url = URL(string: "https://artwork.invalid/same-size")!
+        let low = VividImageRequest(url: url, priority: .low, cacheScope: "test")
+        let high = VividImageRequest(url: url, priority: .high, cacheScope: "test")
+        let transfer = VividTransferPriority(.low)
+        let queue = OperationQueue()
+        queue.isSuspended = true
+        let decode = BlockOperation {}
+        let ready = AsyncStream<Void>.makeStream()
+        let release = AsyncStream<Void>.makeStream()
+        defer { release.continuation.finish(); queue.isSuspended = false }
+        let prefetch = Task {
+            try await flights.load(low) { priority in
+                priority.attach(transfer)
+                priority.attach(decode)
+                queue.addOperation(decode)
+                ready.continuation.finish()
+                for await _ in release.stream { break }
+                return VividImageContainer(UIImage())
+            }
+        }
+        for await _ in ready.stream { break }
+        XCTAssertEqual(decode.queuePriority, .low)
+        let visible = Task {
+            try await flights.load(high) { _ in
+                XCTFail("The visible image should share the prefetch")
+                return VividImageContainer(UIImage())
+            }
+        }
+        for _ in 0..<200 where decode.queuePriority != .high { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(transfer.value, URLSessionTask.highPriority)
+        XCTAssertEqual(decode.queuePriority, .high)
+        release.continuation.finish()
+        _ = try await prefetch.value
+        _ = try await visible.value
+    }
+
     func testPriorityOnlyRisesAndReachesTheTransfer() {
         let transfer = VividTransferPriority(.low)
         let session = URLSession(configuration: .ephemeral)

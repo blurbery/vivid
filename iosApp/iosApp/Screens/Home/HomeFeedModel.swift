@@ -287,15 +287,18 @@ final class HomeViewModel {
     func dismissContinueWatchingItem(_ item: SectionItem) async {
         let contentId = item.contentId
         let send: () async throws -> Void
-        let change: (String, [ResolvedSection]) -> [ResolvedSection]
+        var change: (String, [ResolvedSection]) -> [ResolvedSection]
         if let stamp = item.progressUpdatedAt {
             send = { [dismissContinueWatchingRequest] in try await dismissContinueWatchingRequest(contentId, stamp) }
             change = HomeSectionsMutation.removingContinueWatchingItem(contentId:from:)
-        } else if let seriesId = item.seriesId, !seriesId.isEmpty {
+        } else if let seriesId = item.dismissalSeriesID ?? item.seriesId, !seriesId.isEmpty {
             send = { [dismissNextUpRequest] in try await dismissNextUpRequest(contentId, seriesId) }
             change = HomeSectionsMutation.removingNextUpItem(contentId:from:)
         } else {
             return
+        }
+        if let seriesID = item.dismissalSeriesID {
+            change = { _, rows in HomeSectionsMutation.removingShow(seriesID, from: rows) }
         }
         guard dismissalsInFlight.insert(contentId).inserted else { return }
         defer { dismissalsInFlight.remove(contentId) }
@@ -345,6 +348,18 @@ final class HomeViewModel {
     }
 }
 
+extension SectionItem {
+    var dismissesShow: Bool {
+        MediaServerProvider.active == .silo && (VividMediaType.isSeries(type) || type.lowercased() == "episode")
+    }
+
+    var dismissalSeriesID: String? {
+        guard dismissesShow else { return nil }
+        if VividMediaType.isSeries(type) { return contentId }
+        return seriesId?.isEmpty == false ? seriesId : nil
+    }
+}
+
 /// Removes an item from the rows it no longer belongs in, leaving every
 /// other row as it was.
 enum HomeSectionsMutation {
@@ -360,10 +375,17 @@ enum HomeSectionsMutation {
         removing(contentId, from: sections, inTypes: ["continue_watching", "in_progress", "next_up"])
     }
 
-    private static func removing(_ contentId: String, from sections: [ResolvedSection], inTypes types: Set<String>) -> [ResolvedSection] {
+    static func removingShow(_ seriesID: String, from sections: [ResolvedSection]) -> [ResolvedSection] {
+        removing(seriesID, from: sections, inTypes: ["continue_watching", "in_progress", "next_up"], wholeShow: true)
+    }
+
+    private static func removing(_ contentId: String, from sections: [ResolvedSection], inTypes types: Set<String>,
+                                 wholeShow: Bool = false) -> [ResolvedSection] {
         sections.map { section in
             guard types.contains(section.sectionType.lowercased()) else { return section }
-            let remaining = section.items.filter { $0.contentId != contentId }
+            let remaining = section.items.filter {
+                wholeShow ? $0.dismissalSeriesID != contentId : $0.contentId != contentId
+            }
             let removed = section.items.count - remaining.count
             guard removed > 0 else { return section }
             return ResolvedSection(

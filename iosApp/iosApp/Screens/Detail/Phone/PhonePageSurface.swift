@@ -27,12 +27,8 @@ struct MobileDetailSurface<Content: View>: View {
             Color.black
             if showsArtworkGlass, let backdropUrl, !backdropUrl.isEmpty {
                 GeometryReader { proxy in
-                    AsyncImageView(url: backdropUrl, thumbhash: backdropThumbhash, contentMode: .fill)
-                        .frame(width: proxy.size.width, height: proxy.size.height)
-                        .scaleEffect(1.18)
-                        .saturation(1.28)
-                        .brightness(-0.10)
-                        .blur(radius: 46, opaque: true)
+                    FlattenedArtworkBlur(url: backdropUrl, thumbhash: backdropThumbhash, size: proxy.size, radius: 46,
+                                         zoom: 1.18, saturation: 1.28, brightness: -0.10)
                         .clipped()
                 }
                 .allowsHitTesting(false)

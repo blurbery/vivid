@@ -132,6 +132,42 @@ final class RequestDetailModel {
         }
     }
 
+    private var matchedID: String?
+
+    var libraryID: String? {
+        guard primaryAction == .status(.inLibrary), loadedIdentity == MediaRequestsSource.identity else { return nil }
+        return matchedID
+    }
+
+    func findLibraryTitle() async {
+        guard primaryAction == .status(.inLibrary), let detail, tmdbId > 0,
+              loadedIdentity == MediaRequestsSource.identity else {
+            matchedID = nil
+            return
+        }
+        guard let auth = await TokenStore.shared.captureOrdinaryRequestAuth(),
+              loadedIdentity == MediaRequestsSource.identity else {
+            matchedID = nil
+            return
+        }
+        let indexed = await StudiosNetworksStore.shared.libraryContentId(
+            tmdbId: tmdbId, media: mediaType == .movie ? .movie : .series
+        )
+        let found = await RequestLibraryLookup.find(
+            preferred: [indexed, detail.libraryContentId].compactMap { $0 },
+            search: {
+                try await RequestLibraryLookup.search(title: detail.title, type: self.mediaType, offset: 0, auth: auth).ids
+            },
+            matches: { id in
+                let item = try await VividAPI.shared.itemDetail(contentId: id, expectedAuth: auth)
+                return RequestLibraryLookup.matches(item, id: id, type: self.mediaType, tmdbId: self.tmdbId)
+            }
+        )
+        guard await TokenStore.shared.currentOrdinaryRequestAuth(matchingIdentityOf: auth) != nil,
+              !Task.isCancelled, loadedIdentity == MediaRequestsSource.identity else { return }
+        matchedID = found
+    }
+
     func retry() {
         Task { await load() }
     }
@@ -220,5 +256,47 @@ final class RequestDetailModel {
         if case HTTPError.requestIdentityChanged = error { return true }
         if case HTTPError.network(let underlying) = error, isCancellation(underlying) { return true }
         return false
+    }
+}
+
+/// Request pages and availability alerts must agree on the title's identity.
+@MainActor
+enum RequestLibraryLookup {
+    static func find(
+        preferred: [String], search: @MainActor () async throws -> [String],
+        matches: @MainActor (String) async throws -> Bool
+    ) async -> String? {
+        var seen = Set<String>()
+        @MainActor func firstMatch(_ ids: [String]) async -> String? {
+            for id in ids where safeID(id) && seen.insert(id).inserted {
+                guard !Task.isCancelled else { return nil }
+                if (try? await matches(id)) == true { return id }
+            }
+            return nil
+        }
+        if let id = await firstMatch(preferred) { return id }
+        guard !Task.isCancelled, let ids = try? await search() else { return nil }
+        return await firstMatch(ids)
+    }
+
+    static func search(
+        title: String, type: RequestMediaType, offset: Int, auth: CapturedOrdinaryRequestAuth
+    ) async throws -> (ids: [String], more: Bool) {
+        let page = try await VividAPI.shared.catalog(query: [
+            "source": "query", "q": title, "type": type.rawValue,
+            "limit": "8", "offset": String(offset)
+        ], as: CatalogResponse.self, expectedAuth: auth)
+        let end = offset + page.items.count
+        let more = page.hasMore ?? page.total.map { end < $0 } ?? (page.items.count == 8)
+        return (page.items.map(\.contentId), more && !page.items.isEmpty)
+    }
+
+    static func matches(_ detail: ItemDetail, id: String, type: RequestMediaType, tmdbId: Int) -> Bool {
+        detail.contentId == id && detail.type.lowercased() == type.rawValue && detail.tmdbId == String(tmdbId)
+    }
+
+    static func safeID(_ id: String) -> Bool {
+        !id.isEmpty && id != "." && id != ".." && id.utf8.count <= 256
+            && id.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "-_:.".contains($0)) }
     }
 }

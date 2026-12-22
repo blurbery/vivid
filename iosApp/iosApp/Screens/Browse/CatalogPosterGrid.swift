@@ -19,6 +19,7 @@ struct CatalogGrid: View {
     let onItemOpen: ((BrowseItem) -> Void)?
     let onLoadMore: () -> Void
 
+    @Environment(\.displayScale) private var displayScale
     @State private var width: CGFloat = 0
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
@@ -45,12 +46,18 @@ struct CatalogGrid: View {
     var body: some View {
         let columns = columns
         let cardWidth = cardWidth(columnCount: columns.count)
+        let posterWidth = cardWidth * posterSize.scale
+        let pixelSize = CGSize(
+            width: posterWidth * displayScale,
+            height: posterWidth * VividTheme.posterCardHeight / VividTheme.posterCardWidth * displayScale
+        )
+        let indexed = items.indices.lazy.map { (index: $0, item: items[$0]) }
         // Any of the last six asks for more, so a page that adds only a few
         // titles can't leave the trigger on a card that has already appeared.
         // Callers ignore the request while a load is running.
         let loadMoreIDs = Set(items.suffix(6).map(\.contentId))
         LazyVGrid(columns: columns, spacing: 12) {
-            ForEach(items, id: \.contentId) { item in
+            ForEach(indexed, id: \.item.contentId) { index, item in
                 MediaCard(
                     // An episode (an Emby or Jellyfin playlist) shows its
                     // series and episode line.
@@ -69,6 +76,11 @@ struct CatalogGrid: View {
                     onOpen: onItemOpen.map { onItemOpen in { onItemOpen(item) } }
                 )
                 .frame(maxWidth: .infinity)
+                .background {
+                    if let row = lookahead(at: index, columns: columns.count, pixelSize: pixelSize) {
+                        CatalogPosterLookahead(row: row)
+                    }
+                }
                 .onAppear {
                     if hasMore && loadMoreIDs.contains(item.contentId) { onLoadMore() }
                 }
@@ -79,32 +91,22 @@ struct CatalogGrid: View {
         }
         .scrollTargetLayout()
 
-        if isLoading {
-            HStack {
-                Spacer()
-                ProgressView()
-                    .tint(Color.vividOnSurface)
-                    .padding()
-                Spacer()
-            }
-        } else if loadMoreFailed && hasMore {
-            VStack(spacing: 10) {
-                Text("Couldn’t load more titles")
-                    .vividFont(.caption)
-                    .foregroundStyle(Color.vividSecondaryText)
-                Button(action: onLoadMore) {
-                    Label("Try Again", systemImage: "arrow.clockwise")
-                        .vividFont(.body)
-                        .foregroundStyle(Color.vividOnSurface)
-                        .padding(.horizontal, 13)
-                        .padding(.vertical, 8)
-                        .vividGlass(in: .capsule)
-                }
-                .buttonStyle(.plain)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 8)
+        CatalogGridFooter(isLoading: isLoading, loadMoreFailed: loadMoreFailed && hasMore, onLoadMore: onLoadMore)
+    }
+
+    /// Only the first card tracks visibility for its row. Each visible row
+    /// warms the row two places ahead, including a partial final row.
+    private func lookahead(at index: Int, columns: Int, pixelSize: CGSize) -> CatalogPosterRow? {
+        guard width > 0, columns > 0, index.isMultiple(of: columns) else { return nil }
+        let start = index + 2 * columns
+        guard start < items.count else { return nil }
+        let base = MediaServerProvider.active == .silo
+            ? URL(string: ServerRegistry.shared.activeServerRoute) : nil
+        let urls = items[start...].prefix(columns).compactMap { item -> URL? in
+            guard let raw = item.posterUrl, !raw.isEmpty else { return nil }
+            return SiloAPICompatibility.artworkURL(raw, relativeTo: base)
         }
+        return CatalogPosterRow(urls: urls, pixelSize: pixelSize, scope: VividCacheScope.artwork)
     }
 
     private var usesDuoWideLayout: Bool { PhoneDuo.usesWideLayout(horizontalSizeClass) }
@@ -151,6 +153,92 @@ struct CatalogGrid: View {
             )
         }
         return fitted / posterSize.scale
+    }
+}
+
+struct CatalogGridFooter: View {
+    let isLoading: Bool
+    let loadMoreFailed: Bool
+    let onLoadMore: () -> Void
+
+    var body: some View {
+        if isLoading {
+            HStack {
+                Spacer()
+                ProgressView()
+                    .tint(Color.vividOnSurface)
+                    .padding()
+                Spacer()
+            }
+        } else if loadMoreFailed {
+            VStack(spacing: 10) {
+                Text("Couldn’t load more titles")
+                    .vividFont(.caption)
+                    .foregroundStyle(Color.vividSecondaryText)
+                Button(action: onLoadMore) {
+                    Label("Try Again", systemImage: "arrow.clockwise")
+                        .vividFont(.body)
+                        .foregroundStyle(Color.vividOnSurface)
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 8)
+                        .vividGlass(in: .capsule)
+                }
+                .buttonStyle(.plain)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 8)
+        }
+    }
+}
+
+private struct CatalogPosterLookahead: View {
+    let row: CatalogPosterRow
+    @State private var visible = false
+
+    var body: some View {
+        Color.clear
+            .onScrollVisibilityChange(threshold: 0.01) { visible = $0 }
+            .task(id: visible ? row : nil, priority: .utility) {
+                if visible { await row.warm() }
+            }
+    }
+}
+
+struct CatalogPosterRow: Equatable, Sendable {
+    let urls: [URL]
+    let pixelSize: CGSize
+    let scope: String
+
+    /// Use the same fill size and saved-copy choice as CachedAsyncImage.
+    /// Disk checks stay off the main actor. Scrolling past the source row,
+    /// resizing or replacing the results cancels the task.
+    func request(for url: URL) -> VividImageRequest? {
+        let display = PosterImageCache.displayArtwork(for: url, pixelSize: pixelSize, fills: true, cacheScope: scope)
+        guard let sized = display.url else { return nil }
+        var request = PosterImageCache.displayRequest(url: sized, pixelSize: pixelSize, priority: .low, cacheScope: scope)
+        if display.warmed == nil || display.standsIn {
+            switch PosterImageCache.savedCopy(for: request, original: url) {
+            case .pending:
+                let wider = PosterImageCache.cachedWiderURL(for: url, wanted: sized, cacheScope: scope)
+                guard !Task.isCancelled, scope == VividCacheScope.artwork else { return nil }
+                PosterImageCache.recordSavedCopy(wider, for: request)
+                if let wider { request = request.replacingURL(VividImageRequest.rebasedURL(wider)) }
+            case .wider(let wider):
+                request = request.replacingURL(VividImageRequest.rebasedURL(wider))
+            case .none, .notNeeded:
+                break
+            }
+        }
+        return request
+    }
+
+    func warm() async {
+        for url in urls {
+            guard !Task.isCancelled, scope == VividCacheScope.artwork else { return }
+            guard let request = request(for: url) else { continue }
+            guard !Task.isCancelled, scope == VividCacheScope.artwork else { return }
+            _ = try? await VividImagePipeline.shared.image(for: request)
+        }
     }
 }
 #endif

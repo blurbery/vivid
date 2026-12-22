@@ -12,6 +12,8 @@ struct TVSeasonDetailPage: View {
     let actions: TVDetailPageActions
     let selectEpisode: (String) -> Void
     let selectSeason: (Season) -> Void
+    let waitingForPlay: Bool
+    let waitForPlay: () -> Void
     /// The entry page resolves the file and audio when Play is pressed.
     let playEpisode: (String, Bool) -> Void
 
@@ -77,7 +79,8 @@ struct TVSeasonDetailPage: View {
 
     private var playAction: TVDetailPlayAction {
         guard let episode = nextUpEpisode else {
-            return TVDetailPlayAction(title: nil, subtitle: nil, progress: nil, offersStartOver: false, play: {}, startOver: {})
+            return TVDetailPlayAction(title: nil, subtitle: nil, progress: nil, offersStartOver: false,
+                                      play: waitForPlay, startOver: {}, waiting: waitingForPlay)
         }
         let resume = resumePosition(episode)
         let progress = ResumePresentation(

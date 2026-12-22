@@ -41,6 +41,8 @@ final class SearchViewModel {
     private(set) var results: [BrowseItem] = []
     private(set) var isSearching = false
     private(set) var error: ErrorState?
+    var loadMoreFailed: Bool { error != nil && hasMore }
+    var showingSavedResults: Bool { error != nil && !hasMore && !results.isEmpty }
     private(set) var hasSearched = false
     private(set) var hasMore = false
     private(set) var displayedTotal = 0
@@ -255,23 +257,15 @@ final class SearchViewModel {
             }
         } catch {
             guard isCurrent(token) else { return }
-            if isReset && !indexMatches.isEmpty {
-                // The index still has something to show.
+            self.error = ErrorState(error)
+            if isReset {
                 if !startedList { list = SearchResultList() }
                 list.append(weaker)
                 serverTotal = nil
                 hasMore = false
                 show()
-            } else {
-                self.error = ErrorState(error)
-                if isReset {
-                    list = SearchResultList()
-                    serverTotal = nil
-                    hasMore = false
-                    show()
-                }
+                hasSearched = true
             }
-            if isReset { hasSearched = true }
         }
 
         isSearching = false

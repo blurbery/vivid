@@ -591,6 +591,7 @@ See [reporting and completion](architecture.md#downloads-and-external-playback) 
 
 When playback that has reached its first frame (or, for audio-only playback, started playing) closes, Vivid sends the final resume position before the remaining session teardown.
 Home and open detail state refresh as soon as that progress write completes, on mobile and Apple TV.
+Opening the player leaves Home intact until a title has played or reached completion.
 The media server still owns the saved watch state and determines when Continue Watching advances or disappears.
 
 ## Source entry points

@@ -16,6 +16,22 @@ final class ServerArtworkSizingTests: XCTestCase {
         ServerArtworkSizing.artwork(in: url)?.maxWidth
     }
 
+    #if os(iOS)
+    func testCatalogueLookaheadUsesTheDisplayedDecodeAndSavedWidth() throws {
+        let scope = "grid-" + UUID().uuidString
+        let box = CGSize(width: 396, height: 594)
+        let row = CatalogPosterRow(urls: [poster], pixelSize: box, scope: scope)
+        let drawn = PosterImageCache.displayRequest(url: ServerArtworkSizing.url(poster, width: 500), pixelSize: box, cacheScope: scope)
+        defer { ServerArtworkSavedCopies.shared.removeAll() }
+        PosterImageCache.recordSavedCopy(nil, for: drawn)
+        let warm = try XCTUnwrap(row.request(for: poster))
+        XCTAssertEqual(warm.priority, .low)
+        XCTAssertEqual(warm, drawn)
+        PosterImageCache.recordSavedCopy(poster, for: drawn)
+        XCTAssertEqual(row.request(for: poster), PosterImageCache.displayRequest(url: poster, pixelSize: box, cacheScope: scope))
+    }
+    #endif
+
     // MARK: - Which links
 
     func testRecognisesEmbyAndJellyfinArtworkLinks() {

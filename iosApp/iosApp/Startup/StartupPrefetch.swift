@@ -27,6 +27,12 @@ enum StartupContentPrefetcher {
     private(set) static var latestHomeSections: RecentHomeSections?
     /// The Home cache entry's removal generation when that fetch stored it.
     private static var latestHomeCacheGeneration = 0
+    private static var latestHomeScope: String?
+
+    static func hasFreshHome(for scope: String?, at now: Date) -> Bool {
+        guard let scope, scope == latestHomeScope, let recent = currentHomeSections else { return false }
+        return HomeRefreshSchedule.isFresh(recent.fetchedAt, at: now)
+    }
 
     /// The last shared Home fetch, while the Home cache entry it stored has
     /// not been removed since, so Home's first showing right after the
@@ -46,6 +52,7 @@ enum StartupContentPrefetcher {
     /// request started, so a removal while it was in flight, such as a
     /// watchlist change, still counts against it.
     private struct HomeFlight: Sendable {
+        let scope: String?
         let cacheGeneration: Int
         let response: SectionsResponse
     }
@@ -53,9 +60,10 @@ enum StartupContentPrefetcher {
     /// Stores rows a Home fetch returned in the response cache and keeps
     /// them as the latest shared fetch. `cacheGenerationAtStart` is the Home
     /// entry's removal generation when that fetch started; nil means now.
-    static func rememberHomeSections(_ recent: RecentHomeSections, cacheGenerationAtStart: Int? = nil) {
+    static func rememberHomeSections(_ recent: RecentHomeSections, scope: String? = nil, cacheGenerationAtStart: Int? = nil) {
         let cache = ResponseCache.shared
         cache.set(recent.response, for: CacheKey.homeSections)
+        latestHomeScope = scope
         latestHomeSections = recent
         latestHomeCacheGeneration = cacheGenerationAtStart ?? cache.removalGeneration(of: CacheKey.homeSections)
     }
@@ -147,7 +155,7 @@ enum StartupContentPrefetcher {
         #else
         let recent = RecentHomeSections(response: capped, fetchedAt: Date())
         #endif
-        rememberHomeSections(recent, cacheGenerationAtStart: flight.cacheGeneration)
+        rememberHomeSections(recent, scope: flight.scope, cacheGenerationAtStart: flight.cacheGeneration)
         TVHomeMetadataCache.shared.store(capped)
         let seriesRowItems = capped.sections
             .filter { HomeSeriesBackdrops.applies(toSectionType: $0.sectionType) }
@@ -155,6 +163,7 @@ enum StartupContentPrefetcher {
         if !seriesRowItems.isEmpty {
             HomeSeriesBackdrops.shared.prepare(seriesRowItems)
         }
+        // Straight away: the disk check above never evicts what Home shows.
         warmHomeArtwork(HomeSectionPreferences.shared.arrangedSections(capped.sections))
         return capped
     }
@@ -179,7 +188,7 @@ enum StartupContentPrefetcher {
     private static func joinHomeFlight() async throws -> HomeFlight {
         try await joinFetch(homeFetches, scope: .home, phase: "home_sections") {
             let generation = ResponseCache.shared.removalGeneration(of: CacheKey.homeSections)
-            return HomeFlight(cacheGeneration: generation, response: try await VividAPI.shared.homeSections())
+            return HomeFlight(scope: VividCacheScope.current, cacheGeneration: generation, response: try await VividAPI.shared.homeSections())
         }
     }
 
@@ -220,7 +229,11 @@ enum StartupContentPrefetcher {
         TVHomeMetadataCache.shared.hydrate()
         Task(priority: .utility) { await StudiosNetworksStore.shared.loadIfNeeded() }
         Task(priority: .utility) { await HomeCollectionsStore.shared.loadIfNeeded() }
-        Task { _ = try? await fetchHomeSections() }
+        Task {
+            guard !ResetScope.profile.cutsOff(from: start, to: generations),
+                  !hasFreshHome(for: VividCacheScope.current, at: Date()) else { return }
+            _ = try? await fetchHomeSections()
+        }
         Task { _ = await OverlayPrefsStore.shared.hydrateIfNeeded() }
         return true
     }

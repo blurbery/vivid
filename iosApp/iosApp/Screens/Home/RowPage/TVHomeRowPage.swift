@@ -7,6 +7,10 @@ struct TVHomeRowPage: View {
     private let section: ResolvedSection
     @State private var model: HomeRowPageModel
     @State private var loaded = false
+    @State private var visible = false
+    @State private var editRevision = ItemDetailCache.shared.editRevision
+    @State private var selectedID: String?
+    @State private var restoreFocus: (id: String, index: Int)?
     @State private var nearEndCount: Int?
     @State private var removed = Set<String>()
     @State private var updating = Set<String>()
@@ -42,13 +46,21 @@ struct TVHomeRowPage: View {
             .tvAdaptivePage()
             .navigationTitle(section.title)
             .vividNavigationTitleDisplayMode(.large)
+            .onAppear {
+                visible = true
+                refreshAfterEdit(ItemDetailCache.shared.editRevision)
+            }
+            .onDisappear { visible = false }
+            .onReceive(ItemDetailCache.shared.$editRevision) { revision in
+                // A write may finish just after Back.
+                if visible { refreshAfterEdit(revision) }
+            }
             .task {
-                // Returning from detail keeps the loaded pages and scroll position.
                 if !loaded { await load() }
             }
             .onReceive(NotificationCenter.default.publisher(for: .tvPlaybackStateDidRefresh)) { _ in
                 // Playback finishes, advances or moves titles in these rows.
-                // Only after playback, so marking a title here keeps the grid.
+                // Detail edits are tracked separately from playback.
                 guard loaded, isPlaybackRow else { return }
                 Task { await model.refresh() }
             }
@@ -56,9 +68,21 @@ struct TVHomeRowPage: View {
                 // Only a list the server replaced drops the titles hidden here,
                 // and paging starts over, so the next page end must fire again.
                 removed = []
-                nearEndCount = nil
+                if nearEndCount != model.items.count { nearEndCount = nil }
+                if let anchor = restoreFocus {
+                    restoreFocus = nil
+                    let cards = model.items
+                    // Leave focus alone when its card is still here: the
+                    // viewer may have moved on while the list reloaded.
+                    if visible, !cards.isEmpty, let focused = focusedID,
+                       !cards.contains(where: { $0.id == focused }) {
+                        focusedID = cards.contains { $0.id == anchor.id }
+                            ? anchor.id : cards[min(anchor.index, cards.count - 1)].id
+                    }
+                }
             }
-            .task(id: loaded ? pageEnd : nil) {
+            // A replaced list starts paging over, even at the same length.
+            .task(id: [loaded ? pageEnd ?? -1 : -1, model.replacements]) {
                 guard loaded, pageEnd == model.items.count, model.hasMore, model.error == nil else { return }
                 await model.loadMore()
             }
@@ -125,6 +149,7 @@ struct TVHomeRowPage: View {
                     item: item, section: section, posterWidth: cellWidth / presentation.posterSize.scale,
                     usesSeriesBackdrops: usesSeriesBackdrops, focus: $focusedID,
                     select: {
+                        selectedID = item.id
                         let id = SectionRow.destination(for: item, in: section)
                         router.navigate(to: .itemDetail(destinationContentId: id, sectionItem: item))
                     },
@@ -157,6 +182,19 @@ struct TVHomeRowPage: View {
         }
     }
 
+    private func refreshAfterEdit(_ revision: Int) {
+        guard revision != editRevision else { return }
+        editRevision = revision
+        refreshGrid(anchor: selectedID ?? focusedID)
+    }
+
+    private func refreshGrid(anchor: String?) {
+        if let id = anchor, let index = model.items.firstIndex(where: { $0.id == id }) {
+            restoreFocus = (id, index)
+        }
+        Task { await model.refreshLoadedPages() }
+    }
+
     private func load() async {
         await model.load()
         loaded = !Task.isCancelled && model.error == nil
@@ -173,13 +211,15 @@ struct TVHomeRowPage: View {
                 try await VividAPI.shared.setWatched(contentId: item.id, played: played)
             } else if let stamp = item.progressUpdatedAt {
                 try await VividAPI.shared.dismissContinueWatchingItem(contentId: item.id, progressUpdatedAt: stamp)
-            } else if let seriesID = item.seriesId, !seriesID.isEmpty {
+            } else if let seriesID = item.dismissalSeriesID, !seriesID.isEmpty {
                 try await VividAPI.shared.dismissNextUpItem(contentId: item.id, seriesId: seriesID)
             } else {
                 return false
             }
             refreshHome()
             if played == nil || (played == true && isPlaybackRow) {
+                refreshGrid(anchor: item.id)
+                if played == nil { model.removeDismissedShow(item) }
                 removed.insert(item.id)
             }
             return true

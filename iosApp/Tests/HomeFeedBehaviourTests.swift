@@ -606,6 +606,23 @@ final class HomeFeedBehaviourTests: XCTestCase {
     }
 
     @MainActor
+    func testSiloDismissalRemovesSiblingEpisodesAndSeriesOnlyFromPlaybackRows() async throws {
+        let target = try makeItem("one", type: "episode", seriesId: "show")
+        let sibling = try makeItem("two", type: "episode", progressUpdatedAt: nil, seriesId: "show")
+        prime([
+            makeRow("resume", type: "continue_watching", total: 2, items: [target, try makeItem("other")]),
+            makeRow("next", type: "next_up", total: 2, items: [sibling, try makeItem("show", type: "series")]),
+            makeRow("latest", type: "latest", total: 1, items: [sibling])
+        ])
+        defer { ResponseCache.shared.remove(CacheKey.homeSections) }
+        let model = HomeViewModel(dismissContinueWatching: { _, _ in }, fetchHomeSections: { throw StubFailure() })
+        await model.dismissContinueWatchingItem(target)
+        XCTAssertEqual(model.sections.map { $0.items.map(\.contentId) }, [["other"], [], ["two"]])
+        XCTAssertEqual(model.sections.map(\.totalCount), [1, 0, 1])
+        XCTAssertEqual(cachedItemIDs(), [["other"], [], ["two"]])
+    }
+
+    @MainActor
     func testItemWithoutStampOrSeriesIsNotDismissed() async throws {
         let target = try makeItem("target", progressUpdatedAt: nil)
         prime([makeRow("continue", type: "continue_watching", total: 2, items: [target, try makeItem("other")])])

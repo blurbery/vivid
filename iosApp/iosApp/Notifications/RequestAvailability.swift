@@ -179,17 +179,10 @@ enum RequestAlertScanner {
 
         static func live(_ auth: CapturedOrdinaryRequestAuth) -> Self {
             Self(search: { request, offset in
-                let page = try await VividAPI.shared.catalog(query: [
-                    "source": "query", "q": request.title, "type": request.mediaType.rawValue,
-                    "limit": "8", "offset": String(offset)
-                ], as: CatalogResponse.self, expectedAuth: auth)
-                let end = offset + page.items.count
-                let more = page.hasMore ?? page.total.map { end < $0 } ?? (page.items.count == 8)
-                return (page.items.map(\.contentId), more && !page.items.isEmpty)
+                try await RequestLibraryLookup.search(title: request.title, type: request.mediaType, offset: offset, auth: auth)
             }, matches: { id, request in
                 let detail = try await VividAPI.shared.itemDetail(contentId: id, expectedAuth: auth)
-                return detail.contentId == id && detail.type.lowercased() == request.mediaType.rawValue
-                    && detail.tmdbId == String(request.tmdbId)
+                return RequestLibraryLookup.matches(detail, id: id, type: request.mediaType, tmdbId: request.tmdbId)
             }, seasons: { id in
                 try await VividAPI.shared.seasons(seriesId: id, expectedAuth: auth).seasons.map(\.seasonNumber)
             }, episodes: { id, number in
@@ -211,7 +204,7 @@ enum RequestAlertScanner {
         var seasonsLeft = 2 * passes
         var checked = progress.examined ?? []
         func probe(_ id: String, cursor: inout RequestAlertSnapshot.Lookup) async throws -> Resolution {
-            guard safeID(id), checked.insert(id).inserted else { return .observed(nil) }
+            guard RequestLibraryLookup.safeID(id), checked.insert(id).inserted else { return .observed(nil) }
             try Task.checkCancellation()
             do {
                 guard try await library.matches(id, request) else { return .observed(nil) }
@@ -288,7 +281,7 @@ enum RequestAlertScanner {
             for hit in episodes.dropFirst(progress.episodeIndex) {
                 try Task.checkCancellation()
                 guard budget > 0 else { return .more }
-                guard safeID(hit.contentID) else { throw HTTPError.invalidResponse }
+                guard RequestLibraryLookup.safeID(hit.contentID) else { throw HTTPError.invalidResponse }
                 do {
                     if try await library.check(hit) { return .observed(hit) }
                 } catch HTTPError.http(404, _) {
@@ -304,11 +297,6 @@ enum RequestAlertScanner {
         guard progress.seasonIndex == numbers.count else { return .more }
         progress = .init(searchOffset: progress.searchOffset, boundary: progress.boundary)
         return .observed(nil)
-    }
-
-    private static func safeID(_ id: String) -> Bool {
-        !id.isEmpty && id != "." && id != ".." && id.utf8.count <= 256
-            && id.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "-_:.".contains($0)) }
     }
 }
 #endif

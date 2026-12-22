@@ -26,7 +26,8 @@ extension PlaybackSessionBridge {
     /// that zero write succeeds. A `completedContentId` makes the position
     /// eligible and marks that item watched: Emby and Jellyfin only after a
     /// successful report, Silo whatever the position write returned.
-    func reportProgress(position: Double, isPaused: Bool, eligible: Bool, completedContentId: String? = nil) async -> PlaybackProgressReportResult {
+    func reportProgress(position: Double, isPaused: Bool, eligible: Bool, completedContentId: String? = nil,
+                        skipsConfirmedCompletion: Bool = false) async -> PlaybackProgressReportResult {
         if jellyfinTransitionInProgress {
             let expectedSession = sessionId
             let completingPlayback = jellyfinTransitionPlayback
@@ -44,9 +45,14 @@ extension PlaybackSessionBridge {
         let emby = embyPlayback
         let jellyfin = jellyfinPlayback
         let eligible = eligible || completedContentId != nil
+        let completions = progressCompletions
         let prior = progressWriteTail
         let write = Task { [self] in
             _ = await prior?.value
+            // Only the ten-second timer skips a confirmed completion. A
+            // position sent while closing or leaving the app must be followed
+            // by the watched write, which clears the resume point on Silo.
+            let pendingCompletion = skipsConfirmedCompletion ? completions.pending(completedContentId) : completedContentId
             if let playback = jellyfin {
                 guard eligible else {
                     do {
@@ -59,7 +65,7 @@ extension PlaybackSessionBridge {
                 do {
                     try await playback.report(position: position, isPaused: isPaused)
                     self.reportedJellyfinPlayback = playback
-                    return await writeJellyfinCompletion(after: .success, contentId: completedContentId, playback: playback)
+                    return await writeJellyfinCompletion(after: .success, contentId: pendingCompletion, playback: playback, completions: completions)
                 } catch {
                     return .transientFailure
                 }
@@ -75,7 +81,7 @@ extension PlaybackSessionBridge {
                 }
                 do {
                     try await playback.report(position: position, isPaused: isPaused)
-                    return await writeCompletion(after: .success, contentId: completedContentId, playback: playback)
+                    return await writeCompletion(after: .success, contentId: pendingCompletion, playback: playback, completions: completions)
                 } catch {
                     return .transientFailure
                 }
@@ -83,8 +89,8 @@ extension PlaybackSessionBridge {
             let result = await writeSiloProgress(sessionId: sid, position: eligible ? position : 0, isPaused: isPaused)
             return await writeCompletion(
                 after: !eligible && result == .success ? .deferred : result,
-                contentId: completedContentId,
-                playback: nil
+                contentId: pendingCompletion,
+                playback: nil, completions: completions
             )
         }
         progressWriteTail = write
@@ -96,7 +102,8 @@ extension PlaybackSessionBridge {
     /// can't undo Vivid's credits or percentage completion decision. A failed
     /// write turns `result` into `transientFailure`, keeping `missingSession`.
     func writeCompletion(after result: PlaybackProgressReportResult,
-                                 contentId: String?, playback: EmbyPlayback?) async -> PlaybackProgressReportResult {
+                                 contentId: String?, playback: EmbyPlayback?,
+                                 completions: ProgressCompletions? = nil) async -> PlaybackProgressReportResult {
         guard let contentId else { return result }
         do {
             if let playback {
@@ -122,6 +129,7 @@ extension PlaybackSessionBridge {
             } else {
                 try await VividAPI.shared.setWatched(contentId: contentId, played: true)
             }
+            completions?.contentIds.insert(contentId)
             return result
         } catch {
             logger.warning("Watched completion write failed: \(MediaLogRedactor.sanitize(error), privacy: .public)")
@@ -132,7 +140,8 @@ extension PlaybackSessionBridge {
 
     /// `writeCompletion` for Jellyfin, which has its own played routes.
     func writeJellyfinCompletion(after result: PlaybackProgressReportResult,
-                                         contentId: String?, playback: JellyfinPlayback?) async -> PlaybackProgressReportResult {
+                                         contentId: String?, playback: JellyfinPlayback?,
+                                         completions: ProgressCompletions? = nil) async -> PlaybackProgressReportResult {
         guard let contentId else { return result }
         do {
             if let playback {
@@ -154,6 +163,7 @@ extension PlaybackSessionBridge {
             } else {
                 try await VividAPI.shared.setWatched(contentId: contentId, played: true)
             }
+            completions?.contentIds.insert(contentId)
             return result
         } catch {
             logger.warning("Watched completion write failed: \(MediaLogRedactor.sanitize(error), privacy: .public)")

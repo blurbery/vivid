@@ -514,8 +514,11 @@ Vivid drops the recognised signing parameters and fragment before hashing the ad
 The order and encoding of the remaining query items matter.
 The cache key includes the scheme, host, port and hash, keeping signed entries separate from unsigned ones.
 Other links use the full URL.
+Home removes old decoded images on the main thread and checks and removes saved bytes in the background before prefetching artwork.
+A newer refresh checks outstanding removals against its own links, and switching profiles cancels the old work.
 Home's saved rows keep their full links.
-When only the signature changes, Home drops the old decoded image but keeps the bytes on disk.
+When only the signature changes, Home drops the old decoded image from the cache but keeps the bytes on disk.
+On iPhone and iPad, a visible poster keeps showing its current picture while Vivid decodes the renewed link in the same profile with the same image treatment.
 
 Vivid uses `max-age`, then `Expires`, or four hours if neither gives a lifetime.
 It subtracts a non-negative `Age` in seconds, ignores a negative one and caps the remaining time at 30 days before checking again.
@@ -597,14 +600,17 @@ The logic is in <a href="../iosApp/iosApp/Screens/Profiles/ProfileBiometricUnloc
 
 ## Home refresh
 
+Choosing the same profile again within thirty seconds reuses the last successful Home fetch if the server, account and profile still match and the rows are still valid.
 Home first presents its account-scoped cached content, then reconciles it with the active media server.
+Vivid runs its foreground sync and library refresh on first activation and after a visit to the background.
+Brief interruptions such as Control Centre still trigger the profile lock and connection checks when Vivid becomes active again.
 Home refreshes on the events that change it rather than on a short timer, with the same rules for Silo, Emby and Jellyfin.
 
 <table width="100%">
   <thead><tr><th align="left">Event</th><th align="left" width="10000">Refresh behaviour</th></tr></thead>
   <tbody>
     <tr><td>Coming to Home on iPhone and iPad</td><td>Every visible entry refreshes, unless rows were fetched in the last thirty seconds (see below): launch, coming to the foreground, switching back to the Home tab and closing a detail page or the player.</td></tr>
-    <tr><td>Coming to Home on Apple TV</td><td>The first entry refreshes, and so does every entry until a Home fetch has succeeded, even with cached rows on screen. After that, a return after at least sixty seconds away refreshes. A quicker return keeps the rows, so they don't change under focus after a brief look at a detail page, unless the cached Home rows were dropped since, such as by a watchlist or favourite change. Coming back to the foreground always refreshes.</td></tr>
+    <tr><td>Coming to Home on Apple TV</td><td>The first entry refreshes, and so does every entry until a Home fetch has succeeded, even with cached rows on screen. After that, a return after at least sixty seconds away refreshes. A quicker return keeps the rows, so they don't change under focus after a brief look at a detail page, unless the cached Home rows were dropped since, such as by a watchlist or favourite change. Coming back after a visit to the background always refreshes.</td></tr>
     <tr><td>Rows fetched moments ago</td><td>An entry within thirty seconds of a successful Home fetch uses those rows instead of asking again, unless something has since dropped the cached Home rows, such as a watchlist, favourite or metadata language change. Home's first showing after the launch prefetch takes up the prefetched rows this way, so Home is fetched once at launch, not twice.</td></tr>
     <tr><td>Playback and watched changes</td><td>Refresh straight away on iPhone and iPad, and again for Emby and Jellyfin once the player's Stop report has gone, since those servers apply their resume thresholds to it. On Apple TV they refresh straight away while Home is in front, and otherwise on its next entry; Apple TV reloads Home again once the player has finished its cleanup. A queued refresh and a showing error always refresh, however fresh the rows are.</td></tr>
     <tr><td>Pull to refresh (iPhone and iPad)</td><td>Refreshes the rows, libraries and collections.</td></tr>
@@ -631,6 +637,8 @@ A full row can still be the whole list.
 The page starts with the cards on Home, then asks for 60 titles at a time and skips repeated titles.
 If a request fails, the page keeps the cards it already shows.
 Page requests leave Home and its saved rows alone.
+On Apple TV, returning from a detail page keeps the loaded list unless a watched, favourite or watchlist change succeeded.
+After a change, See All reloads the pages from the start so shifted titles are included and keeps focus on the selected card or a nearby title.
 
 [Saved library rows](#saved-library-rows) use the same library, filters and sort order as Home.
 [Silo](cores/silo.md) resolves its own sections by ID.
@@ -688,6 +696,13 @@ Home Sections reports empty results, unavailable libraries, unsupported choices 
 A failed request keeps the previous results until the next Home refresh.
 An unavailable library or unsupported choice clears the results and keeps the definition.
 
+### Watchlist and Favourites
+
+On iPhone and iPad, Watchlist and Favourites show the cached first page while refreshing and load more titles as you scroll.
+A refresh reloads as many titles as you have already scrolled through, so you keep your place.
+If a later page fails, Try Again keeps the titles already shown and retries that page.
+Applying a filter still loads all matching titles.
+
 ## Search matching
 
 Search finds titles whatever their spacing and punctuation, and with a typo or two, on iPhone, iPad and Apple TV with Silo, Emby and Jellyfin alike: `spiderman` finds Spider-Man, `xmen` finds X-Men, `oceans eleven` finds Ocean's Eleven, `walle` finds WALL·E and `interstelar` finds Interstellar.
@@ -707,7 +722,8 @@ Titles that read as the query show first: the same title, one starting with it, 
 The server's results for the query as typed follow, then titles that only contain the query or match it with a typo.
 A server card replaces the index's card for the same title where it stands, for current artwork and watched state, and titles are only ever added after those shown, so nothing moves under focus.
 If Silo posters from the index have expired, Vivid searches up to three of those titles again after the server has answered and the search has finished, and uses the fresh cards.
-When the server doesn't answer, it skips this.
+If the first server search fails, Search keeps any saved matches, labels them as saved and offers Try Again.
+If a later page fails, Try Again below the grid retries that page without clearing earlier results.
 The index is as old as the last library read, normally under a day.
 A newer title shows when the server matches the query as typed, but while the index finds other titles the pieces below don't run, so until the next read `spiderman` can miss a newly added Spider-Man film.
 A removed title can show until the next read.
@@ -903,6 +919,7 @@ Only entering credentials again after the deletion can deliberately restore that
 A sign-in made while a sync is already running is kept: that sync skips the newly added account, and the next sync retires the deletion.
 Removing the app does not delete the private CloudKit vault or accounts from the user’s other devices; it removes data held by that installation.
 
+When a sync leaves the saved profiles, their order, modification dates and active profile unchanged, Vivid skips rewriting them and notifying Top Shelf or widgets.
 The encrypted private iCloud vault syncs saved accounts, their servers' [extra addresses](#extra-server-addresses), sessions, optional Vivid PINs, profile order, shared browsing/navigation/metadata preferences, saved Home row names, libraries, filters and sort orders, Home layout and row revision IDs, creation counters, [Emby and Jellyfin watchlists](#emby-and-jellyfin-watchlists) and the Seerr, MDBList and OpenSubtitles credentials Vivid manages.
 Silo keeps its own tracker connections on the server, outside Vivid's vault.
 Shared preferences and connections belong to the matching server account and viewing profile, not to every account using the same Apple iCloud login.
@@ -1380,6 +1397,9 @@ My Requests lists the requests the signed-in user has made, newest first, as the
 It uses whichever request source `MediaRequestsSource` picks for the account, so it works the same with Silo's own requests and with Seerr, and the precedence above applies: Silo when its requests are usable, otherwise Seerr.
 It opens from the My Requests button on Search, shown where the request results go whenever the account has a request source, and from Settings → Requests, which shows a My Requests row in that case too, including for a Silo account with no Seerr connection.
 Choosing a card opens the title's request page.
+For an available title, Vivid checks the saved library index and any supplied library ID, then searches up to eight server matches by title if needed.
+Open in Library appears only when the active profile can read a matching content ID, media type and TMDb ID.
+Otherwise the button still reads “In your library”.
 Pressing and holding a request that can still be cancelled offers Cancel Request, which asks for confirmation first.
 Cancel is offered only for a request that is still pending and is the person's own: on Seerr the signed-in Seerr user's, and on Silo the account's, which covers every profile on it.
 

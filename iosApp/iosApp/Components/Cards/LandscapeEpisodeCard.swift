@@ -309,7 +309,11 @@ struct EpisodeThumbCard: View {
         }
         if canRemove, let onRemoveFromContinueWatching {
             Button(role: .destructive, action: onRemoveFromContinueWatching) {
-                Label("Remove from Continue Watching", systemImage: "xmark.circle")
+                if item.dismissesShow {
+                    Label("Remove Show from Continue Watching", systemImage: "xmark.circle")
+                } else {
+                    Label("Remove from Continue Watching", systemImage: "xmark.circle")
+                }
             }
         }
     }

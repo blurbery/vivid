@@ -331,6 +331,26 @@ final class MyRequestsTests: XCTestCase {
         XCTAssertEqual(record(status: .completed, outcome: .failed).cardResult.availability, .missing)
     }
 
+    @MainActor
+    func testLibraryLookupSkipsStaleAndRepeatedIDsAndChecksTheTitleIdentity() async throws {
+        let item = try JSONDecoder().decode(ItemDetail.self, from: Data("""
+        {"contentId":"film","title":"Heat","type":"movie","tmdbId":"949"}
+        """.utf8))
+        var checked: [String] = []
+        let result = await RequestLibraryLookup.find(
+            preferred: ["stale"], search: { ["../bad", "stale", "other", "film"] },
+            matches: { id in
+                checked.append(id)
+                if id == "stale" { throw HTTPError.invalidResponse }
+                return RequestLibraryLookup.matches(item, id: id, type: .movie, tmdbId: 949)
+            }
+        )
+        XCTAssertEqual(result, "film")
+        XCTAssertEqual(checked, ["stale", "other", "film"])
+        XCTAssertFalse(RequestLibraryLookup.matches(item, id: "film", type: .series, tmdbId: 949))
+        XCTAssertFalse(RequestLibraryLookup.matches(item, id: "film", type: .movie, tmdbId: 950))
+    }
+
     // MARK: - Calendar Trending
 
     func testATrendingTitleInTheLibraryOpensThereAndIsNotRequested() {

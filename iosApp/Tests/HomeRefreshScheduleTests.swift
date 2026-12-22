@@ -9,6 +9,18 @@ import XCTest
 /// that use rows fetched moments ago instead of asking again. Runs on iPhone
 /// and Apple TV, which share the schedule.
 final class HomeRefreshScheduleTests: XCTestCase {
+    func testForegroundRefreshIgnoresBriefInterruptions() {
+        var refresh = ForegroundRefresh()
+        XCTAssertFalse(refresh.shouldRefresh(on: .inactive))
+        XCTAssertTrue(refresh.shouldRefresh(on: .active))
+        XCTAssertFalse(refresh.shouldRefresh(on: .inactive))
+        XCTAssertFalse(refresh.shouldRefresh(on: .active))
+        XCTAssertFalse(refresh.shouldRefresh(on: .background))
+        XCTAssertFalse(refresh.shouldRefresh(on: .inactive))
+        XCTAssertTrue(refresh.shouldRefresh(on: .active))
+        XCTAssertFalse(refresh.shouldRefresh(on: .active))
+    }
+
     private struct StubFailure: Error {}
 
     private func makeRow(_ id: String, itemID: String) throws -> ResolvedSection {
@@ -477,6 +489,20 @@ final class HomeRefreshScheduleTests: XCTestCase {
     }
 
     // MARK: Shared fetch record
+
+    @MainActor
+    func testStartupReusesOnlyFreshRowsForTheSameViewer() throws {
+        let now = Date()
+        let response = SectionsResponse(sections: [try makeRow("latest", itemID: "movie")])
+        defer { StartupContentPrefetcher.invalidateHomeSectionsInFlight() }
+        StartupContentPrefetcher.rememberHomeSections(RecentHomeSections(response: response, fetchedAt: now), scope: "a")
+        XCTAssertTrue(StartupContentPrefetcher.hasFreshHome(for: "a", at: now))
+        XCTAssertFalse(StartupContentPrefetcher.hasFreshHome(for: "b", at: now))
+        XCTAssertFalse(StartupContentPrefetcher.hasFreshHome(for: nil, at: now))
+        XCTAssertFalse(StartupContentPrefetcher.hasFreshHome(for: "a", at: now.addingTimeInterval(30)))
+        ResponseCache.shared.remove(CacheKey.homeSections)
+        XCTAssertFalse(StartupContentPrefetcher.hasFreshHome(for: "a", at: now))
+    }
 
     /// Goes through `StartupContentPrefetcher` itself: dropping the cached
     /// Home rows ends the shortcut, even after the snapshot fills the entry

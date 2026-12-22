@@ -332,6 +332,8 @@ final class SearchPageModelTests: XCTestCase {
         await failing.value
         XCTAssertNotNil(model.error)
         XCTAssertEqual(model.results.map(\.contentId), ["a"])
+        XCTAssertTrue(model.loadMoreFailed)
+        XCTAssertFalse(model.showingSavedResults)
         XCTAssertTrue(model.hasMore, "the page can be asked for again")
         XCTAssertFalse(model.isSearching)
 

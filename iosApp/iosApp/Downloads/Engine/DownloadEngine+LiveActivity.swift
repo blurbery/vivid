@@ -15,6 +15,9 @@ final class DownloadLiveActivityController {
     private var seen: Set<String> = []
     private var finished: Set<String> = []
     private var lastState: State?
+    private var nextProgress = ContinuousClock.now
+    private var pending: State?
+    private var trailing: Task<Void, Never>?
     /// ActivityKit calls run one after another, in order.
     private var chain: Task<Void, Never>?
 
@@ -28,9 +31,39 @@ final class DownloadLiveActivityController {
             return
         }
         let state = Self.state(active: active, finishedCount: finished.count, totalRate: totalRate)
+        if let lastState, state != lastState, Self.progressOnly(from: lastState, to: state),
+           ContinuousClock.now < nextProgress {
+            pending = state
+            if trailing == nil {
+                trailing = Task { [weak self, nextProgress] in
+                    do { try await Task.sleep(until: nextProgress, clock: .continuous) } catch { return }
+                    guard !Task.isCancelled, let self, let pending = self.pending else { return }
+                    self.send(pending)
+                }
+            }
+            return
+        }
+        send(state)
+    }
+
+    nonisolated static func progressOnly(from old: DownloadActivityAttributes.ContentState,
+                                         to new: DownloadActivityAttributes.ContentState) -> Bool {
+        old.phase == new.phase && old.title == new.title && old.subtitle == new.subtitle
+            && old.completedCount == new.completedCount && old.totalCount == new.totalCount
+    }
+
+    private func cancelPending() {
+        trailing?.cancel()
+        trailing = nil
+        pending = nil
+    }
+
+    private func send(_ state: State) {
+        cancelPending()
         guard state != lastState else { return }
         if let activity {
             lastState = state
+            nextProgress = ContinuousClock.now.advanced(by: .seconds(5))
             enqueue {
                 await activity.update(ActivityContent(state: state, staleDate: Self.staleDate(for: state)))
             }
@@ -44,6 +77,7 @@ final class DownloadLiveActivityController {
                 content: ActivityContent(state: state, staleDate: Self.staleDate(for: state))
             )
             lastState = state
+            nextProgress = ContinuousClock.now.advanced(by: .seconds(5))
         } catch {
             // Starting can fail, for example in the background; a later sync tries again.
         }
@@ -62,6 +96,7 @@ final class DownloadLiveActivityController {
     }
 
     private func finish() {
+        cancelPending()
         let finishedCount = finished.count
         finished = []
         seen = []
