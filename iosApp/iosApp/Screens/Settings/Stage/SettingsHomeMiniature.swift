@@ -676,12 +676,15 @@ struct SettingsPageStage: ViewModifier {
 
     func body(content: Content) -> some View {
         let metrics = Metrics.current(strip: duoSideStrip)
+        let collapseDistance = metrics.maxHeight - metrics.minHeight
         let height = max(metrics.minHeight, metrics.maxHeight - scroll)
         content
             // The first row starts 22 points under the stage at its tallest.
             .safeAreaPadding(.top, max(0, metrics.maxHeight + 22 - safeTop))
-            .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, offset in
-                scroll = max(0, offset)
+            .onScrollGeometryChange(for: CGFloat.self) {
+                min(collapseDistance, max(0, $0.contentOffset.y + $0.contentInsets.top))
+            } action: { _, offset in
+                scroll = offset
             }
             .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { safeTop = $0 }
             // The colour runs to every edge, under a sidebar too. The
@@ -866,11 +869,14 @@ struct SettingsFilmStage: ViewModifier {
     private var scale: CGFloat { isPad ? 1.5 : 1 }
 
     func body(content page: Content) -> some View {
+        let collapseDistance = maxHeight - minHeight
         let height = max(minHeight, maxHeight - scroll)
         page
             .safeAreaPadding(.top, max(0, maxHeight + 22 - safeTop))
-            .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, offset in
-                scroll = max(0, offset)
+            .onScrollGeometryChange(for: CGFloat.self) {
+                min(collapseDistance, max(0, $0.contentOffset.y + $0.contentInsets.top))
+            } action: { _, offset in
+                scroll = offset
             }
             .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { safeTop = $0 }
             .overlay(alignment: .top) {

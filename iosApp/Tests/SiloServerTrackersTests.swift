@@ -13,6 +13,27 @@ import XCTest
 final class SiloServerTrackersTests: XCTestCase {
     private var tokenStore: TokenStore?
 
+    func testIdleTrackerWakesOnConnectionAndStopsOnCancellation() async {
+        let wakeup = TrackerSyncWakeup()
+        let scene = Task { @MainActor in
+            // This actor cannot deliver the connection until wait suspends.
+            Task { @MainActor in wakeup.wake() }
+            await wakeup.wait(connected: false)
+            return !Task.isCancelled
+        }
+        let timeout = Task {
+            do { try await Task.sleep(for: .seconds(2)) } catch { return }
+            scene.cancel()
+        }
+        let resumed = await scene.value
+        timeout.cancel()
+        XCTAssertTrue(resumed)
+
+        let cancelled = Task { @MainActor in await wakeup.wait(connected: false) }
+        cancelled.cancel()
+        await cancelled.value
+    }
+
     // MARK: - Reading the server
 
     func testReadsWhichTrackersTheProfileHasConnectedOnTheServer() async throws {

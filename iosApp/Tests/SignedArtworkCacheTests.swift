@@ -716,6 +716,15 @@ final class SignedArtworkCacheTests: XCTestCase {
         XCTAssertEqual(shown, body)
         XCTAssertEqual(SignedArtworkStub.requests.count, 2, "The new signature read the disk")
 
+        // A superseded pass must not remove a poster the next pass needs.
+        let cache = pipeline.cache
+        let cacheScope = scope
+        await Task.detached {
+            withUnsafeCurrentTask { $0?.cancel() }
+            _ = TVHomeMetadataCache.evictArtwork(desired, keeping: [], from: cache, cacheScope: cacheScope)
+        }.value
+        XCTAssertTrue(cache.containsData(for: request(Self.signed(3))))
+
         // A snapshot that drops the poster altogether still evicts it.
         let cleared = TVHomeMetadataCache.evictArtwork(desired, keeping: [], from: pipeline.cache, cacheScope: scope)
         XCTAssertEqual(cleared, [])

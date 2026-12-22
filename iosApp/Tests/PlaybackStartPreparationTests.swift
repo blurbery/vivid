@@ -228,6 +228,39 @@ final class PlaybackStartPreparationTests: XCTestCase {
         XCTAssertEqual(preparedStarts(model).count, 1)
     }
 
+    func testCachedHomeArtworkStillLetsAFilmShowNextUp() async throws {
+        let model = try PlayerPolishFixture.make(in: self).model
+        model.nextUpEpisode = nil
+        let film = try PlayerPolishFixture.watchDetail(type: "movie")
+        model.currentWatchDetail = film
+        let items = try JSONDecoder().decode([SectionItem].self, from: Data("""
+            [{"contentId":"fixture-episode-1","type":"movie","title":"Playing","backdropUrl":"current"},
+             {"contentId":"other-film","type":"movie","title":"Other","backdropUrl":"wide"},
+             {"contentId":"other-film","type":"movie","title":"Other","backdropUrl":"duplicate"}]
+            """.utf8))
+        let row = ResolvedSection(id: "resume", sectionType: "continue_watching", title: "Resume",
+                                  featured: false, itemLimit: nil, totalCount: nil, isCustom: false,
+                                  customized: false, items: items)
+        let cache = ResponseCache.shared
+        let original: SectionsResponse? = cache.get(CacheKey.homeSections)
+        defer {
+            if let original { cache.set(original, for: CacheKey.homeSections) }
+            else { cache.remove(CacheKey.homeSections) }
+        }
+        cache.set(SectionsResponse(sections: [row]), for: CacheKey.homeSections)
+        XCTAssertFalse(model.canShowNextUpScreen)
+        model.loadNextUpOnDeckItems(for: film)
+        await model.nextUpOnDeckTask?.value
+        XCTAssertFalse(model.isLoadingNextUpOnDeck)
+        XCTAssertTrue(model.canShowNextUpScreen)
+        XCTAssertEqual(model.nextUpCarouselItems.map(\.contentId), ["other-film"])
+        XCTAssertEqual(model.nextUpCarouselItems.first?.artworkUrl, "wide")
+    }
+
+    func testLateCompletionCannotSuppressARewatch() async {
+        await PlaybackSessionBridge().checkCompletionAcrossStarts()
+    }
+
     // MARK: - The trace
 
     func testAStartsResolutionIsHeldForTheNextTrace() {
@@ -238,5 +271,20 @@ final class PlaybackStartPreparationTests: XCTestCase {
         XCTAssertEqual(PlaybackSessionBridge.PreparedStartUse.decision.token, "decision")
         XCTAssertEqual(PlaybackSessionBridge.PreparedStartUse.metadata(decisionChange: "audio").token, "metadata")
         XCTAssertEqual(PlaybackSessionBridge.PreparedStartUse.none.token, "none")
+    }
+}
+
+private extension PlaybackSessionBridge {
+    func checkCompletionAcrossStarts() {
+        sessionId = "first"
+        let queued = progressCompletions
+        queued.contentIds.insert("movie")
+        XCTAssertNil(progressCompletions.pending("movie"))
+        XCTAssertEqual(progressCompletions.pending("other"), "other")
+        sessionId = nil
+        sessionId = "second"
+        queued.contentIds.insert("other")
+        XCTAssertEqual(progressCompletions.pending("movie"), "movie")
+        XCTAssertEqual(progressCompletions.pending("other"), "other")
     }
 }

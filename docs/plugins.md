@@ -58,6 +58,9 @@ Simkl and Trakt each appear only in builds that include the app registration for
 > Both sync through Vivid's encrypted iCloud vault for the same server account and profile.
 > Enter the key on your iPhone or iPad to save typing it on Apple TV.
 
+Vivid stops polling each tracker when it has no local connection for the current profile.
+It checks again when you switch profiles, connect a tracker or receive an MDBList key through iCloud.
+
 ## When your Silo server syncs them
 
 A Silo server can sync MDBList, Simkl and Trakt separately for each viewing profile.
@@ -225,7 +228,7 @@ Here's how Vivid syncs MDBList itself on iPhone, iPad and Apple TV.
   <tbody>
     <tr><td><strong>Watched history</strong></td><td>When you finish a movie or episode, or mark one as watched, Vivid sends it to MDBList once your server has saved it. Downloads you watch offline are sent once your server catches up.</td></tr>
     <tr><td><strong>Watchlist sync</strong></td><td>Movies and series you add to or remove from your watchlist in Vivid change on MDBList too, and changes made on MDBList come back to Vivid. The first sync combines both lists, except titles you removed from Vivid's watchlist on Emby or Jellyfin, which are left alone. Titles from MDBList are added when they're on the server you're using. On Emby and Jellyfin this is Vivid's watchlist, not your server favourites, and it also syncs between your devices through iCloud.</td></tr>
-    <tr><td><strong>Background sync</strong></td><td>While Vivid is open it syncs about every ten minutes, and sooner after you finish something or change your watchlist. <strong>Sync now</strong> runs a sync straight away, and the MDBList page shows its progress.</td></tr>
+    <tr><td><strong>Background sync</strong></td><td>While Vivid is open it checks about every ten minutes, and sooner after you finish something or change your watchlist. Routine checks wait until you close the player. <strong>Sync now</strong> runs a sync straight away, and the MDBList page shows its progress.</td></tr>
   </tbody>
 </table>
 
@@ -253,7 +256,9 @@ These tips cover Vivid's own MDBList connection.
   Vivid matches watched items by their TMDb or IMDb ID (or TVDB for episodes), so titles your server hasn't identified stay unmatched and are tried again later.
 - **A watchlist title from MDBList doesn't appear in Vivid.**
   Vivid only adds it when it finds the same title on your server by name and ID.
-  If your server names it differently, it stays unmatched and is tried again later.
+  If your server names it differently, Vivid tries unmatched titles again about an hour later.
+  When both lists stay the same, Vivid checks the matches about once an hour.
+  **Sync now** checks them straight away.
 - **"This batch is synced.
   More watchlist changes remain for the next check."**
   Each sync changes up to 32 watchlist titles, so a large first sync carries on at the next check, about ten minutes later.

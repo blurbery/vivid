@@ -14,6 +14,8 @@ struct TVSeriesDetailPage: View {
     let trailerEntries: [TrailerRailEntry]
     let actions: TVDetailPageActions
     let selectSeason: (Season) -> Void
+    let waitingForPlay: Bool
+    let waitForPlay: () -> Void
     /// The entry page resolves the file and audio when Play is pressed.
     let playEpisode: (String, Bool) -> Void
     /// Plays the series' episodes in a random order.
@@ -96,8 +98,8 @@ struct TVSeriesDetailPage: View {
 
     private var playAction: TVDetailPlayAction {
         guard let target = playTarget else {
-            return TVDetailPlayAction(title: nil, subtitle: nil, progress: nil, offersStartOver: false, play: {}, startOver: {},
-                                      shuffle: shuffle)
+            return TVDetailPlayAction(title: nil, subtitle: nil, progress: nil, offersStartOver: false, play: waitForPlay, startOver: {},
+                                      shuffle: shuffle, waiting: waitingForPlay)
         }
         let season = String(target.seasonNumber)
         let episode = String(target.episodeNumber)

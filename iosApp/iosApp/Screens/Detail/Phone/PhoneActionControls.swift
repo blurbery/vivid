@@ -37,8 +37,8 @@ struct PhoneLabeledActionMetrics {
     var minHeight: CGFloat { tvStyle ? circle : 58 }
 }
 
-/// The Play button: Liquid Glass on detail pages, a white capsule in the
-/// iPad hero.
+/// The Play button: Liquid Glass on detail pages, a capsule of the same
+/// glass in the iPad hero, as on Apple TV.
 struct PhonePrimaryPillButton: View {
     let icon: String
     let title: String
@@ -95,13 +95,13 @@ struct PhonePrimaryPillButton: View {
         if usesTVStyle {
             Button(action: action) {
                 label
-                    .foregroundStyle(.black)
+                    .foregroundStyle(.white)
                     .padding(.horizontal, 26)
                     .frame(minHeight: 52)
-                    .background(Capsule().fill(.white))
+                    .vividGlass(in: Capsule(), tint: .black.opacity(0.26), interactive: true)
                     .contentShape(Capsule())
             }
-            .buttonStyle(.plain)
+            .plainOrDuoPressButtonStyle()
         } else {
             let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
             Button(action: action) {
@@ -564,7 +564,7 @@ struct MobileMoreMenu<Items: View>: View {
     }
 }
 
-/// The bare circle the iPad hero uses for actions and selectors.
+/// The unlabelled circle the iPad hero uses for actions and selectors.
 struct MobileActionCircle: View {
     let icon: String
     let isActive: Bool
@@ -574,9 +574,28 @@ struct MobileActionCircle: View {
             .font(.system(size: 21, weight: .regular))
             .foregroundStyle(Color.vividOnSurface)
             .frame(width: 52, height: 52)
-            .background(Circle().fill(Color.white.opacity(isActive ? 0.18 : 0.10)))
+            .background { MobileActionCircleSurface(isActive: isActive) }
             .contentTransition(.symbolEffect(.replace.magic(fallback: .replace)))
             .contentShape(Circle())
+    }
+}
+
+/// An action circle's surface: Play's glass in the iPad hero, as on Apple
+/// TV, and a light fill under Play elsewhere. Lighter while it's on.
+struct MobileActionCircleSurface: View {
+    let isActive: Bool
+
+    @Environment(\.phoneDetailUsesTVStyle) private var usesTVStyle
+
+    var body: some View {
+        if usesTVStyle {
+            Circle()
+                .fill(Color.white.opacity(isActive ? 0.14 : 0))
+                .vividGlass(in: Circle(), tint: .black.opacity(0.26), interactive: true)
+        } else {
+            Circle()
+                .fill(Color.white.opacity(isActive ? 0.18 : 0.10))
+        }
     }
 }
 

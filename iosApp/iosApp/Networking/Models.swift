@@ -735,6 +735,8 @@ struct EpisodeListItem: Codable, Identifiable, Hashable {
     let stillThumbhash: String?
     var userData: LeafItemUserData?
     let files: [EpisodeFile]?
+    /// Nil when the episode list didn't answer the favourite question.
+    var isFavorite: Bool? = nil
     /// Set on the covered copy that `EpisodeSpoilerPolicy` makes for an
     /// episode the viewer hasn't reached: cards blur the still. Never
     /// decoded or encoded.
@@ -746,7 +748,7 @@ struct EpisodeListItem: Codable, Identifiable, Hashable {
 
     enum CodingKeys: String, CodingKey {
         case contentId, seasonNumber, episodeNumber, title, overview, airDate, runtime
-        case imdbId, tmdbId, tvdbId, stillUrl, stillThumbhash, userData, files
+        case imdbId, tmdbId, tvdbId, stillUrl, stillThumbhash, userData, files, isFavorite
     }
 }
 

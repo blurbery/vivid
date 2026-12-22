@@ -21,7 +21,10 @@ final class SimklSyncStore {
     }
 
     /// Vivid's own sign-in for this profile, in this device's Keychain.
-    private(set) var hasLocalConnection = false
+    private(set) var hasLocalConnection = false {
+        didSet { wakeup.wake() }
+    }
+    private let wakeup = TrackerSyncWakeup()
     private(set) var isSyncing = false
     private(set) var signIn: SignInPrompt?
     private(set) var signInMessage: String?
@@ -440,8 +443,8 @@ final class SimklSyncStore {
         // failed sync's backoff still holds in `sync()`.
         nextSync = min(nextSync, (state.lastAttempt ?? .distantPast).addingTimeInterval(Self.foregroundInterval))
         while !Task.isCancelled {
-            await sync()
-            do { try await Task.sleep(for: .seconds(30)) } catch { return }
+            if hasLocalConnection { await sync() }
+            await wakeup.wait(connected: hasLocalConnection)
         }
     }
 

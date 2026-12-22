@@ -154,8 +154,8 @@ struct CachedAsyncImage: View {
         let animates = !source.inHomeRow && !reduceMotion && cardImage == nil
         var transaction = Transaction(animation: animates ? .easeOut(duration: VividTheme.slowDuration) : nil)
         if source.inHomeRow { transaction.disablesAnimations = true }
-        // iPhone and iPad redraw the same artwork at a new size when the Duo
-        // folds, the device turns or the window is resized. Apple TV keeps
+        // iPhone and iPad keep the picture when its size changes or its
+        // signed link is renewed. Apple TV keeps
         // its row memory budget: nothing there outlives its request.
         #if os(tvOS)
         let keepsImageAcrossSizes = false

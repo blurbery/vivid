@@ -2,6 +2,23 @@ import XCTest
 @testable import Vivid
 
 final class MDBListClientTests: XCTestCase {
+    func testMDBListShortcutRequiresSameListsAndBaselineAndExpires() throws {
+        typealias Check = MDBListSyncStore.WatchlistCheck
+        let old = try JSONDecoder().decode(MDBListSyncStore.Checkpoint.self,
+            from: Data(#"{"userID":1,"acknowledged":[],"exportedContentIDs":[]}"#.utf8))
+        XCTAssertNil(old.watchlistCheck)
+        let item = try XCTUnwrap(MDBListWatchlistItem(type: "movie", title: "A", tmdb: "1", imdb: nil))
+        let inputs = Check.Inputs(local: ["a"], remote: [item], removed: [], baseline: [:])
+        let now = Date()
+        let check = Check(digest: try Check.fingerprint(inputs), checkedAt: now)
+        XCTAssertTrue(try check.covers(inputs, now: now.addingTimeInterval(600)))
+        XCTAssertFalse(try check.covers(inputs, now: now.addingTimeInterval(Check.recheckInterval)))
+        XCTAssertFalse(try check.covers(.init(local: [], remote: [item], removed: [], baseline: [:]), now: now))
+        XCTAssertFalse(try check.covers(.init(local: ["a"], remote: [], removed: [], baseline: [:]), now: now))
+        XCTAssertFalse(try check.covers(.init(local: ["a"], remote: [item], removed: [],
+            baseline: ["a": .init(item: item, local: true, remote: true)]), now: now))
+    }
+
     func testSubtitleDownloadCacheReusesDataAndBoundsStorage() {
         var cache = OpenSubtitleDownloadCache(byteLimit: 6, countLimit: 2)
         cache.insert(Data([1, 2, 3]), for: 1)

@@ -2,7 +2,7 @@
 import SwiftUI
 
 /// For You's Watchlist or Favourites list. Without a filter it shows the
-/// first 100 titles (cached between visits); with one it loads every title
+/// cached first page and loads more as you scroll; with one it loads every title
 /// the filter keeps.
 struct SavedTitlesList: View {
     enum Kind {
@@ -29,6 +29,9 @@ struct SavedTitlesList: View {
 
     @State private var items: [BrowseItem] = []
     @State private var isLoading = false
+    @State private var nextOffset: Int?
+    @State private var loadingMore = false
+    @State private var loadMoreFailed = false
     @State private var error: ErrorState?
     /// The filter `items` was loaded with.
     @State private var itemsFilter = PersonalListFilter()
@@ -46,8 +49,14 @@ struct SavedTitlesList: View {
             } else {
                 ScrollView {
                     pageTabs
-                    SavedTitlesGrid(items: items, onRemovedState: removeIfNoLongerSaved)
-                        .padding(16)
+                    SavedTitlesGrid(
+                        items: items,
+                        nextOffset: loadMoreFailed || isLoading ? nil : nextOffset,
+                        onLoadMore: loadMore,
+                        onRemovedState: removeIfNoLongerSaved
+                    )
+                    .padding(16)
+                    CatalogGridFooter(isLoading: loadingMore, loadMoreFailed: loadMoreFailed, onLoadMore: loadMore)
                 }
                 .duoRefreshLayout()
                 .reportsPageChromeScroll()
@@ -110,7 +119,10 @@ struct SavedTitlesList: View {
     }
 
     private func load() async {
-        if kind == .watchlist, Task.isCancelled { return }
+        guard !Task.isCancelled else { return }
+        loadingMore = false
+        loadMoreFailed = false
+        if filter.isActive { nextOffset = nil }
         loadGeneration += 1
         let generation = loadGeneration
         defer { if generation == loadGeneration { isLoading = false } }
@@ -137,30 +149,84 @@ struct SavedTitlesList: View {
         }
 
         if items.isEmpty, let cached = ResponseCache.shared.get(kind.cacheKey, as: CatalogResponse.self) {
-            items = cached.items
+            apply(cached, offset: 0)
         }
-        if items.isEmpty { isLoading = true }
+        isLoading = true
         error = nil
         do {
-            let response: CatalogResponse
-            if kind == .watchlist {
-                response = try await VividAPI.shared.watchlist(offset: 0, limit: 100)
-            } else {
-                response = try await VividAPI.shared.favorites(offset: 0, limit: 100)
+            // Reload as far as the viewer has already scrolled and swap it in
+            // once, so a refresh or a tracker sync never shortens the list
+            // under them.
+            let depth = items.count
+            var pages = [try await page(offset: 0)]
+            var end = pages[0].items.count
+            while end < depth, let last = pages.last, !last.items.isEmpty, hasMore(after: last, end: end) {
+                guard isCurrent() else { return }
+                let next = try await page(offset: end)
+                pages.append(next)
+                end += next.items.count
             }
             guard isCurrent() else { return }
-            ResponseCache.shared.set(response, for: kind.cacheKey)
-            items = response.items
+            ResponseCache.shared.set(pages[0], for: kind.cacheKey)
+            var offset = 0
+            for page in pages {
+                apply(page, offset: offset)
+                offset += page.items.count
+            }
         } catch {
             guard isCurrent(), items.isEmpty else { return }
             self.error = ErrorState(error)
         }
     }
 
+    private func page(offset: Int) async throws -> CatalogResponse {
+        if kind == .watchlist {
+            return try await VividAPI.shared.watchlist(offset: offset, limit: 100)
+        }
+        return try await VividAPI.shared.favorites(offset: offset, limit: 100)
+    }
+
+    private func apply(_ response: CatalogResponse, offset: Int) {
+        if offset == 0 { items = [] }
+        var seen = Set(items.map(\.contentId))
+        items += response.items.filter { seen.insert($0.contentId).inserted }
+        // Advance past duplicates too, since the server counts them.
+        let end = offset + response.items.count
+        nextOffset = hasMore(after: response, end: end) && end > offset ? end : nil
+    }
+
+    private func hasMore(after response: CatalogResponse, end: Int) -> Bool {
+        response.hasMore ?? response.total.map { end < $0 } ?? (response.items.count == 100)
+    }
+
+    private func loadMore() {
+        guard !filter.isActive, !isLoading, !loadingMore, let offset = nextOffset else { return }
+        let generation = loadGeneration
+        loadingMore = true
+        loadMoreFailed = false
+        Task {
+            defer { if generation == loadGeneration { loadingMore = false } }
+            do {
+                let response = try await page(offset: offset)
+                guard generation == loadGeneration else { return }
+                apply(response, offset: offset)
+            } catch {
+                guard generation == loadGeneration else { return }
+                loadMoreFailed = true
+            }
+        }
+    }
+
     /// A card's context menu took the title off this list.
     private func removeIfNoLongerSaved(_ contentId: String, _ state: MediaItemUserState) {
         let stillSaved = kind == .watchlist ? state.inWatchlist : state.isFavorite
-        guard !stillSaved else { return }
+        guard !stillSaved, items.contains(where: { $0.contentId == contentId }) else { return }
+        // An answer already on its way could bring the title back.
+        loadGeneration += 1
+        loadingMore = false
+        isLoading = false
+        // Removing a title shifts every later server page back one place.
+        if let offset = nextOffset { nextOffset = offset - 1 }
         withAnimation {
             items.removeAll { $0.contentId == contentId }
         }
@@ -170,6 +236,8 @@ struct SavedTitlesList: View {
 /// The poster grid For You's lists share, sized like Home's posters.
 private struct SavedTitlesGrid: View {
     let items: [BrowseItem]
+    let nextOffset: Int?
+    let onLoadMore: () -> Void
     let onRemovedState: (String, MediaItemUserState) -> Void
 
     @State private var width: CGFloat = 0
@@ -201,6 +269,9 @@ private struct SavedTitlesGrid: View {
                     onUserStateChanged: { onRemovedState(item.contentId, $0) }
                 )
                 .frame(maxWidth: .infinity)
+                .task(id: item.contentId == items.last?.contentId ? nextOffset : nil) {
+                    if !Task.isCancelled, nextOffset != nil, item.contentId == items.last?.contentId { onLoadMore() }
+                }
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { newWidth in

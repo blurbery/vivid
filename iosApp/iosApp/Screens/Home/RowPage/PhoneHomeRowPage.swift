@@ -164,15 +164,16 @@ struct PhoneHomeRowPage: View {
     }
 
     private func removeFromContinueWatching(_ item: SectionItem) {
-        guard item.progressUpdatedAt != nil || item.seriesId?.isEmpty == false else { return }
+        guard item.progressUpdatedAt != nil || item.dismissalSeriesID != nil else { return }
         Task {
-            await update(item) {
+            let dismissed = await update(item) {
                 if let stamp = item.progressUpdatedAt {
                     try await VividAPI.shared.dismissContinueWatchingItem(contentId: item.contentId, progressUpdatedAt: stamp)
-                } else if let series = item.seriesId {
+                } else if let series = item.dismissalSeriesID {
                     try await VividAPI.shared.dismissNextUpItem(contentId: item.contentId, seriesId: series)
                 }
             }
+            if dismissed { model.removeDismissedShow(item) }
         }
     }
 

@@ -12,6 +12,7 @@ struct RequestDetailView: View {
         ZStack {
             if let detail = model.detail {
                 RequestDetailContent(model: model, detail: detail)
+                    .task(id: model.primaryAction == .status(.inLibrary)) { await model.findLibraryTitle() }
             } else if let error = model.error {
                 ErrorView(state: error, onRetry: { model.retry() })
                     .vividPageBackground()
@@ -381,8 +382,18 @@ private struct RequestPrimaryButton: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     #endif
 
+    @Environment(AppRouter.self) private var router
+
+    private func activate() {
+        if let id = model.libraryID {
+            router.presentItemDetail(contentId: id)
+        } else {
+            model.requestTapped()
+        }
+    }
+
     private var action: RequestPrimaryAction { model.primaryAction }
-    private var isInteractive: Bool { action == .request && model.hasSeasonsToRequest }
+    private var isInteractive: Bool { model.libraryID != nil || (action == .request && model.hasSeasonsToRequest) }
 
     private var title: String {
         switch action {
@@ -391,7 +402,7 @@ private struct RequestPrimaryButton: View {
         case .submitting:
             String(localized: "Requesting…")
         case .status(let badge):
-            Self.title(for: badge)
+            model.libraryID == nil ? Self.title(for: badge) : String(localized: "Open in Library")
         }
     }
 
@@ -432,7 +443,7 @@ private struct RequestPrimaryButton: View {
     #if os(tvOS)
     /// The detail page's Play button, kept wide and made as wide as its
     /// title needs. It stays focusable in every state (a disabled control
-    /// can't hold focus) and only requests in the first.
+    /// can't hold focus).
     var body: some View {
         TVDetailExpandingButton(
             systemImage: symbol,
@@ -448,7 +459,7 @@ private struct RequestPrimaryButton: View {
             Text(verbatim: title)
         } control: {
             Button {
-                model.requestTapped()
+                activate()
             } label: {
                 TVDetailCircleHitArea()
             }
@@ -476,7 +487,7 @@ private struct RequestPrimaryButton: View {
         PhonePrimaryPillButton(
             icon: symbol,
             title: title,
-            action: { model.requestTapped() },
+            action: activate,
             fullWidth: horizontalSizeClass != .regular
         )
         .environment(\.phoneDetailUsesTVStyle, false)

@@ -579,6 +579,15 @@ final class TVSavedAccountStoreTests: XCTestCase {
         XCTAssertEqual(rig.fakes.synchronizeCount, 1)
     }
 
+    func testOnlyFirstEmptyCloudImportNotifiesSavedProfiles() async throws {
+        let rig = try makeRig()
+        let store = makeStore(rig)
+        _ = await store.applyCloudVault(Self.vault([]))
+        XCTAssertEqual(rig.fakes.savedProfileChangeNotices, 1)
+        _ = await store.applyCloudVault(Self.vault([]))
+        XCTAssertEqual(rig.fakes.savedProfileChangeNotices, 1)
+    }
+
     func testAnOrderFromICloudSortsTheSavedProfiles() throws {
         let rig = try makeRig()
         let server = Self.siloServerID()
@@ -592,6 +601,7 @@ final class TVSavedAccountStoreTests: XCTestCase {
         // names it has that aren't saved here are skipped.
         store.applyCloudOrder(legacy: ["not-saved-here", Self.identity(third), Self.identity(first)], full: nil)
 
+        XCTAssertEqual(rig.fakes.savedProfileChangeNotices, 1)
         XCTAssertEqual(store.accounts, [third, first, second])
         XCTAssertEqual(makeStore(rig).accounts, [third, first, second])
     }

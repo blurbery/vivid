@@ -161,7 +161,23 @@ actor PlaybackSessionBridge {
         self.directConnection = directConnection
     }
 
-    var sessionId: String?
+    var sessionId: String? {
+        didSet {
+            if sessionId != oldValue { progressCompletions = ProgressCompletions() }
+        }
+    }
+
+    // Queued reports retain their own session's successes even when Stop
+    // clears the session before draining the last writes.
+    final class ProgressCompletions {
+        var contentIds: Set<String> = []
+
+        func pending(_ contentId: String?) -> String? {
+            guard let contentId, !contentIds.contains(contentId) else { return nil }
+            return contentId
+        }
+    }
+    var progressCompletions = ProgressCompletions()
     var currentSession: PlaybackSessionResponse?
 
     /// The most recent progress write. Each write waits for the one before

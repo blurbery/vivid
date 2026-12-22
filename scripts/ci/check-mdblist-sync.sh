@@ -14,6 +14,9 @@ assert 'func decorate' not in source
 client=(root/'iosApp/iosApp/Plugins/MDBListClient.swift').read_text()
 a=client.index('final class MDBListClient:'); b=client.index('\nenum MDBListImportPolicy',a)
 (temporary/'Models.swift').write_text(client[:a]+client[b:])
+trackers=(root/'iosApp/iosApp/Plugins/SiloServerTrackers.swift').read_text()
+a=trackers.index('@MainActor\nfinal class TrackerSyncWakeup {'); b=trackers.index('\n}\n',a)+3
+(temporary/'Wakeup.swift').write_text('import Foundation\n'+trackers[a:b])
 view=(root/'iosApp/iosApp/Plugins/PluginsSettingsView.swift').read_text()
 assert 'await store.sync(' not in view
 api=(root/'iosApp/iosApp/Networking/VividAPI.swift').read_text()
@@ -234,5 +237,5 @@ enum CacheKey { static let watchlist = "watchlist" }
     }
 }
 SWIFT
-swiftc -module-cache-path "$test_dir/module-cache" -parse-as-library "$test_dir/Store.swift" "$test_dir/Models.swift" "$test_dir/Checks.swift" -o "$test_dir/checks"
+swiftc -module-cache-path "$test_dir/module-cache" -parse-as-library "$test_dir/Store.swift" "$test_dir/Models.swift" "$test_dir/Wakeup.swift" "$test_dir/Checks.swift" -o "$test_dir/checks"
 "$test_dir/checks"

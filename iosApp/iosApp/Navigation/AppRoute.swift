@@ -29,6 +29,14 @@ enum Route: Hashable {
     /// Every title behind one Home row (See All).
     case homeRow(HomeRowPageRequest)
 
+    /// The pages that play a title.
+    var isPlayer: Bool {
+        switch self {
+        case .player, .playerWithFile, .offlinePlayer: true
+        default: false
+        }
+    }
+
     /// The case name, as diagnostics breadcrumbs report it.
     var diagnosticsName: String {
         switch self {

@@ -1,11 +1,15 @@
 #if os(tvOS)
 import Foundation
+import Combine
 
 /// Keeps the detail page models of recently opened titles, so going back to
 /// one paints at once, and warms the data a focused card would open.
 @MainActor
 final class ItemDetailCache {
     static let shared = ItemDetailCache()
+
+    /// Advances only after a successful watched, favourite or watchlist write.
+    @Published private(set) var editRevision = 0
 
     private static let capacity = 20
 
@@ -100,6 +104,7 @@ final class ItemDetailCache {
     /// Reloads a title after a change made on it, with its series and season
     /// pages when they are kept here.
     func markStaleFamily(contentId: String) {
+        editRevision &+= 1
         refresh(contentId)
         guard let detail = models[contentId]?.detail, let seriesId = detail.seriesId else { return }
         refresh(seriesId)

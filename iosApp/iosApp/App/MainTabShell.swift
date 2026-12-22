@@ -29,6 +29,7 @@ struct MainTabView: View {
     /// Why the libraries couldn't load, while none have.
     @State private var libraryError: ErrorState?
     @Namespace private var zoomNamespace
+    @State private var libraryForeground = ForegroundRefresh()
     @Environment(\.scenePhase) private var scenePhase
 
     init(router: AppRouter) {
@@ -72,8 +73,13 @@ struct MainTabView: View {
             .task(id: LibraryRefreshKey(authority: currentAuthority, activation: libraryRefreshes)) {
                 await refreshLibraries(for: currentAuthority)
             }
-            .onChange(of: scenePhase) { _, phase in
-                if phase == .active { libraryRefreshes += 1 }
+            .onChange(of: scenePhase, initial: true) { old, phase in
+                // The authority task already loads libraries on appearance.
+                let returned = libraryForeground.shouldRefresh(on: phase)
+                guard old != phase else { return }
+                // Libraries that failed to load try again on any return, such
+                // as after turning Wi-Fi on in Control Centre.
+                if returned || (phase == .active && libraryError != nil) { libraryRefreshes += 1 }
             }
             .onReceive(NotificationCenter.default.publisher(for: .userLibrariesDidRefresh)) { notification in
                 applyRefreshedLibraries(notification)

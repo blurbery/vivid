@@ -12,10 +12,9 @@ struct EmbyAdapter {
     static let fields = "ProductionYear,Overview,Genres,Studios,People,ProviderIds,MediaSources,MediaStreams,Chapters,DateCreated,UserData,SortName,Taglines,ChildCount,RecursiveItemCount,PrimaryImageAspectRatio"
     /// Grid and search pages never show cast, chapters or file details, so
     /// they skip the heaviest fields, matching Jellyfin's browse requests.
-    static let browseFields = "ProductionYear,Overview,Genres,Studios,ProviderIds,DateCreated,UserData,SortName,ChildCount,RecursiveItemCount,PrimaryImageAspectRatio,Status,EndDate"
-    /// Home rows keep media sources for their format badges. Each source
-    /// already carries its streams, so the item-level copy isn't requested.
-    static let homeFields = browseFields + ",MediaSources"
+    static let browseFields = "ProductionYear,Overview,Genres,Studios,ProviderIds,DateCreated,UserData,SortName,Status,EndDate"
+    /// Home and See All use the same card metadata as the grid.
+    static let homeFields = browseFields
 
     // MARK: - Values
 
@@ -193,6 +192,7 @@ struct EmbyAdapter {
         case "episode":
             value["seasonNumber"] = raw["ParentIndexNumber"] as? Int ?? 0
             value["episodeNumber"] = raw["IndexNumber"] as? Int ?? 0
+            value["isFavorite"] = user["IsFavorite"] as? Bool
             value["files"] = WatchDetail.hasMediaFile(raw) ? value["versions"] : [[String: Any]]()
         default:
             break

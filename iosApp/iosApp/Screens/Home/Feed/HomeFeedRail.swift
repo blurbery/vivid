@@ -572,7 +572,11 @@ private struct HomeCardMenu: ViewModifier {
         }
         if let onRemove, removesFromContinueWatching {
             Button(role: .destructive, action: onRemove) {
-                Label("Remove from Continue Watching", systemImage: "xmark.circle")
+                if item.dismissesShow {
+                    Label("Remove Show from Continue Watching", systemImage: "xmark.circle")
+                } else {
+                    Label("Remove from Continue Watching", systemImage: "xmark.circle")
+                }
             }
         }
     }

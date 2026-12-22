@@ -51,6 +51,7 @@ extension MediaServerClient {
 struct MediaServerItem {
     struct UserData {
         var played: Bool
+        var isFavorite: Bool?
         var isInProgress: Bool?
         var positionSeconds: Double?
         var durationSeconds: Double?
@@ -196,7 +197,8 @@ struct MediaServerItem {
         return EpisodeListItem(
             contentId: contentId, seasonNumber: seasonNumber, episodeNumber: episodeNumber, title: title,
             overview: overview, airDate: airDate, runtime: runtime, imdbId: imdbId, tmdbId: tmdbId, tvdbId: tvdbId,
-            stillUrl: stillUrl, stillThumbhash: nil, userData: leafUserData, files: files?.map(\.episodeFile)
+            stillUrl: stillUrl, stillThumbhash: nil, userData: leafUserData, files: files?.map(\.episodeFile),
+            isFavorite: userData.isFavorite
         )
     }
 

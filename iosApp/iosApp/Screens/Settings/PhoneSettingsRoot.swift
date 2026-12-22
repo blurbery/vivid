@@ -9,7 +9,7 @@ struct SettingsView: View {
     @State var unsentReports = 0
     @State var editor: PhoneSavedProfilesScreen.EditorTarget?
     var miniature: SettingsMiniatureModel { .shared }
-    @State var overviewScroll: CGFloat = 0
+    @State var overviewScroll = SettingsOverviewScroll()
     @State var searchText = ""
     @FocusState var searchFocused: Bool
     @State var splitSelection: SettingsSplitSelection = .page(.general)

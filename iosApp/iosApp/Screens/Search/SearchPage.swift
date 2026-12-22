@@ -214,14 +214,19 @@ struct SearchView: View {
 
     private var resultsGrid: some View {
         VStack(alignment: .leading, spacing: resultsSpacing) {
-            Text("\(model.displayedTotal) results")
-                .vividFont(.caption)
-                .foregroundStyle(Color.vividSecondaryText)
+            if model.showingSavedResults {
+                savedResultsNotice
+            } else {
+                Text("\(model.displayedTotal) results")
+                    .vividFont(.caption)
+                    .foregroundStyle(Color.vividSecondaryText)
+            }
             #if os(iOS)
             CatalogGrid(
                 items: model.results,
                 isLoading: model.isSearching,
                 hasMore: model.hasMore,
+                loadMoreFailed: model.loadMoreFailed,
                 forcesThreeColumnsOnPhone: true,
                 onItemOpen: { _ in rememberSearch(model.searchedQuery) },
                 onLoadMore: loadMore
@@ -232,13 +237,41 @@ struct SearchView: View {
                 isLoading: model.isSearching,
                 hasMore: model.hasMore,
                 onItemTap: open,
-                onNearEnd: { _ in loadMore() },
+                onNearEnd: { _ in if !model.loadMoreFailed { loadMore() } },
+                onRetry: retryResults,
                 fixedColumnCount: VividTheme.Skyline.posterGridColumns,
                 prefersDefaultFocusOnFirstItem: true
             )
             #endif
         }
     }
+
+    /// Apple TV keeps Try Again under the grid, so nothing above the
+    /// results takes focus.
+    @ViewBuilder
+    private var savedResultsNotice: some View {
+        let notice = Text("Showing saved results. Couldn’t reach your server.")
+            .foregroundStyle(Color.vividSecondaryText)
+        #if os(iOS)
+        HStack {
+            notice
+            Button("Try Again") { Task { await model.search(reset: true) } }
+        }
+        .vividFont(.caption)
+        #else
+        notice.vividFont(.caption)
+        #endif
+    }
+
+    #if os(tvOS)
+    private var retryResults: (() -> Void)? {
+        if model.showingSavedResults {
+            return { Task { await model.search(reset: true) } }
+        }
+        guard model.loadMoreFailed else { return nil }
+        return { loadMore() }
+    }
+    #endif
 
     #if os(iOS)
     private var resultsSpacing: CGFloat { 16 }

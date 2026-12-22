@@ -326,7 +326,9 @@ Episode stills remain separate for the episode lists inside detail pages.
 Home refreshes Jellyfin as it does every provider, following the [Home refresh policy](../server-connections.md#home-refresh): on entry, after playback and watched changes, on pull to refresh, and five minutes after the last successful refresh while Home is visible.
 The fallback timer stops while Home is hidden, the app is inactive, or playback is presented.
 Independent Home requests run concurrently, with latest-library rows fetched in pairs in server order.
-Home omits cast and chapters while preserving media sources, streams and user data.
+Home, See All, library browsing and search request card metadata and user data without cast, chapters, taglines, media sources, streams, child counts or the primary image aspect ratio.
+Season and detail requests keep their counts, and playback keeps the full file details.
+Apple TV reads favourites from episode lists when available and rechecks the shown episodes on return.
 A Continue Watching, Next Up or latest-library row the server answers with an error fails Home only when Home has shown that row before, in the saved Home it opens with or since the app started; Home then keeps what it shows and tries again, as before.
 A row Home has never shown is left empty instead, so one library the server can't list doesn't keep the rest of Home from loading.
 Home also still fails when every row fails, the library list or user settings can't be read, or a failure isn't about one row: no connection, a timeout, rate limiting (HTTP 408 or 429), a cancelled load, or a changed or ended sign-in.

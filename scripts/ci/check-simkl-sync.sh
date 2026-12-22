@@ -19,6 +19,10 @@ assert 'init(client: SimklClient = SimklClient())' in store
 pending = (root/'iosApp/iosApp/tvOS/Profiles/PendingCredentialDeletions.swift').read_text()
 (temporary/'Pending.swift').write_text(pending.removeprefix('#if os(tvOS) || os(iOS)\n').removesuffix('#endif\n'))
 (temporary/'Client.swift').write_text((root/'iosApp/iosApp/Plugins/SimklClient.swift').read_text())
+trackers = (root/'iosApp/iosApp/Plugins/SiloServerTrackers.swift').read_text()
+start = trackers.index('@MainActor\nfinal class TrackerSyncWakeup {')
+end = trackers.index('\n}\n', start) + 3
+(temporary/'Wakeup.swift').write_text('import Foundation\n' + trackers[start:end])
 PY
 cat > "$test_dir/Simulation.swift" <<'SWIFT'
 import Foundation
@@ -812,5 +816,5 @@ final class FakeSimklProtocol: URLProtocol, @unchecked Sendable {
 }
 SWIFT
 swiftc -module-cache-path "$test_dir/module-cache" -parse-as-library \
-  "$test_dir/Client.swift" "$test_dir/Store.swift" "$test_dir/Pending.swift" "$test_dir/Simulation.swift" -o "$test_dir/vivid-simkl-simulation"
+  "$test_dir/Client.swift" "$test_dir/Store.swift" "$test_dir/Pending.swift" "$test_dir/Wakeup.swift" "$test_dir/Simulation.swift" -o "$test_dir/vivid-simkl-simulation"
 "$test_dir/vivid-simkl-simulation"

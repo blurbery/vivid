@@ -893,8 +893,9 @@ final class JellyfinAdapterTests: XCTestCase {
                 let fields = Set((query.first { $0.name == "Fields" }?.value ?? "").split(separator: ",").map(String.init))
                 XCTAssertFalse(fields.contains("People"))
                 XCTAssertFalse(fields.contains("Chapters"))
-                XCTAssertTrue(fields.contains("MediaSources"))
-                XCTAssertTrue(fields.contains("MediaStreams"))
+                XCTAssertTrue(fields.isDisjoint(with: ["MediaSources", "MediaStreams", "ChildCount",
+                                                       "RecursiveItemCount", "PrimaryImageAspectRatio"]))
+                XCTAssertEqual(fields, Set(JellyfinAdapter.browseFields.split(separator: ",").map(String.init)))
                 XCTAssertEqual(query.first { $0.name == "EnableUserData" }?.value, "true")
             }
             switch request.url!.path {
