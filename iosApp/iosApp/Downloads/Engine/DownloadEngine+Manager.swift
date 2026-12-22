@@ -166,6 +166,12 @@ final class DownloadManager {
         }
     }
 
+    /// Saves progress shown since the last save, before the app goes to the
+    /// background or the scope's state leaves memory.
+    private func saveUnsavedProgress() {
+        if hasUnsavedProgress, loadedScope != nil { persist() }
+    }
+
     /// Changes one scope's saved state, such as the scope a monitoring
     /// request was sent for. Once that scope is current and loaded (waiting
     /// for a load in progress), the change goes into memory; otherwise into
@@ -219,6 +225,7 @@ final class DownloadManager {
             return true
         }
         if target != currentScope {
+            saveUnsavedProgress()
             invalidatePendingRegistrations()
             deviceMonitoringSoon?.cancel()
             deviceMonitoringSoon = nil
@@ -274,6 +281,7 @@ final class DownloadManager {
     /// Leaves the scope: stops its work and empties the state. Files on disk
     /// stay, and running transfers carry on into their own scope's file.
     func deactivate() {
+        saveUnsavedProgress()
         preparationPoll?.task.cancel()
         preparationPoll = nil
         deviceMonitoringSoon?.cancel()
@@ -409,7 +417,7 @@ final class DownloadManager {
     /// The app is going to the background: hand every queued download to the
     /// background session now, before the app is suspended.
     func handOffQueuedTransfers() {
-        if hasUnsavedProgress, loadedScope != nil { persist() }
+        saveUnsavedProgress()
         guard currentScope != nil, downloadsEnabled else { return }
         handOffMode = true
         runQueue()

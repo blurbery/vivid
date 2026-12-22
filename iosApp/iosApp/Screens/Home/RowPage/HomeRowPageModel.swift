@@ -235,6 +235,8 @@ final class HomeRowPageModel {
     /// Asked for while another request ran; each runs once that one ends.
     @ObservationIgnored private var refreshPending = false
     @ObservationIgnored private var morePending = false
+    /// An edit landed during the first load, whose answer may predate it.
+    @ObservationIgnored private var editedDuringFirstLoad = false
     @ObservationIgnored private var reloadThrough: Int?
     @ObservationIgnored private var failedRefresh = false
     private let isCurrent: @MainActor () -> Bool
@@ -291,7 +293,10 @@ final class HomeRowPageModel {
     func refreshLoadedPages() async {
         // Nothing came from the server yet, or it can't page this row, so
         // the row's own cards stay.
-        guard offset > 0 else { return }
+        guard offset > 0 else {
+            if isLoading { editedDuringFirstLoad = true }
+            return
+        }
         reloadThrough = offset
         await refresh()
     }
@@ -314,6 +319,13 @@ final class HomeRowPageModel {
             return false
         }
         var committed = await read(replacing: replacing)
+        if editedDuringFirstLoad {
+            editedDuringFirstLoad = false
+            if offset > 0 {
+                reloadThrough = offset
+                refreshPending = true
+            }
+        }
         // What arrived meanwhile: a refresh first, since it starts over.
         while refreshPending || morePending, !Task.isCancelled {
             if refreshPending {
@@ -361,12 +373,10 @@ final class HomeRowPageModel {
                 cursor = cursor ?? page.snapshot
                 let more = !raw.isEmpty && page.hasMore == true
                 if replacing { replacement.append(contentsOf: added) }
+                if let end, more, start < end { continue }
                 if added.isEmpty && more {
                     emptyPages += 1
                     if emptyPages < 3 || end == nil { continue }
-                } else if let end, more, start < end {
-                    emptyPages = 0
-                    continue
                 }
                 // A server that can't page this row answers an empty first
                 // page. Keep the row's own cards rather than showing nothing.

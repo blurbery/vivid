@@ -301,7 +301,7 @@ extension AppRootModel {
 
     func syncMDBList(scenePhase: ScenePhase) async {
         guard scenePhase == .active, router.authState == .authenticated else { return }
-        await MDBListSyncStore.shared.run { self.router.presentedPlayer != nil }
+        await MDBListSyncStore.shared.run { self.router.isPlayerOpen }
     }
 
     func syncSimkl(scenePhase: ScenePhase) async {
