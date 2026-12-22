@@ -9,7 +9,7 @@ const output = join(root, '.build');
 const types = {'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.ico':'image/x-icon','.png':'image/png','.svg':'image/svg+xml','.ttf':'font/ttf','.txt':'text/plain; charset=utf-8','.xml':'application/xml; charset=utf-8'};
 // Screenshots and recordings are too large to inline in the Worker, so they
 // are uploaded as Workers static assets and served through the ASSETS binding.
-const mediaTypes = new Set(['.webp','.mp4']);
+const mediaTypes = new Set(['.webp','.jpg','.mp4']);
 const mediaDir = join(publicDir, 'media');
 const mediaOutput = join(output, 'assets', 'media');
 const hash = body => createHash('sha256').update(body).digest('hex');

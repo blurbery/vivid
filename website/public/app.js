@@ -63,6 +63,8 @@
         story.written = q;
         story.section.style.setProperty('--q', q.toFixed(4));
       }
+      // Once the heading has faded out, its App Store link can't be tapped or focused.
+      if (heroCopy && story.section.contains(heroCopy)) heroCopy.inert = q > .45;
       const into = (progress - intro) / (1 - intro);
       setStep(story, into <= 0 ? 0 : Math.min(story.steps - 1, Math.floor(into * story.steps * 1.12)));
       syncVideos(story);
@@ -73,6 +75,7 @@
   let frame = 0;
   const schedule = () => { if (!frame) frame = requestAnimationFrame(update); };
   const nav = document.querySelector('.nav');
+  const heroCopy = document.querySelector('.hero-copy');
   addEventListener('scroll', schedule, {passive:true});
   addEventListener('resize', schedule);
   document.addEventListener('visibilitychange', schedule);
@@ -98,25 +101,26 @@
     schedule();
   }, {rootMargin:'50% 0px'});
   stories.forEach(story => nearby.observe(story.section));
-  // On wider screens each story's TV starts just below its heading, so a
-  // large headline in a short window is never covered. Screens with room to
-  // spare keep the designed start, and phones use their own layout.
+  // Each story's TV starts just below its heading, so a large headline in a
+  // short window is never covered. Screens with room to spare keep the
+  // designed start. On phones only the Apple TV story needs this.
   const wide = matchMedia('(min-width: 641px)');
   function placeIntros() {
     const tvStory = document.querySelector('.story-tv');
     const phoneStory = document.querySelector('.story-phone');
     const below = (story, copy, device, scale, centre, design, property) => {
       if (!story || !copy || !device) return;
-      if (!wide.matches) { story.style.removeProperty(property); return; }
       const pin = story.querySelector('.story-pin').clientHeight;
-      const needed = copy.offsetTop + copy.offsetHeight + 32 + scale * device.offsetHeight / 2 - (pin / 2 + centre);
+      // The TV is centred on its top offset, before any transform.
+      const needed = copy.offsetTop + copy.offsetHeight + 32 + scale * device.offsetHeight / 2 - (device.offsetTop + centre);
       story.style.setProperty(property, `${Math.round(Math.max(design * pin, needed))}px`);
     };
     if (tvStory) {
       const style = getComputedStyle(tvStory);
       below(tvStory, tvStory.querySelector('.hero-copy'), tvStory.querySelector('.tv'),
-        parseFloat(style.getPropertyValue('--tv-s0')) || .62, parseFloat(style.getPropertyValue('--tv-y')) || 0, .27, '--tv-drop');
+        parseFloat(style.getPropertyValue('--tv-s0')) || .62, parseFloat(style.getPropertyValue('--tv-y')) || 0, wide.matches ? .27 : .22, '--tv-drop');
     }
+    if (!wide.matches) { phoneStory?.style.removeProperty('--echo-y0'); return; }
     below(phoneStory, phoneStory?.querySelector('.phone-copy'), phoneStory?.querySelector('.tv-echo .tv'), .86, 0, .12, '--echo-y0');
   }
   placeIntros();

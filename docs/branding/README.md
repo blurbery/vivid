@@ -47,11 +47,13 @@ Never place the presentation tile inside an app icon or an in-app logo: that cre
 
 The website homepage tells Vivid's story with real app captures.
 It opens on Vivid running on Apple TV, moves through Spotlight, Home, a detail page and episodes as you scroll, then hands over to iPhone.
+Features follows with the Movies library on Apple TV, Home on iPad and short tiles for downloads, Lucid Engine, iCloud and languages.
+App Store links sit under the opening heading, in the header and in Get Vivid, and Safari on iPhone and iPad can show its own App Store banner.
 The stills and Spotlight banners come from an unmodified `main` build signed in to a local stand-in Silo server, which serves a demo library of current films and series with their TMDb artwork.
 Dune: Part Two leads Spotlight, then The Penguin, Jurassic World Rebirth, The Boys, Verity, Superman, F1, Sinners, The Last of Us and Avengers: Doomsday.
 The captures leave out Studios & Networks, Trailers rows (their YouTube thumbnails), photos of real people and private details.
 Avengers: Doomsday's title logo carries a small Marvel Studios mark, kept by choice.
-They live in `website/public/media` as WebP stills and a short H.264 clip for iPhone, and every title shown is listed under Images on this website and in the App Store on the [licences page](https://vividapp.co/licences#website-images), with the note that the artwork belongs to its owners.
+They live in `website/public/media` as WebP stills, a short H.264 clip for iPhone and a 1200 × 630 JPEG (`share-card.jpg`) that link previews show, and every title shown is listed under Images on this website and in the App Store on the [licences page](https://vividapp.co/licences#website-images), with the note that the artwork belongs to its owners.
 Each story's background glow is that capture shrunk to a few pixels, then blurred by the page (or, on phones, in the image itself), so it takes on the colours of the artwork on screen.
 The stand-in server and the demo profile stay on the maintainer's Mac and are never pushed or shipped; the profile is removed from the test simulators after each capture.
 The Apple TV story opens on a still of Dune: Part Two in Spotlight, so nothing plays behind the pinned scroll and each screen crossfades into the next over one second.

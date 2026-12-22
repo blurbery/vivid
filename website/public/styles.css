@@ -65,7 +65,8 @@ img,video{display:block;max-width:100%}
 .story-tv .tv{transform:translate(var(--tv-x),-50%) translateY(calc(var(--tv-y) + (1 - var(--q)) * var(--tv-drop))) scale(calc(var(--tv-s0) + (var(--tv-s1) - var(--tv-s0)) * var(--q)));will-change:transform}
 .hero-copy{position:absolute;left:0;right:0;top:calc(var(--nav-h) + 5.5svh);padding:0 24px;text-align:center;opacity:calc(1 - var(--q) * 2.2);transform:translateY(calc(var(--q) * -70px));will-change:opacity,transform}
 .hero-copy h1{font-size:clamp(52px,8.2vw,104px);line-height:.98;letter-spacing:-.045em;font-weight:600;margin-top:14px}
-.hero-sub{font-size:clamp(17px,1.7vw,22px);line-height:1.45;color:var(--muted);margin:18px auto 0;max-width:560px}
+.hero-sub{font-size:clamp(17px,1.7vw,22px);line-height:1.45;color:var(--muted);margin:18px auto 0;max-width:680px;text-wrap:balance}
+.hero-pill{margin-top:24px}
 
 .captions{position:absolute;list-style:none;padding:0;display:grid}
 .captions li{grid-area:1/1;opacity:0;transform:translateY(10px);transition:opacity .2s ease,transform .2s ease;pointer-events:none}
@@ -94,7 +95,7 @@ img,video{display:block;max-width:100%}
 .gallery{padding:clamp(80px,12vw,150px) 0 clamp(70px,10vw,120px);overflow:hidden}
 .section-head{max-width:860px;margin:0 auto;padding:0 24px;text-align:center}
 .section-head h2{font-size:clamp(40px,6vw,76px);line-height:1.02;letter-spacing:-.04em;font-weight:600}
-.section-head p{font-size:clamp(17px,1.6vw,21px);line-height:1.5;color:var(--muted);margin:20px auto 0;max-width:620px}
+.section-head p{font-size:clamp(17px,1.6vw,21px);line-height:1.5;color:var(--muted);margin:20px auto 0;max-width:620px;text-wrap:balance}
 .marquee{display:grid;gap:18px;margin-top:clamp(44px,6vw,72px);-webkit-mask-image:linear-gradient(90deg,transparent,#000 9%,#000 91%,transparent);mask-image:linear-gradient(90deg,transparent,#000 9%,#000 91%,transparent)}
 .marquee-track{display:flex;gap:18px;width:max-content;animation:marquee 70s linear infinite}
 .marquee-reverse{animation-direction:reverse;animation-duration:80s}
@@ -108,17 +109,23 @@ img,video{display:block;max-width:100%}
 .bento{max-width:1180px;margin:clamp(44px,6vw,72px) auto 0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px}
 .tile{position:relative;display:flex;flex-direction:column;min-height:280px;padding:30px;border:1px solid var(--line);border-radius:28px;background:linear-gradient(180deg,#151517,#0c0c0e);overflow:hidden}
 .tile h3{font-size:clamp(21px,1.9vw,26px);line-height:1.15;letter-spacing:-.02em;font-weight:600;margin-top:auto}
-.tile p{font-size:16px;line-height:1.55;color:var(--muted);margin-top:10px}
+.tile p{text-wrap:pretty;font-size:16px;line-height:1.55;color:var(--muted);margin-top:10px}
 .tile .tile-kicker{margin:0 0 28px;font-size:13px;font-weight:600;color:var(--soft)}
 .tile-wide{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.6fr);align-items:center;gap:36px;min-height:0;padding:40px}
 .tile-wide h3{font-size:clamp(28px,3vw,40px);letter-spacing:-.03em;margin:0}
 .tile-wide p{font-size:clamp(16px,1.4vw,19px)}
 .tile-wide img{width:100%;height:auto;border-radius:12px;box-shadow:0 30px 70px -30px #000}
+/* The iPad stands in its tile and runs off the bottom edge. */
+.tile-ipad{grid-template-columns:minmax(0,1.6fr) minmax(0,.85fr);padding-bottom:0}
+.tile-ipad .tile-copy{order:1;padding-bottom:40px}
+.ipad{justify-self:center;width:min(100%,520px);aspect-ratio:1/1.02;padding:12px 12px 0;border:1px solid transparent;border-bottom:0;border-radius:30px 30px 0 0;background:linear-gradient(#060607,#060607) padding-box,linear-gradient(160deg,#8a8c93,#2b2c30 34%,#5e6067 62%,#1a1b1e) border-box;overflow:hidden}
+.tile-ipad .ipad img{border-radius:18px 18px 0 0;box-shadow:none}
 
 .servers{padding:clamp(70px,10vw,130px) 24px;text-align:center}
 .servers h2{font-size:clamp(52px,10vw,132px);line-height:.98;letter-spacing:-.05em;font-weight:600;margin-top:16px}
-.servers h2 span{display:inline-block;background:linear-gradient(180deg,#fff 10%,#7f828c 95%);-webkit-background-clip:text;background-clip:text;color:transparent}
-.servers p{max-width:600px;margin:26px auto 0;font-size:clamp(17px,1.6vw,21px);line-height:1.5;color:var(--muted)}
+/* The padding keeps descenders inside the clipped gradient without moving the line. */
+.servers h2 span{display:inline-block;padding-bottom:.16em;margin-bottom:-.16em;background:linear-gradient(180deg,#fff 10%,#7f828c 95%);-webkit-background-clip:text;background-clip:text;color:transparent}
+.servers p{text-wrap:balance;max-width:600px;margin:26px auto 0;font-size:clamp(17px,1.6vw,21px);line-height:1.5;color:var(--muted)}
 
 /* Get Vivid, with the logo's Glide entrance. */
 .get{display:flex;flex-direction:column;align-items:center;text-align:center;padding:clamp(40px,6vw,80px) 24px clamp(80px,10vw,120px);overflow-x:clip}
@@ -129,8 +136,9 @@ img,video{display:block;max-width:100%}
 .logo-stage.is-animated>img{visibility:hidden}
 .logo-stage.is-animated .logo-pieces{visibility:visible}
 .get h2{font-size:clamp(40px,5vw,60px);line-height:1.05;letter-spacing:-.035em;font-weight:600;margin-top:22px}
-.get p{font-size:clamp(16px,1.5vw,19px);line-height:1.6;color:var(--muted);margin-top:18px}
+.get p{text-wrap:balance;font-size:clamp(16px,1.5vw,19px);line-height:1.6;color:var(--muted);margin-top:18px}
 .pill{display:inline-flex;align-items:center;justify-content:center;min-height:50px;padding:0 28px;margin-top:30px;border-radius:999px;background:#f5f5f7;color:#000;font-size:16px;font-weight:600;transition:background .2s,transform .15s}
+.get .get-note{font-size:14px;margin-top:20px;max-width:420px}
 .pill:hover{background:#fff;color:#000;transform:translateY(-1px)}
 
 /* Footer */
@@ -147,6 +155,7 @@ body:not(.home){background:radial-gradient(70% 520px at 50% -120px,rgba(118,128,
 .prose{max-width:720px;margin:auto;padding:150px 24px 110px}
 .prose h1{font-size:clamp(40px,6vw,64px);line-height:1.04;letter-spacing:-.04em;font-weight:600}
 .prose h2{font-size:22px;letter-spacing:-.02em;font-weight:600;margin:40px 0 12px}
+.prose h3{font-size:17px;letter-spacing:-.01em;font-weight:600;margin:24px 0 4px}
 .prose p{font-size:16px;line-height:1.8;color:#b2b2b8;margin-bottom:16px}
 .prose .updated{font-size:13px;color:#8e8e95;margin:18px 0 36px}
 .prose a{color:#e4e4e8;text-decoration:underline;text-decoration-color:rgba(255,255,255,.3);text-underline-offset:3px}
@@ -187,13 +196,16 @@ body:not(.home){background:radial-gradient(70% 520px at 50% -120px,rgba(118,128,
 @keyframes echo-out{0%{opacity:.9;transform:translate(-50%,-50%) translateY(var(--echo-y0)) scale(.86)}95%{opacity:0}100%{opacity:0;transform:translate(-50%,-50%) translateY(calc(var(--echo-y0) - 8svh)) scale(.66)}}
 
 @media(max-width:1200px){footer{margin:0 48px}}
+@media(max-width:1100px){.bento{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:900px){
   .story-phone{--ph-x:0px;--phw:min(300px,64vw,calc((100svh - 300px) * .43))}
   .phone{top:44%}
   .story-phone .captions{left:50%;top:auto;bottom:max(26px,4svh);width:min(560px,88vw);transform:translateX(-50%);text-align:center}
   .story-phone .captions p{margin-inline:auto;max-width:440px}
   .tile-wide{grid-template-columns:1fr;gap:28px;padding:30px}
-  .bento{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .tile-ipad{padding-bottom:0}
+  .tile-ipad .tile-copy{order:0;padding-bottom:0}
+  .tile-wide p{max-width:560px}
 }
 @media(max-width:640px){
   :root{--nav-h:52px}
