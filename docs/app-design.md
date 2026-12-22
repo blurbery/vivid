@@ -1054,6 +1054,7 @@ The minimised corner tab bar and the platter glass, both first made for the Duo,
   Home's spotlight artwork runs under the strip, and keeps its slower-moving parallax on the inner screen.
   The spotlight's slides run under the strip too: the logo, metadata and page dots are centred on the whole screen rather than beside the strip, and a swiped slide comes in from the screen's edge.
   The logo and metadata keep the width they had beside the strip, so a logo that fills it reaches 22 points into the strip on the cover screen.
+- **Loading your Home:** the page shown while a profile opens centres its logo, status text and loading dots on the whole screen, not beside the strip, with the dots under the text.
 - **Portrait tab bar:** the inner screen in portrait has no side strip, and the platter lies across its top trailing corner.
   The same minimised tab bar lies across the bottom trailing corner, as on other iPhones and iPad: 20 points in from the trailing edge and centred 48 points above the bottom, as the platter is from the top.
   It opens towards the leading edge, so its trailing end stays put.

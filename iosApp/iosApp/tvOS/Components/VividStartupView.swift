@@ -49,6 +49,9 @@ struct VividStartupView: View {
                         .transition(.opacity)
                 }
                 .frame(height: 720, alignment: .top)
+                // Centre the text under the logo on the Duo, at the height
+                // the safe area gives it.
+                .onDuo { $0.frame(maxWidth: .infinity).ignoresSafeArea(edges: .horizontal) }
                 .animation(reduceMotion ? nil : .easeInOut(duration: 0.35), value: statusText)
             }
         }
