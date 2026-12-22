@@ -25,6 +25,7 @@ methods = '\n'.join(method(marker) for marker in [
     '    func stopSession(', '    func reportProgress(',
     '    func adoptSession(', '    private static func usableResumePosition(',
     '    private func initialVersion(', '    func adoptJellyfinPlayback('])
+completions = method('    final class ProgressCompletions {')
 
 # Keep the production request/route types and decision policy alongside both
 # start overloads. The harness bypasses only the preparation cache, so lifecycle
@@ -182,7 +183,11 @@ typealias EmbyAdapter = JellyfinAdapter
 actor Bridge {
     var progressWriteTail: Task<PlaybackProgressReportResult, Never>?
     let logger = Logger()
-    var sessionId: String?
+    var sessionId: String? {
+        didSet { if sessionId != oldValue { progressCompletions = ProgressCompletions() } }
+    }
+    PRODUCTION_COMPLETIONS
+    var progressCompletions = ProgressCompletions()
     var currentSession: PlaybackSessionResponse?
     var activeProtocolV3: String?
     struct Pending { let priorSessionId: String? }
@@ -209,9 +214,12 @@ actor Bridge {
     func emitProtocolV3Event(active: String, sessionId: String, event: String, classification: String?, fallbackReason: String?, diagnostics: [String: String]) async {}
     static func isPlaybackSessionMissing(_ error: Error) -> Bool { false }
     func writeSiloProgress(sessionId: String, position: Double, isPaused: Bool) async -> PlaybackProgressReportResult { .transientFailure }
-    func writeCompletion(after result: PlaybackProgressReportResult, contentId: String?, playback: EmbyPlayback?) async -> PlaybackProgressReportResult { result }
-    func writeJellyfinCompletion(after result: PlaybackProgressReportResult, contentId: String?, playback: JellyfinPlayback?) async -> PlaybackProgressReportResult {
-        if contentId != nil, let playback { await MainActor.run { playback.probe.completionCount += 1 } }
+    func writeCompletion(after result: PlaybackProgressReportResult, contentId: String?, playback: EmbyPlayback?, completions: ProgressCompletions? = nil) async -> PlaybackProgressReportResult { result }
+    func writeJellyfinCompletion(after result: PlaybackProgressReportResult, contentId: String?, playback: JellyfinPlayback?, completions: ProgressCompletions? = nil) async -> PlaybackProgressReportResult {
+        if let contentId, let playback {
+            await MainActor.run { playback.probe.completionCount += 1 }
+            completions?.contentIds.insert(contentId)
+        }
         return result
     }
 }
@@ -371,6 +379,7 @@ actor Bridge {
 
 swift = (((player / 'DeviceHandoffRecord.swift').read_text() + '\n' + policy + swift)
          .replace('PRODUCTION_START_TYPES', start_types)
+         .replace('PRODUCTION_COMPLETIONS', completions)
          .replace('PRODUCTION_STATE', state)
          .replace('PRODUCTION_METHODS', methods))
 (root / 'scratch').mkdir(exist_ok=True)
