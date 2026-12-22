@@ -1404,7 +1404,7 @@ Sharp artwork stays fixed on screen while the page scrolls over it.
 In landscape the hero fills the screen; in portrait it ends about three quarters down so the seasons and the first row show.
 The logo, a heading (Movie, or Series and the season count, then genres and the outlined age rating; season pages show the episode count and genres), the synopsis, the credit and a technical row (year, runtime, the shown edition when there's more than one, quality badges such as 4K, DV P8.1 and CC, and the TMDb score) sit at the bottom left.
 For an episode, the technical row shows the abbreviated air date in place of the year when available.
-Below them, a solid white Play sits beside icon-only circles for Audio and Subtitles (plus Version when there's a choice), Watchlist, Download and More.
+Below them, a glass Play sits beside icon-only glass circles for Audio and Subtitles (plus Version when there's a choice), Watchlist, Download and More.
 More holds Favourite and the Watched actions, plus Start Over on movies and episodes with progress, and Shuffle first on a series.
 A blurred, darkened copy of the same fixed artwork eases in from just above the seasons, or the first supporting row, and is opaque just below them.
 It slides up over the sharp artwork as the page scrolls and covers the whole screen once its soft edge has passed the top.
