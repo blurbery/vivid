@@ -54,6 +54,15 @@ final class VividMPVPlayer: NSObject, ObservableObject {
     var sourceDVProfile: Int?
     var sourceVideoFormat: VideoFormat = .sdr
     var videoFormat: VideoFormat = .sdr
+    /// The kind of video playing, which picks the subtitle brightness.
+    @Published private(set) var subtitleVideoRange = SubtitleVideoRange.sdr
+
+    func setSubtitleVideoRange(_ range: SubtitleVideoRange) {
+        guard range != subtitleVideoRange else { return }
+        subtitleVideoRange = range
+        refreshSubtitleStyle()
+    }
+
     /// The picture's size with its pixel aspect ratio applied (mpv's `dw`
     /// and `dh`), so an anamorphic video has its shown shape.
     var sourceDisplaySize: CGSize?
@@ -108,6 +117,9 @@ final class VividMPVPlayer: NSObject, ObservableObject {
                                appearance: SubtitleAppearance?, subtitleDelay: Double) {
         (appliedAudioEnhancement, audioDelayMs, subtitleAppearance, subtitleDelaySeconds)
     }
+
+    /// The subtitle style last sent to Lucid, for tests.
+    var debugSubtitleStyle: [String: String] { subtitleStyleOptions }
     #endif
 
     // MARK: One load

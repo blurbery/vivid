@@ -11,7 +11,8 @@ import XCTest
 /// presentation only: every setting has to keep its storage key, scope,
 /// default and value, and stay reachable from a Settings screen on the
 /// platforms that have it today. This suite is the lock. `FrozenSettings.all`
-/// lists the 129 behaviours of the Settings inventory taken at `ab82921ee`,
+/// lists the 129 behaviours of the Settings inventory taken at `ab82921ee`
+/// and SDR, HDR and Dolby Vision Brightness (S16 to S18), added since,
 /// and the tests below fail when a redesign change breaks one of them:
 ///
 /// 1. A storage key is no longer declared in the file that owns it.
@@ -55,11 +56,11 @@ final class SettingsContractManifestTests: XCTestCase {
 
     func testTheManifestListsEveryInventoryBehaviourOnce() {
         let ids = FrozenSettings.all.map(\.id)
-        XCTAssertEqual(ids.count, 129)
+        XCTAssertEqual(ids.count, 132)
         XCTAssertEqual(Set(ids).count, ids.count, "An inventory ID is listed twice")
         let groups = Dictionary(grouping: ids) { String($0.prefix { $0.isLetter }) }.mapValues(\.count)
         XCTAssertEqual(groups, ["O": 2, "A": 13, "R": 9, "G": 8, "H": 10, "N": 5, "D": 7, "P": 19,
-                                "S": 15, "V": 17, "I": 11, "M": 1, "X": 6, "B": 6])
+                                "S": 18, "V": 17, "I": 11, "M": 1, "X": 6, "B": 6])
         for setting in FrozenSettings.all where setting.home != .retired {
             XCTAssertEqual(setting.touch.isEmpty, setting.platforms == .appleTV, "\(setting.id): touch homes don't match its platforms")
             XCTAssertEqual(setting.appleTV.isEmpty, setting.platforms == .touch, "\(setting.id): Apple TV homes don't match its platforms")
@@ -387,6 +388,9 @@ private extension SettingsContractManifestTests {
             PlayerProbe("S7", "player.subtitleUsesDeviceAppearanceOverride", \.subtitleUsesDeviceAppearanceOverride, default: false, change: true, stored: true as NSNumber),
             PlayerProbe("S9 to S14", "player.subtitleAppearance", \.subtitleAppearance, default: .default, change: appearance,
                         stored: appearance.jsonString as NSString),
+            PlayerProbe("S16", "player.subtitleSDRBrightness", \.subtitleSDRBrightness, default: 100, change: 60, stored: 60 as NSNumber),
+            PlayerProbe("S17", "player.subtitleHDRBrightness", \.subtitleHDRBrightness, default: 100, change: 60, stored: 60 as NSNumber),
+            PlayerProbe("S18", "player.subtitleDolbyVisionBrightness", \.subtitleDolbyVisionBrightness, default: 100, change: 60, stored: 60 as NSNumber),
             PlayerProbe("V2", "player.playbackSpeed", \.playbackSpeed, default: 1.0, change: 1.5, stored: 1.5 as NSNumber),
             PlayerProbe("V3", "player.videoGravity", \.videoGravity, default: .fit, change: .fill, stored: "fill" as NSString),
             PlayerProbe("V4", "player.playerOrientationMode", \.playerOrientationMode, default: .landscapeLocked, change: .rotateFreely,
@@ -911,6 +915,15 @@ enum FrozenSettings {
         .init("S15", "Reset Custom Appearance", .appleTV, scope: "P", default: "only while editing",
               keys: [],
               touch: [], appleTV: [#""Reset Custom Appearance?""#], home: .settings),
+        .init("S16", "SDR Brightness", .both, scope: "P", default: "100",
+              keys: [("player.subtitleSDRBrightness", "Screens/Player/PlayerSettings.swift")],
+              touch: [#"\.subtitleSDRBrightness"#], appleTV: [#"\.subtitleSDRBrightness"#], home: .settings),
+        .init("S17", "HDR Brightness", .both, scope: "P", default: "100",
+              keys: [("player.subtitleHDRBrightness", "Screens/Player/PlayerSettings.swift")],
+              touch: [#"\.subtitleHDRBrightness"#], appleTV: [#"\.subtitleHDRBrightness"#], home: .settings),
+        .init("S18", "Dolby Vision Brightness", .both, scope: "P", default: "100",
+              keys: [("player.subtitleDolbyVisionBrightness", "Screens/Player/PlayerSettings.swift")],
+              touch: [#"\.subtitleDolbyVisionBrightness"#], appleTV: [#"\.subtitleDolbyVisionBrightness"#], home: .settings),
         .init("V1", "Quality for this stream", .both, scope: "Session", default: "playback selection",
               keys: [],
               touch: ["viewModel.switchQuality("], appleTV: [#"TVPlayerHUDPanes.swift::title: "Quality""#], home: .elsewhere),

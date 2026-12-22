@@ -59,6 +59,11 @@ struct SubtitleAppearancePreview: View {
         .accessibilityValue(Text(line))
     }
 
+    /// Shows HDR Brightness too, as the line would look over HDR video.
+    private var style: VividSubtitleRenderStyle {
+        VividSubtitleRenderStyle(appearance: appearance, range: .hdr)
+    }
+
     private var alignment: Alignment {
         switch appearance.position {
         case .top: return .top
@@ -77,7 +82,7 @@ struct SubtitleAppearancePreview: View {
         let systemEdge = appearance.systemTextEdgeStyle
         let hasOutline = appearance.textOutline || appearance.backgroundStyle == .outline
             || systemEdge == .uniform
-        let outlineColor = hasOutline ? Color(hex: appearance.textOutlineColor) : .clear
+        let outlineColor = hasOutline ? color(style.outlineColor) : .clear
         // Four hard shadows, one per diagonal, approximate the cue overlay's
         // uniform outline; a soft radius would read as a glow. The 1 to 2
         // point clamp is set for the 1080-line playfield, so it takes the
@@ -87,7 +92,7 @@ struct SubtitleAppearancePreview: View {
             max(1, min(2, Double(playfieldFontSize) * 0.03))
         ) * Self.fontScale
 
-        let raisedColor = systemEdge == .raised ? Color.white.opacity(0.8) : .clear
+        let raisedColor = systemEdge == .raised ? color(style.raisedEdgeColor).opacity(0.8) : .clear
         let depressedColor = systemEdge == .depressed ? Color.black.opacity(0.9) : .clear
         let dropShadowColor = systemEdge == .dropShadow
             || appearance.backgroundStyle == .shadow ? Color.black.opacity(0.85) : .clear
@@ -96,7 +101,7 @@ struct SubtitleAppearancePreview: View {
             .font(sampleFont)
             .multilineTextAlignment(.center)
             .foregroundStyle(
-                Color(hex: appearance.fontColor)
+                color(style.foreground)
                     .opacity(Double(appearance.fontOpacity) / 100)
             )
             .shadow(color: outlineColor, radius: 0, x: outlineOffset, y: outlineOffset)
@@ -111,7 +116,7 @@ struct SubtitleAppearancePreview: View {
             .background {
                 if appearance.backgroundStyle == .box {
                     RoundedRectangle(cornerRadius: 4, style: .continuous)
-                        .fill(Color(hex: appearance.backgroundColor)
+                        .fill(color(style.boxColor)
                             .opacity(Double(appearance.backgroundOpacity) / 100))
                 }
             }
@@ -125,7 +130,7 @@ struct SubtitleAppearancePreview: View {
                 style: .continuous
             )
             .fill(
-                Color(hex: appearance.captionWindowColor)
+                color(style.windowColor)
                     .opacity(Double(appearance.captionWindowOpacity) / 100)
             )
         }
@@ -135,7 +140,11 @@ struct SubtitleAppearancePreview: View {
     /// the preview's own downscale. Shared styling formulas are calibrated
     /// against this, not against `sampleFontSize`.
     private var playfieldFontSize: CGFloat {
-        VividSubtitleRenderStyle(appearance: appearance).fontSizeAt1080Lines
+        style.fontSizeAt1080Lines
+    }
+
+    private func color(_ rgb: VividSubtitleRenderStyle.RGB) -> Color {
+        Color(.sRGB, red: rgb.red, green: rgb.green, blue: rgb.blue)
     }
 
     private var sampleFontSize: CGFloat {

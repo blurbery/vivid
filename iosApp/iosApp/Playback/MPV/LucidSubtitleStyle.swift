@@ -58,8 +58,14 @@ enum LucidSubtitleStyle {
 
     private static let scale = 720.0 / 1080.0
 
-    static func options(_ value: SubtitleAppearance, geometry: Geometry? = nil, face: Face? = nil) -> [String: String] {
-        let style = VividSubtitleRenderStyle(appearance: value)
+    static func options(_ value: SubtitleAppearance, geometry: Geometry? = nil, face: Face? = nil,
+                        range: SubtitleVideoRange = .sdr) -> [String: String] {
+        // The engine dims everything it draws, ASS and image subtitles
+        // included, so the colours here stay at full brightness.
+        let brightness = value.sanitized().brightness(for: range)
+        var value = value
+        value.sdrBrightness = 100
+        let style = VividSubtitleRenderStyle(appearance: value, range: .sdr)
         let face = face ?? Self.face(for: style.fontFamily)
         // The overlay's minimum sizes are points on screen, so they only
         // matter on a small picture, such as an iPhone's.
@@ -116,7 +122,8 @@ enum LucidSubtitleStyle {
             "sub-outline-size": number(outline),
             "sub-shadow-offset": number(shadow),
             "sub-margin-x": String(assMargin(marginX)),
-            "sub-scale-with-window": "no", "sub-use-margins": "no"
+            "sub-scale-with-window": "no", "sub-use-margins": "no",
+            "avfoundation-sub-brightness": String(brightness)
         ]
         // The overlay places the box, or the text without one, 8% in from
         // the edge (27% up for Lower Third); a secondary subtitle sits 17%

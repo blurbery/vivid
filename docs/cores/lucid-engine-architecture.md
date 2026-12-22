@@ -428,6 +428,8 @@ flowchart LR
 - **Styling.**
   The adapter writes the `sub-*` options for Vivid's appearance and delay settings, and keeps authored ASS styles (`sub-ass-override=no`; engine 1.7).
   `LucidSubtitleStyle` works the options out from the overlay's own drawing, so an embedded text track and an external file look the same: the same size (libass sizes a face by its line height, so the size is scaled by the face's usWinAscent and usWinDescent), place, wrap width, box padding, outline and edges. libass can't load Apple's SF, so bold Helvetica Neue, Times New Roman and Menlo stand in for the overlay's semibold system fonts, and `sub-font` is also the face libass falls back to for authored ASS whose fonts are missing.
+  Those colours are sent undimmed.
+  The viewer's SDR, HDR or Dolby Vision Brightness, whichever matches the output format, goes in `avfoundation-sub-brightness` (a percentage, 100 by default), and the engine darkens everything it draws by it once, authored ASS and image-based subtitles included, without changing opacity.
   What libass can't draw stays different: rounded box and window corners, the soft drop shadow (a hard one stands in), an edge or shadow on the glyphs together with a box, separate horizontal and vertical box padding, the overlay's line breaks (libass balances lines and keeps its wrap style while `sub-ass-override=no`), a secondary subtitle with Top position, which libass draws in the primary's place, and text after a bold span in an embedded SubRip or WebVTT track, which comes out in the regular weight because FFmpeg closes the span with `\b0`.
   As in the overlay, a secondary subtitle sits a fixed 17% up (36% with Lower Third), so a primary of two lines or more can overlap it.
 

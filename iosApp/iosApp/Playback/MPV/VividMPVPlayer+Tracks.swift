@@ -108,7 +108,7 @@ extension VividMPVPlayer {
         secondarySubtitleDelaySeconds = Double(secondaryDelayMilliseconds ?? delayMilliseconds) / 1000
         subtitleAppearance = appearance
         subtitleGeometry = currentSubtitleGeometry
-        subtitleStyleOptions = LucidSubtitleStyle.options(appearance, geometry: subtitleGeometry)
+        subtitleStyleOptions = LucidSubtitleStyle.options(appearance, geometry: subtitleGeometry, range: subtitleVideoRange)
         for (name, value) in subtitleStyleOptions {
             core?.setProperty(name, value: value)
         }
@@ -359,11 +359,16 @@ extension VividMPVPlayer {
     /// minimum sizes are points on screen, so on a small picture the same
     /// appearance needs larger values.
     func refreshSubtitleGeometry() {
-        guard let appearance = subtitleAppearance else { return }
         let geometry = currentSubtitleGeometry
-        guard geometry != subtitleGeometry else { return }
+        guard subtitleAppearance != nil, geometry != subtitleGeometry else { return }
         subtitleGeometry = geometry
-        let options = LucidSubtitleStyle.options(appearance, geometry: geometry)
+        refreshSubtitleStyle()
+    }
+
+    /// Sends the style keys that differ from the ones last sent.
+    func refreshSubtitleStyle() {
+        guard let appearance = subtitleAppearance else { return }
+        let options = LucidSubtitleStyle.options(appearance, geometry: subtitleGeometry, range: subtitleVideoRange)
         for (name, value) in options where subtitleStyleOptions[name] != value {
             core?.setProperty(name, value: value)
         }

@@ -692,6 +692,10 @@ Before anything is picked, the detail page's Subtitles control shows what playba
 The control shows for every file, including one without subtitles, where it reads "Auto: Off" (or "Off") and still offers OpenSubtitles search.
 On every device, Show Forced Subtitles is greyed out while Behaviour is Off.
 With Use Device Settings on, the subtitle style comes from Accessibility, including the caption font chosen there (Apple's default system caption font uses Vivid's sans-serif), and the Apple TV player's Appearance dialog keeps its style rows greyed out until Use Device Settings is turned off.
+SDR, HDR and Dolby Vision Brightness (Settings → Subtitles → Appearance, all 100% by default) dim subtitles for screens where their white glares beside a dark picture.
+HDR covers HDR10, HDR10+ and HLG, and a Dolby Vision file uses the Dolby Vision level even on a screen that shows it as HDR10.
+They darken the colours without making the text see-through, and are saved per profile on the device.
+They apply to every subtitle Vivid draws, including image-based ones (PGS and VobSub) and styled ASS, which otherwise keep their own look.
 Choosing an embedded track, a server subtitle file or Off, in the player or on the detail page before playing, applies to that viewing, including next episodes that play on, and leaves the Subtitles settings unchanged.
 An OpenSubtitles file stays with its own title.
 With Show Subtitles on Skip Back on in Settings → Subtitles (the default), skipping back up to a minute while subtitles are off shows them until two seconds after playback is back where the skip started, then turns them off again.

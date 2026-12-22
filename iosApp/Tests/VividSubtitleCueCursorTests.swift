@@ -272,6 +272,35 @@ final class VividSubtitleCueCursorTests: XCTestCase {
         XCTAssertEqual(texts(engine.subtitleCues), ["Late"])
     }
 
+    /// The brightness follows the video that's playing: Lucid is sent
+    /// HDR's when it turns out to be HDR, and SDR's again afterwards.
+    /// (Dolby Vision needs a running core to be recognised, so
+    /// `LucidSubtitleStyleTests` covers its brightness.)
+    func testSubtitleBrightnessFollowsTheVideoFormat() {
+        let engine = VividEngine()
+        defer { engine.stop() }
+        var appearance = SubtitleAppearance.default
+        appearance.hdrBrightness = 60
+        appearance.sdrBrightness = 80
+        appearance.dolbyVisionBrightness = 40
+        engine.applySubtitleSettings(appearance: appearance, delayMilliseconds: 0)
+        XCTAssertEqual(engine.debugSubtitleStyle["avfoundation-sub-brightness"], "80")
+        for (gamma, isHDR) in [("pq", true), ("bt.1886", false), ("hlg", true)] {
+            engine.debugReceiveProperty("video-out-params", value: ["gamma": gamma])
+            XCTAssertEqual(engine.subtitleVideoRange, isHDR ? .hdr : .sdr, gamma)
+            XCTAssertEqual(engine.debugSubtitleStyle["avfoundation-sub-brightness"], isHDR ? "60" : "80", gamma)
+            XCTAssertEqual(engine.debugSubtitleStyle["sub-color"], "#FFFFFFFF", gamma)
+        }
+        // Going to the background takes the video output away. The level stays,
+        // so the first subtitle on the way back isn't at SDR's.
+        engine.debugReceiveProperty("video-out-params", value: nil)
+        XCTAssertEqual(engine.subtitleVideoRange, .hdr)
+        XCTAssertEqual(engine.debugSubtitleStyle["avfoundation-sub-brightness"], "60")
+        XCTAssertEqual(SubtitleVideoRange(.dolbyVision), .dolbyVision)
+        engine.stop()
+        XCTAssertEqual(engine.subtitleVideoRange, .sdr)
+    }
+
     /// A file that can't be fetched says so and can be forgotten, so adding
     /// it again fetches it again. A file that loaded stays.
     func testFailedFileIsReportedAndCanBeAddedAgain() async throws {

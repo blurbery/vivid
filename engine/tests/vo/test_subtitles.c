@@ -585,8 +585,184 @@ static void test_part_rules(void)
     avf_subs_destroy(s);
 }
 
+// ---- brightness ---------------------------------------------------------------
+
+// The canvas a brightness of pct makes of a finished one: every colour byte
+// (c * pct + 50) / 100, every alpha byte (the fourth) as it was. Holds for the
+// BGRA canvas and the RGBA snapshot.
+static void dim_reference(uint8_t *px, int pct)
+{
+    for (int i = 0; i < CW * CH * 4; i++) {
+        if (i % 4 != 3)
+            px[i] = (uint8_t)((px[i] * pct + 50) / 100);
+    }
+}
+
+// The snapshot's own pixels, CW x CH RGBA, without going through a context.
+static uint8_t *image_pixels(CGImageRef img)
+{
+    uint8_t *px = calloc((size_t)CW * CH * 4, 1);
+    CFDataRef data = img ? CGDataProviderCopyData(CGImageGetDataProvider(img)) : NULL;
+    if (data) {
+        size_t stride = CGImageGetBytesPerRow(img);
+        for (int y = 0; y < CH; y++)
+            memcpy(px + y * CW * 4, CFDataGetBytePtr(data) + y * stride, CW * 4);
+        CFRelease(data);
+    }
+    return px;
+}
+
+static uint8_t *snapshot_pixels(struct avf_subs *s)
+{
+    struct avf_overlay ov = {0};
+    avf_subs_overlay(s, &ov);
+    CHECK(ov.image, "no snapshot");
+    return image_pixels(ov.image);
+}
+
+static bool any_colour(const uint8_t *px)
+{
+    for (int i = 0; i < CW * CH * 4; i++) {
+        if (i % 4 != 3 && px[i])
+            return true;
+    }
+    return false;
+}
+
+static void test_brightness_formula(void)
+{
+    static const int percents[] = { 0, 1, 40, 60, 73, 99, 100 };
+    static const struct { const char *name; int fmt; bool scaled; } kinds[] = {
+        { "brightness-libass", SUBBITMAP_LIBASS, false },
+        { "brightness-bgra", SUBBITMAP_BGRA, false },
+        { "brightness-coregraphics-libass", SUBBITMAP_LIBASS, true },
+        { "brightness-coregraphics-bgra", SUBBITMAP_BGRA, true },
+    };
+    struct avf_rng rng = { 7007 };
+    for (int k = 0; k < 4; k++) {
+        for (int i = 0; i < 7; i++) {
+            CASE(kinds[k].name);
+            // Two objects that overlap: dimmed once, after both are blended.
+            struct object a, b;
+            make_object(&a, &rng, 0, kinds[k].fmt, 4, kinds[k].scaled, 1);
+            make_object(&b, &rng, 1, kinds[k].fmt, 3, kinds[k].scaled, 2);
+            b.parts[0].x = a.parts[0].x + 2;
+            b.parts[0].y = a.parts[0].y + 1;
+            struct object *objs[2] = { &a, &b };
+            struct sub_bitmaps *items[2] = { &a.imgs, &b.imgs };
+            struct sub_bitmap_list list = make_list(items, 2);
+            struct avf_irect box;
+            uint8_t *want = reference_direct(objs, 2, &box);
+            if (kinds[k].scaled) {
+                free(want);
+                want = reference_cg(objs, 2);
+            }
+            CHECK(any_colour(want), "the vector draws nothing");
+
+            // The full-brightness snapshot, from an output never told a value.
+            struct avf_subs *full = avf_subs_create(NULL);
+            avf_subs_render(full, &list, CW, CH, true);
+            CHECK(canvas_equals(cached_buffer(full), want), "default is not full brightness");
+            uint8_t *want_image = snapshot_pixels(full);
+            avf_subs_destroy(full);
+
+            struct avf_subs *s = avf_subs_create(NULL);
+            CHECK(!avf_subs_set_brightness(s, percents[i]), "redraw without a subtitle");
+            avf_subs_render(s, &list, CW, CH, true);
+            dim_reference(want, percents[i]);
+            dim_reference(want_image, percents[i]);
+            CHECK(canvas_equals(cached_buffer(s), want), "canvas at %d%%", percents[i]);
+            uint8_t *image = snapshot_pixels(s);
+            CHECK(!memcmp(image, want_image, CW * CH * 4), "snapshot at %d%%", percents[i]);
+            CHECK(same_box(avf_subs_bbox(s), box), "bounding box changed");
+            avf_subs_destroy(s);
+            free(image);
+            free(want_image);
+            free(want);
+            free_object(&a);
+            free_object(&b);
+        }
+    }
+}
+
+static void test_brightness_change(void)
+{
+    struct avf_rng rng = { 8008 };
+    for (int composite = 0; composite < 2; composite++) {
+        CASE(composite ? "brightness-change-composite" : "brightness-change-separate");
+        struct avf_subs *s = avf_subs_create(NULL);
+        struct object a;
+        make_object(&a, &rng, 0, SUBBITMAP_LIBASS, 4, false, 5);
+        struct sub_bitmaps *items[1] = { &a.imgs };
+        struct sub_bitmap_list list = make_list(items, 1);
+        struct object *objs[1] = { &a };
+        struct avf_irect box;
+        uint8_t *drawn = reference_direct(objs, 1, &box);
+        avf_subs_render(s, &list, CW, CH, composite);
+        avf_subs_sample_enqueued(s);
+        uint8_t *image = composite ? snapshot_pixels(s) : NULL;
+        // The canvas the layer may still be showing.
+        CVPixelBufferRef shown = CVPixelBufferRetain(cached_buffer(s));
+
+        // The same objects at each new value: drawn again from scratch, so
+        // 60 after 80 is 60% of the original, and 100 is the original.
+        static const int steps[] = { 60, 80, 60, 100 };
+        for (int i = 0; i < 4; i++) {
+            unsigned renders = avf_subs_perf(s)->renders;
+            CHECK(avf_subs_set_brightness(s, steps[i]), "no redraw for a visible cue");
+            CHECK(cached_buffer(s) && avf_subs_present(s) && !avf_subs_pending(s),
+                  "a new value touched the cache");
+            avf_subs_render(s, &list, CW, CH, composite);
+            CHECK(avf_subs_perf(s)->renders == renders + 1, "%d%% not rendered", steps[i]);
+            CHECK(avf_subs_pending(s) == !composite, "pending sample at %d%%", steps[i]);
+            uint8_t *want = malloc(CW * CH * 4);
+            memcpy(want, drawn, CW * CH * 4);
+            dim_reference(want, steps[i]);
+            CHECK(canvas_equals(cached_buffer(s), want), "canvas at %d%%", steps[i]);
+            if (composite) {
+                uint8_t *now = snapshot_pixels(s);
+                memcpy(want, image, CW * CH * 4);
+                dim_reference(want, steps[i]);
+                CHECK(!memcmp(now, want, CW * CH * 4), "snapshot at %d%%", steps[i]);
+                free(now);
+            }
+            free(want);
+
+            // The same value again: nothing to do.
+            avf_subs_sample_enqueued(s);
+            CHECK(!avf_subs_set_brightness(s, steps[i]), "an unchanged value asked for a redraw");
+            avf_subs_render(s, &list, CW, CH, composite);
+            CHECK(avf_subs_perf(s)->renders == renders + 1 && !avf_subs_pending(s),
+                  "an unchanged value rendered again");
+            CHECK(canvas_equals(shown, drawn), "the canvas on screen was written");
+        }
+        CVPixelBufferRelease(shown);
+
+        // The value outlives a cleared cache, and a cue that has ended needs
+        // neither a redraw nor a sample.
+        avf_subs_set_brightness(s, 40);
+        avf_subs_clear(s);
+        avf_subs_render(s, &list, CW, CH, composite);
+        dim_reference(drawn, 40);
+        CHECK(canvas_equals(cached_buffer(s), drawn), "value lost with the cache");
+        struct sub_bitmap_list empty = make_list(NULL, 0);
+        avf_subs_render(s, &empty, CW, CH, composite);
+        avf_subs_sample_enqueued(s);
+        CHECK(!avf_subs_set_brightness(s, 70), "redraw for a cue that has ended");
+        avf_subs_render(s, &empty, CW, CH, composite);
+        CHECK(!avf_subs_present(s) && !avf_subs_pending(s), "an ended cue came back");
+
+        free(image);
+        free(drawn);
+        free_object(&a);
+        avf_subs_destroy(s);
+    }
+}
+
 void avf_test_subtitles(void)
 {
+    test_brightness_formula();
+    test_brightness_change();
     test_several_objects();
     test_cg_path();
     test_dirty_tracking();

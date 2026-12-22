@@ -89,6 +89,8 @@ extension SettingsView {
     struct SubtitleAppearancePage: View {
         let model: SettingsViewModel
         @State private var opacityDraft: Double?
+        /// The sample shows the brightness changed last, HDR to begin with.
+        @State private var previewedRange = SubtitleVideoRange.hdr
 
         private var appearance: SubtitleAppearance { model.subtitleAppearance }
         private var usesBox: Bool { appearance.backgroundStyle == .box }
@@ -99,6 +101,7 @@ extension SettingsView {
             if model.editsAppearance, usesBox, let opacityDraft {
                 sample.backgroundOpacity = Int(opacityDraft.rounded(.down))
             }
+            sample.hdrBrightness = sample.brightness(for: previewedRange)
             return sample
         }
 
@@ -112,6 +115,11 @@ extension SettingsView {
                     .subtitleDisabled(model.followsDeviceCaptions)
                     .homeSettingsRow()
                 }
+                HomeSettingsGroup(footer: String(localized: "Dims subtitles to suit each kind of video.")) {
+                    brightnessMenu("SDR Brightness", \.subtitleSDRBrightness, .sdr)
+                    brightnessMenu("HDR Brightness", \.subtitleHDRBrightness, .hdr, divided: true)
+                    brightnessMenu("Dolby Vision Brightness", \.subtitleDolbyVisionBrightness, .dolbyVision, divided: true)
+                }
                 textSection
                 backgroundSection
                 HomeSettingsGroup(heading: PhoneSettingsSectionHeader("Position"), footer: HomeSettingsCopy.local) {
@@ -122,6 +130,20 @@ extension SettingsView {
                 }
             }
             .subtitleFilm(model, preview: preview)
+        }
+
+        /// These follow the screen, not the style, so they also apply to the
+        /// default appearance and the device's.
+        private func brightnessMenu(_ title: LocalizedStringKey, _ value: ReferenceWritableKeyPath<SettingsViewModel, Int>,
+                                    _ range: SubtitleVideoRange, divided: Bool = false) -> some View {
+            SubtitleMenu(title: title, divided: divided, selection: Binding(get: { model[keyPath: value] }, set: {
+                previewedRange = range
+                model[keyPath: value] = $0
+            })) {
+                ForEach(SubtitleAppearance.brightnessLevels, id: \.self) {
+                    Text(verbatim: SubtitleAppearance.brightnessLabel($0)).tag($0)
+                }
+            }
         }
 
         private var textSection: some View {
