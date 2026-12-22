@@ -98,7 +98,8 @@ App Store Connect is configured for iOS and tvOS TestFlight, but Apple signing a
   Preserve legal wording and vendored fixture payloads.
 - Keep the project disclosure in the README: "**Yes, Vivid is built with AI.**
   AI coding tools, mainly Claude Code, write most of the code.
-  I decide what goes into the app, design every screen, review the changes and test it on Apple TV, iPhone and iPad.
+  I decide what goes into the app, design every screen and test it on Apple TV, iPhone and iPad.
+  I read over some of the code but not every line, so the checks matter.
   Pull requests run automated tests and usually get a CodeRabbit review, and each one says which AI tool was used."
   Describe human direction and actual device testing accurately.
 - Treat Silo, Emby and Jellyfin as server providers, not Vivid branding.

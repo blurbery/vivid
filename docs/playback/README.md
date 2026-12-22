@@ -422,7 +422,8 @@ A debug launch argument (`-VividPrismPreviewParticipants 3`) shows the session i
 With it, the chip and the More rows were checked on iOS 27.2 simulators: the iPhone Duo's cover screen in portrait and its inner screen in landscape, and an iPad Pro 13-inch.
 Without a FaceTime call, Watch with Prism opened Apple's SharePlay sheet, which the simulator then closed because it has no people picker.
 The half-folded deck (it shares the time row and the More popover), the iPhone 18 Pro and the Apple TV layout and focus weren't looked at on screen.
-A real SharePlay session needs physical devices in a FaceTime call, which the simulator can't make, so the sync between devices hasn't been tried on hardware yet.
+A real SharePlay session needs physical devices in a FaceTime call, which the simulator can't make, so the sync between devices can't be checked there.
+On 22 December 2026, blurbery reported having used it with no issues; the devices, system versions and servers weren't recorded, and the timing between devices hasn't been measured.
 
 ## Quality controls
 
