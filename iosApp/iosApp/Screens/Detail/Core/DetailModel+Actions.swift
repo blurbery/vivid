@@ -88,6 +88,8 @@ extension ItemDetailViewModel {
         // before it can't undo it. A rail that was empty and waiting for
         // that request is reloaded once the write ends.
         let waitingSeasonNumber = isLoadingEpisodes ? (selectedSeason?.seasonNumber ?? detail?.seasonNumber) : nil
+        let interruptedList = initialSeasonList
+        initialSeasonList = nil
         localChangeTurn += 1
         watchedWriteTurn += 1
         episodeTurn += 1
@@ -101,13 +103,15 @@ extension ItemDetailViewModel {
         isWatchedWritePending = true
 
         let snapshotDetailId = detail?.contentId
+        let snapshotUserData = detail?.userData
         let snapshotEpisodes = episodes
         let snapshotPages = episodesBySeason
         let snapshotSeasons = seasons
         let snapshotSelectedSeason = selectedSeason
         let snapshotIsWatched = isWatched
 
-        let seriesWide = target == seriesIdInUse || (detail?.type == "series" && detail?.contentId == target)
+        let seriesWide = target == seriesIdInUse || target == detail?.seriesId
+            || (detail?.type == "series" && detail?.contentId == target)
         let targetSeasonNumber: Int?
         if let season = seasons.first(where: { $0.contentId == target }) {
             targetSeasonNumber = season.seasonNumber
@@ -148,18 +152,34 @@ extension ItemDetailViewModel {
             selectedSeason = updated
         }
 
-        if target == detail?.contentId || seriesWide {
+        let coversEpisode = detail?.type == "episode" && targetSeasonNumber != nil
+            && detail?.seasonNumber == targetSeasonNumber
+        pendingWriteCoversLeaf = false
+        if target == detail?.contentId || seriesWide || coversEpisode {
             isWatched = played
-        } else if detail?.type == "episode", let targetSeasonNumber, detail?.seasonNumber == targetSeasonNumber {
-            // The episode page's own season was written.
-            isWatched = played
+            if let item = detail, Self.isLeaf(item) {
+                detail?.userData = Self.markedUserData(item.userData, played: played)
+                pendingWriteCoversLeaf = true
+            }
+        } else if detail?.type == "season", let season = selectedSeason,
+                  season.seasonNumber == detail?.seasonNumber, !episodes.isEmpty,
+                  episodes.count >= season.episodeCount {
+            isWatched = season.userData?.played == true
         } else if detail?.type == "series", !seasons.isEmpty {
             isWatched = seasons.allSatisfy { $0.userData?.played == true }
         }
 
+        // Read before the await: a later write can change it.
+        let coversLeaf = pendingWriteCoversLeaf
         let succeeded: Bool
         do {
-            try await VividAPI.shared.setWatched(contentId: target, played: played)
+            let seriesId = seriesWide ? target : (targetSeasonNumber == nil ? nil : seriesIdInUse ?? detail?.seriesId)
+            let change = ItemDetailRequests.WatchedTarget(
+                contentId: target, seriesId: seriesId, seasonNumber: targetSeasonNumber
+            )
+            try await requests.setWatched(change, played)
+            successfulWatchedTurn = watchedWriteTurn
+            if coversLeaf { successfulLeafWatchedTurn = watchedWriteTurn }
             dropStaleCacheEntries(contentId: target, seriesId: seriesIdInUse, seasonNumber: targetSeasonNumber)
             refreshHome()
             succeeded = true
@@ -172,11 +192,35 @@ extension ItemDetailViewModel {
                 episodesBySeason = snapshotPages
                 seasons = snapshotSeasons
                 isWatched = snapshotIsWatched
+                // Only a write that changed the shown item restores it; a
+                // failed write to another episode leaves its fresh progress.
+                if coversLeaf, let item = detail, Self.isLeaf(item) {
+                    if let fresh = catalogueDuringWrite, fresh.contentId == item.contentId {
+                        detail?.userData = fresh.userData
+                        isWatched = fresh.userData?.played ?? false
+                    } else {
+                        detail?.userData = snapshotUserData
+                    }
+                    // A metadata refresh may have cached the optimistic position.
+                    ResponseCache.shared.remove(CacheKey.itemDetail(item.contentId))
+                }
             }
             succeeded = false
         }
+        catalogueDuringWrite = nil
+        pendingWriteCoversLeaf = false
         isWatchedWritePending = false
+        let reload = initialSeasonList ?? interruptedList
+        initialSeasonList = nil
 
+        if let reload, seasons.isEmpty || (reload.autoSelect && selectedSeason == nil),
+           detail?.contentId == snapshotDetailId, let seriesId = seriesIdInUse {
+            let autoSelect = reload.autoSelect && episodeTurn == writeEpisodeTurn
+            await loadSeasonList(seriesId: seriesId, autoSelect: autoSelect, pooled: false)
+            if !reload.autoSelect, detail?.contentId == snapshotDetailId, let number = detail?.seasonNumber {
+                selectedSeason = seasons.first { $0.seasonNumber == number }
+            }
+        }
         if let waitingSeasonNumber, let seriesId = seriesIdInUse, episodeTurn == writeEpisodeTurn,
            detail?.contentId == snapshotDetailId, episodes.isEmpty,
            selectedSeason == nil || selectedSeason?.seasonNumber == waitingSeasonNumber {
@@ -190,12 +234,16 @@ extension ItemDetailViewModel {
     /// Played, not in progress, back at the start.
     private nonisolated static func markedEpisode(_ episode: EpisodeListItem, played: Bool) -> EpisodeListItem {
         var marked = episode
-        var userData = marked.userData ?? LeafItemUserData(played: played)
+        marked.userData = markedUserData(episode.userData, played: played)
+        return marked
+    }
+
+    private nonisolated static func markedUserData(_ original: LeafItemUserData?, played: Bool) -> LeafItemUserData {
+        var userData = original ?? LeafItemUserData(played: played)
         userData.played = played
         userData.isInProgress = false
         userData.positionSeconds = 0
-        marked.userData = userData
-        return marked
+        return userData
     }
 
     // MARK: - Completed playback

@@ -115,15 +115,17 @@ Cast & Crew photos are 180 by 270 points.
 Detail pages keep their credit, playback-readout and action rows at fixed baselines through loading and episode changes.
 Long-pressing Play or Resume opens a native context menu: Start Over when there's something to resume, and Shuffle on a series page.
 This works on iPhone, iPad, the Duo and Apple TV.
-On iPhone and the Duo's outer screen, the row under Play holds Favourite, Watchlist, Watched, Shuffle (series only) and Download as captioned 52-point circles, 14 points apart and centred, over a hairline.
-On iPhone movie pages, including the Duo’s outer screen, Favourite, Watchlist, Watched, Download and More sit evenly spaced in one row under Play.
+On iPhone and the Duo's outer screen, the row under Play holds Favourite, Watchlist, Watched, Shuffle (series only) and Download as captioned 52-point circles over a hairline.
+On iPhone movie and episode pages whose actions include More, and on series pages, including the Duo’s outer screen, those five actions sit in one row of equal columns.
+On a movie page the order is Favourite, Watchlist, Watched, Download and More; on an episode page More comes before Download; on a series page Shuffle comes before Download.
+Other rows, such as a season page's four actions, are 14 points apart and centred.
 More opens the playback queue controls.
 On the Duo's inner screen, More stays before Download beside Play.
 If five circles cannot fit with six points between them, the controls wrap and leave room for their captions.
 When fewer than five actions are available, the standard centred row leaves no empty slot.
 Turning Favourite or Watchlist on or off gives a selection haptic, as does a movie's Watched (an episode's, series' or season's Watched is a menu); the state loading in doesn't.
 In other rows, a long caption widens its slot; when the row doesn't fit (a narrow window or long translations) the gaps close first, then the slots narrow, never below the circle, and captions scale down or, in very narrow windows, truncate.
-That applies at the default text size; once the text has grown, the row wraps instead (see [Text size](#text-size)).
+That applies at the default text size; once the text has grown, a centred row wraps instead, while the five-column row stays on one line until the accessibility sizes (see [Text size](#text-size)).
 Episode resume progress sits inside the native artwork button and moves with its focus effect.
 The button owns its focus binding, accessibility description and context actions.
 Media cards use native `.card` styling; playback readouts retain their existing equal-width icon layout.
@@ -145,6 +147,7 @@ Next Up has a top-right mini-player, bottom-left actions and no On Deck shelf on
 The mini-player is the way back to the episode: moving up from the actions puts a white ring around it and Select returns to full screen.
 Menu on Next Up closes the player.
 For an episode with another one after it, whose credits marker runs to the end of the file, Next Up opens as the credits begin, in place of Skip Credits, with a short countdown to the next episode when Auto-play is on; see [Playback](playback/README.md).
+When Next Up skips a missing episode, a line under the episode title says which one isn't available and there is no countdown, on Apple TV, iPhone and iPad; see [Playback](playback/README.md).
 
 ## iPhone and iPad layout
 
@@ -184,7 +187,7 @@ Text sets its size with `vividFont(size:weight:design:)` or a type-scale token s
 Each size, tokens included, grows along the iOS text style nearest it (11 points as Caption 2, 13 as Footnote, 15 as Subheadline, 17 as Body and so on), so small captions grow more than headings.
 Once the text is larger than the default, card and row titles on Home, the detail rails, Library and Collections take a second line instead of truncating, using `vividLineLimit(_:)`, and each rail reserves that line so its cards stay level.
 The detail page's metadata pills and the Home spotlight's pills wrap onto more lines instead of dropping pills, and the named actions under Play (Favourite, Watchlist, Watched, Download) wrap onto a second centred line when they no longer fit.
-The five movie actions under Play are an exception.
+The five-column row on iPhone movie and series pages, and on episode pages whose actions include More, is an exception: it stays on one row, with Download in its usual place.
 Their captions grow up to xLarge and long labels wrap within their columns so the first lines stay aligned.
 At accessibility sizes the actions return to the wrapping layout and captions use the usual xxxLarge limit.
 Beside Play on the iPhone Duo's inner screen each action is only its circle's width, so those captions stay at their design size.
@@ -229,7 +232,7 @@ In Search and Settings, tapping empty space in the list, dragging the list or pr
 Dragging works even when all the results fit on one screen or there are no matches.
 Clear removes the query and leaves the field ready for typing.
 Closing Search hides the keyboard as the page starts to slide down.
-While the field is empty, the profile's [recent searches](server-connections.md#recent-searches) show as a row of chips with a bin at the top of the page (wrapping onto centred lines on the iPhone Duo), where the result tabs appear once something is typed.
+While the field is empty, the profile's [recent searches](server-connections.md#recent-searches) show as chips with a bin at the top of the page, wrapping onto as many centred lines as they need on iPhone, iPhone Duo and iPad, where the result tabs appear once something is typed.
 Movie and series results open above the retained search page, as full-screen pages on iPhone and iPad.
 People whose names match show in a [People row](server-connections.md#people) above the results, under the type tabs, on the same cards and heading as a title's Cast & Crew rail, and a person opens their person page inside Search.
 On iPhone and iPad a requestable title's page is built from the same parts as a library movie's or series' page: the artwork hero with the title, the pills (year, a movie's running time or a series' seasons, and up to three genres), the age rating and TMDb score when the source sends them, the synopsis, a credit line (Directed by for a movie, Starring for a series) and a Cast & Crew rail.
@@ -341,6 +344,7 @@ On iPhone and iPad, an empty Playlists says "No playlists".
 See [Playlists](server-connections.md#playlists) for what each server is asked.
 Recommendations are not a Library section.
 A library page opens its catalogue directly, with native Sort and Filter menus and an A–Z menu at the right of the same control row.
+Choosing a letter or All sets the sort to Title A to Z, and changing the sort keeps the selected letter.
 On iPhone and iPad, when a filter leaves a library page empty, its "No items found" state offers a Reset filters button that does what Reset filters in the Filter menu does, keeping the sort and the A–Z letter.
 The library is chosen from Library's row, so the page has no library selector.
 Music and pinned library destinations are excluded from the Apple menu and its editor.
@@ -645,6 +649,8 @@ For a [tracker Silo manages](server-connections.md#trackers-a-silo-server-syncs-
 
 Every mobile download sheet works the same way on Silo, Emby and Jellyfin: Choose Version, then Quality, then the Download rows.
 Download Options for a movie or a single episode (on an episode page, Download → Download This Episode) has Choose Version on its own page with the edition, version and included media, and a Quality menu with the size per hour.
+With Version on Auto and Quality on Original, Emby and Jellyfin download the file shown in the preview and use its size for the storage warning.
+On Silo, Auto leaves the file choice to the server.
 The series download sheet and Choose Episodes have the same two controls.
 Their Choose Version page lists the versions found among the episodes' files, named like a movie's (for example "2160p · HEVC · HDR" or "1080p · H.264"), with how many episodes have each and roughly how much they'd download, after Auto (each episode uses the server's usual file).
 Episode lists don't say which HDR format a file uses, so season versions read "HDR" rather than Dolby Vision.
@@ -849,6 +855,13 @@ This does not establish complete converted-download or offline-playback coverage
 
 Series details expose Episode, Season and Series watched actions in that order. iOS uses the Watched menu; tvOS places them in the three-dot More menu.
 
+When a title has more than one edition (Theatrical, Extended, Director's Cut and so on), the Version menu lists the files under each edition (under the overview on iPhone and narrow iPad, beside Play on full-width iPad, in More on Apple TV), and the hero adds the shown edition to its facts, after the runtime.
+Series and season pages show the next-up episode's edition.
+Compact series pages put it after the year and season count.
+Season pages put it before the episode count and genres on iPhone, narrow iPad and Apple TV.
+On a full-width iPad, the edition is the only fact in the season's technical row.
+The runtime follows the chosen file when the title's files differ in length by more than a minute, when the file is a named edition, or when the title's own runtime is unknown; otherwise it's the title's runtime.
+
 Cast and crew pages use Home-sized filmography posters on iPhone and iPad (three columns on iPhone and compact iPad), the seven-across grid on Apple TV, and the shared, left-aligned title/year caption settings.
 Cached person metadata appears on reopening while fresh metadata and filmography load concurrently.
 On iOS, iPadOS and tvOS, the shared person formatter displays Emby birth/death timestamps as calendar dates, including timestamps with seven fractional digits.
@@ -865,7 +878,7 @@ Titles are matched against the library list Studios & Networks saves each day, s
 Selecting the current movie's card keeps the page in place.
 Cast & Crew uses portrait posters at the same size as More Like This on iPhone and iPad, and 180 by 270 point photos on Apple TV.
 Directors come first, then writers and creators (anyone already shown as director is left out), then the cast in the server's billing order, each later group after a thin divider with a rotated WRITERS or CAST label.
-Emby connections do not read crew, so Emby titles show only the cast.
+Emby and Jellyfin list guest stars after the regular cast, keeping each group in billing order and showing character names when supplied.
 Tapping an actor’s biography on iOS opens the full text in a scrollable sheet with a Done button.
 On tvOS, the biography preview is selectable with the same focus ring as movie and series descriptions.
 Selecting it opens the shared Liquid Glass reading panel titled Biography, with scrolling for long text and Back to dismiss.
@@ -874,7 +887,7 @@ Video/file bitrates display in Mbps, with Silo’s kbps and Emby’s bps normali
 Audio retains kbps for sub-Mbps values.
 
 Movie and series detail logos on iPhone and iPad align to the bottom of their artwork area, directly above the metadata, matching Home across different logo proportions.
-The year, runtime or season count and genres are separate slim pills on one line that never wraps; the last genre is dropped when it does not fit.
+The year, runtime or season count and genres are separate slim pills on one line that never wraps, with the shown edition's pill after the runtime when a title has more than one edition; the last genre is dropped when it does not fit.
 Once the text has grown past the default size, every pill shows and they wrap onto more lines instead (see [Text size](#text-size)).
 On iPhone and compact-width iPad windows (Slide Over and one-third Split View) the outlined age rating and TMDb score sit on a second row beneath the pills.
 Regular-width iPad windows use the Apple TV-style hero instead, with the age rating in the heading and the TMDb score in the technical row; see [Responsive layout validation](#responsive-layout-validation).
@@ -890,6 +903,7 @@ Playback readouts remain compact equal-width glass pills.
 Long descriptions open separately.
 On iPhone and iPad, More on a movie or episode offers Play Next, Add to Queue and View Queue.
 On series and season pages, the queue actions apply to the episode on Play.
+On iPhone and iPad, Vivid remembers a press of Play while episodes load and disables Play if none are available once loading finishes.
 Downloads retain their progress rings and main-series artwork.
 Retry states use the shared glass treatment; cancelled or stale detail requests do not flash an error while closing.
 
@@ -1387,8 +1401,9 @@ Each detail stays on the title that was opened, with no sideways paging between 
 On iPad, in a regular-width window, movie, series and season details copy the Apple TV hero in both orientations; Slide Over and one-third Split View keep the iPhone layout.
 Sharp artwork stays fixed on screen while the page scrolls over it.
 In landscape the hero fills the screen; in portrait it ends about three quarters down so the seasons and the first row show.
-The logo, a heading (Movie, or Series and the season count, then genres and the outlined age rating; season pages show the episode count and genres), the synopsis, the credit and a technical row (year, runtime, quality badges such as 4K, DV P8.1 and CC, and the TMDb score) sit at the bottom left.
-Below them, a solid white Play sits beside icon-only circles for Audio and Subtitles (plus Version or Edition when there's a choice), Watchlist, Download and More.
+The logo, a heading (Movie, or Series and the season count, then genres and the outlined age rating; season pages show the episode count and genres), the synopsis, the credit and a technical row (year, runtime, the shown edition when there's more than one, quality badges such as 4K, DV P8.1 and CC, and the TMDb score) sit at the bottom left.
+For an episode, the technical row shows the abbreviated air date in place of the year when available.
+Below them, a solid white Play sits beside icon-only circles for Audio and Subtitles (plus Version when there's a choice), Watchlist, Download and More.
 More holds Favourite and the Watched actions, plus Start Over on movies and episodes with progress, and Shuffle first on a series.
 A blurred, darkened copy of the same fixed artwork eases in from just above the seasons, or the first supporting row, and is opaque just below them.
 It slides up over the sharp artwork as the page scrolls and covers the whole screen once its soft edge has passed the top.
@@ -1436,7 +1451,14 @@ The design is Vivid's. Server names identify connections and capabilities, not t
 On iPhone, iPad and the Apple TV season page, long-pressing a season opens its native watched/unwatched menu.
 On the Apple TV series page the action sits at the end of the season selector's menu, for the shown season.
 Series menus order watched actions as Episode, Season, then Series, targeting the Play/Resume episode.
-Season writes reuse the existing optimistic episode updates and rollback on failure.
+Marking a movie or episode watched clears its resume point on the page, including when the change covers its season or series.
+Once all episodes have loaded, the season’s Watched menu and season chip both reflect whether every episode is watched.
+If the server refuses the change, the page restores the previous state.
+A season selected while the list refreshes stays selected.
+If a watched change interrupts the first season list request, Vivid fetches the list again when the change finishes.
+This includes a refresh when the page already shows cached seasons but still needs to select one.
+Season and episode pages keep their own season selected.
+If a movie or episode refreshes during a watched change that the server refuses, the page uses the refreshed progress.
 On tvOS, browsing episodes leaves the main resume target unchanged.
 The series menu does not include Show Series Info.
 Episode advancement waits for an unloaded season rather than skipping it, and the movie page responds to the remote Play/Pause button.

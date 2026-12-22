@@ -343,6 +343,10 @@ Do not restore the removed centred sort/filter panels or their directional inter
 On a library page, **Save to Home** stays available while filter options load.
 The Filter menu shows the options when ready or **Retry filters** if loading fails.
 Dismissal belongs to the native menu and should return to its trigger without a delayed focus repair.
+If a later library page fails to load, Try Again appears in a full-width focus section below the posters without taking focus.
+Down from the last row reaches the button.
+Selecting Try Again returns focus to the last loaded poster as the spinner replaces the button.
+If the request fails again, the button returns without taking focus.
 Library keeps one Filter selection and one A–Z selection per sub-tab.
 Its Filter menu is a native menu in the sub-tab row, left of A–Z: on Watchlist, Favourites and Silo Collections.
 Emby and Jellyfin Collections and Playlists have no Filter, so A–Z stands alone there; the sub-tab row is one focus section either way, so leaving a pill out changes no focus path.

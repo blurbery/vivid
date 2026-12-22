@@ -20,6 +20,28 @@ When Silo already combines the rows, **Combine Next Up with Continue Watching** 
 When Silo keeps them separate, the switch is Vivid's own, saved with the Home layout for that server and profile: Vivid merges Silo's Continue Watching and Next Up rows itself, as it does for Emby and Jellyfin, and [See All](../server-connections.md#see-all-on-home) pages Silo's Continue Watching section, then its Next Up section, by their own IDs (Next Up alone when Silo sent no Continue Watching row).
 Without a separate Next Up row, nothing is merged, so a switch left on after Silo started combining the rows changes nothing.
 
+## Missing episodes in Next Up
+
+Silo's ordinary episode lists leave out an episode that no library has a file for, so on their own they can't show that [Next Up](../playback/README.md) is about to pass over one.
+Newer Silo servers (from 16 December 2026) keep those episodes in a separate list for each season, and [SiloMissingEpisodes](../../iosApp/iosApp/Networking/SiloMissingEpisodes.swift) reads it for the player.
+Vivid first asks `GET /api/v2/capabilities/unavailable-episodes`, and reads the list only when the answer is `available` and doesn't refuse the profile.
+An administrator can turn the list off, which makes that answer `disabled`.
+The list is `GET /api/v2/catalog/items/{season}/unavailable-episodes`, and Vivid treats every episode in it as having no file.
+Only an aired episode between the one playing and the next one counts, and the list never changes which episode is next.
+
+Vivid asks after it has chosen the next episode, and only when that isn't simply the next number in the same season.
+It reads one season at a time from the one playing, and stops at the first missing episode.
+When the next episode is in the same season, it also reads the series' season list, for the season's ID.
+Offline playback, shuffle, queued titles and specials never ask.
+
+Next Up waits up to three seconds for all of this before it offers the next episode, so a late answer can't leave a countdown running past a gap.
+An older or v1 server, a list that is turned off, an error or a slow reply means no gap, and Next Up goes straight on.
+A server without the route is asked once for each sign-in and profile until the app restarts.
+The two `unavailable-episodes` requests keep the account and profile from when Vivid checks for the list, aren't sent if either has changed since, and never refresh the session.
+
+Silo's season list leaves out a season with no files at all, so Next Up doesn't notice when a whole season is missing.
+This has not been verified against a live Silo server.
+
 ## Server ownership
 
 The Silo server core handles Silo discovery/setup, username/password login, [Device Sign-In](#device-sign-in), account and viewing-profile identity, authenticated requests, library metadata, playable versions and track metadata, playback-session negotiation, renewal and Silo-specific realtime events.
@@ -61,8 +83,10 @@ Vivid closes the sheet itself once the code is approved, cancelled or replaced.
 
 Vivid polls as often as the server asks (`interval`, then each reply's `poll_after`), but never more than once a second, until the request's `expires_at`, and follows a later `expires_at` when a pending reply gives one, measured against the server's clock rather than the device's.
 A wait longer than the time left ends at the expiry, so one last poll still happens.
+If the time left is too large to count in whole seconds, Vivid rejects the reply and stops polling.
 A temporary failure while waiting (no connection, a timeout, rate limiting or a server error) keeps waiting.
-Rate limiting doubles the wait between polls, up to 30 seconds, and never shortens a slower pace the server asked for.
+After a rate limit response, Vivid doubles waits below 30 seconds up to a maximum of 30 seconds.
+It keeps longer intervals as supplied, even when the next poll falls at the code’s expiry.
 Silo hands the tokens over once, on the poll that reports `approved`, so Vivid saves the session from that reply, exactly as it saves a password sign-in.
 The first sign-in then enters the account's viewing profile, or asks which one when there are several.
 Sign In and Update Login keep the card's profile and refuse an approval from a different Silo account, and a signed-out household member's card can sign in again this way.
@@ -180,6 +204,7 @@ The file's own text streams can be translated, and so can SubRip and WebVTT file
 The language starts as the Subtitles language setting, or Vivid's language when that names none, and the menu keeps the last one chosen while the player is open.
 Vivid sends one `POST /api/v2/subtitles/ai/translate` with the file, the track's combined index, both languages, the playback session's ID and the playhead, so Silo translates from where the viewer is watching and sends the lines over that session's realtime channel (`subtitle_translation_started`, `subtitle_translation_cues`, `subtitle_translation_completed` and `subtitle_translation_failed`).
 The lines fill a live track that Vivid's subtitle overlay draws like a subtitle file's, with the viewer's styling, position and delay; playback isn't paused, and the track's row reads "Translating… 42%" until Silo finishes.
+Progress stays between 0% and 99% until the stored subtitle arrives, even if Silo reports more lines done than the total.
 Silo then stores the subtitle and names it in the completed event, and that stored subtitle takes the live track's place as an ordinary row, which reloads and later sessions list too.
 While the live track is showing, Vivid fetches the stored file first and switches once it has loaded, so the lines don't blank in between; a viewer who has picked another subtitle or Off keeps that choice, and the live track just goes.
 If the stored subtitle doesn't get a row in this session, or its file can't be fetched, a live track with lines stays as it is, and an empty one is removed after 20 seconds, with a notice that the subtitle will be listed next time when it has no row.
@@ -449,6 +474,10 @@ On iPhone and iPad the slide switches when the lookup lands; on Apple TV a spotl
 Movies already carry their own background.
 A Silo server that sends `series_backdrop_url` with these items would be used directly, resolved against the server like the other artwork fields.
 `HomeSeriesBackdropsTests` cover the lookups, the saved links' expiry and that each server and profile keeps its own, with a stand-in server and a temporary folder.
+
+On iPhone and iPad, a series' `show_status` supplies the label above its title: Continuing Series for `returning`, Complete Series for `ended`, and Cancelled Series for `cancelled`.
+For `in_production` and `upcoming` it reads Coming Soon until the series has aired, then New Season Coming.
+A series with an empty or unknown status shows no label.
 
 Silo's own media requests need a v2 Silo server with requests turned on; see [Silo's own requests](../server-connections.md#silos-own-requests-on-apple-tv-iphone-and-ipad).
 

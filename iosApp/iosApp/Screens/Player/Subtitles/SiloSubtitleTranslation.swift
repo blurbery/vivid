@@ -306,7 +306,8 @@ enum SiloSubtitleTranslation {
             } else {
                 return nil
             }
-            return min(99, max(0, Int((fraction * 100).rounded(.down))))
+            let bounded = min(1, max(0, fraction))
+            return min(99, Int((bounded * 100).rounded(.down)))
         }
 
         /// Takes Silo's answer to the request, then replays the events that

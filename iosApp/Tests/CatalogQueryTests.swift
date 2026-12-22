@@ -207,6 +207,18 @@ final class CatalogQueryTests: XCTestCase {
         XCTAssertEqual(seriesYearCaption(type: "series", year: 2005, showStatus: "Ended", endDate: "2017-05-30T00:00:00.0000000Z"), "2005 - 2017")
         XCTAssertEqual(seriesYearCaption(type: "series", year: 2022, showStatus: "ended", endDate: "2022-12-25"), "2022")
         XCTAssertEqual(seriesYearCaption(type: "series", year: 2023, showStatus: nil, endDate: nil), "2023")
+        XCTAssertEqual(seriesYearCaption(type: "series", year: 2019, showStatus: "in_production", endDate: "2023-04-01"), "2019 - Present")
+        XCTAssertEqual(seriesYearCaption(type: "series", year: 2019, showStatus: "In Production", endDate: "2023-04-01"), "2019 - Present")
+        XCTAssertEqual(seriesYearCaption(type: "series", year: 2019, showStatus: "upcoming", endDate: "2023-04-01"), "2019 - Present")
+        XCTAssertEqual(seriesYearCaption(type: "series", year: 2027, showStatus: "in_production", endDate: nil), "2027")
+        XCTAssertEqual(seriesYearCaption(type: "series", year: 2026, showStatus: "in_production", endDate: "2026-02-01"), "2026")
+        // Silo sends the premiere as the last air date before anything airs.
+        XCTAssertEqual(seriesYearCaption(type: "series", year: 2026, showStatus: "in_production", endDate: "2999-02-01"), "2026")
+        let premiere = Date(timeIntervalSince1970: 1_800_014_400) // 15 January 2027, midday UTC
+        XCTAssertTrue(hasAired("2027-01-10", now: premiere))
+        XCTAssertFalse(hasAired("2027-01-20", now: premiere))
+        XCTAssertFalse(hasAired(nil, now: premiere))
+        XCTAssertEqual(seriesYearCaption(type: "series", year: 2005, showStatus: "cancelled", endDate: "2009-05-30"), "2005 - 2009")
         XCTAssertEqual(seriesYearCaption(type: "movie", year: 2007, showStatus: "Continuing", endDate: "2010-01-01"), "2007")
         XCTAssertNil(seriesYearCaption(type: "series", year: nil, showStatus: "Continuing", endDate: nil))
     }

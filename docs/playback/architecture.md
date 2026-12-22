@@ -302,6 +302,9 @@ Initial selection uses existing provider metadata to prefer a compatible same-la
 `VividInitialAudioPreference` is the one rule: the session bridge applies it before every start, the detail pages show its result through `DetailPlaybackFormatting.resolvedAudioOrdinal`, Continue Watching badges on Apple TV use it, and offline playback applies it to the downloaded file's own tracks.
 None of them reads a server's `effective_audio_track_index` or remembered audio prefs, and nothing writes `/api/v1/audio-prefs`.
 A pick in the player, or one made on the detail page, sets `viewingAudioLanguage`, which next episodes in the same viewing prefer when they carry that language.
+For a download, the detail page passes the audio ordinal only for the original file.
+The offline builder checks the saved quality, file ID and track list and reports the accepted pick separately from any automatic match.
+The player clears a rejected pick before opening the file so it cannot override the engine's selection, set the next episode's language or return on Retry.
 For original-file and offline sources, the platform engine resolves the ordinal against the audio inventory from its first demux open.
 An explicit source stream ID takes precedence.
 This path must not introduce a preliminary probe or second source open.
@@ -570,6 +573,7 @@ The TheIntroDB adapter converts milliseconds and nullable boundaries to the curr
 Invalid ranges are rejected.
 For multiple segments of one kind, only the earliest structurally valid range is used; ranges are never joined across scenes.
 Recaps use the same toggle, countdown and skip control on iOS and tvOS, labelled Skip Recap within the recap range.
+The Apple TV countdown badge reads Skip Recap during a recap and Intro during an intro.
 Intro and recap markers remain separate on the timeline.
 Preview and multiple prompts per kind are not included.
 Both services and TMDB are credited under About → Acknowledgements on iOS and tvOS.
@@ -605,7 +609,9 @@ Reduced-quality downloads are a separate server operation from playback quality.
 Silo retains its prepared-download API, including smaller qualities for seasons and series where it advertises `bulk_quality`.
 Silo lists presets other than `original` in `quality_presets` only when `download.transcode_enabled` is on and the user's policy has `download_transcode_allowed`, so a server with either off offers Original only.
 On iPhone and iPad, Emby and Jellyfin accounts allowed to download and transcode playback save the server's playback transcode of `/Videos/{Id}/stream.mp4` (H.264 with its video bitrate capped to the preset, stereo AAC at 128 or 192 kbps on top, in MP4, with a height cap and a fresh play session per request; embedded text subtitles are saved as separate files because the transcode leaves them out) through the background session.
-The response has no length, so progress uses an estimate from the bitrate and runtime and the file's real size is recorded when it finishes; an interrupted transfer restarts unless Apple's downloader has usable resume data.
+The response has no length, so Vivid estimates the size from the bitrate and runtime and records the actual size when the transfer finishes.
+If the runtime is missing or the estimate is too large to store, the size stays unknown until then.
+An interrupted transfer restarts unless Apple's downloader has usable resume data.
 An Emby account that may only use sync transcoding falls back to native conversion: Vivid registers the installation as a sync target, negotiates its advertised options, creates one conversion job per movie or episode, polls until the complete file and its metadata are ready, then downloads `/Sync/JobItems/{Id}/File`.
 Completed transfers retain acknowledgement retries, and offline deletions retain hidden cleanup records.
 Reconciliation discards results after an account/profile generation change. tvOS does not offer downloads.
@@ -670,6 +676,14 @@ Completion latches for the current item without stopping playback or triggering 
 Selected-file credits are preferred; the loaded credits Skip Credits uses apply when the file has none or its own can't count.
 Missing or invalid markers fall back to the percentage rule.
 Silo, Emby and Jellyfin receive the actual playback position and a separate watched-state write, ordered after progress and final Stop; offline completion is also sent through the watched API at the next download sync (sign-in, a server or profile switch, foreground entry or a background refresh), not as soon as the network returns.
+Each download keeps its latest position and any watched change still waiting for the server.
+When an offline viewing finishes, Vivid sends the position before marking the title watched.
+If a rewatch starts before the first viewing syncs, Vivid sends the outstanding watched change first so it cannot clear the newer position.
+Silo compares event times, so it still keeps the title watched without that position when both reach it in the same sync.
+If that change fails, both stay queued.
+Once the server accepts that change, a partial rewatch sends only the position.
+For older queued positions without a pending watched flag, Vivid checks the saved completion state.
+On iPhone and iPad, a confirmed watched or unwatched change on a detail page clears the saved position of matching downloads for that profile, except those with offline progress waiting to sync.
 In the other direction, Emby and Jellyfin downloads read each downloaded item's played state and resume position from the server at each download sync and when the Downloads tab opens, so watching online marks the download watched; items with offline progress still waiting to be sent keep their local state.
 This applies to the active server/profile, not cross-server watch-state replication.
 A premature stream end retains its observed position and does not count as a natural completion.

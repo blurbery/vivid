@@ -72,6 +72,10 @@ class PlayerViewModel {
     var offlineNextUpLookup: @MainActor (OfflineNextUp.Current) -> DownloadRecord? = { current in
         DownloadManager.shared.offlineNextUp(after: current)
     }
+    /// The requests that find the next episode while streaming. Tests replace
+    /// them so no server is reached.
+    @ObservationIgnored
+    var nextUpRequests = PlayerNextUpRequests()
     /// Whether a downloaded item was finished on this device.
     @ObservationIgnored
     var offlineWatchedLookup: @MainActor (String) -> Bool = { contentId in

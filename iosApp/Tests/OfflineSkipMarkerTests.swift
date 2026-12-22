@@ -130,12 +130,17 @@ final class OfflineSkipMarkerTests: XCTestCase {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         let manifest = try decoder.decode(OfflineManifest.self, from: JSONSerialization.data(withJSONObject: fields))
-        let prepared = OfflinePlaybackBuilder.preparedPlayback(
-            manifest: manifest, leafId: PlayerPolishFixture.contentId,
+        let record = DownloadRecord(
+            id: manifest.downloadId, contentId: PlayerPolishFixture.contentId, episodeId: nil,
+            mediaFileId: 42, format: "original", serverStatus: "ready", localStatus: .completed,
+            fileSize: 100, bytesDownloaded: 100, registeredAt: .distantPast
+        )
+        let prepared = OfflinePlaybackBuilder.loadPreparedPlayback(
+            record: record, manifest: manifest,
             mediaURL: URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("fixture-episode.mp4"),
             sidecars: [], resumePosition: nil, preferredAudioTrackIndex: nil, viewingAudioLanguage: nil,
             audioLanguage: nil
-        )
+        ).prepared
 
         XCTAssertEqual(prepared.selectedVersion.intro?.start, 60)
         XCTAssertEqual(prepared.selectedVersion.intro?.end, 150)

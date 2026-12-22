@@ -387,6 +387,10 @@ extension PlayerViewModel {
                 self.handoffSourceID = sourceID
                 if let offlineContext = preparation.offlineContext {
                     self.offlinePlaybackContext = offlineContext
+                    self.reconcileOfflineAudio(
+                        acceptedIndex: preparation.acceptedOfflineAudioIndex,
+                        keepsRestoredIndex: request.audioRestoredFromPlayback
+                    )
                 }
                 if let artworkURL = preparation.offlineArtworkURL {
                     self.nowPlaying.setArtworkURL(artworkURL)
@@ -528,6 +532,7 @@ extension PlayerViewModel {
         let prepared: PreparedPlayback
         var offlineContext: OfflinePlaybackContext?
         var offlineArtworkURL: URL?
+        var acceptedOfflineAudioIndex: Int?
     }
 
     private func prepareFreshPlayback(
@@ -573,6 +578,8 @@ extension PlayerViewModel {
             downloadId: downloadId,
             startFromBeginning: request.startFromBeginning,
             resumePositionOverride: resumePositionOverride,
+            // Retry and other in-place reloads pass where playback was.
+            keepsOverride: allowNearEndResume,
             preferredAudioTrackIndex: request.preferredAudioTrackIndex,
             viewingAudioLanguage: viewingAudioLanguage,
             seriesProfileID: seriesProfileID,
@@ -581,8 +588,22 @@ extension PlayerViewModel {
         return FreshPreparation(
             prepared: offline.prepared,
             offlineContext: OfflinePlaybackContext(downloadId: offline.downloadId, mediaItemId: offline.mediaItemId),
-            offlineArtworkURL: offline.posterFileURL
+            offlineArtworkURL: offline.posterFileURL,
+            acceptedOfflineAudioIndex: offline.acceptedAudioTrackIndex
         )
+    }
+
+    /// A rejected pick must not override the local file's audio after probing,
+    /// seed the next episode's language or return on Retry. A track Retry read
+    /// back from the same file stays for the engine to check, even when the
+    /// download's saved details can't confirm it.
+    func reconcileOfflineAudio(acceptedIndex: Int?, keepsRestoredIndex: Bool = false) {
+        let kept = acceptedIndex ?? (keepsRestoredIndex ? pendingAudioFfIndex : nil)
+        pendingAudioFfIndex = kept
+        lastLoadRequest?.preferredAudioTrackIndex = kept
+        // Only a detail-page pick seeds a language. A retry may be restoring
+        // an ordinal without starting a new viewing.
+        if viewingAudioSeedOrdinal != nil { viewingAudioSeedOrdinal = acceptedIndex }
     }
 
     /// Publishes a prepared item: its session, title, metadata, tracks

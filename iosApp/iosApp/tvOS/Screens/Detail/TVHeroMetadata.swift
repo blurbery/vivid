@@ -47,15 +47,15 @@ enum TVHeroMetadata {
     // MARK: Facts
 
     /// The older layout's facts: an episode's air date (or the year), then
-    /// the runtime.
-    static func olderFacts(_ detail: ItemDetail) -> [String] {
+    /// the runtime (`runtime` overrides the title's with the shown version's).
+    static func olderFacts(_ detail: ItemDetail, runtime: Int? = nil) -> [String] {
         var facts: [String] = []
         if detail.type == "episode", let aired = DetailDateFormatting.abbreviatedDate(detail.airDate) {
             facts.append(aired)
         } else if let year = detail.year, year > 0 {
             facts.append(String(year))
         }
-        if let runtime = detail.runtime, runtime > 0 {
+        if let runtime = runtime ?? detail.runtime, runtime > 0 {
             facts.append(runtime >= 60 ? hoursAndMinutes(runtime) : String(localized: "\(runtime) min"))
         }
         return facts

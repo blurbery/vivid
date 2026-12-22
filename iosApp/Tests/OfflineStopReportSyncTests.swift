@@ -24,6 +24,172 @@ final class OfflineStopReportSyncTests: XCTestCase {
         super.tearDown()
     }
 
+    func testWatchedChangesClearOnlyCoveredDownloadsWithoutPendingProgress() {
+        var state = DownloadStoreFile.empty
+        func add(_ id: String, series: String? = nil, season: Int? = nil) {
+            state.records[id] = DownloadRecord(
+                id: id, contentId: series ?? id, episodeId: series == nil ? nil : id, mediaFileId: 1,
+                format: "original", serverStatus: "ready", localStatus: .completed, fileSize: 100, bytesDownloaded: 100,
+                mediaFilename: "media.mp4", seasonNumber: season, registeredAt: Date()
+            )
+            state.localProgress[id] = SavedProgress(position: 600, duration: 2_600, completed: false, updatedAt: Date())
+        }
+        add("movie")
+        add("one", series: "series", season: 1)
+        add("pending", series: "series", season: 1)
+        add("two", series: "series", season: 2)
+        add("other", series: "other-series", season: 1)
+        state.progressQueue = [entry("pending")]
+
+        state.applyWatchedChange(.init(contentId: "movie", seriesId: nil, seasonNumber: nil), played: true)
+        XCTAssertEqual(state.localProgress["movie"]?.position, 0)
+        XCTAssertEqual(state.localProgress["one"]?.position, 600)
+        state.applyWatchedChange(.init(contentId: "season", seriesId: "series", seasonNumber: 1), played: true)
+        XCTAssertEqual(state.localProgress["one"]?.position, 0)
+        XCTAssertEqual(state.localProgress["one"]?.completed, true)
+        XCTAssertEqual(state.localProgress["two"]?.position, 600)
+        state.applyWatchedChange(.init(contentId: "series", seriesId: "series", seasonNumber: nil), played: false)
+        XCTAssertEqual(state.localProgress["one"]?.completed, false)
+        XCTAssertEqual(state.localProgress["two"]?.position, 0)
+        XCTAssertEqual(state.localProgress["pending"]?.position, 600)
+        XCTAssertEqual(state.localProgress["other"]?.position, 600)
+        XCTAssertEqual(state.progressQueue.map(\.mediaItemId), ["pending"])
+    }
+
+    @MainActor
+    func testRewatchSendsTheOutstandingWatchBeforeTheNewStopAndRetriesOnlyWhatFailed() async {
+        for legacy in [false, true] {
+            var state = DownloadStoreFile.empty
+            state.recordOfflineProgress(mediaItemId: first, position: 2_600, duration: 2_600, completed: true)
+            state.recordOfflineProgress(mediaItemId: first, position: 600, duration: 2_600, completed: false)
+            if legacy {
+                state.progressQueue[0].finishedThisViewing = nil
+                state.progressQueue[0].needsWatchedWrite = nil
+            }
+            var calls: [String] = []
+            @MainActor func flush(failing: String?) async {
+                let completed = DownloadEngine.ProgressRules.watchedWrites(state.progressQueue, local: state.localProgress)
+                await DownloadManager.sendProgressQueue(
+                    state.progressQueue, completed: completed, isCurrent: { true },
+                    readQueue: { state.progressQueue }, saveQueue: { state.progressQueue = $0 },
+                    markWatched: { _ in
+                        calls.append("watch")
+                        if failing == "watch" { throw URLError(.timedOut) }
+                    },
+                    sendPositions: { items in
+                        calls.append("stop")
+                        XCTAssertEqual(items.map(\.position), [600])
+                        if failing == "stop" { throw URLError(.timedOut) }
+                        return items.map { SyncProgressResult(mediaItemId: $0.mediaItemId, status: "ok", error: nil) }
+                    }
+                )
+            }
+            await flush(failing: "watch")
+            XCTAssertEqual(calls, ["watch"])
+            XCTAssertEqual(state.progressQueue.count, 1)
+            await flush(failing: "stop")
+            XCTAssertEqual(calls, ["watch", "watch", "stop"])
+            XCTAssertEqual(state.progressQueue.first?.needsWatchedWrite, false)
+            await flush(failing: nil)
+            XCTAssertEqual(calls, ["watch", "watch", "stop", "stop"])
+            XCTAssertTrue(state.progressQueue.isEmpty)
+        }
+    }
+
+    @MainActor
+    func testCurrentCompletionSendsStopBeforeWatchAndRetriesOnlyTheWatch() async {
+        var state = DownloadStoreFile.empty
+        state.recordOfflineProgress(mediaItemId: first, position: 2_600, duration: 2_600, completed: true)
+        var calls: [String] = []
+        for fails in [true, false] {
+            await DownloadManager.sendProgressQueue(
+                state.progressQueue, completed: [first], isCurrent: { true },
+                readQueue: { state.progressQueue }, saveQueue: { state.progressQueue = $0 },
+                markWatched: { _ in
+                    calls.append("watch")
+                    if fails { throw URLError(.timedOut) }
+                },
+                sendPositions: { items in
+                    calls.append("stop")
+                    return items.map { SyncProgressResult(mediaItemId: $0.mediaItemId, status: "ok", error: nil) }
+                }
+            )
+        }
+        XCTAssertEqual(calls, ["stop", "watch", "watch"])
+        XCTAssertTrue(state.progressQueue.isEmpty)
+    }
+
+    func testRecordingARewatchCarriesOnlyAnUnsentCompletion() throws {
+        var state = DownloadStoreFile.empty
+        state.recordOfflineProgress(mediaItemId: first, position: 2_600, duration: 2_600, completed: true)
+        let completion = try XCTUnwrap(state.progressQueue.first)
+        XCTAssertEqual(completion.needsWatchedWrite, true)
+        for retry in [false, true] {
+            for legacy in [false, true] {
+                state.progressQueue = [completion]
+                if legacy { state.progressQueue[0].needsWatchedWrite = nil }
+                if retry { state.progressQueue[0].positionSent = true }
+                state.recordOfflineProgress(mediaItemId: first, position: 600, duration: 2_600, completed: false)
+                let event = try XCTUnwrap(state.progressQueue.first)
+                XCTAssertEqual(state.progressQueue.count, 1)
+                XCTAssertNotEqual(event.id, completion.id)
+                XCTAssertEqual(event.position, 600)
+                XCTAssertNil(event.positionSent)
+                XCTAssertEqual(event.needsWatchedWrite, true)
+            }
+        }
+        // A flush already in flight can satisfy the carried write without
+        // acknowledging the replacement's newer position.
+        let accepted = SyncProgressResult(mediaItemId: first, status: "ok", error: nil)
+        state.progressQueue = DownloadEngine.ProgressRules.queueAfterFlush(
+            state.progressQueue, sent: [completion], results: [first: accepted], watchedFailed: [],
+            completed: [first], retryLimit: 4
+        )
+        XCTAssertEqual(state.progressQueue.first?.needsWatchedWrite, false)
+        XCTAssertEqual(state.progressQueue.first?.position, 600)
+        XCTAssertNil(state.progressQueue.first?.positionSent)
+        // A replacement that finished its own viewing keeps its watched write:
+        // the older sync was for an earlier stop.
+        state.progressQueue = [completion]
+        state.recordOfflineProgress(mediaItemId: first, position: 2_590, duration: 2_600, completed: true)
+        state.progressQueue = DownloadEngine.ProgressRules.queueAfterFlush(
+            state.progressQueue, sent: [completion], results: [first: accepted], watchedFailed: [],
+            completed: [first], retryLimit: 4
+        )
+        XCTAssertEqual(state.progressQueue.first?.needsWatchedWrite, true)
+        XCTAssertEqual(state.progressQueue.first?.finishedThisViewing, true)
+        // Watched again, then restarted, before the older sync came back: the
+        // partial entry carries the later viewing's write, which still has to
+        // be sent.
+        state.recordOfflineProgress(mediaItemId: first, position: 300, duration: 2_600, completed: false)
+        state.progressQueue = DownloadEngine.ProgressRules.queueAfterFlush(
+            state.progressQueue, sent: [completion], results: [first: accepted], watchedFailed: [],
+            completed: [first], retryLimit: 4
+        )
+        XCTAssertEqual(state.progressQueue.first?.finishedThisViewing, false)
+        XCTAssertEqual(state.progressQueue.first?.needsWatchedWrite, true)
+        XCTAssertEqual(DownloadEngine.ProgressRules.watchedWrites(state.progressQueue, local: state.localProgress), [first])
+        state.progressQueue.removeAll()
+        state.recordOfflineProgress(mediaItemId: first, position: 610, duration: 2_600, completed: false)
+        state.recordOfflineProgress(mediaItemId: first, position: 620, duration: 2_600, completed: false)
+        XCTAssertEqual(state.localProgress[first]?.completed, true)
+        XCTAssertEqual(state.progressQueue.first?.needsWatchedWrite, false)
+    }
+
+    func testRewatchUsesThisEventsCompletionAndLegacyEventsStillDecode() throws {
+        let saved = [first: SavedProgress(position: 600, duration: 2_600, completed: true, updatedAt: Date())]
+        let data = try JSONEncoder().encode(entry(first))
+        var event = try JSONDecoder().decode(DownloadEngine.QueuedProgress.self, from: data)
+        XCTAssertNil(event.needsWatchedWrite)
+        XCTAssertEqual(DownloadEngine.ProgressRules.watchedWrites([event], local: saved), [first])
+
+        event.needsWatchedWrite = false
+        let rewatch = try JSONDecoder().decode(DownloadEngine.QueuedProgress.self, from: JSONEncoder().encode(event))
+        XCTAssertTrue(DownloadEngine.ProgressRules.watchedWrites([rewatch], local: saved).isEmpty)
+        event.needsWatchedWrite = true
+        XCTAssertEqual(DownloadEngine.ProgressRules.watchedWrites([event], local: [:]), [first])
+    }
+
     // MARK: - The app's own request
 
     /// `SyncProgressRequest`, encoded as `HTTPClient` encodes a body (snake

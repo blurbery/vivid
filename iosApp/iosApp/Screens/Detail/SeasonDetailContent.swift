@@ -81,6 +81,12 @@ struct MobileSeasonPage: View {
         content.sourceTokens = MobileHeroRules.seasonSourceTokens(detail, liveEpisodeCount: model.episodes.count)
         content.overview = detail.overview
         content.qualityBadges = MobileHeroRules.qualityBadges(version: session.effectiveNextUpVersion, summary: nil)
+        // The next-up episode's edition when it has more than one.
+        let nextUpEdition = PlaybackEditions.shownLabel(
+            versions: session.nextUpDetail?.versions ?? [], current: session.effectiveNextUpVersion
+        )
+        content.factsTokens = nextUpEdition
+        content.releaseFacts = nextUpEdition
         return content
     }
 
@@ -88,6 +94,9 @@ struct MobileSeasonPage: View {
 
     private var playTitle: String {
         guard let episode = nextUpEpisode else { return String(localized: "Play") }
+        if MobileDetailSession.displayResumePosition(episode.userData) != nil {
+            return String(localized: "Resume E\(String(episode.episodeNumber))")
+        }
         return String(localized: "Play E\(String(episode.episodeNumber))")
     }
 
@@ -103,6 +112,7 @@ struct MobileSeasonPage: View {
                     startOver: startOverAction,
                     queueEntry: session.queueAction(for: nextUpEpisode, in: detail)
                 )
+                .disabled(!session.canPlayEpisode(nextUpEpisode))
             } selectors: {
                 MobileSelectorsPlacement {
                     nextUpSelectors
@@ -127,7 +137,7 @@ struct MobileSeasonPage: View {
                 versions: session.nextUpDetail?.versions ?? [],
                 currentVersion: version,
                 chosenVersionId: session.nextUpVersionId,
-                chosenAudioIndex: session.nextUpAudioIndex,
+                chosenAudioIndex: session.episodeSelection(nextUpEpisode, isSeries: false)?.audio,
                 onChooseVersion: { session.chooseNextUpVersion($0) },
                 onChooseAudio: { session.chooseNextUpAudio($0) }
             )
@@ -197,7 +207,7 @@ struct MobileSeasonPage: View {
 
     /// Start Over in Play's long-press menu, when the next episode is part-way.
     private var startOverAction: (() -> Void)? {
-        guard let episode = nextUpEpisode, episode.userData?.isInProgress == true else { return nil }
+        guard let episode = nextUpEpisode, MobileDetailSession.displayResumePosition(episode.userData) != nil else { return nil }
         return { play(episode, fromBeginning: true) }
     }
 
@@ -214,7 +224,7 @@ struct MobileSeasonPage: View {
     /// `pressedAt` is the Play press that led here. Resume or Start Over in
     /// the alert is a press of its own.
     private func playOrAskToResume(_ episode: EpisodeListItem, pressedAt: ViewerStartStamp) {
-        if episode.userData?.isInProgress == true {
+        if MobileDetailSession.displayResumePosition(episode.userData) != nil {
             showsResumeAlert = true
         } else {
             play(episode, fromBeginning: false, viewerStart: pressedAt)
@@ -226,7 +236,6 @@ struct MobileSeasonPage: View {
         session.playEpisode(
             episode.contentId,
             fromBeginning: fromBeginning,
-            fileChoice: session.nextUpVersionId,
             isSeries: false,
             router: router,
             viewerStart: viewerStart

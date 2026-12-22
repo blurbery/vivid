@@ -192,6 +192,10 @@ targets:
       - path: Tests/MediaServicesResetTests.swift
       # Next Up, cinema intros, skips and server commands during that hold.
       - path: Tests/NextUpHoldTests.swift
+      # Next Up over a missing episode: no countdown and no autoplay.
+      - path: Tests/NextUpMissingEpisodeTests.swift
+      # Silo's own list of missing episodes, which Next Up reads on Apple TV too.
+      - path: Tests/SiloMissingEpisodesTests.swift
       # Loads and a Prism group during a hold. The cases for the iPhone and
       # iPad router, pages and queue sheet are compiled out on Apple TV.
       - path: Tests/PlayerLoadHoldTests.swift
@@ -272,6 +276,9 @@ targets:
       # deterministic parts of their live-check backlog.
       - path: Tests/EmbyTypedAdapterTests.swift
       - path: Tests/JellyfinTypedAdapterTests.swift
+      # Emby and Jellyfin editions from file names, and the runtime of the
+      # chosen cut.
+      - path: Tests/MediaEditionNamesTests.swift
       - path: Tests/ServerTranscodingURLTests.swift
       - path: Tests/JellyfinAirPlayQueryTests.swift
       - path: Tests/OfflineStopReportSyncTests.swift

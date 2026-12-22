@@ -38,10 +38,7 @@ struct MobileSeriesPage: View {
 
     /// The episode the page offers to play next.
     private var nextUpEpisode: EpisodeListItem? {
-        let episodes = model.episodes
-        guard let id = session.seriesNextUpEpisodeId else { return MobileDetailSession.defaultEpisode(episodes) }
-        if let episode = episodes.first(where: { $0.contentId == id }) { return episode }
-        return MediaServerProvider.active == .jellyfin ? nil : MobileDetailSession.defaultEpisode(episodes)
+        session.playbackEpisode(isSeries: true)
     }
 
     var body: some View {
@@ -120,7 +117,11 @@ struct MobileSeriesPage: View {
         content.ageRating = MobileHeroRules.ageRating(detail)
         content.overview = detail.overview
         content.credit = MobileHeroRules.credit(detail)
-        content.factsTokens = MobileHeroRules.seriesFacts(detail)
+        // The next-up episode's edition when it has more than one, as a
+        // movie page shows its own.
+        let nextUpVersions = session.nextUpDetail?.versions ?? []
+        let nextUpEdition = PlaybackEditions.shownLabel(versions: nextUpVersions, current: session.effectiveNextUpVersion)
+        content.factsTokens = MobileHeroRules.seriesFacts(detail) + nextUpEdition
         content.parallax = true
         content.tmdbScore = tmdbScore?.value(for: contentId)
         var heading = [
@@ -132,8 +133,11 @@ struct MobileSeriesPage: View {
         content.headingTokens = heading
         content.releaseFacts = MobileHeroRules.releaseFacts(
             year: detail.year,
-            runtime: nextUpEpisode?.runtime ?? detail.runtime
-        )
+            runtime: PlaybackEditions.runtimeMinutes(
+                version: session.effectiveNextUpVersion, versions: nextUpVersions,
+                fallback: nextUpEpisode?.runtime ?? detail.runtime
+            )
+        ) + nextUpEdition
         content.qualityBadges = MobileHeroRules.qualityBadges(
             version: session.effectiveNextUpVersion,
             summary: session.nextUpVersionId == nil ? detail.overlaySummary : nil
@@ -168,7 +172,7 @@ struct MobileSeriesPage: View {
                     versions: session.nextUpDetail?.versions ?? [],
                     currentVersion: version,
                     chosenVersionId: session.nextUpVersionId,
-                    chosenAudioIndex: session.nextUpAudioIndex,
+                    chosenAudioIndex: session.episodeSelection(nextUpEpisode, isSeries: true)?.audio,
                     onChooseVersion: { session.chooseNextUpVersion($0) },
                     onChooseAudio: { session.chooseNextUpAudio($0) }
                 )
@@ -188,6 +192,9 @@ struct MobileSeriesPage: View {
         guard let episode = nextUpEpisode else { return String(localized: "Play") }
         let season = String(episode.seasonNumber)
         let number = String(episode.episodeNumber)
+        if MobileDetailSession.displayResumePosition(episode.userData) != nil {
+            return String(localized: "Resume S\(season)·E\(number)")
+        }
         return String(localized: "Play S\(season)·E\(number)")
     }
 
@@ -204,6 +211,7 @@ struct MobileSeriesPage: View {
                     shuffle: shuffleSeries,
                     queueEntry: session.queueAction(for: nextUpEpisode, in: detail)
                 )
+                .disabled(!session.canPlayEpisode(nextUpEpisode))
             } selectors: {
                 if nextUpEpisode != nil {
                     MobileSelectorsPlacement {
@@ -211,7 +219,9 @@ struct MobileSeriesPage: View {
                     }
                 }
             } actions: {
-                PhoneLabeledActionRow {
+                // Five actions, as on a movie page: one row of equal columns
+                // on iPhone, so Download stays at the end as the text grows.
+                PhoneLabeledActionRow(evenlySpaceFive: usesEqualActionColumns) {
                     actionRow
                 }
             }
@@ -228,6 +238,10 @@ struct MobileSeriesPage: View {
         } message: { problem in
             Text(verbatim: problem.message)
         }
+    }
+
+    private var usesEqualActionColumns: Bool {
+        UIDevice.current.userInterfaceIdiom == .phone && !PhoneDuo.usesWideDetailLayout(horizontalSizeClass)
     }
 
     @ViewBuilder
@@ -308,7 +322,7 @@ struct MobileSeriesPage: View {
 
     /// Start Over in Play's long-press menu, when the next episode is part-way.
     private var startOverAction: (() -> Void)? {
-        guard let episode = nextUpEpisode, episode.userData?.isInProgress == true else { return nil }
+        guard let episode = nextUpEpisode, MobileDetailSession.displayResumePosition(episode.userData) != nil else { return nil }
         return { play(episode, fromBeginning: true) }
     }
 
@@ -359,7 +373,7 @@ struct MobileSeriesPage: View {
     /// `pressedAt` is the Play press that led here. Resume or Start Over in
     /// the alert is a press of its own.
     private func playOrAskToResume(_ episode: EpisodeListItem, pressedAt: ViewerStartStamp) {
-        if episode.userData?.isInProgress == true {
+        if MobileDetailSession.displayResumePosition(episode.userData) != nil {
             resumeEpisode = episode
         } else {
             play(episode, fromBeginning: false, viewerStart: pressedAt)
@@ -374,21 +388,10 @@ struct MobileSeriesPage: View {
         session.playEpisode(
             episode.contentId,
             fromBeginning: fromBeginning,
-            fileChoice: fileChoice(for: episode),
             isSeries: true,
             router: router,
             viewerStart: viewerStart
         )
-    }
-
-    /// The chosen version, when it belongs to this episode.
-    private func fileChoice(for episode: EpisodeListItem) -> Int? {
-        guard let chosen = session.nextUpVersionId, episode.contentId == nextUpEpisode?.contentId else { return nil }
-        let versions = session.nextUpDetail?.versions ?? []
-        if !versions.isEmpty {
-            return versions.contains { $0.fileId == chosen } ? chosen : nil
-        }
-        return (episode.files ?? []).contains { $0.fileId == chosen } ? chosen : nil
     }
 
     // MARK: Below the fold

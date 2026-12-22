@@ -95,7 +95,7 @@ final class DetailPlaybackLabelTests: XCTestCase {
          "audio_tracks":[{"codec":"aac","language":"eng"}],
          "subtitle_tracks":[{"index":2,"codec":"srt","language":"eng"}]}
         """#)
-        XCTAssertFalse(DetailPlaybackFormatting.shouldEnableVersionSelector(versions: [single], currentVersion: single))
+        XCTAssertFalse(DetailPlaybackFormatting.shouldEnableVersionSelector(versions: [single]))
         XCTAssertTrue(DetailPlaybackFormatting.shouldShowAudioValue(version: single))
         XCTAssertFalse(DetailPlaybackFormatting.shouldEnableAudioSelector(version: single))
         XCTAssertTrue(DetailPlaybackFormatting.shouldShowSubtitleValue(version: single))
@@ -112,15 +112,19 @@ final class DetailPlaybackLabelTests: XCTestCase {
         XCTAssertTrue(DetailPlaybackFormatting.shouldEnableSubtitleSelector(version: double))
     }
 
-    func testVersionSelectorListsTheCurrentEditionOnly() throws {
+    /// One file per edition still opens the Version menu, which lists every
+    /// edition's files and names the shown edition.
+    func testVersionSelectorOffersEveryEdition() throws {
         let files = try versions(#"""
         [{"file_id":1,"resolution":"4K","edition_raw":"Theatrical","edition_key":"theatrical"},
          {"file_id":2,"resolution":"4K","edition_raw":"Extended","edition_key":"extended"},
          {"file_id":3,"resolution":"1080p","edition_raw":"Extended","edition_key":"extended"}]
         """#)
-        XCTAssertFalse(DetailPlaybackFormatting.shouldEnableVersionSelector(versions: files, currentVersion: files[0]))
-        XCTAssertTrue(DetailPlaybackFormatting.shouldEnableVersionSelector(versions: files, currentVersion: files[1]))
-        XCTAssertEqual(DetailPlaybackFormatting.versionSelectorVersions(versions: files, currentVersion: files[1]).map(\.fileId), [2, 3])
+        XCTAssertTrue(DetailPlaybackFormatting.shouldEnableVersionSelector(versions: Array(files.prefix(2))))
+        XCTAssertEqual(PlaybackEditions.editions(from: files).map(\.versions.count), [1, 2])
+        XCTAssertEqual(PlaybackEditions.shownLabel(versions: files, current: files[2]), ["Extended"])
+        XCTAssertEqual(PlaybackEditions.shownLabel(versions: files, current: nil), ["Theatrical"])
+        XCTAssertEqual(PlaybackEditions.shownLabel(versions: [files[0]], current: files[0]), [])
     }
 
     func testSingleUntaggedFileIsStandard() throws {
@@ -260,5 +264,52 @@ final class DetailPlaybackLabelTests: XCTestCase {
 
     func testLanguageValueStartingWithASeparatorReadsAsAName() {
         XCTAssertEqual(DetailPlaybackFormatting.languageLabel("-english", inAppLanguage: false), "-English")
+    }
+
+    // MARK: - Series status
+
+    private func statusLabel(_ status: String?, firstAired: String? = nil, lastAired: String? = nil) throws -> String? {
+        let field = (status.map { #","show_status":"\#($0)""# } ?? "")
+            + (firstAired.map { #","first_air_date":"\#($0)""# } ?? "")
+            + (lastAired.map { #","last_air_date":"\#($0)""# } ?? "")
+        let json = #"{"content_id":"9","title":"Show","type":"series""# + field + "}"
+        return MobileHeroRules.eyebrow(try decoder().decode(ItemDetail.self, from: Data(json.utf8)))
+    }
+
+    func testEverySiloSeriesStatusHasItsLabel() throws {
+        XCTAssertEqual(try statusLabel("returning"), String(localized: "Continuing Series"))
+        XCTAssertEqual(try statusLabel("ended"), String(localized: "Complete Series"))
+        XCTAssertEqual(try statusLabel("cancelled"), String(localized: "Cancelled Series"))
+        XCTAssertEqual(try statusLabel("in_production"), String(localized: "Coming Soon"))
+        XCTAssertEqual(try statusLabel("upcoming"), String(localized: "Coming Soon"))
+    }
+
+    /// Neither status promises a premiere still to come: a series that has
+    /// aired waits for a new season. A premiere date ahead isn't an airing.
+    func testAnUnreleasedStatusFollowsWhetherTheSeriesHasAired() throws {
+        for status in ["in_production", "upcoming"] {
+            XCTAssertEqual(try statusLabel(status, lastAired: "2023-04-01"), String(localized: "New Season Coming"), status)
+            XCTAssertEqual(try statusLabel(status, lastAired: "2999-04-01"), String(localized: "Coming Soon"), status)
+            // An aired special doesn't make a series that hasn't premiered look aired.
+            XCTAssertEqual(
+                try statusLabel(status, firstAired: "2999-04-01", lastAired: "2023-04-01"),
+                String(localized: "Coming Soon"), status
+            )
+        }
+    }
+
+    func testSeriesStatusAcceptsOtherSpellingsAndLetterCase() throws {
+        XCTAssertEqual(try statusLabel("canceled"), String(localized: "Cancelled Series"))
+        XCTAssertEqual(try statusLabel("Canceled"), String(localized: "Cancelled Series"))
+        XCTAssertEqual(try statusLabel("CANCELLED"), String(localized: "Cancelled Series"))
+        XCTAssertEqual(try statusLabel("In Production"), String(localized: "Coming Soon"))
+        XCTAssertEqual(try statusLabel("In_Production", lastAired: "2023-04-01"), String(localized: "New Season Coming"))
+        XCTAssertEqual(try statusLabel("Upcoming"), String(localized: "Coming Soon"))
+    }
+
+    func testUnknownOrEmptySeriesStatusShowsNoLabel() throws {
+        XCTAssertNil(try statusLabel("pilot"))
+        XCTAssertNil(try statusLabel(""))
+        XCTAssertNil(try statusLabel(nil))
     }
 }

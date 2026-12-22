@@ -16,6 +16,31 @@ final class DetailVersionSelectionTests: XCTestCase {
         return try! decoder.decode([FileVersion].self, from: Data(json.utf8))
     }
 
+    /// A 1440x1080 size ranks as 1080p, inside a 1080p cap; a 1440p label
+    /// ranks above it.
+    func testSizesRankByHeightAndLabelsKeepTheirTier() {
+        XCTAssertEqual(DetailVersionSelection.resolutionTier("1440x1080"), DetailVersionSelection.resolutionTier("1080p"))
+        XCTAssertGreaterThan(DetailVersionSelection.resolutionTier("1440p"), DetailVersionSelection.resolutionTier("1080p"))
+        XCTAssertEqual(DetailVersionSelection.resolutionTier("3840x2160"), DetailVersionSelection.resolutionTier("4K"))
+        let versions = try! JSONDecoder().decode([FileVersion].self, from: Data(#"[{"fileId":1,"resolution":"1440x1080"},{"fileId":2,"resolution":"720p"}]"#.utf8))
+        XCTAssertEqual(DetailVersionSelection.displayVersion(versions: versions, selectedFileId: nil, lastFileId: nil,
+                                                            preferredQualityId: "1080p")?.fileId, 1)
+    }
+
+    /// The 4K setting keeps an 8K file out, as the player does. Auto and
+    /// Original still take the highest.
+    func testTheFourKSettingPrefersA4KFileOverAn8KOne() throws {
+        let versions = decodedVersions(#"[{"file_id":1,"resolution":"4320p"},{"file_id":2,"resolution":"2160p"},{"file_id":3,"resolution":"1080p"}]"#)
+        func shown(_ quality: String?) -> Int? {
+            DetailVersionSelection.displayVersion(
+                versions: versions, selectedFileId: nil, lastFileId: nil, preferredQualityId: quality
+            )?.fileId
+        }
+        for quality in ["2160p", "vivid-2160p", "4k", "UHD"] { XCTAssertEqual(shown(quality), 2, quality) }
+        for quality in [nil, "auto", "original"] { XCTAssertEqual(shown(quality), 1, quality ?? "none") }
+        XCTAssertEqual(shown("1080p"), 3)
+    }
+
     func testFileVersionDecodesServerEditionFields() {
         let versions = decodedVersions("""
         [

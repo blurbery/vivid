@@ -75,14 +75,15 @@ enum MobileHeroRules {
 
     // MARK: Facts line
 
-    static func movieFacts(_ detail: ItemDetail) -> [String] {
+    /// `runtime` overrides the title's runtime with the shown version's.
+    static func movieFacts(_ detail: ItemDetail, runtime: Int? = nil) -> [String] {
         var tokens: [String] = []
         if detail.type == "episode", let aired = DetailDateFormatting.abbreviatedDate(detail.airDate) {
             tokens.append(aired)
         } else if let year = detail.year, year > 0 {
             tokens.append(String(year))
         }
-        if let runtime = detail.runtime, runtime > 0 {
+        if let runtime = runtime ?? detail.runtime, runtime > 0 {
             if runtime >= 60 {
                 tokens.append(String(localized: "\(runtime / 60)h \(runtime % 60)m"))
             } else {
@@ -122,18 +123,25 @@ enum MobileHeroRules {
 
     // MARK: Eyebrow
 
-    static func eyebrow(_ detail: ItemDetail) -> String? {
+    static func eyebrow(_ detail: ItemDetail, now: Date = Date()) -> String? {
         if detail.type == "episode", let series = trimmingSpaces(detail.seriesTitle) {
             return series
         }
-        guard detail.type == "series", let status = trimmingSpaces(detail.status) else { return nil }
+        guard detail.type == "series", let status = trimmingSpaces(detail.showStatus) ?? trimmingSpaces(detail.status) else { return nil }
         switch status.lowercased() {
         case "continuing", "returning series", "returning":
             return String(localized: "Continuing Series")
         case "ended":
             return String(localized: "Complete Series")
-        case "in production":
-            return String(localized: "New Season Coming")
+        // Both describe a series that hasn't premiered, but the status can
+        // be out of date, so one that has aired is waiting for a new season.
+        // The premiere decides when it's known, as the last air date can be
+        // a special's. Silo writes the first status with an underscore.
+        case "in production", "in_production", "upcoming":
+            return hasAired(trimmingSpaces(detail.firstAirDate) ?? detail.lastAirDate, now: now)
+                ? String(localized: "New Season Coming") : String(localized: "Coming Soon")
+        case "cancelled", "canceled":
+            return String(localized: "Cancelled Series")
         default:
             return nil
         }

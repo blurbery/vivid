@@ -329,7 +329,6 @@ struct TVHomeMediaCard: View {
                 contextPlayTitle: playTitle,
                 onRemoveFromContinueWatching: remove,
                 onSetWatched: watched,
-                initialIsFavorite: item.userState?.isFavorite == true,
                 usesRuntimeStatus: MediaRuntimeStatusOverlay.applies(
                     toType: item.type, inContinueWatching: section.isContinueWatchingSection
                 ),

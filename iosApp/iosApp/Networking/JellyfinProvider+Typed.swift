@@ -65,7 +65,7 @@ extension JellyfinAdapter: MediaServerClient {
         let merged = defaults.merging(query) { _, new in new }
         let page = try Self.decodeDTO(await connection.data("GET", path ?? "/Items", query: merged), as: JellyfinItemsPageDTO.self)
         let watchlist = Set(watchlistIDs)
-        let items = try page.items.map { try mapped($0, watchlist: watchlist) }
+        let items = try page.items.map { try mapped($0, watchlist: watchlist, includeEditions: false) }
         return (items, page.totalRecordCount, Int(merged["StartIndex"] ?? "0") ?? 0)
     }
 
@@ -81,7 +81,8 @@ extension JellyfinAdapter: MediaServerClient {
                   selected.parentIndexNumber == Int(seasonNumber),
                   let episodeNumber = selected.indexNumber
             else { throw JellyfinError.invalidResponse }
-            if let index = rows.firstIndex(where: { $0.id == resumeEpisodeID || $0.indexNumber == episodeNumber }) {
+            if let index = rows.firstIndex(where: { $0.id == resumeEpisodeID })
+                ?? rows.firstIndex(where: { $0.parentIndexNumber == selected.parentIndexNumber && $0.indexNumber == episodeNumber }) {
                 rows[index] = selected
             } else {
                 rows.append(selected)
@@ -90,7 +91,7 @@ extension JellyfinAdapter: MediaServerClient {
         try await connection.validate()
         let watchlist = Set(watchlistIDs)
         return EpisodesResponse(episodes: try rows.map { row in
-            let item = try mapped(row, watchlist: watchlist)
+            let item = try mapped(row, watchlist: watchlist, includeEditions: false)
             guard let episode = item.episodeListItem else {
                 throw MediaServerItem.missingField(
                     item.seasonNumber == nil ? "seasonNumber" : "episodeNumber", in: String(describing: EpisodesResponse.self)
@@ -114,8 +115,8 @@ extension JellyfinAdapter: MediaServerClient {
 
     // MARK: - Items
 
-    /// ``item(_:watchlist:)`` for a DTO.
-    func mapped(_ raw: JellyfinItemDTO, watchlist: Set<String>) throws -> MediaServerItem {
+    /// ``item(_:watchlist:includeEditions:)`` for a DTO.
+    func mapped(_ raw: JellyfinItemDTO, watchlist: Set<String>, includeEditions: Bool = true) throws -> MediaServerItem {
         guard let id = raw.id, let name = raw.name else { throw JellyfinError.invalidResponse }
         _ = try JellyfinConnection.id(id)
         let kind = (raw.type ?? "Movie").lowercased()
@@ -123,11 +124,14 @@ extension JellyfinAdapter: MediaServerClient {
         let duration = Self.seconds(ticks: raw.runTimeTicks)
         let position = Self.seconds(ticks: raw.userData?.playbackPositionTicks)
         guard let runtime = Int(exactly: (duration / 60).rounded(.towardZero)) else { throw JellyfinError.invalidResponse }
-        let versions = try raw.mediaSources.map { try typedVersion($0, chapters: raw.chapters) }
+        let versions = try raw.mediaSources.map {
+            try typedVersion($0, chapters: raw.chapters, isEpisode: kind == "episode", includeEdition: includeEditions)
+        }
         // Per ID, so one null or non-text value (which Jellyfin can send)
         // doesn't drop the IMDb and TMDB IDs the skip lookups need.
         let providers = Dictionary((raw.providerIds ?? [:]).map { ($0.key.lowercased(), $0.value) }) { _, last in last }
 
+        let credits = MediaServerItem.credits(raw.people, type: \.type)
         var item = MediaServerItem(
             contentId: id, title: name, type: kind == "boxset" ? "collection" : kind, runtime: runtime,
             userState: MediaItemUserState(played: played, isFavorite: raw.userData?.isFavorite ?? false, inWatchlist: watchlist.contains(id)),
@@ -137,24 +141,24 @@ extension JellyfinAdapter: MediaServerClient {
             ratingTmdb: raw.communityRating, ratingRtCritic: raw.criticRating,
             releaseDate: raw.premiereDate, addedAt: raw.dateCreated, seriesId: raw.seriesId, seriesTitle: raw.seriesName,
             seasonNumber: raw.parentIndexNumber, episodeNumber: raw.indexNumber, episodeCount: raw.childCount,
-            showStatus: raw.status, sortTitle: raw.sortName, endDate: raw.endDate, cast: cast(raw.people),
-            crew: crew(raw.people), posterUrl: poster(raw), stillUrl: image(raw, kind: "Primary"),
+            showStatus: raw.status, sortTitle: raw.sortName, endDate: raw.endDate, cast: cast(credits.cast),
+            crew: crew(credits.crew), posterUrl: poster(raw), stillUrl: image(raw, kind: "Primary"),
             backdropUrl: image(raw, kind: "Backdrop"), logoUrl: image(raw, kind: "Logo"), airDate: raw.premiereDate,
             studios: raw.studios?.compactMap(\.name), imdbId: providers["imdb"], tmdbId: providers["tmdb"],
             tvdbId: providers["tvdb"]
         )
         switch kind {
+        case "series":
+            item.seasonCount = MediaServerItem.count(raw.childCount)
+            item.episodeCount = MediaServerItem.count(raw.recursiveItemCount)
         case "season":
-            let count = raw.recursiveItemCount ?? raw.childCount ?? 0
+            let count = MediaServerItem.count(raw.recursiveItemCount) ?? MediaServerItem.count(raw.childCount)
             item.seasonNumber = raw.indexNumber ?? 0
-            item.episodeCount = count
-            // A season's state is its played flag and, when Jellyfin sends
-            // it, how many of its episodes are left.
+            item.episodeCount = count ?? 0
             item.userData = .init(played: played)
-            if let unplayed = raw.userData?.unplayedItemCount {
-                item.userData.unplayedCount = unplayed
-                item.userData.watchedCount = max(0, count - unplayed)
-            }
+            let progress = Self.seasonProgress(total: count, unplayed: raw.userData?.unplayedItemCount)
+            item.userData.unplayedCount = progress.unplayed
+            item.userData.watchedCount = progress.watched
             item.isSpecials = raw.indexNumber == 0
             if let seasonNumber = raw.indexNumber, seasonNumber >= 0 {
                 item.title = seasonNumber == 0 ? String(localized: "Specials") : String(localized: "Season \(String(seasonNumber))")
@@ -162,7 +166,7 @@ extension JellyfinAdapter: MediaServerClient {
         case "episode":
             item.seasonNumber = raw.parentIndexNumber ?? 0
             item.episodeNumber = raw.indexNumber ?? 0
-            item.files = versions
+            item.files = raw.hasMediaFile ? versions : []
         default:
             break
         }
@@ -207,7 +211,7 @@ extension JellyfinAdapter: MediaServerClient {
 
     /// The actors among an item's people, with route IDs and photos.
     private func cast(_ people: [JellyfinPersonDTO]) -> [CastMember] {
-        people.filter { $0.type == "Actor" }.compactMap { person in
+        people.compactMap { person in
             guard let name = person.name else { return nil }
             var photo: String?
             if let id = person.id, let tag = person.primaryImageTag { photo = personPhoto(id: id, tag: tag) }
@@ -220,7 +224,7 @@ extension JellyfinAdapter: MediaServerClient {
 
     /// Everyone else, with their role (or type) as the job.
     private func crew(_ people: [JellyfinPersonDTO]) -> [CrewMember] {
-        people.filter { $0.type != "Actor" }.compactMap { person in
+        people.compactMap { person in
             guard let name = person.name else { return nil }
             var routeID: String?
             var photo: String?
@@ -228,8 +232,9 @@ extension JellyfinAdapter: MediaServerClient {
                 routeID = rememberPerson(id)
                 if let tag = person.primaryImageTag { photo = personPhoto(id: id, tag: tag) }
             }
+            let type = person.hasRole && person.role == nil ? nil : person.type
             return CrewMember(
-                name: name, job: person.hasRole ? person.role : person.type, personId: routeID, tmdbId: nil,
+                name: name, job: MediaServerItem.crewJob(role: person.role, type: type), personId: routeID, tmdbId: nil,
                 tvdbId: nil, imdbId: nil, photoUrl: photo, photoThumbhash: nil
             )
         }
@@ -237,15 +242,18 @@ extension JellyfinAdapter: MediaServerClient {
 
     // MARK: - Versions and tracks
 
-    /// ``version(_:chapters:)`` for a DTO. Media segments only come with the
+    /// ``version(_:chapters:isEpisode:includeEdition:)`` for a DTO. Media segments only come with the
     /// item playback opens, which the JSON route answers, so these versions
     /// carry no skip markers, as the JSON route's don't here.
-    func typedVersion(_ raw: JellyfinMediaSourceDTO, chapters: [JellyfinChapterDTO] = []) throws -> FileVersion {
+    func typedVersion(_ raw: JellyfinMediaSourceDTO, chapters: [JellyfinChapterDTO] = [], isEpisode: Bool = false, includeEdition: Bool = true) throws -> FileVersion {
         guard let id = raw.id else { throw JellyfinError.invalidResponse }
         let videos = raw.mediaStreams.filter { $0.type == "Video" }
         let audios = raw.mediaStreams.filter { $0.type == "Audio" }
         let subtitles = raw.mediaStreams.filter { $0.type == "Subtitle" }
         let video = videos.first
+        let edition = includeEdition
+            ? MediaEditionNames.edition(sourceName: raw.name, path: raw.path, isEpisode: isEpisode)
+            : nil
 
         return FileVersion(
             fileId: Self.numberID(id),
@@ -270,6 +278,8 @@ extension JellyfinAdapter: MediaServerClient {
                     thumbnailUrl: nil, thumbnailThumbhash: nil
                 )
             },
+            editionRaw: edition?.label,
+            editionKey: edition?.key,
             effectiveAudioTrackIndex: raw.defaultAudioStreamIndex.flatMap { defaultIndex in
                 audios.firstIndex { $0.index == defaultIndex }
             }

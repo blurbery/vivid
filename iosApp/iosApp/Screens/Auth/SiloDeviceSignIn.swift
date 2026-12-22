@@ -190,7 +190,9 @@ enum SiloDeviceSignIn {
         while now() < deadline {
             // A wait longer than the request has left ends at its expiry, so
             // one last poll still happens before giving up.
-            let remaining = Int(deadline.timeIntervalSince(now()).rounded(.up))
+            guard let remaining = Int(exactly: deadline.timeIntervalSince(now()).rounded(.up)) else {
+                throw SiloDeviceSignInError.invalidReply
+            }
             try await sleep(.seconds(pollInterval(min(interval, remaining))))
             do {
                 switch try outcome(of: try await transport.poll(body)) {
@@ -211,7 +213,9 @@ enum SiloDeviceSignIn {
                 try Task.checkCancellation()
                 missedReply = true
                 // Backing off never polls sooner than the server last asked.
-                if case HTTPError.http(429, _) = error { interval = max(interval, min(interval * 2, 30)) }
+                if case HTTPError.http(429, _) = error, interval < 30 {
+                    interval = min(interval * 2, 30)
+                }
             }
         }
         throw SiloDeviceSignInError.expired

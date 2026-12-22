@@ -8,8 +8,8 @@ struct UserItemState {
     let inWatchlist: Bool
 }
 
-/// The reads a detail page makes while it loads. The app uses `live`; tests
-/// supply their own, so a load can be checked without a server.
+/// Detail page requests. The app uses `live`; tests supply their own
+/// so loading and watched changes can be checked without a server.
 ///
 /// `pooled` picks `MetadataRequestPool` over a request of the page's own.
 struct ItemDetailRequests: Sendable {
@@ -23,6 +23,28 @@ struct ItemDetailRequests: Sendable {
     var isInWatchlist: @Sendable (_ contentId: String) async throws -> Bool
     /// Warms Silo's direct connection when a page opens.
     var noteIntentToPlay: @Sendable () -> Void
+
+    struct WatchedTarget: Sendable {
+        let contentId: String
+        /// Set only for a whole series or season.
+        let seriesId: String?
+        let seasonNumber: Int?
+    }
+
+    var setWatched: @Sendable (WatchedTarget, Bool) async throws -> Void = { target, played in
+        #if os(iOS)
+        guard let auth = await TokenStore.shared.captureOrdinaryRequestAuth(), let profile = auth.profileId else {
+            throw HTTPError.requestIdentityChanged
+        }
+        try await VividAPI.shared.setWatched(contentId: target.contentId, played: played, expectedAuth: auth)
+        let scope = DownloadScope(serverId: auth.account.serverId, profileId: profile)
+        await DownloadManager.shared.changeState(of: scope) { state in
+            state.applyWatchedChange(target, played: played)
+        }
+        #else
+        try await VividAPI.shared.setWatched(contentId: target.contentId, played: played)
+        #endif
+    }
 
     static let live = ItemDetailRequests(
         itemDetail: { contentId, extras, pooled in
@@ -54,6 +76,44 @@ struct ItemDetailRequests: Sendable {
         isInWatchlist: { try await VividAPI.shared.isInWatchlist(contentId: $0) },
         noteIntentToPlay: { SiloDirectConnection.shared.noteIntentToPlay() }
     )
+}
+
+extension DetailVersionSelection {
+    /// Audio indexes belong to a file. Only an unambiguous language and
+    /// title match can carry a manual choice to another file.
+    static func audioIndex(_ index: Int?, fileID: Int?, versions: [FileVersion]?, switchingTo version: FileVersion?) -> Int? {
+        guard let index, let fileID, let version, let tracks = version.audioTracks else { return nil }
+        if fileID == version.fileId { return tracks.indices.contains(index) ? index : nil }
+        guard let old = versions?.first(where: { $0.fileId == fileID })?.audioTracks,
+              old.indices.contains(index) else { return nil }
+        let pick = old[index]
+        guard let language = pick.language, !language.isEmpty else { return nil }
+        let matches = tracks.indices.filter { index in
+            guard let candidate = tracks[index].language,
+                  SubtitleAutoResolver.languagesMatch(language, candidate) else { return false }
+            return (tracks[index].title ?? "").caseInsensitiveCompare(pick.title ?? "") == .orderedSame
+        }
+        return matches.count == 1 ? matches.first : nil
+    }
+}
+
+extension QueueEditionSelection {
+    /// Both Play and Queue validate the pick against the file shown now.
+    /// Ignoring stale audio must not pin playback to a replacement file.
+    init(selected: Int?, version: FileVersion?, audio: Int?, audioFileID: Int?, subtitle: Int? = nil) {
+        let validAudio: Int? = audio.flatMap { index in
+            audioFileID == version?.fileId && version?.audioTracks?.indices.contains(index) == true ? index : nil
+        }
+        self.init(selected: selected, displayed: version?.fileId, audio: validAudio, subtitle: subtitle)
+    }
+}
+
+extension LeafItemUserData {
+    static func resumePosition(_ position: Double?, duration: Double?) -> Double? {
+        guard let position, position.isFinite, position > 30 else { return nil }
+        if let duration, duration.isFinite, duration > 0, position >= duration - 5 { return nil }
+        return position
+    }
 }
 
 /// The data behind one detail page: the catalogue item with its playback
@@ -131,6 +191,17 @@ class ItemDetailViewModel {
     /// started loading earlier can't undo one. Favourite and watchlist
     /// changes don't touch either.
     @ObservationIgnored var watchedWriteTurn = 0
+    /// A refused write must not mask newer catalogue data.
+    @ObservationIgnored var successfulWatchedTurn = 0
+    /// Like `successfulWatchedTurn`, but only for writes that covered the
+    /// shown movie or episode, so a write to another episode or season never
+    /// hides that item's fresh progress.
+    @ObservationIgnored var successfulLeafWatchedTurn = 0
+    /// Whether the write in flight covers the shown movie or episode.
+    @ObservationIgnored var pendingWriteCoversLeaf = false
+    @ObservationIgnored var catalogueDuringWrite: ItemDetail?
+    /// A list needed for the initial selection and interrupted by a write must reload with its original selection policy.
+    @ObservationIgnored var initialSeasonList: (turn: Int, autoSelect: Bool)?
     @ObservationIgnored var isWatchedWritePending = false
     @ObservationIgnored var watchDetailFollowUp: Task<Void, Never>?
     #if os(iOS)
@@ -141,7 +212,7 @@ class ItemDetailViewModel {
     @ObservationIgnored var favoriteRefreshTurn = 0
     @ObservationIgnored var favoriteRefresh: Task<Void, Never>?
     #endif
-    /// Where a load's reads go.
+    /// Detail requests, including watched writes.
     let requests: ItemDetailRequests
 
     init(requests: ItemDetailRequests = .live) {
@@ -274,12 +345,13 @@ class ItemDetailViewModel {
 
         error = nil
         let changeTurnAtStart = localChangeTurn
-        let watchedTurnAtStart = watchedWriteTurn
+        let watchedTurnAtStart = successfulWatchedTurn
+        let leafTurnAtStart = successfulLeafWatchedTurn
         let reads = requests
         async let favoriteAnswer = Self.answer { try await reads.isFavorite(contentId) }
         async let watchlistAnswer = Self.answer { try await reads.isInWatchlist(contentId) }
 
-        let fetched: ItemDetail
+        var fetched: ItemDetail
         do {
             fetched = try await requests.itemDetail(contentId, Self.showsExtras, pooled)
         } catch {
@@ -288,10 +360,19 @@ class ItemDetailViewModel {
             return
         }
 
+        let keepWatched = successfulWatchedTurn != watchedTurnAtStart || isWatchedWritePending
+        let keepsLeafProgress = successfulLeafWatchedTurn != leafTurnAtStart
+            || (isWatchedWritePending && pendingWriteCoversLeaf)
+        if keepsLeafProgress, publishTurn == turn, detail?.contentId == contentId, Self.isLeaf(fetched) {
+            if isWatchedWritePending, successfulLeafWatchedTurn == leafTurnAtStart {
+                catalogueDuringWrite = fetched
+            }
+            fetched.userData = detail?.userData
+        }
         guard let published = publishCatalogue(fetched, contentId: contentId, turn: turn, pooled: pooled) else { return }
         // A watched change made here since the request went out (or still
         // being sent) is newer than this payload's flag.
-        if watchedWriteTurn == watchedTurnAtStart, !isWatchedWritePending {
+        if !keepWatched {
             isWatched = published.userData?.played ?? false
         }
 
@@ -411,7 +492,7 @@ class ItemDetailViewModel {
             }
             ResponseCache.shared.set(watch, for: CacheKey.itemWatchDetail(contentId))
             guard !Task.isCancelled, self.publishTurn == turn else { return }
-            let merged = ItemDetailViewModel.merging(watch, into: item)
+            let merged = ItemDetailViewModel.merging(watch, into: self.detail ?? item)
             self.detail = merged
             ResponseCache.shared.set(merged, for: CacheKey.itemDetail(contentId))
         }
@@ -427,9 +508,11 @@ class ItemDetailViewModel {
         switch item.type {
         case "series":
             seriesIdInUse = contentId
+            let selectionTurn = episodeTurn
             let rememberedSeason = preserveSeasonSelection ? selectedSeason?.seasonNumber : nil
             await loadSeasonList(seriesId: contentId, autoSelect: rememberedSeason == nil, pooled: pooled)
-            if let rememberedSeason, let fresh = seasons.first(where: { $0.seasonNumber == rememberedSeason }) {
+            if selectionTurn == episodeTurn, let rememberedSeason,
+               let fresh = seasons.first(where: { $0.seasonNumber == rememberedSeason }) {
                 selectedSeason = fresh
             }
         case "season":

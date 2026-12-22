@@ -64,7 +64,7 @@ struct TVMarqueeContent: Equatable {
         if let runtime, runtime > 0 {
             minutes = runtime
         } else if let durationSeconds, durationSeconds > 0 {
-            minutes = Int((durationSeconds / 60).rounded(.toNearestOrAwayFromZero))
+            minutes = Int(exactly: (durationSeconds / 60).rounded(.toNearestOrAwayFromZero)) ?? 0
         }
         guard minutes > 0 else { return nil }
         guard minutes >= 60 else { return String(localized: "\(minutes) min") }

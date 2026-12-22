@@ -75,7 +75,7 @@ extension EmbyAdapter {
         let raw = try await connection.object("GET", path, query: merged)
         let watchlist = Set(watchlistIDs)
         let converted = try (raw["Items"] as? [[String: Any]] ?? []).map { row in
-            var value = try item(row, watchlist: watchlist)
+            var value = try item(row, watchlist: watchlist, includeEditions: false)
             if let poster = seriesPoster(row) { value["posterUrl"] = poster }
             return value
         }

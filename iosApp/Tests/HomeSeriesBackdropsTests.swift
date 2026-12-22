@@ -30,6 +30,16 @@ final class HomeSeriesBackdropsTests: XCTestCase {
 
     // MARK: Which rows and cards
 
+    #if os(tvOS)
+    func testSpotlightOmitsAnEpisodeRuntimeOutsideTheMinuteRange() throws {
+        let episode = try Self.item(#"{"contentId":"e","type":"episode","title":"Pilot","durationSeconds":1e24}"#)
+        XCTAssertEqual(episode.durationSeconds, 1e24)
+        XCTAssertEqual(TVMarqueeContent(item: episode, backdropUrl: nil, rowTitle: "").metaParts, ["Pilot"])
+        let ordinary = try Self.item(#"{"contentId":"e","type":"episode","title":"Pilot","durationSeconds":90}"#)
+        XCTAssertEqual(TVMarqueeContent(item: ordinary, backdropUrl: nil, rowTitle: "").metaParts.count, 2)
+    }
+    #endif
+
     func testOnlyHomesProgressRowsUseSeriesBackgrounds() {
         for type in ["continue_watching", "in_progress", "next_up", "NEXT_UP"] {
             XCTAssertTrue(HomeSeriesBackdrops.applies(toSectionType: type), type)

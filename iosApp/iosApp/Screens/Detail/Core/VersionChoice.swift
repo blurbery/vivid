@@ -28,9 +28,11 @@ enum DetailVersionSelection {
     }
 
     /// Settings qualities that cap the resolution, including the capped
-    /// 1080p and 720p modes (`vivid-1080p`, `vivid-720p`). Original, Auto
-    /// and the 4K names don't, and neither does anything unrecognised.
+    /// 1080p and 720p modes (`vivid-1080p`, `vivid-720p`). 4K keeps an 8K
+    /// file out, as the player does. Original and Auto don't cap, and neither
+    /// does anything unrecognised.
     private static let cappingQualities: Set<String> = [
+        ApplePlaybackQuality.ultraHDId, PlaybackFallbackMode.ultraHD.rawValue,
         "1080p-high", "1080p-medium", "1080p", "1080p-8",
         "720p-high", "720p-medium", "720p", "480p", "328p",
         PlaybackFallbackMode.fullHD.rawValue, PlaybackFallbackMode.hd.rawValue,
@@ -39,12 +41,22 @@ enum DetailVersionSelection {
     private static func qualityPreference(_ raw: String?) -> String? {
         let value = (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if value == "420p" { return "328p" }
+        if value == "4k" || value == "uhd" { return ApplePlaybackQuality.ultraHDId }
         return cappingQualities.contains(value) ? value : nil
     }
 
-    private static func resolutionTier(_ text: String?) -> Int {
-        let value = (text ?? "").lowercased()
-        if value.contains("2160") || value.contains("4k") { return 4 }
+    /// A `1440x1080` size is ranked by its height, so a 1080-line file stays
+    /// in the 1080p tier; a label such as `1440p` keeps its own tier.
+    static func resolutionTier(_ text: String?) -> Int {
+        var value = (text ?? "").lowercased()
+        let parts = value.split(separator: "x", omittingEmptySubsequences: false)
+        if parts.count == 2, let height = parts.last, !height.isEmpty, height.allSatisfy(\.isNumber),
+           parts[0].allSatisfy(\.isNumber) {
+            value = String(height)
+        }
+        if value.contains("4320") || value.contains("8k") { return 6 }
+        if value.contains("2160") || value.contains("4k") { return 5 }
+        if value.contains("1440") { return 4 }
         if value.contains("1080") { return 3 }
         if value.contains("720") { return 2 }
         if value.contains("480") { return 1 }
@@ -52,15 +64,15 @@ enum DetailVersionSelection {
     }
 
     /// Ten points per resolution tier. With a quality cap, a file within it
-    /// gains 100 and a file above it loses 50.
-    private static func score(_ version: FileVersion, preferenceTier: Int?) -> Int {
+    /// gains 100 and a file above it loses 100, below an unknown resolution.
+    static func score(_ version: FileVersion, preferenceTier: Int?) -> Int {
         let tier = resolutionTier(version.resolution)
         var points = tier * 10
         if let preferenceTier {
             if tier > 0 && tier <= preferenceTier {
                 points += 100
             } else if tier > preferenceTier {
-                points -= 50
+                points -= 100
             }
         }
         return points
@@ -98,6 +110,44 @@ enum PlaybackEditions {
             if !trimmed.isEmpty { return trimmed }
         }
         return String(localized: "Standard")
+    }
+
+    /// The runtime in minutes a detail page shows: the shown file's own
+    /// length when it's a named edition or the title's files run for
+    /// different lengths (a Theatrical and an Extended cut), so the runtime
+    /// follows the chosen version; otherwise the title's runtime.
+    /// A title runtime of 0 (Emby and Jellyfin send that when they don't
+    /// know it) counts as unknown.
+    static func runtimeMinutes(version: FileVersion?, versions: [FileVersion], fallback: Int?) -> Int? {
+        let fallback = fallback.flatMap { $0 > 0 ? $0 : nil }
+        guard let seconds = version?.duration, let minutes = wholeMinutes(seconds) else { return fallback }
+        // A length that can't be right says nothing about the cut.
+        let lengths = versions.compactMap(\.duration).filter { wholeMinutes($0) != nil }
+        let differ = (lengths.max() ?? 0) - (lengths.min() ?? 0) > cutToleranceSeconds
+        let named = [version?.editionKey, version?.editionRaw, version?.edition].contains { value in
+            !(value ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+        guard differ || named || fallback == nil else { return fallback }
+        return minutes
+    }
+
+    /// A file's length in minutes, or nil for bad data: under a minute, not a
+    /// number, or too large to be one.
+    private static func wholeMinutes(_ seconds: Double) -> Int? {
+        guard seconds.isFinite, seconds >= 60 else { return nil }
+        return Int(exactly: (seconds / 60).rounded())
+    }
+
+    /// Files whose lengths differ by no more than this are the same cut.
+    private static let cutToleranceSeconds: Double = 60
+
+    /// The shown file's edition, for the hero's facts, when the title has
+    /// more than one (Theatrical and Extended, say).
+    static func shownLabel(versions: [FileVersion], current: FileVersion?) -> [String] {
+        let all = editions(from: versions)
+        guard all.count > 1 else { return [] }
+        let shown = current.flatMap { file in all.first { $0.versions.contains { $0.fileId == file.fileId } } } ?? all.first
+        return shown.map { [$0.label] } ?? []
     }
 
     /// The edition holding a file, if any.

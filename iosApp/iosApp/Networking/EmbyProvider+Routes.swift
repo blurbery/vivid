@@ -67,7 +67,9 @@ extension EmbyAdapter {
             let raw = try await connection.object(
                 "GET", "/Users/\(userID)/Items/\(EmbyConnection.id(id))", query: ["Fields": Self.fileFields]
             )
-            return ["files": try (raw["MediaSources"] as? [[String: Any]] ?? []).map { try version($0) }]
+            return ["files": try (raw["MediaSources"] as? [[String: Any]] ?? []).map {
+                try version($0, isEpisode: (raw["Type"] as? String)?.lowercased() == "episode")
+            }]
         }
         // Search's People row, in `EmbyProvider+People.swift`.
         if path == "/api/v1/people", method == "GET" {

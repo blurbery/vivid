@@ -45,12 +45,49 @@ extension View {
 /// value, so when two changes to one item overlap the later keeps the earlier.
 @MainActor
 enum PersonalListSync {
-    static func setFavorite(contentId: String, isFavorite: Bool, inWatchlist: Bool) async -> Bool {
+    enum List: Hashable { case favorites, watchlist }
+
+    private struct SaveKey: Hashable {
+        let scope: String?
+        let contentId: String
+        let list: List
+    }
+
+    private static var lastSaves: [SaveKey: (id: UUID, task: Task<Bool, Never>)] = [:]
+
+    /// Runs one item's saves to one list one at a time, in the order asked.
+    /// Two quick taps would otherwise overlap, and the earlier one finishing
+    /// last would leave its value in the cache.
+    static func inOrder(contentId: String, list: List, _ save: @escaping @MainActor () async -> Bool) async -> Bool {
+        let key = SaveKey(scope: VividCacheScope.current, contentId: contentId, list: list)
+        let previous = lastSaves[key]?.task
+        let id = UUID()
+        let task = Task { @MainActor in
+            _ = await previous?.value
+            return await save()
+        }
+        lastSaves[key] = (id, task)
+        let saved = await task.value
+        if lastSaves[key]?.id == id { lastSaves[key] = nil }
+        return saved
+    }
+
+    /// With `expectedAuth`, the cached copy is only written while that
+    /// profile is still the one in use.
+    static func setFavorite(contentId: String, isFavorite: Bool, inWatchlist: Bool,
+                            expectedAuth: CapturedOrdinaryRequestAuth? = nil) async -> Bool {
+        let scope = VividCacheScope.current
         do {
-            try await VividAPI.shared.toggleFavorite(contentId: contentId, isFavorite: isFavorite)
+            try await VividAPI.shared.toggleFavorite(contentId: contentId, isFavorite: isFavorite,
+                                                     expectedAuth: expectedAuth)
+            if let expectedAuth,
+               await TokenStore.shared.currentOrdinaryRequestAuth(matchingIdentityOf: expectedAuth) == nil {
+                return false
+            }
         } catch {
             return false
         }
+        if expectedAuth != nil, scope == nil || scope != VividCacheScope.current { return false }
         let cached = cachedState(contentId)
         store(UserItemState(isFavorite: isFavorite, inWatchlist: cached?.inWatchlist ?? inWatchlist), for: contentId)
         return true

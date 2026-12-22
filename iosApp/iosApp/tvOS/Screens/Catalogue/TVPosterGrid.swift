@@ -49,6 +49,7 @@ struct TVCatalogGrid: View {
     let hasMore: Bool
     let onItemTap: (BrowseItem) -> Void
     let onNearEnd: (Int) -> Void
+    let onRetry: (() -> Void)?
     let columnCount: Int
     let fixedColumnCount: Int?
     let cardWidth: CGFloat
@@ -74,6 +75,7 @@ struct TVCatalogGrid: View {
         hasMore: Bool,
         onItemTap: @escaping (BrowseItem) -> Void,
         onNearEnd: @escaping (Int) -> Void,
+        onRetry: (() -> Void)? = nil,
         columnCount: Int = 6,
         fixedColumnCount: Int? = nil,
         cardWidth: CGFloat = VividTheme.posterCardWidth,
@@ -84,6 +86,7 @@ struct TVCatalogGrid: View {
         self.hasMore = hasMore
         self.onItemTap = onItemTap
         self.onNearEnd = onNearEnd
+        self.onRetry = onRetry
         self.columnCount = columnCount
         self.fixedColumnCount = fixedColumnCount
         self.cardWidth = cardWidth
@@ -98,6 +101,15 @@ struct TVCatalogGrid: View {
                 .tint(Color.vividOnSurface)
                 .padding()
                 .frame(maxWidth: .infinity)
+        } else if let onRetry, let last = items.last {
+            Button("Try Again") {
+                // The spinner replaces this button. Keep focus on a mounted
+                // neighbour, even if the request fails again.
+                focusedId = last.contentId
+                onRetry()
+            }
+            .frame(maxWidth: .infinity)
+            .focusSection()
         }
     }
 
