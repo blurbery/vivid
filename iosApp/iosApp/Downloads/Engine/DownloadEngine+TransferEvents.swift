@@ -109,7 +109,7 @@ extension DownloadManager {
         file.records[id] = record
         persist()
         #if os(iOS)
-        DownloadEngine.Alerts.completed(record)
+        DownloadEngine.Alerts.completed(record, owner: currentScope)
         #endif
         // Not pinned; reconcile reports it again if this one is lost.
         let revision = record.revision

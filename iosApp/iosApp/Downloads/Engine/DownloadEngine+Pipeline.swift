@@ -449,7 +449,7 @@ extension DownloadManager {
 
     func notifyFailure(of record: DownloadRecord) {
         #if os(iOS)
-        DownloadEngine.Alerts.failed(record)
+        DownloadEngine.Alerts.failed(record, owner: currentScope)
         #endif
     }
 }

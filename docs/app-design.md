@@ -446,16 +446,24 @@ Vivid keeps which episodes it announced, and when, on the device for each profil
 Several episodes of a series at the same moment, such as a season drop, share one notification, for example "3 new episodes of Season 2".
 Each notification shows the series title with the episode's season, number and name when known, and opens the series page.
 For a profile with a PIN, Vivid's own or a Silo profile PIN, it says only "New episode" and "A new episode is out." (or how many), so nothing about what the profile watches shows on the Lock Screen; tapping it still opens the series once the profile is unlocked.
+When a profile gets a PIN, set here, through iCloud or in Silo, its notifications already scheduled change to that wording and the ones already shown that name a series are cleared, even before the Calendar has loaded; other profiles' notifications stay as they are.
+Removing the PIN brings the names back the next time the notifications are planned.
 Only the next 14 days are scheduled, at most 20 notifications, leaving room within iOS's 64 pending notifications for downloads.
 Rescheduling compares Vivid's pending episode notifications with the list, so nothing is duplicated, and download notifications are never touched.
 Signing out, deleting the saved profile, switching server or profile (including a switch that lands on the profile picker) and turning the switch off remove the pending notifications, and the next profile gets its own when its switch is on.
 The return lock's profile picker on the same server leaves them, since that profile is still signed in.
 Signing out and switching server or profile also clear notifications already shown for another profile, whose links would open a series that profile can't find.
-While the Calendar hasn't loaded the current profile's list yet, such as straight after launch or after a time-zone or language change empties its saved list, the pending notifications stay as they are and the list is refreshed straight away.
+While the Calendar hasn't loaded the current profile's list yet, such as straight after launch or after a time-zone or language change empties its saved list, the pending notifications stay as they are, apart from a new PIN taking out their names, and the list is refreshed straight away.
 There is no background refresh: when Vivid opens or comes back to the foreground it refreshes Upcoming the same way a Calendar visit does, at most every 30 minutes, so times that change while Vivid stays closed aren't picked up until then.
 It refreshes straight away, whatever the 30 minutes, after turning the switch on, signing in or changing profile, and while the Calendar's list isn't loaded for the current profile.
 Vivid builds broadcast reminders on the device from the saved Calendar.
 Apple TV has its own Calendar root after Library, described in [Apple TV Browsing](apple-tv-browsing.md).
+
+Download notifications and the downloads Live Activity follow the same PIN rule, for the profile the downloads belong to rather than the one in use.
+For a profile with a PIN, a finished download says "A download is ready to watch offline.", a failed one says "Download failed", and episodes queued by series monitoring give only how many.
+The Live Activity shows "Download", or how many there are, in place of the title and episode, on the Lock Screen and in the Dynamic Island, and setting a PIN while a download runs changes it straight away.
+When Vivid can't tell whether the profile has a PIN, such as when the Keychain can't be read, it uses the same wording.
+Other profiles' downloads keep their titles, and tapping either still opens the Downloads tab.
 
 Search, library pages, Watchlist and Favourites keep three posters per row on iPhone, filling each available cell rather than capping posters at 120 points. iPad grids adapt to the current window width.
 Search uses smaller, readable result captions with truncation for long titles; this does not change Home poster preferences.

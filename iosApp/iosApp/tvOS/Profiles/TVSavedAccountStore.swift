@@ -297,6 +297,16 @@ final class TVSavedAccountStore {
         accounts.first { $0.id == id }?.pinEnabled == true || stored(pinKey(id)) != nil
     }
 
+    /// `hasPIN`, but nil when the Keychain can't say whether there is one.
+    func knownPIN(_ id: String) -> Bool? {
+        if accounts.first(where: { $0.id == id })?.pinEnabled == true { return true }
+        do {
+            return try pendingDeletions.usableChecked(pinKey(id)) != nil
+        } catch {
+            return nil
+        }
+    }
+
     func needsLogin(_ account: TVSavedAccount) -> Bool { account.requiresLogin || session(account.id) == nil }
 
     /// Only the signed-in active profile can change its own PIN.

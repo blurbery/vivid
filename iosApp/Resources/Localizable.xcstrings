@@ -9357,6 +9357,42 @@
         }
       }
     },
+    "A download is ready to watch offline." : {
+      "comment" : "Notification when a download finishes, for a profile with a PIN, without the title",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein Download kann jetzt offline angesehen werden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una descarga ya se puede ver sin conexión."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un téléchargement est disponible hors ligne."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ダウンロードをオフラインで視聴できるようになりました。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有下载项已可离线观看。"
+          }
+        }
+      }
+    },
     "A little dialogue, a lot of story." : {
       "comment" : "Sample subtitle line in the appearance preview",
       "extractionState" : "manual",

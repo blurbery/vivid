@@ -142,14 +142,29 @@ final class DownloadManager {
         let known = file.capability != nil
         if known != hasDownloadAnswer { hasDownloadAnswer = known }
         #if os(iOS)
+        syncLiveActivity()
+        #endif
+    }
+
+    #if os(iOS)
+    private func syncLiveActivity() {
         let all = records
         liveActivity.sync(
             active: all.filter { $0.localStatus.isActive },
             completedIds: Set(all.lazy.filter { $0.localStatus == .completed }.map(\.id)),
-            totalRate: transferRates.values.reduce(0, +)
+            totalRate: transferRates.values.reduce(0, +),
+            hidesTitles: { DownloadEngine.hidesTitles(of: self.currentScope) }
         )
-        #endif
     }
+
+    /// A PIN may have been set while downloads run. Without any, nothing is
+    /// synced: that would end the Live Activity kept from the last launch
+    /// before the saved records can claim it.
+    func profilePINsMayHaveChanged() {
+        guard loadedScope != nil, file.records.values.contains(where: { $0.localStatus.isActive }) else { return }
+        syncLiveActivity()
+    }
+    #endif
 
     // MARK: Saving
 

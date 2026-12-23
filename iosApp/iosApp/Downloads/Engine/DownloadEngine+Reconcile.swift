@@ -266,7 +266,7 @@ extension DownloadManager {
                     let seriesId = record.seriesId ?? record.contentId
                     return file.subscriptions.first { $0.seriesId == seriesId }?.seriesTitle
                 })
-                DownloadEngine.Alerts.newEpisodes(count: fresh.count, seriesTitles: titles)
+                DownloadEngine.Alerts.newEpisodes(count: fresh.count, seriesTitles: titles, owner: currentScope)
             }
         }
         #endif

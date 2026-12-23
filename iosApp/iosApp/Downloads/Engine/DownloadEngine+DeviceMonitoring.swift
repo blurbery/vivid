@@ -579,7 +579,7 @@ extension DownloadManager {
         let outcome = await pass.run()
         #if os(iOS)
         if announces, outcome.added > 0, self.generation == generation {
-            DownloadEngine.Alerts.newEpisodes(count: outcome.added, seriesTitles: outcome.seriesTitles)
+            DownloadEngine.Alerts.newEpisodes(count: outcome.added, seriesTitles: outcome.seriesTitles, owner: scope)
         }
         #else
         _ = outcome

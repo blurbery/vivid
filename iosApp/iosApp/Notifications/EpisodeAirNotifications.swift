@@ -44,7 +44,11 @@ struct EpisodeAirAlert: Hashable, Sendable {
     var isExactTime = true
 
     /// Saved with the request, so a pending one whose text changed is replaced.
-    var fingerprint: String { [title, body, link].joined(separator: "\n") }
+    var fingerprint: String { Self.fingerprint(title: title, body: body, link: link) }
+
+    static func fingerprint(title: String, body: String, link: String) -> String {
+        [title, body, link].joined(separator: "\n")
+    }
 }
 
 /// A request already pending, as the diff needs it.
@@ -69,6 +73,9 @@ protocol EpisodeAirNotificationScheduling: Sendable {
     /// Clears our alerts already shown for any other profile, whose links
     /// would open a series this profile can't find.
     func removeDeliveredRequests(outside scopeComponent: String?) async
+    /// Takes the series and episode names out of these profiles' alerts:
+    /// pending ones become plain, and shown ones that name a series go.
+    func hideTitles(ofScopes components: Set<String>) async
     /// The episodes our alerts already shown announced, with when.
     func deliveredEpisodeKeys() async -> [String: Date]
     func authorizationStatus() async -> UNAuthorizationStatus
@@ -124,6 +131,21 @@ struct SystemEpisodeAirNotificationCenter: EpisodeAirNotificationScheduling {
         return keys
     }
 
+    func hideTitles(ofScopes components: Set<String>) async {
+        let center = UNUserNotificationCenter.current()
+        for request in EpisodeAirNotifications.hidingTitles(
+            in: await center.pendingNotificationRequests(), ofScopes: components
+        ) {
+            try? await center.add(request)
+        }
+        // Last, so one that fired meanwhile goes too.
+        let shown = EpisodeAirNotifications.titled(
+            await center.deliveredNotifications().map(\.request), ofScopes: components
+        ).map(\.identifier)
+        guard !shown.isEmpty else { return }
+        center.removeDeliveredNotifications(withIdentifiers: shown)
+    }
+
     func removeDeliveredRequests(outside scopeComponent: String?) async {
         let delivered = await UNUserNotificationCenter.current().deliveredNotifications().map(\.request.identifier)
         let stale = EpisodeAirNotifications.identifiers(delivered, outside: scopeComponent)
@@ -165,7 +187,8 @@ final class EpisodeAirNotifications {
             episodes: { CalendarStore.shared.upcomingIsCurrent ? CalendarStore.shared.upcoming : nil },
             refreshCalendar: { await CalendarStore.shared.loadUpcoming() },
             now: { Date() },
-            isPrivate: { EpisodeAirNotifications.activeProfileHasPIN() }
+            isPrivate: { ProfilePINCheck.current.hasPIN(serverID: $0.serverID, profileID: $0.profileID) },
+            privateScopes: { ProfilePINCheck.current.profilesWithPIN }
         )
         alerts.observeCalendar()
         return alerts
@@ -242,8 +265,11 @@ final class EpisodeAirNotifications {
     @ObservationIgnored private let currentEpisodes: @MainActor () -> [UpcomingEpisode]?
     @ObservationIgnored private let refreshCalendar: @MainActor () async -> Void
     @ObservationIgnored private let now: @MainActor () -> Date
-    /// The profile has a PIN, so alerts don't name what it watches.
-    @ObservationIgnored private let isPrivate: @MainActor () -> Bool
+    /// The profile has a PIN, so alerts don't name what it watches. Nil when
+    /// that isn't known, which counts as one for new alerts.
+    @ObservationIgnored private let isPrivate: @MainActor (EpisodeAirScope) -> Bool?
+    /// Every profile known to have a PIN.
+    @ObservationIgnored private let privateScopes: @MainActor () -> [EpisodeAirScope]
     @ObservationIgnored private var isSignedIn = false
     @ObservationIgnored private var work: Task<Void, Never>?
     @ObservationIgnored private var lastRefresh: (scope: EpisodeAirScope, at: Date)?
@@ -263,7 +289,8 @@ final class EpisodeAirNotifications {
         episodes: @escaping @MainActor () -> [UpcomingEpisode]?,
         refreshCalendar: @escaping @MainActor () async -> Void,
         now: @escaping @MainActor () -> Date,
-        isPrivate: @escaping @MainActor () -> Bool = { false }
+        isPrivate: @escaping @MainActor (EpisodeAirScope) -> Bool? = { _ in false },
+        privateScopes: @escaping @MainActor () -> [EpisodeAirScope] = { [] }
     ) {
         self.center = center
         self.defaults = defaults
@@ -272,16 +299,7 @@ final class EpisodeAirNotifications {
         self.refreshCalendar = refreshCalendar
         self.now = now
         self.isPrivate = isPrivate
-    }
-
-    /// A profile with a PIN, Vivid's own on the saved account or a Silo
-    /// profile PIN, keeps what it watches off the Lock Screen.
-    private static func activeProfileHasPIN() -> Bool {
-        if CurrentProfileStore.shared.profile?.hasPin == true { return true }
-        let store = TVSavedAccountStore.shared
-        guard let account = store.activeAccount else { return false }
-        return store.hasPIN(account.id) || account.pinEnabled == true || account.profile?.hasPin == true
-            || store.savedSession(for: account)?.profile?.hasPin == true
+        self.privateScopes = privateScopes
     }
 
     static func activeScope() -> EpisodeAirScope? {
@@ -438,6 +456,25 @@ final class EpisodeAirNotifications {
         return task
     }
 
+    /// A PIN may have been set, here, on another device or in Silo. Alerts
+    /// already scheduled or shown for a profile with one stop naming what it
+    /// watches. It needs neither the Calendar nor a signed-in profile, and
+    /// only touches those profiles' alerts. Removing a PIN does nothing here:
+    /// the names come back when the alerts are next planned.
+    @discardableResult
+    func profilePINsMayHaveChanged() -> Task<Void, Never> {
+        let previous = work
+        let task = Task { [weak self] in
+            await previous?.value
+            guard let self else { return }
+            let components = Set(self.privateScopes().map(\.identifierComponent))
+            guard !components.isEmpty else { return }
+            await self.center.hideTitles(ofScopes: components)
+        }
+        work = task
+        return task
+    }
+
     private func apply() async {
         let status = await center.authorizationStatus()
         authorization = status
@@ -452,7 +489,7 @@ final class EpisodeAirNotifications {
                 let announced = record.filter { $0.value <= now }
                     .merging(await center.deliveredEpisodeKeys()) { _, delivered in delivered }
                 let planned = Self.plan(episodes, scope: scope, now: now, calendar: .current, announced: announced,
-                                        isPrivate: isPrivate())
+                                        isPrivate: isPrivate(scope) != false)
                 saveAnnouncedRecord(Self.announced(record, planned: planned, now: now), scope: scope)
                 diff = Self.diff(planned: planned, pending: pending)
             } else {
@@ -561,7 +598,7 @@ final class EpisodeAirNotifications {
             // A profile with a PIN gets a plain alert: no series or episode
             // names on the Lock Screen. It still opens the series once the
             // profile is unlocked.
-            title: isPrivate ? String(localized: "New episode", comment: "New Episode Alerts: an alert that doesn't name the episode, for a profile with a PIN or an episode with no number or name") : ordered.first?.seriesTitle ?? "",
+            title: isPrivate ? privateTitle : ordered.first?.seriesTitle ?? "",
             body: isPrivate ? privateBody(count: ordered.count) : body(for: ordered),
             threadIdentifier: identifierPrefix + "\(scope.identifierComponent).\(shortHash(seriesContentId))",
             fireDate: fireDate,
@@ -569,6 +606,35 @@ final class EpisodeAirNotifications {
             episodeKeys: ordered.compactMap(episodeKey),
             isExactTime: ordered.contains { $0.airsAt != nil }
         )
+    }
+
+    nonisolated static var privateTitle: String {
+        String(localized: "New episode", comment: "New Episode Alerts: an alert that doesn't name the episode, for a profile with a PIN or an episode with no number or name")
+    }
+
+    /// The alerts of these profiles that name a series.
+    nonisolated static func titled(_ requests: [UNNotificationRequest], ofScopes components: Set<String>) -> [UNNotificationRequest] {
+        requests.filter { request in
+            request.content.title != privateTitle
+                && components.contains { request.identifier.hasPrefix(identifierPrefix + $0 + ".") }
+        }
+    }
+
+    /// Those alerts again with the plain text of a profile with a PIN. Each
+    /// keeps its ID, time, link and episodes, and gets the fingerprint the
+    /// next plan gives it, so that plan leaves it alone.
+    nonisolated static func hidingTitles(
+        in requests: [UNNotificationRequest], ofScopes components: Set<String>
+    ) -> [UNNotificationRequest] {
+        titled(requests, ofScopes: components).compactMap { request in
+            guard let content = request.content.mutableCopy() as? UNMutableNotificationContent else { return nil }
+            let episodes = content.userInfo[episodesKey] as? [String] ?? []
+            let link = content.userInfo[NotificationDeepLinkCoordinator.urlUserInfoKey] as? String ?? ""
+            content.title = privateTitle
+            content.body = privateBody(count: episodes.count)
+            content.userInfo[fingerprintKey] = EpisodeAirAlert.fingerprint(title: content.title, body: content.body, link: link)
+            return UNNotificationRequest(identifier: request.identifier, content: content, trigger: request.trigger)
+        }
     }
 
     nonisolated static func privateBody(count: Int) -> String {

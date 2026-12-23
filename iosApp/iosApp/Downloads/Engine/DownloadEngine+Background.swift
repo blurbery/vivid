@@ -53,38 +53,57 @@ enum DownloadBackgroundRefresh {
 }
 
 extension DownloadEngine {
+    /// Whether a profile's downloads are kept off the lock screen: it has a
+    /// PIN, or whether it has one can't be told.
+    @MainActor static func hidesTitles(of owner: DownloadScope?) -> Bool {
+        guard let owner else { return true }
+        return ProfilePINCheck.current.hasPIN(serverID: owner.serverId, profileID: owner.profileId) != false
+    }
+
     /// Local notices for finished, failed and newly queued downloads. They
     /// open the Downloads tab, and are posted only with permission given.
+    /// `owner` is the profile the downloads belong to; one with a PIN gets
+    /// notices that name nothing.
     enum Alerts {
-        static func completed(_ record: DownloadRecord) {
-            let name = displayName(record)
-            post(
-                id: "download-completed-\(record.id)",
-                body: String(localized: "\(name) is ready to watch offline",
-                             comment: "Notification when a download finishes. The title, e.g. Exodus (S2E8)")
-            )
+        @MainActor static func completed(_ record: DownloadRecord, owner: DownloadScope?) {
+            post(id: "download-completed-\(record.id)", body: completedBody(record, hidesTitles: DownloadEngine.hidesTitles(of: owner)))
         }
 
-        static func failed(_ record: DownloadRecord) {
-            let name = displayName(record)
-            post(
-                id: "download-failed-\(record.id)",
-                body: String(localized: "Download failed: \(name)",
-                             comment: "Notification when a download fails. The title, e.g. Exodus (S2E8)")
-            )
+        @MainActor static func failed(_ record: DownloadRecord, owner: DownloadScope?) {
+            post(id: "download-failed-\(record.id)", body: failedBody(record, hidesTitles: DownloadEngine.hidesTitles(of: owner)))
         }
 
-        static func newEpisodes(count: Int, seriesTitles: Set<String>) {
+        @MainActor static func newEpisodes(count: Int, seriesTitles: Set<String>, owner: DownloadScope?) {
             guard count > 0 else { return }
-            let body: String
-            if seriesTitles.count == 1, let series = seriesTitles.first {
-                body = String(localized: "\(count) new episodes of \(series) are downloading",
+            post(id: "downloads-monitoring-\(UUID().uuidString)",
+                 body: newEpisodesBody(count: count, seriesTitles: seriesTitles, hidesTitles: DownloadEngine.hidesTitles(of: owner)))
+        }
+
+        static func completedBody(_ record: DownloadRecord, hidesTitles: Bool) -> String {
+            guard !hidesTitles else {
+                return String(localized: "A download is ready to watch offline.",
+                              comment: "Notification when a download finishes, for a profile with a PIN, without the title")
+            }
+            let name = displayName(record)
+            return String(localized: "\(name) is ready to watch offline",
+                          comment: "Notification when a download finishes. The title, e.g. Exodus (S2E8)")
+        }
+
+        static func failedBody(_ record: DownloadRecord, hidesTitles: Bool) -> String {
+            guard !hidesTitles else { return String(localized: "Download failed") }
+            let name = displayName(record)
+            return String(localized: "Download failed: \(name)",
+                          comment: "Notification when a download fails. The title, e.g. Exodus (S2E8)")
+        }
+
+        static func newEpisodesBody(count: Int, seriesTitles: Set<String>, hidesTitles: Bool) -> String {
+            if !hidesTitles, seriesTitles.count == 1, let series = seriesTitles.first {
+                return String(localized: "\(count) new episodes of \(series) are downloading",
                               comment: "Notification when monitoring queues new episodes of one series")
             } else {
-                body = String(localized: "\(count) new episodes are downloading",
+                return String(localized: "\(count) new episodes are downloading",
                               comment: "Notification when monitoring queues new episodes of several series")
             }
-            post(id: "downloads-monitoring-\(UUID().uuidString)", body: body)
         }
 
         /// The series title, else the title, else "Download"; with the season
