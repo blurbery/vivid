@@ -267,9 +267,11 @@ struct MobilePlayerControls: View {
                     .accessibilityLabel(pictureInPicture.isActive ? "Stop Picture in Picture" : "Start Picture in Picture")
                 }
                 if viewModel.supportsExternalPlayback {
-                    AirPlayRoutePicker(onPresentingRoutes: pinWhilePresentingRoutes)
-                        .frame(width: VividTheme.topBarIconHitSize, height: VividTheme.topBarIconHitSize)
-                        .vividPlayerGlass(in: Circle(), interactive: true)
+                    AirPlayRoutePicker(onPresentingRoutes: pinWhilePresentingRoutes) {
+                        viewModel.voiceOverEscaped(close: onDismiss)
+                    }
+                    .frame(width: VividTheme.topBarIconHitSize, height: VividTheme.topBarIconHitSize)
+                    .vividPlayerGlass(in: Circle(), interactive: true)
                 }
             }
         }

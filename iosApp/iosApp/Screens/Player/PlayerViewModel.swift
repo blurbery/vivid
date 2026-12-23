@@ -684,6 +684,9 @@ class PlayerViewModel {
     #if os(iOS)
     var touchControlsPinned = false
     var touchControlPressed = false
+    /// Asked each time, as VoiceOver can turn on or off mid-title. Tests
+    /// replace it.
+    @ObservationIgnored var isVoiceOverRunning: @MainActor () -> Bool = { UIAccessibility.isVoiceOverRunning }
     #endif
     var noticeDismissTask: Task<Void, Never>?
     var remoteDismissTask: Task<Void, Never>?

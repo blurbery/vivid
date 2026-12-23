@@ -580,6 +580,7 @@ The AirPlay button shows for a server video playing on Lucid's own route; it's h
 AirPlay to a speaker such as HomePod plays the sound there while video stays on the device; AirPlay to an Apple TV or a TV with AirPlay hands the title to the receiver, and the device keeps the black video area with the normal controls and no subtitles, and those controls drive the receiver (see [AirPlay video](playback/architecture.md#airplay-video)).
 All control groups appear together on tap; PiP keeps its place while disabled during source preparation.
 The left brightness and right system-volume capsules appear with the controls; vertical drags adjust their levels and suspend auto-hide until release.
+With VoiceOver on, the controls don't hide by themselves, the picture is an element that shows them, and the escape gesture closes the player; see the [playback guide](playback/README.md#iphone-and-ipad-controls).
 A hardware keyboard has shortcuts for play or pause, skipping, volume, mute, subtitles, the picture mode and closing, with no visible change to the player; see the [playback guide](playback/README.md#iphone-and-ipad-controls).
 Player unlock uses physical orientation when available, except on the iPhone Duo, where iOS turns the screen unless its Portrait Orientation Lock is on; see [iPhone Duo](#iphone-duo).
 On iPhone, closing landscape playback restores portrait browsing without rotating the outgoing player. iPad retains its portrait and landscape browsing policy, including Search and Settings.

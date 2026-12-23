@@ -199,6 +199,14 @@ Audio outputs without volume control disable the slider.
 System-volume changes require a physical device; Simulator cannot verify them.
 The existing hidden-controls gestures, transport buttons and timeline retain their behaviour.
 
+With VoiceOver on, the controls stay up once they're showing instead of hiding after five seconds, including when VoiceOver is turned on while they're up; the auto-hide starts again when it's turned off.
+While they're hidden, and while a title loads, the picture is one element named Player controls, and a double tap shows them.
+The escape gesture (a two-finger scrub) closes the player as the Close button does, also on Next Up and beside a playback failure; an open popover, sheet or the AirPlay route list closes first.
+Next Up, the failure panel and the half-folded iPhone Duo's deck have their own buttons, so the picture isn't an element there.
+Player notices aren't announced.
+Nothing changes with VoiceOver off, and Apple TV isn't affected.
+The code is in `iosApp/iosApp/Screens/Player/iOS/MobilePlayerVoiceOver.swift`.
+
 A hardware keyboard controls the player on iPhone and iPad through the same paths as the on-screen controls, with nothing new drawn on screen.
 
 | Key | Action |

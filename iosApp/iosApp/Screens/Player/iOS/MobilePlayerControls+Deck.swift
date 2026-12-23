@@ -230,9 +230,11 @@ extension MobilePlayerControls {
                     || (!pictureInPicture.isPossible && !pictureInPicture.isActive)
             )
             if viewModel.supportsExternalPlayback {
-                AirPlayRoutePicker(onPresentingRoutes: pinWhilePresentingRoutes)
-                    .frame(width: Self.deckSideWidth, height: Self.deckSquareSize)
-                    .vividPlayerGlass(in: MobilePlayerTileButtonStyle.shape, interactive: true)
+                AirPlayRoutePicker(onPresentingRoutes: pinWhilePresentingRoutes) {
+                    viewModel.voiceOverEscaped(close: onDismiss)
+                }
+                .frame(width: Self.deckSideWidth, height: Self.deckSquareSize)
+                .vividPlayerGlass(in: MobilePlayerTileButtonStyle.shape, interactive: true)
             } else {
                 deckSquare(systemImage: "airplayvideo", accessibilityLabel: "AirPlay", width: Self.deckSideWidth) {}
                     .disabled(true)

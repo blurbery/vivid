@@ -25,7 +25,8 @@ enum PlayerControlsCause: String {
 ///
 /// Visible controls hide five seconds after the last interaction while
 /// playing. They stay up while scrubbing, while paused, while a control is
-/// held, and while the HUD or a pinning menu is open.
+/// held, and while the HUD or a pinning menu is open. On iPhone and iPad
+/// they also stay up while VoiceOver is running.
 extension PlayerViewModel {
     /// How long the controls stay up after the last interaction.
     private static let autoHideSeconds: UInt64 = 5
@@ -73,6 +74,14 @@ extension PlayerViewModel {
         }
         hideControlsTask?.cancel()
         setControlsVisible(true, cause: cause)
+        #if os(iOS)
+        // Moving the VoiceOver cursor isn't an interaction the timer sees,
+        // so the controls would go while they're being read out.
+        if isVoiceOverRunning() {
+            hideControlsTask = nil
+            return
+        }
+        #endif
         hideControlsTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: Self.autoHideSeconds * 1_000_000_000)
             guard !Task.isCancelled, let self, !self.isScrubbing, self.isPlaying else { return }
@@ -137,6 +146,47 @@ extension PlayerViewModel {
         touchControlPressed = pressed
         if pressed {
             hideControlsTask?.cancel()
+        } else {
+            scheduleHideControls()
+        }
+    }
+
+    // MARK: - VoiceOver
+
+    /// Whether nothing on screen lets VoiceOver bring the controls up. Next
+    /// Up and the failure panel have buttons of their own, and the
+    /// half-folded iPhone Duo's deck never hides.
+    func needsVoiceOverReveal(isHalfFolded: Bool) -> Bool {
+        guard error == nil, !showControls else { return false }
+        // Waiting for the next episode's first picture, neither Next Up nor
+        // the deck is there, and a tap shows the close button.
+        if showNextUpScreen { return isNextUpTransitioning && isLoading }
+        return !isHalfFolded
+    }
+
+    /// Shows the controls, as a tap on the picture does.
+    func revealControlsForVoiceOver() {
+        guard !showControls else { return }
+        toggleControls(cause: isLoading ? .loadingTap : .videoTap)
+    }
+
+    /// VoiceOver's escape gesture on the player itself: closes it, unless a
+    /// popover or the AirPlay route sheet is open, which has to go first.
+    /// Returns whether it closed.
+    @discardableResult
+    func voiceOverEscaped(close: () -> Void) -> Bool {
+        guard isVoiceOverRunning(), !touchControlsPinned else { return false }
+        close()
+        return true
+    }
+
+    /// VoiceOver turned on or off. Controls already showing stay up from
+    /// then on, or start the auto-hide again.
+    func voiceOverStatusChanged() {
+        guard showControls else { return }
+        if isVoiceOverRunning() {
+            hideControlsTask?.cancel()
+            hideControlsTask = nil
         } else {
             scheduleHideControls()
         }

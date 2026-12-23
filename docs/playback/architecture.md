@@ -269,6 +269,7 @@ On the iPhone Duo's cover screen the controls layer, the Skip Intro and Skip Cre
 The transport buttons sit at the centre of the player.
 Their tap targets are 80-point squares that meet edge to edge around the 44-point circles, so a tap that just misses a circle presses it rather than landing on the background.
 Visible controls remain mounted during seeking and buffering; each transport tap restarts a five-second auto-hide timer, and tapping the surrounding picture dismisses them.
+On iPhone and iPad the timer doesn't start while VoiceOver is running; see [iPhone and iPad controls](README.md#iphone-and-ipad-controls).
 Open menus and sheets suspend auto-hide. iOS Skip Intro and Skip Credits use the same translucent Liquid Glass as other player buttons and retain a fixed gap above the measured bottom control stack when controls hide.
 The mobile Next Up layout preserves the player surface.
 On iPhone the Next Up preview keeps a fixed size of up to 220 points wide in landscape and 260 in portrait.

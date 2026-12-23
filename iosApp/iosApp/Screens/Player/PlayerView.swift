@@ -117,6 +117,7 @@ struct PlayerView: View {
             orientation.setDuoTabletop(tabletop != nil)
         }
         .mobilePlayerKeyboardShortcuts(player, onClose: closePlayer)
+        .modifier(MobilePlayerVoiceOver(viewModel: player, onClose: closePlayer))
         #endif
         #if os(tvOS)
         // The remote's Play/Pause button always works, and on Next Up it
@@ -199,6 +200,7 @@ struct PlayerView: View {
                 PlaybackFailurePanel(error: error, onRetry: player.retry, onBack: closePlayer)
             } else {
                 #if os(iOS)
+                MobilePlayerVoiceOverSurface(viewModel: player, isHalfFolded: duoTabletop != nil)
                 // Next Up has its own X beside Play Now. This one only covers
                 // the wait for the next episode's first picture, when neither
                 // Next Up nor the controls are on screen.
