@@ -947,6 +947,8 @@ The overlay scales the colours in `VividSubtitleRenderStyle`.
 The engine is sent undimmed colours and the percentage in `avfoundation-sub-brightness`, which darkens everything it draws once, ASS and image-based subtitles included, and is sent again when that format changes.
 Automatic audio selection uses English when the requested language is unavailable, then the file default if English is also absent.
 A reload of the same item (quality change, session renewal, Silo replan or Retry) asks for the audio that's playing: the engine's track when its list lines up with the file's, otherwise the track the load asked for, since a transcode's single track is its ordinal 0 and not the file's first.
+On Emby and Jellyfin the reload also says which file those track numbers came from, because a quality change can open another version of the title.
+When it does, the numbers are dropped: audio starts in the viewing's language or by the usual preferences, a subtitle picked in this viewing is matched by language, and Off or an OpenSubtitles file stays.
 On a packaged Silo plan the Audio menu lists the file's catalogue tracks instead of the engine's single track, so the reload asks for the ticked row's catalogue ordinal: the plan's track, or the one just picked.
 A reload that carries the subtitle Auto chose keeps it Auto's choice, so switching audio afterwards still runs Auto again.
 Emby and Jellyfin progress reports send the playing audio's stream index and the stream index of the viewer's subtitle selection (a server file's stream index, an embedded stream's index when the file plays directly, or -1 for none or an OpenSubtitles file).

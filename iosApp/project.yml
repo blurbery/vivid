@@ -314,6 +314,8 @@ targets:
         buildPhase: resources
       # Audio through reloads, next episodes and Emby and Jellyfin reports.
       - path: Tests/PlayerAudioContinuityTests.swift
+      # And through a quality change that opens another file of the title.
+      - path: Tests/QualityChangeTrackTests.swift
       # Shared loading and launch models, with stand-in servers and storage:
       # detail page loads, Search's titles, shared metadata requests, Home's
       # series backgrounds, saved profiles and the launch route.

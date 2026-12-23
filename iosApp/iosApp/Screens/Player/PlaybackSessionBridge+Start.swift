@@ -130,7 +130,6 @@ extension PlaybackSessionBridge {
         }
         let detail = metadata.detail
         let preferredFileId = request.preferredFileId
-        let preferredAudioTrackIndex = request.preferredAudioTrackIndex
         let prefersLastUsedVersion = request.prefersLastUsedVersion
         let preferredQualityOverride = request.preferredQualityOverride
         let initialSubtitlePreferences = request.initialSubtitlePreferences
@@ -191,19 +190,14 @@ extension PlaybackSessionBridge {
 
         // The viewer's pick, else the language chosen earlier in this
         // viewing, else Settings > Playback > Audio Language.
-        // Manual stream indexes belong to the requested file. A fallback
-        // edition can use the same indexes for different tracks.
-        let matchesFile = preferredFileId == nil || preferredFileId == version.fileId
+        // Manual stream indexes belong to one file. Another edition can use
+        // the same indexes for different tracks.
+        let isSilo = if case .silo = metadata { true } else { false }
+        let matchesFile = Self.trackIndexesApply(request, to: version.fileId, isSilo: isSilo)
         let audioTracks = version.audioTracks ?? []
-        let audioLanguagePreference = VividInitialAudioPreference.preferredLanguage(
-            viewing: request.viewingAudioLanguage ?? detail.seriesId.flatMap { request.seriesAudio[$0] },
-            settings: settings.audioLanguage,
-            tracks: audioTracks
-        )
-        let audioOrdinal = VividInitialAudioPreference.selectedOrdinal(
-            manual: matchesFile ? preferredAudioTrackIndex : nil,
-            tracks: audioTracks,
-            preferredLanguage: audioLanguagePreference
+        let audioOrdinal = Self.startingAudioOrdinal(
+            for: request, version: version, seriesId: detail.seriesId,
+            settingsLanguage: settings.audioLanguage, indexesApply: matchesFile
         )
         let startingAudioLanguage = audioOrdinal.flatMap { ordinal in
             audioTracks.indices.contains(ordinal) ? audioTracks[ordinal].language : nil
