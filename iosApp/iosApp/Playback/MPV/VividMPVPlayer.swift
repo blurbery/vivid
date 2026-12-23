@@ -120,6 +120,7 @@ final class VividMPVPlayer: NSObject, ObservableObject {
 
     /// The subtitle style last sent to Lucid, for tests.
     var debugSubtitleStyle: [String: String] { subtitleStyleOptions }
+    var debugEngineSubtitleBrightness: String { engineSubtitleBrightness }
     #endif
 
     // MARK: One load
@@ -233,6 +234,8 @@ final class VividMPVPlayer: NSObject, ObservableObject {
     var subtitleAppearance: SubtitleAppearance?
     var subtitleGeometry: LucidSubtitleStyle.Geometry?
     var subtitleStyleOptions: [String: String] = [:]
+    /// The brightness this load's core has. A new core starts at 100.
+    var engineSubtitleBrightness = "100"
 
     // MARK: The shared audio session
 

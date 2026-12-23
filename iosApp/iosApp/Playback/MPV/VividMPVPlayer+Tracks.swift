@@ -109,9 +109,7 @@ extension VividMPVPlayer {
         subtitleAppearance = appearance
         subtitleGeometry = currentSubtitleGeometry
         subtitleStyleOptions = LucidSubtitleStyle.options(appearance, geometry: subtitleGeometry, range: subtitleVideoRange)
-        for (name, value) in subtitleStyleOptions {
-            core?.setProperty(name, value: value)
-        }
+        for (name, value) in subtitleStyleOptions { sendSubtitleStyle(name, value) }
         core?.setProperty("sub-delay", value: lucidDelay(subtitleDelaySeconds, track: activeSubtitleTrackIndex))
         core?.setProperty("secondary-sub-delay",
                           value: lucidDelay(secondarySubtitleDelaySeconds, track: secondarySubtitleID))
@@ -369,10 +367,18 @@ extension VividMPVPlayer {
     func refreshSubtitleStyle() {
         guard let appearance = subtitleAppearance else { return }
         let options = LucidSubtitleStyle.options(appearance, geometry: subtitleGeometry, range: subtitleVideoRange)
-        for (name, value) in options where subtitleStyleOptions[name] != value {
-            core?.setProperty(name, value: value)
-        }
+        for (name, value) in options where subtitleStyleOptions[name] != value { sendSubtitleStyle(name, value) }
         subtitleStyleOptions = options
+    }
+
+    /// The brightness is left out while the core already has it, so a viewer
+    /// who never changes it adds no write to a load.
+    private func sendSubtitleStyle(_ name: String, _ value: String) {
+        if name == LucidSubtitleStyle.brightnessOption {
+            guard value != engineSubtitleBrightness else { return }
+            engineSubtitleBrightness = value
+        }
+        core?.setProperty(name, value: value)
     }
 
     #if DEBUG

@@ -56,6 +56,8 @@ enum LucidSubtitleStyle {
         let overlayLineHeightPerEm: Double
     }
 
+    static let brightnessOption = "avfoundation-sub-brightness"
+
     private static let scale = 720.0 / 1080.0
 
     static func options(_ value: SubtitleAppearance, geometry: Geometry? = nil, face: Face? = nil,
@@ -123,7 +125,7 @@ enum LucidSubtitleStyle {
             "sub-shadow-offset": number(shadow),
             "sub-margin-x": String(assMargin(marginX)),
             "sub-scale-with-window": "no", "sub-use-margins": "no",
-            "avfoundation-sub-brightness": String(brightness)
+            brightnessOption: String(brightness)
         ]
         // The overlay places the box, or the text without one, 8% in from
         // the edge (27% up for Lower Third); a secondary subtitle sits 17%

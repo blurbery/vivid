@@ -285,6 +285,7 @@ final class VividSubtitleCueCursorTests: XCTestCase {
         appearance.dolbyVisionBrightness = 40
         engine.applySubtitleSettings(appearance: appearance, delayMilliseconds: 0)
         XCTAssertEqual(engine.debugSubtitleStyle["avfoundation-sub-brightness"], "80")
+        XCTAssertEqual(engine.debugEngineSubtitleBrightness, "80")
         for (gamma, isHDR) in [("pq", true), ("bt.1886", false), ("hlg", true)] {
             engine.debugReceiveProperty("video-out-params", value: ["gamma": gamma])
             XCTAssertEqual(engine.subtitleVideoRange, isHDR ? .hdr : .sdr, gamma)
@@ -296,6 +297,10 @@ final class VividSubtitleCueCursorTests: XCTestCase {
         engine.debugReceiveProperty("video-out-params", value: nil)
         XCTAssertEqual(engine.subtitleVideoRange, .hdr)
         XCTAssertEqual(engine.debugSubtitleStyle["avfoundation-sub-brightness"], "60")
+        XCTAssertEqual(engine.debugEngineSubtitleBrightness, "60")
+        // Back to 100 has to be sent, since the core is at 60.
+        engine.applySubtitleSettings(appearance: .default, delayMilliseconds: 0)
+        XCTAssertEqual(engine.debugEngineSubtitleBrightness, "100")
         XCTAssertEqual(SubtitleVideoRange(.dolbyVision), .dolbyVision)
         engine.stop()
         XCTAssertEqual(engine.subtitleVideoRange, .sdr)
