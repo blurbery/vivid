@@ -34,6 +34,29 @@ final class PlayerLoadHoldTests: XCTestCase {
         try await super.tearDown()
     }
 
+    // MARK: A missing video codec
+
+    /// A server can leave the video codec out of a movie's details. The movie
+    /// still has to show its picture and offer Picture in Picture from the
+    /// start, without leaving the app and coming back.
+    func testVideoWithNoCodecInItsDetailsShowsItsPicture() async throws {
+        let movie = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "v3_h264_aac", withExtension: "mp4"))
+        let model = makeModel()
+        let engine = model.vividPlaybackController.engine
+        try await open(movie, in: model, playing: false)
+        let layer = try XCTUnwrap(engine.surface.core?.sampleBufferDisplayLayer)
+        try await wait("The picture is on screen") { layer.isReadyForDisplay }
+        XCTAssertEqual(engine.videoRoute, .sampleBuffer)
+        #if os(iOS)
+        XCTAssertNotNil(engine.softwarePiPSource)
+        #endif
+        if PlaybackSessionRecorder.isEnabled {
+            let record = try XCTUnwrap(PlaybackSessionRecorder.shared.latest())
+            XCTAssertEqual(record.setup.audioOnly, false)
+            XCTAssertNotNil(record.media.width)
+        }
+    }
+
     // MARK: The router
 
     func testAPresentedPlayerIsNotTheViewersUnlessStamped() {
@@ -886,7 +909,8 @@ final class PlayerLoadHoldTests: XCTestCase {
         let detail = try decoder.decode(WatchDetail.self, from: Data("""
             {"content_id":"\(contentId)","type":"movie","title":"Hold fixture"}
             """.utf8))
-        // No video codec: the file is sound only.
+        // No video codec, as a server can leave it out. Most of these tests
+        // open a silent file, which has no video either.
         let version = FileVersion(fileId: 42, fileName: "hold-fixture.mkv", resolution: nil, codecVideo: nil,
                                   codecAudio: "pcm", hdr: false, container: "mkv", fileSize: 1_000,
                                   duration: 30, bitrate: 768_000, videoTracks: nil, audioTracks: nil,

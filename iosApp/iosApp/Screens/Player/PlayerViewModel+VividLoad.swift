@@ -259,11 +259,11 @@ extension PlayerViewModel {
     /// request, skipped when the server already said the file has none;
     /// Emby's are a container file whose index is read on demand.
     /// Downloads have none.
-    private func scrubPreviewSheetSource(
+    func scrubPreviewSheetSource(
         prepared: PreparedPlayback,
         streamRequest: StreamRequest
     ) -> VividScrubPreviewProvider.SheetSource? {
-        guard !streamRequest.url.isFileURL, prepared.selectedVersion.codecVideo != nil else { return nil }
+        guard !streamRequest.url.isFileURL else { return nil }
         if let sheets = prepared.scrubPreviewSheets {
             return .init(key: sheets.key) { sheets }
         }
@@ -271,7 +271,8 @@ extension PlayerViewModel {
             let loader = EmbyScrubPreviews.Loader(container)
             return .init(key: container.key) { await loader.load() }
         }
-        guard prepared.protocolV3 != nil, prepared.selectedVersion.trickplayAvailable != false else { return nil }
+        guard prepared.protocolV3 != nil, prepared.selectedVersion.codecVideo != nil,
+              prepared.selectedVersion.trickplayAvailable != false else { return nil }
         let contentID = prepared.watchDetail.contentId
         let fileID = prepared.selectedVersion.fileId
         return .init(key: SiloScrubPreviews.key(contentID: contentID, fileID: fileID)) {
@@ -281,6 +282,11 @@ extension PlayerViewModel {
 
     /// The engine spec for a prepared session: a Silo plan, a download's
     /// local file, or an Emby or Jellyfin URL played directly.
+    ///
+    /// Vivid only offers videos from downloads, Emby and Jellyfin, so those
+    /// never load audio-only. A server can leave the video codec out of an
+    /// item's details, and treating that as sound only would turn the picture
+    /// and Picture in Picture off. Only a Silo plan can ask for audio-only.
     func makeVividLoadSpec(
         prepared: PreparedPlayback,
         streamRequest: StreamRequest,
@@ -332,7 +338,7 @@ extension PlayerViewModel {
                 // A rebuild after a media services reset starts where
                 // playback was.
                 startPosition: resumeSourcePosition ?? prepared.session.position,
-                audioOnly: prepared.selectedVersion.codecVideo == nil,
+                audioOnly: false,
                 audioTrackOrdinal: prepared.session.audioTrackIndex,
                 preferredAudioLanguages: preferredAudio,
                 preferredSubtitleLanguages: preferredSubtitles,
@@ -344,7 +350,7 @@ extension PlayerViewModel {
             headers: streamRequest.headers,
             // A reopen after a dropped connection starts where playback was.
             startPosition: resumeSourcePosition ?? prepared.session.position,
-            audioOnly: prepared.selectedVersion.codecVideo == nil,
+            audioOnly: false,
             nativeAudioStreamIndex: prepared.nativeAudioStreamIndex,
             nativeHLS: prepared.nativeHLS,
             isGrowingStream: prepared.isGrowingStream,

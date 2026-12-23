@@ -1163,7 +1163,8 @@ enum PlaybackEndFixtures {
                      canSeekAnywhere: Bool = true,
                      delivery: String = PlaybackProtocolV3.PlanDelivery.originalHTTP,
                      timelineOffset: Double = 0,
-                     selectedAudioIndex: Int = 0) -> PlaybackV3Plan {
+                     selectedAudioIndex: Int = 0,
+                     soundOnly: Bool = false) -> PlaybackV3Plan {
         PlaybackV3Plan(
             nativeApiMajor: nil,
             protocolVersion: 3,
@@ -1187,7 +1188,7 @@ enum PlaybackEndFixtures {
                 subtitle: nil
             ),
             effectiveRecipe: PlaybackV3EffectiveRecipe(
-                videoCodec: "h264", audioCodec: "aac", width: 1_920, height: 1_080, frameRate: 23.976,
+                videoCodec: soundOnly ? nil : "h264", audioCodec: "aac", width: 1_920, height: 1_080, frameRate: 23.976,
                 bitrateKbps: 8_000, dynamicRange: "sdr", audioChannels: 2, audioLayout: "stereo"
             ),
             claims: PlaybackV3ValidationClaims(

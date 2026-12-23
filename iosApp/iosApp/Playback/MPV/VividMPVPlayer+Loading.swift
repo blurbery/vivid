@@ -47,7 +47,8 @@ extension VividMPVPlayer {
             PlaybackSessionRecorder.shared.reloaded()
         } else {
             PlaybackSessionRecorder.shared.end(reason: "replaced")
-            PlaybackSessionRecorder.shared.begin(matchContentEnabled: options.matchContentEnabled)
+            PlaybackSessionRecorder.shared.begin(matchContentEnabled: options.matchContentEnabled,
+                                                 audioOnly: options.audioOnly)
         }
         let token = generation
         state = .loading
