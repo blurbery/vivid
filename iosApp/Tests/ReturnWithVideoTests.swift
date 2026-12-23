@@ -241,16 +241,22 @@ final class ReturnWithVideoTests: XCTestCase {
         assertLocked(true, scene)
     }
 
+    /// The episode the viewer came back to plays to its end: Next Up's own
+    /// prompt neither opens nor cuts it short. Asking for Next Up locks.
     func testNextUpNeverOpensForAPIN() throws {
-        let scene = try makeScene(pin: true)
-        scene.player.beginNextUpPostroll(videoEnded: false, source: .automatic)
-        XCTAssertFalse(scene.player.showNextUpScreen)
-        assertLocked(true, scene)
+        for pin in [false, true] {
+            for inWindow in [false, true] {
+                let scene = try makeScene(pin: pin, inWindow: inWindow, position: PlayerPolishFixture.duration - 5)
+                scene.player.updateNextUpPresentation(for: PlayerPolishFixture.duration - 5)
+                XCTAssertEqual(scene.player.showNextUpScreen, !pin)
+                XCTAssertFalse(scene.player.isDisposed, "the episode isn't cut short")
+            }
+        }
 
-        let window = try makeScene(pin: true, inWindow: true)
-        window.player.beginNextUpPostroll(videoEnded: false, source: .automatic)
-        XCTAssertFalse(window.player.showNextUpScreen)
-        XCTAssertFalse(window.player.isDisposed, "no screen to prompt on, so it plays to its end")
+        let asked = try makeScene(pin: true)
+        asked.player.beginNextUpPostroll(videoEnded: false, source: .hud)
+        XCTAssertFalse(asked.player.showNextUpScreen)
+        assertLocked(true, asked)
     }
 
     func testNothingLocksWhenNothingIsDue() throws {

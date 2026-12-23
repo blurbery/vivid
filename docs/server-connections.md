@@ -281,7 +281,8 @@ It also shows when that player is replaced by another one.
 Without a PIN that is all it does: the player keeps its queue, Next Up and everything else until it closes.
 With a PIN only the title that was playing carries on.
 When it ends or fails, or a call, Siri, an alarm or lost headphones stop it, its progress is saved, the player closes and Who's watching shows.
-The same happens in place of anything that would show or start another title: Next Up, More > Queue, a queued title or a Prism group's next one.
+Next Up doesn't open by itself before the end, so the episode isn't cut short.
+The same happens in place of anything else that would show or start another title: asking for Next Up, More > Queue, a queued title or a Prism group's next one.
 Popovers and sheets left open over the player close on the way back.
 A PIN that arrives from iCloud while Who's watching is due judges the open video again by the table above.
 Pausing in the player isn't a reason to lock, because the person pausing is already watching.
