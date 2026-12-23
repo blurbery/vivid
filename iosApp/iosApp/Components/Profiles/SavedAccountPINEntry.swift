@@ -36,6 +36,8 @@ struct SavedAccountPINEntry: View {
     private func open() {
         let router = router
         onClose()
+        // Another profile's video doesn't carry on in Picture in Picture.
+        if store.activeAccount?.id != account.id { PlayerIdentityBoundary.endEngagedVideoPictureInPicture() }
         Task { await store.select(account, router: router) }
     }
 
