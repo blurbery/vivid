@@ -29,7 +29,7 @@ struct SimklSettingsView: View {
                 }
             }
             .padding(.top, 22)
-            if store.isConnected {
+            if showsDisconnect {
                 TVPluginDisconnectGroup(action: disconnect)
             }
             TVSettingsFooter(TVSettingsScope.footer(message ?? store.signInMessage, footer))
@@ -41,7 +41,7 @@ struct SimklSettingsView: View {
             HomeSettingsGroup {
                 PluginStatusRow(status: connectionStatus, connected: store.isConnected)
             }
-            HomeSettingsGroup(footer: store.isConnected ? nil : footer) {
+            HomeSettingsGroup(footer: showsDisconnect ? nil : footer) {
                 if let prompt = store.signIn {
                     signInCode(prompt).padding(.vertical, 6).homeSettingsRow()
                     Link(destination: prompt.approvalURL) {
@@ -65,7 +65,7 @@ struct SimklSettingsView: View {
                     Text(notice).font(.footnote).foregroundStyle(.secondary).homeSettingsRow(divided: true)
                 }
             }
-            if store.isConnected {
+            if showsDisconnect {
                 HomeSettingsGroup(footer: footer) { PluginDisconnectRow(action: disconnect) }
             }
         }
@@ -147,6 +147,9 @@ struct SimklSettingsView: View {
     }
 
     private var privacy: String { String(localized: "Each device signs in to Simkl separately. The sign-in stays in this device’s Keychain for the matching server account and profile and isn’t synced through iCloud. Sync shares media identifiers, watched dates and watchlist changes, never server login details. Disconnecting keeps your Simkl history and lists.") }
+
+    /// Also after Simkl ends the sign-in, to clear the watches waiting for it.
+    private var showsDisconnect: Bool { store.isConnected || (store.waitsForSignIn && store.signIn == nil) }
 
     private func disconnect() {
         Task { @MainActor in

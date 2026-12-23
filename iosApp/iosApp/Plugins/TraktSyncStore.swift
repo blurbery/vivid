@@ -312,7 +312,7 @@ final class TraktSyncStore {
 
     /// Trakt ended this profile's sign-in and the person hasn't signed in
     /// again or disconnected.
-    private var waitsForSignIn: Bool { !hasLocalConnection && state.signInEnded == true }
+    var waitsForSignIn: Bool { !hasLocalConnection && state.signInEnded == true }
 
     // MARK: Sign-in
 

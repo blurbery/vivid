@@ -168,7 +168,7 @@ final class SimklSyncStore {
 
     /// Simkl ended this profile's sign-in and the person hasn't signed in
     /// again or disconnected.
-    private var waitsForSignIn: Bool { !hasLocalConnection && state.signInEnded == true }
+    var waitsForSignIn: Bool { !hasLocalConnection && state.signInEnded == true }
 
     // MARK: Sign-in
 
@@ -1068,6 +1068,8 @@ final class SimklSyncStore {
         }
         try save()
         guard !entries.isEmpty else { return (unresolved, 0) }
+        // Reading the titles took time, and these are this account's watches.
+        try await validateContext()
         let result = try await authorised(scope) { try await self.client.addHistory(entries, token: $0) }
         try await validateContext()
         for (index, contentID) in owners.enumerated() {
@@ -1097,8 +1099,12 @@ final class SimklSyncStore {
         }
         guard var current = tokens else { throw SimklFailure.signInRequired }
         if current.expiresAt.timeIntervalSinceNow < 12 * 3600 { current = try await refreshTokens(scope: scope) }
+        let signIn = revision
         do { return try await call(current.accessToken) }
         catch SimklFailure.unauthorised {
+            // Someone may have signed in to another account meanwhile, and
+            // this request mustn't go out again under theirs.
+            guard revision == signIn else { throw CancellationError() }
             return try await call(try await refreshTokens(scope: scope).accessToken)
         }
     }

@@ -190,6 +190,9 @@ final class FakeSimkl: @unchecked Sendable {
     var approvesAtOnce = false
     /// Records the next batch of watches, then drops the connection.
     var losesHistoryReply = false
+    /// Turns the next batch of watches down, but only once released.
+    var holdsHistory = false
+    var isHoldingHistory = false
     /// Every watch received, with its time.
     var plays: [String] = []
     var polls = 0
@@ -493,6 +496,16 @@ final class FakeSimklProtocol: URLProtocol, @unchecked Sendable {
                 data.append(contentsOf: buffer.prefix(count))
             }
             body = data
+        }
+        if request.httpMethod == "POST", request.url?.path == "/sync/history", fake.lock.withLock({ fake.holdsHistory }) {
+            fake.lock.withLock { fake.isHoldingHistory = true }
+            Thread.detachNewThread { [self] in
+                while fake.lock.withLock({ fake.holdsHistory }) { usleep(5_000) }
+                client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 401, httpVersion: "HTTP/1.1",
+                    headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+                client?.urlProtocolDidFinishLoading(self)
+            }
+            return
         }
         // Holding each request briefly shows any that overlap.
         fake.lock.withLock { fake.inFlight += 1; fake.mostInFlight = max(fake.mostInFlight, fake.inFlight) }
@@ -824,6 +837,27 @@ extension SimklSyncStore: TrackerStore {}
             plays: { fake.lock.withLock { fake.plays } },
             forget: { SimklSyncStore.forget(scope: scope) }
         ).run()
+
+        print("\nSimkl turns a batch down late, after another account signed in")
+        UserDefaults.standard.removeObject(forKey: checkpointKey)
+        fake.lock.withLock { fake.refreshAllowed = true; fake.accountID = 4242; fake.plays = [] }
+        let first = SimklTokens(accessToken: fake.lock.withLock { fake.accessToken }, refreshToken: fake.refreshToken,
+                                expiresAt: Date().addingTimeInterval(604_800), scope: "media:read media:write")
+        check(SimklSyncStore.writeTokens(first, key: tokenKey, SharedKeychain(audience: .currentUser)), "signed in")
+        let store = SimklSyncStore(client: client)
+        await store.completedWatch(contentID: "t-1", expected: TokenStore.shared.auth)
+        fake.lock.withLock { fake.holdsHistory = true }
+        let sync = Task { await store.sync(force: true) }
+        check(await waitUntil(20) { fake.lock.withLock { fake.isHoldingHistory } }, "the batch is on its way")
+        try await store.disconnect()
+        fake.lock.withLock { fake.accountID = 5555 }
+        store.beginSignIn()
+        check(await waitUntil(20) { store.isConnected }, "the other account signs in")
+        fake.lock.withLock { fake.holdsHistory = false }
+        await sync.value
+        _ = await waitUntil(20) { !store.isSyncing }
+        check(fake.lock.withLock { fake.plays }.isEmpty, "the first account's film isn't sent to it")
+        SimklSyncStore.forget(scope: scope)
         let problems = fake.lock.withLock { fake.problems }
         check(problems.isEmpty, "nothing Simkl asks apps not to do: \(problems.joined(separator: "; "))")
     }

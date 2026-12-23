@@ -29,7 +29,7 @@ struct TraktSettingsView: View {
                 }
             }
             .padding(.top, 22)
-            if store.isConnected {
+            if showsDisconnect {
                 TVPluginDisconnectGroup(action: disconnect)
             }
             TVSettingsFooter(TVSettingsScope.footer(message ?? store.signInMessage, footer))
@@ -44,7 +44,7 @@ struct TraktSettingsView: View {
             HomeSettingsGroup {
                 PluginStatusRow(status: connectionStatus, connected: store.isConnected)
             }
-            HomeSettingsGroup(footer: store.isConnected ? nil : footer) {
+            HomeSettingsGroup(footer: showsDisconnect ? nil : footer) {
                 if let prompt = store.signIn {
                     signInCode(prompt).padding(.vertical, 6).homeSettingsRow()
                     Link(destination: prompt.verificationURL) {
@@ -68,7 +68,7 @@ struct TraktSettingsView: View {
                     Text(notice).font(.footnote).foregroundStyle(.secondary).homeSettingsRow(divided: true)
                 }
             }
-            if store.isConnected {
+            if showsDisconnect {
                 HomeSettingsGroup(footer: footer) { PluginDisconnectRow(action: disconnect) }
             }
         }
@@ -152,6 +152,9 @@ struct TraktSettingsView: View {
     }
 
     private var privacy: String { String(localized: "Each device signs in to Trakt separately. The sign-in stays in this device’s Keychain for the matching server account and profile and isn’t synced through iCloud. Sync shares media identifiers, watched dates and watchlist changes, never server login details. Disconnecting keeps your Trakt history and watchlist.") }
+
+    /// Also after Trakt ends the sign-in, to clear the watches waiting for it.
+    private var showsDisconnect: Bool { store.isConnected || (store.waitsForSignIn && store.signIn == nil) }
 
     private func disconnect() {
         Task { @MainActor in
