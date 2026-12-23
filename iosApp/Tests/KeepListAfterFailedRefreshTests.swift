@@ -1,5 +1,9 @@
 import XCTest
+#if os(tvOS)
+@testable import VividTV
+#else
 @testable import Vivid
+#endif
 
 /// Refreshing a collection, a playlist or a filtered Watchlist or Favourites
 /// swaps in what the server sends. A failed refresh keeps the titles on
