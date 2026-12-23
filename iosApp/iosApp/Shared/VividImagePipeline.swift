@@ -84,6 +84,10 @@ struct VividImageRequest: Hashable, Sendable {
         return copy
     }
 
+    /// This request at its server's address in use now, which can have
+    /// changed since the request was built.
+    var atAddressInUse: Self { replacingURL(Self.rebasedURL(url)) }
+
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.url == rhs.url
             && lhs.cacheScope == rhs.cacheScope
@@ -1972,19 +1976,20 @@ final class VividImagePrefetcher: @unchecked Sendable {
 // MARK: - Recovery for on-screen artwork
 
 extension VividImagePipeline {
-    /// `image(for:)` with the recovery `VividLazyImage` has, for a view that
-    /// draws its artwork itself and has something else to show meanwhile.
-    /// `onFirstFailure` runs once, as soon as a first try fails, so the view
-    /// can settle on that before a later try brings the image.
+    /// `image(for:)` with retries, for artwork on screen. `onFirstFailure`
+    /// runs once, as soon as a first try fails, so a view with something else
+    /// to show can settle on that before a later try brings the image.
     ///
     /// `makeRequest` runs again for each try, so a retry goes to the server's
-    /// address in use by then. An image that arrives after a failure is only
-    /// returned if that address still stands, and none is once the account
-    /// has changed.
+    /// address in use by then. An image is only returned while the request it
+    /// came from is still the one to make: after a move to another address it
+    /// is asked for there, and after a change of account not at all.
+    /// `trustsFirstTry` leaves that check out until something has failed.
     @MainActor
     func recoveredImage(
         for makeRequest: @MainActor () -> VividImageRequest,
-        onFirstFailure: @MainActor () -> Void
+        trustsFirstTry: Bool = false,
+        onFirstFailure: @MainActor () -> Void = {}
     ) async throws -> UIImage {
         let scope = makeRequest().cacheScope
         var hasFailed = false
@@ -1994,9 +1999,10 @@ extension VividImagePipeline {
                     let request = makeRequest()
                     guard request.cacheScope == scope else { throw CancellationError() }
                     let image = try await self.image(for: request)
+                    if trustsFirstTry, !hasFailed { return image }
                     let current = makeRequest()
                     guard current.cacheScope == scope else { throw CancellationError() }
-                    if !hasFailed || current == request { return image }
+                    if current == request { return image }
                 } catch {
                     if !hasFailed, !Task.isCancelled {
                         hasFailed = true
@@ -2038,6 +2044,9 @@ struct VividLazyImage<Content: View>: View {
     /// Keep the bitmap across size changes and renewed signatures while
     /// the new request loads, or if it fails.
     var keepsImageAcrossSizes = false
+    /// The request to make for `request` at the time of each try. The view
+    /// doesn't observe the server's address, so a move redraws nothing.
+    var currentRequest: @MainActor (VividImageRequest) -> VividImageRequest = { $0.atAddressInUse }
     @ViewBuilder let content: (VividImageState) -> Content
 
     private struct LoadedImage {
@@ -2096,11 +2105,11 @@ struct VividLazyImage<Content: View>: View {
                 }
                 do {
                     let image = try await withTaskCancellationHandler {
-                        // Explicitly main-actor isolated, as it was by
-                        // inference, so it can be sent to `recover`.
-                        try await VividImageRetry.recover { @MainActor @Sendable in
-                            try await VividImagePipeline.shared.image(for: request)
-                        }
+                        // Kept under the view's own request, whichever
+                        // address it came from.
+                        try await VividImagePipeline.shared.recoveredImage(
+                            for: { currentRequest(request) }, trustsFirstTry: retryGeneration == 0
+                        )
                     } onCancel: {
                         diagnostics.count("lazy.taskCancelled")
                     }

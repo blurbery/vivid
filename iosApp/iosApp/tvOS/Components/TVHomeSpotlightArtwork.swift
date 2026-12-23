@@ -194,8 +194,9 @@ struct TVHomeSpotlightArtwork: View {
     @State private var reportedReady = false
     @State private var model = TVSpotlightArtworkModel()
     @State private var logo: UIImage?
-    /// The last logo load gave up on a failure that may since have passed.
-    @State private var canRetryLogo = false
+    /// The account whose logo load gave up on a failure that may since have
+    /// passed.
+    @State private var logoRetryScope: String?
     @State private var logoRetryGeneration = 0
 
     private struct LogoLoad: Equatable {
@@ -426,15 +427,16 @@ struct TVHomeSpotlightArtwork: View {
         .onDisappear {
             model.suspend()
             // Back on screen, the logo's load starts again by itself.
-            canRetryLogo = false
+            logoRetryScope = nil
         }
         .onChange(of: artworkReady && logoReady) { _, ready in
             if ready { reportReady() }
         }
         .task(id: LogoLoad(url: slide.item.logoUrl, retryGeneration: logoRetryGeneration)) {
             defer { logoReady = true }
-            canRetryLogo = false
+            logoRetryScope = nil
             guard let string = slide.item.logoUrl, let url = URL(string: string) else { return }
+            let scope = VividCacheScope.artwork
             do {
                 let image = try await VividImagePipeline.shared.recoveredImage(for: {
                     // Trimmed, so a logo with empty space baked into its image
@@ -454,12 +456,12 @@ struct TVHomeSpotlightArtwork: View {
                     logo = image
                 }
             } catch {
-                if !Task.isCancelled { canRetryLogo = VividImageRetry.isRecoverable(error) }
+                if !Task.isCancelled, VividImageRetry.isRecoverable(error) { logoRetryScope = scope }
             }
         }
         .onArtworkRetrySignal {
-            guard canRetryLogo else { return }
-            canRetryLogo = false
+            guard logoRetryScope == VividCacheScope.artwork else { return }
+            logoRetryScope = nil
             logoRetryGeneration &+= 1
         }
     }

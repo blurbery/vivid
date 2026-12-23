@@ -17,8 +17,8 @@ struct TVSpotlightBackdropImage: View {
     var onLayout: ((UIImage, CGRect) -> Void)? = nil
     @State private var image: UIImage?
     @State private var subject: CGRect?
-    /// The last load gave up on a failure that may since have passed.
-    @State private var canRetry = false
+    /// The account whose load gave up on a failure that may since have passed.
+    @State private var retryScope: String?
     @State private var retryGeneration = 0
     /// The artwork whose failure `onReady` has reported, until it arrives.
     @State private var reportedFailure: String?
@@ -52,7 +52,7 @@ struct TVSpotlightBackdropImage: View {
         .frame(width: size.width, height: size.height, alignment: .topLeading)
         .clipped()
         .task(id: "\(artwork)#\(retryGeneration)") {
-            canRetry = false
+            retryScope = nil
             guard let imageURL = SiloAPICompatibility.artworkURL(url, relativeTo: artworkBase) else {
                 onReady()
                 return
@@ -67,7 +67,7 @@ struct TVSpotlightBackdropImage: View {
                     onFirstFailure: { reportFailure(of: artwork) }
                 )
             } catch {
-                if !Task.isCancelled { canRetry = VividImageRetry.isRecoverable(error) }
+                if !Task.isCancelled, VividImageRetry.isRecoverable(error) { retryScope = scope }
                 return
             }
             guard !Task.isCancelled else { return }
@@ -93,12 +93,12 @@ struct TVSpotlightBackdropImage: View {
             if isLate { reportedFailure = nil } else { onReady() }
         }
         .onArtworkRetrySignal {
-            guard canRetry else { return }
-            canRetry = false
+            guard retryScope == VividCacheScope.artwork else { return }
+            retryScope = nil
             retryGeneration &+= 1
         }
         // Back on screen, the load starts again by itself.
-        .onDisappear { canRetry = false }
+        .onDisappear { retryScope = nil }
     }
 
     private func reportFailure(of artwork: String) {

@@ -18,26 +18,19 @@ final class ArtworkAfterOutageTests: XCTestCase {
 
     // MARK: - The signal
 
+    /// On a monitor of the test's own, so nothing here can ask a signed-in
+    /// server anything or move it to another address.
     @MainActor
-    func testConnectionReturnIsAnnouncedOncePerOutage() throws {
-        let monitor = ConnectionMonitor.shared
-        try XCTSkipUnless(monitor.isDeviceOnline, "Offline, a reply doesn't end the outage")
-        // No probe here may reach a real server.
-        monitor.probeOverride = { false }
-        monitor.noteServerResponded()
-        defer {
-            monitor.noteServerResponded()
-            monitor.probeOverride = nil
-        }
-        let announced = expectation(forNotification: .vividConnectionReturned, object: nil)
-        announced.expectedFulfillmentCount = 2
-        announced.assertForOverFulfill = true
-        let before = ConnectionMonitor.reconnectCountSnapshot
+    func testConnectionReturnIsAnnouncedOncePerOutage() {
+        let events = Events()
+        let monitor = ConnectionMonitor(effects: .init(
+            checkRoutes: {}, reportServerReachable: { _ in }, connectionReturned: { events.add("returned") }
+        ), probe: { false })
 
         monitor.noteServerResponded()
         monitor.noteServerUnreachable()
         monitor.noteServerResponded()
-        XCTAssertEqual(ConnectionMonitor.reconnectCountSnapshot, before, "A reply while online, or after one failure, ends no outage")
+        XCTAssertEqual(events.all, [], "A reply while online, or after one failure, ends no outage")
 
         for outage in 1...2 {
             monitor.noteServerUnreachable()
@@ -45,9 +38,17 @@ final class ArtworkAfterOutageTests: XCTestCase {
             XCTAssertTrue(monitor.isOffline)
             monitor.noteServerResponded()
             monitor.noteServerResponded()
-            XCTAssertEqual(ConnectionMonitor.reconnectCountSnapshot, before + outage)
+            XCTAssertEqual(events.all.count, outage)
         }
-        wait(for: [announced], timeout: 1)
+    }
+
+    @MainActor
+    func testAnAnnouncementIsCountedAndPosted() {
+        let posted = expectation(forNotification: .vividConnectionReturned, object: nil)
+        let before = VividConnectionReturn.count
+        VividConnectionReturn.announce()
+        XCTAssertGreaterThan(VividConnectionReturn.count, before)
+        wait(for: [posted], timeout: 1)
     }
 
     // MARK: - Retry rules
@@ -87,8 +88,9 @@ final class ArtworkAfterOutageTests: XCTestCase {
     @MainActor
     func testOnlyFailedArtworkOnScreenIsAskedForAgainWhenTheConnectionReturns() async throws {
         useStubPipeline()
-        OutageStub.answer { path, _ in path == "/loaded" ? 200 : path == "/missing" ? 404 : 503 }
+        OutageStub.answer { path, _ in ["/loaded", "/new-address"].contains(path) ? 200 : path == "/missing" ? 404 : 503 }
         let shown = Events()
+        let address = Address("/old-address")
         let spotlight = Events()
         let window = try show(VStack {
             ForEach(["/poster", "/loaded", "/missing"], id: \.self) { path in
@@ -97,23 +99,33 @@ final class ArtworkAfterOutageTests: XCTestCase {
                     if state.image != nil { Color.green.onAppear { shown.add(path) } } else { Color.clear }
                 }
             }
+            VividLazyImage(request: VividImageRequest(url: OutageStub.url("/old-address"), cacheScope: "outage-test"),
+                           transaction: Transaction(animation: nil),
+                           currentRequest: { $0.replacingURL(OutageStub.url(address.path)) }) { state in
+                if state.image != nil { Color.green.onAppear { shown.add("moved") } } else { Color.clear }
+            }
             TVSpotlightBackdropImage(url: OutageStub.url("/backdrop").absoluteString, size: CGSize(width: 80, height: 45),
                                      onReady: { spotlight.add("ready") }, onLayout: { _, _ in spotlight.add("shown") })
         })
         defer { window.isHidden = true }
 
         try await waitUntil("The retries were used up", timeout: 40) {
-            OutageStub.count("/poster") == 4 && OutageStub.count("/backdrop") == 4
+            OutageStub.count("/poster") == 4 && OutageStub.count("/backdrop") == 4 && OutageStub.count("/old-address") == 4
         }
         try await Task.sleep(for: .milliseconds(500))
         XCTAssertEqual(spotlight.all, ["ready"], "Ready once, at the first failure")
 
+        // The server answers again, for one view at another of its addresses.
+        address.path = "/new-address"
         // The connection flaps, and the first try after it fails too.
         for _ in 1...3 { NotificationCenter.default.post(name: .vividConnectionReturned, object: nil) }
         try await waitUntil("The failed views asked again") {
             OutageStub.count("/poster") == 5 && OutageStub.count("/backdrop") == 5
         }
         XCTAssertEqual(OutageStub.count("/missing"), 1, "A permanent failure isn't asked for again")
+        try await waitUntil("The view whose server moved shows its artwork") { shown.all.contains("moved") }
+        XCTAssertEqual(OutageStub.count("/old-address"), 4, "The address that went away isn't asked again")
+        XCTAssertEqual(OutageStub.count("/new-address"), 1)
 
         // Coming to the front while those loads are going adds no requests.
         NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
@@ -232,7 +244,59 @@ final class ArtworkAfterOutageTests: XCTestCase {
         XCTAssertEqual(paths.dropFirst().map(OutageStub.count), [1, 1, 1])
     }
 
+    /// A load started by a reconnect hasn't failed yet itself, so the check
+    /// can't wait for a failure.
+    @MainActor
+    func testFirstImageFromAnEarlierAddressIsNotUsed() async throws {
+        var asked = 0
+        // The scope, the first try, then a move while it loads.
+        let paths = ["/before", "/before", "/after"]
+        let events = Events()
+        _ = try await makePipeline().recoveredImage(for: {
+            defer { asked += 1 }
+            return Self.request(paths[min(asked, paths.count - 1)])
+        }, onFirstFailure: { events.add("failed") })
+        XCTAssertEqual(OutageStub.count("/before"), 1)
+        XCTAssertEqual(OutageStub.count("/after"), 1)
+        XCTAssertEqual(events.all, [], "A move isn't a failure")
+    }
+
+    @MainActor
+    func testFirstImageForAnEarlierAccountIsNotUsed() async {
+        var asked = 0
+        let events = Events()
+        do {
+            _ = try await makePipeline().recoveredImage(for: {
+                defer { asked += 1 }
+                return Self.request("/switched", scope: asked < 2 ? "first-account" : "second-account")
+            }, onFirstFailure: { events.add("failed") })
+            XCTFail("Expected the image to be dropped")
+        } catch { XCTAssertTrue(error is CancellationError) }
+        XCTAssertEqual(OutageStub.count("/switched"), 1)
+        XCTAssertEqual(events.all, ["failed"], "The slide still settles on what it has")
+    }
+
+    /// An ordinary image view's first load shows what it asked for, as before.
+    @MainActor
+    func testAnOrdinaryFirstLoadIsNotRepeatedAfterAMove() async throws {
+        var asked = 0
+        _ = try await makePipeline().recoveredImage(for: {
+            defer { asked += 1 }
+            return Self.request(asked < 2 ? "/trusted" : "/unused")
+        }, trustsFirstTry: true)
+        XCTAssertEqual(OutageStub.count("/trusted"), 1)
+        XCTAssertEqual(OutageStub.count("/unused"), 0)
+    }
+
     // MARK: - Helpers
+
+    /// Where a server's requests go, changed by a test. A class, so changing
+    /// it redraws nothing.
+    @MainActor
+    private final class Address {
+        var path: String
+        init(_ path: String) { self.path = path }
+    }
 
     @MainActor
     private final class Events {

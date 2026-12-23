@@ -3,14 +3,6 @@ import Network
 import os
 import OSLog
 
-extension Notification.Name {
-    /// Posted on the main thread each time `ConnectionMonitor.isOffline` goes
-    /// from true to false, and never for a reply while already online. A
-    /// notification, not observed state, so the many artwork views on a page
-    /// can act on it without any of them being redrawn.
-    static let vividConnectionReturned = Notification.Name("vivid.connection.returned")
-}
-
 /// The app's connection state: whether the device has a network path, and
 /// whether the server answers, learned from the outcome of every `HTTPClient`
 /// request. Screens use it to tell cached data shown during an outage from a
@@ -76,11 +68,6 @@ final class ConnectionMonitor {
     nonisolated static var isDeviceOnlineSnapshot: Bool { deviceOnlineSnapshot.withLock { $0 } }
     private nonisolated static let deviceOnlineSnapshot = OSAllocatedUnfairLock(initialState: true)
 
-    /// How many times `vividConnectionReturned` has been posted, for code that
-    /// needs to know whether the connection came back during a request.
-    nonisolated static var reconnectCountSnapshot: Int { reconnectCount.withLock { $0 } }
-    private nonisolated static let reconnectCount = OSAllocatedUnfairLock(initialState: 0)
-
     private static let logger = Logger(
         subsystem: Bundle.main.bundleIdentifier ?? "com.vivid.app",
         category: "ConnectionMonitor"
@@ -112,7 +99,32 @@ final class ConnectionMonitor {
     /// since. Not observed: nothing redraws for it.
     @ObservationIgnored private(set) var pathGeneration = 0
 
+    /// What a change of state sets off elsewhere in the app.
+    struct Effects: Sendable {
+        /// Asks a server with several addresses which one answers.
+        var checkRoutes: @MainActor @Sendable () -> Void
+        var reportServerReachable: @MainActor @Sendable (Bool) -> Void
+        /// `isOffline` went from true to false.
+        var connectionReturned: @MainActor @Sendable () -> Void
+
+        static let live = Effects(
+            checkRoutes: { ServerRouteCoordinator.shared.scheduleActiveServerCheck() },
+            reportServerReachable: { AppHealthMonitor.serverReachabilityChanged($0) },
+            connectionReturned: { VividConnectionReturn.announce() }
+        )
+    }
+    private let effects: Effects
+
+    /// A monitor of a test's own. It watches no network path, and only its
+    /// `effects` and `probe` are called, so it can't reach a real server or
+    /// change the app's state.
+    init(effects: Effects, probe: @escaping @MainActor () async -> Bool) {
+        self.effects = effects
+        probeOverride = probe
+    }
+
     private init() {
+        effects = .live
         pathMonitor.pathUpdateHandler = { [weak self] path in
             let online = path.status == .satisfied
             let expensive = path.isExpensive
@@ -141,7 +153,7 @@ final class ConnectionMonitor {
         if serverStatus != .reachable {
             Self.logger.info("Server marked reachable")
             trace("server reachable", outcome: "reachable")
-            AppHealthMonitor.serverReachabilityChanged(true)
+            effects.reportServerReachable(true)
         }
         serverStatus = .reachable
         stopProbing()
@@ -168,17 +180,16 @@ final class ConnectionMonitor {
         Self.logger.info("Server marked unreachable")
         trace("server unreachable", level: .warning, outcome: "unreachable")
         serverStatus = .unreachable
-        AppHealthMonitor.serverReachabilityChanged(false)
+        effects.reportServerReachable(false)
         startProbing()
         // A server with other addresses may still answer at one of them.
-        ServerRouteCoordinator.shared.scheduleActiveServerCheck()
+        effects.checkRoutes()
     }
 
     /// Call after a change that may have ended an outage.
     private func announceReturn(wasOffline: Bool) {
         guard wasOffline, !isOffline else { return }
-        Self.reconnectCount.withLock { $0 &+= 1 }
-        NotificationCenter.default.post(name: .vividConnectionReturned, object: nil)
+        effects.connectionReturned()
     }
 
     private func startFailureCountAgain() {
@@ -191,7 +202,7 @@ final class ConnectionMonitor {
     /// `noteServerUnreachable` through the request path like any other.
     private func checkAfterFirstFailure() {
         // A server with other addresses may still answer at one of them.
-        ServerRouteCoordinator.shared.scheduleActiveServerCheck()
+        effects.checkRoutes()
         guard failureCheck == nil, isDeviceOnline else { return }
         trace("first failure, asking again", outcome: "unconfirmed")
         failureCheck = Task { [weak self] in
@@ -276,7 +287,7 @@ final class ConnectionMonitor {
         defer { pathInterfaceKinds = kinds }
         guard hasInitialPath, !pathInterfaceKinds.isEmpty, kinds != pathInterfaceKinds, isDeviceOnline else { return }
         pathGeneration &+= 1
-        ServerRouteCoordinator.shared.scheduleActiveServerCheck()
+        effects.checkRoutes()
     }
 
     /// Arming is traced once; ticks aren't. A failed Silo probe is already
@@ -294,7 +305,7 @@ final class ConnectionMonitor {
                       self.serverStatus == .unreachable,
                       self.isDeviceOnline
                 else { return }
-                ServerRouteCoordinator.shared.scheduleActiveServerCheck()
+                self.effects.checkRoutes()
                 await self.probeServer()
             }
         }

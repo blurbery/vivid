@@ -751,6 +751,7 @@ Images loaded on demand by visible views can try up to three more times, after 2
 Spotlight's picture and logo get the same tries: the slide still counts as ready at the first failure, so its reveal and rotation don't wait, and a picture or logo that arrives later fades in.
 If those tries run out, artwork on screen is asked for again when the app returns to the front or when the connection comes back while it stays open (`ConnectionMonitor` going from offline to online).
 The reconnect only restarts artwork that failed for one of those reasons, and a load already under way isn't started twice.
+Each try goes to the server's address in use at the time, and artwork from an address or account left meanwhile isn't shown after a failure.
 An outage of the artwork alone, with the server still answering, doesn't change `ConnectionMonitor`, so that artwork waits for the next foreground or for the view to come back on screen.
 Other HTTP, decoding and cancellation failures are not retried.
 Regression checks cover recovery, persistent failure and cancellation; the subsequent all-poster stall was reproduced even after clearing artwork and Home metadata.
