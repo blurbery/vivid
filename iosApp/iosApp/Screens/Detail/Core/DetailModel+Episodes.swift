@@ -186,9 +186,12 @@ extension ItemDetailViewModel {
     /// Reads seasons that were just played again, in place: the season on
     /// screen and the Play target stay, and only the rows change. A read that
     /// a watched change overtakes is thrown away and asked for again, since
-    /// it may not include the change. Returns the seasons that are now fresh.
+    /// it may not include the change. Watched changes made after turn
+    /// `editsSince` (by default since the player closed) win over the answer.
+    /// Returns the seasons that are now fresh.
     @discardableResult
-    func refreshPlayedSeasons(seriesId: String, seasonNumbers: Set<Int>) async -> Set<Int> {
+    func refreshPlayedSeasons(seriesId: String, seasonNumbers: Set<Int>, editsSince: Int? = nil) async -> Set<Int> {
+        let editsSince = editsSince ?? playbackClosedTurn
         let scope = VividCacheScope.current
         var refreshed: Set<Int> = []
         for number in seasonNumbers.sorted() {
@@ -200,16 +203,18 @@ extension ItemDetailViewModel {
                     break
                 }
                 let writeTurn = watchedWriteTurn
-                let response = try? await requestEpisodes(seriesId: seriesId, seasonNumber: number, pooled: false)
+                let answer = try? await requestEpisodes(seriesId: seriesId, seasonNumber: number, pooled: false)
                 guard !Task.isCancelled, scope == VividCacheScope.current else { return refreshed }
-                guard let response else { break }
+                guard var response = answer else { break }
                 guard watchedWriteTurn == writeTurn else { continue }
+                response.episodes = keepingWatchedEdits(in: response.episodes, since: editsSince)
                 ResponseCache.shared.set(response, for: CacheKey.itemEpisodes(seriesId: seriesId, seasonNumber: number))
                 let page = Self.sortedEpisodes(response.episodes)
                 if episodesBySeason[number] != page { episodesBySeason[number] = page }
                 if selectedSeason?.seasonNumber == number {
                     if episodes != page { episodes = page }
                     shownSeasonNumber = number
+                    isEpisodePageConfirmed = true
                     if isLoadingEpisodes {
                         // Retires the slower request the empty rail waits for.
                         episodeTurn += 1
@@ -236,9 +241,9 @@ extension ItemDetailViewModel {
         case unknown
     }
 
-    /// The first playable episode after the last of `finished` in the
-    /// series' order, watched or not, as autoplay would go on. The next
-    /// season is read when this one has ended; specials lead nowhere.
+    /// The first playable episode after the last of `finished`, watched or
+    /// not, in the order autoplay follows. The next season is read when this
+    /// one has ended; specials lead nowhere.
     func episode(afterLastOf finished: Set<String>, playedSeasons: Set<Int>) async -> FollowingEpisode {
         let order = seasons
         // Autoplay can have run into a season the page hasn't loaded.
@@ -247,13 +252,15 @@ extension ItemDetailViewModel {
         }
         guard let index = order.lastIndex(where: { season in
             episodesBySeason[season.seasonNumber]?.contains { finished.contains($0.contentId) } == true
-        }), let page = episodesBySeason[order[index].seasonNumber],
+        }), let page = episodesBySeason[order[index].seasonNumber].map({ PlayerViewModel.ordered($0) }),
               let last = page.lastIndex(where: { finished.contains($0.contentId) }) else { return .unknown }
         if let next = page[(last + 1)...].first(where: { EpisodeShuffleQueue.canPlay($0) }) { return .episode(next) }
         guard order[index].isSpecials != true, order[index].seasonNumber != 0 else { return .end }
-        for season in order[(index + 1)...] {
+        for season in order[(index + 1)...] where season.seasonNumber > order[index].seasonNumber {
             guard let page = await keptOrFetchedPage(seasonNumber: season.seasonNumber) else { return .unknown }
-            if let next = page.first(where: { EpisodeShuffleQueue.canPlay($0) }) { return .episode(next) }
+            if let next = PlayerViewModel.ordered(page).first(where: { EpisodeShuffleQueue.canPlay($0) }) {
+                return .episode(next)
+            }
         }
         return .end
     }

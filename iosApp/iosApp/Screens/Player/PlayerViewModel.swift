@@ -904,6 +904,10 @@ class PlayerViewModel {
     /// has finished, so it can move to the next unwatched episode without
     /// racing old catalogue data.
     var completedContentIdsNeedingDetailAdvance: Set<String> = []
+    #if os(tvOS)
+    /// Where each item that played was left, for the Apple TV detail pages.
+    @ObservationIgnored var playedPositions: [String: Double] = [:]
+    #endif
     var nextUpCarouselItems: [PlayerOnDeckItem] {
         let hiddenIds = Set([lastLoadRequest?.contentId, nextUpEpisode?.contentId].compactMap { $0 })
         return nextUpOnDeckItems.filter { !hiddenIds.contains($0.contentId) }
@@ -1225,6 +1229,10 @@ class PlayerViewModel {
         let pendingSender = pendingDecision != nil && handoffDraining && hasStartedPlayback
         DeviceHandoff.shared.closed(self)
         recordCurrentPlaybackMutation(markedCompleted: completedPlaybackContentId != nil, pendingSender: pendingSender)
+        #if os(tvOS)
+        ItemDetailCache.shared.playbackDidClose(
+            positions: playedPositions.filter { !completedContentIdsNeedingDetailAdvance.contains($0.key) })
+        #endif
         let pendingNaturalEndProgressTask = naturalEndProgressTask
         naturalEndProgressTask = nil
         let skipsFinalProgress = suppressHandoffProgress

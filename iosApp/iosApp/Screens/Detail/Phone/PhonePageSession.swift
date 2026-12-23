@@ -67,6 +67,9 @@ final class MobileDetailSession {
     /// Play has moved on from the episode Continue Watching opened, so
     /// loading the page again doesn't go back to it.
     @ObservationIgnored private var hasMovedOn = false
+    /// The season of the viewer's last choice, or of the episode Play moved
+    /// on to. Reloads after playback stay on it.
+    @ObservationIgnored private var chosenSeasonNumber: Int?
     @ObservationIgnored private var seriesStart: SeriesStart?
     /// Counts the viewer's own episode and season choices. One made after
     /// Play was pressed is kept when playback ends.
@@ -110,6 +113,7 @@ final class MobileDetailSession {
             EpisodePointer(episodeId: $0.episodeContentId, seasonNumber: $0.seasonNumber)
         }
         selectedEpisodeId = opening?.episodeId
+        chosenSeasonNumber = hasMovedOn ? opening?.seasonNumber : nil
         model.initialResumeSeasonNumber = opening?.seasonNumber
         if let opening, MediaServerProvider.active == .jellyfin {
             model.jellyfinResumeEpisode = (opening.episodeId, opening.seasonNumber)
@@ -121,21 +125,30 @@ final class MobileDetailSession {
         await model.loadDetail(contentId: contentId)
     }
 
-    /// Reloads the open page after playback. While Play points at the
-    /// episode it moved on to, the page stays on that episode's season.
+    /// Reloads the open page after playback. It stays on the season the
+    /// viewer chose, even while it reloads, or that Play moved on to.
     func reload(contentId: String, coalescesMetadataRequests: Bool = true) async {
-        if let continuation, continuation.episodeId == selectedEpisodeId {
+        if chosenSeasonNumber != nil {
+            await showChosenSeason()
             await model.reloadKeepingSeason(contentId: contentId)
         } else {
             await model.loadDetail(contentId: contentId, coalescesMetadataRequests: coalescesMetadataRequests)
+            await showChosenSeason()
         }
+    }
+
+    private func showChosenSeason() async {
+        guard let number = chosenSeasonNumber, model.selectedSeason?.seasonNumber != number,
+              let season = model.seasons.first(where: { $0.seasonNumber == number }) else { return }
+        await model.selectSeason(season)
     }
 
     // MARK: The series page's episode
 
-    /// The viewer chose an episode, or with nil a season.
-    func chooseEpisode(_ episodeId: String?) {
+    /// The viewer chose an episode, or with nil its whole season.
+    func chooseEpisode(_ episodeId: String?, seasonNumber: Int) {
         selectedEpisodeId = episodeId
+        chosenSeasonNumber = seasonNumber
         episodeChoiceCount += 1
     }
 
@@ -164,10 +177,12 @@ final class MobileDetailSession {
             hasMovedOn = true
             continuation = nil
             selectedEpisodeId = nil
+            chosenSeasonNumber = nil
         case .episode(let next):
             hasMovedOn = true
             continuation = EpisodePointer(episodeId: next.contentId, seasonNumber: next.seasonNumber)
             selectedEpisodeId = next.contentId
+            chosenSeasonNumber = next.seasonNumber
             // Its page is kept already, so both change together.
             if let season = model.seasons.first(where: { $0.seasonNumber == next.seasonNumber }) {
                 await model.selectSeason(season)

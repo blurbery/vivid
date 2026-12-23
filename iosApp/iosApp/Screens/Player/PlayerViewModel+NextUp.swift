@@ -291,7 +291,7 @@ extension PlayerViewModel {
         return nil
     }
 
-    private static func ordered(_ episodes: [EpisodeListItem]) -> [EpisodeListItem] {
+    static func ordered(_ episodes: [EpisodeListItem]) -> [EpisodeListItem] {
         episodes.sorted { lhs, rhs in
             if number(lhs) != number(rhs) { return number(lhs) < number(rhs) }
             return lhs.contentId < rhs.contentId

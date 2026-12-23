@@ -460,7 +460,7 @@ struct MobileSeriesPage: View {
 
     private func chooseSeason(_ season: Season) {
         pendingPlay = nil
-        session.chooseEpisode(nil)
+        session.chooseEpisode(nil, seasonNumber: season.seasonNumber)
         Task { await model.selectSeason(season) }
     }
 
@@ -468,7 +468,7 @@ struct MobileSeriesPage: View {
         pendingPlay = nil
         // A plain assignment: no animation wraps it, and the card border's
         // own ease-out still runs.
-        session.chooseEpisode(episode.contentId)
+        session.chooseEpisode(episode.contentId, seasonNumber: episode.seasonNumber)
     }
 
     private var mediaInformation: some View {

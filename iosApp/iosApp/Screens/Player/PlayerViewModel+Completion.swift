@@ -80,6 +80,9 @@ extension PlayerViewModel {
             if markedCompleted || completedPlaybackContentId != nil {
                 completedContentIdsNeedingDetailAdvance.insert(currentContentId)
             }
+            #if os(tvOS)
+            if progressIsEligible { playedPositions[currentContentId] = completionProgressPositionForCurrentItem() }
+            #endif
         }
 
         guard let detail = currentWatchDetail,

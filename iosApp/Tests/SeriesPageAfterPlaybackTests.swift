@@ -64,6 +64,58 @@ final class SeriesPageAfterPlaybackTests: XCTestCase {
         XCTAssertEqual(firstSeasonReads, 0)
     }
 
+    func testAFavouriteOrOwnWatchedChangeDoesNotReadTheSeasonAgain() async throws {
+        let server = await makeServer()
+        let cache = ItemDetailCache { ItemDetailViewModel(requests: server.requests) }
+        let model = await openSecondSeason(cache.viewModel(for: id))
+
+        cache.markStaleFamily(contentId: id, editedOn: model, changesWatched: false)
+        await server.waitForRequests("seasons:\(id)", count: 2)
+        cache.markStaleFamily(contentId: id, editedOn: model, changesWatched: true)
+        await server.waitForRequests("seasons:\(id)", count: 3)
+        try await Task.sleep(for: .milliseconds(200))
+
+        let reads = await server.count("episodes:\(id):2")
+        XCTAssertEqual(reads, 1)
+        XCTAssertEqual(model.selectedSeason?.seasonNumber, 2)
+    }
+
+    func testClosingThePlayerShowsItsPositionBeforeAnyRequest() async throws {
+        let server = await makeServer()
+        let model = await openSecondSeason(ItemDetailViewModel(requests: server.requests))
+
+        model.playbackDidClose(positions: [episodeID(2, 1): 2_100, "another-title": 900])
+        XCTAssertEqual(position(of: 1, in: model), 2_100)
+        XCTAssertEqual(model.episodesBySeason[2], model.episodes)
+        XCTAssertEqual(position(of: 2, in: model), 0)
+
+        // The server's answer replaces it, and a watched episode is left alone.
+        await server.set("episodes:\(id):2", episodes(season: 2, count: 2, position: 2_090))
+        await model.refreshPlayedSeasons(seriesId: id, seasonNumbers: [2])
+        XCTAssertEqual(position(of: 1, in: model), 2_090)
+        model.applyCompletedPlayback(contentIds: [episodeID(2, 1)])
+        model.playbackDidClose(positions: [episodeID(2, 1): 2_100])
+        XCTAssertEqual(position(of: 1, in: model), 0)
+    }
+
+    func testAnEpisodeMarkedUnwatchedAfterItFinishedStaysUnwatched() async throws {
+        let server = await makeServer()
+        var requests = server.requests
+        requests.setWatched = { _, _ in }
+        let model = await openSecondSeason(ItemDetailViewModel(requests: requests))
+        let (finished, other) = (episodeID(2, 1), episodeID(2, 2))
+        // Marked unwatched before it was played: finishing it still counts.
+        _ = await model.setEpisodeWatched(contentId: other, played: false)
+        model.playbackDidClose(positions: [:])
+        _ = await model.setEpisodeWatched(contentId: finished, played: false)
+
+        XCTAssertEqual(model.completionsStillStanding([finished, other], since: model.playbackClosedTurn), [other])
+        // A server that hasn't caught up can't undo it either.
+        await server.set("episodes:\(id):2", episodes(season: 2, count: 2, played: [1]))
+        await model.refreshPlayedSeasons(seriesId: id, seasonNumbers: [2])
+        XCTAssertEqual(model.episodes.first?.userData?.played, false)
+    }
+
     func testAReadOvertakenByAWatchedChangeIsAskedForAgain() async throws {
         let server = await makeServer()
         var requests = server.requests
@@ -130,7 +182,7 @@ final class SeriesPageAfterPlaybackTests: XCTestCase {
     func testPlayMovesToTheNextEpisodeAndTheReloadStaysOnItsSeason() async throws {
         let server = await makeServer(secondSeasonCount: 4)
         let session = await openSession(server)
-        session.chooseEpisode(episodeID(2, 3))
+        session.chooseEpisode(episodeID(2, 3), seasonNumber: 2)
 
         await finish([episodeID(2, 3)], seasons: [2], in: session)
         XCTAssertEqual(session.playbackEpisode(isSeries: true)?.contentId, episodeID(2, 4))
@@ -146,7 +198,7 @@ final class SeriesPageAfterPlaybackTests: XCTestCase {
         await server.set("seasons:\(id)", seasons([1, 2, 3]))
         await server.set("episodes:\(id):3", episodes(season: 3, count: 2))
         let session = await openSession(server)
-        session.chooseEpisode(episodeID(2, 2))
+        session.chooseEpisode(episodeID(2, 2), seasonNumber: 2)
 
         // Into a season the page hasn't loaded.
         await finish([episodeID(2, 2), episodeID(2, 3), episodeID(3, 1)], seasons: [2, 3], in: session)
@@ -157,14 +209,14 @@ final class SeriesPageAfterPlaybackTests: XCTestCase {
     func testAFinaleRetiresTheEpisodeAndAFailedReadDoesNot() async throws {
         let server = await makeServer()
         let session = await openSession(server)
-        session.chooseEpisode(episodeID(2, 2))
+        session.chooseEpisode(episodeID(2, 2), seasonNumber: 2)
         await finish([episodeID(2, 2)], seasons: [2], in: session)
         XCTAssertNil(session.selectedEpisodeId)
 
         // The same again, with a third season that can't be read.
         await server.set("seasons:\(id)", seasons([1, 2, 3]))
         let offline = await openSession(server)
-        offline.chooseEpisode(episodeID(2, 2))
+        offline.chooseEpisode(episodeID(2, 2), seasonNumber: 2)
         await finish([episodeID(2, 2)], seasons: [2], in: offline)
         XCTAssertEqual(offline.selectedEpisodeId, episodeID(2, 2))
     }
@@ -172,10 +224,10 @@ final class SeriesPageAfterPlaybackTests: XCTestCase {
     func testALaterChoiceAndAnUnfinishedEpisodeStay() async throws {
         let server = await makeServer(secondSeasonCount: 4)
         let session = await openSession(server)
-        session.chooseEpisode(episodeID(2, 2))
+        session.chooseEpisode(episodeID(2, 2), seasonNumber: 2)
         play(in: session)
         // Chosen to watch again while the player closed.
-        session.chooseEpisode(episodeID(2, 1))
+        session.chooseEpisode(episodeID(2, 1), seasonNumber: 2)
         await session.moveOn(afterFinishing: [episodeID(2, 1), episodeID(2, 2)], played: [id, "\(id)-S2"])
         XCTAssertEqual(session.selectedEpisodeId, episodeID(2, 1))
 
@@ -183,10 +235,60 @@ final class SeriesPageAfterPlaybackTests: XCTestCase {
         XCTAssertEqual(session.selectedEpisodeId, episodeID(2, 1), "Play didn't offer the one that finished")
     }
 
+    func testASeasonChosenWhileThePlayerClosesSurvivesBothReloads() async throws {
+        let server = await makeServer()
+        await server.set("seasons:\(id)", seasons([1, 2, 5]))
+        await server.set("episodes:\(id):5", episodes(season: 5, count: 2))
+        let session = await openSession(server)
+        session.chooseEpisode(episodeID(2, 1), seasonNumber: 2)
+        play(in: session)
+
+        let fifth = try XCTUnwrap(session.model.seasons.first { $0.seasonNumber == 5 })
+        session.chooseEpisode(nil, seasonNumber: 5)
+        await session.model.selectSeason(fifth)
+        await session.reload(contentId: id)
+        await session.moveOn(afterFinishing: [episodeID(2, 1)], played: [id, "\(id)-S2"])
+        await session.reload(contentId: id, coalescesMetadataRequests: false)
+
+        XCTAssertEqual(session.model.selectedSeason?.seasonNumber, 5)
+        XCTAssertEqual(session.playbackEpisode(isSeries: true)?.contentId, episodeID(5, 1))
+    }
+
+    func testAnEpisodeChosenWhileThePageReloadsKeepsItsSeason() async throws {
+        let server = await makeServer()
+        let session = await openSession(server)
+        let (key, series) = ("seasons:\(id)", id)
+        await server.hold(key)
+        let reload = Task { await session.reload(contentId: series) }
+        await server.waitForRequests(key, count: 2)
+        session.chooseEpisode(episodeID(2, 2), seasonNumber: 2)
+        await server.answer(key, request: 1, seasons([1, 2]))
+        await reload.value
+
+        XCTAssertEqual(session.model.selectedSeason?.seasonNumber, 2)
+        XCTAssertEqual(session.playbackEpisode(isSeries: true)?.contentId, episodeID(2, 2))
+    }
+
+    func testEqualEpisodeNumbersFollowAutoplaysOrder() async throws {
+        let server = await makeServer()
+        let row = { (name: String) in
+            #"{"contentId":"\#(name)","seasonNumber":2,"episodeNumber":1,"userData":{"played":false}}"#
+        }
+        await server.set("episodes:\(id):2", #"{"episodes":[\#(row("b")),\#(row("a")),\#(row("c"))]}"#)
+        let session = await openSession(server)
+        session.chooseEpisode("b", seasonNumber: 2)
+        await finish(["b"], seasons: [2], in: session)
+        XCTAssertEqual(session.selectedEpisodeId, "c")
+
+        session.chooseEpisode("a", seasonNumber: 2)
+        await finish(["a"], seasons: [2], in: session)
+        XCTAssertEqual(session.selectedEpisodeId, "b")
+    }
+
     func testAShuffleMovesOnOnlyFromTheEpisodePlayOffered() async throws {
         let server = await makeServer(secondSeasonCount: 5)
         let session = await openSession(server)
-        session.chooseEpisode(episodeID(2, 1))
+        session.chooseEpisode(episodeID(2, 1), seasonNumber: 2)
         play(in: session, isShuffle: true)
         await session.moveOn(afterFinishing: [episodeID(2, 4), episodeID(2, 1)], played: [id, "\(id)-S2"])
         XCTAssertEqual(session.selectedEpisodeId, episodeID(2, 2))
@@ -195,7 +297,7 @@ final class SeriesPageAfterPlaybackTests: XCTestCase {
     func testJellyfinOffersAnotherEpisodeOnlyOnceTheServerHasAnswered() async throws {
         let server = await makeServer()
         let session = await openSession(server)
-        session.chooseEpisode("gone")
+        session.chooseEpisode("gone", seasonNumber: 2)
         XCTAssertEqual(session.playbackEpisode(isSeries: true, provider: .jellyfin)?.contentId, episodeID(2, 1))
 
         await server.fail("episodes:\(id):2", with: URLError(.cannotConnectToHost))

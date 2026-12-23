@@ -62,12 +62,15 @@ struct MobileDetailPage: View {
                 guard let event = notification.object as? PlaybackProgressCommittedEvent,
                       event.contentIds.contains(contentId) else { return }
                 let completed = event.completedContentIds
+                let closedTurn = model.watchedWriteTurn
                 model.applyCompletedPlayback(contentIds: completed)
                 Task {
                     await session.moveOn(afterFinishing: completed, played: event.contentIds)
                     await session.reload(contentId: contentId, coalescesMetadataRequests: false)
-                    // Some servers briefly return the old episode list.
-                    model.applyCompletedPlayback(contentIds: completed)
+                    // Some servers briefly return the old episode list. An
+                    // episode marked unwatched meanwhile stays that way.
+                    model.applyCompletedPlayback(
+                        contentIds: model.completionsStillStanding(completed, since: closedTurn))
                     session.movieAudioIndex = nil
                 }
             }

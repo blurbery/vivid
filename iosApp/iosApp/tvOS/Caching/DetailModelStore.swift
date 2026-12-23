@@ -107,15 +107,38 @@ final class ItemDetailCache {
     }
 
     /// Reloads a title after a change made on it, with its series and season
-    /// pages when they are kept here.
-    func markStaleFamily(contentId: String) {
+    /// pages when they are kept here. A series page whose season the server
+    /// has sent reads it again only for a watched change made on another
+    /// page: a favourite or watchlist change isn't in it, and the page that
+    /// made a watched change shows it already. A season shown from a cache is
+    /// still read, keeping the newest watched change.
+    func markStaleFamily(contentId: String, editedOn editor: ItemDetailViewModel? = nil, changesWatched: Bool = true) {
         editRevision &+= 1
+        func refresh(_ id: String) {
+            guard let model = models[id] else { return }
+            var held: Set<Int> = []
+            if model.detail?.type == "series", !changesWatched || model === editor,
+               let number = model.selectedSeason?.seasonNumber, model.episodesBySeason[number] != nil {
+                held = [number]
+            }
+            let unread = model.isEpisodePageConfirmed ? [] : held
+            let editsSince = model.watchedWriteTurn - 1
+            Task { @MainActor in
+                await model.refreshPlayedSeasons(seriesId: id, seasonNumbers: unread, editsSince: editsSince)
+                await model.reloadKeepingSeason(contentId: id, freshSeasons: held)
+            }
+        }
         refresh(contentId)
         guard let detail = models[contentId]?.detail, let seriesId = detail.seriesId else { return }
         refresh(seriesId)
         if let season = detail.seasonNumber, season > 0 {
             refresh("\(seriesId)-S\(season)")
         }
+    }
+
+    /// Tells the kept pages where the player got to, the moment it closes.
+    func playbackDidClose(positions: [String: Double]) {
+        for model in models.values { model.playbackDidClose(positions: positions) }
     }
 
     /// Reloads the kept pages a playback session touched, most recently used
@@ -157,15 +180,6 @@ final class ItemDetailCache {
     private func markUsed(_ id: String) {
         recency.removeAll { $0 == id }
         recency.append(id)
-    }
-
-    /// Starts a reload of a kept page without waiting for it. A series page
-    /// keeps the season it shows.
-    private func refresh(_ id: String) {
-        guard let model = models[id] else { return }
-        Task { @MainActor in
-            await model.reloadKeepingSeason(contentId: id)
-        }
     }
 }
 #endif

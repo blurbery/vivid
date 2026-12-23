@@ -122,11 +122,15 @@ extension ItemDetailViewModel {
         }
 
         // Episodes first, so other seasons can be recounted from them.
+        let isInScope: (EpisodeListItem) -> Bool = { episode in
+            seriesWide || episode.seasonNumber == targetSeasonNumber || episode.contentId == target
+        }
         let markEpisodes: ([EpisodeListItem]) -> [EpisodeListItem] = { list in
-            list.map { episode in
-                let inScope = seriesWide || episode.seasonNumber == targetSeasonNumber || episode.contentId == target
-                return inScope ? Self.markedEpisode(episode, played: played) : episode
-            }
+            list.map { isInScope($0) ? Self.markedEpisode($0, played: played) : $0 }
+        }
+        let snapshotEdits = watchedEdits
+        for episode in episodesBySeason.values.joined() where isInScope(episode) {
+            watchedEdits[episode.contentId] = (watchedWriteTurn, played)
         }
         episodes = markEpisodes(episodes)
         episodesBySeason = episodesBySeason.mapValues(markEpisodes)
@@ -180,10 +184,12 @@ extension ItemDetailViewModel {
             try await requests.setWatched(change, played)
             successfulWatchedTurn = watchedWriteTurn
             if coversLeaf { successfulLeafWatchedTurn = watchedWriteTurn }
-            dropStaleCacheEntries(contentId: target, seriesId: seriesIdInUse, seasonNumber: targetSeasonNumber)
+            dropStaleCacheEntries(contentId: target, seriesId: seriesIdInUse, seasonNumber: targetSeasonNumber,
+                                  changesWatched: true)
             refreshHome()
             succeeded = true
         } catch {
+            watchedEdits = snapshotEdits
             if detail?.contentId == snapshotDetailId {
                 if selectedSeason?.contentId == snapshotSelectedSeason?.contentId {
                     episodes = snapshotEpisodes
@@ -268,12 +274,56 @@ extension ItemDetailViewModel {
         if updatedPages != episodesBySeason { episodesBySeason = updatedPages }
     }
 
+    /// The finished episodes the viewer hasn't marked unwatched since `turn`.
+    func completionsStillStanding(_ contentIds: Set<String>, since turn: Int) -> Set<String> {
+        contentIds.filter { id in
+            guard let edit = watchedEdits[id] else { return true }
+            return edit.played || edit.turn <= turn
+        }
+    }
+
+    #if os(tvOS)
+    /// Shows where the player got to as it closes, before the server is asked,
+    /// so Resume pressed straight away doesn't start from the old position.
+    /// Watched episodes are left alone. The server's page replaces this.
+    func playbackDidClose(positions: [String: Double]) {
+        playbackClosedTurn = watchedWriteTurn
+        guard !positions.isEmpty else { return }
+        let place: ([EpisodeListItem]) -> [EpisodeListItem] = { list in
+            list.map { episode in
+                guard let position = positions[episode.contentId], episode.userData?.played != true else { return episode }
+                var placed = episode
+                var userData = episode.userData ?? LeafItemUserData(played: false)
+                userData.positionSeconds = position
+                userData.isInProgress = LeafItemUserData.resumePosition(position, duration: userData.durationSeconds) != nil
+                placed.userData = userData
+                return placed
+            }
+        }
+        let placedEpisodes = place(episodes)
+        if placedEpisodes != episodes { episodes = placedEpisodes }
+        let placedPages = episodesBySeason.mapValues(place)
+        if placedPages != episodesBySeason { episodesBySeason = placedPages }
+    }
+
+    /// A page the server just sent, with the watched changes made after
+    /// `turn`, which a slow server may not include yet.
+    func keepingWatchedEdits(in page: [EpisodeListItem], since turn: Int) -> [EpisodeListItem] {
+        page.map { episode in
+            guard let edit = watchedEdits[episode.contentId], edit.turn > turn,
+                  (episode.userData?.played ?? false) != edit.played else { return episode }
+            return Self.markedEpisode(episode, played: edit.played)
+        }
+    }
+    #endif
+
     // MARK: - Stale cache entries
 
     /// Drops the cached responses a change to a title made stale: the title,
     /// its series and season, and the lists that show it. What is on screen
     /// stays; the next visit fetches fresh.
-    func dropStaleCacheEntries(contentId: String, seriesId: String? = nil, seasonNumber: Int? = nil) {
+    func dropStaleCacheEntries(contentId: String, seriesId: String? = nil, seasonNumber: Int? = nil,
+                               changesWatched: Bool = false) {
         let cache = ResponseCache.shared
         cache.remove(CacheKey.itemDetail(contentId))
         if let series = seriesId ?? detail?.seriesId {
@@ -287,7 +337,7 @@ extension ItemDetailViewModel {
             cache.remove(key)
         }
         #if os(tvOS)
-        ItemDetailCache.shared.markStaleFamily(contentId: contentId)
+        ItemDetailCache.shared.markStaleFamily(contentId: contentId, editedOn: self, changesWatched: changesWatched)
         #endif
     }
 }

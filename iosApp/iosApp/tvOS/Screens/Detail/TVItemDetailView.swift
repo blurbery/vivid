@@ -508,10 +508,16 @@ struct TVItemDetailView: View {
         guard event.refreshedContentIds.contains(contentId),
               viewModel.detail?.type == "series",
               !event.completedContentIds.isEmpty else { return }
+        // An episode marked unwatched since the player closed stays that way.
+        let completed = viewModel.completionsStillStanding(event.completedContentIds, since: viewModel.playbackClosedTurn)
+        guard !completed.isEmpty else {
+            pendingCompletion = nil
+            return
+        }
         pendingPlay = nil
-        viewModel.applyCompletedPlayback(contentIds: event.completedContentIds)
+        viewModel.applyCompletedPlayback(contentIds: completed)
         guard let outcome = TVDetailPlaybackRules.completionOutcome(
-            completed: event.completedContentIds,
+            completed: completed,
             activeEpisodeId: activeEpisodeId,
             seasons: viewModel.seasons,
             pages: viewModel.episodesBySeason
