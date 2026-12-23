@@ -780,7 +780,12 @@ final class SimklSyncStore {
                 let resolved = Target(kind: kind, ids: SimklIDs(tmdb: item.tmdbId, imdb: item.imdbId, tvdb: item.tvdbId))
                 details[contentID] = resolved
                 return resolved
-            } catch HTTPError.http(statusCode: 404, body: _) { missingDetails.insert(contentID); return nil }
+            } catch HTTPError.http(statusCode: 404, body: _) {
+                // A late 404 is about the profile that asked, too.
+                try await validateContext()
+                missingDetails.insert(contentID)
+                return nil
+            }
         }
 
         // On Emby and Jellyfin the watchlist is Vivid's own, shared through
@@ -840,6 +845,7 @@ final class SimklSyncStore {
                 case .quota?, .rateLimited?, .suspended?: throw error
                 default: break
                 }
+                try await validateContext()
                 // A lookup that failed isn't recorded, so a later check tries it again.
                 lookupsPending = true
                 lookupFailed = true
@@ -1042,7 +1048,12 @@ final class SimklSyncStore {
                 let item = try Self.decoder().decode(ItemDetail.self, from: raw.data)
                 try await validateContext()
                 return item
-            } catch HTTPError.http(statusCode: 404, body: _) { return nil }
+            } catch HTTPError.http(statusCode: 404, body: _) {
+                // The caller counts this as a try, in the queue of the
+                // profile that asked and no other.
+                try await validateContext()
+                return nil
+            }
         }
         func retryLater(_ contentID: String) {
             state.pendingCompletions[contentID]?.attempts += 1
