@@ -123,6 +123,50 @@ struct DownloadRecord: Codable, Identifiable, Hashable, Sendable {
         (localStatus == .completed || localStatus == .revoked) && mediaFilename != nil
     }
 
+    /// The `lastError` of a download an earlier version marked revoked with
+    /// no file. The next reconcile asks the server what it really is.
+    static let uncheckedConflict = "conflict_unchecked"
+
+    /// The server revoked this download. A copy already on the device stays
+    /// playable; without one there's nothing to keep, so it failed.
+    mutating func markRevoked() {
+        serverStatus = "revoked"
+        if mediaFilename != nil {
+            localStatus = .revoked
+        } else {
+            localStatus = .failed
+            lastError = "revoked"
+        }
+    }
+
+    /// Earlier versions took any conflict for a revocation, so an unfinished
+    /// download showed as downloaded with nothing to play.
+    mutating func reopenUncheckedConflict() {
+        guard localStatus == .revoked, mediaFilename == nil else { return }
+        localStatus = .failed
+        lastError = Self.uncheckedConflict
+        retryCount = 0
+    }
+
+    /// Takes such a download up again from the server's current state.
+    mutating func settleUncheckedConflict(serverStatus status: String) {
+        guard localStatus == .failed, lastError == Self.uncheckedConflict else { return }
+        switch status {
+        case "ready", "downloading", "completed":
+            // A transfer that may still be running is left to finish; the
+            // reconcile queues it again when it isn't.
+            localStatus = taskIdentifier == nil ? .queued : .downloading
+            lastError = nil
+        case "preparing":
+            localStatus = .preparing
+            lastError = nil
+        case "revoked":
+            markRevoked()
+        default:
+            break
+        }
+    }
+
     /// The id progress and badges use: the episode, else the item itself.
     var leafMediaItemId: String { episodeId ?? contentId }
 
@@ -329,7 +373,9 @@ extension DownloadStoreFile {
         var records: [String: DownloadRecord] = [:]
         for key in entries.allKeys {
             do {
-                records[key.stringValue] = try entries.decode(DownloadRecord.self, forKey: key)
+                var record = try entries.decode(DownloadRecord.self, forKey: key)
+                record.reopenUncheckedConflict()
+                records[key.stringValue] = record
             } catch {
                 DownloadEngine.log.error("Skipped a download record that couldn't be read: \(String(describing: error), privacy: .private)")
             }

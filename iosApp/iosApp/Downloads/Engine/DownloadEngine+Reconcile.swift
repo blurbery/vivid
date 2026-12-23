@@ -29,6 +29,7 @@ extension DownloadManager {
             var record = before
             if let row = rowsById[id] {
                 merge(row, into: &record)
+                record.settleUncheckedConflict(serverStatus: row.status)
                 if record.localStatus == .completed, row.status == "ready" || row.status == "downloading" {
                     completions.append((id, record.revision, record.downloadedAt))
                 }
@@ -36,7 +37,7 @@ extension DownloadManager {
                 case "ready":
                     if record.localStatus == .preparing || record.localStatus == .registering { record.localStatus = .queued }
                 case "revoked":
-                    if record.localStatus == .completed || record.localStatus.isActive { record.localStatus = .revoked }
+                    if record.localStatus == .completed || record.localStatus.isActive { record.markRevoked() }
                 case "failed":
                     if record.localStatus != .completed {
                         record.localStatus = .failed
@@ -280,19 +281,13 @@ extension DownloadManager {
     }
 
     /// Deletes watched episodes of series whose subscription asks for it,
-    /// active or not. The server never deletes files on the device. Emby and
-    /// Jellyfin rules have their own retention, which spares a download a
-    /// player has open (`enforceDeviceRetention`).
+    /// active or not, except one a player has open, which waits for that
+    /// player to let go. The server never deletes files on the device. Emby
+    /// and Jellyfin rules have their own retention (`enforceDeviceRetention`).
     func enforceRetention() {
-        let series = Set(file.subscriptions.filter {
-            $0.deleteWatched && !DownloadEngine.DeviceMonitoring.isDeviceRule($0)
-        }.map(\.seriesId))
-        guard !series.isEmpty else { return }
-        let watched = file.records.values.filter { record in
-            guard record.localStatus == .completed, let seriesId = record.seriesId else { return false }
-            return series.contains(seriesId) && isFinishedWatching(record)
-        }
-        for record in watched { remove(recordId: record.id) }
+        let result = DownloadEngine.MonitoringRules.watchedToDelete(in: file, held: Set(playbackHolds.values))
+        if result.deferred { deviceRetentionDeferred = true }
+        for id in result.ids { remove(recordId: id) }
     }
 }
 
@@ -302,6 +297,21 @@ extension DownloadEngine {
         /// local copy: only when the server no longer has the subscription.
         static func deleteRemovesLocalCopy(after error: Error) -> Bool {
             (error as? HTTPError)?.statusCode == 404
+        }
+
+        /// The watched downloads a scope's Silo subscriptions ask to delete,
+        /// leaving out any a player has open. `deferred` is true when one was
+        /// kept for that reason.
+        static func watchedToDelete(in state: DownloadStoreFile, held: Set<String>) -> (ids: [String], deferred: Bool) {
+            let series = Set(state.subscriptions.filter {
+                $0.deleteWatched && !DeviceMonitoring.isDeviceRule($0)
+            }.map(\.seriesId))
+            guard !series.isEmpty else { return ([], false) }
+            let watched = state.records.values.filter { record in
+                guard record.localStatus == .completed, let seriesId = record.seriesId else { return false }
+                return series.contains(seriesId) && state.localProgress[record.leafMediaItemId]?.completed == true
+            }.map(\.id)
+            return (watched.filter { !held.contains($0) }.sorted(), watched.contains { held.contains($0) })
         }
 
         /// Adds the server's copy of a subscription, or replaces the saved one.

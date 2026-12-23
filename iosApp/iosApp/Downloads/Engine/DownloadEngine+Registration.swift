@@ -274,7 +274,7 @@ extension DownloadManager {
                 let wasDropped = record.localStatus == .failed || record.localStatus == .revoked
                 merge(row, into: &record)
                 if wasDropped {
-                    record.localStatus = Self.initialStatus(row.status)
+                    record.localStatus = Self.initialStatus(row.status, hasMedia: record.mediaFilename != nil)
                     record.lastError = nil
                     record.retryCount = 0
                 }
@@ -300,12 +300,13 @@ extension DownloadManager {
 
     // MARK: Rows
 
-    /// The first local status of a record from its server row.
-    static func initialStatus(_ serverStatus: String) -> LocalDownloadStatus {
+    /// The first local status of a record from its server row. A revoked row
+    /// only counts as on the device when its file is.
+    static func initialStatus(_ serverStatus: String, hasMedia: Bool = false) -> LocalDownloadStatus {
         switch serverStatus {
         case "ready": .queued
         case "preparing": .preparing
-        case "revoked": .revoked
+        case "revoked": hasMedia ? .revoked : .failed
         case "failed": .failed
         default: .registering
         }

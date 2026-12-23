@@ -73,11 +73,11 @@ final class DownloadManager {
     @ObservationIgnored var flushingProgress = false
     @ObservationIgnored var flushProgressAgain = false
     @ObservationIgnored var pullingProgress = false
-    /// The download each open player is playing, which Emby and Jellyfin
-    /// monitoring never deletes from under it.
+    /// The download each open player is playing, which series monitoring
+    /// never deletes from under it.
     @ObservationIgnored var playbackHolds: [ObjectIdentifier: String] = [:]
-    /// A watched download was kept because a player had it open; monitoring
-    /// runs again once that player lets go.
+    /// A watched download was kept because a player had it open; it's judged
+    /// again once that player lets go.
     @ObservationIgnored var deviceRetentionDeferred = false
     @ObservationIgnored var deviceMonitoringRunning = false
     @ObservationIgnored var deviceMonitoringAgain = false
@@ -134,7 +134,7 @@ final class DownloadManager {
 
     private func scopeStateChanged() {
         let index = Set(file.records.values.lazy
-            .filter { $0.localStatus == .completed || $0.localStatus == .revoked }
+            .filter(\.isPlayableOffline)
             .map(\.leafMediaItemId))
         if index != downloadedIndex { downloadedIndex = index }
         let enabled = file.capability?.isUsable == true

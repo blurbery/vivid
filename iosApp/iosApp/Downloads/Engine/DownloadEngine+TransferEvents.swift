@@ -137,11 +137,8 @@ extension DownloadManager {
         clearRate(id)
         switch status {
         case 409?:
-            record.localStatus = .revoked
-            record.serverStatus = "revoked"
             file.records[id] = record
-            persist()
-            runQueue()
+            resolveConflict(id, stage: .transfer)
         case let refused? where refused == 404 || refused == 403:
             record.localStatus = .failed
             record.lastError = refused == 404 ? "not_found" : "forbidden"

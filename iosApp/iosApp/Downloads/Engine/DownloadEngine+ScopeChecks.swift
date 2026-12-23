@@ -19,6 +19,12 @@ extension DownloadEngine {
         ) -> [String] {
             loaded == scope && active == scope ? recordIds : []
         }
+
+        /// Whether a deletion a player held back may run now: only when the
+        /// loaded scope is still the active server and profile.
+        static func allowsDeferredDeletion(loaded: DownloadScope?, active: DownloadScope?) -> Bool {
+            loaded != nil && loaded == active
+        }
     }
 
     /// The storage scans of the scope's folder. Only the newest scan of the
