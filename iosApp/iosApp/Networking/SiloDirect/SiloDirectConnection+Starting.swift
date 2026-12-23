@@ -184,7 +184,7 @@ extension SiloDirectConnection {
                     diagnostics.enrolled(
                         renewal: false,
                         leaseSeconds: max(0, Int(value.expiresAt.timeIntervalSince(environment.now()))),
-                        publicNodeKey: publicKey, keyStored: key.stored)
+                        keyStored: key.stored)
                     return value
                 case .nodeKeyConflict where !replacedKey:
                     replacedKey = true

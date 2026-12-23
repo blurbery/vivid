@@ -311,7 +311,7 @@ extension SiloDirectConnection {
             diagnostics.enrolled(
                 renewal: true,
                 leaseSeconds: max(0, Int(enrollment.expiresAt.timeIntervalSince(environment.now()))),
-                publicNodeKey: current.publicKey, keyStored: current.keyStored)
+                keyStored: current.keyStored)
             // After the renewal is recorded, so the record keeps the code.
             if leaseAlreadyOver { diagnostics.renewalLeaseAlreadyOver() }
             return epoch == renewalEpoch

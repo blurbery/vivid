@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 import OSLog
 
@@ -95,12 +94,6 @@ enum SiloDirectRedactor {
                 || scalar == "." || scalar == "-" || scalar == "_" || scalar == "+"
         }.prefix(40).map(Character.init))
     }
-
-    /// Eight hex digits that tell two node keys apart without giving either
-    /// away: the start of a SHA-256 of the public key.
-    static func keyFingerprint(_ publicNodeKey: String) -> String {
-        SHA256.hash(data: Data(publicNodeKey.utf8)).prefix(4).map { String(format: "%02x", $0) }.joined()
-    }
 }
 
 /// The record itself. One per process, safe from any thread.
@@ -133,7 +126,6 @@ final class SiloDirectDiagnostics: @unchecked Sendable {
         var renewals = 0
         var failures = 0
         var leaseSeconds: Int?
-        var keyFingerprint: String?
         var keyStored: Bool?
     }
 
@@ -236,13 +228,12 @@ final class SiloDirectDiagnostics: @unchecked Sendable {
     }
 
     /// An enrollment or renewal that worked.
-    func enrolled(renewal: Bool, leaseSeconds: Int, publicNodeKey: String, keyStored: Bool) {
+    func enrolled(renewal: Bool, leaseSeconds: Int, keyStored: Bool) {
         update { state in
             state.enrollment.state = "enrolled"
             state.enrollment.lastStatus = 200
             state.enrollment.lastErrorCode = nil
             state.enrollment.leaseSeconds = leaseSeconds
-            state.enrollment.keyFingerprint = SiloDirectRedactor.keyFingerprint(publicNodeKey)
             state.enrollment.keyStored = keyStored
             if renewal { state.enrollment.renewals += 1 } else { state.enrollment.enrollments += 1 }
         }
@@ -493,7 +484,6 @@ final class SiloDirectDiagnostics: @unchecked Sendable {
         if let value = state.enrollment.lastStatus { enrollment["last_status"] = .int(value) }
         if let value = state.enrollment.lastErrorCode { enrollment["last_error_code"] = .string(value) }
         if let value = state.enrollment.leaseSeconds { enrollment["lease_s"] = .int(value) }
-        if let value = state.enrollment.keyFingerprint { enrollment["key_fingerprint"] = .string(value) }
         if let value = state.enrollment.keyStored { enrollment["key_stored"] = .bool(value) }
         section["enrollment"] = .object(enrollment)
 
@@ -567,6 +557,17 @@ final class SiloDirectDiagnostics: @unchecked Sendable {
             section["playback"] = .object(entry)
         }
         return section
+    }
+
+    /// A saved record without the node key's fingerprint. Earlier versions
+    /// kept one, and it stays the same for as long as the key does, so it
+    /// could link separate reports. Everything else is left as it was saved.
+    static func withoutKeyFingerprint(_ record: [String: DiagnosticsJSONValue]) -> [String: DiagnosticsJSONValue] {
+        guard case .object(var enrollment)? = record["enrollment"],
+              enrollment.removeValue(forKey: "key_fingerprint") != nil else { return record }
+        var record = record
+        record["enrollment"] = .object(enrollment)
+        return record
     }
 
     /// How many state changes have been written since launch.

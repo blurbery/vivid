@@ -620,12 +620,16 @@ final class PlaybackSessionRecorder {
         try? data.write(to: url, options: [.atomic])
     }
 
-    nonisolated static func load() -> PlaybackSessionReport? {
-        guard let data = try? Data(contentsOf: fileURL) else { return nil }
+    /// The saved session, without the direct connection key's fingerprint
+    /// that earlier versions kept. `url` is a parameter so tests can supply
+    /// their own file.
+    nonisolated static func load(from url: URL = fileURL) -> PlaybackSessionReport? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        guard let report = try? decoder.decode(PlaybackSessionReport.self, from: data),
+        guard var report = try? decoder.decode(PlaybackSessionReport.self, from: data),
               report.format == PlaybackSessionReport.format else { return nil }
+        report.setup.directConnection = report.setup.directConnection.map(SiloDirectDiagnostics.withoutKeyFingerprint)
         return report
     }
 }

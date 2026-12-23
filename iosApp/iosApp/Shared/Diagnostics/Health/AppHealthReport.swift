@@ -184,6 +184,31 @@ extension AppHealthReport {
         withCallStackTree(callStackTree, flattenedFromNestedStack: nil, metricKitID: nil)
     }
 
+    /// This report without the direct connection key's fingerprint, which
+    /// playback failure reports from earlier versions carry.
+    var withoutDirectKeyFingerprint: AppHealthReport {
+        guard case .object(let saved)? = self.details["direct_connection"] else { return self }
+        let record = SiloDirectDiagnostics.withoutKeyFingerprint(saved)
+        guard record != saved else { return self }
+        var details = self.details
+        details["direct_connection"] = .object(record)
+        return AppHealthReport(
+            id: id,
+            kind: kind,
+            source: source,
+            recordedAt: recordedAt,
+            app: app,
+            details: details,
+            context: context,
+            callStackTree: callStackTree,
+            recentEvents: recentEvents,
+            occurrences: occurrences,
+            lastSeenAt: lastSeenAt,
+            flattenedFromNestedStack: flattenedFromNestedStack,
+            metricKitID: metricKitID
+        )
+    }
+
     private func withCallStackTree(
         _ tree: DiagnosticsJSONValue?, flattenedFromNestedStack: Bool?, metricKitID: String?
     ) -> AppHealthReport {
