@@ -1,13 +1,13 @@
 #!/bin/bash
 # Runs Vivid's real Simkl client and sync store against a simulated Simkl and
 # a simulated media server: sign-in, the first sync, completed watches, the
-# watchlist rules, wrong and genuine watchlist drops, token renewal, the daily limit and disconnecting. Nothing
-# reaches the network.
+# watchlist rules, wrong and genuine watchlist drops, token renewal, the daily limit and disconnecting. A second
+# process runs what happens to watches finished after a sign-in ends. Nothing reaches the network.
 set -euo pipefail
 repo_root="$(cd "$(dirname "$0")/../.." && pwd)"
 test_dir="$(mktemp -d /private/tmp/vivid-simkl-check.XXXXXX)"
 # The simulation's settings live in their own domain, removed afterwards.
-trap 'rm -rf "$test_dir"; defaults delete vivid-simkl-simulation >/dev/null 2>&1 || true; rm -f "$HOME/Library/Preferences/vivid-simkl-simulation.plist"' EXIT
+trap 'rm -rf "$test_dir"; for name in vivid-simkl-simulation vivid-simkl-ended; do defaults delete "$name" >/dev/null 2>&1 || true; rm -f "$HOME/Library/Preferences/$name.plist"; done' EXIT
 python3 - "$repo_root" "$test_dir" <<'PY'
 from pathlib import Path
 import sys
@@ -97,7 +97,7 @@ struct SharedKeychain {
     struct Saved { var serverID = "server"; var userID = "user"; var profile: Profile? = Profile() }
     static var matchingActiveAccount: Saved? = Saved()
     static let testScope = "simulation-" + UUID().uuidString.lowercased()
-    static func pluginScope(server: String, user: String, profile: String) -> String { testScope }
+    static func pluginScope(server: String, user: String, profile: String) -> String { profile == "profile" ? testScope : testScope + "-" + profile }
     static let shared = VividCloudPreferences()
     func refreshProviderWatchlists() async {}
     func removedProviderWatchlistIDs() -> Set<String> { [] }
@@ -185,6 +185,13 @@ final class FakeSimkl: @unchecked Sendable {
     var accessToken = "simkl_at_1"
     let refreshToken = "simkl_rt_1"
     var refreshAllowed = true
+    /// The account that approves a sign-in, and whether it does so before the first check.
+    var accountID = 4242
+    var approvesAtOnce = false
+    /// Records the next batch of watches, then drops the connection.
+    var losesHistoryReply = false
+    /// Every watch received, with its time.
+    var plays: [String] = []
     var polls = 0
     var remaining = 450
     var brokenIDsReply = false
@@ -285,7 +292,7 @@ final class FakeSimkl: @unchecked Sendable {
                 guard json?["device_code"] as? String == "device-secret" else { return (400, [:], ["error": "invalid_grant"]) }
                 polls += 1
                 // The person hasn't approved it yet on the first check.
-                if polls == 1 { return (400, [:], ["error": "authorization_pending"]) }
+                if polls == 1, !approvesAtOnce { return (400, [:], ["error": "authorization_pending"]) }
                 return (200, [:], tokens())
             case "refresh_token"?:
                 guard refreshAllowed, json?["refresh_token"] as? String == refreshToken else { return (400, [:], ["error": "invalid_grant"]) }
@@ -317,7 +324,7 @@ final class FakeSimkl: @unchecked Sendable {
         let headers = ["X-RateLimit-Remaining": String(remaining)]
         switch (method, path) {
         case ("GET", "/users/settings"):
-            return (200, headers, ["user": ["name": "tester"], "account": ["id": 4242, "type": "free"]])
+            return (200, headers, ["user": ["name": "tester"], "account": ["id": accountID, "type": "free"]])
         case ("GET", "/sync/activities"):
             if failedActivities > 0 {
                 failedActivities -= 1
@@ -337,7 +344,12 @@ final class FakeSimkl: @unchecked Sendable {
             object["all"] = all ?? NSNull()
             return (200, headers, object)
         case ("POST", "/sync/history"):
-            return (201, headers, history(json ?? [:]))
+            let reply = history(json ?? [:])
+            if losesHistoryReply {
+                losesHistoryReply = false
+                return (0, headers, nil)
+            }
+            return (201, headers, reply)
         case ("POST", "/sync/add-to-list"):
             return (201, headers, addToPlan(json ?? [:]))
         case ("POST", "/sync/history/remove"):
@@ -395,6 +407,7 @@ final class FakeSimkl: @unchecked Sendable {
                     entry.changed = touch(title.type, "completed")
                     counts["movies"]! += 1
                     watches.append(title.name)
+                    plays.append("\(title.name) at \(item["watched_at"] as? String ?? "?")")
                 } else {
                     if item["use_tvdb_anime_seasons"] as? Bool != true { problems.append("an episode was sent without TVDB season numbering") }
                     for season in item["seasons"] as? [[String: Any]] ?? [] {
@@ -489,6 +502,10 @@ final class FakeSimklProtocol: URLProtocol, @unchecked Sendable {
             fake.inFlight -= 1
             if request.httpMethod == "POST" { fake.lastPostAnswered = Date() }
         }
+        guard status != 0 else {
+            client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost))
+            return
+        }
         let data = json.flatMap { try? JSONSerialization.data(withJSONObject: $0) } ?? Data()
         client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: "HTTP/1.1",
             headerFields: headers.merging(["Content-Type": "application/json"]) { current, _ in current })!, cacheStoragePolicy: .notAllowed)
@@ -498,7 +515,232 @@ final class FakeSimklProtocol: URLProtocol, @unchecked Sendable {
     override func stopLoading() {}
 }
 
-// MARK: The simulation
+// MARK: A sign-in the tracker ends
+// check-trakt-sync.sh uses this section too.
+
+@MainActor protocol TrackerStore: AnyObject {
+    var isConnected: Bool { get }
+    var isSyncing: Bool { get }
+    var signInMessage: String? { get }
+    func reload()
+    func run() async
+    func beginSignIn()
+    func disconnect() async throws
+    func sync(force: Bool) async
+    func completedWatch(contentID: String, expected: CapturedOrdinaryRequestAuth?) async
+    func watchlistChanged(expected: CapturedOrdinaryRequestAuth?) async
+}
+
+/// What the checks below need from one tracker's store and its simulated
+/// service, which knows Title 1 to Title 9 (TMDb 1001 to 1009).
+@MainActor struct EndedSignInCheck {
+    let name: String
+    let tracker: ServerTracker
+    let checkpointKey: String
+    let accountID: Any
+    /// Whether a batch whose reply is lost is sent again.
+    let resendsLostReply: Bool
+    /// The store as Vivid opens, from what's saved.
+    let open: () -> any TrackerStore
+    /// Saves a working sign-in to the first account.
+    let connect: () -> Void
+    /// The service refuses the sign-in and its renewal.
+    let refuse: () -> Void
+    /// The service takes sign-ins again, from the first account or another.
+    let accept: (_ firstAccount: Bool) -> Void
+    let loseNextReply: () -> Void
+    let plays: () -> [String]
+    let forget: () -> Void
+
+    private var saved: [String: Any] {
+        get {
+            UserDefaults.standard.data(forKey: checkpointKey)
+                .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+        }
+        nonmutating set { UserDefaults.standard.set(try! JSONSerialization.data(withJSONObject: newValue), forKey: checkpointKey) }
+    }
+    private var queue: [String: String] {
+        (saved["pendingCompletions"] as? [String: [String: Any]] ?? [:]).compactMapValues { $0["watchedAt"] as? String }
+    }
+    private var expired: String { "Your \(name) sign-in has ended. Sign in again to keep syncing." }
+
+    private func finish(_ number: Int, _ store: any TrackerStore) async {
+        await store.completedWatch(contentID: "t-\(number)", expected: TokenStore.shared.auth)
+    }
+    /// Opens Vivid with the next check due, and runs it.
+    @discardableResult private func syncAfterOpening() async -> any TrackerStore {
+        var state = saved
+        state["lastAttempt"] = nil
+        state["backoffUntil"] = nil
+        saved = state
+        let store = open()
+        await store.sync(force: false)
+        return store
+    }
+    /// Connected and synced, then refused at the next check.
+    private func end() async -> any TrackerStore {
+        accept(true)
+        connect()
+        if saved.isEmpty { saved = checkpoint() }
+        await syncAfterOpening()
+        refuse()
+        return await syncAfterOpening()
+    }
+    private func checkpoint() -> [String: Any] {
+        ["accountID": accountID, "watchlist": [String: Any](), "pendingCompletions": [String: Any](), "exported": [String: Any](),
+         "unmatched": [String: Any](), "skipped": [Any](), "unmapped": [Any](),
+         "watchlistWorkPending": false, "failures": 0]
+    }
+    private func signIn(_ store: any TrackerStore) async {
+        store.beginSignIn()
+        check(await waitUntil(20) { store.isConnected }, "signs in again")
+        // Signing in starts a sync, which mustn't overlap the next one.
+        try? await Task.sleep(for: .milliseconds(300))
+        _ = await waitUntil(20) { !store.isSyncing }
+        await syncAfterOpening()
+    }
+    private func sent(_ number: Int) -> Int { plays().filter { $0.hasPrefix("Title \(number) at ") }.count }
+
+    func run() async throws {
+        let server = HTTPClient.shared
+        for number in 1...9 {
+            server.items["t-\(number)"] = ItemDetail(contentId: "t-\(number)", type: "movie", title: "Title \(number)",
+                                                     tmdbId: String(1000 + number), userData: UserData(played: true))
+        }
+
+        print("\n\(name) ends the sign-in, then Vivid is opened again")
+        var store = await end()
+        check(!store.isConnected && store.signInMessage == expired, "signs out and says so")
+        store = open()
+        store.reload()
+        check(!store.isConnected && store.signInMessage == expired, "still says so: \(store.signInMessage ?? "no message")")
+        await finish(1, store)
+        check(queue["t-1"] != nil, "a finished film waits")
+        var state = saved
+        state["pendingCompletions"] = ["t-1": ["watchedAt": "2026-12-01T08:00:00Z", "attempts": 0]]
+        saved = state
+        store = open()
+        await finish(1, store)
+        await finish(2, store)
+        check(queue.count == 2 && queue["t-1"] == "2026-12-01T08:00:00Z", "so does the next one, and the first keeps its time")
+        await store.watchlistChanged(expected: TokenStore.shared.auth)
+        await store.sync(force: true)
+        check(plays().isEmpty && queue.count == 2, "nothing is sent meanwhile")
+
+        print("\nAnother profile")
+        VividCloudPreferences.matchingActiveAccount?.profile?.id = "other"
+        TokenStore.shared.auth.profileId = "other"
+        store.reload()
+        check(store.signInMessage == nil, "doesn't get the message")
+        await finish(3, store)
+        check(queue.count == 2 && UserDefaults.standard.data(forKey: checkpointKey + "-other") == nil, "and its films don't wait")
+        VividCloudPreferences.matchingActiveAccount?.profile?.id = "profile"
+        TokenStore.shared.auth.profileId = "profile"
+        store.reload()
+        check(store.signInMessage == expired, "the first profile still has it")
+
+        print("\nSign in to the same account")
+        accept(true)
+        await signIn(store)
+        check(sent(1) == 1 && sent(2) == 1 && plays().count == 2, "sends both films (\(plays()))")
+        check(plays().contains("Title 1 at 2026-12-01T08:00:00Z"), "with the time the first one was finished")
+        store = await syncAfterOpening()
+        await finish(1, store)
+        store = await syncAfterOpening()
+        check(plays().count == 2 && queue.isEmpty, "once each")
+        check(store.signInMessage == nil && saved["signInEnded"] == nil, "and the message is gone")
+
+        print("\nA batch arrives but its reply is lost, then the sign-in ends")
+        await finish(4, store)
+        loseNextReply()
+        await syncAfterOpening()
+        check(sent(4) == 1 && queue.isEmpty != resendsLostReply, resendsLostReply ? "the film waits for a reply" : "the film counts as sent")
+        refuse()
+        store = await syncAfterOpening()
+        check(store.signInMessage == expired, "ends")
+        await finish(4, store)
+        accept(true)
+        connect()
+        await syncAfterOpening()
+        await syncAfterOpening()
+        check(sent(4) == (resendsLostReply ? 2 : 1), resendsLostReply ? "it's sent again, which \(name) ignores" : "it isn't sent again")
+
+        print("\nSign in to a different account")
+        store = await end()
+        await finish(5, store)
+        check(queue.count == 1, "a finished film waits")
+        accept(false)
+        await signIn(store)
+        check(sent(5) == 0 && queue.isEmpty && saved["signInEnded"] == nil, "the first account's film is never sent")
+        store = open()
+        await finish(6, store)
+        await syncAfterOpening()
+        check(sent(6) == 1, "the new account's own films are")
+        saved = checkpoint()
+
+        print("\nDisconnect")
+        store = await end()
+        await finish(7, store)
+        check(queue.count == 1, "a finished film waits")
+        try await store.disconnect()
+        check(queue.isEmpty && store.signInMessage == nil, "drops the film and the message")
+        store = open()
+        await finish(7, store)
+        check(queue.isEmpty && store.signInMessage == nil, "and after opening Vivid again, nothing waits")
+        accept(true)
+        connect()
+        store = open()
+        await finish(7, store)
+        check(queue.count == 1, "while connected, a finished film waits for the next check")
+        try await store.disconnect()
+        connect()
+        await syncAfterOpening()
+        check(sent(7) == 0, "and Disconnect drops that too")
+
+        print("\nThe Silo server takes over")
+        store = await end()
+        await finish(8, store)
+        check(queue.count == 1, "a finished film waits")
+        SiloServerTrackers.shared.connected = [tracker]
+        store = open()
+        let running = Task { await store.run() }
+        check(await waitUntil(5) { UserDefaults.standard.data(forKey: checkpointKey) == nil }, "opening Vivid drops it")
+        check(store.signInMessage == nil && store.isConnected, "and the message")
+        await finish(8, store)
+        check(queue.isEmpty, "nothing waits while the server syncs")
+        running.cancel()
+        SiloServerTrackers.shared.connected = []
+        accept(true)
+        connect()
+        saved = checkpoint()
+        await syncAfterOpening()
+        check(sent(8) == 0, "and Vivid never sends it")
+
+        print("\nSaved state")
+        store = await end()
+        state = saved
+        state["pendingCompletions"] = Dictionary(uniqueKeysWithValues: (0..<500).map {
+            ("old-\($0)", ["watchedAt": String(format: "2026-01-01T00:%02d:%02dZ", $0 / 60, $0 % 60), "attempts": 0] as [String: Any])
+        })
+        saved = state
+        store = open()
+        await finish(9, store)
+        check(queue.count == 500 && queue["t-9"] != nil && queue["old-0"] == nil && queue["old-1"] != nil,
+              "five hundred films wait at most, and the oldest goes first (\(queue.count))")
+        forget()
+        check(UserDefaults.standard.data(forKey: checkpointKey) == nil, "removing the profile removes them")
+        state = checkpoint()
+        state["pendingCompletions"] = ["t-9": ["watchedAt": "2026-12-02T08:00:00Z", "attempts": 0]]
+        saved = state
+        store = open()
+        await finish(3, store)
+        check(queue.count == 1 && store.signInMessage == nil, "a checkpoint from an older version signed out loads as it was")
+        accept(true)
+        connect()
+        await syncAfterOpening()
+        check(plays().contains("Title 9 at 2026-12-02T08:00:00Z") && sent(3) == 0, "and its own waiting film still goes")
+    }
+}
 
 @MainActor var failures = 0
 @MainActor func check(_ ok: Bool, _ what: String) {
@@ -514,6 +756,10 @@ final class FakeSimklProtocol: URLProtocol, @unchecked Sendable {
     return condition()
 }
 
+// MARK: The simulation
+
+extension SimklSyncStore: TrackerStore {}
+
 @main @MainActor struct SimklSimulation {
     static let scope = VividCloudPreferences.testScope
     static let checkpointKey = "vivid.simkl.state.v1." + scope
@@ -524,9 +770,9 @@ final class FakeSimklProtocol: URLProtocol, @unchecked Sendable {
     }
 
     @MainActor static func main() async {
-        do { try await run() } catch { check(false, "the simulation stopped: \(error)") }
+        do { try await CommandLine.arguments.contains("ended") ? ended() : run() } catch { check(false, "the simulation stopped: \(error)") }
         UserDefaults.standard.removeObject(forKey: checkpointKey)
-        UserDefaults.standard.removePersistentDomain(forName: "vivid-simkl-simulation")
+        UserDefaults.standard.removePersistentDomain(forName: ProcessInfo.processInfo.processName)
         if let cacheFile {
             try? FileManager.default.removeItem(at: cacheFile)
             let folder = cacheFile.deletingLastPathComponent()
@@ -549,6 +795,37 @@ final class FakeSimklProtocol: URLProtocol, @unchecked Sendable {
             UserDefaults.standard.set(try JSONEncoder().encode(state), forKey: checkpointKey)
         }
         return SimklSyncStore(client: client)
+    }
+
+    @MainActor static func ended() async throws {
+        let fake = FakeSimkl.shared
+        fake.lock.withLock {
+            fake.remaining = 5000
+            fake.approvesAtOnce = true
+            for number in 1001...1009 {
+                let ids: [String: Any] = ["simkl": number, "tmdb": String(number)]
+                fake.titles[number] = .init(simkl: number, type: "movies", ids: ids, listed: ids, name: "Title \(number - 1000)", animeType: nil)
+            }
+        }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [FakeSimklProtocol.self]
+        let client = SimklClient(configuration: configuration, clientID: "test-client")
+        try await EndedSignInCheck(
+            name: "Simkl", tracker: .simkl, checkpointKey: checkpointKey, accountID: 4242, resendsLostReply: true,
+            open: { SimklSyncStore(client: client) },
+            connect: {
+                let tokens = SimklTokens(accessToken: fake.lock.withLock { fake.accessToken }, refreshToken: fake.refreshToken,
+                                         expiresAt: Date().addingTimeInterval(604_800), scope: "media:read media:write")
+                check(SimklSyncStore.writeTokens(tokens, key: tokenKey, SharedKeychain(audience: .currentUser)), "signed in")
+            },
+            refuse: { fake.lock.withLock { fake.refreshAllowed = false; fake.expireAccessToken() } },
+            accept: { first in fake.lock.withLock { fake.refreshAllowed = true; fake.accountID = first ? 4242 : 5555 } },
+            loseNextReply: { fake.lock.withLock { fake.losesHistoryReply = true } },
+            plays: { fake.lock.withLock { fake.plays } },
+            forget: { SimklSyncStore.forget(scope: scope) }
+        ).run()
+        let problems = fake.lock.withLock { fake.problems }
+        check(problems.isEmpty, "nothing Simkl asks apps not to do: \(problems.joined(separator: "; "))")
     }
 
     @MainActor static func run() async throws {
@@ -994,4 +1271,12 @@ final class FakeSimklProtocol: URLProtocol, @unchecked Sendable {
 SWIFT
 swiftc -module-cache-path "$test_dir/module-cache" -parse-as-library \
   "$test_dir/Client.swift" "$test_dir/Store.swift" "$test_dir/Pending.swift" "$test_dir/Wakeup.swift" "$test_dir/Simulation.swift" -o "$test_dir/vivid-simkl-simulation"
-"$test_dir/vivid-simkl-simulation"
+# Each process has its own settings domain, named after it.
+cp "$test_dir/vivid-simkl-simulation" "$test_dir/vivid-simkl-ended"
+"$test_dir/vivid-simkl-ended" ended > "$test_dir/ended.log" 2>&1 &
+ended=$!
+status=0
+"$test_dir/vivid-simkl-simulation" || status=1
+wait "$ended" || status=1
+cat "$test_dir/ended.log"
+exit "$status"

@@ -59,6 +59,8 @@ final class SimklSyncStore {
     private static let foregroundInterval: TimeInterval = 15 * 60
     private static let routineInterval: TimeInterval = 60 * 60
     private static let changeDelay: TimeInterval = 90
+    /// How many watches wait for an ended sign-in. The oldest go first.
+    private static let endedQueueLimit = 500
     private static let quotaFloor = 20
 
     struct Checkpoint: Codable {
@@ -83,6 +85,9 @@ final class SimklSyncStore {
         /// Only Sync now runs before a failed sync's backoff ends, even
         /// after Vivid is opened again.
         var backoffUntil: Date?
+        /// Simkl ended the sign-in to `accountID`. Watches finished until the
+        /// person signs in again wait here, for that account only.
+        var signInEnded: Bool?
     }
     struct PendingCompletion: Codable {
         var watchedAt: String
@@ -156,9 +161,14 @@ final class SimklSyncStore {
             .flatMap { try? JSONDecoder().decode(Checkpoint.self, from: $0) } ?? Checkpoint()
         hasLocalConnection = tokens != nil
         localStatus = hasLocalConnection ? String(localized: "Connected") : String(localized: "Not connected")
+        if waitsForSignIn, signInTask == nil { signInMessage = SimklFailure.signInExpired.localizedDescription }
         nextSync = state.pendingCompletions.isEmpty
             ? (state.lastAttempt ?? .distantPast).addingTimeInterval(Self.foregroundInterval) : .distantPast
     }
+
+    /// Simkl ended this profile's sign-in and the person hasn't signed in
+    /// again or disconnected.
+    private var waitsForSignIn: Bool { !hasLocalConnection && state.signInEnded == true }
 
     // MARK: Sign-in
 
@@ -170,8 +180,8 @@ final class SimklSyncStore {
               context.scope == captured,
               MediaServerProvider.forServerID(context.auth.account.serverId) == .silo else { return }
         guard (try? await SiloServerTrackers.shared.refresh(scope: captured, auth: context.auth)) != nil,
-              scope == captured, hasLocalConnection, isServerManaged else { return }
-        retireLocalConnection(scope: captured)
+              scope == captured, isServerManaged else { return }
+        if hasLocalConnection { retireLocalConnection(scope: captured) } else { dropEndedSignIn(scope: captured) }
     }
 
     func beginSignIn() {
@@ -207,9 +217,13 @@ final class SimklSyncStore {
                 return end(error.localizedDescription)
             }
             guard signInID == id, scope == captured, !Task.isCancelled else { return end() }
-            if isServerManaged { return end() }
+            if isServerManaged {
+                dropEndedSignIn(scope: captured)
+                return end()
+            }
             if SiloServerTrackers.shared.offers(.simkl, scope: captured) {
                 await runServerSignIn(id: id, scope: captured, auth: context.auth)
+                if isServerManaged { dropEndedSignIn(scope: captured) }
                 return
             }
         }
@@ -335,6 +349,7 @@ final class SimklSyncStore {
             cache = nil
             Self.removeCache(captured)
         }
+        state.signInEnded = nil
         self.tokens = tokens
         revision = UUID()
         hasLocalConnection = true
@@ -353,10 +368,15 @@ final class SimklSyncStore {
         if isServerManaged {
             guard let context = await SiloServerTrackers.activeContext(), context.scope == scope else { throw CancellationError() }
             try await SiloServerTrackers.shared.disconnect(.simkl, scope: scope, auth: context.auth)
+            dropEndedSignIn(scope: scope)
             signInMessage = nil
             return
         }
         try endLocalSignIn(scope: scope)
+        // Watches still waiting were for the connection the person just ended.
+        state.signInEnded = nil
+        state.pendingCompletions = [:]
+        try save()
     }
 
     /// Deletes this device's sign-in and ends it on Simkl.
@@ -417,6 +437,18 @@ final class SimklSyncStore {
         cache = nil
     }
 
+    /// The server syncs Simkl for this profile now and sends its watches
+    /// itself, so what waited for Vivid's own ended sign-in goes unsent.
+    private func dropEndedSignIn(scope: String) {
+        guard loadedScope == scope, waitsForSignIn else { return }
+        UserDefaults.standard.removeObject(forKey: Self.checkpointKey(scope))
+        Self.removeCache(scope)
+        state = Checkpoint()
+        cache = nil
+        // A message about the server's own connection stays.
+        if signInMessage == SimklFailure.signInExpired.localizedDescription { signInMessage = nil }
+    }
+
     /// A connection the server keeps follows the server's own schedule.
     func syncNow() {
         guard !isServerManaged else { return }
@@ -428,9 +460,14 @@ final class SimklSyncStore {
         guard let expected, let current = await TokenStore.shared.captureOrdinaryRequestAuth(),
               current.account == expected.account, current.profileId == expected.profileId else { return }
         reload()
-        guard hasLocalConnection, state.exported[contentID] == nil else { return }
+        if isServerManaged { dropEndedSignIn(scope: loadedScope ?? "") }
+        guard hasLocalConnection || waitsForSignIn, state.exported[contentID] == nil else { return }
         if state.pendingCompletions[contentID] == nil {
             state.pendingCompletions[contentID] = PendingCompletion(watchedAt: ISO8601DateFormatter().string(from: Date()))
+        }
+        if waitsForSignIn, state.pendingCompletions.count > Self.endedQueueLimit {
+            let keep = state.pendingCompletions.sorted { $0.value.watchedAt > $1.value.watchedAt }.prefix(Self.endedQueueLimit)
+            state.pendingCompletions = Dictionary(uniqueKeysWithValues: keep.map { ($0.key, $0.value) })
         }
         do {
             try save()
@@ -451,6 +488,8 @@ final class SimklSyncStore {
         // Coming back to Vivid checks again once 15 minutes have passed. A
         // failed sync's backoff still holds in `sync()`.
         nextSync = min(nextSync, (state.lastAttempt ?? .distantPast).addingTimeInterval(Self.foregroundInterval))
+        // `sync()` asks the server who syncs Simkl, but only while signed in.
+        if waitsForSignIn { await refreshServer() }
         while !Task.isCancelled {
             if hasLocalConnection { await sync() }
             await wakeup.wait(connected: hasLocalConnection)
@@ -519,6 +558,7 @@ final class SimklSyncStore {
             state.lastSync = Date()
             state.failures = 0
             state.backoffUntil = nil
+            state.signInEnded = nil
             try save()
             if mismatched > 0 {
                 localStatus = String(localized: "Sync finished. Simkl filed \(mismatched) watched items under a different kind of title. Check them on Simkl.")
@@ -565,9 +605,12 @@ final class SimklSyncStore {
     }
 
     /// The grant can't be used any more. The checkpoint stays, so signing
-    /// in to the same Simkl account carries on from it.
+    /// in to the same Simkl account carries on from it, and watches finished
+    /// until then keep joining its queue.
     private func endSession(scope: String, reason: SimklFailure) {
         guard self.scope == scope else { return }
+        // Without a known account there's no telling whose watches they'd be.
+        if state.accountID != 0 { state.signInEnded = true }
         try? save()
         _ = keychain.delete(Self.tokenKey(scope))
         tokens = nil

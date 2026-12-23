@@ -319,6 +319,7 @@ Here's how Vivid syncs Simkl itself on iPhone, iPad and Apple TV.
 - It never moves a title Simkl already has as Watching, Completed, On Hold or Dropped back to Plan to Watch, and never removes a title you've watched any of.
 - Ratings, rewatches, live "now watching" scrobbling and custom lists aren't synced.
 - Disconnecting keeps your history and lists on Simkl.
+  Finished movies and episodes Vivid hasn't sent yet are dropped.
 - Deleting the saved profile removes Vivid's own sign-in from this device.
   If Keychain can't delete it straight away, Vivid stops using it and tries again at the next launch or sync.
   If you add the profile again and sign in before then, Vivid keeps the new sign-in.
@@ -340,6 +341,8 @@ These tips cover Vivid's own Simkl connection.
   Vivid was removed from Simkl's Connected Apps, or the sign-in went unused for six months.
   Sign in again.
   Vivid carries on from where it was for the same Simkl account.
+  Movies and episodes you finish in the meantime wait on this device, up to the latest 500, and are sent to Simkl with the time you finished them once you sign in again.
+  If you sign in to a different Simkl account, or your Silo server connects Simkl for your profile, they're dropped instead.
 - **"Simkl's daily request limit was reached.
   Sync will continue after it resets."**
   Simkl gives each account a daily request allowance, shared by every app you've connected to it.
@@ -429,6 +432,7 @@ Here's how Vivid syncs Trakt itself on iPhone, iPad and Apple TV.
 - Marking something unwatched doesn't remove it from Trakt.
 - Ratings, rewatches, live "now watching" scrobbling, check-ins, collections and custom lists aren't synced.
 - Disconnecting keeps your history and watchlist on Trakt.
+  Finished movies and episodes Vivid hasn't sent yet are dropped.
 - Deleting the saved profile removes Vivid's own sign-in from this device.
   If Keychain can't delete it straight away, Vivid stops using it and tries again at the next launch or sync.
   If you add the profile again and sign in before then, Vivid keeps the new sign-in.
@@ -450,6 +454,8 @@ These tips cover Vivid's own Trakt connection.
   Vivid was removed from Trakt's Connected Apps, or Trakt ended the sign-in.
   Sign in again.
   Vivid carries on from where it was for the same Trakt account.
+  Movies and episodes you finish in the meantime wait on this device, up to the latest 500, and are sent to Trakt with the time you finished them once you sign in again.
+  If you sign in to a different Trakt account, or your Silo server connects Trakt for your profile, they're dropped instead.
 - **"Sync finished.
   Your Trakt watchlist is full, so some titles weren't added.
   Make room on Trakt or upgrade your Trakt account."**

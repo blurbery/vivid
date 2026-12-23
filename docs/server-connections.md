@@ -1273,6 +1273,8 @@ The app registration has no client secret, so its client ID is public; the devic
 For Vivid's own Simkl connection, each device signs in separately because each refresh ends the previous access token.
 Vivid keeps the 7-day access token and 180-day sliding refresh token in that device's Keychain for the server account and profile, outside the iCloud vault.
 Tokens refresh 12 hours before they expire, or once after a 401; a refused refresh ends the local sign-in and keeps the sync checkpoint for the same Simkl account.
+The checkpoint also saves that Simkl ended the sign-in, so the plugin page still says so after Vivid is opened again, and completed watches keep joining its queue (the latest 500) while watchlist sync stays off.
+Signing in to the same account sends that queue; a different account, Disconnect, a Silo server that syncs Simkl for the profile, or removing the saved account drops it.
 Disconnecting or removing the saved account deletes the tokens and tries to revoke the grant.
 If Keychain refuses deletion during account removal, Vivid stops using the tokens and retries at the next launch or sync.
 
@@ -1328,6 +1330,8 @@ For Vivid's own Trakt connection, each device signs in separately because Trakt 
 Vivid keeps the access and refresh tokens in that device's Keychain for the server account and profile, outside the iCloud vault.
 Expiry comes from Trakt's `expires_in`, counted from `created_at` when the device's clock is within a day of it.
 Tokens refresh an hour before they expire, or once after a 401, one refresh at a time, and the new pair is saved before it's used; a refused refresh ends the local sign-in and keeps the sync checkpoint for the same Trakt account.
+The checkpoint also saves that Trakt ended the sign-in, so the plugin page still says so after Vivid is opened again, and completed watches keep joining its queue (the latest 500) while watchlist sync stays off.
+Signing in to the same account sends that queue; a different account, Disconnect, a Silo server that syncs Trakt for the profile, or removing the saved account drops it.
 Disconnecting or removing the saved account deletes the tokens and tries to revoke the grant through `POST /oauth/revoke`.
 If Keychain refuses deletion during account removal, Vivid stops using the tokens and retries at the next launch or sync.
 
@@ -1373,10 +1377,10 @@ The new Silo connection and watchlist checks still need testing against a live s
 
 The shared plugin UI is available with all three server providers.
 Jellyfin routes watchlist and watched writes through its own [native core](cores/jellyfin.md); live Jellyfin plugin-account scenarios still need verification.
-Simkl is covered by focused unit tests of its request shapes, response parsing and watchlist rules, and by `scripts/ci/check-simkl-sync.sh`, which runs the real client and sync store against a simulated Simkl and media server: sign-in, the first sync, completed watches, each watchlist rule, an untrustworthy removal list, a wrong and a genuine drop of most titles with and without the cache, token renewal and a revoked sign-in, the daily limit and disconnecting, while checking the request rules above.
+Simkl is covered by focused unit tests of its request shapes, response parsing and watchlist rules, and by `scripts/ci/check-simkl-sync.sh`, which runs the real client and sync store against a simulated Simkl and media server: sign-in, the first sync, completed watches, each watchlist rule, an untrustworthy removal list, a wrong and a genuine drop of most titles with and without the cache, token renewal and a revoked sign-in, watches finished after a sign-in ends, the daily limit and disconnecting, while checking the request rules above.
 Live Simkl accounts haven't been tested: a code was requested with Vivid's client ID, but no sign-in was approved.
 Trakt is covered by focused unit tests (`TraktClientTests`) of the availability guard, the device-code and token answers, token refresh and rotation, per-scope Keychain storage, request bodies, response confirmation, error mapping and the watchlist rules.
-`scripts/ci/check-trakt-sync.sh` runs the real client and sync store against a simulated Trakt and media server, but only for wrong and genuine watchlist drops, with and without the cache; sign-in and watches have no simulated end-to-end check like Simkl's.
+`scripts/ci/check-trakt-sync.sh` runs the real client and sync store against a simulated Trakt and media server, but only for wrong and genuine watchlist drops, with and without the cache, and for watches finished after a sign-in ends: signing in again to the same or another account, Disconnect, a lost reply and a Silo server taking over.
 On 17 December 2026 ([PR #450](https://github.com/blurbery/vivid/pull/450), revision 03159af) a live sign-in with a secretless Development Trakt app connected and synced on an iPhone 18 Pro simulator (iOS 27.2), and a test script confirmed that Trakt accepts the device-code sign-in, a token refresh and a revoke without a client secret.
 A Production Trakt app, Apple TV and physical devices haven't been tested live.
 The following record dates from [PR #8](https://github.com/blurbery/vivid/pull/8) (merged 11 September 2026), which added MDBList and OpenSubtitles: the owner reported testing the preceding plugin build on iPhone and Apple TV, and that PR's follow-up fixes passed targeted checks, signed device builds and remote iOS tests/tvOS build checks; those follow-up builds were not installed.
