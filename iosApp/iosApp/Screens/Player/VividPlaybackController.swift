@@ -243,6 +243,10 @@ final class VividPlaybackController {
     /// and muted, the transport drives the receiver's player, and the
     /// engine's playback signals are held back.
     private let airPlayVideo = AirPlayVideoHandOff()
+    /// The load that leaving the app paused while a receiver was still being
+    /// tried. Its play intent is only the receiver's, so it goes if the try
+    /// ends without one.
+    private var loadPausedDuringReceiverTry: LoadEpoch?
     private var handOffPolicy = AirPlayHandOffPolicy()
     private var handOffEngaged = false
     // Keep the policy until the viewer leaves the end screen, but ignore
@@ -474,6 +478,7 @@ final class VividPlaybackController {
         if case .viewer = playOrigin { viewerPlayCount &+= 1 }
         endHold(by: cause)
         #if os(iOS)
+        loadPausedDuringReceiverTry = nil
         if handOffEngaged {
             _ = startTransportIntent()
             // A receiver a hold paused asks for the session back too.
@@ -1148,6 +1153,9 @@ final class VividPlaybackController {
         if playing {
             play(endingHoldBy: "window_play")
         } else if airPlayHandOffOwnsOutputRoute, !isAirPlayHandOffEngaged, !engine.pictureInPictureActive {
+            #if os(iOS)
+            loadPausedDuringReceiverTry = activeLoadEpoch
+            #endif
             engine.pause()
         } else {
             pause()
@@ -1484,7 +1492,18 @@ final class VividPlaybackController {
         guard !effects.isEmpty else { return effects }
         for effect in effects { applyHandOff(effect) }
         updateExternalPlaybackStatus()
+        settlePauseDuringReceiverTry()
         return effects
+    }
+
+    private func settlePauseDuringReceiverTry() {
+        guard let paused = loadPausedDuringReceiverTry else { return }
+        if handOffEngaged {
+            loadPausedDuringReceiverTry = nil
+        } else if !handOffPolicy.ownsOutputRoute {
+            loadPausedDuringReceiverTry = nil
+            if paused == activeLoadEpoch { pause() }
+        }
     }
 
     private func applyHandOff(_ effect: AirPlayHandOffPolicy.Effect) {
@@ -1595,6 +1614,8 @@ final class VividPlaybackController {
     func debugTryAirPlayReceiver() {
         _ = handOffPolicy.handle(.airPlayRouteAppeared(route: "test"))
     }
+
+    func debugEndAirPlayReceiverTry() { handleHandOff(.probeTimedOut) }
 
     func debugAirPlayVideoSignal(_ signal: AirPlayVideoHandOff.Signal) {
         airPlayVideoSignal(signal)

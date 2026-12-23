@@ -365,7 +365,7 @@ The hold belongs to the app, not to one player: `VividPlaybackHold` reads the au
   The window's Pause clears the play intent, so a Play still waiting can't win over it, and the window's Play applies the speed set while the player was paused, such as a Prism group's.
 - Leaving the app with Background Playback off pauses an open title through the controller's `pause()` too, so it stays paused on return, and a reopen or recovery meanwhile opens paused, until Play.
   A load still opening keeps its play intent and plays when it finishes.
-  So does a title whose AirPlay receiver is still being tried, so the receiver starts playing.
+  So does a title whose AirPlay receiver is still being tried, so the receiver starts playing; if none takes it, it stays paused.
 - An engaged AirPlay video hand-off is paused by a hold too, and the receiver doesn't start, change speed or resume after its first seek until the viewer's Play.
   The receiver's own remote can still start it, without ending the hold.
   That remote never changes the play intent, so Next Up's credits count and the automatic skips read `VividPlaybackController.isPlaybackWanted`, which asks the receiver once it has started the title.

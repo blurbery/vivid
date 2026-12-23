@@ -648,7 +648,7 @@ While it is off, no public lookup is made and only the server's markers are used
 Silo supplies the selected file's intro, credits and recap, Jellyfin its media segments (intro, credits and recap) and Emby its chapter markers (intro and credits).
 Separate automatic-skip settings control automatic skipping whichever source supplied the markers, and valid ranges supply manual prompts, except for credits that open Next Up (see above), which get neither an automatic skip nor, on Apple TV, a Skip Credits prompt.
 No automatic skip happens while the viewer has paused, is scrubbing, is choosing a time on Apple TV or is holding to seek.
-The intro and recap countdown stops then, leaving the manual Skip button, and starts again from five once playback carries on inside the marker.
+The intro and recap countdown stops then, leaving the manual Skip button, and starts again from five once playback carries on inside the marker; a pause or scrub shorter than a second may leave it counting.
 On iOS, prompts stay hidden while playback is loading or buffering.
 
 TheIntroDB requests prefer the series TMDb ID and fall back to IMDb; IntroDB requests use the series IMDb ID and episode numbering.
