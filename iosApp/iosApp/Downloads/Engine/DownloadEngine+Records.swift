@@ -123,6 +123,61 @@ struct DownloadRecord: Codable, Identifiable, Hashable, Sendable {
         (localStatus == .completed || localStatus == .revoked) && mediaFilename != nil
     }
 
+    /// The `lastError` of a download an earlier version marked revoked with
+    /// no file. It waits for Retry.
+    static let uncheckedConflict = "conflict_unchecked"
+
+    /// The server revoked this download. A copy already on the device stays
+    /// playable; without one there's nothing to keep, so it failed.
+    mutating func markRevoked() {
+        serverStatus = "revoked"
+        if mediaFilename != nil {
+            localStatus = .revoked
+        } else {
+            localStatus = .failed
+            lastError = "revoked"
+        }
+    }
+
+    /// Earlier versions took any conflict for a revocation, so an unfinished
+    /// download showed as downloaded with nothing to play. One whose transfer
+    /// was still running when it was marked goes back to it.
+    mutating func reopenUncheckedConflict() {
+        guard localStatus == .revoked, mediaFilename == nil else { return }
+        localStatus = taskIdentifier == nil ? .failed : .downloading
+        lastError = Self.uncheckedConflict
+        retryCount = 0
+    }
+
+    /// Follows the server's row, apart from a failed one. A reopened download
+    /// never starts by itself: it shows what the server says, and waits for
+    /// Retry once the file is ready.
+    mutating func follow(serverStatus status: String) {
+        let reopened = lastError == Self.uncheckedConflict
+        switch status {
+        case "ready", "downloading", "completed":
+            if reopened {
+                if localStatus == .preparing { localStatus = .failed }
+            } else if status == "ready", localStatus == .preparing || localStatus == .registering {
+                localStatus = .queued
+            }
+        case "preparing":
+            if reopened, localStatus == .failed { localStatus = .preparing }
+        case "revoked":
+            // A transfer still running either finishes, and its file is kept,
+            // or is refused and the server is asked why. Failing it now would
+            // offer Retry beside it.
+            if localStatus == .completed || (taskIdentifier == nil && (localStatus.isActive || reopened)) { markRevoked() }
+        default:
+            break
+        }
+    }
+
+    /// The system no longer has this download's transfer.
+    mutating func transferLost() {
+        localStatus = lastError == Self.uncheckedConflict ? .failed : .queued
+    }
+
     /// The id progress and badges use: the episode, else the item itself.
     var leafMediaItemId: String { episodeId ?? contentId }
 
@@ -308,6 +363,16 @@ struct DownloadStoreFile: Codable, Sendable {
         return tasks
     }
 
+    /// The person asked for a failed download again. False when it isn't one.
+    mutating func retryFailed(recordId id: String) -> Bool {
+        guard var record = records[id], record.localStatus == .failed else { return false }
+        record.localStatus = .queued
+        record.retryCount = 0
+        record.lastError = nil
+        records[id] = record
+        return true
+    }
+
     enum CodingKeys: String, CodingKey {
         case version, records, subscriptions, capability, capabilityFetchedAt, progressQueue, progressCursor
         case localProgress, progressBootstrap, pendingServerDeletes, waitingDownloads
@@ -329,7 +394,9 @@ extension DownloadStoreFile {
         var records: [String: DownloadRecord] = [:]
         for key in entries.allKeys {
             do {
-                records[key.stringValue] = try entries.decode(DownloadRecord.self, forKey: key)
+                var record = try entries.decode(DownloadRecord.self, forKey: key)
+                record.reopenUncheckedConflict()
+                records[key.stringValue] = record
             } catch {
                 DownloadEngine.log.error("Skipped a download record that couldn't be read: \(String(describing: error), privacy: .private)")
             }

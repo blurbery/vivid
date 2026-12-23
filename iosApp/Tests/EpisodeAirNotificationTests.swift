@@ -180,6 +180,8 @@ final class EpisodeAirNotificationTests: XCTestCase {
         var episodes: [EpisodeAirScope: [UpcomingEpisode]] = [:]
         var calendarRefreshes = 0
         var now = Date()
+        /// Whether the profile has a PIN; nil when that can't be told.
+        var hasPIN: [EpisodeAirScope: Bool?] = [:]
     }
 
     /// Uses the real clock and calendar, as the app does, so these episodes
@@ -190,7 +192,9 @@ final class EpisodeAirNotificationTests: XCTestCase {
             scope: { session.scope },
             episodes: { session.scope.flatMap { session.episodes[$0] } },
             refreshCalendar: { session.calendarRefreshes += 1 },
-            now: { session.now }
+            now: { session.now },
+            isPrivate: { session.hasPIN[$0] ?? false },
+            privateScopes: { session.hasPIN.filter { $0.value == true }.map(\.key) }
         )
     }
 
@@ -539,6 +543,165 @@ final class EpisodeAirNotificationTests: XCTestCase {
         XCTAssertFalse(drop.first?.body.contains("Season") ?? true)
     }
 
+    // MARK: A PIN set after alerts were scheduled
+
+    func testANewPINHidesScheduledAndShownTitlesWithNoCalendarLoaded() async {
+        let center = FakeEpisodeAirCenter(foreign: ["download-completed-1"])
+        let session = Session()
+        session.scope = scope
+        let airing = [scope: [episode("mine", day: 1, at: Date().addingTimeInterval(86_400))]]
+        session.episodes = airing
+        let alerts = makeAlerts(center: center, session: session, defaults: freshDefaults())
+        await alerts.sessionChanged(isAuthenticated: true)
+        await alerts.setEnabled(true)
+        let other = EpisodeAirScope(serverID: "server-b", profileID: "profile-9")
+        await center.show(shown("shown", for: scope))
+        await center.show(shown("theirs", for: other))
+        await center.show(shown(EpisodeAirNotifications.privateTitle, for: scope,
+                                body: EpisodeAirNotifications.privateBody(count: 1)))
+
+        // No PIN: nothing changes.
+        await alerts.profilePINsMayHaveChanged().value
+        let before = await center.ourTitles()
+        XCTAssertEqual(before, ["mine"])
+
+        session.episodes = [:]
+        session.hasPIN = [scope: true]
+        await alerts.profilePINsMayHaveChanged().value
+        let pending = await center.ourAlerts()
+        XCTAssertEqual(pending.map(\.title), [EpisodeAirNotifications.privateTitle])
+        XCTAssertEqual(pending.map(\.body), [EpisodeAirNotifications.privateBody(count: 1)])
+        XCTAssertEqual(pending.map(\.link), ["vivid://item/mine"])
+        let left = await center.shownTitles()
+        XCTAssertEqual(left, [EpisodeAirNotifications.privateTitle, "theirs"].sorted())
+        let foreign = await center.foreignIdentifiers()
+        XCTAssertEqual(foreign, ["download-completed-1"])
+
+        // The Calendar catches up: the same text, so nothing is scheduled again.
+        let added = await center.addCount
+        session.episodes = airing
+        await alerts.reschedule().value
+        let addedAfter = await center.addCount
+        XCTAssertEqual(addedAfter, added)
+
+        // Planning again without the PIN brings the name back.
+        session.hasPIN = [:]
+        await alerts.reschedule().value
+        let restored = await center.ourTitles()
+        XCTAssertEqual(restored, ["mine"])
+    }
+
+    /// A PIN can arrive through iCloud while the profile picker is up or
+    /// before the launch check, when nobody counts as signed in.
+    func testANewPINBeforeSignInKeepsTheAlertsAndOnlyHidesTheirTitles() async {
+        let center = FakeEpisodeAirCenter()
+        let session = Session()
+        session.hasPIN = [scope: true]
+        let mine = shown("mine", for: scope)
+        let theirs = shown("theirs", for: EpisodeAirScope(serverID: "server-b", profileID: "profile-9"))
+        await center.add(mine)
+        await center.add(theirs)
+        let alerts = makeAlerts(center: center, session: session, defaults: freshDefaults())
+        await alerts.profilePINsMayHaveChanged().value
+        let titles = await center.ourTitles()
+        XCTAssertEqual(titles, [EpisodeAirNotifications.privateTitle, "theirs"].sorted())
+    }
+
+    func testAPINThatCantBeReadPlansPlainAlertsAndRemovesNothing() async {
+        let center = FakeEpisodeAirCenter()
+        let session = Session()
+        session.scope = scope
+        session.episodes = [scope: [episode("mine", day: 1, at: Date().addingTimeInterval(86_400))]]
+        session.hasPIN = [scope: nil]
+        await center.show(shown("shown", for: scope))
+        let alerts = makeAlerts(center: center, session: session, defaults: freshDefaults())
+        await alerts.sessionChanged(isAuthenticated: true)
+        await alerts.setEnabled(true)
+        await alerts.profilePINsMayHaveChanged().value
+        let pending = await center.ourTitles()
+        XCTAssertEqual(pending, [EpisodeAirNotifications.privateTitle])
+        let left = await center.shownTitles()
+        XCTAssertEqual(left, ["shown"])
+    }
+
+    func testHidingTitlesKeepsTheRequestsTimeLinkAndEpisodes() throws {
+        let content = UNMutableNotificationContent()
+        content.title = "Secret Show"
+        content.body = "2 new episodes of Season 1"
+        content.threadIdentifier = "thread"
+        content.userInfo = [
+            NotificationDeepLinkCoordinator.urlUserInfoKey: "vivid://item/secret",
+            EpisodeAirNotifications.fingerprintKey: "old",
+            EpisodeAirNotifications.episodesKey: ["a:1:1", "a:1:2"],
+        ]
+        let trigger = UNCalendarNotificationTrigger(dateMatching: DateComponents(year: 2030, month: 1, day: 2, hour: 9), repeats: false)
+        let identifier = EpisodeAirNotifications.identifier(scope: scope, seriesContentId: "secret", fireDate: now)
+        let request = UNNotificationRequest(identifier: identifier, content: content, trigger: trigger)
+        let download = UNNotificationRequest(identifier: "download-completed-1", content: content, trigger: nil)
+
+        let hidden = EpisodeAirNotifications.hidingTitles(in: [request, download], ofScopes: [scope.identifierComponent])
+        XCTAssertEqual(hidden.map(\.identifier), [identifier])
+        let result = try XCTUnwrap(hidden.first)
+        XCTAssertEqual(result.content.title, EpisodeAirNotifications.privateTitle)
+        XCTAssertEqual(result.content.body, EpisodeAirNotifications.privateBody(count: 2))
+        XCTAssertEqual(result.content.threadIdentifier, "thread")
+        XCTAssertEqual(result.content.userInfo[NotificationDeepLinkCoordinator.urlUserInfoKey] as? String, "vivid://item/secret")
+        XCTAssertEqual(result.content.userInfo[EpisodeAirNotifications.episodesKey] as? [String], ["a:1:1", "a:1:2"])
+        XCTAssertEqual((result.trigger as? UNCalendarNotificationTrigger)?.dateComponents, trigger.dateComponents)
+        XCTAssertTrue(EpisodeAirNotifications.hidingTitles(in: hidden, ofScopes: [scope.identifierComponent]).isEmpty)
+        XCTAssertTrue(EpisodeAirNotifications.hidingTitles(in: [request], ofScopes: ["another"]).isEmpty)
+    }
+
+    private struct Rejected: Error {}
+
+    nonisolated func testAReplacementIOSRejectsRemovesOnlyThatAlert() async {
+        let secret = Self.request("vivid.episodeAir.mine.a.1", title: "Secret Show", body: "New episode: S1 · E1")
+        let accepted = Self.request("vivid.episodeAir.mine.b.1", title: "Other Secret", body: "New episode: S1 · E1")
+        let theirs = Self.request("vivid.episodeAir.theirs.a.1", title: "Their Show", body: "New episode: S1 · E1")
+        let download = Self.request("download-completed-1", title: "", body: "Secret Show is ready to watch offline")
+        var pending = Dictionary(uniqueKeysWithValues: [secret, accepted, theirs, download].map { ($0.identifier, $0.content.title) })
+        await EpisodeAirNotifications.replaceTitled(
+            in: [secret, accepted, theirs, download], ofScopes: ["mine"],
+            add: { request in
+                if request.identifier == secret.identifier { throw Rejected() }
+                pending[request.identifier] = request.content.title
+            },
+            remove: { pending[$0] = nil }
+        )
+        XCTAssertEqual(pending, [
+            accepted.identifier: EpisodeAirNotifications.privateTitle,
+            theirs.identifier: "Their Show",
+            download.identifier: "",
+        ])
+    }
+
+    func testASeriesCalledNewEpisodeStillLosesItsEpisodeName() {
+        let title = EpisodeAirNotifications.privateTitle
+        let named = Self.request("vivid.episodeAir.mine.a.1", title: title, body: "New episode: S1 · E2 · Private Name")
+        let hidden = EpisodeAirNotifications.hidingTitles(in: [named], ofScopes: ["mine"])
+        XCTAssertEqual(hidden.map(\.content.body), [EpisodeAirNotifications.privateBody(count: 1)])
+        // Alerts that are already plain, one or several episodes, are left alone.
+        let plain = [1, 3, 12].map {
+            Self.request("vivid.episodeAir.mine.b.\($0)", title: title, body: EpisodeAirNotifications.privateBody(count: $0))
+        }
+        XCTAssertTrue(EpisodeAirNotifications.titled(plain, ofScopes: ["mine"]).isEmpty)
+    }
+
+    nonisolated private static func request(_ identifier: String, title: String, body: String) -> UNNotificationRequest {
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        return UNNotificationRequest(identifier: identifier, content: content, trigger: nil)
+    }
+
+    private func shown(_ title: String, for scope: EpisodeAirScope, body: String = "New episode: S1 · E1") -> EpisodeAirAlert {
+        EpisodeAirAlert(
+            identifier: EpisodeAirNotifications.identifier(scope: scope, seriesContentId: title, fireDate: now),
+            title: title, body: body, threadIdentifier: "", fireDate: now, link: "vivid://item/\(title)",
+            episodeKeys: ["\(title):1:1"]
+        )
+    }
+
     func testIdentifiersOutsideAScopeLeaveItsOwnAndForeignOnesAlone() {
         let other = EpisodeAirScope(serverID: "server-b", profileID: "profile-9")
         let date = Date(timeIntervalSince1970: 2_000_000_000)
@@ -567,8 +730,38 @@ private actor FakeEpisodeAirCenter: EpisodeAirNotificationScheduling {
             + foreign.map { EpisodeAirPending(identifier: $0, fingerprint: nil) }
     }
 
+    private(set) var addCount = 0
+    private var delivered: [EpisodeAirAlert] = []
+
     func add(_ alert: EpisodeAirAlert) {
+        addCount += 1
         ours[alert.identifier] = alert
+    }
+
+    func show(_ alert: EpisodeAirAlert) { delivered.append(alert) }
+    func shownTitles() -> [String] { delivered.map(\.title).sorted() }
+    func ourAlerts() -> [EpisodeAirAlert] { Array(ours.values) }
+
+    /// The real rules, on requests made from the alerts held here.
+    func hideTitles(ofScopes components: Set<String>) {
+        for request in EpisodeAirNotifications.hidingTitles(in: ours.values.map(Self.request), ofScopes: components) {
+            guard let old = ours[request.identifier] else { continue }
+            ours[request.identifier] = EpisodeAirAlert(
+                identifier: old.identifier, title: request.content.title, body: request.content.body,
+                threadIdentifier: old.threadIdentifier, fireDate: old.fireDate, link: old.link, episodeKeys: old.episodeKeys
+            )
+        }
+        let titled = Set(EpisodeAirNotifications.titled(delivered.map(Self.request), ofScopes: components).map(\.identifier))
+        delivered.removeAll { titled.contains($0.identifier) }
+    }
+
+    private static func request(_ alert: EpisodeAirAlert) -> UNNotificationRequest {
+        let content = UNMutableNotificationContent()
+        content.title = alert.title
+        content.body = alert.body
+        content.userInfo = [NotificationDeepLinkCoordinator.urlUserInfoKey: alert.link,
+                            EpisodeAirNotifications.episodesKey: alert.episodeKeys]
+        return UNNotificationRequest(identifier: alert.identifier, content: content, trigger: nil)
     }
 
     func removePendingRequests(withIdentifiers identifiers: [String]) {

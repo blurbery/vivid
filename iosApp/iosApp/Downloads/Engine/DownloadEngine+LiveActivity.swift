@@ -21,8 +21,10 @@ final class DownloadLiveActivityController {
     /// ActivityKit calls run one after another, in order.
     private var chain: Task<Void, Never>?
 
-    /// `active` is newest registration first.
-    func sync(active: [DownloadRecord], completedIds: Set<String>, totalRate: Double) {
+    /// `active` is newest registration first. Every record belongs to one
+    /// profile, and `hidesTitles` says whether that profile's are kept off
+    /// the lock screen; it is asked only while something is active.
+    func sync(active: [DownloadRecord], completedIds: Set<String>, totalRate: Double, hidesTitles: () -> Bool) {
         adoptLeftoverActivities()
         finished.formUnion(seen.intersection(completedIds))
         seen.formUnion(active.map(\.id))
@@ -30,7 +32,8 @@ final class DownloadLiveActivityController {
             finish()
             return
         }
-        let state = Self.state(active: active, finishedCount: finished.count, totalRate: totalRate)
+        let state = Self.state(active: active, finishedCount: finished.count, totalRate: totalRate,
+                               hidesTitles: hidesTitles())
         if let lastState, state != lastState, Self.progressOnly(from: lastState, to: state),
            ContinuousClock.now < nextProgress {
             pending = state
@@ -131,7 +134,8 @@ final class DownloadLiveActivityController {
 
     // MARK: Content
 
-    private static func state(active: [DownloadRecord], finishedCount: Int, totalRate: Double) -> State {
+    static func state(active: [DownloadRecord], finishedCount: Int, totalRate: Double,
+                      hidesTitles: Bool) -> DownloadActivityAttributes.ContentState {
         let oldestFirst = Array(active.reversed())
         let moving: (DownloadRecord) -> Bool = { $0.localStatus == .downloading || $0.localStatus == .fetchingAssets }
         let headline = oldestFirst.first(where: moving) ?? oldestFirst[0]
@@ -149,11 +153,12 @@ final class DownloadLiveActivityController {
         } else {
             phase = .preparing
         }
-        let title = headline.title ?? headline.seriesTitle ?? String(
+        let name = hidesTitles ? nil : headline.title ?? headline.seriesTitle
+        let title = name ?? String(
             localized: "\(active.count) downloads",
             comment: "Live Activity headline when no title is known. One: Download (the noun, no number)"
         )
-        let parts = [headline.seriesTitle.flatMap { $0 != title ? $0 : nil }, headline.subtitle]
+        let parts = hidesTitles ? [] : [headline.seriesTitle.flatMap { $0 != title ? $0 : nil }, headline.subtitle]
             .compactMap { $0 }
             .filter { !$0.isEmpty }
         var range: ClosedRange<Date>?

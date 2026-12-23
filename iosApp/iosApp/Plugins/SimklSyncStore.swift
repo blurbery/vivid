@@ -96,6 +96,9 @@ final class SimklSyncStore {
         var local: Bool
         var remote: Bool
         var lookedUpAt: Date?
+        /// The library type Simkl listed it under. Nil in a baseline saved
+        /// before this was kept.
+        var type: String?
     }
     /// The library and the activities snapshot it reflects, kept together
     /// in Caches. If the system clears it, the next sync reads it again.
@@ -103,6 +106,9 @@ final class SimklSyncStore {
         var accountID: Int
         var activities: SimklActivities
         var items: [Int: SimklLibraryItem]
+        /// Most of the library was missing, twice, and the removals aren't
+        /// all made yet, so the next check reads it again before making more.
+        var unsettled: Bool?
     }
     private struct Target {
         let kind: SimklKind
@@ -578,21 +584,46 @@ final class SimklSyncStore {
         if let cached = cache, cached.accountID != state.accountID { cache = nil }
         let current = try await authorised(scope) { try await self.client.activities(token: $0) }
         try await validateContext()
-        guard let saved = cache else {
+        guard let saved = cache, saved.unsettled != true else {
             // The first read takes the whole library, one type at a time.
-            var items: [Int: SimklLibraryItem] = [:]
-            if current.all != nil {
+            func readAll() async throws -> [Int: SimklLibraryItem] {
+                var items: [Int: SimklLibraryItem] = [:]
                 for type in ["movies", "shows", "anime"] {
                     let page = try await authorised(scope) { try await self.client.library(type, dateFrom: nil, token: $0) }
                     try await validateContext()
                     for item in page { items[item.simkl] = item }
                 }
+                return items
             }
-            storeCache(LibraryCache(accountID: state.accountID, activities: current, items: items), scope: scope)
+            // The system can clear the cache, but the baseline still knows
+            // which titles were in the library. A missing timestamp only
+            // means an empty library when there were none. A reply missing
+            // most of one type is read once more, and only a title missing
+            // from both counts as gone.
+            let expected = state.watchlist.values.filter { $0.remote && $0.ids.simkl != nil }
+            func isSuspicious(_ items: [Int: SimklLibraryItem]) -> Bool {
+                Dictionary(grouping: expected) { $0.type ?? ($0.kind == .movie ? "movies" : "shows") }.contains { type, entries in
+                    let ids = entries.compactMap(\.ids.simkl)
+                    let present = Set(items.values.filter { $0.type == type }.map(\.simkl)).union(ids.filter { items[$0] != nil })
+                    return SimklRemovalCheck.removals(cached: ids, present: present) == nil
+                }
+            }
+            var items: [Int: SimklLibraryItem] = [:]
+            var unsettled = false
+            if current.all != nil || !expected.isEmpty {
+                items = try await readAll()
+                if isSuspicious(items) {
+                    items.merge(try await readAll()) { _, again in again }
+                    unsettled = isSuspicious(items)
+                }
+            }
+            storeCache(LibraryCache(accountID: state.accountID, activities: current, items: items,
+                                    unsettled: unsettled ? true : nil), scope: scope)
             return (items, true)
         }
         guard current.all != saved.activities.all else { return (saved.items, false) }
         var items = saved.items
+        var unsettled = false
         for (domain, type) in SimklActivities.domains.sorted(by: { $0.key < $1.key }) {
             if current.statusesMoved(domain, since: saved.activities) {
                 let delta = try await authorised(scope) {
@@ -611,12 +642,15 @@ final class SimklSyncStore {
                 } else {
                     let full = try await authorised(scope) { try await self.client.library(type, dateFrom: nil, token: $0) }
                     try await validateContext()
-                    for simkl in cached { items.removeValue(forKey: simkl) }
+                    // Only a title missing from both replies counts as gone.
+                    for simkl in cached where !present.contains(simkl) { items.removeValue(forKey: simkl) }
                     for item in full { items[item.simkl] = item }
+                    if SimklRemovalCheck.removals(cached: cached, present: present.union(full.map(\.simkl))) == nil { unsettled = true }
                 }
             }
         }
-        storeCache(LibraryCache(accountID: state.accountID, activities: current, items: items), scope: scope)
+        storeCache(LibraryCache(accountID: state.accountID, activities: current, items: items,
+                                unsettled: unsettled ? true : nil), scope: scope)
         return (items, true)
     }
 
@@ -782,6 +816,8 @@ final class SimklSyncStore {
         var localWrites: [(String, Bool, WatchlistEntry)] = []
         var mutations = 0
         var localRemovals = 0
+        var removalsWait = false
+        var goneFromBoth: [String: WatchlistEntry] = [:]
         let mappedCounts = Dictionary(mapped.values.map { ($0, 1) }, uniquingKeysWith: +)
         var unmapped = Set<String>()
         for (index, entry) in targets.sorted(by: { $0.key < $1.key }).enumerated() {
@@ -813,17 +849,26 @@ final class SimklSyncStore {
                 previousLocal: previous?.local, previousRemote: previous?.remote)
             if action != .none {
                 // A limited batch bounds the effect of any one sync.
-                guard mutations < 32, action != .removeLocal || localRemovals < 10 else { moreWatchlistWork = true; continue }
+                guard mutations < 32, action != .removeLocal || localRemovals < 10 else {
+                    moreWatchlistWork = true
+                    if action == .removeLocal { removalsWait = true }
+                    continue
+                }
                 mutations += 1
             }
             var ids = found.ids
             ids.simkl = simkl
             var updated = WatchlistEntry(kind: found.kind, ids: ids, local: isLocal,
                                          remote: remote?.isPlanToWatch == true,
-                                         lookedUpAt: lookedUp[id] ?? previous?.lookedUpAt)
+                                         lookedUpAt: lookedUp[id] ?? previous?.lookedUpAt,
+                                         type: remote?.type ?? previous?.type)
             switch action {
             case .none:
-                state.watchlist[id] = updated
+                if previous?.local == true, previous?.remote == true, !isLocal, remote == nil {
+                    goneFromBoth[id] = updated
+                } else {
+                    state.watchlist[id] = updated
+                }
             case .addRemote:
                 remoteAdds.append((id, SimklListItem(kind: found.kind, ids: ids), updated))
             case .removeRemote:
@@ -840,6 +885,10 @@ final class SimklSyncStore {
                 localWrites.append((id, false, updated))
             }
         }
+        // While the rest of a big drop waits, Simkl's library may still turn
+        // out wrong. A title also taken off in Vivid keeps its baseline until
+        // then, so one that comes back is removed rather than restored.
+        if !removalsWait { state.watchlist.merge(goneFromBoth) { _, updated in updated } }
         try save()
 
         // Simkl writes, one batch each. `remote` in each baseline is what
@@ -886,6 +935,10 @@ final class SimklSyncStore {
         if !moreWatchlistWork { state.lastFullWatchlistCheck = now }
         state.watchlistWorkPending = moreWatchlistWork || lookupsPending
         try save()
+        if !moreWatchlistWork, var settled = cache, settled.unsettled == true {
+            settled.unsettled = nil
+            storeCache(settled, scope: scope)
+        }
     }
 
     private func exportCompletions(scope: String, generation: UUID, auth: CapturedOrdinaryRequestAuth,

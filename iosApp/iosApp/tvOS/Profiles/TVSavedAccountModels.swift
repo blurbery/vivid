@@ -96,7 +96,7 @@ enum SiloProfileBinding {
 }
 
 /// The credentials a saved profile keeps in the Keychain, as JSON.
-struct TVSavedAccountSession: Codable {
+struct TVSavedAccountSession: Codable, Equatable {
     let accessToken: String
     let refreshToken: String
     let profile: UserProfile?

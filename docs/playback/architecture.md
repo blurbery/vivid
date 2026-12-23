@@ -743,8 +743,8 @@ It runs at the first picture, as streaming's lookup does, and again when Next Up
 The candidate carries its download, so Play Now and autoplay load it through the same offline path (`LoadRequest.offlineDownloadId`), with no quality override or carried bandwidth cap.
 Before the outgoing download's context is cleared, `beginFreshLoad` saves its position, and its completion latch, to the offline queue, the same write closing the player makes.
 On Deck, the series logo and backdrop are server fetches and are skipped offline.
-While a player has a download open, from the start of its load, it holds it in `DownloadManager`, so Emby and Jellyfin series monitoring never deletes it; a watched download kept for that reason is judged again once the player moves on or closes.
-Silo's retention is unchanged and doesn't read these holds.
+While a player has a download open, from the start of its load, it holds it in `DownloadManager`, so series monitoring never deletes it on Silo, Emby or Jellyfin; a watched download kept for that reason is judged again once the player moves on or closes.
+On Silo that happens at once, and only while the download's server and profile are still the active ones; otherwise that profile's next download sync judges it.
 The order, gaps, specials and edge cases are described in [Playback](README.md).
 
 ### Preparing the next episode
@@ -794,7 +794,8 @@ Until the first network path arrives after launch, it asks for nothing, and the 
 A server or profile switch or the network going stops the pass, a rule stopped or edited meanwhile only skips that rule's remaining requests (an edit runs its own pass), and a change asked for while a pass runs gives one more pass after it, for the new scope when the switch happened meanwhile.
 Changing or stopping a rule also wakes the queue, so an episode its old storage limit held back can start.
 New episodes queued by a pass the download sync runs (on foreground, in the background refresh and when the Downloads tab refreshes) are announced like Silo monitoring's; the passes after a rule is saved or a watched change queue them quietly, so no notice sounds over a playing video.
-Silo's subscriptions, its `subscriptions/sync` call and its retention are unchanged, and a Silo account never runs this code.
+Silo's subscriptions and its `subscriptions/sync` call are unchanged, and a Silo account never runs these passes.
+Its own Delete Watched Episodes runs after a download finishes and with the download sync, and shares only the player holds.
 The rules, the window, the season reads, the Wi-Fi gate, the deletions and the stopping conditions are covered by unit tests; it hasn't been checked against a live Emby or Jellyfin server.
 
 ### AirPlay video

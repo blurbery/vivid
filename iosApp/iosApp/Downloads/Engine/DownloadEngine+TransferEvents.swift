@@ -109,7 +109,7 @@ extension DownloadManager {
         file.records[id] = record
         persist()
         #if os(iOS)
-        DownloadEngine.Alerts.completed(record)
+        DownloadEngine.Alerts.completed(record, owner: currentScope)
         #endif
         // Not pinned; reconcile reports it again if this one is lost.
         let revision = record.revision
@@ -137,11 +137,8 @@ extension DownloadManager {
         clearRate(id)
         switch status {
         case 409?:
-            record.localStatus = .revoked
-            record.serverStatus = "revoked"
             file.records[id] = record
-            persist()
-            runQueue()
+            resolveConflict(id, stage: .transfer)
         case let refused? where refused == 404 || refused == 403:
             record.localStatus = .failed
             record.lastError = refused == 404 ? "not_found" : "forbidden"
@@ -308,17 +305,14 @@ extension DownloadManager {
             return
         }
         record.localStatus = .queued
+        record.lastError = nil
         file.records[id] = record
         persist()
         runQueue()
     }
 
     func retryFailed(recordId id: String) {
-        guard var record = file.records[id], record.localStatus == .failed else { return }
-        record.localStatus = .queued
-        record.retryCount = 0
-        record.lastError = nil
-        file.records[id] = record
+        guard file.retryFailed(recordId: id) else { return }
         persist()
         runQueue()
     }

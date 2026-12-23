@@ -138,10 +138,10 @@ extension DownloadEngine {
     /// Grouping and sorting for the Downloads pages, with the watched state,
     /// subscription titles and monitored series passed in.
     enum Shelf {
-        /// Records on the device (playable or kept after revocation), newest
-        /// registration first.
+        /// Records with their file on the device (downloaded, or kept after
+        /// revocation), newest registration first.
         static func onDevice(_ records: [DownloadRecord]) -> [DownloadRecord] {
-            newestFirst(records.filter { $0.localStatus == .completed || $0.localStatus == .revoked })
+            newestFirst(records.filter(\.isPlayableOffline))
         }
 
         static func newestFirst(_ records: [DownloadRecord]) -> [DownloadRecord] {

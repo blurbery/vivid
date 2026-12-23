@@ -242,6 +242,10 @@ The saved-account selector is the “Who’s watching?” title over an arc of p
 The posters are small copies each device saves for itself when a profile's Home loads; they never go to iCloud.
 
 Manage Servers and Add Profile share the registered server list.
+Choosing another server in Manage Servers opens the profile last used there.
+When that saved profile has a Vivid PIN, Vivid asks for it on [the pad](#pin-entry) first and then switches to the profile; Cancel leaves the current server and profile as they were.
+When Vivid can't tell which saved profile would open, for example because the Keychain can't be read, or that profile has to sign in again, and one on that server has a Vivid PIN, it shows Who's watching instead.
+A server with no saved profile, no profile with a Vivid PIN or no saved session switches straight away and asks for whatever it still needs.
 Add Profile starts on the type of the server its address is filled from, and its saved-server list shows only servers of the chosen type on mobile and Apple TV.
 Switching type swaps a saved server of another type for the most recent saved server of the new type, or clears the address when there isn't one.
 A typed address that matches a saved server is treated like a picked one; any other typed address is used as entered.
@@ -573,7 +577,7 @@ These controls manage saved Vivid connections, not accounts on the media server.
 
 ### PIN entry
 
-A PIN that opens a profile is typed on the same four-digit pad (<a href="../iosApp/iosApp/Screens/Profiles/ProfilePINPad.swift">PINEntryView</a>) on iPhone, iPad and Apple TV: a Vivid PIN when switching to a saved profile from Who's Watching or Settings > Profiles, and a Silo viewing profile's PIN when signing in, entering a profile or adding a household member.
+A PIN that opens a profile is typed on the same four-digit pad (<a href="../iosApp/iosApp/Screens/Profiles/ProfilePINPad.swift">PINEntryView</a>) on iPhone, iPad and Apple TV: a Vivid PIN when switching to a saved profile from Who's Watching or Settings > Profiles, or by choosing its server in Manage Servers, and a Silo viewing profile's PIN when signing in, entering a profile or adding a household member.
 Setting or changing a Vivid PIN in Settings still uses its own fields.
 The pad checks the PIN once the fourth digit is in and takes no input, Cancel or Menu press until the answer arrives.
 A refused PIN shakes the dots, clears them and says why under them, with the error haptic on iPhone and iPad and a VoiceOver announcement; the pad stays open for another try.
@@ -919,6 +923,15 @@ Only entering credentials again after the deletion can deliberately restore that
 A sign-in made while a sync is already running is kept: that sync skips the newly added account, and the next sync retires the deletion.
 Removing the app does not delete the private CloudKit vault or accounts from the user’s other devices; it removes data held by that installation.
 
+Between two copies of a saved profile, the one changed most recently wins.
+Saving the live session counts as a change only when the profile or its stored session differs, or after a new sign-in, so opening Vivid or Settings on another device doesn't make an unchanged copy look newer.
+The Vivid PIN, including its removal, and the server name each carry the date they were last edited, so a device with a newer session but an older PIN or name can't undo a change made elsewhere.
+A copy from an older Vivid build has neither date, so there the most recently changed copy still wins as a whole, PIN and server name included.
+A PIN or name saved by an older build has no known edit, only the date its profile last changed.
+An edit made after that date wins over it, and otherwise the most recently changed copy wins.
+Sending only a newer PIN or name to iCloud leaves the rest of the profile no newer than it was, so a change waiting on another device, such as a sign-out, still counts as later.
+Vivid keeps these dates in the app's defaults on each device and beside the profile in iCloud.
+
 When a sync leaves the saved profiles, their order, modification dates and active profile unchanged, Vivid skips rewriting them and notifying Top Shelf or widgets.
 The encrypted private iCloud vault syncs saved accounts, their servers' [extra addresses](#extra-server-addresses), sessions, optional Vivid PINs, profile order, shared browsing/navigation/metadata preferences, saved Home row names, libraries, filters and sort orders, Home layout and row revision IDs, creation counters, [Emby and Jellyfin watchlists](#emby-and-jellyfin-watchlists) and the Seerr, MDBList and OpenSubtitles credentials Vivid manages.
 Silo keeps its own tracker connections on the server, outside Vivid's vault.
@@ -1052,7 +1065,7 @@ This hasn't been checked between two physical devices on one Apple Account.
 
 The implementation lives in <a href="../iosApp/iosApp/tvOS/Profiles/TVSavedAccountStore.swift">TVSavedAccountStore</a> and <a href="../iosApp/iosApp/tvOS/Profiles/TVSavedAccountViews.swift">TVSavedAccountViews</a>.
 On mobile, the account cards are in `PhoneProfileCards.swift` and the editor is in `PhoneAccountEditor.swift`, using the same store.
-`TVSavedAccountStoreTests` cover the store's saving and loading, PINs, the launch and return rules, Silo household members and the iCloud import, deletion and restore rules, with storage and services of the test's own.
+`TVSavedAccountStoreTests` cover the store's saving and loading, PINs, the launch and return rules, Silo household members, two devices changing one profile and the iCloud import, deletion and restore rules, with storage and services of the test's own.
 Servers remains a separate Settings category for registered connections.
 Mobile Sign Out is in the account editor, not Servers.
 Saved Emby sessions additionally preserve the native user ID; the Emby adapter implements its API translation.
@@ -1194,7 +1207,9 @@ That watchlist also syncs between the person's devices through iCloud, so each w
 Missing, ambiguous or conflicting matches remain untouched and are retried later.
 An unavailable server item does not remove its MDBList entry.
 Completed writes are read back before advancing the local sync baseline.
-Each pass changes at most 32 titles.
+A watchlist reply with no movies or no series, or missing more than a quarter of either that the saved baseline has on MDBList (and more than five), is read once more, and only a title missing from both replies counts as gone.
+Each pass changes at most 32 titles and removes at most 10 from the server watchlist, so a wrong reply can only take a few and a genuine clear arrives over several passes.
+While removals wait for a later pass, a title also taken off in Vivid keeps its baseline, so if the list comes back it's removed from MDBList rather than restored.
 In-app watchlist edits request another foreground check; Sync now runs a manual check.
 Watchlist changes never call watched-state or playback APIs.
 
@@ -1230,8 +1245,12 @@ If Keychain refuses deletion during account removal, Vivid stops using the token
 Simkl sync follows Simkl's activity-gated pattern.
 Each check reads `/sync/activities` first and stops there when nothing has moved.
 The first check reads the whole library (`/sync/all-items/movies`, `shows` and `anime`, splitting by status if Simkl says it's too large); later ones read only the types whose status timestamps moved, with `date_from` set to the saved snapshot, and compare `extended=simkl_ids_only` lists only when `removed_from_list` moved.
-A list that's empty, or missing more than a quarter of that type's cached titles (and more than five), isn't trusted: Vivid reads that type again in full instead.
+A list that's empty, or missing more than a quarter of that type's cached titles (and more than five), isn't trusted: Vivid reads that type again in full, and only a title missing from both replies counts as gone.
 The library and its snapshot are kept together in Caches; if the system clears them, the next check reads the library again.
+That read is compared with the titles the saved baseline has on Plan to Watch, and is made even when Simkl sends no activity timestamp if there are any; one missing that many of a type is made once more, again keeping a title found in either.
+The baseline remembers each title's Simkl type for this; one saved before that counts anime with shows, or with movies for an anime film.
+When a second read still shows such a drop, the next check reads the library again before making the rest of the removals.
+While removals wait for a later check, a title also taken off in Vivid keeps its baseline, so if the list comes back it's removed from Simkl rather than restored.
 Checks run on launch and foreground (at most every 15 minutes), about 90 seconds after a completed watch or watchlist edit, about hourly while the app stays open, and from Sync now (at most once a minute).
 After a failed check only Sync now runs until its backoff ends: 5 minutes after a per-second limit or write lock, otherwise 5 minutes doubling with each failure in a row up to 2 hours.
 The backoff still holds when Vivid is opened again.
@@ -1302,6 +1321,9 @@ It also stays if Vivid can't read its seasons or a season has no progress counts
 Emby and Jellyfin count a started episode as unplayed, so Vivid leaves the counts for a non-empty season unknown until at least one episode is watched.
 A 420 on an addition turns the whole batch down, so nothing is recorded: additions wait a day (Sync now ends the wait), the status says the Trakt watchlist is full, and they're sent again once the day is up; titles waiting on the hold don't count as changes, so checks meanwhile stay quick.
 A refresh that finds a newer pair saved by an earlier session for the same profile uses it instead of renewing again, and one Trakt refuses because that pair was renewed meanwhile picks up the saved one.
+A watchlist reply with no movies or no shows, or missing more than a quarter of the cached ones (and more than five), is read once more, and only a title missing from both replies counts as gone; if the system has cleared the cache, it's compared with the titles the saved baseline has on Trakt.
+When the second read still shows such a drop, the next check reads the watchlist again before making the rest of the removals.
+While removals wait for a later check, a title also taken off in Vivid keeps its baseline, so if the list comes back it's removed from Trakt rather than restored.
 A 502, 504 or 520 to 524 reply to `/sync/history` can come after Trakt recorded the plays, so it's treated like a lost reply: unconfirmed, not sent again.
 Each pass changes at most 32 titles and removes at most 10 from the server watchlist.
 Server writes are read back before the baseline moves, and the baseline's Trakt side only changes from watchlist reads.
@@ -1311,15 +1333,16 @@ Media-server credentials are never sent to Trakt.
 ### Plugin verification
 
 `SiloServerTrackersTests` uses simulated responses to check profile-specific connections, missing routes, an unanswered check, an expired session, an answer for an earlier sign-in, MDBList key and settings requests, rejected keys and settings, a connection whose later requests fail, server sign-in polling, Disconnect, the last-synced status, hidden Silo entries and an unfiltered Emby list.
+The MDBList CI simulation covers the same wrong and genuine watchlist drops.
 The MDBList and Simkl CI simulations also check a server that doesn't answer and one that syncs the tracker itself, and the Simkl one checks that a series Silo's listing hides is neither added again nor taken off Plan to Watch.
 The new Silo connection and watchlist checks still need testing against a live server and on devices.
 
 The shared plugin UI is available with all three server providers.
 Jellyfin routes watchlist and watched writes through its own [native core](cores/jellyfin.md); live Jellyfin plugin-account scenarios still need verification.
-Simkl is covered by focused unit tests of its request shapes, response parsing and watchlist rules, and by `scripts/ci/check-simkl-sync.sh`, which runs the real client and sync store against a simulated Simkl and media server: sign-in, the first sync, completed watches, each watchlist rule, an untrustworthy removal list, token renewal and a revoked sign-in, the daily limit and disconnecting, while checking the request rules above.
+Simkl is covered by focused unit tests of its request shapes, response parsing and watchlist rules, and by `scripts/ci/check-simkl-sync.sh`, which runs the real client and sync store against a simulated Simkl and media server: sign-in, the first sync, completed watches, each watchlist rule, an untrustworthy removal list, a wrong and a genuine drop of most titles with and without the cache, token renewal and a revoked sign-in, the daily limit and disconnecting, while checking the request rules above.
 Live Simkl accounts haven't been tested: a code was requested with Vivid's client ID, but no sign-in was approved.
 Trakt is covered by focused unit tests (`TraktClientTests`) of the availability guard, the device-code and token answers, token refresh and rotation, per-scope Keychain storage, request bodies, response confirmation, error mapping and the watchlist rules.
-It has no simulated end-to-end check like Simkl's.
+`scripts/ci/check-trakt-sync.sh` runs the real client and sync store against a simulated Trakt and media server, but only for wrong and genuine watchlist drops, with and without the cache; sign-in and watches have no simulated end-to-end check like Simkl's.
 On 17 December 2026 ([PR #450](https://github.com/blurbery/vivid/pull/450), revision 03159af) a live sign-in with a secretless Development Trakt app connected and synced on an iPhone 18 Pro simulator (iOS 27.2), and a test script confirmed that Trakt accepts the device-code sign-in, a token refresh and a revoke without a client secret.
 A Production Trakt app, Apple TV and physical devices haven't been tested live.
 The following record dates from [PR #8](https://github.com/blurbery/vivid/pull/8) (merged 11 September 2026), which added MDBList and OpenSubtitles: the owner reported testing the preceding plugin build on iPhone and Apple TV, and that PR's follow-up fixes passed targeted checks, signed device builds and remote iOS tests/tvOS build checks; those follow-up builds were not installed.
