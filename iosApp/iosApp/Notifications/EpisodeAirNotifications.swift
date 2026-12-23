@@ -133,11 +133,11 @@ struct SystemEpisodeAirNotificationCenter: EpisodeAirNotificationScheduling {
 
     func hideTitles(ofScopes components: Set<String>) async {
         let center = UNUserNotificationCenter.current()
-        for request in EpisodeAirNotifications.hidingTitles(
-            in: await center.pendingNotificationRequests(), ofScopes: components
-        ) {
-            try? await center.add(request)
-        }
+        await EpisodeAirNotifications.replaceTitled(
+            in: await center.pendingNotificationRequests(), ofScopes: components,
+            add: { try await center.add($0) },
+            remove: { center.removePendingNotificationRequests(withIdentifiers: [$0]) }
+        )
         // Last, so one that fired meanwhile goes too.
         let shown = EpisodeAirNotifications.titled(
             await center.deliveredNotifications().map(\.request), ofScopes: components
@@ -612,10 +612,34 @@ final class EpisodeAirNotifications {
         String(localized: "New episode", comment: "New Episode Alerts: an alert that doesn't name the episode, for a profile with a PIN or an episode with no number or name")
     }
 
+    /// Puts the plain text in place of these profiles' alerts that name a
+    /// series. One iOS won't replace is removed, so its name never shows.
+    nonisolated static func replaceTitled(
+        in requests: [UNNotificationRequest], ofScopes components: Set<String>,
+        add: (UNNotificationRequest) async throws -> Void, remove: (String) -> Void
+    ) async {
+        for request in hidingTitles(in: requests, ofScopes: components) {
+            do {
+                try await add(request)
+            } catch {
+                remove(request.identifier)
+            }
+        }
+    }
+
+    /// Whether an alert already has the text of a profile with a PIN. The
+    /// title alone can't say: a series can be called "New episode". The count
+    /// is read from the text, since episodes with no number have no key.
+    nonisolated private static func isPlain(_ content: UNNotificationContent) -> Bool {
+        guard content.title == privateTitle else { return false }
+        let count = Int(content.body.compactMap(\.wholeNumberValue).map(String.init).joined()) ?? 1
+        return content.body == privateBody(count: count)
+    }
+
     /// The alerts of these profiles that name a series.
     nonisolated static func titled(_ requests: [UNNotificationRequest], ofScopes components: Set<String>) -> [UNNotificationRequest] {
         requests.filter { request in
-            request.content.title != privateTitle
+            !isPlain(request.content)
                 && components.contains { request.identifier.hasPrefix(identifierPrefix + $0 + ".") }
         }
     }

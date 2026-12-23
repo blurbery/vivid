@@ -557,7 +557,8 @@ final class EpisodeAirNotificationTests: XCTestCase {
         let other = EpisodeAirScope(serverID: "server-b", profileID: "profile-9")
         await center.show(shown("shown", for: scope))
         await center.show(shown("theirs", for: other))
-        await center.show(shown(EpisodeAirNotifications.privateTitle, for: scope))
+        await center.show(shown(EpisodeAirNotifications.privateTitle, for: scope,
+                                body: EpisodeAirNotifications.privateBody(count: 1)))
 
         // No PIN: nothing changes.
         await alerts.profilePINsMayHaveChanged().value
@@ -651,10 +652,52 @@ final class EpisodeAirNotificationTests: XCTestCase {
         XCTAssertTrue(EpisodeAirNotifications.hidingTitles(in: [request], ofScopes: ["another"]).isEmpty)
     }
 
-    private func shown(_ title: String, for scope: EpisodeAirScope) -> EpisodeAirAlert {
+    private struct Rejected: Error {}
+
+    nonisolated func testAReplacementIOSRejectsRemovesOnlyThatAlert() async {
+        let secret = Self.request("vivid.episodeAir.mine.a.1", title: "Secret Show", body: "New episode: S1 · E1")
+        let accepted = Self.request("vivid.episodeAir.mine.b.1", title: "Other Secret", body: "New episode: S1 · E1")
+        let theirs = Self.request("vivid.episodeAir.theirs.a.1", title: "Their Show", body: "New episode: S1 · E1")
+        let download = Self.request("download-completed-1", title: "", body: "Secret Show is ready to watch offline")
+        var pending = Dictionary(uniqueKeysWithValues: [secret, accepted, theirs, download].map { ($0.identifier, $0.content.title) })
+        await EpisodeAirNotifications.replaceTitled(
+            in: [secret, accepted, theirs, download], ofScopes: ["mine"],
+            add: { request in
+                if request.identifier == secret.identifier { throw Rejected() }
+                pending[request.identifier] = request.content.title
+            },
+            remove: { pending[$0] = nil }
+        )
+        XCTAssertEqual(pending, [
+            accepted.identifier: EpisodeAirNotifications.privateTitle,
+            theirs.identifier: "Their Show",
+            download.identifier: "",
+        ])
+    }
+
+    func testASeriesCalledNewEpisodeStillLosesItsEpisodeName() {
+        let title = EpisodeAirNotifications.privateTitle
+        let named = Self.request("vivid.episodeAir.mine.a.1", title: title, body: "New episode: S1 · E2 · Private Name")
+        let hidden = EpisodeAirNotifications.hidingTitles(in: [named], ofScopes: ["mine"])
+        XCTAssertEqual(hidden.map(\.content.body), [EpisodeAirNotifications.privateBody(count: 1)])
+        // Alerts that are already plain, one or several episodes, are left alone.
+        let plain = [1, 3, 12].map {
+            Self.request("vivid.episodeAir.mine.b.\($0)", title: title, body: EpisodeAirNotifications.privateBody(count: $0))
+        }
+        XCTAssertTrue(EpisodeAirNotifications.titled(plain, ofScopes: ["mine"]).isEmpty)
+    }
+
+    nonisolated private static func request(_ identifier: String, title: String, body: String) -> UNNotificationRequest {
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        return UNNotificationRequest(identifier: identifier, content: content, trigger: nil)
+    }
+
+    private func shown(_ title: String, for scope: EpisodeAirScope, body: String = "New episode: S1 · E1") -> EpisodeAirAlert {
         EpisodeAirAlert(
             identifier: EpisodeAirNotifications.identifier(scope: scope, seriesContentId: title, fireDate: now),
-            title: title, body: "New episode: S1 · E1", threadIdentifier: "", fireDate: now, link: "vivid://item/\(title)",
+            title: title, body: body, threadIdentifier: "", fireDate: now, link: "vivid://item/\(title)",
             episodeKeys: ["\(title):1:1"]
         )
     }

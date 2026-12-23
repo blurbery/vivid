@@ -66,17 +66,22 @@ extension DownloadEngine {
     /// notices that name nothing.
     enum Alerts {
         @MainActor static func completed(_ record: DownloadRecord, owner: DownloadScope?) {
-            post(id: "download-completed-\(record.id)", body: completedBody(record, hidesTitles: DownloadEngine.hidesTitles(of: owner)))
+            post(id: "download-completed-\(record.id)") {
+                completedBody(record, hidesTitles: DownloadEngine.hidesTitles(of: owner))
+            }
         }
 
         @MainActor static func failed(_ record: DownloadRecord, owner: DownloadScope?) {
-            post(id: "download-failed-\(record.id)", body: failedBody(record, hidesTitles: DownloadEngine.hidesTitles(of: owner)))
+            post(id: "download-failed-\(record.id)") {
+                failedBody(record, hidesTitles: DownloadEngine.hidesTitles(of: owner))
+            }
         }
 
         @MainActor static func newEpisodes(count: Int, seriesTitles: Set<String>, owner: DownloadScope?) {
             guard count > 0 else { return }
-            post(id: "downloads-monitoring-\(UUID().uuidString)",
-                 body: newEpisodesBody(count: count, seriesTitles: seriesTitles, hidesTitles: DownloadEngine.hidesTitles(of: owner)))
+            post(id: "downloads-monitoring-\(UUID().uuidString)") {
+                newEpisodesBody(count: count, seriesTitles: seriesTitles, hidesTitles: DownloadEngine.hidesTitles(of: owner))
+            }
         }
 
         static func completedBody(_ record: DownloadRecord, hidesTitles: Bool) -> String {
@@ -118,13 +123,16 @@ extension DownloadEngine {
                           comment: "A series title with its season and episode, e.g. Exodus (S2E8)")
         }
 
-        private static func post(id: String, body: String) {
+        /// `body` is asked for after the permission check, so a PIN set
+        /// meanwhile still counts.
+        private static func post(id: String, body: @escaping @MainActor @Sendable () -> String) {
             Task {
                 let center = UNUserNotificationCenter.current()
                 let settings = await center.notificationSettings()
                 guard [.authorized, .provisional, .ephemeral].contains(settings.authorizationStatus) else { return }
+                let text = await body()
                 let content = UNMutableNotificationContent()
-                content.body = body
+                content.body = text
                 content.sound = .default
                 content.userInfo = [NotificationDeepLinkCoordinator.urlUserInfoKey: "vivid://downloads"]
                 try? await center.add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
