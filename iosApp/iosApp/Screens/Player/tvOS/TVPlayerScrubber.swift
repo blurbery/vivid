@@ -67,42 +67,80 @@ struct TVTimelinePanTracker {
     }
 }
 
-/// Counts one click of Left or Right once. During a time selection the same
-/// click can arrive both as a press and as a move command, in either order,
-/// or as only one of them, depending on the remote. The first to arrive
-/// counts; the other is dropped only if it's the same way and close behind.
-/// Two reports from the same source are always two clicks.
+/// Counts one click of Left or Right once. During a time selection a click
+/// can be reported as a tap, as a move command or as both, in either order.
+/// Reports are matched to the physical press behind them, so each press
+/// counts once however far apart its reports are, and the next press always
+/// counts. A move with no press behind it, as a swipe sends, counts alone.
 struct TVArrowClickFilter {
-    enum Source { case press, move }
+    enum Report { case tap, move }
 
-    /// A move command comes at press-down and its press report at release, up
-    /// to the 0.3 second hold threshold later.
-    static let pressAfterMove: TimeInterval = 0.45
-    /// A press report comes at release, so its move command is close behind.
-    static let moveAfterPress: TimeInterval = 0.15
+    /// How long after a press is released its move command may still turn up.
+    /// It only decides whether a move that arrives with no arrow down is that
+    /// press's or a swipe's, so it can never cost a click.
+    static let lateMoveGrace: TimeInterval = 0.6
 
-    private struct Click {
-        let source: Source
+    private struct Press {
         let sign: Int
-        let time: TimeInterval
-
-        func isOpen(at now: TimeInterval) -> Bool {
-            now - time <= (source == .move ? pressAfterMove : moveAfterPress)
-        }
+        var releasedAt: TimeInterval?
+        var counted = false
+        var hasMove = false
     }
 
-    /// Clicks counted from one source that the other may still report.
-    private var unmatched: [Click] = []
+    /// Presses down now and those just released, oldest first.
+    private var presses: [Press] = []
+    /// The last move counted with no press behind it.
+    private var loneMove: (sign: Int, time: TimeInterval)?
 
-    /// Whether to act on this report. `sign` is -1 for Left and 1 for Right.
-    mutating func counts(_ source: Source, sign: Int, at now: TimeInterval) -> Bool {
-        unmatched.removeAll { !$0.isOpen(at: now) }
-        if let twin = unmatched.firstIndex(where: { $0.source != source && $0.sign == sign }) {
-            unmatched.remove(at: twin)
-            return false
+    /// An arrow went down at `time`, the button's own time rather than now.
+    /// `sign` is -1 for Left and 1 for Right throughout.
+    mutating func pressBegan(sign: Int, at time: TimeInterval) {
+        // One press per arrow can be down; a release that never came is lost.
+        presses.removeAll { $0.sign == sign && $0.releasedAt == nil }
+        var press = Press(sign: sign)
+        // A move heard first but made after the button went down is this one's.
+        if let move = loneMove, move.sign == sign, move.time >= time {
+            press.counted = true
+            press.hasMove = true
         }
-        unmatched.append(Click(source: source, sign: sign, time: now))
+        loneMove = nil
+        presses.append(press)
+    }
+
+    mutating func pressEnded(sign: Int, at now: TimeInterval) {
+        guard let index = presses.lastIndex(where: { $0.sign == sign && $0.releasedAt == nil }) else { return }
+        presses[index].releasedAt = now
+    }
+
+    mutating func pressCancelled(sign: Int) {
+        presses.removeAll { $0.sign == sign && $0.releasedAt == nil }
+    }
+
+    /// Whether to act on this report.
+    mutating func counts(_ report: Report, sign: Int, at now: TimeInterval) -> Bool {
+        presses.removeAll { press in
+            press.releasedAt.map { now - $0 > Self.lateMoveGrace } ?? false
+        }
+        guard let index = pressIndex(for: report, sign: sign) else {
+            if report == .move { loneMove = (sign, now) }
+            return true
+        }
+        if report == .move { presses[index].hasMove = true }
+        guard !presses[index].counted else { return false }
+        presses[index].counted = true
         return true
+    }
+
+    private func pressIndex(for report: Report, sign: Int) -> Int? {
+        // A tap is recognised as its press ends, before another can begin.
+        if report == .tap { return presses.lastIndex { $0.sign == sign } }
+        // A move goes to the press that's down. If it's really a late one from
+        // the press before, this press's own report is dropped in its place,
+        // so the total is still one step each.
+        if let down = presses.lastIndex(where: { $0.sign == sign && $0.releasedAt == nil }) { return down }
+        // After release, a press nothing has counted yet comes first.
+        return presses.firstIndex { $0.sign == sign && !$0.counted }
+            ?? presses.firstIndex { $0.sign == sign && !$0.hasMove }
     }
 }
 // END TVTimelineScrubMath
@@ -231,7 +269,9 @@ struct TVPlayerScrubber: View {
                     TVSideArrowObserver(
                         isActive: isFocused && !viewModel.isHoldSeeking && holdRate == 0,
                         onArrowTap: sideArrowTapped,
-                        onArrowHoldBegin: sideArrowHeld
+                        onArrowHoldBegin: sideArrowHeld,
+                        onArrowPressBegan: sideArrowWentDown,
+                        onArrowPressEnded: sideArrowCameUp
                     )
                     // While selecting, swipes drag the preview smoothly rather
                     // than stepping it by move commands.
@@ -432,7 +472,7 @@ struct TVPlayerScrubber: View {
         if isHoldSeeking {
             changeHoldRate(by: sign)
         } else if isSelecting {
-            stepSelection(.press, sign: sign)
+            stepSelection(.tap, sign: sign)
         } else if sign < 0 {
             viewModel.skipBackward(TVTimelineScrubMath.backwardStep)
         } else {
@@ -441,14 +481,30 @@ struct TVPlayerScrubber: View {
     }
 
     /// One step per click, whichever way the click arrives.
-    private func stepSelection(_ source: TVArrowClickFilter.Source, sign: Int) {
-        guard arrowClicks.counts(source, sign: sign, at: ProcessInfo.processInfo.systemUptime) else { return }
+    private func stepSelection(_ report: TVArrowClickFilter.Report, sign: Int) {
+        guard arrowClicks.counts(report, sign: sign, at: ProcessInfo.processInfo.systemUptime) else { return }
         movePreview(by: Self.selectionStep(sign: sign))
     }
 
     private func sideArrowHeld(_ arrow: TVPressCaptureView.ArrowDirection) {
         guard let sign = Self.sideSign(of: arrow) else { return }
+        // The press is a hold from here, and never a click.
+        arrowClicks = TVArrowClickFilter()
         startHoldSeek(rate: sign)
+    }
+
+    private func sideArrowWentDown(_ arrow: TVPressCaptureView.ArrowDirection, at time: TimeInterval) {
+        guard let sign = Self.sideSign(of: arrow) else { return }
+        arrowClicks.pressBegan(sign: sign, at: time)
+    }
+
+    private func sideArrowCameUp(_ arrow: TVPressCaptureView.ArrowDirection, cancelled: Bool) {
+        guard let sign = Self.sideSign(of: arrow) else { return }
+        if cancelled {
+            arrowClicks.pressCancelled(sign: sign)
+        } else {
+            arrowClicks.pressEnded(sign: sign, at: ProcessInfo.processInfo.systemUptime)
+        }
     }
 
     private func moved(_ direction: MoveCommandDirection) {

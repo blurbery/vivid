@@ -198,20 +198,33 @@ final class TVChosenTimePlayTests: XCTestCase {
     // MARK: Left and Right clicks
 
     /// `scripts/ci/check-tv-remote-wheel.sh` has more orders and timings.
-    func testAClickReportedByBothHandlersCountsOnceInEitherOrder() {
+    func testAClickReportedTwiceCountsOnceHoweverFarApartTheReports() {
         var filter = TVArrowClickFilter()
+        filter.pressBegan(sign: 1, at: 10)
         XCTAssertTrue(filter.counts(.move, sign: 1, at: 10))
-        XCTAssertFalse(filter.counts(.press, sign: 1, at: 10.2))
-        XCTAssertTrue(filter.counts(.press, sign: 1, at: 11))
-        XCTAssertFalse(filter.counts(.move, sign: 1, at: 11.02))
+        filter.pressEnded(sign: 1, at: 10.5)
+        XCTAssertFalse(filter.counts(.tap, sign: 1, at: 10.5))
+
+        filter.pressBegan(sign: 1, at: 11)
+        filter.pressEnded(sign: 1, at: 11.1)
+        XCTAssertTrue(filter.counts(.tap, sign: 1, at: 11.1))
+        XCTAssertFalse(filter.counts(.move, sign: 1, at: 11.6), "A late move")
     }
 
-    func testQuickClicksReportedByOneHandlerAllCount() {
-        for source in [TVArrowClickFilter.Source.press, .move] {
-            var filter = TVArrowClickFilter()
-            for click in 0..<5 {
-                XCTAssertTrue(filter.counts(source, sign: 1, at: 10 + Double(click) * 0.1))
-            }
+    func testQuickClicksThroughDifferentHandlersAllCount() {
+        var filter = TVArrowClickFilter()
+        filter.pressBegan(sign: 1, at: 10)
+        XCTAssertTrue(filter.counts(.move, sign: 1, at: 10))
+        filter.pressEnded(sign: 1, at: 10.1)
+        filter.pressBegan(sign: 1, at: 10.25)
+        filter.pressEnded(sign: 1, at: 10.35)
+        XCTAssertTrue(filter.counts(.tap, sign: 1, at: 10.35))
+    }
+
+    func testMovesWithNoPressAllCount() {
+        var filter = TVArrowClickFilter()
+        for move in 0..<5 {
+            XCTAssertTrue(filter.counts(.move, sign: 1, at: 10 + Double(move) * 0.1))
         }
     }
 }
