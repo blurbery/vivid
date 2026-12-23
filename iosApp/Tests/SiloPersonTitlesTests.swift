@@ -1,7 +1,11 @@
 import Security
 import Synchronization
 import XCTest
+#if os(tvOS)
+@testable import VividTV
+#else
 @testable import Vivid
+#endif
 
 /// A person's titles past the first page, from the page's model through the
 /// request mapping to a stand-in server that refuses unknown query names as

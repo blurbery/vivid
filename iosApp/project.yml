@@ -145,6 +145,8 @@ targets:
       - path: Tests/ImageDataCoalescingTests.swift
       # The frozen Settings contract: Apple TV's keys, defaults and screens.
       - path: Tests/SettingsContractManifestTests.swift
+      # A person's titles past the first page on Silo, on Apple TV too.
+      - path: Tests/SiloPersonTitlesTests.swift
       # The Settings tree's row values, the Requests note and Apple TV's rail.
       - path: Tests/SettingsTreeTests.swift
       # Signed artwork links share one disk entry on Apple TV too.
