@@ -136,7 +136,8 @@ Retry never uses the player's clock then, because it can read zero or still belo
 When a load or replan fails for a reason other than playback itself, such as a server that can't be reached, the Retry screen and the Next Up notice use the app's ordinary error wording (`ErrorState`), through `PlaybackFailureText.describe`.
 A reason the server gives for refusing, such as a stream limit, shows in its own words unless it contains an address.
 The system's own error text never shows, because it can include the server's address.
-Diagnostics still read a short English reason, and the player's failure lines in the unified log carry a status, reason code or error domain and code instead of either text.
+Diagnostics still read a short English reason.
+In the unified log, a failed request carries its status, reason code or error domain and code, and a playback failure can keep its message when that names no address.
 An Emby, Jellyfin or other stream opened straight from a URL that ends early is opened again first, as described under [Dropped connections](#dropped-connections).
 
 Focused handler tests cover these boundaries with instrumented recovery calls.
