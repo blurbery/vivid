@@ -386,7 +386,7 @@ final class SimklSyncStore {
             signInMessage = nil
             return
         }
-        let wasEnded = waitsForSignIn
+        let wasEnded = state.signInEnded == true
         try endLocalSignIn(scope: scope)
         // Watches that waited for an ended sign-in go with it. A working
         // connection's unsent ones stay for the same account, as before.
@@ -482,10 +482,7 @@ final class SimklSyncStore {
         if state.pendingCompletions[contentID] == nil {
             state.pendingCompletions[contentID] = PendingCompletion(watchedAt: ISO8601DateFormatter().string(from: Date()))
         }
-        if waitsForSignIn, state.pendingCompletions.count > Self.endedQueueLimit {
-            let keep = state.pendingCompletions.sorted { $0.value.watchedAt > $1.value.watchedAt }.prefix(Self.endedQueueLimit)
-            state.pendingCompletions = Dictionary(uniqueKeysWithValues: keep.map { ($0.key, $0.value) })
-        }
+        if waitsForSignIn { trimEndedQueue() }
         do {
             try save()
             nextSync = min(nextSync, Date().addingTimeInterval(Self.changeDelay))
@@ -621,13 +618,23 @@ final class SimklSyncStore {
         localStatus = failure?.localizedDescription ?? String(localized: "Sync interrupted. It will try again later.")
     }
 
+    /// Keeps the latest watches waiting for an ended sign-in.
+    private func trimEndedQueue() {
+        guard state.pendingCompletions.count > Self.endedQueueLimit else { return }
+        let keep = state.pendingCompletions.sorted { $0.value.watchedAt > $1.value.watchedAt }.prefix(Self.endedQueueLimit)
+        state.pendingCompletions = Dictionary(uniqueKeysWithValues: keep.map { ($0.key, $0.value) })
+    }
+
     /// The grant can't be used any more. The checkpoint stays, so signing
     /// in to the same Simkl account carries on from it, and watches finished
     /// until then keep joining its queue.
     private func endSession(scope: String, reason: SimklFailure) {
         guard self.scope == scope else { return }
         // Without a known account there's no telling whose watches they'd be.
-        if state.accountID != 0 { state.signInEnded = true }
+        if state.accountID != 0 {
+            state.signInEnded = true
+            trimEndedQueue()
+        }
         try? save()
         _ = keychain.delete(Self.tokenKey(scope))
         tokens = nil
