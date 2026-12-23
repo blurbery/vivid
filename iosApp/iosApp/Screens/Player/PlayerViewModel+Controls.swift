@@ -79,12 +79,22 @@ extension PlayerViewModel {
         // so the controls would go while they're being read out.
         if isVoiceOverRunning() {
             hideControlsTask = nil
+            voiceOverHoldsControls = true
             return
         }
+        voiceOverHoldsControls = false
         #endif
         hideControlsTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: Self.autoHideSeconds * 1_000_000_000)
             guard !Task.isCancelled, let self, !self.isScrubbing, self.isPlaying else { return }
+            #if os(iOS)
+            // VoiceOver can turn on with no cover up to notice, as in
+            // Picture in Picture.
+            if self.isVoiceOverRunning() {
+                self.voiceOverHoldsControls = true
+                return
+            }
+            #endif
             withAnimation { self.setControlsVisible(false, cause: .autoHide) }
         }
     }
@@ -158,9 +168,10 @@ extension PlayerViewModel {
     /// half-folded iPhone Duo's deck never hides.
     func needsVoiceOverReveal(isHalfFolded: Bool) -> Bool {
         guard error == nil, !showControls else { return false }
-        // Waiting for the next episode's first picture, neither Next Up nor
-        // the deck is there, and a tap shows the close button.
-        if showNextUpScreen { return isNextUpTransitioning && isLoading }
+        // Until the next episode's first picture, neither Next Up nor the
+        // deck is there, only the hidden close button. The engine can clear
+        // `isLoading` before that picture, so it isn't part of this.
+        if showNextUpScreen { return isNextUpTransitioning }
         return !isHalfFolded
     }
 
@@ -170,24 +181,29 @@ extension PlayerViewModel {
         toggleControls(cause: isLoading ? .loadingTap : .videoTap)
     }
 
-    /// VoiceOver's escape gesture on the player itself: closes it, unless a
-    /// popover or the AirPlay route sheet is open, which has to go first.
-    /// Returns whether it closed.
+    /// VoiceOver's escape gesture on the player itself. From inside an
+    /// open popover or sheet the gesture stays in that presentation and
+    /// never gets here, so this doesn't ask `touchControlsPinned`: Next Up
+    /// can leave that set after removing the popover, which would block
+    /// Escape.
+    /// Returns whether it closed the player.
     @discardableResult
     func voiceOverEscaped(close: () -> Void) -> Bool {
-        guard isVoiceOverRunning(), !touchControlsPinned else { return false }
+        guard isVoiceOverRunning() else { return false }
         close()
         return true
     }
 
-    /// VoiceOver turned on or off. Controls already showing stay up from
-    /// then on, or start the auto-hide again.
+    /// VoiceOver turned on or off, or may have while no cover was up.
+    /// Controls already showing stay up from then on. With it off, the
+    /// auto-hide starts again only if VoiceOver was what held it back.
     func voiceOverStatusChanged() {
         guard showControls else { return }
         if isVoiceOverRunning() {
             hideControlsTask?.cancel()
             hideControlsTask = nil
-        } else {
+            voiceOverHoldsControls = true
+        } else if voiceOverHoldsControls {
             scheduleHideControls()
         }
     }

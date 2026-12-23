@@ -64,6 +64,38 @@ final class MobilePlayerVoiceOverTests: XCTestCase {
         XCTAssertNil(model.hideControlsTask)
     }
 
+    /// A restored Picture in Picture cover always asks, and VoiceOver may
+    /// never have been on.
+    func testCheckingVoiceOverLeavesControlsItNeverHeldAlone() throws {
+        let model = makeModel(voiceOver: false)
+        model.scheduleHideControls()
+        let timer = try XCTUnwrap(model.hideControlsTask)
+        model.voiceOverStatusChanged()
+        XCTAssertEqual(model.hideControlsTask, timer)
+        XCTAssertFalse(timer.isCancelled)
+
+        let shown = makeModel(voiceOver: false)
+        shown.setControlsVisible(true, cause: .other)
+        shown.voiceOverStatusChanged()
+        XCTAssertNil(shown.hideControlsTask)
+    }
+
+    func testATimerThatEndsAfterVoiceOverTurnedOnKeepsTheControls() async throws {
+        let model = makeModel(voiceOver: false)
+        model.isPlaying = true
+        model.scheduleHideControls()
+        let timer = try XCTUnwrap(model.hideControlsTask)
+
+        // Turned on with no cover up to say so.
+        model.isVoiceOverRunning = { true }
+        await timer.value
+        XCTAssertTrue(model.showControls)
+
+        model.isVoiceOverRunning = { false }
+        model.voiceOverStatusChanged()
+        XCTAssertNotEqual(model.hideControlsTask, timer)
+    }
+
     func testAChangeInVoiceOverNeverShowsHiddenControls() {
         for running in [true, false] {
             let model = makeModel(voiceOver: running)
@@ -102,6 +134,17 @@ final class MobilePlayerVoiceOverTests: XCTestCase {
         XCTAssertFalse(model.needsVoiceOverReveal(isHalfFolded: false))
         XCTAssertFalse(model.needsVoiceOverReveal(isHalfFolded: true))
 
+        // Waiting for the next episode's first picture, before and after the
+        // engine clears `isLoading`.
+        model.isNextUpTransitioning = true
+        for loading in [true, false] {
+            for halfFolded in [true, false] {
+                model.isLoading = loading
+                XCTAssertTrue(model.needsVoiceOverReveal(isHalfFolded: halfFolded))
+            }
+        }
+
+        model.isNextUpTransitioning = false
         model.showNextUpScreen = false
         model.error = "Failed"
         XCTAssertFalse(model.needsVoiceOverReveal(isHalfFolded: false))
@@ -109,15 +152,15 @@ final class MobilePlayerVoiceOverTests: XCTestCase {
 
     // MARK: Escape
 
-    func testEscapeClosesThePlayerUnlessSomethingIsOpenOverIt() {
+    func testEscapeClosesThePlayerEvenWithAStalePin() {
         let model = makeModel(voiceOver: true)
         var closes = 0
         XCTAssertTrue(model.voiceOverEscaped { closes += 1 })
         XCTAssertEqual(closes, 1)
 
         model.pinControlsVisible()
-        XCTAssertFalse(model.voiceOverEscaped { closes += 1 })
-        XCTAssertEqual(closes, 1)
+        XCTAssertTrue(model.voiceOverEscaped { closes += 1 })
+        XCTAssertEqual(closes, 2)
     }
 
     func testEscapeDoesNothingWithVoiceOverOff() {

@@ -687,6 +687,9 @@ class PlayerViewModel {
     /// Asked each time, as VoiceOver can turn on or off mid-title. Tests
     /// replace it.
     @ObservationIgnored var isVoiceOverRunning: @MainActor () -> Bool = { UIAccessibility.isVoiceOverRunning }
+    /// VoiceOver, rather than the viewer or a pin, is why the controls have
+    /// no auto-hide.
+    @ObservationIgnored var voiceOverHoldsControls = false
     #endif
     var noticeDismissTask: Task<Void, Never>?
     var remoteDismissTask: Task<Void, Never>?

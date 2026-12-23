@@ -23,6 +23,8 @@ extension PlayerView {
         if let resumed = PlayerPresentationRestoration.consumeAdoption(presentationID: presentationID) {
             player = resumed
             attachMobilePresentation(to: resumed)
+            // VoiceOver may have turned on or off while the cover was gone.
+            resumed.voiceOverStatusChanged()
             // A server Stop or Terminate that arrived during the restore set
             // its token before this cover could observe it.
             if resumed.remoteDismissToken != nil { closePlayer() }
