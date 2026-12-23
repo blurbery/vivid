@@ -50,6 +50,8 @@ An address that already starts with the base path is used as sent, so the base p
 This follows Jellyfin's source; it hasn't been played against a live server behind a base path.
 The signed-in account's requests report whether they got a reply to Vivid's [connection state](../server-connections.md#connection-state-and-retries), which probes `/System/Info/Public`, and a GET that loses its connection or fails its name lookup is sent once more; neither has been checked against a live Jellyfin server going down.
 For a server with [extra addresses](../server-connections.md#extra-server-addresses), an account request to the address in use that gets no reply has Vivid ask that address again and move to another that answers as the same server; the check reads `/System/Info/Public` without following redirects.
+Jellyfin answers 401 when the user can't see the library or collection a listing asks for (`ItemsController.GetItems`, read in its 10.11.6 source).
+Vivid shows "No access" for that and keeps the sign-in: a 401 ends the session only once Jellyfin has [confirmed it](../server-connections.md#refused-requests-on-emby-and-jellyfin).
 
 ### Quick Connect
 
@@ -209,7 +211,7 @@ blurbery checked the receiver session against a Jellyfin server with an Apple TV
 
 When playback loads, Vivid requests `GET /MediaSegments/{mediaSourceId}` (Jellyfin 10.10 and later) for each media source, in parallel and capped at two seconds.
 An older server, an error or a slow reply leaves that source without server markers and never fails playback.
-A refusal of this optional request, even a 401, never signs anyone out; only the main requests do that.
+A refusal of this optional request, even a 401, never signs anyone out; only the main requests can, once Jellyfin has [confirmed it](../server-connections.md#refused-requests-on-emby-and-jellyfin).
 `Intro`, `Outro` (credits) and `Recap` segments become the file's skip markers: the earliest valid segment of each kind is used, converted from ticks to seconds.
 Plugins that write media segments, such as Intro Skipper, are picked up this way.
 While the Intro & Credit Skipper is on, these fill only the kinds TheIntroDB and IntroDB lack; while it is off, they are used alone.
@@ -364,7 +366,7 @@ The report carries no `PlaySessionId`, so it can't end a transcode, and no `Medi
 Jellyfin records the sync time as the last played date when it keeps a position or marks the title played, logs the stop in its activity log and notifies plugins such as webhooks, and a report for an item it no longer has changes nothing and is accepted, so partial progress for it leaves the queue.
 Offline completion still follows with the separate watched write, which keeps its queue entry until that write succeeds; retries repeat only the watched write, not a stop Jellyfin has acknowledged once Vivid has saved that acknowledgement.
 A stop whose answer never arrived, or whose acknowledgement wasn't saved before the app closed, stays queued and can be sent again.
-A stop Jellyfin refuses outright for another reason (a 4xx other than 401, 408 or 429) is reported back as an error, so it doesn't hold up the rest of the queue and leaves it after the usual retries, unless the item was watched to the end.
+A stop Jellyfin refuses outright for another reason (a 4xx other than 401, 408 or 429, or a 401 while the sign-in still works) is reported back as an error, so it doesn't hold up the rest of the queue and leaves it after the usual retries, unless the item was watched to the end.
 Offline progress still waiting to be sent keeps its local state, and marking an item unwatched on the server clears it on the device.
 The stop report's request shape is covered by a provider test; it hasn't been checked against a live Jellyfin server.
 Series monitoring runs on the device, as described in [the playback architecture](../playback/architecture.md#series-monitoring-on-emby-and-jellyfin), because Jellyfin keeps no download records for Vivid to subscribe to.

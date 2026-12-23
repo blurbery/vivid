@@ -166,6 +166,8 @@ struct JellyfinConnection: Sendable {
     let userID: String?
     let identity: CapturedOrdinaryRequestAuth?
     var sessionOverride: URLSession? = nil
+    /// Confirms a 401 before the sign-in is ended. Replaced in tests.
+    var signInCheck: NativeSignInCheck = .shared
 
     /// The active Jellyfin account. Throws `signInRequired` without one.
     static func current() async throws -> Self {
@@ -195,7 +197,7 @@ struct JellyfinConnection: Sendable {
     func validate() async throws {
         try Task.checkCancellation()
         if let identity,
-           await TokenStore.shared.currentOrdinaryRequestAuth(matchingIdentityOf: identity) != identity {
+           await signInCheck.tokenStore.currentOrdinaryRequestAuth(matchingIdentityOf: identity) != identity {
             throw HTTPError.requestIdentityChanged
         }
     }
@@ -401,21 +403,46 @@ struct JellyfinConnection: Sendable {
         return (try? await roundTrip(request, retries: false).1) is HTTPURLResponse
     }
 
-    /// A 401 retires this sign-in's token (posting the session expiry once)
-    /// and throws `signInRequired`; any other non-2xx throws `HTTPError.http`
-    /// without a body.
+    /// What a 401 means for the request that got it. Jellyfin also sends one
+    /// for a library or collection the user can't see, so the sign-in is
+    /// ended only once `NativeSignInCheck` has confirmed it: a sign-in the
+    /// server still accepts makes this a refusal of the one request, and an
+    /// unclear answer counts as not reaching the server. A connection with no
+    /// captured sign-in has nothing to end, so its 401 is a refused sign-in.
+    private func refusal() async throws -> any Error {
+        guard let subject = signInSubject() else { return JellyfinError.signInRequired }
+        let verdict = await signInCheck.verdict(for: subject)
+        try Task.checkCancellation()
+        if verdict == .expired { return JellyfinError.signInRequired }
+        try await validate()
+        switch verdict {
+        case .accepted, .restricted: return HTTPError.http(statusCode: 403, body: nil)
+        case .expired, .unconfirmed, .superseded, nil: return URLError(.cannotConnectToHost)
+        }
+    }
+
+    /// This connection's sign-in as `NativeSignInCheck` asks about it.
+    private func signInSubject() -> NativeSignInSubject? {
+        guard let identity, let userID, let id = try? Self.id(userID),
+              let url = try? Self.url(serverURL: serverURL, path: "/Users/\(id)") else { return nil }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: ServerAddressProbe.timeout)
+        for (field, value) in headers { request.setValue(value, forHTTPHeaderField: field) }
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        return NativeSignInSubject(provider: .jellyfin, auth: identity, userID: userID, accountRequest: request,
+                                   session: sessionOverride ?? Self.session, identitySession: sessionOverride)
+    }
+
+    /// A 401 throws what ``refusal()`` makes of it, which retires this
+    /// sign-in's token (posting the session expiry once) only when the server
+    /// confirms it; any other non-2xx throws `HTTPError.http` without a body.
     private func handle(_ result: (Data, HTTPURLResponse)) async throws -> Data {
         let (data, response) = result
         switch response.statusCode {
         case 200..<300:
+            if let identity { signInCheck.requestAccepted(identity.account, subject: signInSubject) }
             return data
         case 401:
-            if let identity,
-               let event = await TokenStore.shared.invalidateNativeToken(identity),
-               await TokenStore.shared.shouldConsumeSessionExpiryEvent(event) {
-                await MainActor.run { NotificationCenter.default.post(name: .vividSessionExpired, object: event) }
-            }
-            throw JellyfinError.signInRequired
+            throw try await refusal()
         default:
             throw HTTPError.http(statusCode: response.statusCode, body: nil)
         }

@@ -16,6 +16,8 @@ enum LoginPreparationFailure: Equatable {
     case noPrimaryProfile
     /// A household member's saved profile whose Silo profile is gone.
     case profileUnavailable
+    /// Emby's parental controls don't let the account in right now.
+    case accountRestricted
     case unknown
 
     static func classify(_ error: Error, enteredPIN: Bool) -> LoginPreparationFailure {
@@ -37,6 +39,7 @@ enum LoginPreparationFailure: Equatable {
             default: return .unknown
             }
         }
+        if case EmbyError.accountRestricted = error { return .accountRestricted }
         if enteredPIN, case ProfileTransitionError.missingPINProof = error { return .wrongPIN }
         if case HTTPError.decodingFailed = error { return .unexpectedResponse }
         if case HTTPError.invalidResponse = error { return .unexpectedResponse }
@@ -76,7 +79,7 @@ enum LoginPreparationFailure: Equatable {
         case .unexpectedResponse: String(localized: "Unexpected server response")
         case .noPrimaryProfile: String(localized: "No primary profile")
         case .profileUnavailable: String(localized: "This profile isn’t available")
-        case .unknown: String(localized: "Couldn’t open your profile")
+        case .accountRestricted, .unknown: String(localized: "Couldn’t open your profile")
         }
     }
 
@@ -100,6 +103,8 @@ enum LoginPreparationFailure: Equatable {
             String(localized: "Set a primary profile for this account on your server, then try again.")
         case .profileUnavailable:
             String(localized: "It may have been removed from your server. Try again, or go back and remove this profile from Vivid.")
+        case .accountRestricted:
+            String(localized: "This account can’t be used right now. Your server limits when it can be used.")
         case .unknown:
             String(localized: "Something went wrong while preparing your profile. Try again, or go back and sign in to a different server.")
         }
@@ -114,7 +119,7 @@ enum LoginPreparationFailure: Equatable {
         case .serverError, .unexpectedResponse: "exclamationmark.triangle"
         case .noPrimaryProfile: "person.crop.circle.badge.questionmark"
         case .profileUnavailable: "person.crop.circle.badge.xmark"
-        case .unknown: "exclamationmark.circle"
+        case .accountRestricted, .unknown: "exclamationmark.circle"
         }
     }
 

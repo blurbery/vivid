@@ -424,6 +424,7 @@ extension EmbyAdapter {
             if error is CancellationError || (error as? URLError)?.code == .cancelled { throw error }
             if case HTTPError.requestIdentityChanged = error { throw error }
             if case EmbyError.signInRequired = error { throw error }
+            if case EmbyError.accountRestricted = error { throw error }
             return sections
         }
     }

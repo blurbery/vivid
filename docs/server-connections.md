@@ -408,6 +408,8 @@ Typed without a scheme, HTTPS is tried first and, for a local address, plain HTT
 The address is saved in the form that answered.
 Vivid checks it's the same server by the identity the server reports: Silo's `server_id` from `/api/v2/system/identity`, or the `Id` Emby and Jellyfin report from `/System/Info/Public`.
 That identity is learnt from the main address and saved with the server, and another device's copy never replaces it.
+For Emby and Jellyfin, servers with one address included, Vivid also reads it once per sign-in each time it runs, after the first request the server accepts.
+A saved identity that no longer matches, as after the server was set up again, is replaced only when the server reporting the new one accepts the account's own sign-in.
 Once it's known, an address is used only while it reports that same identity: one that reports a different identity, or none, is refused when it's added and never used afterwards, since it could be another device at the same local address on a different network.
 A Silo server too old to report an identity at any address is accepted once its main address answers its health check.
 Until a server's identity is known, a main address that doesn't answer proves nothing, so no other address is used or added: adding one then asks you to try again while the main address is reachable.
@@ -434,7 +436,7 @@ Checks of the server in use run one at a time, and one asked for while another r
 Moving pauses requests briefly and cancels any still in flight, as switching servers does, but keeps every cache, because it's the same server.
 A Silo playback session that carries on at the new address also keeps its progress count, so Silo goes on saving the position.
 Removing the address in use moves requests to the main address at once, then to whichever address answers.
-A server with only its main address is never checked, so it behaves exactly as before.
+A server with only its main address has nothing to choose between, so its address is never checked this way.
 
 Artwork saved while another address was in use (on Home and in Apple TV's caches) is fetched through the address in use instead, and so are downloads' saved subtitle links, as long as the address they were saved under is still one of the server's.
 Artwork and subtitle links saved under an address that has since been removed are still moved until Vivid next starts; after that they aren't, and may not load.
@@ -468,6 +470,21 @@ Requests made before sign-in or to another saved server, token refresh, artwork,
 A request that got no reply shows one of four messages in the error panel: the device is offline, the server can't be reached, a secure connection couldn't be made (TLS or its certificate), or the server took too long to respond.
 Emby and Jellyfin failures show the same messages as Silo's.
 A 403 shows "No access" with Try Again, or Go Back where the page can't retry; "Session expired" and Sign In Again are kept for a 401.
+
+### Refused requests on Emby and Jellyfin
+
+A 401 from Emby or Jellyfin doesn't prove the sign-in has ended: Jellyfin sends one for a library or collection the user can't see, and another server at the same local address on a different network, or a sign-in proxy, sends one for any token.
+So before ending a session Vivid asks the address for its public identity without credentials, then asks for the account's own user (`GET /Users/{id}`) once, then for the identity again ([NativeSignInCheck](../iosApp/iosApp/Networking/NativeSignInCheck.swift)).
+The session ends only when the saved server answered both times, it refused the account's own request too, and that sign-in is still the active one.
+If the account's request works, the first request counts as a 403 ("No access") and the sign-in stays.
+If the address reports another server, doesn't answer or answers unclearly, the sign-in stays, the page says the server can't be reached, and a server with extra addresses has them checked again.
+The account's request, which carries the token, goes only to an address that has just reported the saved server's identity.
+A server whose identity was never saved counts as the same one only if it is the same type and reports the server name Vivid saved; otherwise the sign-in stays, because nothing tells it from another server.
+Requests refused together share one check, which takes at most ten seconds, and an answer that keeps the sign-in is used for up to five seconds more, so a page of refused requests doesn't ask again for each.
+A server set up again at the same address reports a new identity, so its old sign-in stays and the page says the server can't be reached until you sign in to it again.
+Emby's parental controls refuse an account outside its allowed hours with a 401 marked `X-Application-Error-Code: ParentalControl`; the sign-in stays and the page says the account can't be used right now.
+A 401 to a sign-in itself, such as a wrong password, isn't checked and reads as before.
+`NativeSignInCheckTests` covers these with simulated responses; no live server, proxy or access schedule has been tested.
 
 ### Silo direct connections
 
@@ -539,6 +556,7 @@ Access and refresh tokens are captured together with the matching viewing-profil
 A server can still revoke or expire a session, in which case fresh authentication may be necessary.
 When Silo refuses a token refresh, Vivid sends the same refresh again after three seconds and again after six before treating the session as expired, so a server that briefly refuses a valid session (for example while its database restarts) does not sign the account out.
 Other requests that hit a 401 during that wait share the same refresh, and a 429, 5xx or network failure on a retry keeps the session as before.
+Emby and Jellyfin have no refresh, so Vivid [confirms a refusal](#refused-requests-on-emby-and-jellyfin) before it ends their session.
 When a session does expire, with any provider, the saved-account selector opens straight away with that account marked as needing sign-in.
 Vivid doesn't restore the refused session by itself after that, including on relaunch; only a newer sign-in for that account arriving from another device through iCloud brings it back without a password.
 The expiry isn't pushed to other devices, although an account update that hasn't uploaded yet can still carry the signed-out state with it.

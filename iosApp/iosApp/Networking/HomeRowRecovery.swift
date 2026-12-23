@@ -56,6 +56,7 @@ enum HomeRowRecovery {
     static func failsHome(_ error: Error) -> Bool {
         if error is CancellationError || error is URLError { return true }
         if case EmbyError.signInRequired = error { return true }
+        if case EmbyError.accountRestricted = error { return true }
         if case JellyfinError.signInRequired = error { return true }
         guard let http = error as? HTTPError else { return false }
         switch http {

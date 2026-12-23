@@ -382,6 +382,8 @@ targets:
       # plain HTTP redirect guard.
       - path: Tests/ServerAddressCandidatesTests.swift
       - path: Tests/ServerAlternateAddressTests.swift
+      # A refused Emby or Jellyfin request, confirmed before it ends the sign-in.
+      - path: Tests/NativeSignInCheckTests.swift
       # Silo progress keeps saving after a move to another address.
       - path: Tests/SiloProgressAddressChangeTests.swift
       # Server registry isolation: saves on main, snapshots and their saved

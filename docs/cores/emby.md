@@ -63,6 +63,9 @@ A reply without a product name is accepted as before, so a real Emby server is n
 This is covered by `ServerTypeDetectionTests` and hasn't been checked against a live server.
 An explicitly entered HTTPS address keeps HTTPS during Emby discovery.
 Saved sessions retain the native Emby user ID.
+A 401 ends the session only once Emby has [confirmed it](../server-connections.md#refused-requests-on-emby-and-jellyfin).
+Outside the hours an account's access schedule allows, Emby [documents](https://dev.emby.media/doc/restapi/Parental-Control.html) a 401 with `X-Application-Error-Code: ParentalControl`: Vivid keeps the sign-in and shows "This account can’t be used right now. Your server limits when it can be used." where the error would appear.
+That the same token works again once the schedule allows it hasn't been checked against a live Emby server.
 The current user's details come from `/Users/{userId}`, and its `Policy.IsAdministrator` becomes the Admin or User shown on the profile in Settings.
 
 The library list carries each library's own image: when the server's view for a library reports a `Primary` image tag, Vivid passes that image along with the library.
@@ -324,7 +327,7 @@ The report carries no `PlaySessionId`, so it can't end a transcode, and no `Medi
 Emby's own apps have reported offline plays through its sync service (`/Sync/OfflineActions`), which in Emby's last open-source server ran the same resume calculation and kept the original play time; Vivid doesn't use it because it belongs to Emby's Downloads and Sync feature and couldn't be confirmed to work without Emby Premiere.
 Offline completion still follows with the separate watched write; if that fails, retries repeat only the watched write, not a stop Emby has acknowledged once Vivid has saved that acknowledgement.
 A stop whose answer never arrived, or whose acknowledgement wasn't saved before the app closed, stays queued and can be sent again.
-A stop Emby refuses outright (a 4xx other than 401, 408 or 429) is reported back as an error, so it doesn't hold up the rest of the queue and leaves it after the usual retries, unless the item was watched to the end.
+A stop Emby refuses outright (a 4xx other than 401, 408 or 429, or a 401 while the sign-in still works) is reported back as an error, so it doesn't hold up the rest of the queue and leaves it after the usual retries, unless the item was watched to the end.
 Offline progress still waiting to be sent keeps its local state, and marking an item unwatched on the server clears it on the device.
 On Emby, Settings > Downloads > New Series Downloads sets the defaults for Episodes to Keep, Delete Watched Episodes and Storage Limit.
 These defaults apply to series you start downloading from then on.

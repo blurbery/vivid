@@ -84139,6 +84139,41 @@
         }
       }
     },
+    "This account can’t be used right now. Your server limits when it can be used." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Account kann gerade nicht verwendet werden. Dein Server legt fest, wann er verwendet werden kann."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta cuenta no se puede usar en este momento. Tu servidor limita cuándo se puede usar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce compte ne peut pas être utilisé pour le moment. Votre serveur limite les moments où il peut être utilisé."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このアカウントは現在使用できません。使用できる時間がサーバで制限されています。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此账户目前无法使用。你的服务器限制了它的可用时间。"
+          }
+        }
+      }
+    },
     "This batch is synced. More watchlist changes remain for the next check." : {
       "extractionState" : "manual",
       "localizations" : {

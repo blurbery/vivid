@@ -1046,10 +1046,13 @@ final class ServerRegistry {
     }
 
     /// Saves the identity a server reported at its main address, when it
-    /// isn't known yet. It never replaces one already saved.
-    func learnRemoteServerID(_ remoteServerID: String, forServerID id: String) {
-        guard let index = entries.firstIndex(where: { $0.id == id }),
-              entries[index].remoteServerID == nil, !remoteServerID.isEmpty else { return }
+    /// isn't known yet. It replaces one already saved only with
+    /// `replacingSaved`, for a server that has just accepted the account's
+    /// own sign-in while reporting the new one.
+    func learnRemoteServerID(_ remoteServerID: String, forServerID id: String, replacingSaved: Bool = false) {
+        guard let index = entries.firstIndex(where: { $0.id == id }), !remoteServerID.isEmpty,
+              entries[index].remoteServerID == nil || (replacingSaved && entries[index].remoteServerID != remoteServerID)
+        else { return }
         let previousEntries = entries
         entries[index].remoteServerID = remoteServerID
         if !persist() {
