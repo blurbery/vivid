@@ -64,6 +64,8 @@ Without a logo, or until it has loaded, the name shows as text, and when the cat
 Before EOF the countdown follows remaining media time, except when the credits opened Next Up, where it is the fixed ten-second count.
 A [playback hold](../cores/player-engine.md#interruptions-and-lost-headphones) stops automatic advancement.
 The remaining-time count follows playback again after Play.
+Pausing during the credits, from the player, the Lock Screen, Picture in Picture or a Prism group, keeps the ten-second count where it is, and Play lets it continue; buffering doesn't stop it.
+After the end the count runs whether or not anything is playing.
 The fixed timer during credits or after the end stops even if a call begins and ends between ticks.
 Ending the hold or finding the next episode late cannot restart the postroll timer.
 The viewer can turn autoplay back on after the hold, choose Play Now or return with Keep Watching.
@@ -645,6 +647,8 @@ While the toggle is on, every streamed episode with season and episode numbers a
 While it is off, no public lookup is made and only the server's markers are used.
 Silo supplies the selected file's intro, credits and recap, Jellyfin its media segments (intro, credits and recap) and Emby its chapter markers (intro and credits).
 Separate automatic-skip settings control automatic skipping whichever source supplied the markers, and valid ranges supply manual prompts, except for credits that open Next Up (see above), which get neither an automatic skip nor, on Apple TV, a Skip Credits prompt.
+No automatic skip happens while the viewer has paused, is scrubbing, is choosing a time on Apple TV or is holding to seek.
+The intro and recap countdown stops then, leaving the manual Skip button, and starts again from five once playback carries on inside the marker.
 On iOS, prompts stay hidden while playback is loading or buffering.
 
 TheIntroDB requests prefer the series TMDb ID and fall back to IMDb; IntroDB requests use the series IMDb ID and episode numbering.

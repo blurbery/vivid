@@ -204,13 +204,23 @@ extension PlayerViewModel {
         !VividPlaybackHold.shared.permitsPlay(.automatic)
     }
 
+    /// True while the viewer has paused, or is scrubbing, choosing a time or
+    /// holding to seek. An automatic skip would then move a paused picture or
+    /// drop the time being chosen, so it is put off as during a hold. This
+    /// reads the play intent, as buffering isn't a pause.
+    private var viewerDefersAutomaticSkips: Bool {
+        !vividPlaybackController.shouldPlayWhenReady || isScrubbing || isHoldSeeking
+    }
+
     /// Starts the intro (or recap) countdown on entering its range, and
-    /// cancels it on leaving, or when a playback hold begins.
+    /// cancels it on leaving, when a playback hold begins, or when the
+    /// viewer pauses or starts choosing a time.
     func autoSkipIntroIfNeeded(at time: Double) {
         guard !suppressHandoffProgress, settings.autoSkipIntro,
               !isLoading,
               !hasReachedEndOfFile,
               !playbackHoldDefersAutomaticSkips,
+              !viewerDefersAutomaticSkips,
               let introRange = activeIntroSkipRange,
               let key = currentIntroSkipKey(for: introRange) else {
             cancelPendingIntroAutoSkip()
@@ -254,9 +264,11 @@ extension PlayerViewModel {
             var remaining = Self.introAutoSkipCountdownDefaultSeconds
             while remaining > 0 {
                 guard let self, !Task.isCancelled, self.pendingAutoSkipIntroKey == key else { return }
-                // A hold that began during the count ends it without a
-                // skip. The next time report in the range starts it again.
+                // A hold, a pause or a scrub that began during the count
+                // ends it without a skip. The next time report in the range
+                // starts it again once playback carries on.
                 guard !self.playbackHoldDefersAutomaticSkips,
+                      !self.viewerDefersAutomaticSkips,
                       VividPlaybackHold.shared.generation == holdGeneration else {
                     self.cancelPendingIntroAutoSkip()
                     return
@@ -272,6 +284,7 @@ extension PlayerViewModel {
                   !self.isLoading,
                   !self.hasReachedEndOfFile,
                   !self.playbackHoldDefersAutomaticSkips,
+                  !self.viewerDefersAutomaticSkips,
                   VividPlaybackHold.shared.generation == holdGeneration,
                   self.pendingAutoSkipIntroKey == key,
                   self.autoSkipIntroCancelledKey != key,
@@ -310,9 +323,10 @@ extension PlayerViewModel {
         // resume inside them gets here first). This runs again on the next
         // time report.
         guard !isLoadingNextUpEpisode else { return }
-        // Put off during a playback hold, before the marker is latched, so
-        // the first time report after the viewer plays again skips.
-        guard !playbackHoldDefersAutomaticSkips else { return }
+        // Put off during a playback hold, a pause or a scrub, before the
+        // marker is latched, so the first time report in the range once
+        // playback carries on skips.
+        guard !playbackHoldDefersAutomaticSkips, !viewerDefersAutomaticSkips else { return }
         let key = creditsRange.flatMap(currentCreditsSkipKey(for:))
         guard let target = CreditsAutoSkipPolicy.target(
             enabled: settings.autoSkipCredits,

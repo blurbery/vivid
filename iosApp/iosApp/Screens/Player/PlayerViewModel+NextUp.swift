@@ -569,7 +569,8 @@ extension PlayerViewModel {
     }
 
     /// Before the end the countdown follows the time left in the episode.
-    /// After it, a ten-second countdown runs. None runs while the sleep timer
+    /// After it, or over credits that opened Next Up, a ten-second countdown
+    /// runs, waiting while the credits are paused. None runs while the sleep timer
     /// is waiting for the end of the episode, during a playback hold, or when
     /// an episode in between is missing.
     func startNextUpCountdownIfNeeded() {
@@ -614,6 +615,11 @@ extension PlayerViewModel {
                     self.cancelNextUpCountdown()
                     return
                 }
+                // Over the credits, a pause from any control keeps the
+                // count where it is until playback is asked for again. Once
+                // the video has ended nothing is playing, so it runs on.
+                guard self.nextUpScreenVideoEnded
+                    || self.vividPlaybackController.shouldPlayWhenReady else { continue }
                 remaining -= 1
                 self.nextUpCountdownSeconds = remaining
             }

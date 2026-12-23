@@ -192,6 +192,7 @@ targets:
       - path: Tests/MediaServicesResetTests.swift
       # Next Up, cinema intros, skips and server commands during that hold.
       - path: Tests/NextUpHoldTests.swift
+      - path: Tests/AutomaticSkipPauseTests.swift
       # Next Up over a missing episode: no countdown and no autoplay.
       - path: Tests/NextUpMissingEpisodeTests.swift
       # Silo's own list of missing episodes, which Next Up reads on Apple TV too.
