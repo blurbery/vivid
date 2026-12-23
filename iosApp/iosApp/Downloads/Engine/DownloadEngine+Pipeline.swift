@@ -242,6 +242,15 @@ extension DownloadManager {
             runQueue()
             return
         }
+        // A reopened download's own transfer was refused, so it's back to
+        // waiting for Retry.
+        guard record.lastError != DownloadRecord.uncheckedConflict else {
+            record.localStatus = .failed
+            file.records[id] = record
+            persist()
+            runQueue()
+            return
+        }
         guard record.retryCount < 4 else {
             record.localStatus = .failed
             record.lastError = "http_409"

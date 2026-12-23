@@ -173,6 +173,14 @@ struct DownloadRecord: Codable, Identifiable, Hashable, Sendable {
         }
     }
 
+    /// The server has a newer revision. A reopened download still waits for
+    /// Retry.
+    mutating func startOver(as status: LocalDownloadStatus) {
+        let waits = lastError == Self.uncheckedConflict
+        localStatus = waits ? .failed : status
+        lastError = waits ? Self.uncheckedConflict : nil
+    }
+
     /// The system no longer has this download's transfer.
     mutating func transferLost() {
         localStatus = lastError == Self.uncheckedConflict ? .failed : .queued
