@@ -1139,8 +1139,19 @@ final class VividPlaybackController {
     /// the play intent follows them, a Play still waiting can't win over the
     /// window's Pause, and the window's Play ends a hold, asks for the audio
     /// session and plays at the speed last asked for.
+    ///
+    /// Leaving the app with Background Playback off pauses through here too.
+    /// While an AirPlay receiver is still being tried, that pause is only
+    /// Lucid's: the receiver starts playing, as the viewer asked. There's no
+    /// Picture in Picture window then, so its Pause can't be mistaken for it.
     private func windowTransportRequested(playing: Bool) {
-        if playing { play(endingHoldBy: "window_play") } else { pause() }
+        if playing {
+            play(endingHoldBy: "window_play")
+        } else if airPlayHandOffOwnsOutputRoute, !isAirPlayHandOffEngaged, !engine.pictureInPictureActive {
+            engine.pause()
+        } else {
+            pause()
+        }
     }
 
     #if os(iOS) || os(tvOS)
@@ -1580,6 +1591,11 @@ final class VividPlaybackController {
     }
 
     #if DEBUG
+    /// A receiver route is being tried and nothing has been handed over yet.
+    func debugTryAirPlayReceiver() {
+        _ = handOffPolicy.handle(.airPlayRouteAppeared(route: "test"))
+    }
+
     func debugAirPlayVideoSignal(_ signal: AirPlayVideoHandOff.Signal) {
         airPlayVideoSignal(signal)
     }

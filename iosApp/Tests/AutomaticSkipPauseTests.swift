@@ -182,6 +182,19 @@ final class AutomaticSkipPauseTests: XCTestCase {
         XCTAssertTrue(controller.shouldPlayWhenReady)
         XCTAssertFalse(controller.engine.debugWantsPlay)
     }
+
+    /// Choosing a receiver and leaving straight away still plays there.
+    func testLeavingTheAppWhileAReceiverIsTriedKeepsThePlayIntent() throws {
+        let controller = try fixture(position: 1_200).model.vividPlaybackController
+        controller.engine.backgroundPlaybackEnabled = false
+        controller.engine.debugMarkSessionReady()
+        controller.debugTryAirPlayReceiver()
+        XCTAssertTrue(controller.airPlayHandOffOwnsOutputRoute)
+        XCTAssertFalse(controller.isAirPlayHandOffEngaged)
+        controller.engine.pauseForBackground()
+        XCTAssertTrue(controller.shouldPlayWhenReady)
+        XCTAssertFalse(controller.engine.debugWantsPlay)
+    }
     #endif
 
     func testBufferingDoesNotStopTheCreditsCount() async throws {
