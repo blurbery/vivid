@@ -255,6 +255,7 @@ func apiReady(h int64, timeoutMS int32) (ok int32) {
 		return 0
 	}
 	began := time.Now()
+	s.checkGateway()
 	if s.gatewayDown.Load() {
 		return 0 // a direct path is no use without the gateway; gateway_closed is the session's error
 	}
@@ -320,6 +321,7 @@ func apiNetworkChanged(h int64) {
 	if s == nil {
 		return
 	}
+	s.checkGateway()
 	s.networkChanges.Add(1)
 	s.d.emit(event{Type: evNetworkChanged})
 	if s.b.closeIdle != nil {
@@ -543,6 +545,7 @@ func apiStatus(h int64) (out string) {
 	if s == nil {
 		return "{}"
 	}
+	s.checkGateway()
 	b, err := json.Marshal(s.status())
 	if err != nil {
 		panic(errors.New("status: " + err.Error()))

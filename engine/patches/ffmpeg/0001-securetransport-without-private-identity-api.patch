@@ -8,7 +8,7 @@ SecIdentityCreate, neither of which iOS or tvOS apps can use. Compile the
 client-certificate path out when PEM import is unavailable, so the Secure
 Transport backend has no private API reference. Server certificates are
 still checked against the system trust store when verification is on.
-Applies to FFmpeg n8.0.1.
+Applies to FFmpeg n8.0.4.
 ---
 diff --git a/libavformat/tls_securetransport.c b/libavformat/tls_securetransport.c
 index 0000000000..0000000000 100644

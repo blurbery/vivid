@@ -47,7 +47,7 @@ The Swift package serves it as the separate, dynamic `SiloDirect` product, and t
 - The Go runtime cannot be unloaded.
   Never call `dlclose` on it.
 
-The package's README gives the steps: add the `SiloDirect` product without linking or embedding it (in XcodeGen, `link: false` and `embed: false`), copy `VDC.framework` into the app's `Frameworks` folder in a build script without its `Headers` and `Modules`, sign it with the app's identity, and load it with `dlopen`.
+The package's `docs/components.md` gives the steps: add the `SiloDirect` product without linking or embedding it (in XcodeGen, `link: false` and `embed: false`), copy `VDC.framework` into the app's `Frameworks` folder in a build script without its `Headers` and `Modules`, sign it with the app's identity, and load it with `dlopen`.
 A test app built this way linked no VDC symbol, and the image was absent from the process until `dlopen` ([results](lucid-engine-build.md#silo-direct-engine-results)).
 
 ## Rules for the caller
@@ -96,7 +96,7 @@ The config keys, all in [`vdc.h`](../../engine/silodirect/vdc.h); unknown keys a
 | `stun_servers` | The capability document's `stun_servers`. |
 | `upstream_host` | Optional. The authority sent over the direct path: a host name or IP address with an optional port, and nothing else. |
 | `base_path` | Optional. The saved base URL's path, removed from a request that still carries it (rule 4). |
-| `ack_decimation`, `receive_window_mib` | The capability document's advice for new connections. A `receive_window_mib` of 0 keeps the module's default; it must be from 0 to 128, or `vdc_start` fails with `invalid_config`. |
+| `ack_decimation`, `receive_window_mib` | The capability document's advice for new connections. A `receive_window_mib` of 0 keeps the module's default; it must be 0 or from 4 to 128, or `vdc_start` fails with `invalid_config`. |
 | `start_timeout_ms` | Optional, default 15000: the first registration and netmap. |
 | `static_network` | Optional. `true` means the app reports network changes. |
 | `debug_log` | Optional. Writes the engine's log, redacted, to standard error. |
@@ -109,6 +109,7 @@ The result on success is `{"port", "token", "base_url", "node_key"}`.
 Play media from `base_url` followed by the request path with the saved base URL's path removed.
 
 Coordination and signaling use the system trust store, never `tls_pin`.
+They keep to HTTP/1.1: over HTTP/2 Go would go on using one connection after a network change had killed it, and coordination would recover only once TCP gave up on it.
 The engine never asks a router for a port mapping (no UPnP, NAT-PMP or PCP) and sends no multicast or broadcast discovery; no config key turns either on.
 It does send UDP probes to every endpoint the server's netmap lists for the API host, and a server lists its LAN addresses too.
 When one of those is on the device's own network, iOS and tvOS treat the probe as local-network traffic and may ask for the local-network permission, or drop the probe if it was refused.
@@ -189,7 +190,9 @@ Times are in milliseconds and `*_time_ms` members are Unix time, 0 until the fir
 If the gateway stops listening while the session runs, as can happen when the system reclaims the sockets of a suspended app, the `base_url` is dead.
 The session then reports `state` `gateway_closed`, `ready` false, `path` and `via` `none`, `gateway.listening` false and the error `gateway_closed`, records a `gateway_closed` event, and `vdc_ready` returns 0 at once.
 Check the status when the app returns to the foreground, and on this state call `vdc_stop` and start again.
-Whether iOS reports a reclaimed listener to the engine at all has not been checked on a device.
+The system doesn't tell the engine that it reclaimed the listener, so `vdc_status`, `vdc_ready` and `vdc_network_changed` each open and close one loopback connection to the gateway, and a refused one reports it.
+That connection is not counted as a request.
+This is tested on a Mac with the kernel call that reclaims a process's sockets, not yet on a device.
 
 ### The cause of a missing path
 

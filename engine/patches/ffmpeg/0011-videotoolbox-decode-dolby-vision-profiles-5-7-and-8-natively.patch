@@ -48,7 +48,7 @@ Every other stream and codec is decoded as before. The Dolby Vision logic
 lives in its own file, videotoolbox_dovi.c. libavcodec now references
 libdovi's C API; FFmpeg's configure has no switch for it, so the build
 passes libdovi's include path and -ldovi through its compiler and linker
-flags. Applies to FFmpeg n8.0.1 on top of Vivid's patches 0001 to 0010.
+flags. Applies to FFmpeg n8.0.4 on top of Vivid's patches 0001 to 0010.
 
 Licence: this patch is part of Vivid's Lucid Engine patch series for
 FFmpeg. Like the files it modifies, it is free software; you can

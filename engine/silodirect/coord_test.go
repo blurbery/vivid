@@ -104,6 +104,11 @@ func (c *coordinationService) count(key string) int {
 // client and a real engine whose signaling never connects.
 func realClientSession(t *testing.T, service *coordinationService) (*session, error) {
 	t.Helper()
+	return coordinationSession(t, service.URL, service.trust())
+}
+
+func coordinationSession(t *testing.T, url string, tlsConfig *tls.Config) (*session, error) {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &session{id: 1, started: time.Now(), cancel: cancel, d: newDiag(), n: &counters{}}
 	ticket := testTicket
@@ -120,7 +125,7 @@ func realClientSession(t *testing.T, service *coordinationService) (*session, er
 		cancel()
 		_ = eng.Close()
 	})
-	return s, coordclient.Run(ctx, coordclient.Options{BaseURL: service.URL, TLSConfig: service.trust(), Headers: s.coordinationHeaders, Logger: logger}, eng)
+	return s, coordclient.Run(ctx, coordclient.Options{BaseURL: url, TLSConfig: tlsConfig, Headers: s.coordinationHeaders, Logger: logger}, eng)
 }
 
 func eventually(t *testing.T, what string, within time.Duration, ok func() bool) {

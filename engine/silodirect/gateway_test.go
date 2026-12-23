@@ -2,13 +2,21 @@ package main
 
 import (
 	"bytes"
+	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -602,7 +610,6 @@ func TestGatewayClosedUnderneathIsReported(t *testing.T) {
 	if apiReady(f.id, 1000) != 1 || apiPath(f.id) != "direct" {
 		t.Fatal("not ready")
 	}
-	// What the system does to a suspended app's sockets.
 	_ = f.s.listener.Close()
 	deadline := time.Now().Add(3 * time.Second)
 	// The flag is set before the error and the event are recorded, so wait
@@ -634,5 +641,159 @@ func TestGatewayClosedUnderneathIsReported(t *testing.T) {
 	time.Sleep(100 * time.Millisecond)
 	if s.gatewayDown.Load() {
 		t.Error("vdc_stop was reported as a closed gateway")
+	}
+}
+
+// The system reclaims a suspended app's sockets without waking Go's poller,
+// so Serve goes on waiting on a listener that refuses every connection. The
+// system call takes every socket of its process, so the test runs in a child.
+func TestReclaimedGatewayIsReported(t *testing.T) {
+	const child = "VDC_TEST_RECLAIMED_GATEWAY"
+	call := os.Getenv(child)
+	if call == "" {
+		if runtime.GOOS != "darwin" {
+			t.Skip("pid_shutdown_sockets is Apple's")
+		}
+		for _, call := range []string{"status", "ready", "network_changed"} {
+			t.Run(call, func(t *testing.T) {
+				t.Parallel()
+				cmd := exec.Command(os.Args[0], "-test.run=^TestReclaimedGatewayIsReported$", "-test.v")
+				cmd.Env = append(os.Environ(), child+"="+call)
+				if out, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("%v\n%s", err, out)
+				}
+			})
+		}
+		return
+	}
+	f := newFixture(t, http.HandlerFunc(echo), nil, nil)
+	if apiReady(f.id, 1000) != 1 {
+		t.Fatal("not ready")
+	}
+	for range 3 {
+		if st := f.status(); st["state"] != "running" || st["requests"] != float64(0) {
+			t.Fatalf("a live gateway: %v", st)
+		}
+	}
+	const pidShutdownSockets, allSockets = 436, 2
+	if _, _, errno := syscall.Syscall(pidShutdownSockets, uintptr(os.Getpid()), allSockets, 0); errno != 0 {
+		t.Fatal(errno)
+	}
+	switch call {
+	case "ready":
+		if apiReady(f.id, 1000) != 0 {
+			t.Error("vdc_ready passed with a dead gateway")
+		}
+	case "network_changed":
+		apiNetworkChanged(f.id)
+	}
+	// Each call must notice by itself: vdc_status, below, looks too.
+	if call != "status" && !f.hasEvent(evGatewayClosed, codeGatewayClosed) {
+		t.Errorf("vdc_%s did not notice", call)
+	}
+	st := f.status()
+	if st["state"] != "gateway_closed" || st["ready"] != false || st["gateway"].(map[string]any)["listening"] != false {
+		t.Errorf("status %v", st)
+	}
+	time.Sleep(100 * time.Millisecond) // Serve returns too
+	if err := f.s.listener.Close(); !errors.Is(err, net.ErrClosed) {
+		t.Errorf("the dead listener was left open: %v", err)
+	}
+	n := 0
+	for _, e := range f.events() {
+		if e.Type == evGatewayClosed {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("%d gateway_closed events", n)
+	}
+}
+
+// Only a refused connection proves the listener dead. A process out of file
+// descriptors, for one, cannot probe at all.
+func TestFailedProbeLeavesTheGatewayAlone(t *testing.T) {
+	f := newFixture(t, http.HandlerFunc(echo), nil, nil)
+	dial := gatewayDial
+	defer func() { gatewayDial = dial }()
+	for _, err := range []error{syscall.EMFILE, syscall.ECONNRESET, syscall.EADDRNOTAVAIL, os.ErrDeadlineExceeded} {
+		gatewayDial = func(string, string, time.Duration) (net.Conn, error) {
+			return nil, &net.OpError{Op: "dial", Err: err}
+		}
+		if st := f.status(); st["state"] != "running" || apiReady(f.id, 1000) != 1 {
+			t.Errorf("%v closed a live gateway: %v", err, st)
+		}
+	}
+	// The probe closes the connection it opens.
+	var probe *closeCounter
+	gatewayDial = func(network, address string, timeout time.Duration) (net.Conn, error) {
+		c, err := dial(network, address, timeout)
+		probe = &closeCounter{Conn: c}
+		return probe, err
+	}
+	f.status()
+	if probe == nil || probe.closed != 1 {
+		t.Errorf("probe %+v", probe)
+	}
+}
+
+type closeCounter struct {
+	net.Conn
+	closed int
+}
+
+func (c *closeCounter) Close() error {
+	c.closed++
+	return c.Conn.Close()
+}
+
+// The coordination client itself, over a server that offers both.
+func TestCoordinationNegotiatesHTTP1(t *testing.T) {
+	for _, h2 := range []bool{false, true} {
+		service := newCoordinationService(t)
+		var mu sync.Mutex
+		protos := map[string]bool{}
+		srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			protos[r.Proto] = true
+			mu.Unlock()
+			service.Config.Handler.ServeHTTP(w, r)
+		}))
+		srv.EnableHTTP2 = true
+		srv.StartTLS()
+		defer srv.Close()
+		// The release build's configuration, plus the test server's CA.
+		tlsConfig, err := testTLS(config{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		tlsConfig.RootCAs = srv.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs
+		if h2 { // the server really does offer it
+			tlsConfig.NextProtos = []string{"h2"}
+			c, err := tls.Dial("tcp", srv.Listener.Addr().String(), tlsConfig)
+			if err != nil || c.ConnectionState().NegotiatedProtocol != "h2" {
+				t.Fatalf("HTTP/2 not offered: %v", err)
+			}
+			_ = c.Close()
+			continue
+		}
+		s, err := coordinationSession(t, srv.URL, tlsConfig)
+		if err != nil {
+			t.Fatal(err, coordinationEvents(s))
+		}
+		mu.Lock()
+		if len(protos) != 1 || !protos["HTTP/1.1"] {
+			t.Errorf("protocols %v", protos)
+		}
+		mu.Unlock()
+	}
+}
+
+// With no TLS configuration Go's client would choose HTTP/2 and keep using a
+// connection whose network has gone.
+func TestCoordinationTLSKeepsHTTP1(t *testing.T) {
+	c, err := testTLS(config{})
+	if err != nil || c == nil || c.RootCAs != nil || c.InsecureSkipVerify || len(c.NextProtos) != 0 || c.MinVersion != tls.VersionTLS12 {
+		t.Errorf("testTLS: %+v, %v", c, err)
 	}
 }

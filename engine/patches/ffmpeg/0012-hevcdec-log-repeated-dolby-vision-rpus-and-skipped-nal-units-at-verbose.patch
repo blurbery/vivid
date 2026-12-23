@@ -9,7 +9,7 @@ every enhancement layer NAL unit of a Dolby Vision profile 7 stream, so at
 least once per frame, and an application listening at warning or info
 level receives a message per frame. Log both at verbose level instead.
 Parsing and decoding are unchanged, and the decoder's other messages keep
-their levels. Applies to FFmpeg n8.0.1 on top of Vivid's patches 0001 to
+their levels. Applies to FFmpeg n8.0.4 on top of Vivid's patches 0001 to
 0011.
 
 Licence: this patch is part of Vivid's Lucid Engine patch series for
@@ -23,7 +23,7 @@ diff --git a/libavcodec/hevc/hevcdec.c b/libavcodec/hevc/hevcdec.c
 index 0000000000..0000000000 100644
 --- a/libavcodec/hevc/hevcdec.c
 +++ b/libavcodec/hevc/hevcdec.c
-@@ -3666,7 +3666,7 @@
+@@ -3691,7 +3691,7 @@
      case HEVC_NAL_UNSPEC62:
          break;
      default:
@@ -32,7 +32,7 @@ index 0000000000..0000000000 100644
                 "Skipping NAL unit %d\n", s->nal_unit_type);
      }
  
-@@ -3743,7 +3743,7 @@
+@@ -3768,7 +3768,7 @@
          H2645NAL *nal = &s->pkt.nals[s->pkt.nb_nals - 1];
          if (s->rpu_buf) {
              av_buffer_unref(&s->rpu_buf);

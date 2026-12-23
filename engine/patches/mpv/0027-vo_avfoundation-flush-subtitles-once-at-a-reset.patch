@@ -1,0 +1,45 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: blurbery <271863866+blurbery@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 00:00:00 +0000
+Subject: [PATCH] vo_avfoundation: flush subtitles once at a reset
+
+A reset flushed the subtitle layer twice: once queued on main, then once
+directly on the video output's thread. When main was busy until after the
+first cue following a seek had been enqueued, the queued flush ran last and
+removed that cue. Change tracking still counted it as shown, so it stayed
+missing until the cue changed.
+
+Keep the direct flush only. It already removes the displayed image, and it
+is always done before anything new is enqueued. A reconfiguration keeps its
+queued flush, because its synchronous geometry read on main runs after it.
+
+Copyright (C) 2026 blurbery
+SPDX-License-Identifier: LGPL-2.1-or-later
+
+Licence: this patch is part of Vivid's Lucid Engine patch series for mpv.
+Like the mpv files it adds or changes, it is free software; you can
+redistribute it and/or modify it under the terms of the GNU Lesser General
+Public License as published by the Free Software Foundation; either
+version 2.1 of the License, or (at your option) any later version
+(LGPL-2.1-or-later).
+
+---
+diff --git a/video/out/vo_avfoundation.m b/video/out/vo_avfoundation.m
+index 83da035..395e935 100644
+--- a/video/out/vo_avfoundation.m
++++ b/video/out/vo_avfoundation.m
+@@ -661,12 +661,13 @@ static void reset(struct vo *vo)
+     struct priv *p = vo->priv;
+     // Subtitles vanish; the picture stays until a new frame replaces it.
+     avf_subs_clear(p->subs);
+-    avf_layers_flush_subtitles_async(p->layers);
+     avf_pacing_reset(&p->pacing);
+     p->media_valid = false;
+     p->has_estimate = false;
+     avf_clock_reset(&p->clock);
+     avf_layers_flush_host(p->layers, false);
++    // On this thread, never queued on main: a queued flush could run after the
++    // next cue is enqueued and remove it.
+     avf_layers_flush_subtitles(p->layers, true);
+     avf_timebase_seed(p->timebase, p->host_mode, mp_time_ns());
+ }

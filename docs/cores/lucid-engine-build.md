@@ -11,23 +11,25 @@ Vivid's own build pipeline for Lucid Engine's media libraries. It builds every l
 > Both platform specs pin release [`0.5.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.5.0) of the Swift package, built from upstream source, with Rust's prebuilt standard library inside libdovi as the one exception (see [Publishing the package](#publishing-the-package) and [Lucid Engine](player-engine.md#builds)).
 > The [workflow](../../.github/workflows/lucid-engine.yml) runs the pipeline on pushes to `main`, `experiment/lucid-engine-build` and the engine implementers' `experiment/lucid-engine-*` branches that change `engine/` or the workflow, and builds on a pull request that changes them or that it can't compare with its base commit (see [Running it](#running-it)).
 > Upstream mpv has no `avfoundation` video output.
-> Vivid's own engine patches are all in the series: the audio output (mpv `0010` to `0019`), the audio clock (mpv `0050`), the video output (mpv `0020` to `0026`), the decoder work (FFmpeg `0010` to `0012`, mpv `0040`) and libass's event render cache (libass `0001`, `0002` and `0010`).
+> Vivid's own engine patches are all in the series: the audio output (mpv `0010` to `0019`), the audio clock (mpv `0050`), the decoded PCM output's restart (mpv `0051`), damaged passthrough packets (mpv `0052`), the video output (mpv `0020` to `0027`), the decoder work (FFmpeg `0010` to `0012`, mpv `0040`) and libass's event render cache and memory fixes (libass `0001`, `0002`, `0010` and `0011`).
 > They pass the host tests here, but the device checks of the patch specification (9.5, 12.7 and 13.7) have not been run yet.
 > Release `0.4.0` adds mpv patches `0017` to `0019` for passthrough recovery, diagnostics and changes to `audio-spdif` (see [Publishing the package](#publishing-the-package)).
 > Release `0.4.1` adds mpv `0050` to correct the audio clock after a speed change.
 > Release `0.4.0` lacks that fix and can report the wrong position when playback resumes.
 > Release `0.5.0` adds mpv `0026`, which can darken subtitles.
+> FFmpeg n8.0.4 (with `0003` and `0004`), FreeType 2.14.3, mpv `0027`, `0051` and `0052` and libass `0011` are newer than release `0.5.0`, and no release has them yet.
+> FFmpeg n8.0.4 refuses an HLS master playlist that has media playlist tags, such as `#EXT-X-TARGETDURATION`, before its variants (the fix for an endless loop), and an HEVC stream whose cropping is larger than its picture; n8.0.1 played both.
 
 ## What it builds
 
 | Library | Version | Built from | Licence as built | Patch series |
 | --- | --- | --- | --- | --- |
 | mpv (libmpv) | v0.41.0 (`41f6a645`) | upstream archive | LGPL-2.1-or-later (`-Dgpl=false`) | [`engine/patches/mpv`](../../engine/patches/mpv/series) |
-| FFmpeg | n8.0.1 (`894da5ca`) | upstream archive | LGPL-2.1-or-later | [`engine/patches/ffmpeg`](../../engine/patches/ffmpeg/series) |
+| FFmpeg | n8.0.4 (`254f19d9`) | upstream archive | LGPL-2.1-or-later | [`engine/patches/ffmpeg`](../../engine/patches/ffmpeg/series) |
 | libass | 0.17.5 (`4a05d812`) | upstream archive | ISC | [`engine/patches/libass`](../../engine/patches/libass/series) |
 | dav1d | 1.5.3 (`b546257f`) | upstream archive | BSD-2-Clause | none |
 | libdovi (the `dolby_vision` crate's C API) | 3.3.2 (`4fd2b223`) | upstream archive, Rust 1.98.0 and cargo-c 0.10.25 | MIT | [`engine/patches/libdovi`](../../engine/patches/libdovi/series) |
-| FreeType | 2.12.1 (`e8ebfe98`) | upstream archive (GitHub mirror, tag `VER-2-12-1`) | FTL | none |
+| FreeType | 2.14.3 (`0a0221a1`) | upstream archive (GitHub mirror, tag `VER-2-14-3`) | FTL | none |
 | FriBidi | 1.0.12 (`6428d846`) | upstream archive | LGPL-2.1-or-later | none |
 | HarfBuzz | 8.1.1 (`1d665c2b`) | upstream archive | MIT | none |
 | libunibreak | 6.1 (`304585d8`) | upstream release tarball | Zlib | none |
@@ -127,6 +129,8 @@ Each library has `engine/patches/<library>/series`, listing its patches in order
 | --- | --- | --- |
 | FFmpeg | `0001-securetransport-without-private-identity-api.patch` | Compiles the client-certificate path, which needs the private `SecIdentityCreate`, out of Secure Transport on iOS and tvOS. Server certificates are still checked against the system trust store. |
 | FFmpeg | `0002-videotoolbox-request-metal-compatible-pixel-buffers.patch` | Asks VideoToolbox for Metal-compatible pixel buffers instead of the OpenGL ES or OpenGL compatibility flags, matching today's binaries. LGPL-2.1-or-later. |
+| FFmpeg | `0003-hevc-mvs-index-the-collocated-motion-field-with-its-own-sps.patch` | Upstream FFmpeg commit `02ea66e56e` from `release/8.0`, unchanged: fixes an out-of-array read in the HEVC decoder. |
+| FFmpeg | `0004-hevc-ps-reject-a-layer-id-of-0-for-the-second-layer.patch` | Upstream FFmpeg commit `2e9e40729a` from `release/8.0`, unchanged: fixes a use after free from a crafted HEVC parameter set. |
 | FFmpeg | `0010-videotoolbox-give-every-sample-an-explicit-size.patch` | Creates every sample handed to VideoToolbox with an explicit sample size, for every codec. VideoToolbox's Dolby Vision HEVC decoder fails samples without one. LGPL-2.1-or-later. |
 | FFmpeg | `0011-videotoolbox-decode-dolby-vision-profiles-5-7-and-8-natively.patch` | Decodes HEVC with a usable Dolby Vision record of profile 5, 7 or 8 through VideoToolbox's Dolby Vision HEVC (`dvh1`) decoder. Profile 7 is presented as profile 8.1: rewritten record, RPUs converted by libdovi 3.3.2 (mode 2), no enhancement layer, and empty or truncated RPUs skipped before libdovi sees them. Profile 7 and 8 retry once as plain HEVC when VideoToolbox refuses the session. Adds the per-frame HDR metadata session properties. Decoded frames get FFmpeg's usual attachments from the stream's colour signalling, as before, at any thread count. The logic lives in its own file, `libavcodec/videotoolbox_dovi.c`. LGPL-2.1-or-later. |
 | FFmpeg | `0012-hevcdec-log-repeated-dolby-vision-rpus-and-skipped-nal-units-at-verbose.patch` | Logs `Multiple Dolby Vision RPUs found in one AU. Skipping previous.` and `Skipping NAL unit %d` at verbose level instead of warning and info. LGPL-2.1-or-later. |
@@ -149,11 +153,15 @@ Each library has `engine/patches/<library>/series`, listing its patches in order
 | mpv | `0024-vo_avfoundation-layers-and-observers.patch` | Video output, part 5: the host and subtitle layers, their renderers and timebase, the main-thread hops, the resize and app-state observers, and the layers' last release on the main thread. LGPL-2.1-or-later. |
 | mpv | `0025-vo_avfoundation-add-the-video-output.patch` | Adds `vo=avfoundation` (meson feature `vo-avfoundation`, first in the video output list) with its `avfoundation-*` options and the VideoToolbox device it registers. LGPL-2.1-or-later. |
 | mpv | `0026-vo_avfoundation-subtitle-brightness.patch` | Adds `avfoundation-sub-brightness` (0 to 100 percent, 100 by default), which darkens the finished subtitle canvas and the Picture in Picture snapshot once per render without touching alpha. At 100 nothing runs and the output is unchanged. A new value renders the current subtitles again and asks for a redraw, which shows it while paused in host presentation. LGPL-2.1-or-later. |
+| mpv | `0027-vo_avfoundation-flush-subtitles-once-at-a-reset.patch` | Drops the second subtitle flush a reset queued on main, which could run late and remove the first cue after a seek. LGPL-2.1-or-later. |
 | mpv | `0040-vd_lavc-tolerate-a-short-burst-of-hardware-decoding-errors.patch` | Once hardware decoding has output a frame, a run of decoding errors ends it only after two keyframes fail to recover it or after 240 errors, instead of at the first error with `hwdec-software-fallback=yes`. Probing still falls back at once. LGPL-2.1-or-later. |
 | mpv | `0050-command-refresh-queued-pcm-on-audio-only-speed-changes.patch` | Refills queued PCM at the new speed on fully seekable audio-only playback and clears the saved PCM delay on device reset (engine 6.10). LGPL-2.1-or-later. |
+| mpv | `0051-ao_avfoundation-restart-only-a-playing-output.patch` | A system notification restarts the decoded PCM output only while it plays; a paused output starts at the unpause. The observer holds the output's queue instead of the output, so a notification that arrives as the output closes touches nothing freed. LGPL-2.1-or-later. |
+| mpv | `0052-ad_spdif-carry-on-after-a-packet-that-cannot-be-muxed.patch` | Drops a passthrough packet the muxer refuses and carries on, instead of staying silent until the next seek. LGPL-2.1-or-later. |
 | libass | `0001-ass_font-improve-symbol-font-base-offset.patch` | Upstream libass commit `057a5334` ("ass_font: improve symbol font base offset", merged with libass pull request #946), unchanged, with its upstream attribution: works out a symbol-encoded font's base offset from its character map, the way GDI does, instead of always using `0xF000`, and looks up only characters up to U+00FF and from U+F020 to U+F0FF in such a font, so Webdings, Wingdings and similar fonts given non-Latin text place their glyphs as today's engine does. ISC. |
 | libass | `0002-render-cache-rendered-events.patch` | Upstream libass pull request #951 ("render: cache rendered events", by kasper93), at its head commit `f96a521a`, unchanged, with its upstream attribution. The pull request was open when it was taken. Caches the finished images of events that do not depend on the time (no `\move`, `\fad`, `\t`, karaoke or scrolling effect), keyed by text, style, margins and a snapshot of every setting and track state the output depends on, within a 32 MiB budget. An unchanged sign with a vector clip, or a line with a background box, is then reported unchanged instead of changed on every frame. ISC. |
 | libass | `0010-render-keep-unresolved-glyphs-per-event.patch` | Vivid's own patch on top of `0002`; see [libass](#libass). Keeps output with glyphs that no font could provide to the event that rendered it, which looks its own entry up first, keeps every entry a frame uses until the next frame has been rendered, so an event on screen reuses its entry however full the cache is, even when it draws nothing visible, renders such events once more after any font gains a fallback face, adds the event's Effect to the cache key, releases the cache whenever the state snapshot changes, and gives image clones their image's type. ISC. |
+| libass | `0011-render-own-the-override-name-and-allocate-bracket-types.patch` | Two memory fixes for cases Vivid doesn't reach but other users of the package can: the override style keeps no pointer to the caller's name, and turning bracket matching on after text has been shaped no longer writes through NULL. ISC. |
 | libdovi | `0001-capi-return-an-error-instead-of-aborting-on-any-input.patch` | Makes every C API function return its normal error result instead of aborting the process, for any input (see [libdovi](#libdovi)). Valid input gives the same results. MIT, like libdovi. |
 | uavs3d | `0001-version-describe-tag-1.2-without-git-history.patch` | uavs3d's `version.sh` derives the build number and commit id from Git, which an archive build has not got. The patch fixes them for tag 1.2, so `version.h` holds today's `VER_BUILD 1`, `VERSION_STR "1.2.1"` and `VERSION_TYPE "release"`, the pkg-config version stays 1.2.1, and `VERSION_SHA1`, which `uavs3d_create` prints, is uavs3d's own commit for the tag (`0e20d2c2…`) instead of today's third-party build identifier. BSD-3-Clause, like uavs3d. |
 
@@ -182,7 +190,7 @@ cc -std=c11 -Wall -Wextra -Werror -I "$MPV/include" engine/tests/audio_speed_vec
 ```
 
 The video output patches add their modules first (`0020` to `0024`, which `meson.build` does not build yet) and the output itself last (`0025`), which adds them all to `meson.build`.
-Later changes to the output follow it, starting with the subtitle brightness (`0026`).
+Later changes to the output follow it, the subtitle brightness (`0026`) and the single subtitle flush at a reset (`0027`).
 Vivid's own patches for the AVFoundation video and audio outputs, Dolby Vision and the other kept behaviour are written from the [patch specification](../playback/lucid-engine-patch-spec.md), in these number ranges: audio output mpv 0010 to 0019 (all ten, including the E-AC-3 carrier rate, the output-chain wake and the `audio-spdif` write that leaves the decoder as it is), video output mpv 0020 to 0039 (0020 to 0026 so far), decoder work mpv 0040 to 0049 (0040 so far) and FFmpeg 0010 to 0029 (0010 to 0012 so far), and the audio clock in mpv 0050.
 libass takes upstream changes as `0001` to `0009` and Vivid's own from `0010`.
 
@@ -245,7 +253,7 @@ The seven libraries FFmpeg, libass and libmpv depend on are built from upstream 
 
 | Library | Build | Options (`engine/config/`) | Deployment target | Assertions |
 | --- | --- | --- | --- | --- |
-| FreeType 2.12.1 | meson, `release` | `freetype-meson.txt`: brotli, bzip2, HarfBuzz, mmap and PNG off; `zlib=system` | 13.0 | none in the code |
+| FreeType 2.14.3 | meson, `release` | `freetype-meson.txt`: brotli, bzip2, HarfBuzz, mmap and PNG off; `zlib=system` | 13.0 | none in the code |
 | FriBidi 1.0.12 | meson, `release` | `fribidi-meson.txt`: no binaries, deprecated API, docs or tests | 13.0 | none in the code |
 | HarfBuzz 8.1.1 | meson, `release` | `harfbuzz-meson.txt`: today's four options, plus every optional backend (GLib, GObject, cairo, ICU, chafa, introspection, Graphite, CoreText) disabled explicitly instead of left to detection on the build host | 13.0 | on |
 | libunibreak 6.1 | upstream's `configure` and make | `unibreak-configure.txt`: static only; `CFLAGS` are the cross flags alone, so it is unoptimised, as today | 13.0 | on |
@@ -265,7 +273,7 @@ The seven libraries FFmpeg, libass and libmpv depend on are built from upstream 
 
 ### What the engine no longer builds
 
-The engine's only video output is mpv's `avfoundation` VO (`vo=avfoundation`, Vivid's patches `0020` to `0026`), which presents through AVFoundation and Core Image and uses no Vulkan.
+The engine's only video output is mpv's `avfoundation` VO (`vo=avfoundation`, Vivid's patches `0020` to `0027`), which presents through AVFoundation and Core Image and uses no Vulkan.
 Everything that existed only for Vulkan or for features Vivid never reaches is no longer built, so the app links less code and the pipeline builds faster.
 The app's own direct FFmpeg users were checked first: `iosApp/CShims/VividStillC` (demuxing, decoding and `sws_scale`), `VividAudioClipC` (demuxing, decoding and `swresample`) and `VividAudioFilterC` (`avfilter_get_by_name` for `alimiter` and `acompressor`).
 None of them encodes or muxes.
@@ -313,7 +321,7 @@ Timings on the `macos-26` runners (run 38425539055), when the pipeline still bui
 
 ## libass
 
-libass 0.17.5 is built for every slice with three patches, against the FreeType, FriBidi, HarfBuzz and libunibreak built here (see [Dependencies](#dependencies)). Unpatched upstream draws subtitles with the same pixels as today's engine, but a parity check found it costs more on every frame:
+libass 0.17.5 is built for every slice with four patches, against the FreeType, FriBidi, HarfBuzz and libunibreak built here (see [Dependencies](#dependencies)). Unpatched upstream draws subtitles with the same pixels as today's engine, but a parity check found it costs more on every frame:
 
 - an unchanged sign with a vector clip, and an unchanged SubRip line drawn with a background box (`BorderStyle` 4), are rebuilt into new image buffers on every frame, and libass compares images by buffer, so it reports a change on every frame and the video output re-renders and re-enqueues the same subtitles;
 - for a static event with a character that no font can provide (no font covers it, or the suggested font file cannot be opened), font fallback is searched again on every frame;
@@ -590,7 +598,7 @@ Compilers come from the selected Xcode (`/usr/bin/clang`). Every library gets th
 | Archive member timestamps | the time of the build (meson-built libraries) | zero (`ZERO_AR_DATE=1`) | Reproducible builds |
 | VideoToolbox Metal key | unrecorded source edit | patch `0002` | Every source change must be a patch |
 | pkg-config search path | dependencies, then the build machine's default path | dependencies and two files describing the SDK's own zlib and libxml2 | Keeps the build machine's libraries out of feature detection |
-| FFmpeg version string | `n8.0.1` | `8.0.1` | A release archive has no Git tag; changing it would need a source edit |
+| FFmpeg version string | `n8.0.1` | `8.0.4` | A release archive has no Git tag; changing it would need a source edit |
 | mpv version string | `v0.41.0-dirty` | `v0.41.0` | Built from the release archive |
 | Minimum OS | 14.0 for these four libraries; libdovi 10.0 (devices) and 14.0 (arm64 simulators) | 14.0; libdovi's crate objects 14.0, its Rust standard library objects as today | Unchanged |
 | The dependencies | eleven third-party prebuilt binaries | seven built from upstream source here, at the same versions, options, assertions, optimisation and deployment targets, apart from libplacebo's Vulkan, shaderc and Little CMS options | Part of this pipeline; checked against today's in `check` |
@@ -610,7 +618,9 @@ Kept as today, for parity:
 
 - Framework and module names, `[system]` module maps with the umbrella directory `"."` and `export *`, the same header exclusions, and the same `Headers/` layout, including FFmpeg's internal headers and `config.h`. The dependencies' frameworks and headers match today's interim xcframeworks file for file (apart from HarfBuzz's four optional headers above).
 - Info.plist keys and values apart from the identifier prefix: version `87.88.520` and `MinimumOSVersion` `100.0`.
-- The Libavutil module still fails to import, because `hwcontext_amf.h`, `hwcontext_drm.h`, `hwcontext_mediacodec.h` and `hwcontext_oh.h` are not excluded. Vivid reaches `avformat_configuration` by symbol name, which still works.
+- The Libavutil module map also excludes `hwcontext_amf.h`, `hwcontext_drm.h`, `hwcontext_mediacodec.h` and `hwcontext_oh.h`, so the seven FFmpeg modules can be imported (not in release `0.5.0` or earlier).
+  `lucid.py check` imports every module meant for it (`IMPORTABLE_MODULES`); Libfreetype, Libfribidi, Libharfbuzz and Libplacebo are for linking only.
+  Vivid still reaches `avformat_configuration` by symbol name.
 
 ## Outputs
 
@@ -654,7 +664,10 @@ It needs the GitHub CLI, signed in, Git with the run's commit fetched, the Xcode
 3. **`Package.swift`.** The library product `LucidEngine`, whose wrapper target (`Sources/LucidEngine/LucidEngine.swift`, which has no code) links exactly the frameworks and libraries of `app-link.txt`, and one `binaryTarget(name:url:checksum:)` per zip at `https://github.com/blurbery/lucid-engine/releases/download/v<version>/<Name>.xcframework.zip`. The tool checks the manifest with `swift package dump-package` and refuses any other URL in it.
    A second product, `SiloDirect`, is a dynamic library of the target `SiloDirectShim` (`Sources/SiloDirectShim/SiloDirectShim.swift`, which has no code), whose one dependency is the binary target `VDC`.
    The `LucidEngine` product, its wrapper target and its binary targets, one per media engine zip, are written exactly as before `SiloDirect` existed: [`pipeline_tests.py`](../../engine/tests/silodirect/pipeline_tests.py) keeps the earlier manifest and compares, and the tool requires that `LucidEngine` neither lists nor depends on `VDC`.
-4. **`README.md`, `NOTICE` and `LICENSE`.** The README says how to use the package and gives the release's source commit in `blurbery/vivid`, its run, and every library with its version, upstream commit, upstream source, licence and patch series. `NOTICE` lists every library with its version, upstream commit, source, licence, Vivid's patches and the code it contains from other projects, down to the twelve crates compiled into `Libdovi` and Rust's standard library, and, for `VDC`, the wrapper, every Go module linked into it and Go's standard library. The README also says how an app uses the `SiloDirect` product without linking it. `LICENSE` puts the package's own files under LGPL-2.1-or-later (blurbery's choice), followed by that licence's text.
+4. **`README.md`, `docs/components.md`, `NOTICE` and `LICENSE`.** The README, the other guides in `docs/` and `Examples/` are written by hand in the package repository.
+   In the README the tool replaces only the block between `<!-- BEGIN GENERATED: release -->` and `<!-- END GENERATED: release -->` (the install line and build commit), and it refuses a README without exactly one of each marker.
+   It writes `docs/components.md` whole: the release's source commit in `blurbery/vivid`, its run, and every library with its version, upstream commit, upstream source, licence and patch series.
+   `NOTICE` lists every library with its version, upstream commit, source, licence, Vivid's patches and the code it contains from other projects, down to the twelve crates compiled into `Libdovi` and Rust's standard library, and, for `VDC`, the wrapper, every Go module linked into it and Go's standard library. `docs/components.md` also says how an app uses the `SiloDirect` product without linking it. `LICENSE` puts the package's own files under LGPL-2.1-or-later (blurbery's choice), followed by that licence's text.
 5. **`LICENSES/`.** Written afresh from the pinned upstream archives: 21 files from the source and part archives and Rust's standard library (35 before the slimming), and one from each of the twelve crates. Each archive is downloaded through `lucid.py`'s download function and checked against its SHA-256 and embedded commit, and each crate against libdovi's `Cargo.lock`.
    For `VDC`, `LICENSES/SiloDirect/` holds the licence files of each linked Go module, taken from its module zip (downloaded through the same function and checked against `go.sum`), Go's own `LICENSE` and `PATENTS` from the pinned toolchain, and Vivid's licence files for the wrapper.
    The tool's `GO_MODULES` table gives each module's licence and files, and the tool refuses a build whose linked modules, as its provenance report lists them from `go list -deps`, differ from the table, so a new module cannot ship before its licence has been read and listed.

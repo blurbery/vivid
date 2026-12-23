@@ -276,11 +276,11 @@ Its series gives static events today's change reports and font behaviour (engine
     <tr><th align="left">Library</th><th align="left">Version</th><th align="left">Vivid patch</th><th align="left" width="10000">Role in Vivid's playback (engine 13.5)</th></tr>
   </thead>
   <tbody>
-    <tr><td>FFmpeg</td><td>n8.0.1</td><td><code>0001</code>, <code>0002</code>, <code>0010</code> to <code>0012</code></td><td>Demuxers, decoders, the VideoToolbox hwaccel, network protocols and Secure Transport TLS.</td></tr>
+    <tr><td>FFmpeg</td><td>n8.0.4</td><td><code>0001</code> to <code>0004</code>, <code>0010</code> to <code>0012</code></td><td>Demuxers, decoders, the VideoToolbox hwaccel, network protocols and Secure Transport TLS.</td></tr>
     <tr><td>dav1d</td><td>1.5.3</td><td>none</td><td>AV1 software decoding, through FFmpeg's <code>libdav1d</code> decoder.</td></tr>
     <tr><td>libdovi (<code>dolby_vision</code> crate)</td><td>3.3.2</td><td><code>0001</code> (MIT)</td><td>Parses Dolby Vision RPUs for libplacebo and converts profile 7 RPUs for FFmpeg. The patch makes every C entry point return an error instead of aborting the app (engine 5.13).</td></tr>
     <tr><td>libplacebo</td><td>7.351.0</td><td>none</td><td>CPU colour utilities and the Dolby Vision metadata path through libdovi.</td></tr>
-    <tr><td>FreeType, FriBidi, HarfBuzz, libunibreak</td><td>2.12.1, 1.0.12, 8.1.1, 6.1</td><td>none</td><td>Fonts, bidirectional text, shaping and line breaking for libass, so every text subtitle.</td></tr>
+    <tr><td>FreeType, FriBidi, HarfBuzz, libunibreak</td><td>2.14.3, 1.0.12, 8.1.1, 6.1</td><td>none</td><td>Fonts, bidirectional text, shaping and line breaking for libass, so every text subtitle.</td></tr>
     <tr><td>uchardet</td><td>0.0.8</td><td>none</td><td>Encoding detection for text subtitles that are neither UTF-8 nor marked by a byte-order mark.</td></tr>
     <tr><td>uavs3d</td><td>1.2</td><td><code>0001</code> (BSD-3-Clause)</td><td>AVS3 video, decoded in software.</td></tr>
   </tbody>

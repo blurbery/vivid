@@ -10,7 +10,7 @@ decoder fails samples without it with kCMBlockBufferBadLengthParameterErr.
 The change applies to every codec the hwaccel decodes (H.264, HEVC, AV1,
 VP9, MPEG and ProRes); each sample still holds exactly one frame.
 
-Part of Lucid Engine's Dolby Vision support. Applies to FFmpeg n8.0.1 on
+Part of Lucid Engine's Dolby Vision support. Applies to FFmpeg n8.0.4 on
 top of Vivid's patches 0001 and 0002.
 
 Licence: this patch is part of Vivid's Lucid Engine patch series for

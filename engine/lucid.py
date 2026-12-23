@@ -123,14 +123,15 @@ FFMPEG_EXTRA_HEADERS = {
 FFMPEG_CONFIG_H = ("avutil", "avcodec", "avformat")
 HEADER_COUNTS = {"Libavcodec": 26, "Libavdevice": 3, "Libavfilter": 5, "Libavformat": 6,
                  "Libavutil": 109, "Libswresample": 3, "Libswscale": 3}
-# Module map exclusions exactly as today (facts 4.1). hwcontext_amf.h,
-# hwcontext_drm.h, hwcontext_mediacodec.h and hwcontext_oh.h are still not
-# excluded, so `import Libavutil` fails as it does today.
+# Headers for other platforms, left out of the module maps so that the seven
+# FFmpeg modules can be imported. They still ship.
 MODULE_EXCLUDES = {
     "Libavcodec": ("xvmc.h", "vdpau.h", "qsv.h", "dxva2.h", "d3d11va.h", "d3d12va.h"),
     "Libavutil": ("hwcontext_vulkan.h", "hwcontext_vdpau.h", "hwcontext_vaapi.h",
                   "hwcontext_qsv.h", "hwcontext_opencl.h", "hwcontext_dxva2.h",
-                  "hwcontext_d3d11va.h", "hwcontext_d3d12va.h", "hwcontext_cuda.h"),
+                  "hwcontext_d3d11va.h", "hwcontext_d3d12va.h", "hwcontext_cuda.h",
+                  "hwcontext_amf.h", "hwcontext_drm.h", "hwcontext_mediacodec.h",
+                  "hwcontext_oh.h"),
 }
 
 # The libraries FFmpeg, libass and libmpv depend on, built here from upstream
@@ -171,6 +172,12 @@ CMAKE_COMMON = ("-DBUILD_SHARED_LIBS=0", "-DCMAKE_BUILD_TYPE=Release",
                 f"-DCMAKE_INSTALL_PREFIX={PREFIX}", "-DCMAKE_OSX_ARCHITECTURES=arm64",
                 "-DCMAKE_POLICY_VERSION_MINIMUM=3.5", "-DCMAKE_SYSTEM_PROCESSOR=arm64",
                 "-DCMAKE_VERBOSE_MAKEFILE=0")
+# The modules an app can import (`check_link` imports each one). The other
+# four, Libfreetype, Libfribidi, Libharfbuzz and Libplacebo, are for linking
+# only: their headers were not written for an umbrella module.
+IMPORTABLE_MODULES = ("Libass", "Libavcodec", "Libavdevice", "Libavfilter", "Libavformat",
+                      "Libavutil", "Libdav1d", "Libdovi", "Libmpv", "Libswresample",
+                      "Libswscale", "Libuavs3d", "Libuchardet", "Libunibreak")
 # The build host's Python for CMake projects' generator scripts (Xcode's,
 # the one meson runs under), so no other Python on the runner is picked up.
 HOST_PYTHON = "/usr/bin/python3"
@@ -2117,6 +2124,20 @@ def check_link(c: Checks, sl: Slice, pins, work: Path, out: Path, sdk: Path) -> 
     if test.exists():
         shutil.rmtree(test)
     test.mkdir()
+    unimportable = {}
+    for name in IMPORTABLE_MODULES:
+        source = test / f"import-{name}.m"
+        source.write_text(f"@import {name};\n")
+        res = subprocess.run(["xcrun", "--sdk", sl.sdk, "clang", "-target", target, "-isysroot",
+                              str(sdk), "-fmodules", f"-fmodules-cache-path={test / 'modules'}",
+                              "-fsyntax-only", "-F", str(fws), str(source)],
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        if res.returncode:
+            unimportable[name] = next((line for line in res.stdout.splitlines()
+                                       if "error:" in line), res.stdout[-300:])
+    c.expect(f"{len(IMPORTABLE_MODULES)} modules can be imported", not unimportable,
+             json.dumps(unimportable))
+
     (test / "main.c").write_text(LINK_TEST_SOURCE)
     cmd = ["xcrun", "--sdk", sl.sdk, "clang", "-target", target, "-isysroot", str(sdk),
            "-F", str(fws), str(test / "main.c"), "-o", str(test / "linktest"), "-Wl,-dead_strip"]
@@ -3396,6 +3417,7 @@ def cmd_test_libass(args) -> None:
     # libunibreak is not built for the host; it only changes where lines wrap.
     options = [o.replace("-Dlibunibreak=enabled", "-Dlibunibreak=disabled") for o in configured]
     harnesses = {}
+    lifetime: dict = {}
     for variant, count in t.VARIANTS.items():
         log(f"\n==== libass, {variant} ({count} of {len(series)} patches)")
         work = base / variant
@@ -3429,6 +3451,17 @@ def cmd_test_libass(args) -> None:
             + [LIBASS_TEST / "harness.c"] + libs + ["-lc++", "-o", harness],
             logfile=out / "logs" / f"{variant}.log")
         harnesses[variant] = harness
+        if asan:
+            exe = work / "lifetime"
+            run(["/usr/bin/clang", "-isysroot", sdk, "-target", HOST_TEST_TARGET, "-O1", "-g",
+                 "-Wall", "-Werror", "-I", src / "libass", "-fsanitize=address",
+                 LIBASS_TEST / "lifetime.c"] + libs + ["-lc++", "-o", exe],
+                logfile=out / "logs" / f"{variant}.log")
+            for case in t.LIFETIME_CASES:
+                res = subprocess.run([str(exe), case], stdout=subprocess.PIPE,
+                                     stderr=subprocess.STDOUT, text=True, timeout=60)
+                (out / "logs" / f"lifetime-{case}.log").write_text(res.stdout)
+                lifetime[case] = res.returncode
         report["variants"][variant] = {
             "patches": applied, "pristine_tree": pristine, "tree": tree_digest(tree_files(src)),
             "library_sha256": sha256_file(install / "lib" / "libass.a"),
@@ -3463,6 +3496,8 @@ def cmd_test_libass(args) -> None:
 
     c = Checks()
     c.expect("every harness run finished", not crashed, ", ".join(crashed))
+    c.equal("lifetime.c: every case passes under AddressSanitizer", lifetime,
+            {case: 0 for case in t.LIFETIME_CASES})
     c.equal("series: upstream patches first, then Vivid's",
             [p.name[:5] for _, p in series], list(t.SERIES_PREFIXES))
     c.expect("patched tree differs from upstream",

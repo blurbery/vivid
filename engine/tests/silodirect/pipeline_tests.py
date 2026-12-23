@@ -489,5 +489,32 @@ class PackageTests(unittest.TestCase):
         self.assertNotIn(chr(0x2014), notice + readme)  # no em dash
 
 
+class PackageVersions(unittest.TestCase):
+    def test_every_stated_version_is_the_pinned_one(self):
+        pins = P.L.load_pins()
+        for lib in P.LIBRARIES:
+            pin = pins[f"source:{lib['pin']}"]["version"]
+            self.assertIn(pin, lib["version"], lib["name"])
+
+
+class PackageReadme(unittest.TestCase):
+    RUN = {"headSha": "c" * 40}
+
+    def test_only_the_release_block_changes(self):
+        before = f"# Title\n\nhand-written\n\n{P.RELEASE_BEGIN}\nold\n{P.RELEASE_END}\n\nmore\n"
+        once = P.with_release_block(before, P.release_block("9.8.7", self.RUN))
+        self.assertTrue(once.startswith("# Title\n\nhand-written\n\n" + P.RELEASE_BEGIN))
+        self.assertTrue(once.endswith(P.RELEASE_END + "\n\nmore\n"))
+        self.assertIn('exact: "9.8.7"', once)
+        self.assertNotIn("old", once)
+        self.assertEqual(P.with_release_block(once, P.release_block("9.8.7", self.RUN)), once)
+
+    def test_refuses_missing_repeated_or_reversed_markers(self):
+        b, e = P.RELEASE_BEGIN, P.RELEASE_END
+        for text in ("none", b, e, e + b, b + e + b + e):
+            with self.assertRaisesRegex(P.Failure, "once each"):
+                P.with_release_block(text, "x")
+
+
 if __name__ == "__main__":
     unittest.main()

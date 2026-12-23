@@ -1,0 +1,52 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: blurbery <271863866+blurbery@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 00:00:00 +0000
+Subject: [PATCH] render: own the override style name, and always allocate bracket types
+
+Applies to libass 0.17.5 after patches 0001, 0002 and 0010.
+
+ass_set_selective_style_override() copies the caller's style but duplicated
+only its font name, so the renderer kept the caller's Name pointer. Nothing
+read it until patch 0002, whose state snapshot appends every style's name on
+each frame: a caller that freed its style after the call caused a read of
+freed memory. Use the fixed name ass_renderer_init() gives the style.
+
+check_codepoint_allocations() grew the bracket type array only while
+bracket matching was on. Turning it on for a renderer that had already
+shaped text left the array unallocated, and FriBidi wrote through NULL.
+Always allocate it. Output does not change.
+
+Copyright (C) 2026 blurbery
+SPDX-License-Identifier: ISC
+
+Licence: this patch is part of Vivid's Lucid Engine patch series for libass.
+It is available under libass's own licence, ISC.
+
+---
+diff --git a/libass/ass_render_api.c b/libass/ass_render_api.c
+index 932dd27..6954815 100644
+--- a/libass/ass_render_api.c
++++ b/libass/ass_render_api.c
+@@ -181,6 +181,8 @@ void ass_set_selective_style_override(ASS_Renderer *priv, ASS_Style *style)
+     free(user_style->FontName);
+     *user_style = *style;
+     user_style->FontName = strdup(user_style->FontName);
++    // Never the caller's string, which need not outlive this call.
++    user_style->Name = "OverrideStyle"; // name insignificant
+     ass_reconfigure(priv);
+ }
+ 
+diff --git a/libass/ass_shaper.c b/libass/ass_shaper.c
+index 1bc6f97..d778179 100644
+--- a/libass/ass_shaper.c
++++ b/libass/ass_shaper.c
+@@ -102,7 +102,8 @@ static bool check_codepoint_allocations(ASS_Shaper *shaper, size_t new_size)
+     if (new_size > shaper->n_codepoints) {
+         if (!ASS_REALLOC_ARRAY(shaper->ctypes, new_size) ||
+ #ifdef USE_FRIBIDI_EX_API
+-            (shaper->bidi_brackets && !ASS_REALLOC_ARRAY(shaper->btypes, new_size)) ||
++            // Even with brackets off: they can be turned on between events.
++            !ASS_REALLOC_ARRAY(shaper->btypes, new_size) ||
+ #endif
+             !ASS_REALLOC_ARRAY(shaper->emblevels, new_size) ||
+             !ASS_REALLOC_ARRAY(shaper->cmap, new_size))

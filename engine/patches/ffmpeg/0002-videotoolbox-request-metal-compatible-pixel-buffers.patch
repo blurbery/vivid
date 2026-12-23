@@ -7,7 +7,7 @@ Lucid Engine presents decoded VideoToolbox frames through Metal. Ask
 VideoToolbox for pixel buffers created with
 kCVPixelBufferMetalCompatibilityKey instead of the OpenGL ES (iOS and
 tvOS) or OpenGL (macOS) compatibility key, so neither OpenGL key is
-referenced any more. Applies to FFmpeg n8.0.1.
+referenced any more. Applies to FFmpeg n8.0.4.
 
 Licence: this patch is part of Vivid's Lucid Engine patch series for
 FFmpeg. Like the file it modifies, it is free software; you can
