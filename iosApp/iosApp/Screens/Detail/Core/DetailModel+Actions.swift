@@ -104,8 +104,6 @@ extension ItemDetailViewModel {
 
         let snapshotDetailId = detail?.contentId
         let snapshotUserData = detail?.userData
-        let snapshotEpisodes = episodes
-        let snapshotPages = episodesBySeason
         let snapshotSeasons = seasons
         let snapshotSelectedSeason = selectedSeason
         let snapshotIsWatched = isWatched
@@ -122,12 +120,18 @@ extension ItemDetailViewModel {
         }
 
         // Episodes first, so other seasons can be recounted from them.
-        let markEpisodes: ([EpisodeListItem]) -> [EpisodeListItem] = { list in
-            list.map { episode in
-                let inScope = seriesWide || episode.seasonNumber == targetSeasonNumber || episode.contentId == target
-                return inScope ? Self.markedEpisode(episode, played: played) : episode
-            }
+        let isInScope: (EpisodeListItem) -> Bool = { episode in
+            seriesWide || episode.seasonNumber == targetSeasonNumber || episode.contentId == target
         }
+        let markEpisodes: ([EpisodeListItem]) -> [EpisodeListItem] = { list in
+            list.map { isInScope($0) ? Self.markedEpisode($0, played: played) : $0 }
+        }
+        var before: [String: (episode: EpisodeListItem, change: LocalChange?)] = [:]
+        for episode in Array(episodesBySeason.values.joined()) + episodes
+        where isInScope(episode) && before[episode.contentId] == nil {
+            before[episode.contentId] = (episode, localChanges[episode.contentId])
+        }
+        for id in before.keys { localChanges[id] = LocalChange(savedAt: nil, marksWatched: played) }
         episodes = markEpisodes(episodes)
         episodesBySeason = episodesBySeason.mapValues(markEpisodes)
 
@@ -180,16 +184,41 @@ extension ItemDetailViewModel {
             try await requests.setWatched(change, played)
             successfulWatchedTurn = watchedWriteTurn
             if coversLeaf { successfulLeafWatchedTurn = watchedWriteTurn }
-            dropStaleCacheEntries(contentId: target, seriesId: seriesIdInUse, seasonNumber: targetSeasonNumber)
+            let savedAt = ContinuousClock.now
+            watchedSavedAt = savedAt
+            for id in before.keys {
+                if localChanges[id]?.savedAt == nil { localChanges[id]?.savedAt = savedAt }
+                localChanges[id]?.coversPendingWrite = false
+            }
+            dropStaleCacheEntries(contentId: target, seriesId: seriesIdInUse, seasonNumber: targetSeasonNumber,
+                                  changesWatched: true)
             refreshHome()
             succeeded = true
         } catch {
+            // Only what this write changed goes back, so pages read meanwhile
+            // and a player that closed meanwhile keep their newer state.
+            let undone = before.filter { localChanges[$0.key]?.savedAt == nil }
+            for (id, old) in undone { localChanges[id] = old.change }
+            for id in before.keys { localChanges[id]?.coversPendingWrite = false }
+            let restore: ([EpisodeListItem]) -> [EpisodeListItem] = { list in
+                list.map { episode in
+                    guard let old = before[episode.contentId] else { return episode }
+                    var restored = episode
+                    if undone[episode.contentId] != nil {
+                        restored.userData = old.episode.userData
+                    } else {
+                        // It played meanwhile: its new position stays.
+                        restored.userData?.played = old.episode.userData?.played ?? false
+                    }
+                    return restored
+                }
+            }
             if detail?.contentId == snapshotDetailId {
                 if selectedSeason?.contentId == snapshotSelectedSeason?.contentId {
-                    episodes = snapshotEpisodes
                     selectedSeason = snapshotSelectedSeason
                 }
-                episodesBySeason = snapshotPages
+                episodes = restore(episodes)
+                episodesBySeason = episodesBySeason.mapValues(restore)
                 seasons = snapshotSeasons
                 isWatched = snapshotIsWatched
                 // Only a write that changed the shown item restores it; a
@@ -261,12 +290,54 @@ extension ItemDetailViewModel {
         if updatedPages != episodesBySeason { episodesBySeason = updatedPages }
     }
 
+    /// The finished episodes with no newer change here, other than being
+    /// marked watched. Each comes with the time it finished.
+    func completionsStillStanding(_ completions: [String: ContinuousClock.Instant]) -> Set<String> {
+        Set(completions.filter { id, finishedAt in
+            guard let change = localChanges[id], !change.marksWatched else { return true }
+            return change.savedAt.map { $0 <= finishedAt } ?? false
+        }.keys)
+    }
+
+    #if os(tvOS)
+    /// Shows where the player got to as it closes, before the server is asked,
+    /// so Resume pressed straight away doesn't start from the old position.
+    /// An episode already watched stays watched, as in a rewatch. A read that
+    /// starts later replaces this.
+    func playbackDidClose(positions: [String: Double]) {
+        guard !positions.isEmpty else { return }
+        let closedAt = ContinuousClock.now
+        for episode in episodesBySeason.values.joined() where positions[episode.contentId] != nil {
+            localChanges[episode.contentId] = LocalChange(
+                savedAt: closedAt, marksWatched: false,
+                coversPendingWrite: localChanges[episode.contentId]?.awaitsServer == true
+            )
+        }
+        let place: ([EpisodeListItem]) -> [EpisodeListItem] = { list in
+            list.map { episode in
+                guard let position = positions[episode.contentId] else { return episode }
+                var placed = episode
+                var userData = episode.userData ?? LeafItemUserData(played: false)
+                userData.positionSeconds = position
+                userData.isInProgress = LeafItemUserData.resumePosition(position, duration: userData.durationSeconds) != nil
+                placed.userData = userData
+                return placed
+            }
+        }
+        let placedEpisodes = place(episodes)
+        if placedEpisodes != episodes { episodes = placedEpisodes }
+        let placedPages = episodesBySeason.mapValues(place)
+        if placedPages != episodesBySeason { episodesBySeason = placedPages }
+    }
+    #endif
+
     // MARK: - Stale cache entries
 
     /// Drops the cached responses a change to a title made stale: the title,
     /// its series and season, and the lists that show it. What is on screen
     /// stays; the next visit fetches fresh.
-    func dropStaleCacheEntries(contentId: String, seriesId: String? = nil, seasonNumber: Int? = nil) {
+    func dropStaleCacheEntries(contentId: String, seriesId: String? = nil, seasonNumber: Int? = nil,
+                               changesWatched: Bool = false) {
         let cache = ResponseCache.shared
         cache.remove(CacheKey.itemDetail(contentId))
         if let series = seriesId ?? detail?.seriesId {
@@ -280,7 +351,7 @@ extension ItemDetailViewModel {
             cache.remove(key)
         }
         #if os(tvOS)
-        ItemDetailCache.shared.markStaleFamily(contentId: contentId)
+        ItemDetailCache.shared.markStaleFamily(contentId: contentId, editedOn: self, changesWatched: changesWatched)
         #endif
     }
 }

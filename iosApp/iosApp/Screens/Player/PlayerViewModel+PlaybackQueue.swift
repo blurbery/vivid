@@ -127,6 +127,7 @@ extension PlayerViewModel {
     /// viewer's pick, or `.automatic` for Next Up playing on. An origin a
     /// playback hold refuses leaves the entry in the queue, unreserved.
     func playQueuedItem(_ entry: PlaybackQueueEntry, startOrigin: PlaybackStartOrigin) {
+        if locksInsteadOfAnotherTitle() { return }
         guard VividPlaybackHold.shared.permitsPlay(startOrigin),
               canPlayQueuedItem, playbackQueue.entries.contains(where: { $0.id == entry.id }),
               playbackQueue.reserve(entry.id) else { return }

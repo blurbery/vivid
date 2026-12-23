@@ -283,6 +283,14 @@ class PlayerViewModel {
 
     var isScrubbing = false
     @ObservationIgnored var scrubResumeOrigin: PlaybackStartOrigin?
+    /// Whether the preview has moved since the scrub began.
+    @ObservationIgnored var scrubPreviewHasMoved = false
+    #if os(tvOS)
+    /// Goes up each time Play/Pause ends a scrub, so the Apple TV timeline
+    /// closes its selection.
+    private(set) var chosenTimePlayCount = 0
+    func noteChosenTimePlayed() { chosenTimePlayCount += 1 }
+    #endif
     var scrubPreviewTime: Double = 0
     /// The latest still for the scrub target, fenced to its load. Nil is a
     /// normal state: a cache miss, or a source that can't open a second
@@ -615,6 +623,8 @@ class PlayerViewModel {
     #endif
     #if os(iOS)
     var isPlayerPresentationVisible = false
+    /// Knows whether Who's watching is due behind this player. Tests replace it.
+    @ObservationIgnored var openPlayer = OpenPlayer.shared
     /// Set when Picture in Picture starts from the player's own button, so
     /// the full-screen player closes and leaves the session playing in the
     /// window. See `pictureInPictureWillStartFromPlayer`.
@@ -684,6 +694,12 @@ class PlayerViewModel {
     #if os(iOS)
     var touchControlsPinned = false
     var touchControlPressed = false
+    /// Asked each time, as VoiceOver can turn on or off mid-title. Tests
+    /// replace it.
+    @ObservationIgnored var isVoiceOverRunning: @MainActor () -> Bool = { UIAccessibility.isVoiceOverRunning }
+    /// VoiceOver, rather than the viewer or a pin, is why the controls have
+    /// no auto-hide.
+    @ObservationIgnored var voiceOverHoldsControls = false
     #endif
     var noticeDismissTask: Task<Void, Never>?
     var remoteDismissTask: Task<Void, Never>?
@@ -902,8 +918,13 @@ class PlayerViewModel {
     /// Items that crossed the completion point used by the final progress
     /// report. The Apple TV detail page reads this only after that report
     /// has finished, so it can move to the next unwatched episode without
-    /// racing old catalogue data.
-    var completedContentIdsNeedingDetailAdvance: Set<String> = []
+    /// racing old catalogue data. Each has the time it was reached, so a
+    /// change the viewer made to the episode afterwards wins.
+    var completedContentIdsNeedingDetailAdvance: [String: ContinuousClock.Instant] = [:]
+    #if os(tvOS)
+    /// Where each item that played was left, for the Apple TV detail pages.
+    @ObservationIgnored var playedPositions: [String: Double] = [:]
+    #endif
     var nextUpCarouselItems: [PlayerOnDeckItem] {
         let hiddenIds = Set([lastLoadRequest?.contentId, nextUpEpisode?.contentId].compactMap { $0 })
         return nextUpOnDeckItems.filter { !hiddenIds.contains($0.contentId) }
@@ -1225,6 +1246,10 @@ class PlayerViewModel {
         let pendingSender = pendingDecision != nil && handoffDraining && hasStartedPlayback
         DeviceHandoff.shared.closed(self)
         recordCurrentPlaybackMutation(markedCompleted: completedPlaybackContentId != nil, pendingSender: pendingSender)
+        #if os(tvOS)
+        ItemDetailCache.shared.playbackDidClose(
+            positions: playedPositions.filter { completedContentIdsNeedingDetailAdvance[$0.key] == nil })
+        #endif
         let pendingNaturalEndProgressTask = naturalEndProgressTask
         naturalEndProgressTask = nil
         let skipsFinalProgress = suppressHandoffProgress
@@ -1232,6 +1257,7 @@ class PlayerViewModel {
         PrismCenter.shared.playerClosed(self)
         transientRecoveryBudget.cancel()
         #if os(iOS)
+        openPlayer.left(self)
         // A restore waiting on a cover that will now never mount has to be
         // answered, or AVKit is left holding a handler for a dead session.
         resolvePendingPictureInPictureRestore(false)
@@ -1331,7 +1357,7 @@ class PlayerViewModel {
         let finalProgressEligible = progressIsEligible || (pendingDecision != nil && hasStartedPlayback)
         let finalCompletedContentId = completedPlaybackContentId
         let playbackMutationContentIds = contentIdsNeedingDetailRefresh
-        let completedPlaybackContentIds = completedContentIdsNeedingDetailAdvance
+        let completions = completedContentIdsNeedingDetailAdvance
         #if os(iOS) || os(tvOS)
         let refreshHome = refreshHomeAfterPlaybackWrite
         #endif
@@ -1365,7 +1391,7 @@ class PlayerViewModel {
                         name: .playbackProgressDidCommit,
                         object: PlaybackProgressCommittedEvent(
                             contentIds: playbackMutationContentIds,
-                            completedContentIds: completedPlaybackContentIds
+                            completions: completions
                         )
                     )
                 }
@@ -1380,15 +1406,16 @@ class PlayerViewModel {
                 #if os(iOS) || os(tvOS)
                 if progressResult != .success {
                     refreshHome?()
+                    let confirmed = PlaybackProgressCommitPolicy.confirmedCompletedContentIds(
+                        Set(completions.keys),
+                        initialResult: progressResult,
+                        stopResult: stopProgressResult
+                    )
                     NotificationCenter.default.post(
                         name: .playbackProgressDidCommit,
                         object: PlaybackProgressCommittedEvent(
                             contentIds: playbackMutationContentIds,
-                            completedContentIds: PlaybackProgressCommitPolicy.confirmedCompletedContentIds(
-                                completedPlaybackContentIds,
-                                initialResult: progressResult,
-                                stopResult: stopProgressResult
-                            )
+                            completions: completions.filter { confirmed.contains($0.key) }
                         )
                     )
                 }

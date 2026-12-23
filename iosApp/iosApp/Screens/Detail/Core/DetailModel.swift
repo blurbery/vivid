@@ -152,6 +152,10 @@ class ItemDetailViewModel {
     var episodeFavoriteStates: [String: Bool] = [:]
     #endif
     var isLoadingEpisodes = false
+    /// The server has answered for the season on screen. False while only a
+    /// kept or cached page shows, and after a read that failed, so an episode
+    /// missing from the page may still exist.
+    var isEpisodePageConfirmed = false
     var isFavorite = false
     var inWatchlist = false
     var isWatched = false
@@ -191,6 +195,26 @@ class ItemDetailViewModel {
     /// started loading earlier can't undo one. Favourite and watchlist
     /// changes don't touch either.
     @ObservationIgnored var watchedWriteTurn = 0
+    /// A watched change or closing position this page put on an episode.
+    struct LocalChange {
+        /// Nil while a watched change is still being sent.
+        var savedAt: ContinuousClock.Instant?
+        let marksWatched: Bool
+        /// A closing position put over a watched change still being sent.
+        var coversPendingWrite = false
+
+        /// The server can still refuse something in it.
+        var awaitsServer: Bool { savedAt == nil || coversPendingWrite }
+    }
+
+    /// Each episode's last local change. It wins over reads that started
+    /// before it was saved and over playback that finished before it, and
+    /// over nothing newer.
+    @ObservationIgnored var localChanges: [String: LocalChange] = [:]
+    /// When the last watched change was saved.
+    @ObservationIgnored var watchedSavedAt: ContinuousClock.Instant?
+    /// When the read behind each season's page started.
+    @ObservationIgnored var pageReadStarts: [Int: ContinuousClock.Instant] = [:]
     /// A refused write must not mask newer catalogue data.
     @ObservationIgnored var successfulWatchedTurn = 0
     /// Like `successfulWatchedTurn`, but only for writes that covered the
@@ -299,6 +323,7 @@ class ItemDetailViewModel {
         episodes = page
         episodesBySeason[seasonNumber] = page
         shownSeasonNumber = seasonNumber
+        isEpisodePageConfirmed = false
     }
 
     // MARK: - Loading

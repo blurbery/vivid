@@ -70,11 +70,19 @@ A failed Silo route replacement releases the reservation on terminal failure, an
 
 ## Loads and lifecycle
 
+A streamed start from a Home card begins where the server's fresh answer for the item says, even when the card shows an older or newer position.
+That includes a finished title, or one put back to the start, whose answer carries a position of zero or none.
+The card's position is only used when the answer carries no progress at all, and it stays that fallback when the load request is repeated before the title has played.
+The first frame clears it.
+Silo leaves progress out both when it has none and when it couldn't read it, so a title marked unwatched on another device can still start from the card's position until Home refreshes.
+An explicit position (Resume on a detail page, a handoff, a recovery or a seek reload) and Start Over still win, and downloads use the position saved on the device.
+
 A time-limited movie or episode from Choose for me carries its content ID, file ID and maximum duration to playback.
 Prism keeps the limit when it reloads the same title and clears it when the group changes titles.
 Prism leaves the current stream playing and declines version switches for a time-limited pick because the limit pins one file.
 If a group pins another cut of that title, Prism leaves the group before replacing the local stream.
 Picture in Picture restores the session only into the cover created for that restore, even when a new Play targets the same title.
+After a long time away the restored cover can open [over Who's watching](../server-connections.md#returning-to-an-open-video) instead of the page it came from.
 A newer Play ends the superseded session and completes the pending restore request.
 The player checks the file against fresh watch metadata before opening a stream.
 If the file has disappeared, its duration is unknown or it runs too long, playback fails instead of substituting a different cut.
@@ -100,7 +108,7 @@ Theme music's use of the same session is described in [the player engine guide](
 - Renew or replan through the current session bridge and load-spec path.
   Cancellation is not a playback failure; rate limiting must not trigger an immediate retry loop.
   A retryable audio session refusal (for example while a new output route settles after an HDMI, eARC, soundbar or headphone switch) is retried briefly on the same load; a permanent refusal (bad parameters, a missing entitlement or an incompatible category) fails at once.
-  Either way the failure goes through that load's existing failure handling (the Retry screen, or the Next Up surface for autoplay and recovery loads) and, like rate limiting, never steps the V3 route down to a remux or transcode.
+  Either way the failure goes through that load's existing failure handling (the Next Up surface for autoplay loads, or the Retry screen for any other, recovery included) and, like rate limiting, never steps the V3 route down to a remux or transcode.
 - Preserve pause intent, resume position, seek completion and exactly-once end/episode-handover work across recovery.
 
 The following episode, the On Deck items and the series or movie's logo and background that Next Up loads are fetched once the current item shows its first picture, not while its stream is opening.
@@ -124,7 +132,20 @@ A Play made with the seek, including Keep Watching, still applies to the target.
 Fresh and provisional loads keep ownership of their failures.
 Premature EOF during a load is retained until that owner settles, scoped to the same episode and discarded on a new seek or load.
 A rejected recovery presents the existing Retry surface.
+So does one that fails or passes its time limit: a session renewal, or the load that takes a title back from AirPlay.
+By then the old engine has gone, so Retry is the way back, and it resumes where playback was.
 Offline failures retain their existing Retry behaviour.
+Retry on a title that has played resumes where it stopped.
+Before its first picture, Retry repeats the original request: its own resume position, a start from the beginning, or no position at all, so the place saved on the server or with the download applies.
+That request holds through Silo's plan and any recovery made before the first picture.
+A seek made while the title was still opening replaces it, a start from the beginning included.
+Retry never uses the player's clock then, because it can read zero or still belong to the previous title.
+
+When a load or replan fails for a reason other than playback itself, such as a server that can't be reached, the Retry screen and the Next Up notice use the app's ordinary error wording (`ErrorState`), through `PlaybackFailureText.describe`.
+A reason the server gives for refusing, such as a stream limit, shows in its own words unless it contains an address.
+The system's own error text never shows, because it can include the server's address.
+Diagnostics still read a short English reason.
+In the unified log, a failed request carries its status, reason code or error domain and code, and a playback failure can keep its message when that names no address.
 An Emby, Jellyfin or other stream opened straight from a URL that ends early is opened again first, as described under [Dropped connections](#dropped-connections).
 
 Focused handler tests cover these boundaries with instrumented recovery calls.
@@ -269,6 +290,7 @@ On the iPhone Duo's cover screen the controls layer, the Skip Intro and Skip Cre
 The transport buttons sit at the centre of the player.
 Their tap targets are 80-point squares that meet edge to edge around the 44-point circles, so a tap that just misses a circle presses it rather than landing on the background.
 Visible controls remain mounted during seeking and buffering; each transport tap restarts a five-second auto-hide timer, and tapping the surrounding picture dismisses them.
+On iPhone and iPad the timer doesn't start while VoiceOver is running; see [iPhone and iPad controls](README.md#iphone-and-ipad-controls).
 Open menus and sheets suspend auto-hide. iOS Skip Intro and Skip Credits use the same translucent Liquid Glass as other player buttons and retain a fixed gap above the measured bottom control stack when controls hide.
 The mobile Next Up layout preserves the player surface.
 On iPhone the Next Up preview keeps a fixed size of up to 220 points wide in landscape and 260 in portrait.

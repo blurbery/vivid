@@ -118,11 +118,14 @@ actor HTTPClient {
 
     /// Silo v2 state, cleared by every cancellation pass: catalogue window
     /// cursors (keyed with the credentials, never logged), the playback
-    /// installation per server, and each playback session's installation and
-    /// progress sequence.
+    /// installation per address, and each playback session's installation and
+    /// progress sequence. The sessions are keyed by Silo's session ID alone
+    /// and outlast a move to another of the server's addresses: Silo saves
+    /// nothing from a sequence lower than the last one it accepted. A nil
+    /// installation is read again before the session's next request.
     var siloCatalogWindows: [String: String] = [:]
     var siloPlaybackInstallations: [URL: String] = [:]
-    var siloPlaybackSessions: [String: (installation: String, sequence: Int)] = [:]
+    var siloPlaybackSessions: [String: (installation: String?, sequence: Int)] = [:]
 
     struct RefreshFlight {
         let id: UUID

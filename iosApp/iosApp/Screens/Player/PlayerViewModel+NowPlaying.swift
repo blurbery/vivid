@@ -31,10 +31,7 @@ extension PlayerViewModel {
         let handlers = VividVideoNowPlayingCoordinator.Handlers(
             play: { [weak self] in self?.handleNowPlayingPlay() },
             pause: { [weak self] in self?.handleNowPlayingPause() },
-            isPaused: { [weak self] in
-                guard let self else { return true }
-                return self.hasReachedEndOfFile || self.vividPlaybackController.isPaused
-            },
+            toggle: { [weak self] in self?.handleNowPlayingToggle() },
             currentTime: { [weak self] in self?.currentTime ?? 0 },
             // Remote positions are on the source axis published here, and go
             // through the view model so a bounded Silo transport can replan.
@@ -56,12 +53,16 @@ extension PlayerViewModel {
 
     // On Apple TV the remote's Play/Pause button can arrive through the
     // player-scoped command centre instead of SwiftUI's `onPlayPauseCommand`.
-    // It reveals the controls, as Select does.
+    // It reveals the controls, as Select does, and while a time is being
+    // chosen it plays from there, as `togglePlayPause` does.
 
     /// Play from the Lock Screen, Control Centre, the Siri Remote or a
     /// Bluetooth accessory is the viewer's own, so it ends a hold. The skip
     /// and position commands only seek, which never starts playback.
-    private func handleNowPlayingPlay() {
+    func handleNowPlayingPlay() {
+        #if os(tvOS)
+        if playFromChosenTime() { return }
+        #endif
         vividPlaybackController.play()
         prismNote(.play)
         #if os(tvOS)
@@ -69,6 +70,20 @@ extension PlayerViewModel {
         #endif
     }
 
+    /// One button for both. In a hold-to-seek session the film may still be
+    /// playing underneath, so the chosen time is checked before Pause.
+    func handleNowPlayingToggle() {
+        #if os(tvOS)
+        if playFromChosenTime() { return }
+        #endif
+        if hasReachedEndOfFile || vividPlaybackController.isPaused {
+            handleNowPlayingPlay()
+        } else {
+            handleNowPlayingPause()
+        }
+    }
+
+    /// Only ever pauses, even while a time is being chosen.
     private func handleNowPlayingPause() {
         vividPlaybackController.pause()
         prismNote(.pause)

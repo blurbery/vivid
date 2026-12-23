@@ -179,6 +179,8 @@ targets:
       # Preparing the next episode's start during Next Up, and what playback
       # does about a hot device, are shared with iPhone and iPad.
       - path: Tests/PlaybackStartPreparationTests.swift
+      # So is where a start from a Home card begins.
+      - path: Tests/HomeCardStartTests.swift
       - path: Tests/PlaybackHeatTests.swift
       - path: Tests/VividPlaybackStatsProjectionTests.swift
       # The latest-playback record is shared with iPhone and iPad.
@@ -192,6 +194,7 @@ targets:
       - path: Tests/MediaServicesResetTests.swift
       # Next Up, cinema intros, skips and server commands during that hold.
       - path: Tests/NextUpHoldTests.swift
+      - path: Tests/AutomaticSkipPauseTests.swift
       # Next Up over a missing episode: no countdown and no autoplay.
       - path: Tests/NextUpMissingEpisodeTests.swift
       # Silo's own list of missing episodes, which Next Up reads on Apple TV too.
@@ -246,6 +249,8 @@ targets:
       - path: Tests/DirectStreamReopenTests.swift
       - path: Tests/ManagedStreamReaderTests.swift
       - path: Tests/StreamRecoveryOptionsTests.swift
+      # Where Retry resumes, and what a failed load or recovery shows.
+      - path: Tests/PlaybackRetryTests.swift
       # The sleep timer and the speed and delay wording are shared with
       # iPhone and iPad; the fixture builds their player view model.
       - path: Tests/PlayerPolishFixture.swift
@@ -270,6 +275,8 @@ targets:
       # A rewind from the end of a title lands paused, on Apple TV as on
       # iPhone and iPad.
       - path: Tests/PlaybackEndSeekTests.swift
+      # Play/Pause and arrow clicks on the Siri Remote while choosing a time.
+      - path: Tests/TVChosenTimePlayTests.swift
       - path: Tests/PlayerStreamBadgesTests.swift
       # Emby and Jellyfin PlaybackInfo device limits, including Apple TV HD.
       - path: Tests/ServerDeviceProfileTests.swift
@@ -311,6 +318,7 @@ targets:
       # detail page loads, Search's titles, shared metadata requests, Home's
       # series backgrounds, saved profiles and the launch route.
       - path: Tests/DetailLoadTests.swift
+      - path: Tests/SeriesPageAfterPlaybackTests.swift
       - path: Tests/SearchPageModelTests.swift
       - path: Tests/MetadataRequestPoolTests.swift
       - path: Tests/HomeSeriesBackdropsTests.swift
@@ -374,6 +382,8 @@ targets:
       # plain HTTP redirect guard.
       - path: Tests/ServerAddressCandidatesTests.swift
       - path: Tests/ServerAlternateAddressTests.swift
+      # Silo progress keeps saving after a move to another address.
+      - path: Tests/SiloProgressAddressChangeTests.swift
       # Server registry isolation: saves on main, snapshots and their saved
       # starting state.
       - path: Tests/ServerRegistryIsolationTests.swift

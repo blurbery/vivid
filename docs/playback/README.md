@@ -64,6 +64,8 @@ Without a logo, or until it has loaded, the name shows as text, and when the cat
 Before EOF the countdown follows remaining media time, except when the credits opened Next Up, where it is the fixed ten-second count.
 A [playback hold](../cores/player-engine.md#interruptions-and-lost-headphones) stops automatic advancement.
 The remaining-time count follows playback again after Play.
+Pausing during the credits, from the player, the Lock Screen, Picture in Picture, an AirPlay receiver's own remote or a Prism group, or by leaving the app with Background Playback off, keeps the ten-second count where it is, and Play lets it continue; buffering doesn't stop it.
+After the end the count runs whether or not anything is playing.
 The fixed timer during credits or after the end stops even if a call begins and ends between ticks.
 Ending the hold or finding the next episode late cannot restart the postroll timer.
 The viewer can turn autoplay back on after the hold, choose Play Now or return with Keep Watching.
@@ -198,6 +200,15 @@ Volume adjusts the system output through Apple's native volume control and follo
 Audio outputs without volume control disable the slider.
 System-volume changes require a physical device; Simulator cannot verify them.
 The existing hidden-controls gestures, transport buttons and timeline retain their behaviour.
+
+With VoiceOver on, the controls stay up once they're showing instead of hiding after five seconds, including when VoiceOver is turned on while they're up; the auto-hide starts again when it's turned off.
+While they're hidden, and while a title loads, the picture is one element named Player controls, and a double tap shows them.
+The escape gesture (a two-finger scrub) closes the player as the Close button does, also on Next Up and beside a playback failure.
+From inside an open popover, sheet or the AirPlay route list the gesture belongs to that presentation and doesn't close the player.
+Next Up, the failure panel and the half-folded iPhone Duo's deck have their own buttons, so the picture isn't an element there.
+Player notices aren't announced.
+Nothing changes with VoiceOver off, and Apple TV isn't affected.
+The code is in `iosApp/iosApp/Screens/Player/iOS/MobilePlayerVoiceOver.swift`.
 
 A hardware keyboard controls the player on iPhone and iPad through the same paths as the on-screen controls, with nothing new drawn on screen.
 
@@ -344,6 +355,7 @@ When the server lists no version durations, only the title's runtime in whole mi
 A session that opens Vivid from FaceTime waits for the saved login to be read before deciding anything.
 When Who's Watching or a profile PIN is in front of the library, or nobody is signed in, the join waits instead of failing: a short banner over the picker or sign-in says "Choose a profile to join Prism" or "Sign in to join Prism", and once a profile is chosen or the viewer signs in, Vivid finds the title and joins by itself.
 The banner takes no touches or focus, and a join still waiting after 15 minutes leaves the session quietly.
+While Who's watching waits for an open video on iPhone and iPad, those 15 minutes start once it can show.
 If the library is locked again later in the session, the group's next title loads as soon as it's unlocked.
 If the title isn't on the viewer's server, or the server couldn't be reached, Vivid says so instead of joining: as a notice when the player is open, so playback carries on untouched, and otherwise as an alert, with Try Again when the server couldn't be reached.
 
@@ -627,9 +639,11 @@ Select the timeline and swipe left or right to preview the target time.
 When the server has seek-bar previews for the file (Silo, Jellyfin and Emby), a still of the target appears above the playhead, and in the hold-to-seek panel.
 Without server previews, Vivid makes the still itself from the file's own keyframes when the file is played as stored; transcodes and a few other cases show the target time only, as does a hot device or one in Low Power Mode.
 Repeated swipes move farther through the item; Select confirms and Back cancels.
-Directional button seeking remains available.
+Play/Pause also confirms, and always plays from the chosen time, even if the film was paused when the selection began.
+It does the same in a hold-to-seek session.
+Directional button seeking remains available, and during a selection each click of Left moves the target back 10 seconds and each click of Right moves it forward 30.
 Circular clockwise/counterclockwise seeking has been removed so it does not compete with horizontal swipes.
-`scripts/ci/check-tv-remote-wheel.sh` checks the swipe deadzone and distance, the button steps and the hold-to-seek speed ladder; it keeps its old name from the circular seeking it used to test.
+`scripts/ci/check-tv-remote-wheel.sh` checks the swipe deadzone and distance, the button steps, counting each click once and the hold-to-seek speed ladder; it keeps its old name from the circular seeking it used to test.
 
 Apple TV requests the source frame rate and dynamic range through Apple’s display manager.
 Enable Match Frame Rate and Match Dynamic Range in the Apple TV system settings to allow the TV to switch modes.
@@ -645,6 +659,8 @@ While the toggle is on, every streamed episode with season and episode numbers a
 While it is off, no public lookup is made and only the server's markers are used.
 Silo supplies the selected file's intro, credits and recap, Jellyfin its media segments (intro, credits and recap) and Emby its chapter markers (intro and credits).
 Separate automatic-skip settings control automatic skipping whichever source supplied the markers, and valid ranges supply manual prompts, except for credits that open Next Up (see above), which get neither an automatic skip nor, on Apple TV, a Skip Credits prompt.
+No automatic skip happens while the viewer has paused, is scrubbing, is choosing a time on Apple TV or is holding to seek.
+The intro and recap countdown stops then, leaving the manual Skip button, and starts again from five once playback carries on inside the marker; a pause or scrub shorter than a second may leave it counting.
 On iOS, prompts stay hidden while playback is loading or buffering.
 
 TheIntroDB requests prefer the series TMDb ID and fall back to IMDb; IntroDB requests use the series IMDb ID and episode numbering.

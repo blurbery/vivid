@@ -136,6 +136,22 @@ final class AirPlayVideoHandOff {
         return player.timeControlStatus == .paused
     }
 
+    /// Whether the receiver is playing the title, or waiting for data to.
+    /// Nil until it has started the stream: a stream still being prepared or
+    /// starting isn't a pause.
+    var receiverIsPlaying: Bool? {
+        #if DEBUG
+        if let debugReceiverStatus { return debugReceiverStatus != .paused }
+        #endif
+        guard phase == .playing, let player else { return nil }
+        return player.timeControlStatus != .paused
+    }
+
+    #if DEBUG
+    /// Stands in for a receiver that has started the stream.
+    var debugReceiverStatus: AVPlayer.TimeControlStatus?
+    #endif
+
     /// The receiver's position on the source axis.
     var sourcePosition: Double {
         guard hasStream, initialSeekDone, let player else { return lastSourcePosition }

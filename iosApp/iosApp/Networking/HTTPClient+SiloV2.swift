@@ -58,7 +58,10 @@ extension HTTPClient {
         var (data, response) = try await transport(mapped)
         guard (200..<300).contains(response.statusCode) else {
             let failure = HTTPError.http(statusCode: response.statusCode, body: String(data: data, encoding: .utf8))
-            if failure.serverErrorCode == "installation_changed" { siloPlaybackInstallations[authority] = nil }
+            if failure.serverErrorCode == "installation_changed" {
+                siloPlaybackInstallations[authority] = nil
+                forgetRefusedInstallation(of: mapped, legacyPath: legacyPath)
+            }
             return (data, response)
         }
         if legacyPath == "/api/v1/downloads" || legacyPath == "/api/v1/downloads/subscriptions" || legacyPath.hasSuffix("/manifests") {
@@ -90,22 +93,18 @@ extension HTTPClient {
         transport: Transport
     ) async throws -> (Data, HTTPURLResponse)? {
         var body = mapped.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
-        let parts = legacyPath.split(separator: "/")
-        let pathSessionID: String? = if parts.count >= 5, parts[3] == "sessions" {
-            String(parts[4])
-        } else if parts.count >= 4, !["start", "route-events", "sessions"].contains(String(parts[3])) {
-            String(parts[3])
-        } else {
-            nil
-        }
-        let sessionKey = (body["session_id"] as? String ?? pathSessionID).map { authority.absoluteString + "|" + $0 }
+        let sessionKey = Self.playbackSessionID(body: body, legacyPath: legacyPath)
         var installation = sessionKey.flatMap { siloPlaybackSessions[$0]?.installation } ?? siloPlaybackInstallations[authority]
         if installation == nil {
             var capability = mapped
             capability.httpMethod = "GET"
             capability.httpBody = nil
             capability.url = URL(string: authority.absoluteString.replacingOccurrences(of: "/system/info", with: "/playback/capabilities"))
+            let revision = requestDispatchRevision
             let (capabilityData, capabilityResponse) = try await transport(capability)
+            // A move to another address can end while the answer is handed
+            // back. It cleared the installations, so this one isn't kept.
+            guard revision == requestDispatchRevision else { throw HTTPError.requestIdentityChanged }
             guard (200..<300).contains(capabilityResponse.statusCode) else { return (capabilityData, capabilityResponse) }
             installation = (try JSONSerialization.jsonObject(with: capabilityData) as? [String: Any])?["installation_id"] as? String
             siloPlaybackInstallations[authority] = installation
@@ -124,6 +123,32 @@ extension HTTPClient {
         mapped.httpBody = try JSONSerialization.data(withJSONObject: body)
         mapped.setValue("application/json", forHTTPHeaderField: "Content-Type")
         return nil
+    }
+
+    /// The session a playback request is about, from its body or its path.
+    private static func playbackSessionID(body: [String: Any], legacyPath: String) -> String? {
+        let parts = legacyPath.split(separator: "/")
+        let pathSessionID: String? = if parts.count >= 5, parts[3] == "sessions" {
+            String(parts[4])
+        } else if parts.count >= 4, !["start", "route-events", "sessions"].contains(String(parts[3])) {
+            String(parts[3])
+        } else {
+            nil
+        }
+        return body["session_id"] as? String ?? pathSessionID
+    }
+
+    /// Makes the session's next request read the installation again, unless a
+    /// newer one has replaced the refused one meanwhile. The count stays: the
+    /// server may still have the session, and restarting at one would leave
+    /// its reports stale.
+    private func forgetRefusedInstallation(of refused: URLRequest, legacyPath: String) {
+        guard legacyPath.hasPrefix("/api/v1/playback/"),
+              let body = refused.httpBody.flatMap({ try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }),
+              let installation = body["installation_id"] as? String,
+              let sessionID = Self.playbackSessionID(body: body, legacyPath: legacyPath),
+              siloPlaybackSessions[sessionID]?.installation == installation else { return }
+        siloPlaybackSessions[sessionID]?.installation = nil
     }
 
     private enum CatalogueWindow {
@@ -257,8 +282,7 @@ extension HTTPClient {
         if let sessionID = object["session_id"] as? String,
            let body = mapped.httpBody.flatMap({ try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }),
            let installation = body["installation_id"] as? String {
-            let key = authority.absoluteString + "|" + sessionID
-            if siloPlaybackSessions[key] == nil { siloPlaybackSessions[key] = (installation, 0) }
+            if siloPlaybackSessions[sessionID] == nil { siloPlaybackSessions[sessionID] = (installation, 0) }
         }
     }
 }

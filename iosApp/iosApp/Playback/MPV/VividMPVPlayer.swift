@@ -78,10 +78,10 @@ final class VividMPVPlayer: NSObject, ObservableObject {
         didSet { pictureInPictureDidChange() }
     }
     var deactivatesAudioSessionOnStop = false
-    /// Carries out the Picture in Picture window's Play or Pause. The
-    /// playback controller sets it, so the window's buttons go through its
-    /// `play()` and `pause()` like the player's own. With no handler the
-    /// window drives Lucid directly.
+    /// Carries out the Picture in Picture window's Play or Pause, and the
+    /// pause on leaving the app with Background Playback off. The playback
+    /// controller sets it, so they go through its `play()` and `pause()` like
+    /// the player's own. With no handler they drive Lucid directly.
     private var windowTransportHandler: ((_ playing: Bool) -> Void)?
     func handleWindowTransport(_ handler: @escaping (_ playing: Bool) -> Void) {
         windowTransportHandler = handler
@@ -118,9 +118,26 @@ final class VividMPVPlayer: NSObject, ObservableObject {
         (appliedAudioEnhancement, audioDelayMs, subtitleAppearance, subtitleDelaySeconds)
     }
 
+    /// Puts the engine in a state with no media, for tests.
+    func debugSetState(_ state: PlaybackState) { self.state = state }
+
     /// The subtitle style last sent to Lucid, for tests.
     var debugSubtitleStyle: [String: String] { subtitleStyleOptions }
     var debugEngineSubtitleBrightness: String { engineSubtitleBrightness }
+
+    /// Whether Lucid itself is asked to play, apart from the controller's intent.
+    var debugWantsPlay: Bool { wantsPlay }
+
+    /// Stands in for a title that has opened, with no media.
+    func debugMarkSessionReady() { isSessionReady = true }
+
+    /// Runs what the core calls as its scene enters the background. False
+    /// with no core, or one with nothing to call.
+    func debugEnterBackground() -> Bool {
+        guard let leave = core?.onEnterBackground else { return false }
+        leave()
+        return true
+    }
     #endif
 
     // MARK: One load

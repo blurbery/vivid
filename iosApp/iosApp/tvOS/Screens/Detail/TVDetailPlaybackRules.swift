@@ -69,6 +69,14 @@ enum TVDetailPlaybackRules {
         EpisodeShuffleQueue.defaultEpisode(episodes)
     }
 
+    /// The season More's Mark Season Watched changes: the Play target's,
+    /// whatever season is being browsed, or the selected one while there is
+    /// no Play target. Nil when that season isn't in the list.
+    static func watchedMenuSeason(playTarget: EpisodeListItem?, seasons: [Season], selected: Season?) -> Season? {
+        guard let playTarget else { return seasons.first { $0.contentId == selected?.contentId } }
+        return seasons.first { $0.seasonNumber == playTarget.seasonNumber }
+    }
+
     // MARK: Enrichment and warming
 
     /// Publish a complete state on every exit, even when the parent load

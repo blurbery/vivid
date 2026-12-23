@@ -363,8 +363,12 @@ The hold belongs to the app, not to one player: `VividPlaybackHold` reads the au
   A refusal doesn't stop the Play, and the next Play asks again, from whichever player makes it.
 - Play and Pause in the Picture in Picture window go through the controller's `play()` and `pause()`, like the player's own.
   The window's Pause clears the play intent, so a Play still waiting can't win over it, and the window's Play applies the speed set while the player was paused, such as a Prism group's.
+- Leaving the app with Background Playback off pauses an open title through the controller's `pause()` too, so it stays paused on return, and a reopen or recovery meanwhile opens paused, until Play.
+  A load still opening keeps its play intent and plays when it finishes.
+  So does a title whose AirPlay receiver is still being tried, so the receiver starts playing; if none takes it, it stays paused.
 - An engaged AirPlay video hand-off is paused by a hold too, and the receiver doesn't start, change speed or resume after its first seek until the viewer's Play.
   The receiver's own remote can still start it, without ending the hold.
+  That remote never changes the play intent, so Next Up's credits count and the automatic skips read `VividPlaybackController.isPlaybackWanted`, which asks the receiver once it has started the title.
 - What the engine reports never ends a hold.
   Stopping, reloading or replacing a player keeps it, so a reload or the next player opens paused.
 
@@ -418,9 +422,10 @@ Everything else waits during a hold:
   Apple TV remembers the hold generation at selection, so a call that ends before the viewer presses Select again still cancels the automatic resume.
   Moving the playhead still commits the seek, including one outside the loaded stream.
   Leaving the Apple TV timeline without moving sends no seek.
+  Play/Pause during a selection or a hold-to-seek session is the viewer's own Play, so it ends the hold and plays from the chosen time.
 - The sleep timer is separate: it pauses and cancels autoplay as before, and never ends a hold.
 
-None of this is sent to a Prism group; see [Keeping in step](../playback/README.md#keeping-in-step).
+Holding and waiting aren't sent to a Prism group, though a chosen time played with Play/Pause sends it the seek and at most one Play; see [Keeping in step](../playback/README.md#keeping-in-step).
 While the group is playing, its Play and position aren't applied to a held device on the same title, and drift correction leaves the device alone.
 The group's Play is checked against the hold again as it is carried out, and a Play refused for a hold is never sent to the group.
 The group's new title, a renewal and any reload a seek causes open paused on a held device, and the hold stays.

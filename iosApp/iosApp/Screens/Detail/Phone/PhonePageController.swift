@@ -54,21 +54,14 @@ struct MobileDetailPage: View {
                 guard previous != nil, current == nil, session.refreshesWhenPlayerCloses else { return }
                 session.refreshesWhenPlayerCloses = false
                 Task {
-                    await model.loadDetail(contentId: contentId)
+                    await session.reload(contentId: contentId)
                     session.movieAudioIndex = nil
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for: .playbackProgressDidCommit)) { notification in
                 guard let event = notification.object as? PlaybackProgressCommittedEvent,
                       event.contentIds.contains(contentId) else { return }
-                let completed = event.completedContentIds
-                model.applyCompletedPlayback(contentIds: completed)
-                Task {
-                    await model.loadDetail(contentId: contentId, coalescesMetadataRequests: false)
-                    // Some servers briefly return the old episode list.
-                    model.applyCompletedPlayback(contentIds: completed)
-                    session.movieAudioIndex = nil
-                }
+                Task { await session.playbackDidCommit(event, contentId: contentId) }
             }
             .alert(
                 "Downloaded on This Device",

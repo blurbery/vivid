@@ -187,7 +187,7 @@ extension PlayerViewModel {
               Self.loadFailureBlamesServerBurnIn(error) else { return false }
         failedServerBurnIns.insert(failure)
         Self.logger.warning("[CMP-SUB] server burn-in failed to open; playing without it")
-        let fallback = request.copyForRecovery(
+        var fallback = request.copyForRecovery(
             preferredFileId: failure.fileId,
             preferredAudioTrackIndex: request.preferredAudioTrackIndex,
             preferredSubtitleTrackIndex: -1,
@@ -195,6 +195,9 @@ extension PlayerViewModel {
             offlineDownloadId: nil,
             serverSubtitlesDisabled: true
         )
+        // `request` is the load as it was asked for, before the player kept
+        // how the viewer wanted it to start.
+        fallback.startIntent = lastLoadRequest?.startIntent
         let position = currentTime.isFinite ? max(0, currentTime) : 0
         beginFreshLoad(
             request: fallback,

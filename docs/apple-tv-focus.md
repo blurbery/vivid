@@ -387,6 +387,13 @@ If a [playback hold](cores/player-engine.md#interruptions-and-lost-headphones) b
 Moving the playhead still commits the seek.
 Leaving it in place skips the seek.
 Remote Play/Pause remains available without a separate on-screen transport cluster.
+While a time is being chosen, on the timeline or in a hold-to-seek session, Play/Pause lands on that time, closes the selection as Select does and plays, whether the press arrives through `onPlayPauseCommand` or as the Now Playing toggle or play command.
+It is the viewer's own Play, so it ends a playback hold.
+A separate Now Playing pause command only pauses.
+During a selection one click of Left or Right can reach the timeline as a window press, a move command or both.
+`TVArrowPressLifecycleRecognizer` follows the physical press without recognising anything, and `TVArrowClickFilter` counts each press once, whichever report comes first.
+A move command with no press behind it, as a swipe sends, counts on its own.
+Keep both handlers and send any new selection step through the filter.
 
 Settings' Reopen Vivid and Reset Custom Appearance? alerts use `tvSystemAlert`, which presents a `UIAlertController` directly.
 In Settings on tvOS 27, SwiftUI's `.alert` left the focused button's label white on its white platter, and changing the alert's UIKit tint or forcing a dark appearance didn't fix it.

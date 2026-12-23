@@ -113,7 +113,7 @@ extension VividAppDelegate: @preconcurrency UNUserNotificationCenterDelegate {
         willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
         if notification.request.identifier.hasPrefix(AvailabilityNotifications.prefix),
-           TVSavedAccountStore.shared.showsSelector || ProfileLaunchPreferences.shared.requiresSelectionAfterBackground() {
+           TVSavedAccountStore.shared.selectionIsPending || ProfileLaunchPreferences.shared.requiresSelectionAfterBackground() {
             return []
         }
         return [.banner, .list, .sound]

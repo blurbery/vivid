@@ -31,6 +31,11 @@ extension PlayerViewModel {
         /// applying the profile's automatic quality preference.
         var prefersLastUsedVersion = false
         var movieLimit: MoviePlaybackLimit? = nil
+        /// The position on the Home card this start came from. Kept apart
+        /// from an explicit resume position, so repeating the request keeps
+        /// it a fallback for an item fetched without progress. Cleared once
+        /// the item plays.
+        var cardPosition: Double? = nil
         /// A reload of the same item whose subtitle indexes carry what Auto
         /// chose, so it stays on screen. The choice stays Auto's: switching
         /// audio afterwards still runs Auto again.
@@ -43,6 +48,19 @@ extension PlayerViewModel {
         /// page. An older download's saved details can't confirm it, so it's
         /// kept for the engine to check once it opens the file.
         var audioRestoredFromPlayback = false
+        /// How the viewer asked the item to start, for a Retry before it has
+        /// played. `beginFreshLoad` fills it in, and recovery copies carry it
+        /// without starting from it themselves.
+        var startIntent: StartIntent? = nil
+
+        struct StartIntent: Equatable {
+            var startFromBeginning = false
+            /// Nil leaves it to the place saved on the server or with the
+            /// download.
+            var resumePosition: Double? = nil
+            /// Whether `resumePosition` counts even right at the item's end.
+            var allowsNearEndResume = false
+        }
 
         /// The same request, resuming at the reload's own position. A Play
         /// from Beginning ignores any resume override, so a retry or seek
@@ -50,6 +68,7 @@ extension PlayerViewModel {
         func resumingInPlace() -> LoadRequest {
             var request = self
             request.startFromBeginning = false
+            request.startIntent = nil
             return request
         }
 
@@ -76,6 +95,7 @@ extension PlayerViewModel {
                 preferredQualityOverride: preferredQualityOverride,
                 carriedBandwidthCap: carriedBandwidthCap
             )
+            request.startIntent = startIntent
             // A sidecar picked after the last Silo plan asks the new session
             // for its combined index; keeping the old plan's index would pick
             // its embedded subtitle again. Local Off also goes with a burn-in,
@@ -92,6 +112,7 @@ extension PlayerViewModel {
             }
             request.prefersLastUsedVersion = prefersLastUsedVersion
             request.movieLimit = movieLimit
+            request.cardPosition = cardPosition
             request.cinemaIntro = cinemaIntro
             return request
         }
@@ -151,11 +172,11 @@ extension PlayerViewModel {
         /// goes back to the postroll with `nextUpStartError`.
         case autoplay
         /// Automatic recovery: time-limited like autoplay (only a viewer's
-        /// own pick has no limit). A failure stays on the player surface
-        /// with a notice instead of using the postroll.
+        /// own pick has no limit). A failure ends at Retry, which resumes in
+        /// place.
         case recovery
-        /// A committed receiver lost to a reset. Keep the recovery timeout
-        /// and play intent, but there's no working player to return to.
+        /// A committed receiver lost to a reset. A recovery in every other
+        /// way: its time limit, play intent and Retry on failure.
         case resetReceiver
     }
 

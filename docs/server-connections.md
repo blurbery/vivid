@@ -216,7 +216,7 @@ Vivid doesn't create Silo profiles; Add Profile adds a saved server account, or 
   <tbody>
     <tr><td>Cold launch with one account</td><td>Resume Home after startup unless the account is signed out or protected by an optional Vivid PIN.</td></tr>
     <tr><td>Cold launch with multiple accounts</td><td>Show the saved-account selector. Selecting a signed-in card reuses its stored session.</td></tr>
-    <tr><td>Return after fifteen minutes in the background</td><td>Show the selector through the Vivid animation when multiple accounts exist, or require entry for a PIN-protected account. Shorter returns keep the current account.</td></tr>
+    <tr><td>Return after fifteen minutes in the background</td><td>Show the selector through the Vivid animation when multiple accounts exist, or require entry for a PIN-protected account. Shorter returns keep the current account. On iPhone and iPad an open video can <a href="#returning-to-an-open-video">carry on first</a>.</td></tr>
     <tr><td>Manual Sign Out</td><td>Keep the card, clear its saved session, and return through the animation to selection. That signed-out state syncs through iCloud, so the account requires credentials on its next sign-in on other devices too.</td></tr>
     <tr><td>Delete Profile</td><td>Open the card's account settings, choose Delete Profile, then confirm. Remove that Vivid account connection across iCloud devices, signing out locally if it is active. Vivid clears that profile's Studios &amp; Networks index, saved results and artwork links. Remove its saved server only when no other saved account uses it. The actual server, server user and media library are not deleted.</td></tr>
     <tr><td>Remove Server</td><td>Remove the saved server and every linked profile from Vivid across iCloud devices, including their saved Home metadata and associated artwork. Offline devices apply the deletion on their next successful sync. Accounts and media on the actual server are unchanged.</td></tr>
@@ -264,6 +264,39 @@ A Jellyfin server with Quick Connect turned on also offers [Quick Connect](cores
 An Emby server offers [Emby Connect](cores/emby.md#emby-connect) in the same places.
 A Silo server with device sign-in set up offers [Device Sign-In](cores/silo.md#device-sign-in) in the same places, for accounts that sign in with OIDC or a passkey and have no password: Apple TV shows a QR code and a code, and iPhone and iPad open the server's approval page in the system browser sheet.
 When the server has turned password sign-in off, Vivid hides the password fields there and offers only Device Sign-In.
+
+### Returning to an open video
+
+On iPhone and iPad, including iPhone Duo, a return after fifteen minutes that would show Who's watching looks at the open video first:
+
+| Open video | Active profile without a Vivid PIN | Active profile with a Vivid PIN |
+| --- | --- | --- |
+| Still playing (Background Playback, AirPlay or Picture in Picture) | Carries on | Carries on |
+| Paused | Stays open | Who's watching shows straight away |
+| Rebuffering, or a seek landing, in a video that was playing | Stays open | Carries on |
+| Still opening, being replaced, ended, failed, or held for a call or lost headphones | Stays open | Who's watching shows straight away |
+
+Who's watching is still due, and shows the moment the player closes, before any other page.
+It also shows when that player is replaced by another one.
+Without a PIN that is all it does: the player keeps its queue, Next Up and everything else until it closes.
+With a PIN only the title that was playing carries on.
+When it ends or fails, or a call, Siri, an alarm or lost headphones stop it, its progress is saved, the player closes and Who's watching shows.
+Next Up doesn't open by itself before the end, so the episode isn't cut short, and a prompt that was already open closes with its countdown on the way back.
+The same happens in place of anything else that would show or start another title: asking for Next Up, More > Queue, a queued title or a Prism group's next one.
+Popovers and sheets left open over the player close on the way back.
+A PIN that arrives from iCloud while Who's watching is due judges the open video again by the table above.
+Pausing in the player isn't a reason to lock, because the person pausing is already watching.
+While Who's watching is due, every return from the background checks again, however short, so a PIN profile whose video was left paused locks then.
+
+A video playing only in the Picture in Picture window doesn't keep the rest of Vivid open: Who's watching shows at once and the window plays on.
+Returning from the window to the full player opens it over Who's watching, and closing it shows Who's watching again.
+With a PIN, the window's title plays to its end without Next Up, then the window closes and no other title starts.
+A window left paused on a profile with a PIN closes when you come back, with its progress saved.
+
+Vivid links, Siri, widgets, Spotlight and notifications opened meanwhile wait, and open only if the same profile is chosen.
+A new Prism invitation waits too, and still waits after the player closes, until a profile is chosen.
+With no video open nothing here applies, a relaunch always follows the cold launch rules, and Apple TV shows the selector whether or not a video is open.
+An unreadable PIN counts as a PIN.
 
 ### Widgets, Siri and Spotlight on iPhone and iPad
 
@@ -399,6 +432,7 @@ At launch and on returning from the background it also checks the other saved se
 Each address gets five seconds in all, however many requests checking it takes, and a Silo address that can't be reached at all isn't asked twice.
 Checks of the server in use run one at a time, and one asked for while another runs follows straight after it.
 Moving pauses requests briefly and cancels any still in flight, as switching servers does, but keeps every cache, because it's the same server.
+A Silo playback session that carries on at the new address also keeps its progress count, so Silo goes on saving the position.
 Removing the address in use moves requests to the main address at once, then to whichever address answers.
 A server with only its main address is never checked, so it behaves exactly as before.
 
@@ -1524,6 +1558,9 @@ Older Silo requests retain their v1 routes, including `/api/v1/auth/setup`, `/ap
 Emby continues through its separate adapter.
 
 Native v2 playback uses the server's installation identity and sequenced progress contract.
+Silo saves nothing from a progress report numbered lower than the last one it accepted for that session, so each session's count carries over when requests move to another of the server's addresses, and is dropped when the account, profile or server changes or on sign-out.
+A report cancelled by such a move isn't sent again: the next one carries the current position under the next number, so an older position can't replace a newer seek.
+The installation identity is read again after the move, and after Silo answers that it changed, so a server that no longer has the session says so and Vivid starts a new one.
 Its session-scoped stream references are retained, while account credentials remain request headers.
 An AirPlay video receiver can't send headers, so on iPhone and iPad Vivid starts a separate native v2 playback attempt for it without header-authenticated media and hands it a URL carrying the `st` reference, never the account token; Jellyfin and Emby receiver URLs carry the account's access token instead (see [AirPlay video](playback/architecture.md#airplay-video)).
 Vivid asks for proxy media origins (`authorized_media_origins_v1`) on its own playback starts when the server advertises them, on native v2 as on v1, except for an AirPlay receiver attempt and on a server whose proxy already failed on this device (see below).

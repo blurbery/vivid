@@ -17,7 +17,12 @@ final class ItemDetailCache {
     /// Content ids, least recently used first.
     private var recency: [String] = []
 
-    private init() {}
+    private let makeModel: @MainActor () -> ItemDetailViewModel
+
+    /// The app uses `shared`; tests give their models a stand-in server.
+    init(makeModel: @escaping @MainActor () -> ItemDetailViewModel = { ItemDetailViewModel() }) {
+        self.makeModel = makeModel
+    }
 
     func viewModel(for contentId: String) -> ItemDetailViewModel {
         if let model = models[contentId] {
@@ -25,7 +30,7 @@ final class ItemDetailCache {
             markUsed(contentId)
             return model
         }
-        let model = ItemDetailViewModel()
+        let model = makeModel()
         model.hydrateFromCache(contentId: contentId)
         models[contentId] = model
         markUsed(contentId)
@@ -102,9 +107,27 @@ final class ItemDetailCache {
     }
 
     /// Reloads a title after a change made on it, with its series and season
-    /// pages when they are kept here.
-    func markStaleFamily(contentId: String) {
+    /// pages when they are kept here. A series page whose season the server
+    /// has sent reads it again only for a watched change made on another
+    /// page: a favourite or watchlist change isn't in it, and the page that
+    /// made a watched change shows it already. A season shown from a cache is
+    /// still read, keeping the watched change that asked for it.
+    func markStaleFamily(contentId: String, editedOn editor: ItemDetailViewModel? = nil, changesWatched: Bool = true) {
         editRevision &+= 1
+        func refresh(_ id: String) {
+            guard let model = models[id] else { return }
+            var held: Set<Int> = []
+            if model.detail?.type == "series", !changesWatched || model === editor,
+               let number = model.selectedSeason?.seasonNumber, model.episodesBySeason[number] != nil {
+                held = [number]
+            }
+            let unread = model.isEpisodePageConfirmed ? [] : held
+            let savedAt = changesWatched ? model.watchedSavedAt : nil
+            Task { @MainActor in
+                await model.refreshPlayedSeasons(seriesId: id, seasonNumbers: unread, keepingFrom: savedAt)
+                await model.reloadKeepingSeason(contentId: id, freshSeasons: held)
+            }
+        }
         refresh(contentId)
         guard let detail = models[contentId]?.detail, let seriesId = detail.seriesId else { return }
         refresh(seriesId)
@@ -113,8 +136,15 @@ final class ItemDetailCache {
         }
     }
 
+    /// Tells the kept pages where the player got to, the moment it closes.
+    func playbackDidClose(positions: [String: Double]) {
+        for model in models.values { model.playbackDidClose(positions: positions) }
+    }
+
     /// Reloads the kept pages a playback session touched, most recently used
-    /// first, and returns the ids it set out to reload.
+    /// first, and returns the ids it set out to reload. A series page keeps
+    /// its season, and the seasons that played are read again first, so
+    /// Resume has the new position as soon as possible.
     @discardableResult
     func refreshAfterPlayback(contentIds: Set<String>) async -> Set<String> {
         var targets = contentIds
@@ -130,7 +160,9 @@ final class ItemDetailCache {
         let ordered = recency.reversed().filter { targets.contains($0) }
         for id in ordered {
             guard let model = models[id] else { continue }
-            await model.loadDetail(contentId: id, coalescesMetadataRequests: false)
+            let fresh = await model.refreshPlayedSeasons(
+                seriesId: id, seasonNumbers: ItemDetailViewModel.playedSeasons(of: id, in: targets))
+            await model.reloadKeepingSeason(contentId: id, freshSeasons: fresh)
         }
         return Set(ordered)
     }
@@ -148,14 +180,6 @@ final class ItemDetailCache {
     private func markUsed(_ id: String) {
         recency.removeAll { $0 == id }
         recency.append(id)
-    }
-
-    /// Starts a reload of a kept page without waiting for it.
-    private func refresh(_ id: String) {
-        guard let model = models[id] else { return }
-        Task { @MainActor in
-            await model.loadDetail(contentId: id, coalescesMetadataRequests: false)
-        }
     }
 }
 #endif

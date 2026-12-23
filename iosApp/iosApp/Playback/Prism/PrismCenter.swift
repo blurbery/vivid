@@ -110,6 +110,9 @@ final class PrismCenter {
     /// Tries left at finding the group's next title after the server failed.
     @ObservationIgnored private var titleRetriesLeft = PrismCenter.titleRetryLimit
     @ObservationIgnored private var startWatchdog: Task<Void, Never>?
+    /// The session is an invitation waiting for the library, not one the open
+    /// player is in.
+    @ObservationIgnored private var invitationWaits = false
     /// Changes whenever a session starts or ends, so work begun for one
     /// session (a title being worked out, say) can't touch the next.
     @ObservationIgnored private var sessionGeneration = 0
@@ -180,7 +183,7 @@ final class PrismCenter {
         // Not ready yet (still starting, Who's Watching or a PIN in front of
         // the library, or nobody signed in): the join waits, and carries on
         // by itself once the library can be used.
-        guard libraryReadiness() == .ready else {
+        guard libraryReadiness(toJoin: true) == .ready else {
             waitForLibrary(then: incoming)
             return
         }
@@ -195,7 +198,7 @@ final class PrismCenter {
             }
             // Who's Watching or a PIN may have come up while looking: the
             // join waits for it, then looks again.
-            if self.libraryReadiness() != .ready {
+            if self.libraryReadiness(toJoin: true) != .ready {
                 self.waitForLibrary(then: incoming)
                 return
             }
@@ -227,11 +230,12 @@ final class PrismCenter {
     /// then joins. Nothing covers Who's Watching or sign-in meanwhile.
     private func waitForLibrary(then incoming: GroupSession<PrismActivity>) {
         phase = .joining
-        pendingJoin = PrismPendingJoin(readiness: libraryReadiness())
+        invitationWaits = true
+        pendingJoin = PrismPendingJoin(readiness: libraryReadiness(toJoin: true))
         resolveTask?.cancel()
         resolveTask = Task { @MainActor [weak self] in
             let clock = ContinuousClock()
-            let deadline = clock.now + Self.libraryWaitLimit
+            var deadline = clock.now + Self.libraryWaitLimit
             while clock.now < deadline {
                 try? await Task.sleep(for: .milliseconds(500))
                 guard let self, !Task.isCancelled, self.session === incoming else { return }
@@ -239,9 +243,15 @@ final class PrismCenter {
                     self.endSession(leaving: false)
                     return
                 }
-                let readiness = self.libraryReadiness()
+                let readiness = self.libraryReadiness(toJoin: true)
                 self.pendingJoin = PrismPendingJoin(readiness: readiness)
+                let accounts = TVSavedAccountStore.shared
+                if accounts.selectionIsPending, !accounts.showsSelector {
+                    // Nobody can choose until the open video closes.
+                    deadline = clock.now + Self.libraryWaitLimit
+                }
                 if readiness == .ready {
+                    self.invitationWaits = false
                     self.pendingJoin = nil
                     self.joinIncoming(incoming)
                     return
@@ -253,12 +263,15 @@ final class PrismCenter {
         }
     }
 
-    /// Whether the library can be used now, from the app's current state.
-    private func libraryReadiness() -> PrismLibraryReadiness {
-        PrismLibraryReadiness.evaluate(
+    /// Whether the library can be used now, from the app's current state. A
+    /// new join also waits while Who's watching is due after the open video.
+    /// A group already in that player can still move to its next title there.
+    private func libraryReadiness(toJoin: Bool = false) -> PrismLibraryReadiness {
+        let accounts = TVSavedAccountStore.shared
+        return PrismLibraryReadiness.evaluate(
             authState: router?.authState,
             accountsBusy: TVSavedAccountStore.shared.busy,
-            showsSelector: TVSavedAccountStore.shared.showsSelector,
+            showsSelector: toJoin ? accounts.selectionIsPending : accounts.showsSelector,
             requiresSelectionAfterBackground: ProfileLaunchPreferences.shared.requiresSelectionAfterBackground(),
             isLoggedIn: AuthService.shared.isLoggedIn,
             hasProfile: AuthService.shared.hasProfile
@@ -349,6 +362,15 @@ final class PrismCenter {
         }
     }
 
+    /// Whether a PIN that let only the open title carry on locks instead of
+    /// following the group to `title`. The open title itself, reloading for
+    /// a version change, isn't another one.
+    private func locksInstead(of title: PrismTitle) -> Bool {
+        guard let player else { return false }
+        if groupTitle(forContentId: player.lastLoadRequest?.contentId)?.isSameContent(as: title) == true { return false }
+        return player.locksInsteadOfAnotherTitle()
+    }
+
     /// The group moved to another title, such as the next episode.
     private func loadGroupTitle(_ title: PrismTitle) {
         guard session != nil else { return }
@@ -369,6 +391,9 @@ final class PrismCenter {
         let generation = sessionGeneration
         resolveTask?.cancel()
         resolveTask = Task { @MainActor [weak self] in
+            // A title a PIN won't let follow the open one isn't looked up,
+            // since a notice could name it.
+            if self?.locksInstead(of: title) == true { return }
             let outcome = await PrismContentResolver(lookup: PrismServerLookup()).resolve(title)
             guard let self, !Task.isCancelled, self.session != nil, self.sessionGeneration == generation else { return }
             // The group may have moved on (or back) while this looked, or the
@@ -379,6 +404,8 @@ final class PrismCenter {
                 self.retryGroupTitleWhenReady()
                 return
             }
+            // Coming back to Vivid can have made it due while this looked.
+            if self.locksInstead(of: title) { return }
             switch outcome {
             case .found(let resolution):
                 self.titleRetriesLeft = Self.titleRetryLimit
@@ -602,6 +629,10 @@ final class PrismCenter {
         lockWaitTask?.cancel()
         lockWaitTask = nil
         pendingJoin = nil
+        invitationWaits = false
+        #if DEBUG
+        debugHasSession = false
+        #endif
         startAttempt = UUID()
         titleRetriesLeft = Self.titleRetryLimit
         sessionGeneration += 1
@@ -728,10 +759,41 @@ final class PrismCenter {
     }
     #endif
 
-    /// Closing the player leaves the session.
+    #if DEBUG
+    /// For XCTest: a session is joining while `player` is open, as an
+    /// invitation waiting for the library or as the player's own. No player
+    /// ends it.
+    func debugJoining(waitsForLibrary: Bool, player: PlayerViewModel?) {
+        self.player = player
+        phase = player == nil ? .idle : .joining
+        invitationWaits = waitsForLibrary
+        debugHasSession = player != nil
+    }
+    @ObservationIgnored private var debugHasSession = false
+    #endif
+
+    private var hasSession: Bool {
+        #if DEBUG
+        if debugHasSession { return true }
+        #endif
+        return session != nil
+    }
+
+    /// An invitation waiting for a profile to be chosen isn't the open
+    /// player's, so on iPhone and iPad it goes on waiting whatever that player
+    /// does.
+    private var sessionIsThePlayers: Bool {
+        #if os(iOS)
+        !invitationWaits
+        #else
+        true
+        #endif
+    }
+
+    /// Closing the player leaves its session.
     func playerClosed(_ player: PlayerViewModel) {
         guard player === self.player else { return }
-        if session != nil || phase != .idle {
+        if sessionIsThePlayers, session != nil || phase != .idle {
             endSession(leaving: true)
         }
         self.player = nil
@@ -741,7 +803,7 @@ final class PrismCenter {
     /// the episode): it leaves the session, so the group's next action or
     /// episode can't start it playing again. Everyone else watches on.
     func sleepTimerStopped(_ player: PlayerViewModel) {
-        guard player === self.player, session != nil else { return }
+        guard player === self.player, sessionIsThePlayers, hasSession else { return }
         endSession(leaving: true)
     }
 

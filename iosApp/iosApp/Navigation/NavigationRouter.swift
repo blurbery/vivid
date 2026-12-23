@@ -56,6 +56,9 @@ final class AppRouter {
         let subtitleTrackIndex: Int?
         let startFromBeginning: Bool
         let resumePosition: Double?
+        /// The position a Home card showed. Home can be older than the
+        /// server, so it's used only when the item is fetched without progress.
+        var cardPosition: Double? = nil
         let prefersLastUsedVersion: Bool
         var movieLimit: MoviePlaybackLimit? = nil
         let returnToContentId: String?
@@ -503,6 +506,7 @@ final class AppRouter {
         subtitleTrackIndex: Int? = nil,
         startFromBeginning: Bool = false,
         resumePosition: Double? = nil,
+        cardPosition: Double? = nil,
         handoffID: UUID? = nil,
         prefersLastUsedVersion: Bool = false,
         movieLimit: MoviePlaybackLimit? = nil,
@@ -523,6 +527,7 @@ final class AppRouter {
             subtitleTrackIndex: subtitleTrackIndex,
             startFromBeginning: startFromBeginning,
             resumePosition: resumePosition,
+            cardPosition: cardPosition,
             prefersLastUsedVersion: prefersLastUsedVersion,
             movieLimit: movieLimit,
             returnToContentId: returnToContentId,

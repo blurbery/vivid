@@ -144,8 +144,7 @@ extension VividMPVPlayer {
         #if os(iOS)
         instance.onEnterBackground = { [weak self] in
             Task { @MainActor [weak self] in
-                guard let self, self.pausesWhenBackgrounded else { return }
-                self.pause()
+                self?.pauseForBackground()
             }
         }
         #endif

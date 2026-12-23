@@ -324,8 +324,7 @@ final class CinemaIntrosTests: XCTestCase {
         let (model, _) = try playerOnFirstIntro()
         model.currentTime = 140
         model.skipCinemaIntro(all: true)
-        // A Retry of a movie whose first load failed resumes at `currentTime`,
-        // which mustn't still be the intro's.
+        // The movie's clock mustn't still be the intro's.
         XCTAssertEqual(model.currentTime, 0)
         XCTAssertEqual(model.duration, 0)
         XCTAssertFalse(model.hasStartedPlayback)

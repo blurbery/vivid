@@ -40,7 +40,7 @@ final class DeviceHandoff {
 
     var canCancel: Bool { isSending && !publishing }
     var offerID: UUID? {
-        guard foreground, active == nil, incoming != nil, !TVSavedAccountStore.shared.showsSelector,
+        guard foreground, active == nil, incoming != nil, !TVSavedAccountStore.shared.selectionIsPending,
               incoming?.id != lastSent, incoming?.live(at: Date()) == true else { return nil }
         return incoming?.id
     }

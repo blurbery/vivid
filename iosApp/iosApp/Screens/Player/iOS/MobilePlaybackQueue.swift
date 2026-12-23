@@ -48,7 +48,16 @@ private struct MobileQueuePresentation: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .environment(\.showMobileQueue, $showsQueue)
+            .environment(\.showMobileQueue, Binding(get: { showsQueue }, set: { shows in
+                // The queue names other titles.
+                if shows, player?.locksInsteadOfAnotherTitle() == true { return }
+                showsQueue = shows
+            }))
+            .onChange(of: OpenPlayer.shared.panelCloses) {
+                guard player != nil else { return }
+                selection = nil
+                OpenPlayer.withoutAnimation { showsQueue = false }
+            }
             .sheet(isPresented: $showsQueue, onDismiss: {
                 // Wait for the sheet to leave before presenting the player.
                 guard let selection else { return }

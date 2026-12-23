@@ -501,6 +501,8 @@ VoiceOver pauses automatic rotation too, as on Apple TV, so a slide doesn't chan
 VoiceOver reads a slide's logo as the title's name, and marks the selected page indicator as selected.
 Each indicator takes taps across its 44-point-tall frame and half the gap on either side of it, not only the 8-point dot.
 Continue Watching has no play icon in its heading.
+On iPhone and iPad, a Home row resting at its first card stays at its start when another title takes the front, so the new first card shows.
+A row the viewer has scrolled, or is still scrolling, stays where it is.
 Watched posters show a small translucent pill with a white circled tick in the top-right corner.
 Episode cards and Continue Watching movies carry one status row along the bottom of the artwork, on iPhone, iPad and Apple TV, on Home and on the detail pages' episode cards.
 One pill in the artwork's bottom-right corner shows the minutes left, which is the full runtime before the title is started.
@@ -580,6 +582,7 @@ The AirPlay button shows for a server video playing on Lucid's own route; it's h
 AirPlay to a speaker such as HomePod plays the sound there while video stays on the device; AirPlay to an Apple TV or a TV with AirPlay hands the title to the receiver, and the device keeps the black video area with the normal controls and no subtitles, and those controls drive the receiver (see [AirPlay video](playback/architecture.md#airplay-video)).
 All control groups appear together on tap; PiP keeps its place while disabled during source preparation.
 The left brightness and right system-volume capsules appear with the controls; vertical drags adjust their levels and suspend auto-hide until release.
+With VoiceOver on, the controls don't hide by themselves, the picture is an element that shows them, and the escape gesture closes the player; see the [playback guide](playback/README.md#iphone-and-ipad-controls).
 A hardware keyboard has shortcuts for play or pause, skipping, volume, mute, subtitles, the picture mode and closing, with no visible change to the player; see the [playback guide](playback/README.md#iphone-and-ipad-controls).
 Player unlock uses physical orientation when available, except on the iPhone Duo, where iOS turns the screen unless its Portrait Orientation Lock is on; see [iPhone Duo](#iphone-duo).
 On iPhone, closing landscape playback restores portrait browsing without rotating the outgoing player. iPad retains its portrait and landscape browsing policy, including Search and Settings.
@@ -736,6 +739,7 @@ A saved quality outside the list stays selected until another is chosen.
 
 Streaming also holds Background Playback on iPhone and iPad.
 Background Playback also applies to a video that is already playing: turning it off while a video or Picture in Picture is running pauses that video the next time Vivid goes to the background, unless Picture in Picture is still showing it, and never while an AirPlay video hand-off is under way.
+Left while an AirPlay receiver is still being tried, the video pauses on this device and starts on the receiver if one takes it.
 On Emby and Jellyfin, [Cinema Intros](playback/README.md#cinema-intros) appears in Streaming and defaults to off.
 On Silo, builds with the direct engine show [Direct Connections](cores/silo.md#direct-connections) in a separate Connection group.
 It defaults to on and applies to every profile on the device.
@@ -925,6 +929,10 @@ Long descriptions open separately.
 On iPhone and iPad, More on a movie or episode offers Play Next, Add to Queue and View Queue.
 On series and season pages, the queue actions apply to the episode on Play.
 On iPhone and iPad, Vivid remembers a press of Play while episodes load and disables Play if none are available once loading finishes.
+A remembered press only starts the episode it was for.
+On a series page, once the episode on Play finishes, Play moves to the one after the last finished episode, including after autoplay and into the next season, rather than back to an earlier unwatched one.
+After a shuffle it moves to the one after its own episode, and choosing another episode or season yourself always wins, so the page stays on it when it reloads after playback.
+On Jellyfin, a remembered episode that the server no longer lists gives way to the season's usual next episode; if the list couldn't be read, Play stays disabled.
 Downloads retain their progress rings and main-series artwork.
 Retry states use the shared glass treatment; cancelled or stale detail requests do not flash an error while closing.
 
@@ -1205,7 +1213,8 @@ Cancelled playback, and network failures while the device is offline or the serv
 When a Silo start the viewer chose, or a later re-plan, ends with a terminal failure, the playback failure records that failure's reason code.
 The code comes from Silo when it refuses the plan, such as `routing_policy_unsatisfied` or `route_capacity_unavailable`, or from Vivid when it rejects the plan, such as `invalid_replan` for an incompatible plan or `attempt_limit_reached`.
 Other re-plan endings, such as a replacement plan the player can't run or a re-plan with no active Silo attempt, use the message-based reason.
-A refused autoplay or recovery load records no playback failure: it shows the Next Up error or a notice instead.
+A refused autoplay load records no playback failure: it shows the Next Up error instead.
+A recovery load that fails ends at Retry and records one.
 Vivid only accepts a code of at most 32 lowercase letters, digits and underscores that starts with a letter, which limits it to a short token; it checks the shape, not what the code says.
 A code named like a message-based reason (`timeout`, `not_found`, `auth`, `cancelled`, `decode`, `remux`, `network` or `playback_error`) is ignored, so a server can't trigger their special handling, such as `cancelled` never being reported.
 Other playback failures record a reason read from the error message, such as `timeout` or `decode`, or `playback_error` when none fits.
