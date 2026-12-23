@@ -248,11 +248,16 @@ enum PlaybackFailureText {
         return found
     }
 
+    /// Beside this, a low port is a port too, as in "connect to nas:445".
+    private static let connectionWording =
+        #"(?i)\bconnect(?:ing|ion)?\s+(?:to|refused|reset|timed out)\b|\bi/o timeout\b"#
+
     /// `nas:8096`, but not `status:503`.
     private static func hasHostWithPort(_ text: String) -> Bool {
         matches(#"[\p{L}][\p{L}\p{N}_-]*:\d{2,5}(?!\d)"#, in: text).contains { match in
             guard let port = text[match].split(separator: ":").last.flatMap({ Int($0) }) else { return false }
             return port == 80 || port == 443 || (1_024...65_535).contains(port)
+                || (port > 0 && text.range(of: connectionWording, options: .regularExpression) != nil)
         }
     }
 

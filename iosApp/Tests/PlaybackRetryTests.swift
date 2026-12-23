@@ -228,6 +228,7 @@ final class PlaybackRetryTests: XCTestCase {
             "dial tcp 192.0.2.7:8096: connection refused", "Node 192.0.2.7 is busy.", "lookup nas: no such host",
             "Node 2001:db8::7 is busy", "dial [2001:db8::7]:8096", "fe80::1%en0: refused", "::1: refused",
             "Node 2001:db8:0:0:0:0:0:7.",
+            "Failed to connect to nas:445", "nas:445: connection refused",
         ]
         let ordinary = [
             "You're already playing too many videos.", "Couldn't open The.Film.2024.1080p.WEB-DL.x264-GROUP.mkv",
@@ -235,6 +236,7 @@ final class PlaybackRetryTests: XCTestCase {
             "Resume at 1:10:00 failed", "Available from 10:30", "H.264, HEVC, E-AC-3 5.1 and TrueHD 7.1 aren't allowed",
             "Unsupported codec hvc1.2.4.L153.B0 or avc1.640028", "status:503", "16:9 at 23.976 fps",
             "Metadata lookup failed: try again", "Transcoding is off, e.g. for guests.",
+            "Couldn't connect to the transcoder", "Connection reset, try again at 10:30",
         ]
         for (texts, hidden) in [(addresses, true), (ordinary, false)] {
             for text in texts {
