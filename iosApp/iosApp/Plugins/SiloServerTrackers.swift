@@ -410,7 +410,10 @@ enum SyncWatchlistEntries {
                 userID: await tokenStore.nativeUserID(expected: auth.account) ?? ""
             ) else { throw CancellationError() }
             try await validate()
-            return listed.union(Set(candidates).intersection(ProviderWatchlistStore.ids(prefix: prefix, defaults: defaults)))
+            // A title taken off while the pages were read, here or on another
+            // device, mustn't go to a tracker as a new one.
+            let removed = ProviderWatchlistPolicy.removals(ProviderWatchlistStore.document(prefix: prefix, defaults: defaults) ?? [:])
+            return listed.subtracting(removed).union(Set(candidates).intersection(ProviderWatchlistStore.ids(prefix: prefix, defaults: defaults)))
         }
         var entries = listed
         for id in Set(candidates).subtracting(listed).sorted() {

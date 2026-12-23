@@ -366,15 +366,17 @@ final class SiloServerTrackersTests: XCTestCase {
             // The list belongs to the server's user, not Vivid's profile.
             let prefix = try XCTUnwrap(ProviderWatchlistStore.storagePrefix(
                 provider: provider, serverID: server, userID: "server-user"))
-            for id in ["a", "skipped", "never-synced"] {
+            for id in ["a", "skipped", "never-synced", "taken-off"] {
                 ProviderWatchlistStore.set(id, present: true, prefix: prefix, defaults: defaults)
             }
+            // Taken off after its page was read.
+            ProviderWatchlistStore.set("taken-off", present: false, prefix: prefix, defaults: defaults)
 
             let entries = try await SyncWatchlistEntries.complete(
-                listed: ["a"], alsoCheck: ["a", "skipped", "removed"], auth: auth, identity: identity(auth),
+                listed: ["a", "taken-off", "listed-under-another-id"], alsoCheck: ["a", "skipped", "removed"], auth: auth, identity: identity(auth),
                 http: http, tokenStore: tokens, defaults: defaults, validate: {})
 
-            XCTAssertEqual(entries, ["a", "skipped"])
+            XCTAssertEqual(entries, ["a", "skipped", "listed-under-another-id"])
             XCTAssertTrue(TrackerWireStub.requests().isEmpty)
 
             // Without the user the list can't be read, so the pass stops.
