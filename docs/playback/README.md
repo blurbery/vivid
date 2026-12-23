@@ -562,6 +562,7 @@ A downloaded file starts with the audio the same rule picks from the tracks it c
 On iPhone and iPad, a manual audio choice on the detail page carries over only to an Original download of the same file that lists the chosen track.
 A smaller copy can have different tracks in the same positions, so Vivid uses the usual language preference for that copy.
 This applies both when you choose Play Downloaded and when Vivid plays the download automatically because the server is unreachable.
+On Emby and Jellyfin, a smaller copy holds a single audio track, picked by that same preference when the download is added, so changing Audio Language later needs a new download.
 Retry on a download keeps the track that was playing, even on an older download that saved no list of its audio tracks.
 Emby and Jellyfin progress reports name the playing audio and the viewer's subtitle selection, not the ones the session started with; a skip-back replay's track isn't reported, and an OpenSubtitles file is reported as no subtitles because the server doesn't have it.
 On a transcode, which carries only the audio it was asked for, the audio and any embedded subtitle stay as the session asked; a server subtitle file is still named.

@@ -349,6 +349,7 @@ More Like This uses Jellyfin’s similar-items endpoint on iOS and tvOS.
 Downloads respect the account's download permission.
 For a movie or single episode on Auto at Original quality, Vivid requests the media source shown in Download Options, even when Jellyfin lists another source first.
 An account that may also transcode playback (`EnableVideoPlaybackTranscoding`) can download movies, episodes, seasons and whole series at 20, 10, 5, 2 or 1 Mbps: Vivid saves the server's playback transcode of `/Videos/{Id}/stream.mp4` (H.264 with its video bitrate capped to the chosen preset, stereo AAC on top, in MP4, up to 4K at 20 Mbps, 1080p at 10 and 5 Mbps, 720p at 2 Mbps and 480p at 1 Mbps, with embedded text subtitles saved as separate files) through the background session, so it keeps downloading with the app closed.
+The smaller file holds one audio track, in the series' remembered language or Settings > Playback > Audio Language, as [the playback architecture](../playback/architecture.md) describes.
 Progress uses a size estimate when the runtime gives a valid byte count, then the actual size when the file finishes.
 In a season or series download each episode's record names the series as its content ID, as Silo's do, with the episode kept as its episode ID; a single episode download keeps the episode as its content ID.
 An interrupted transfer resumes only if Apple's downloader has usable resume data, which a server can't normally offer for a transcode it's still producing, so it usually starts again.

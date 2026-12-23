@@ -115,11 +115,12 @@ actor JellyfinDownloads {
         if body["series"] as? Bool == true || body["season_number"] != nil {
             return try await registerEpisodes(connection: connection, user: user, body: body, policy: policy)
         }
-        return try await registerItem(connection: connection, body: body, policy: policy)
+        return try await registerItem(connection: connection, user: user, body: body, policy: policy)
     }
 
     /// One movie or episode, in the file asked for or the first one.
-    private func registerItem(connection: JellyfinConnection, body: [String: Any], policy: [String: Any]) async throws -> Any {
+    private func registerItem(connection: JellyfinConnection, user: String, body: [String: Any],
+                              policy: [String: Any]) async throws -> Any {
         guard let format = Self.format(in: body),
               let itemID = body["episode_id"] as? String ?? body["content_id"] as? String,
               format == .original || StreamedTranscodeDownload.isAllowed(policy: policy) else {
@@ -135,10 +136,11 @@ actor JellyfinDownloads {
         }
         guard let source, let sourceID = source["Id"] as? String else { throw JellyfinError.playbackUnavailable }
 
+        let audio = await audioPreference(connection: connection, user: user)
         let id = "jellyfin-" + UUID().uuidString
         var (entry, _) = try Self.record(id: id, raw: raw, itemID: itemID, source: source, sourceID: sourceID,
                                          format: format, adapter: adapter)
-        StreamedTranscodeDownload.apply(format, to: &entry, source: source)
+        StreamedTranscodeDownload.apply(format, to: &entry, source: source, audio: audio)
         try await connection.validate()
         var store = try load(connection)
         store[id] = entry
@@ -171,7 +173,9 @@ actor JellyfinDownloads {
         let result = try await connection.object("GET", "/Shows/\(JellyfinConnection.id(seriesID))/Episodes", query: query)
         guard let items = result["Items"] as? [[String: Any]] else { throw JellyfinError.invalidResponse }
 
-        let built = try Self.batchEpisodes(items, body: body, format: format, adapter: JellyfinAdapter(connection: connection))
+        let audio = await audioPreference(connection: connection, user: user)
+        let built = try Self.batchEpisodes(items, body: body, format: format, audio: audio,
+                                           adapter: JellyfinAdapter(connection: connection))
         guard !built.isEmpty else { throw BatchError.noEpisodes }
         try await connection.validate()
         // No await from here to the save, so overlapping requests can't
@@ -186,9 +190,16 @@ actor JellyfinDownloads {
 
     // MARK: Building registrations
 
+    /// The audio languages of the profile this request belongs to.
+    private func audioPreference(connection: JellyfinConnection, user: String) async -> StreamedTranscodeDownload.AudioPreference {
+        await .saved(for: connection.identity, accountID: String(JellyfinAdapter.numberID(user)))
+    }
+
     /// Registrations for each downloadable episode, in server order: the
-    /// original file, or a stream transcoded to `format`.
+    /// original file, or a stream transcoded to `format` with the track `audio`
+    /// picks from each episode's own.
     nonisolated static func batchEpisodes(_ items: [[String: Any]], body: [String: Any], format: DownloadFormat = .original,
+                                          audio: StreamedTranscodeDownload.AudioPreference = .init(),
                                           adapter: JellyfinAdapter) throws -> [BatchEpisode] {
         var built: [BatchEpisode] = []
         for raw in downloadableEpisodes(items) {
@@ -204,7 +215,7 @@ actor JellyfinDownloads {
                 // stays in episodeId.
                 row["contentId"] = body["content_id"] as? String ?? itemID
                 entry["row"] = row
-                StreamedTranscodeDownload.apply(format, to: &entry, source: source)
+                StreamedTranscodeDownload.apply(format, to: &entry, source: source, audio: audio)
                 built.append((itemID, id, entry, entry["row"] as? [String: Any] ?? row))
             } catch JellyfinError.invalidResponse, JellyfinError.invalidURL {
                 continue
@@ -375,12 +386,16 @@ actor JellyfinDownloads {
 
     // MARK: The file
 
-    /// Where the background transfer fetches the file: the transcoded stream
-    /// or the original.
+    /// Where the background transfer fetches the file.
     func fileURL(id: String, connection: JellyfinConnection) async throws -> URL {
         try await connection.validate()
-        guard let entry = try load(connection)[id],
-              let itemID = entry["itemID"] as? String,
+        guard let entry = try load(connection)[id] else { throw JellyfinError.invalidResponse }
+        return try Self.fileURL(of: entry, connection: connection)
+    }
+
+    /// A stored registration's file: the transcoded stream or the original.
+    nonisolated static func fileURL(of entry: [String: Any], connection: JellyfinConnection) throws -> URL {
+        guard let itemID = entry["itemID"] as? String,
               let sourceID = entry["sourceID"] as? String else { throw JellyfinError.invalidResponse }
         if let format = StreamedTranscodeDownload.format(of: entry) {
             guard let query = StreamedTranscodeDownload.query(format: format, sourceID: sourceID,

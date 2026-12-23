@@ -633,6 +633,8 @@ Reduced-quality downloads are a separate server operation from playback quality.
 Silo retains its prepared-download API, including smaller qualities for seasons and series where it advertises `bulk_quality`.
 Silo lists presets other than `original` in `quality_presets` only when `download.transcode_enabled` is on and the user's policy has `download_transcode_allowed`, so a server with either off offers Original only.
 On iPhone and iPad, Emby and Jellyfin accounts allowed to download and transcode playback save the server's playback transcode of `/Videos/{Id}/stream.mp4` (H.264 with its video bitrate capped to the preset, stereo AAC at 128 or 192 kbps on top, in MP4, with a height cap and a fresh play session per request; embedded text subtitles are saved as separate files because the transcode leaves them out) through the background session.
+That file carries one audio track, chosen with `VividInitialAudioPreference` when the download is registered: the series preference, then Settings > Playback > Audio Language with its English fallback, both read for the profile that owns the download, and the server's default track when none of them match (or, for Original Language, the file's own default).
+The registration stores the track's stream index, and the manifest, every retry and every restart use it, so changing the setting affects only later downloads.
 The response has no length, so Vivid estimates the size from the bitrate and runtime and records the actual size when the transfer finishes.
 If the runtime is missing or the estimate is too large to store, the size stays unknown until then.
 An interrupted transfer restarts unless Apple's downloader has usable resume data.
