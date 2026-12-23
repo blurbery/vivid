@@ -35,10 +35,11 @@ struct ProfilePINCheck {
         let isLive = serverID == liveServerID && profileID == liveProfileID
         var owners = store.accounts.filter { $0.serverID == serverID && Self.profileID(of: $0) == profileID }
         // The saved profile in use may not hold this profile yet, as just
-        // after signing in or choosing another Silo profile.
-        if owners.isEmpty, isLive, let active = store.activeAccount,
-           active.serverID == serverID, active.siloProfileID == nil {
-            owners = [active]
+        // after signing in or choosing another Silo profile, even when another
+        // saved one does.
+        if isLive, let active = store.activeAccount, active.serverID == serverID,
+           active.siloProfileID == nil, !owners.contains(where: { $0.id == active.id }) {
+            owners.append(active)
         }
 
         let list = viewingProfiles[serverID]
