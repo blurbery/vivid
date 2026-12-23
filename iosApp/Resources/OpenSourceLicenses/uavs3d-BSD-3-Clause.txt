@@ -1,5 +1,5 @@
 Component: uavs3d
-Version: 1.2 (commit 0e20d2c291853f196c68922a264bcd8471d75b68), built from upstream source by Vivid's engine pipeline for Lucid Engine 0.4.1, with Vivid's patch (BSD-3-Clause). Pipeline and patch: https://github.com/blurbery/vivid/tree/0b3cec08f6cc7850bae4d8c631397810153a1d02/engine
+Version: 1.2 (commit 0e20d2c291853f196c68922a264bcd8471d75b68), built from upstream source by Vivid's engine pipeline for Lucid Engine 0.5.0, with Vivid's patch (BSD-3-Clause). Pipeline and patch: https://github.com/blurbery/vivid/tree/35097c8f5816220979f849d7f0ef1350c3a76504/engine
 Source: https://github.com/uavs3/uavs3d/tree/0e20d2c291853f196c68922a264bcd8471d75b68
 SPDX: BSD-3-Clause
 ================================================================================

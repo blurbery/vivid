@@ -8,7 +8,7 @@
 Vivid's own build pipeline for Lucid Engine's media libraries. It builds every library the engine links, from libmpv and FFmpeg down to FreeType and uchardet, from their upstream sources with Vivid's patch series, and checks every result against the recorded configuration of today's binaries. Nothing comes from a third-party build repository: the scripts, pins and patches all live in [`engine/`](../../engine). The only prebuilt code in the engine is the Rust standard library inside libdovi, from the Rust project's pinned `rust-std` archives (see [libdovi](#libdovi)).
 
 > [!IMPORTANT]
-> Both platform specs pin release [`0.4.1`](https://github.com/blurbery/lucid-engine/releases/tag/v0.4.1) of the Swift package, built from upstream source, with Rust's prebuilt standard library inside libdovi as the one exception (see [Publishing the package](#publishing-the-package) and [Lucid Engine](player-engine.md#builds)).
+> Both platform specs pin release [`0.5.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.5.0) of the Swift package, built from upstream source, with Rust's prebuilt standard library inside libdovi as the one exception (see [Publishing the package](#publishing-the-package) and [Lucid Engine](player-engine.md#builds)).
 > The [workflow](../../.github/workflows/lucid-engine.yml) runs the pipeline on pushes to `main`, `experiment/lucid-engine-build` and the engine implementers' `experiment/lucid-engine-*` branches that change `engine/` or the workflow, and builds on a pull request that changes them or that it can't compare with its base commit (see [Running it](#running-it)).
 > Upstream mpv has no `avfoundation` video output.
 > Vivid's own engine patches are all in the series: the audio output (mpv `0010` to `0019`), the audio clock (mpv `0050`), the video output (mpv `0020` to `0026`), the decoder work (FFmpeg `0010` to `0012`, mpv `0040`) and libass's event render cache (libass `0001`, `0002` and `0010`).
@@ -16,6 +16,7 @@ Vivid's own build pipeline for Lucid Engine's media libraries. It builds every l
 > Release `0.4.0` adds mpv patches `0017` to `0019` for passthrough recovery, diagnostics and changes to `audio-spdif` (see [Publishing the package](#publishing-the-package)).
 > Release `0.4.1` adds mpv `0050` to correct the audio clock after a speed change.
 > Release `0.4.0` lacks that fix and can report the wrong position when playback resumes.
+> Release `0.5.0` adds mpv `0026`, which can darken subtitles.
 
 ## What it builds
 
@@ -372,7 +373,7 @@ This section covers how it is pinned, built, checked and tested.
 > [!IMPORTANT]
 > `VDC` ships as a separate package product, `SiloDirect`, which an app loads on demand with `dlopen` and never links.
 > A Go library starts the Go runtime and installs signal handlers the moment it is loaded, so it must never be linked into the app or into `LucidEngine`.
-> Release `0.2.0` of the package is the first that contains it, and both apps embed it from the pinned release, now `0.4.1`, without linking it.
+> Release `0.2.0` of the package is the first that contains it, and both apps embed it from the pinned release, now `0.5.0`, without linking it.
 
 ### Source
 
@@ -571,7 +572,7 @@ Compilers come from the selected Xcode (`/usr/bin/clang`). Every library gets th
 | Slices | arm64 plus arm64e (tvOS device) and x86_64 (simulators); also Catalyst, macOS and visionOS | arm64 only, iOS and tvOS | Vivid links only arm64 on iPhone, iPad and Apple TV |
 | mpv licence | `-Dgpl=true` | `-Dgpl=false` | Decided: LGPL-2.1-or-later libmpv |
 | mpv options | `-Dmoltenvk=enabled -Dvo-avfoundation=enabled` | `-Dvo-avfoundation=enabled` only | `moltenvk` exists only with a third-party mpv patch, and upstream meson rejects it; `vo-avfoundation` comes from Vivid's own patch `0025` |
-| mpv C plugins | `cplugins` on (mpv's default), linked with `-rdynamic` | `-Dcplugins=disabled`: no C plugin loader and no `-rdynamic` | Decided (blurbery, 5 November 2026): with Lua and JavaScript already off, mpv has no plugin or script loader (no C plugins, Lua or JavaScript), which keeps App Review guideline 2.5.2 simple. libplacebo can still `dlopen` its own optional system libraries (recorded in `engine/config/expected-libs/`), none of which ship in the app. mpv then also drops its five script options (`script`, `script-opt`, `scripts`, `script-opts` and `load-scripts`), so the app accepts a missing `load-scripts` (patch specification 1.7). Release `0.2.0` is the first built this way, and the app's pinned release `0.4.1` keeps that change; release `0.1.0` still had the loader, which the app kept unused with `config=no` and `load-scripts=no` |
+| mpv C plugins | `cplugins` on (mpv's default), linked with `-rdynamic` | `-Dcplugins=disabled`: no C plugin loader and no `-rdynamic` | Decided (blurbery, 5 November 2026): with Lua and JavaScript already off, mpv has no plugin or script loader (no C plugins, Lua or JavaScript), which keeps App Review guideline 2.5.2 simple. libplacebo can still `dlopen` its own optional system libraries (recorded in `engine/config/expected-libs/`), none of which ship in the app. mpv then also drops its five script options (`script`, `script-opt`, `scripts`, `script-opts` and `load-scripts`), so the app accepts a missing `load-scripts` (patch specification 1.7). Release `0.2.0` is the first built this way, and the app's pinned release `0.5.0` keeps that change; release `0.1.0` still had the loader, which the app kept unused with `config=no` and `load-scripts=no` |
 | mpv features | include `cplugins`, `gpl`, `lcms2`, `libbluray`, `moltenvk`, `videotoolbox-pl`, `vo-avfoundation` and `vulkan` | without `cplugins`, `gpl`, `lcms2`, `libbluray`, `moltenvk`, `videotoolbox-pl` and `vulkan`; `libdl` stays | Follows from the rows above and below. mpv's meson reports `libdl` whenever it finds the `dl` dependency, which is part of Apple's libSystem, and has no option to turn it off; with `cplugins` off nothing in mpv's own code calls `dlopen` |
 | FFmpeg licence | `--enable-gpl --enable-version3` (GPL version 3 or later) | neither (LGPL version 2.1 or later) | Decided |
 | FFmpeg TLS | OpenSSL 3.3.5 | Secure Transport, with the patch above | Decided |
@@ -732,7 +733,7 @@ Device checks 76 to 89 have not been run as a formal checklist.
 
 [Release 0.4.1](https://github.com/blurbery/lucid-engine/releases/tag/v0.4.1) was built on 20 December 2026 by [run 50564079958](https://github.com/blurbery/vivid/actions/runs/50564079958), attempt 1, from a push to `experiment/lucid-engine-0.4.1`.
 The Vivid tag `lucid-engine-0.4.1-source` marks `0b3cec08f6cc7850bae4d8c631397810153a1d02`.
-Both apps pin package commit `6b5a1066e6cf88dd43a6f793235bd7da7e293e3a` (tag `v0.4.1`).
+Its package commit is `6b5a1066e6cf88dd43a6f793235bd7da7e293e3a` (tag `v0.4.1`).
 No shipped Vivid build pinned the published 0.4.0 package.
 
 The build used Xcode 26.6 (17F113), Apple Clang 21.0.0 and the iOS and tvOS 26.5 SDKs.
@@ -748,6 +749,23 @@ The pipeline archive contains `engine/` and the five guides from the Vivid tag u
 With the published package on an iPhone 18 Pro simulator (iOS 27.2), 122 of 123 selected tests passed across playback holds, interruptions, engine options, audio enhancements, continuity and Silo direct eligibility.
 The test for builds without VDC skipped because the app embeds it.
 `testTheWindowsPlayAppliesASpeedSetWhilePaused` passed in the suite and in five separate runs.
+These checks do not establish playback behaviour on physical devices.
+
+### Release 0.5.0
+
+[Release 0.5.0](https://github.com/blurbery/lucid-engine/releases/tag/v0.5.0) was built on 23 December 2026 by [run 51204652010](https://github.com/blurbery/vivid/actions/runs/51204652010), from a push to `experiment/lucid-engine-subtitle-brightness`.
+The Vivid tag `lucid-engine-0.5.0-source` marks `35097c8f5816220979f849d7f0ef1350c3a76504`.
+Both apps pin package commit `b60b0671c77d016b941d6b2733c0a45968c01af3` (tag `v0.5.0`).
+
+The 21st mpv patch, `0026` ([engine 4.14.5](../playback/lucid-engine-patch-spec.md#4145-rasterising)), is the only engine change from 0.4.1.
+It adds `avfoundation-sub-brightness`, 100 by default, and at 100 the output is unchanged.
+Only `Libmpv.xcframework.zip` changed (SwiftPM checksum `48766f35edfb35cb6918d083b450803f3e1c8db48900e1dc15c422d1c3ed7c70`).
+The other 18 zips match 0.4.1 byte for byte.
+The 37 assets are the same set as 0.4.1's, with `source-lucid-engine-0.5.0-pipeline.tar.gz` made the same way from the 0.5.0 source tag.
+`Libmpv` and the pipeline archive downloaded back matched their published checksums.
+
+Before publishing, both apps built against a local copy of the same package, and the selected tests passed on simulators with iOS and tvOS 27.2: 362 on an iPad Pro 13-inch (M5) and 274 on an Apple TV 4K (4th generation).
+`testTheLinkedEngineTakesEveryStyleOption` checks that the linked engine accepts the brightness option.
 These checks do not establish playback behaviour on physical devices.
 
 ## Provenance and checks
@@ -899,7 +917,7 @@ The app bundle's file list otherwise matched a build against release `0.1.0`.
 - `VDC` on a device and through other NATs, and a signed archive of Vivid with the framework and its App Store Connect upload, which is what shows whether Apple accepts the privacy manifest's reasons and the `_execve` import.
   None of these has been done; streaming from a real Silo server over the direct path has been checked on the iPhone and Apple TV simulators ([Silo](silo.md#what-is-and-isnt-verified)).
 
-- The device checks of the patch specification (9.5, with the checks that 12.7 and 13.7 add to it) for Vivid's own engine patches: the audio output (mpv `0010` to `0016`), the video output (mpv `0020` to `0025`) and the decoder work (FFmpeg `0010` to `0012`, mpv `0040`).
+- The device checks of the patch specification (9.5, with the checks that 12.7 and 13.7 add to it) for Vivid's own engine patches: the audio output (mpv `0010` to `0016`), the video output (mpv `0020` to `0026`) and the decoder work (FFmpeg `0010` to `0012`, mpv `0040`).
   The patches pass the host tests and ship in release `0.4.0`.
 - mpv `0017` ships in `0.4.0` and passes 243 of the 255 host vectors, including all 140 from `0.3.0`.
   Its device checks are 76 to 88 (engine 14.2): a whole film on iPhone, interruptions, route loss, slow route changes, HDMI changes, a parked clock on a route that is not changing, AirPlay unchanged, background and Picture in Picture (telling a latched system pause, where the watch does nothing, from an unlatched park, where it asks for rate 1), the end of a title, the interruption notification on iOS and tvOS 27, a clock that jumps, whether a time-jumped notification follows the watch's own rate-1 request, and a route change followed by ordinary playback.

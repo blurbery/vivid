@@ -1,3 +1,4 @@
+import Libmpv
 import XCTest
 #if os(tvOS)
 @testable import VividTV
@@ -421,6 +422,19 @@ final class LucidSubtitleStyleTests: XCTestCase {
             }
             XCTAssertEqual(style.foregroundOpacity, full.foregroundOpacity)
             XCTAssertEqual(style.boxOpacity, full.boxOpacity)
+        }
+    }
+
+    /// The app ignores a refused write, so an engine without the brightness
+    /// option would leave the settings doing nothing.
+    func testTheLinkedEngineTakesEveryStyleOption() throws {
+        let mpv = try XCTUnwrap(mpv_create())
+        defer { mpv_terminate_destroy(mpv) }
+        for (name, value) in options(.default) {
+            XCTAssertEqual(mpv_set_option_string(mpv, name, value), 0, "\(name)=\(value)")
+        }
+        for level in SubtitleAppearance.brightnessLevels {
+            XCTAssertEqual(mpv_set_option_string(mpv, LucidSubtitleStyle.brightnessOption, String(level)), 0, "\(level)")
         }
     }
 

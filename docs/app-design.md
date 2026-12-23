@@ -734,7 +734,7 @@ It defaults to on and applies to every profile on the device.
 
 Audio holds Audio Language, Volume Boost, Boost Level, Enhanced Dialogue and, when the engine has a compressor, Night Mode.
 Boost Level is a menu and stays dimmed and disabled while Volume Boost is off (see [Volume Boost and Enhanced Dialogue](cores/player-engine.md#volume-boost-and-enhanced-dialogue)).
-Lucid Engine 0.4.1, which the app pins, has a compressor and a limiter, so Night Mode is shown and the footer leaves out the distortion sentence; with 0.2.0 and earlier, which have neither, Night Mode is not shown.
+Lucid Engine 0.5.0, which the app pins, has a compressor and a limiter, so Night Mode is shown and the footer leaves out the distortion sentence; with 0.2.0 and earlier, which have neither, Night Mode is not shown.
 The section's footer reads "Changes apply straight away, including to a video that’s playing.", then "While Volume Boost or Enhanced Dialogue is on, Dolby Atmos plays as standard surround sound.", which names Night Mode as well when the engine has a compressor, then, only without a limiter, "The loudest moments can distort at higher boost levels."
 Audio Delay is not in Settings; it is set in the player.
 
