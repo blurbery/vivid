@@ -778,6 +778,8 @@ That read happens for every signed-in account and profile, whether or not the ro
 The index ignores case, accents, spacing and punctuation, so a title split anywhere still matches, and "&" matches "and".
 A query of five to eight letters and digits can have one typo (a wrong, missing, extra or swapped letter) and a longer one two, measured from the start of a word in the title (`spidrman`).
 A query of several words also finds titles holding each word in any order, where each word of five letters or more can have its own typo (`harry poter goblet`).
+A word typed without the title's punctuation can run on past it from the start of a word, but not past a space, so `its sunny` finds It's Always Sunny in Philadelphia and `xmen past` finds X-Men: Days of Future Past.
+A word with a typo has to match within one word of the title.
 It only checks the title Vivid shows, not original or alternative titles, adds at most the 100 best matches, and reads a title's first 64 letters and digits for typos, so a word starting after that only matches without one.
 
 Titles that read as the query show first: the same title, one starting with it, one with a word starting with it, or one with every word.
@@ -826,6 +828,7 @@ A search that already found a match skips this step.
 
 The index's matching is in [LibrarySearchIndex](../iosApp/iosApp/Screens/Search/LibrarySearchIndex.swift), the pieces in [SearchMatching](../iosApp/iosApp/Screens/Search/SearchMatching.swift), the result order in [SearchResultList](../iosApp/iosApp/Screens/Search/SearchResultList.swift) and the flow in [SearchViewModel](../iosApp/iosApp/Screens/Search/SearchPageModel.swift).
 `LibrarySearchIndexTests` cover the index's matching and ranking.
+`LibrarySearchJoinedWordsTests` cover words that run on past a title's punctuation.
 `SearchPageModelTests` cover the flow with a stand-in catalogue: which answer is shown when queries overlap, the wait while typing, paging, the type filter and failures.
 `SearchMatchingTests` cover the pieces, the hyphen splits and the matching, and an Emby and a Jellyfin adapter test each check that a piece goes out as that server's `SearchTerm` and that its results are matched.
 On an Emby 4.10.2 library, read-only checks of its search index found no movie or series matching `spiderman` or `walle`, while `spide`, `oce`, `wal` and `ant` reached Spider-Man, Ocean's Eight, WALL·E and Ant-Man, each with under 100 movies and series.

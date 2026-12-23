@@ -163,6 +163,8 @@ targets:
       # A Silo server's own tracker sync and its whole watchlist.
       - path: Tests/SiloServerTrackersTests.swift
       - path: Tests/PersonSearchTests.swift
+      # Search's index is shared with iPhone and iPad.
+      - path: Tests/LibrarySearchJoinedWordsTests.swift
       - path: Tests/MyRequestsTests.swift
       # Silo's Resolution and language filters, on Apple TV's menu too.
       - path: Tests/SiloLibraryFiltersTests.swift
