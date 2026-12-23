@@ -252,6 +252,25 @@ final class QualityChangeTrackTests: XCTestCase {
         XCTAssertEqual(model.prefsForCurrentItem?.preferredLanguage, "eng")
     }
 
+    /// The number mustn't come back with a later Retry, where it would stop
+    /// the choice by language without naming a subtitle.
+    func testRetryAfterAnotherFileOpensDoesNotBringBackAServerSubtitleFile() async throws {
+        let model = try player(on: ultraHD, audio: 0)
+        let file = subtitle(SubtitleTrackIdSpace.makeSidecarTrackId(urlIndex: 6), "eng", ffIndex: nil, external: true)
+        model.subtitleTracks = [file]
+        model.selectedSubtitleId = file.trackId
+        model.hasExplicitSubtitleChoice = true
+        let change = try asked(of: model) { $0.switchQuality(fullHD) }
+        XCTAssertEqual(change.preferredSidecarSubtitleTrackId, file.trackId)
+        XCTAssertEqual(change.preferredProtocolV3SubtitleIndex, 6)
+        try await load(change, in: model, answeredWith: reordered)
+
+        let retry = try asked(of: model) { $0.retry() }
+        XCTAssertNil(retry.preferredProtocolV3SubtitleIndex)
+        XCTAssertNil(retry.preferredSidecarSubtitleTrackId)
+        XCTAssertNil(retry.preferredSubtitleTrackIndex)
+    }
+
     func testADownloadIsLeftAlone() throws {
         let model = try player(on: ultraHD, audio: 1)
         model.lastLoadRequest = request(fileId: 1, audio: 1)

@@ -1091,6 +1091,8 @@ extension PlayerViewModel {
         pendingAudioFfIndex = nil
         viewingAudioSeedOrdinal = nil
         lastLoadRequest?.preferredSidecarSubtitleTrackId = nil
+        // A copied request keeps the server file's number here too.
+        lastLoadRequest?.preferredProtocolV3SubtitleIndex = nil
         pendingSidecarSubtitleTrackId = nil
         if let subtitle = last.preferredSubtitleTrackIndex, subtitle < 0 { return }
         lastLoadRequest?.preferredSubtitleTrackIndex = nil

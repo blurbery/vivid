@@ -557,7 +557,7 @@ On iPhone and iPad, closing the player clears the detail page’s audio and subt
 Apple TV keeps the audio pick on a cached movie page and clears the next episode’s audio and subtitle picks when you return to a series or season page.
 A subtitle track or Off chosen on the Apple TV detail page applies to the next play of that file.
 A track switched to in the player stays through quality changes, Silo replans, session renewals and Retry.
-If a quality change on Emby or Jellyfin opens another version of the title, Vivid keeps the audio and subtitle languages you chose when that version has them and otherwise uses the usual preferences; subtitles you turned off stay off.
+If a quality change on Emby or Jellyfin opens another version of the title, Vivid keeps the audio and subtitle languages you chose when that version has a track in them that automatic selection can use, and otherwise uses the usual preferences; subtitles you turned off stay off.
 A transcode that carries only the track it was asked for keeps that track through those reloads rather than falling back to the file's first.
 A downloaded file starts with the audio the same rule picks from the tracks it carries, not the track the server had chosen when it was downloaded.
 On iPhone and iPad, a manual audio choice on the detail page carries over only to an Original download of the same file that lists the chosen track.
