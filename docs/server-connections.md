@@ -216,7 +216,7 @@ Vivid doesn't create Silo profiles; Add Profile adds a saved server account, or 
   <tbody>
     <tr><td>Cold launch with one account</td><td>Resume Home after startup unless the account is signed out or protected by an optional Vivid PIN.</td></tr>
     <tr><td>Cold launch with multiple accounts</td><td>Show the saved-account selector. Selecting a signed-in card reuses its stored session.</td></tr>
-    <tr><td>Return after fifteen minutes in the background</td><td>Show the selector through the Vivid animation when multiple accounts exist, or require entry for a PIN-protected account. Shorter returns keep the current account.</td></tr>
+    <tr><td>Return after fifteen minutes in the background</td><td>Show the selector through the Vivid animation when multiple accounts exist, or require entry for a PIN-protected account. Shorter returns keep the current account. On iPhone and iPad an open video can <a href="#returning-to-an-open-video">carry on first</a>.</td></tr>
     <tr><td>Manual Sign Out</td><td>Keep the card, clear its saved session, and return through the animation to selection. That signed-out state syncs through iCloud, so the account requires credentials on its next sign-in on other devices too.</td></tr>
     <tr><td>Delete Profile</td><td>Open the card's account settings, choose Delete Profile, then confirm. Remove that Vivid account connection across iCloud devices, signing out locally if it is active. Vivid clears that profile's Studios &amp; Networks index, saved results and artwork links. Remove its saved server only when no other saved account uses it. The actual server, server user and media library are not deleted.</td></tr>
     <tr><td>Remove Server</td><td>Remove the saved server and every linked profile from Vivid across iCloud devices, including their saved Home metadata and associated artwork. Offline devices apply the deletion on their next successful sync. Accounts and media on the actual server are unchanged.</td></tr>
@@ -264,6 +264,31 @@ A Jellyfin server with Quick Connect turned on also offers [Quick Connect](cores
 An Emby server offers [Emby Connect](cores/emby.md#emby-connect) in the same places.
 A Silo server with device sign-in set up offers [Device Sign-In](cores/silo.md#device-sign-in) in the same places, for accounts that sign in with OIDC or a passkey and have no password: Apple TV shows a QR code and a code, and iPhone and iPad open the server's approval page in the system browser sheet.
 When the server has turned password sign-in off, Vivid hides the password fields there and offers only Device Sign-In.
+
+### Returning to an open video
+
+On iPhone and iPad, including iPhone Duo, a return after fifteen minutes that would show Who's watching looks at the open video first:
+
+| Open video | Active profile without a Vivid PIN | Active profile with a Vivid PIN |
+| --- | --- | --- |
+| Still playing (Background Playback, AirPlay or Picture in Picture) | Carries on | Carries on |
+| Paused | Stays open | Who's watching shows straight away |
+| Loading, buffering, seeking, ended, failed, or held for a call or lost headphones | Stays open | Who's watching shows straight away |
+
+Who's watching is still due, and shows the moment the player closes, before any other page.
+It also shows when that player is replaced by another one.
+With a PIN it doesn't wait past the video that was playing: it shows when that video ends, fails or gives way to another title, or when a call, Siri, an alarm or lost headphones stop it.
+Pausing in the player isn't a reason to lock, because the person pausing is already watching.
+While Who's watching is due, every return from the background checks again, however short, so a PIN profile whose video was left paused locks then.
+
+A video playing only in the Picture in Picture window doesn't keep the rest of Vivid open: Who's watching shows at once and the window plays on.
+Returning from the window to the full player opens it over Who's watching, and closing it shows Who's watching again.
+A video that wasn't allowed to carry on doesn't come back this way.
+
+Vivid links, Siri, widgets, Spotlight and notifications opened meanwhile wait, and open only if the same profile is chosen.
+A new Prism invitation waits too.
+With no video open nothing here applies, a relaunch always follows the cold launch rules, and Apple TV shows the selector whether or not a video is open.
+An unreadable PIN counts as a PIN.
 
 ### Widgets, Siri and Spotlight on iPhone and iPad
 

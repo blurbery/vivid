@@ -137,7 +137,11 @@ extension AppRootModel {
 
         switch phase {
         case .active:
+            #if os(iOS)
+            savedAccounts.enteredForeground(video: OpenPlayer.shared.returningVideo)
+            #else
             savedAccounts.enteredForeground()
+            #endif
             // The network may have changed while Vivid was away.
             ServerRouteCoordinator.shared.enteredForeground()
             SiloDirectConnection.shared.sceneBecameActive()

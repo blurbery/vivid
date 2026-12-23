@@ -180,7 +180,7 @@ final class PrismCenter {
         // Not ready yet (still starting, Who's Watching or a PIN in front of
         // the library, or nobody signed in): the join waits, and carries on
         // by itself once the library can be used.
-        guard libraryReadiness() == .ready else {
+        guard libraryReadiness(toJoin: true) == .ready else {
             waitForLibrary(then: incoming)
             return
         }
@@ -195,7 +195,7 @@ final class PrismCenter {
             }
             // Who's Watching or a PIN may have come up while looking: the
             // join waits for it, then looks again.
-            if self.libraryReadiness() != .ready {
+            if self.libraryReadiness(toJoin: true) != .ready {
                 self.waitForLibrary(then: incoming)
                 return
             }
@@ -227,7 +227,7 @@ final class PrismCenter {
     /// then joins. Nothing covers Who's Watching or sign-in meanwhile.
     private func waitForLibrary(then incoming: GroupSession<PrismActivity>) {
         phase = .joining
-        pendingJoin = PrismPendingJoin(readiness: libraryReadiness())
+        pendingJoin = PrismPendingJoin(readiness: libraryReadiness(toJoin: true))
         resolveTask?.cancel()
         resolveTask = Task { @MainActor [weak self] in
             let clock = ContinuousClock()
@@ -239,7 +239,7 @@ final class PrismCenter {
                     self.endSession(leaving: false)
                     return
                 }
-                let readiness = self.libraryReadiness()
+                let readiness = self.libraryReadiness(toJoin: true)
                 self.pendingJoin = PrismPendingJoin(readiness: readiness)
                 if readiness == .ready {
                     self.pendingJoin = nil
@@ -253,12 +253,15 @@ final class PrismCenter {
         }
     }
 
-    /// Whether the library can be used now, from the app's current state.
-    private func libraryReadiness() -> PrismLibraryReadiness {
-        PrismLibraryReadiness.evaluate(
+    /// Whether the library can be used now, from the app's current state. A
+    /// new join also waits while Who's watching is due after the open video.
+    /// A group already in that player can still move to its next title there.
+    private func libraryReadiness(toJoin: Bool = false) -> PrismLibraryReadiness {
+        let accounts = TVSavedAccountStore.shared
+        return PrismLibraryReadiness.evaluate(
             authState: router?.authState,
             accountsBusy: TVSavedAccountStore.shared.busy,
-            showsSelector: TVSavedAccountStore.shared.showsSelector,
+            showsSelector: toJoin ? accounts.selectionIsPending : accounts.showsSelector,
             requiresSelectionAfterBackground: ProfileLaunchPreferences.shared.requiresSelectionAfterBackground(),
             isLoggedIn: AuthService.shared.isLoggedIn,
             hasProfile: AuthService.shared.hasProfile

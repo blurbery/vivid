@@ -1232,6 +1232,7 @@ class PlayerViewModel {
         PrismCenter.shared.playerClosed(self)
         transientRecoveryBudget.cancel()
         #if os(iOS)
+        OpenPlayer.shared.left(self)
         // A restore waiting on a cover that will now never mount has to be
         // answered, or AVKit is left holding a handler for a dead session.
         resolvePendingPictureInPictureRestore(false)

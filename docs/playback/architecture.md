@@ -75,6 +75,7 @@ Prism keeps the limit when it reloads the same title and clears it when the grou
 Prism leaves the current stream playing and declines version switches for a time-limited pick because the limit pins one file.
 If a group pins another cut of that title, Prism leaves the group before replacing the local stream.
 Picture in Picture restores the session only into the cover created for that restore, even when a new Play targets the same title.
+After a long time away the restored cover can open [over Who's watching](../server-connections.md#returning-to-an-open-video) instead of the page it came from.
 A newer Play ends the superseded session and completes the pending restore request.
 The player checks the file against fresh watch metadata before opening a stream.
 If the file has disappeared, its duration is unknown or it runs too long, playback fails instead of substituting a different cut.

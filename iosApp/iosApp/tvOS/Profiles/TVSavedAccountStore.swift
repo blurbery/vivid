@@ -24,7 +24,32 @@ final class TVSavedAccountStore {
             if let chosenServerID, activeAccount?.serverID == chosenServerID { self.chosenServerID = nil }
         }
     }
-    var showsSelector = false
+    var showsSelector = false {
+        didSet {
+            #if os(iOS)
+            // Showing it, or choosing a profile, ends any wait for a video.
+            selectorWaitsForVideo = false
+            selectorKeepsVideo = false
+            #endif
+        }
+    }
+    #if os(iOS)
+    /// Who's watching is due after time away, and shows as soon as the video
+    /// open in the player closes. Kept in memory only: a relaunch asks anyway.
+    private(set) var selectorWaitsForVideo = false
+    /// Who's watching is showing while a video allowed to carry on plays in
+    /// the Picture in Picture window, whose player may come back over it.
+    private(set) var selectorKeepsVideo = false
+    #endif
+    /// Who's watching is showing, or is due once the open video closes.
+    /// Nothing that opens a title or a page may act until it's answered.
+    var selectionIsPending: Bool {
+        #if os(iOS)
+        showsSelector || selectorWaitsForVideo
+        #else
+        showsSelector
+        #endif
+    }
     var showsAnimation = false
     private(set) var busy = false
     private(set) var pendingProfileChoice: PendingSiloProfileChoice?
@@ -487,14 +512,81 @@ final class TVSavedAccountStore {
     /// After 15 minutes away, a device with several profiles, or a PIN on the
     /// active one, asks who's watching again.
     func enteredForeground() {
-        let since = Double(defaults.string(forKey: backgroundedAtKey) ?? "") ?? 0
+        let asks = timeAwayAsksAgain
         defaults.removeObject(forKey: backgroundedAtKey)
-        guard since > 0, Date().timeIntervalSince1970 - since >= 15 * 60,
-              accounts.count > 1 || activeID.map({ hasPIN($0) }) == true else { return }
+        guard asks else { return }
+        askWhoIsWatching()
+    }
+
+    /// Whether the time away noted so far is long enough to ask again.
+    var timeAwayAsksAgain: Bool {
+        let since = Double(defaults.string(forKey: backgroundedAtKey) ?? "") ?? 0
+        return since > 0 && Date().timeIntervalSince1970 - since >= 15 * 60
+            && (accounts.count > 1 || activeID.map { hasPIN($0) } == true)
+    }
+
+    private func askWhoIsWatching() {
         unlockedID = nil
         showsSelector = true
         showsAnimation = true
     }
+
+    #if os(iOS)
+    /// As above, with a video open. One that is certainly playing carries on,
+    /// and so does any other on a profile without a Vivid PIN. Who's watching
+    /// then waits for the player to close, or shows at once when the video is
+    /// only in the Picture in Picture window. While it waits, every return
+    /// checks again, however short the time away.
+    func enteredForeground(video: ReturningVideo?) {
+        guard let video else {
+            // The video it waited for is gone, however it went.
+            let waited = selectorWaitsForVideo
+            enteredForeground()
+            if waited, !showsSelector { askWhoIsWatching() }
+            selectorKeepsVideo = false
+            return
+        }
+        let left = defaults.string(forKey: backgroundedAtKey) != nil
+        let asks = timeAwayAsksAgain
+        defaults.removeObject(forKey: backgroundedAtKey)
+        guard left else { return }
+        let carriesOn = video.isStillPlaying || !activeProfileMayHavePIN
+        if showsSelector {
+            let keepsVideo = selectorKeepsVideo && carriesOn
+            if asks { askWhoIsWatching() }
+            selectorKeepsVideo = keepsVideo
+        } else if asks || selectorWaitsForVideo {
+            if carriesOn, video.isOnScreen {
+                unlockedID = nil
+                selectorWaitsForVideo = true
+            } else {
+                askWhoIsWatching()
+                selectorKeepsVideo = carriesOn
+            }
+        }
+    }
+
+    /// Whether the active profile has a Vivid PIN, or might: one that can't
+    /// be read counts, and so does not knowing who is active.
+    var activeProfileMayHavePIN: Bool {
+        activeID.map { knownPIN($0) != false } ?? true
+    }
+
+    /// The player Who's watching waited for closed. `continuingInWindow` when
+    /// its video plays on in Picture in Picture.
+    func waitedForVideoClosed(continuingInWindow: Bool) {
+        guard selectorWaitsForVideo else { return }
+        askWhoIsWatching()
+        selectorKeepsVideo = continuingInWindow
+    }
+
+    /// A PIN no longer waits for the video: Who's watching takes its place,
+    /// or a player brought back over it closes.
+    func stopWaitingForVideo() {
+        if selectorWaitsForVideo { askWhoIsWatching() }
+        selectorKeepsVideo = false
+    }
+    #endif
 
     // MARK: Capturing the live session
 
