@@ -1357,6 +1357,7 @@ Simkl moving a title out of Plan to Watch after it's watched leaves it on the se
 The watchlist runs before completed watches in each check, so a title is never removed after its watch is sent.
 The baseline's Simkl side only changes from library reads, never from Vivid's writes.
 A request that fails is tried again on the next check.
+A watchlist pass that stops part-way, such as when Vivid goes to the background or the profile changes, runs again on the next check.
 Vivid only adds titles Simkl's own lookup already found, so a `not_found` answer is rare; such a title isn't offered again until it leaves and rejoins the watchlist.
 Each pass changes at most 32 titles and removes at most 10 from the server watchlist.
 Server writes are read back before the baseline moves.
@@ -1399,6 +1400,7 @@ If the connection breaks after a batch may have reached Trakt (a time-out or a d
 A batch already on its way finishes and is recorded even if the check is cancelled, such as when Vivid goes to the background, or the profile changes meanwhile, and it always uses that profile's own sign-in.
 A token refresh still running when the profile or server changes finishes and keeps the new pair for that profile, and only a sign-in removed meanwhile (Disconnect, or the saved account deleted) has the new grant revoked.
 As with Simkl, a late answer ends the check, including a 404 or seasons that can't be read, so it never uses up a try or changes the watchlist baseline of another profile.
+A watchlist pass that stops part-way runs again on the next check, as with Simkl.
 Watchlists sync with Trakt's watchlist through `POST /sync/watchlist` and `POST /sync/watchlist/remove`, sending only IDs.
 Server titles are matched to Trakt watchlist entries by exact TMDb, IMDb or TVDB ID and then remembered by Trakt ID; Trakt titles reach the server watchlist only after a title search with an exact ID match (20 a check, unmatched ones retried daily).
 Taking a title off Trakt's watchlist never touches history, so a removal in Vivid always goes to Trakt.

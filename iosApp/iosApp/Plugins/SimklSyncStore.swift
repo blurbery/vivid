@@ -788,6 +788,13 @@ final class SimklSyncStore {
             }
         }
 
+        // The library just read is already saved, so the next check won't see
+        // what moved. If this pass stops part-way, that check does it again.
+        if changed {
+            state.watchlistWorkPending = true
+            try save()
+        }
+
         // On Emby and Jellyfin the watchlist is Vivid's own, shared through
         // iCloud. Take in other devices' changes first, so a title removed
         // elsewhere isn't read as still wanted here and sent back.

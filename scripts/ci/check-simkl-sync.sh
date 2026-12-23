@@ -899,6 +899,25 @@ final class FakeSimklProtocol: URLProtocol, @unchecked Sendable {
     }
 }
 
+/// Stops a sync while it waits for the media server, by leaving Vivid or by
+/// switching profile, before the answer arrives.
+@MainActor func interrupt(_ store: any TrackerStore, bySwitchingProfile switches: Bool, release: () -> Void) async {
+    HTTPClient.shared.isHoldingItem = false
+    let sync = Task { await store.sync(force: false) }
+    check(await waitUntil(20) { HTTPClient.shared.isHoldingItem }, "the answer is on its way")
+    if switches {
+        VividCloudPreferences.matchingActiveAccount?.profile?.id = "other"
+        TokenStore.shared.auth.profileId = "other"
+        store.reload()
+    } else {
+        sync.cancel()
+    }
+    release()
+    await sync.value
+    VividCloudPreferences.matchingActiveAccount?.profile?.id = "profile"
+    TokenStore.shared.auth.profileId = "profile"
+}
+
 @MainActor var failures = 0
 @MainActor func check(_ ok: Bool, _ what: String) {
     if !ok { failures += 1 }
@@ -1454,6 +1473,17 @@ extension SimklSyncStore: TrackerStore {}
             try await pass()
             check(Set(server.watchlist) == all.subtracting(["w-1", "w-2", "w-3"]), "leaves Vivid at the next check")
             check(since().filter { $0 == "GET /sync/all-items/movies" }.count == (cached ? 0 : 1), "without a second read")
+        }
+
+        step("\n20. A title is taken off Plan to Watch, and the check that sees it is stopped at the last title")
+        for switches in [false, true] {
+            try await matched()
+            fake.lock.withLock { fake.deletedElsewhere(1001) }
+            server.heldItem = "w-9"
+            await interrupt(try relaunch(fresh), bySwitchingProfile: switches) { server.heldItem = nil }
+            try await pass()
+            check(Set(server.watchlist) == all.subtracting(["w-1"]),
+                  "it leaves Vivid at the next check after \(switches ? "a profile switch" : "leaving Vivid") (\(server.watchlist.count) left)")
         }
 
         print("\nAcross the whole run")

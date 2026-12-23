@@ -278,14 +278,14 @@ extension TraktSyncStore: TrackerStore {}
         }
         func clearCache() { if let cacheFile { try? FileManager.default.removeItem(at: cacheFile) } }
         /// A check just after Vivid is opened again, with the next one due.
-        func pass() async throws {
+        func reopened() throws -> TraktSyncStore {
             var saved = try state()
             saved.lastAttempt = nil
             saved.backoffUntil = nil
             UserDefaults.standard.set(try JSONEncoder().encode(saved), forKey: checkpointKey)
-            let store = TraktSyncStore(client: client)
-            await store.sync()
+            return TraktSyncStore(client: client)
         }
+        func pass() async throws { await (try reopened()).sync() }
         func planned() -> Int { fake.lock.withLock { fake.listed.count } }
         func reads() -> Int { fake.lock.withLock { fake.requests.filter { $0 == "GET /sync/watchlist/movies" }.count } }
         /// Both lists hold all forty, and a sync has confirmed it.
@@ -356,6 +356,26 @@ extension TraktSyncStore: TrackerStore {}
             try await pass()
             check(Set(server.watchlist) == all.subtracting(["w-1", "w-2", "w-3"]) && reads() == before + 1,
                   "three titles taken off Trakt leave Vivid at the next check, without a second read")
+        }
+
+        for switches in [false, true] {
+            let stop = switches ? "a profile switch" : "leaving Vivid"
+            print("\nA check that sees a removal is stopped by \(stop)")
+            try await matched(true)
+            fake.set((1...40).filter { $0 != 11 })
+            server.heldSeasons = "w-11"
+            await interrupt(try reopened(), bySwitchingProfile: switches) { server.heldSeasons = nil }
+            try await pass()
+            check(Set(server.watchlist) == all.subtracting(["w-11"]),
+                  "while the series' seasons are read: it leaves Vivid at the next check (\(server.watchlist.count) left)")
+
+            try await matched(true)
+            fake.set(2...40)
+            server.heldItem = "w-9"
+            await interrupt(try reopened(), bySwitchingProfile: switches) { server.heldItem = nil }
+            try await pass()
+            check(Set(server.watchlist) == all.subtracting(["w-1"]),
+                  "while the last title is looked up: it leaves Vivid at the next check (\(server.watchlist.count) left)")
         }
     }
 }
