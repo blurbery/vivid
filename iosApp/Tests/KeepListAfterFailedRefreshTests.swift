@@ -152,11 +152,20 @@ final class KeepListAfterFailedRefreshTests: XCTestCase {
         let source = source()
         let model = try await twoPages(source)
         for error in [CancellationError(), HTTPError.network(underlying: URLError(.cancelled))] as [Error] {
-            await answering(.failure(error)) { await model.refresh(source) }
+            let expected = server.requests.count + 1
+            let refresh = Task { await model.refresh(source) }
+            await server.waitForRequests(expected)
+            await model.loadMore()
+            refresh.cancel()
+            server.reply(.failure(error))
+            await refresh.value
             XCTAssertEqual(ids(model), ["a", "b", "c", "d"])
             XCTAssertNil(model.error)
             XCTAssertFalse(model.isLoading)
+            XCTAssertEqual(server.requests.count, expected, "The page wanted meanwhile isn't asked for once cancelled")
         }
+        await answering(.success(try page(["e"]))) { await model.loadMore() }
+        XCTAssertEqual(server.requests.last, Request(offset: 4, snapshot: "first"))
     }
 
     func testARefusedCollectionStopsShowingItsTitles() async throws {
@@ -169,6 +178,63 @@ final class KeepListAfterFailedRefreshTests: XCTestCase {
             XCTAssertNil(ResponseCache.shared.get(CacheKey.collectionItems(source.collectionId), as: CatalogResponse.self),
                          "Opening it again mustn't show them from the cache")
         }
+    }
+
+    func testARefusedLaterPageStopsShowingTheTitles() async throws {
+        for status in [403, 404] {
+            let source = source()
+            let model = try await twoPages(source)
+            await answering(.failure(HTTPError.http(statusCode: status, body: nil))) { await model.loadMore() }
+            XCTAssertTrue(model.items.isEmpty, "\(status)")
+            XCTAssertEqual(model.error?.statusCode, status)
+            XCTAssertFalse(model.isLoading)
+            XCTAssertNil(ResponseCache.shared.get(CacheKey.collectionItems(source.collectionId), as: CatalogResponse.self))
+        }
+    }
+
+    func testARefusalAfterARefreshThatTimedOutStopsShowingTheTitles() async throws {
+        let source = source()
+        let model = try await twoPages(source)
+        let refresh = Task { await model.refresh(source) }
+        await server.waitForRequests(3)
+        await model.loadMore()
+        server.reply(.failure(URLError(.timedOut)))
+        await server.waitForRequests(4)
+        XCTAssertEqual(ids(model), ["a", "b", "c", "d"])
+        server.reply(.failure(HTTPError.http(statusCode: 403, body: nil)))
+        await refresh.value
+        XCTAssertTrue(model.items.isEmpty)
+        XCTAssertEqual(model.error?.statusCode, 403)
+        XCTAssertNil(ResponseCache.shared.get(CacheKey.collectionItems(source.collectionId), as: CatalogResponse.self))
+    }
+
+    func testALaterPageThatFailsOrIsPastTheEndKeepsTheTitles() async throws {
+        let source = source()
+        let model = try await twoPages(source)
+        // Silo answers 400 when a collection changed under its cursor.
+        for error in [URLError(.timedOut), HTTPError.http(statusCode: 400, body: nil)] as [Error] {
+            await answering(.failure(error)) { await model.loadMore() }
+            XCTAssertEqual(ids(model), ["a", "b", "c", "d"])
+            XCTAssertTrue(model.hasMore)
+        }
+        await answering(.success(try page([]))) { await model.loadMore() }
+        XCTAssertEqual(ids(model), ["a", "b", "c", "d"])
+        XCTAssertFalse(model.hasMore)
+    }
+
+    func testARefusedPageAskedForBeforeARefreshIsIgnored() async throws {
+        let source = source()
+        let model = try await twoPages(source)
+        let more = Task { await model.loadMore() }
+        await server.waitForRequests(3)
+        let refresh = Task { await model.refresh(source) }
+        await server.waitForRequests(4)
+        server.reply(.failure(HTTPError.http(statusCode: 404, body: nil)))
+        await more.value
+        XCTAssertEqual(ids(model), ["a", "b", "c", "d"])
+        server.reply(.success(try page(["z"])))
+        await refresh.value
+        XCTAssertEqual(ids(model), ["z"])
     }
 
     func testTheCachedFirstPageStaysAndPagesOnWhenTheServerCannotBeReached() async throws {

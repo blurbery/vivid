@@ -103,14 +103,7 @@ extension LibraryCollectionDetailView {
                 ResponseCache.shared.set(page, for: cacheKey)
             } catch {
                 guard current == generation else { return }
-                let failure = ErrorState(error)
-                if failure.isRefusal {
-                    ResponseCache.shared.remove(cacheKey)
-                    clear()
-                } else if owner != account() {
-                    clear()
-                }
-                if items.isEmpty { self.error = failure }
+                requestFailed(error, source: source, owner: owner)
             }
             isLoading = false
             isRefreshing = false
@@ -147,8 +140,23 @@ extension LibraryCollectionDetailView {
                     repeatPages += 1
                 }
             } catch {
-                if current == generation, items.isEmpty { self.error = ErrorState(error) }
+                guard current == generation else { return }
+                requestFailed(error, source: shown.source, owner: shown.account)
             }
+        }
+
+        /// Keeps the titles on screen, unless the server refused the list or
+        /// they belong to another account. A page past the end comes back
+        /// empty, not as a refusal.
+        private func requestFailed(_ error: Error, source: Source, owner: MainTabLibraryAuthority?) {
+            let failure = ErrorState(error)
+            if failure.isRefusal {
+                ResponseCache.shared.remove(CacheKey.collectionItems(source.collectionId))
+                clear()
+            } else if owner != account() {
+                clear()
+            }
+            if items.isEmpty { self.error = failure }
         }
 
         /// Puts a first page on screen with the paging that follows on from it.
