@@ -15,8 +15,10 @@ enum VividInitialAudioPreference {
     ///
     /// A labelled audio description or commentary starts only when its
     /// language has nothing else, even as the file's default, or when the
-    /// viewer's own pick of one carried here (`carriedLanguage`). It never
-    /// changes the language.
+    /// viewer's own pick of one carried here (`carriedLanguage`). Avoiding one
+    /// never changes a language that was chosen or that the file's default
+    /// sets. With neither, as for Original Language in a file that marks no
+    /// default, the first normal track sets the language.
     static func selectedOrdinal(manual: Int?, tracks: [AudioTrack], preferredLanguage: String) -> Int? {
         if let manual { return manual }
         guard !tracks.isEmpty else { return nil }
@@ -70,6 +72,15 @@ enum VividInitialAudioPreference {
     static func carriedLanguage(_ language: String, purpose: AudioTrackPurpose) -> String {
         guard let subtag = carriedSubtags.first(where: { $0.purpose == purpose })?.subtag else { return language }
         return language + subtag
+    }
+
+    /// `preference` as another title may use it: the language carries on, but
+    /// the kind of track only within the series, or the one title, it was
+    /// picked on (`source`).
+    static func carriedLanguage(_ preference: String?, from source: String?, contentId: String, seriesId: String?) -> String? {
+        guard let preference else { return nil }
+        if let source, source == contentId || source == seriesId { return preference }
+        return carriedParts(preference).language
     }
 
     private static let carriedSubtags: [(purpose: AudioTrackPurpose, subtag: String)] = [

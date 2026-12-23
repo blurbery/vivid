@@ -296,9 +296,12 @@ struct OfflineManifest: Codable, Hashable, Sendable {
         let bitrate: Int?
         let sampleRate: Int?
         let isDefault: Bool?
+        /// The file's own title. Missing from Silo's manifests and from ones
+        /// saved before Vivid kept it.
+        let embeddedTitle: String?
 
         private enum CodingKeys: String, CodingKey {
-            case index, title, language, codec, layout, channels, bitrate, sampleRate
+            case index, title, language, codec, layout, channels, bitrate, sampleRate, embeddedTitle
             case isDefault = "default"
         }
     }

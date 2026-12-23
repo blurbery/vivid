@@ -81,13 +81,23 @@ extension PlayerViewModel {
     /// marked when the track is an audio description or a commentary.
     func viewingAudioLanguage(for track: PlayerTrack) -> String? {
         let catalog = currentSelectedVersion?.audioTracks ?? []
-        let linesUp = audioTracks.count == catalog.count
+        let ordinal: Int?
+        if audioTracks.count == catalog.count {
+            ordinal = audioSelectionIndex(for: track)
+        } else if audioTracks.count == 1 {
+            // A transcode's only track is the one its load asked for.
+            ordinal = activePreparedProtocolV3?.plan.selectedTracks.audio?.index ?? loadAudioOrdinal
+        } else {
+            ordinal = nil
+        }
         return Self.viewingAudioLanguage(
-            stream: track.normalizedLanguageCode,
-            catalog: linesUp ? catalog : [],
-            ordinal: audioSelectionIndex(for: track),
-            streamTitle: track.title
+            stream: track.normalizedLanguageCode, catalog: catalog, ordinal: ordinal, streamTitle: track.title
         )
+    }
+
+    static func viewingAudioSource(_ detail: WatchDetail) -> String {
+        if let series = detail.seriesId, !series.isEmpty { return series }
+        return detail.contentId
     }
 
     /// The stream's language tag, or the catalogue's language for that track

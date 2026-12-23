@@ -589,6 +589,7 @@ extension PlayerViewModel {
             keepsOverride: allowNearEndResume,
             preferredAudioTrackIndex: request.preferredAudioTrackIndex,
             viewingAudioLanguage: viewingAudioLanguage,
+            viewingAudioSource: viewingAudioSource,
             seriesProfileID: seriesProfileID,
             audioLanguage: settings.audioLanguage
         )
@@ -735,6 +736,7 @@ extension PlayerViewModel {
             preferredAudioTrackIndex: request.preferredAudioTrackIndex,
             trackSourceFileId: request.trackSourceFileId,
             viewingAudioLanguage: viewingAudioLanguage,
+            viewingAudioSource: viewingAudioSource,
             seriesAudio: SeriesTrackPreferences.shared.choices(for: seriesProfileID).compactMapValues(\.audio),
             // Subtitles are never asked of the server at start: Vivid picks
             // and draws them itself once the engine lists its tracks.

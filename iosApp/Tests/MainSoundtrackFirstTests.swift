@@ -58,7 +58,9 @@ final class MainSoundtrackFirstTests: XCTestCase {
         XCTAssertEqual(start([audio("eng", "dts", "Audio Description", isDefault: true), audio("eng", "ac3", "Commentary")]), 0)
         XCTAssertEqual(start([audio("eng", "dts", "Cast Commentary"), audio("eng", "ac3", "Crew Commentary")]), 0)
         // With no language to go by, the first normal track starts.
-        XCTAssertEqual(start([audio("eng", "ac3", "Commentary"), audio("jpn", "ac3")], ""), 1)
+        for language in ["", PlaybackPrefSentinel.originalLanguage] {
+            XCTAssertEqual(start([audio("eng", "ac3", "Commentary"), audio("jpn", "ac3")], language), 1, language)
+        }
     }
 
     func testCompatibleAudioStillReplacesACodecThatMayNotPlay() {
@@ -71,16 +73,22 @@ final class MainSoundtrackFirstTests: XCTestCase {
     }
 
     func testLabelsAreReadConservatively() {
-        let descriptions = ["AD", "English (AD)", "AD 5.1", "AD - English - AAC", "AC3-AD", "DVS Stereo", "Audio-Description",
+        let descriptions = ["AD", "English (AD)", "AD 5.1", "English AD", "AD English 2.0", "Deutsch AD", "GER AD", "Anglais AD",
+                            "British English AD", "AD - English - AAC", "AC3-AD", "DVS Stereo", "Audio-Description",
                             "For the Visually Impaired", "Audiodeskription", "Hörfilmfassung", "Audiodescripción",
                             "Français (audiodescription)", "日本語音声ガイド", "口述影像"]
         for title in descriptions { XCTAssertEqual(AudioTrackPurpose(titles: [title]), .description, title) }
-        for title in ["Commentary", "Audio Commentary 2", "DIRECTOR'S COMMENTARY", "Cast_Commentary"] {
+        for title in ["Commentary", "Audio Commentary 2", "DIRECTOR'S COMMENTARY", "Cast_Commentary",
+                      "Audiokommentar des Regisseurs", "Kommentar", "Deutsch (Kommentar)", "Commentaire audio",
+                      "Commentaires du réalisateur", "Comentarios del director", "Audiocomentario",
+                      "オーディオコメンタリー", "导演评论音轨"] {
             XCTAssertEqual(AudioTrackPurpose(titles: [nil, title]), .commentary, title)
         }
         let main = ["", "English", "Stereo", "AAC", "English (AD Vision Dub)", "AD-Vision", "Pompeii 79 AD", "ad", "ADR Mix",
                     "Loaded", "No Commentary", "Without Audio Description", "Ohne Audiodeskription", "音声ガイドなし",
-                    "Main Audio", "Original", "Kids"]
+                    "Main Audio", "Original", "Kids", "No AD", "without AD", "Babylon AD", "Babylon A.D.", "NO AD 5.1",
+                    "Ohne Kommentar", "Sans commentaire audio", "Sin comentarios", "コメンタリーなし", "无导演评论",
+                    "Kommentar zur Lage der Nation"]
         for title in main { XCTAssertEqual(AudioTrackPurpose(titles: [title]), .main, title) }
         XCTAssertEqual(AudioTrackPurpose(titles: []), .main)
     }
@@ -101,8 +109,12 @@ final class MainSoundtrackFirstTests: XCTestCase {
         let plain = version([audio("jpn", "ac3", isDefault: true), audio("eng", "eac3")])
         func starts(_ carried: String?, _ file: FileVersion, asSeriesChoice: Bool) -> Int? {
             var request = PlaybackSessionBridge.StartRequest(contentId: "next", startFromBeginning: false)
-            if asSeriesChoice { request.seriesAudio = ["show": carried].compactMapValues { $0 } }
-            else { request.viewingAudioLanguage = carried }
+            if asSeriesChoice {
+                request.seriesAudio = ["show": carried].compactMapValues { $0 }
+            } else {
+                request.viewingAudioLanguage = carried
+                request.viewingAudioSource = "show"
+            }
             return PlaybackSessionBridge.startingAudioOrdinal(
                 for: request, version: file, seriesId: "show", settingsLanguage: "de", indexesApply: true
             )
@@ -123,6 +135,26 @@ final class MainSoundtrackFirstTests: XCTestCase {
         XCTAssertEqual(PlayerViewModel.viewingAudioLanguage(stream: nil, catalog: first, ordinal: 0), "eng")
     }
 
+    /// However the player gets to another title, only the language goes
+    /// with the viewer. The same film in another version keeps the kind.
+    func testAPickedCommentaryStaysWithItsSeriesOrFilm() {
+        let film = version([audio("jpn", "ac3", isDefault: true), audio("eng", "ac3", "Commentary"), audio("eng", "ac3")])
+        func starts(from source: String?, contentId: String, seriesId: String?) -> Int? {
+            var request = PlaybackSessionBridge.StartRequest(contentId: contentId, startFromBeginning: false)
+            request.viewingAudioLanguage = Rule.carriedLanguage("eng", purpose: .commentary)
+            request.viewingAudioSource = source
+            return PlaybackSessionBridge.startingAudioOrdinal(
+                for: request, version: film, seriesId: seriesId, settingsLanguage: "ja", indexesApply: true
+            )
+        }
+        XCTAssertEqual(starts(from: "show", contentId: "episode-2", seriesId: "show"), 1)
+        XCTAssertEqual(starts(from: "film", contentId: "film", seriesId: nil), 1)
+        XCTAssertEqual(starts(from: "show", contentId: "film", seriesId: nil), 2)
+        XCTAssertEqual(starts(from: "show", contentId: "other-1", seriesId: "other"), 2)
+        XCTAssertEqual(starts(from: "film", contentId: "other-1", seriesId: "other"), 2)
+        XCTAssertEqual(starts(from: nil, contentId: "film", seriesId: nil), 2)
+    }
+
     // MARK: - Pages that say what will play
 
     func testDetailPagesNameTheTrackThatStarts() {
@@ -133,12 +165,74 @@ final class MainSoundtrackFirstTests: XCTestCase {
                         .map(\.isSelected), [false, true])
     }
 
+    // MARK: - In the player
+
+    private func row(_ ordinal: Int, _ language: String?, _ title: String?) -> PlayerTrack {
+        PlayerTrack(trackId: Int64(ordinal + 1), kind: .audio, title: title, lang: language, codec: "aac",
+                    audioChannelCount: 2, bitrate: nil, isDefault: false, isForced: false, isHearingImpaired: false,
+                    isExternal: false, isSelected: false, ffIndex: ordinal + 1, srcId: ordinal)
+    }
+
+    /// A group's title from another series takes the picked language, not
+    /// the picked commentary.
+    func testJoiningAnotherTitleThroughPrismLeavesTheCommentaryBehind() throws {
+        let file = version([audio("eng", "ac3", isDefault: true), audio("eng", "ac3", "Commentary")])
+        let model = try PlayerPolishFixture.make(in: self, version: file).model
+        model.audioTracks = [row(0, "eng", nil), row(1, "eng", "Commentary")]
+        model.selectedAudioId = 1
+        model.selectAudio(model.audioTracks[1])
+        var asked: PlayerViewModel.LoadRequest?
+        model.debugFreshLoadInterceptor = { request, _ in
+            asked = request
+            return true
+        }
+        model.prismLoad(contentId: "group-title", fileId: nil, position: 0)
+        model.debugFreshLoadInterceptor = nil
+        let sent = model.sessionStartRequest(for: try XCTUnwrap(asked), resumePosition: nil, allowNearEndResume: true)
+        func starts(inSeries series: String?) -> Int? {
+            PlaybackSessionBridge.startingAudioOrdinal(for: sent, version: file, seriesId: series, settingsLanguage: "en",
+                                                       indexesApply: true)
+        }
+        XCTAssertEqual(starts(inSeries: nil), 0)
+        XCTAssertEqual(starts(inSeries: "another-series"), 0)
+        XCTAssertEqual(starts(inSeries: "fixture-series"), 1, "The next episode still starts the commentary")
+    }
+
+    /// A transcode's one track often has no title, so what it is comes from
+    /// the track the load asked for.
+    func testATranscodesOnlyTrackIsRememberedAsWhatItIs() throws {
+        let file = version([audio("eng", "dts", isDefault: true), audio("eng", "ac3", "Audio Description")])
+        let model = try PlayerPolishFixture.make(in: self, version: file).model
+        model.audioTracks = [row(0, "eng", nil)]
+        model.selectedAudioId = 1
+        model.loadAudioOrdinal = 1
+        XCTAssertEqual(model.viewingAudioLanguage(for: model.audioTracks[0]), Rule.carriedLanguage("eng", purpose: .description))
+        model.loadAudioOrdinal = 0
+        XCTAssertEqual(model.viewingAudioLanguage(for: model.audioTracks[0]), "eng")
+        model.loadAudioOrdinal = nil
+        XCTAssertEqual(model.viewingAudioLanguage(for: model.audioTracks[0]), "eng")
+    }
+
     #if os(iOS)
+    /// The label can be in the file's own title alone. Saved details from
+    /// before Vivid kept it still open.
+    func testADownloadKeepsTheFilesOwnTrackTitles() throws {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        func entry(_ json: String) throws -> OfflineManifest.AudioEntry {
+            try decoder.decode(OfflineManifest.AudioEntry.self, from: Data(json.utf8))
+        }
+        let own = try entry(#"{"codec":"aac","language":"eng","title":"English","embedded_title":"Audio Description","default":true}"#)
+        XCTAssertEqual(own.embeddedTitle, "Audio Description")
+        XCTAssertEqual(try JSONDecoder().decode(OfflineManifest.AudioEntry.self, from: JSONEncoder().encode(own)), own)
+        XCTAssertNil(try entry(#"{"codec":"aac","language":"eng","title":"English","default":true}"#).embeddedTitle)
+    }
+
     func testADownloadStartsWithTheMainSoundtrack() throws {
         let fields: [String: Any] = [
             "download_id": "d1", "content_id": "c1", "type": "movie", "title": "Test", "quality": "original",
             "media_file_id": 42, "selected_audio_track_index": 0,
-            "audio_tracks": [["codec": "aac", "language": "eng", "title": "Audio Description", "default": true],
+            "audio_tracks": [["codec": "aac", "language": "eng", "title": "English - AAC", "embedded_title": "Audio Description", "default": true],
                              ["codec": "dts", "language": "eng"]],
         ]
         let decoder = JSONDecoder()

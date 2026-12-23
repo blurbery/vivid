@@ -857,7 +857,12 @@ class PlayerViewModel {
     /// on the detail page. Next episodes that play on start in it when they
     /// have it; anything started afresh goes back to Settings > Playback >
     /// Audio Language. See `VividInitialAudioPreference.carriedLanguage`.
-    var viewingAudioLanguage: String?
+    var viewingAudioLanguage: String? {
+        didSet { viewingAudioSource = currentWatchDetail.map { Self.viewingAudioSource($0) } }
+    }
+    /// The series, or the title outside one, the pick was made on. A picked
+    /// description or commentary isn't carried anywhere else.
+    @ObservationIgnored private(set) var viewingAudioSource: String?
     /// A detail-page audio pick whose language is read once its file is
     /// known, at the start of the load.
     var viewingAudioSeedOrdinal: Int?
