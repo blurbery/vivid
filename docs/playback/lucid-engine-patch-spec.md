@@ -2935,7 +2935,7 @@ Pristine hevcdec's other messages, such as the warning `Error parsing DOVI NAL u
 
 ### 6.7 FFmpeg: Secure Transport without the private identity call
 
-Already in Vivid's FFmpeg series as `0001`, rebased onto pristine n8.0.1.
+Already in Vivid's FFmpeg series as `0001`, rebased onto pristine n8.0.4.
 On iOS and tvOS (`HAVE_SECITEMIMPORT` 0) the client-certificate path, which needs the private `SecIdentityCreate`, is compiled out; loading a client certificate then fails with `AVERROR_PATCHWELCOME`, as pristine already does there, and server trust evaluation is unchanged.
 The pipeline checks `HAVE_SECITEMIMPORT` 0, `--enable-securetransport` and the absence of `_SecIdentityCreate` (8.5).
 
@@ -3201,7 +3201,7 @@ They are accepted; the clean patches neither add nor undo them:
 | Difference | Effect |
 | --- | --- |
 | The AO has no `list_devs` on iOS and tvOS (mpv `0002`) | `audio-device-list` also lists the driver itself, as `avfoundation`: today it holds `auto` and `audiounit`, and with `0002` it holds `avfoundation` as well. Vivid never reads it and never sets `audio-device`, so the difference is harmless. |
-| Version strings | FFmpeg reports `8.0.1` instead of `n8.0.1`, and mpv `v0.41.0` instead of `v0.41.0-dirty`. Vivid reads neither. |
+| Version strings | FFmpeg reports `8.0.4` instead of `n8.0.4`, and mpv `v0.41.0` instead of `v0.41.0-dirty`. Vivid reads neither. |
 | FFmpeg components | No `delogo` filter (GPL-only), and no `whip` muxer or `dtls`, `ffrtmpcrypt`, `rtmpe` and `rtmpte` protocols (they need OpenSSL). Vivid uses none of them. |
 | Slices | arm64 only; the tvOS device slice is `tvos-arm64`, not arm64 plus arm64e. |
 | libdovi linking | Resolved: FFmpeg has been given libdovi again since the Dolby Vision patch landed, and its libdovi references equal today's (8.4, 13.3). |
@@ -3254,7 +3254,7 @@ The split of the new work into patch files, and their order within the "to add" 
 
 | Library | Version | Licence | Notes |
 | --- | --- | --- | --- |
-| FreeType, FriBidi, HarfBuzz, libunibreak | 2.12.1, 1.0.12, 8.1.1, 6.1 | FTL, LGPL-2.1-or-later, MIT, Zlib | libass dependencies; unpatched |
+| FreeType, FriBidi, HarfBuzz, libunibreak | 2.14.3, 1.0.12, 8.1.1, 6.1 | FTL, LGPL-2.1-or-later, MIT, Zlib | libass dependencies; unpatched |
 | libplacebo | 7.351.0 | LGPL-2.1-or-later | mpv dependency, with its five submodules; requires libdovi; unpatched |
 | Little CMS (lcms2) | 2.17 | MIT | unpatched |
 | libdovi | 3.3.2 | MIT | used by libplacebo and by the profile 7 conversion (5.6); Vivid's patch (5.13, 12.6) |
@@ -3324,7 +3324,7 @@ All six are now in place: items 1 to 4 as per-slice checks, and items 5 and 6 as
 ### 8.7 Install, package and the old workflows
 
 > [!NOTE]
-> **Status:** the app pins release `0.5.0` of `blurbery/lucid-engine`, with 18 static media frameworks and the separate dynamic `VDC` framework (14.3).
+> **Status:** the app pins release `0.5.1` of `blurbery/lucid-engine`, with 18 static media frameworks and the separate dynamic `VDC` framework (14.3).
 > The install script and the old audio-driver and experiment workflows have been removed, and `scripts/ci/check-engine-package-pin.py` checks the pin.
 > The original packaging requirements below predate the smaller build in 14.3.
 
@@ -3343,7 +3343,7 @@ All six are now in place: items 1 to 4 as per-slice checks, and items 5 and 6 as
 ### 8.8 Switch-over notes
 
 What changes for Vivid's other code when the app first links the pipeline's builds.
-The app first linked them through release `0.1.0` and now links release `0.5.0`; the install script was removed rather than updated.
+The app first linked them through release `0.1.0` and now links release `0.5.1`; the install script was removed rather than updated.
 
 - **Install script.**
   `scripts/release/use-patched-libmpv.sh` must install every framework the pipeline builds (8.7), not Libmpv alone, and must use the pipeline's slice identifiers, `ios-arm64` (unchanged), `tvos-arm64` (instead of `tvos-arm64_arm64e`), `ios-arm64-simulator` and `tvos-arm64-simulator`, and the new package's artefact path instead of the previous third-party package's folder under `SourcePackages/artifacts/`.
@@ -4328,7 +4328,7 @@ Everything they protected is restated as behaviour in 9.3, and section 9.4 adds 
    Closed: both have been removed.
    Removing `scripts/tests/compressed-audio-recovery-tests.py` and `.github/workflows/mpv-audio-driver.yml` needs the dirty side or blurbery (10.4).
 2. **Linking the pipeline's builds.**
-   Closed with release `0.1.0`: the app pins a release of `blurbery/lucid-engine`, now `0.5.0`, which serves every framework the pipeline builds (8.7, 13.5), and the install script has been retired (8.7, 8.8).
+   Closed with release `0.1.0`: the app pins a release of `blurbery/lucid-engine`, now `0.5.1`, which serves every framework the pipeline builds (8.7, 13.5), and the install script has been retired (8.7, 8.8).
    Vivid's mpv `0002` already links (`546e11f`), and the pipeline checks linkability on every slice (`ad498b4`, 8.5).
 3. **libass threading.**
    The libass series restores today's cost on static events (13.4), but rendering stays on one thread.
@@ -4941,7 +4941,7 @@ Device check 46 decides.
   They are static frameworks, so the identifiers do not reach the app.
 - **Package.**
   `blurbery/lucid-engine`, a Swift package of binary targets that serves the pipeline's frameworks.
-  Vivid's app pins its release `0.5.0`.
+  Vivid's app pins its release `0.5.1`.
 
 ### 13.6 Names
 

@@ -12,7 +12,7 @@ Their repositories and assets are no longer used by the pipeline.
 
 > [!NOTE]
 > **Status, 14 October 2026:** the app now links release `0.1.0` of `blurbery/lucid-engine`, which Vivid's pipeline built from upstream source ([Lucid Engine build](lucid-engine-build.md)); neither provider's package or binaries are used.
-> The app has since moved through releases `0.2.0`, `0.3.0` and `0.4.1` to `0.5.0`, all built by the same pipeline.
+> The app has since moved through releases `0.2.0`, `0.3.0`, `0.4.1` and `0.5.0` to `0.5.1`, all built by the same pipeline.
 > The facts below are unchanged: they describe the previous binaries ("today" below), which the pipeline's checks compare its builds with.
 >
 > **Status, 16 December 2026:** the pipeline no longer builds Little CMS, MoltenVK, shaderc or libbluray, nor FFmpeg's encoders, its muxers apart from `spdif`, its Vulkan code or its libplacebo filter ([Lucid Engine build](lucid-engine-build.md#what-the-engine-no-longer-builds)).

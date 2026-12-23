@@ -66,13 +66,13 @@ closed-source covered derivatives. Apple system frameworks retain Apple's
 terms.
 
 Lucid media engine (iOS and tvOS)
-  Package: https://github.com/blurbery/lucid-engine/tree/b60b0671c77d016b941d6b2733c0a45968c01af3
-  Lucid Engine 0.5.0 (tag v0.5.0), product LucidEngine. Its README and
+  Package: https://github.com/blurbery/lucid-engine/tree/cd833272d68dc9874c26e2ca6f23114b191e0d5e
+  Lucid Engine 0.5.1 (tag v0.5.1), product LucidEngine. Its README and
   NOTICE list every library with its version, upstream commit and
   licence, and its LICENSES folder holds their texts. Package.swift
   records every binary URL and SHA-256 checksum.
   Vivid's engine pipeline built every library in it from upstream source:
-  mpv 0.41.0, FFmpeg 8.0.1, libass, dav1d, libdovi, FreeType, FriBidi,
+  mpv 0.41.0, FFmpeg 8.0.4, libass, dav1d, libdovi, FreeType, FriBidi,
   HarfBuzz, libunibreak, libplacebo, uavs3d and uchardet.
   The one prebuilt part is the Rust standard library inside libdovi,
   from the Rust project's pinned
@@ -83,7 +83,7 @@ Lucid media engine (iOS and tvOS)
   Source: the pipeline, the pinned upstream sources (engine/pins.ini, by
   URL, commit and SHA-256) and every patch are in engine/ at the commit
   this release was built from:
-  https://github.com/blurbery/vivid/tree/35097c8f5816220979f849d7f0ef1350c3a76504/engine
+  https://github.com/blurbery/vivid/tree/d1a708aa6a369bebd456a56cc04333aec17da7db/engine
   mpv is built with -Dgpl=false and -Dcplugins=disabled (no C plugin
   loader) and FFmpeg without --enable-gpl or
   --enable-version3, so both are LGPL-2.1-or-later as built. FFmpeg uses
@@ -91,9 +91,10 @@ Lucid media engine (iOS and tvOS)
   Each patch is licensed like the library it patches:
     mpv: Vivid's patches, LGPL-2.1-or-later (patch 0001 is an unchanged
       upstream mpv commit).
-    FFmpeg: Vivid's patches, LGPL-2.1-or-later.
+    FFmpeg: Vivid's patches, LGPL-2.1-or-later (patches 0003 and 0004 are
+      unchanged upstream FFmpeg commits).
     libass: upstream commit 057a5334 and upstream pull request #951,
-      both unchanged, and Vivid's patch 0010, all ISC.
+      both unchanged, and Vivid's patches 0010 and 0011, all ISC.
     libdovi: Vivid's patch, MIT.
     uavs3d: Vivid's patch, BSD-3-Clause.
   All of the libraries are static libraries linked into the app
@@ -101,11 +102,11 @@ Lucid media engine (iOS and tvOS)
 
   This software is based in part on the work of the Independent JPEG Group.
 
-  Portions of this software are copyright (c) 2022 The FreeType Project
+  Portions of this software are copyright (c) 2026 The FreeType Project
   (www.freetype.org). All rights reserved.
 
 Silo direct-connection engine (iOS and tvOS)
-  VDC 1.0.0, the SiloDirect product of the same Lucid Engine 0.5.0
+  VDC 1.0.0, the SiloDirect product of the same Lucid Engine 0.5.1
   release: a separate dynamic framework that Vivid embeds without linking
   and loads only when a Silo server offers direct connections. It is
   Vivid's own wrapper, under Vivid's licence, around the shunpike module
@@ -114,7 +115,7 @@ Silo direct-connection engine (iOS and tvOS)
   MIT, Apache 2.0, ISC or BSD 2-Clause); the Silo direct-connection engine
   notice lists each with its version and holds its licence files.
   Source: the wrapper, go.mod and go.sum are in engine/silodirect at
-  https://github.com/blurbery/vivid/tree/35097c8f5816220979f849d7f0ef1350c3a76504/engine/silodirect
+  https://github.com/blurbery/vivid/tree/d1a708aa6a369bebd456a56cc04333aec17da7db/engine/silodirect
 
 ThumbHash decoder
   Revision: a652ce6ed691242f459f468f0a8756cda3b90a82
