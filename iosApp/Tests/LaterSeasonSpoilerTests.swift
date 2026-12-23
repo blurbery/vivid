@@ -1,5 +1,9 @@
 import XCTest
+#if os(tvOS)
+@testable import VividTV
+#else
 @testable import Vivid
+#endif
 
 /// Which seasons' synopses Hide Episode Spoilers holds back on Apple TV's
 /// series page: the numbered ones the viewer hasn't reached.
