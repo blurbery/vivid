@@ -362,6 +362,15 @@ final class PrismCenter {
         }
     }
 
+    /// Whether a PIN that let only the open title carry on locks instead of
+    /// following the group to `title`. The open title itself, reloading for
+    /// a version change, isn't another one.
+    private func locksInstead(of title: PrismTitle) -> Bool {
+        guard let player else { return false }
+        if groupTitle(forContentId: player.lastLoadRequest?.contentId)?.isSameContent(as: title) == true { return false }
+        return player.locksInsteadOfAnotherTitle()
+    }
+
     /// The group moved to another title, such as the next episode.
     private func loadGroupTitle(_ title: PrismTitle) {
         guard session != nil else { return }
@@ -384,7 +393,7 @@ final class PrismCenter {
         resolveTask = Task { @MainActor [weak self] in
             // A title a PIN won't let follow the open one isn't looked up,
             // since a notice could name it.
-            if self?.player?.locksInsteadOfAnotherTitle() == true { return }
+            if self?.locksInstead(of: title) == true { return }
             let outcome = await PrismContentResolver(lookup: PrismServerLookup()).resolve(title)
             guard let self, !Task.isCancelled, self.session != nil, self.sessionGeneration == generation else { return }
             // The group may have moved on (or back) while this looked, or the
@@ -395,6 +404,8 @@ final class PrismCenter {
                 self.retryGroupTitleWhenReady()
                 return
             }
+            // Coming back to Vivid can have made it due while this looked.
+            if self.locksInstead(of: title) { return }
             switch outcome {
             case .found(let resolution):
                 self.titleRetriesLeft = Self.titleRetryLimit
