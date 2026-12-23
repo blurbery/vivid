@@ -72,7 +72,8 @@ A failed Silo route replacement releases the reservation on terminal failure, an
 
 A streamed start from a Home card begins where the server's fresh answer for the item says, even when the card shows an older or newer position.
 That includes a finished title, or one put back to the start, whose answer carries a position of zero or none.
-The card's position is only used when the answer carries no progress at all, and it stays that fallback when the load request is repeated.
+The card's position is only used when the answer carries no progress at all, and it stays that fallback when the load request is repeated before the title has played.
+The first frame clears it.
 Silo leaves progress out both when it has none and when it couldn't read it, so a title marked unwatched on another device can still start from the card's position until Home refreshes.
 An explicit position (Resume on a detail page, a handoff, a recovery or a seek reload) and Start Over still win, and downloads use the position saved on the device.
 

@@ -10,7 +10,8 @@ struct HomeFeedRow: View {
 
     @State private var homeCards = TVHomeCardPreferences.shared
     @State private var scrolledItemID: String?
-    @State private var isAtStart = true
+    @State private var startReadings: [StartReading] = []
+    @State private var isMoving = false
 
     init(
         section: ResolvedSection,
@@ -24,15 +25,33 @@ struct HomeFeedRow: View {
 
     private var itemIDs: [String] { section.items.map(\.contentId) }
 
+    /// Whether the rail showed its first card in full, and which card that
+    /// was. A new list can be measured before `onChange` reports it, so the
+    /// reading before it is kept too.
+    struct StartReading: Equatable {
+        let firstID: String?
+        let isAtStart: Bool
+    }
+
+    static func adding(_ reading: StartReading, to readings: [StartReading]) -> [StartReading] {
+        guard reading != readings.first else { return readings }
+        return [reading] + readings.filter { $0.firstID != reading.firstID }.prefix(1)
+    }
+
     /// The card a rail holds on to when its titles change. SwiftUI keeps the
-    /// held card in place, which would hide a new first card to its left, so
-    /// a rail resting at its start holds the new first card instead. iPad
-    /// holds the middle card after a scroll, even back at the start, so the
-    /// offset counts as well as the card.
-    static func scrollTarget(current: String?, isAtStart: Bool, oldIDs: [String], ids: [String]) -> String? {
+    /// held card in place, which would hide a new first card before it, so a
+    /// rail resting at its start holds the new first card instead. The held
+    /// card alone can't tell: mid-drag it can still be the first one, and on
+    /// iPad it's the middle card after a scroll, even back at the start. It
+    /// only decides for a rail not measured yet. A moving rail is left alone.
+    static func scrollTarget(
+        current: String?, readings: [StartReading], isMoving: Bool, oldIDs: [String], ids: [String]
+    ) -> String? {
+        guard !isMoving else { return current }
         guard let current, ids.contains(current) else { return ids.first }
-        let restsAtStart = isAtStart || current == oldIDs.first
-        return restsAtStart && ids.first != oldIDs.first ? ids.first : current
+        guard ids.first != oldIDs.first else { return current }
+        let isAtStart = readings.first { $0.firstID == oldIDs.first }?.isAtStart ?? (current == oldIDs.first)
+        return isAtStart ? ids.first : current
     }
 
     var body: some View {
@@ -58,13 +77,22 @@ struct HomeFeedRow: View {
             .scrollClipDisabled()
             .scrollTargetBehavior(HorizontalMediaRailLayout.targetBehavior)
             .scrollPosition(id: $scrolledItemID, anchor: HorizontalMediaRailLayout.scrollAnchor)
-            .onScrollGeometryChange(for: Bool.self) { geometry in
-                geometry.contentOffset.x <= 1 - geometry.contentInsets.leading
-            } action: { _, atStart in
-                isAtStart = atStart
+            // Which cards are in full view reads the same in either layout
+            // direction, unlike the offset, and changes only card by card.
+            .onScrollTargetVisibilityChange(idType: String.self, threshold: 0.99) { visible in
+                guard !visible.isEmpty, let first = itemIDs.first else { return }
+                let readings = Self.adding(
+                    StartReading(firstID: first, isAtStart: visible.contains(first)), to: startReadings
+                )
+                if readings != startReadings { startReadings = readings }
+            }
+            .onScrollPhaseChange { _, phase in
+                isMoving = phase != .idle
             }
         }
         .onAppear {
+            // A rail taken off screen mid-scroll may not report its stop.
+            isMoving = false
             let ids = itemIDs
             if !(scrolledItemID.map { ids.contains($0) } ?? false) {
                 scrolledItemID = ids.first
@@ -72,7 +100,7 @@ struct HomeFeedRow: View {
         }
         .onChange(of: itemIDs) { oldIDs, ids in
             scrolledItemID = Self.scrollTarget(
-                current: scrolledItemID, isAtStart: isAtStart, oldIDs: oldIDs, ids: ids
+                current: scrolledItemID, readings: startReadings, isMoving: isMoving, oldIDs: oldIDs, ids: ids
             )
         }
         .task(id: itemIDs) {

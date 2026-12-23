@@ -33,7 +33,8 @@ extension PlayerViewModel {
         var movieLimit: MoviePlaybackLimit? = nil
         /// The position on the Home card this start came from. Kept apart
         /// from an explicit resume position, so repeating the request keeps
-        /// it a fallback for an item fetched without progress.
+        /// it a fallback for an item fetched without progress. Cleared once
+        /// the item plays.
         var cardPosition: Double? = nil
         /// A reload of the same item whose subtitle indexes carry what Auto
         /// chose, so it stays on screen. The choice stays Auto's: switching
@@ -96,6 +97,7 @@ extension PlayerViewModel {
             }
             request.prefersLastUsedVersion = prefersLastUsedVersion
             request.movieLimit = movieLimit
+            request.cardPosition = cardPosition
             request.cinemaIntro = cinemaIntro
             return request
         }

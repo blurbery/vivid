@@ -163,6 +163,7 @@ extension PlayerViewModel: PrismPlaybackTarget {
         )
         request.movieLimit = featureLimit
         if sameItem {
+            request.cardPosition = lastLoadRequest?.cardPosition
             // Another version of the same title keeps this viewing's quality
             // and cap, and an automatic subtitle stays automatic, as a
             // quality change does.

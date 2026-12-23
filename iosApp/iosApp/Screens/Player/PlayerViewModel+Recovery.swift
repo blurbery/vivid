@@ -1171,6 +1171,8 @@ extension PlayerViewModel {
             player.currentSelectedVersion = version
             player.activePreparedProtocolV3 = plan
             player.lastLoadRequest = request
+            // The title may have started while the replan ran.
+            if player.hasStartedPlayback { player.lastLoadRequest?.cardPosition = nil }
             player.pendingAudioFfIndex = audioIndex
             player.pendingSubtitleFfIndex = subtitleIndex
             player.pendingSidecarSubtitleTrackId = sidecarTrack

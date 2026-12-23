@@ -128,6 +128,63 @@ final class HomeCardStartTests: XCTestCase {
         XCTAssertEqual(loads.last?.cardPosition, 720)
     }
 
+    /// Silo's plan replaces the request before the first frame, so a load
+    /// that then fails to open is retried from the plan's copy.
+    func testRetryAfterASiloPlanKeepsTheFallback() throws {
+        let model = PlayerViewModel()
+        defer { model.cleanup() }
+        var loads: [PlayerViewModel.LoadRequest] = []
+        model.debugFreshLoadInterceptor = { request, _ in
+            loads.append(request)
+            return true
+        }
+        model.lastLoadRequest = cardRequest()
+        let plan = PlaybackEndFixtures.plan(sessionId: "session-1", durationSeconds: 6_000)
+        let version = FileVersion(fileId: 42, fileName: "film.mkv", resolution: "1920x1080", codecVideo: "h264",
+                                  codecAudio: "aac", hdr: false, container: "mkv", fileSize: 1_000, duration: 6_000,
+                                  bitrate: 768_000, videoTracks: nil, audioTracks: nil, subtitleTracks: nil,
+                                  chapters: nil)
+        model.adoptProtocolV3RenewalIntent(from: PreparedPlayback(
+            watchDetail: try detail(), selectedVersion: version,
+            session: ApplePlaybackV3PlanAdapter.playbackSession(
+                plan: plan, sessionId: "session-1", selectedVersion: version, serverFeatures: []),
+            protocolV3: PreparedPlaybackV3(
+                playbackAttemptId: "apple:fixture-attempt", planAttemptId: "apple-plan:fixture-attempt",
+                planAttemptKey: plan.planAttemptKey, outputContextId: nil,
+                serverFeatures: [PlaybackProtocolV3.planFeature], plan: plan)
+        ))
+        XCTAssertNotNil(model.lastLoadRequest?.preferredQualityOverride, "the plan was adopted")
+
+        model.retry()
+        let retried = try XCTUnwrap(loads.last)
+        XCTAssertEqual(retried.cardPosition, 720)
+        let sent = model.sessionStartRequest(for: retried, resumePosition: nil, allowNearEndResume: false)
+        XCTAssertNil(sent.resumePosition, "still not an explicit position")
+        XCTAssertEqual(sent.cardPosition, 720)
+    }
+
+    func testTheFallbackEndsWhenTheTitlePlays() throws {
+        let fixture = try PlayerPolishFixture.make(in: self)
+        let model = fixture.model
+        model.lastLoadRequest = cardRequest(contentId: PlayerPolishFixture.contentId)
+        model.startedVividLoadEpoch = nil
+
+        model.handleVividEvent(.init(epoch: fixture.epoch, event: .firstFrame))
+
+        XCTAssertTrue(model.hasStartedPlayback)
+        XCTAssertEqual(model.lastLoadRequest?.contentId, PlayerPolishFixture.contentId)
+        XCTAssertNil(model.lastLoadRequest?.cardPosition)
+    }
+
+    private func cardRequest(contentId: String = "movie") -> PlayerViewModel.LoadRequest {
+        var request = PlayerViewModel.LoadRequest(
+            contentId: contentId, preferredFileId: nil, preferredAudioTrackIndex: nil,
+            preferredSubtitleTrackIndex: nil, preferredSidecarSubtitleTrackId: nil, startFromBeginning: false
+        )
+        request.cardPosition = 720
+        return request
+    }
+
     func testThePresentationKeepsTheCardsPositionApart() throws {
         let router = AppRouter()
         #if os(tvOS)
