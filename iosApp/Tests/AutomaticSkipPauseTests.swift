@@ -92,7 +92,7 @@ final class AutomaticSkipPauseTests: XCTestCase {
 
     func testPausingTheCreditsKeepsTheCountUntilPlay() async throws {
         let model = try playerCountingDownOverCredits()
-        let controller = model.vividPlaybackController
+        let controller: VividPlaybackController = model.vividPlaybackController
         try await assertCountWaits(
             model, "player, Lock Screen", pause: { controller.pause() }, play: { controller.play() }
         )
@@ -118,7 +118,7 @@ final class AutomaticSkipPauseTests: XCTestCase {
     /// intent.
     func testPausingAtTheAirPlayReceiverKeepsTheCountUntilItPlays() async throws {
         let model = try playerCountingDownOverCredits()
-        let controller = model.vividPlaybackController
+        let controller: VividPlaybackController = model.vividPlaybackController
         controller.debugCommitAirPlayReceiver(at: 3_400)
         controller.debugSetAirPlayReceiverStatus(.playing)
         try await assertCountWaits(
@@ -132,7 +132,7 @@ final class AutomaticSkipPauseTests: XCTestCase {
 
     func testAReceiverStartingOrBufferingDoesNotStopTheCount() async throws {
         let model = try playerCountingDownOverCredits()
-        let controller = model.vividPlaybackController
+        let controller: VividPlaybackController = model.vividPlaybackController
         controller.debugCommitAirPlayReceiver(at: 3_400)
         // Not started yet: the receiver has no player to be paused.
         XCTAssertTrue(controller.isPaused)
@@ -151,7 +151,7 @@ final class AutomaticSkipPauseTests: XCTestCase {
 
     func testPausingAtTheAirPlayReceiverStopsTheIntroCountdown() async throws {
         let model = try playerCountingDownToSkipIntro()
-        let controller = model.vividPlaybackController
+        let controller: VividPlaybackController = model.vividPlaybackController
         controller.debugCommitAirPlayReceiver(at: 90)
         controller.debugSetAirPlayReceiverStatus(.paused)
         try await wait("the countdown to stop") { model.pendingAutoSkipIntroKey == nil }
@@ -165,7 +165,7 @@ final class AutomaticSkipPauseTests: XCTestCase {
 
     func testLeavingTheAppWithBackgroundPlaybackOffKeepsTheCountUntilPlay() async throws {
         let model = try playerCountingDownOverCredits()
-        let controller = model.vividPlaybackController
+        let controller: VividPlaybackController = model.vividPlaybackController
         controller.engine.backgroundPlaybackEnabled = false
         controller.engine.debugMarkSessionReady()
         try await assertCountWaits(
@@ -175,7 +175,7 @@ final class AutomaticSkipPauseTests: XCTestCase {
     }
 
     func testLeavingTheAppKeepsThePlayIntentOfALoadStillOpening() throws {
-        let controller = try fixture(position: 1_200).model.vividPlaybackController
+        let controller: VividPlaybackController = try fixture(position: 1_200).model.vividPlaybackController
         controller.engine.backgroundPlaybackEnabled = false
         XCTAssertFalse(controller.engine.isSessionReady)
         controller.engine.pauseForBackground()
@@ -185,7 +185,7 @@ final class AutomaticSkipPauseTests: XCTestCase {
 
     /// Choosing a receiver and leaving straight away still plays there.
     func testLeavingTheAppWhileAReceiverIsTriedKeepsThePlayIntent() throws {
-        let controller = try fixture(position: 1_200).model.vividPlaybackController
+        let controller: VividPlaybackController = try fixture(position: 1_200).model.vividPlaybackController
         controller.engine.backgroundPlaybackEnabled = false
         controller.engine.debugMarkSessionReady()
         controller.debugTryAirPlayReceiver()
