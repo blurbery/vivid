@@ -289,18 +289,20 @@ struct CatalogFilterState: Equatable, Codable, Hashable {
             Locale.LanguageCode(language).identifier(.alpha2) ?? language,
             PlaybackLanguageOption.languageIdentity(code),
         ]
-        let twoLetterCode = twoLetterCodes[PlaybackLanguageOption.label(forCode: language)]
-        let isSecondSpelling = (twoLetterCode ?? language.lowercased()) != language.lowercased() || usualSpellings.contains {
+        let usualCode = usualCodes[PlaybackLanguageOption.label(forCode: language)]
+        let isSecondSpelling = (usualCode ?? language.lowercased()) != language.lowercased() || usualSpellings.contains {
             $0.lowercased() != code.lowercased() && PlaybackLanguageOption.label(forCode: $0) == name
         }
         return isSecondSpelling ? "\(name) (\(code))" : name
     }
 
-    /// The two-letter code for each language name, which shows without its
-    /// code. Foundation has no two-letter form for some others, such as `tgl`
-    /// or the old `iw`. It names `tl` but leaves it off its list.
-    private static let twoLetterCodes = Dictionary(
-        (Locale.LanguageCode.isoLanguageCodes.map(\.identifier).filter { $0.count == 2 } + ["tl"])
+    /// The code each language name shows without its code after it: the
+    /// two-letter one where there is one. Foundation has no two-letter form
+    /// for some others, such as `tgl` or the old `iw`. It names `tl` but
+    /// leaves it off its list.
+    private static let usualCodes = Dictionary(
+        (Locale.LanguageCode.isoLanguageCodes.map(\.identifier) + ["tl"])
+            .sorted { ($0.count, $0) < ($1.count, $1) }
             .map { (PlaybackLanguageOption.label(forCode: $0), $0) },
         uniquingKeysWith: { first, _ in first }
     )

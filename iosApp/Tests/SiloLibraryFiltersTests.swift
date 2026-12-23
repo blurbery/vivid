@@ -1,7 +1,11 @@
 import Security
 import Synchronization
 import XCTest
+#if os(tvOS)
+@testable import VividTV
+#else
 @testable import Vivid
+#endif
 
 /// A library's Resolution, Audio Language and Subtitle Language filters, from
 /// Silo's reply to the menu and back to the rule the server gets.
@@ -104,7 +108,7 @@ final class SiloLibraryFiltersTests: XCTestCase {
 
     /// Silo matches the exact code, so every code stays a choice of its own.
     func testSpellingsOfOneLanguageStayApart() async throws {
-        let codes = ["en", "eng", "he", "iw", "no", "nor", "por-br", "pt-br", "tgl", "tl"]
+        let codes = ["en", "eng", "he", "iw", "no", "nor", "por-br", "pt-br", "tgl", "tl", "gom", "kok"]
         let options = try await audioOptions(codes)
         XCTAssertEqual(Set(options.map(\.value)), Set(codes))
         XCTAssertEqual(Set(options.map(\.label)).count, codes.count)
