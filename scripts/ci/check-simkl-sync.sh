@@ -942,6 +942,36 @@ final class FakeSimklProtocol: URLProtocol, @unchecked Sendable {
         for _ in 0..<2 { try await pass() }
         check(fake.lock.withLock { fake.removals.isEmpty && fake.library[1001]?.lastWatched != nil }, "and its watch history stays once it's read again")
 
+        step("\n18c. The same, but it's taken off in Vivid only after that check")
+        try await matched()
+        fake.lock.withLock {
+            for number in 2...10 { fake.deletedElsewhere(1000 + number) }
+            fake.library[1001]?.status = "completed"
+            fake.library[1001]?.lastWatched = "2026-12-01T09:00:00Z"
+            fake.omitted = [1001]
+        }
+        try await pass()
+        fake.lock.withLock { fake.omitted = [] }
+        server.watchlist.removeAll { $0 == "w-1" }
+        for _ in 0..<3 { try await pass() }
+        check(fake.lock.withLock { fake.removals.isEmpty && fake.library[1001]?.lastWatched != nil }, "its watch history stays")
+
+        step("\n18d. A title has left both the server and Simkl, and was the last of its type")
+        try await matched()
+        fake.lock.withLock { for number in 34...40 { fake.deletedElsewhere(1000 + number) } }
+        for _ in 0..<3 { try await pass() }
+        let kept33 = server.items.removeValue(forKey: "w-33")
+        server.watchlist.removeAll { $0 == "w-33" }
+        fake.lock.withLock { fake.deletedElsewhere(1033) }
+        clearCache()
+        server.watchlist.removeAll { $0 == "w-1" }
+        for _ in 0..<4 { try await pass() }
+        check(fake.lock.withLock { fake.library[1001] == nil }, "another title taken off in Vivid still leaves Simkl")
+        mark = fake.lock.withLock { fake.requests.count }
+        try await pass()
+        check(since() == ["GET /sync/activities"], "and an idle check is one request again: \(since())")
+        server.items["w-33"] = kept33
+
         step("\n19. Three titles are taken off Plan to Watch")
         for cached in [true, false] {
             try await matched()

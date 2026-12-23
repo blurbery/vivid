@@ -109,6 +109,9 @@ final class SimklSyncStore {
         /// Most of the library was missing, twice, and the removals aren't
         /// all made yet, so the next check reads it again before making more.
         var unsettled: Bool?
+        /// Titles the ID list still had but a full read left out. What's kept
+        /// of them may be old, such as whether they've been watched.
+        var unconfirmed: Set<Int>?
     }
     private struct Target {
         let kind: SimklKind
@@ -624,6 +627,7 @@ final class SimklSyncStore {
         guard current.all != saved.activities.all else { return (saved.items, false) }
         var items = saved.items
         var unsettled = false
+        var unconfirmed = saved.unconfirmed ?? []
         for (domain, type) in SimklActivities.domains.sorted(by: { $0.key < $1.key }) {
             if current.statusesMoved(domain, since: saved.activities) {
                 let delta = try await authorised(scope) {
@@ -631,6 +635,7 @@ final class SimklSyncStore {
                 }
                 try await validateContext()
                 for item in delta { items[item.simkl] = item }
+                unconfirmed.subtract(delta.map(\.simkl))
             }
             // Removals never show up in a delta. Compare the full ID list.
             if current.removalsMoved(domain, since: saved.activities) {
@@ -646,15 +651,16 @@ final class SimklSyncStore {
                     for simkl in cached where !present.contains(simkl) { items.removeValue(forKey: simkl) }
                     for item in full { items[item.simkl] = item }
                     let read = Set(full.map(\.simkl))
-                    // The ID list says a title is still there, but not whether
-                    // it has been watched since, so what's kept of it may be old.
-                    if SimklRemovalCheck.removals(cached: cached, present: present.union(read)) == nil
-                        || cached.contains(where: { present.contains($0) && !read.contains($0) }) { unsettled = true }
+                    unconfirmed.subtract(read)
+                    unconfirmed.formUnion(present.intersection(cached).subtracting(read))
+                    if SimklRemovalCheck.removals(cached: cached, present: present.union(read)) == nil { unsettled = true }
                 }
             }
         }
+        unconfirmed.formIntersection(items.keys)
         storeCache(LibraryCache(accountID: state.accountID, activities: current, items: items,
-                                unsettled: unsettled ? true : nil), scope: scope)
+                                unsettled: unsettled ? true : nil,
+                                unconfirmed: unconfirmed.isEmpty ? nil : unconfirmed), scope: scope)
         return (items, true)
     }
 
@@ -821,6 +827,7 @@ final class SimklSyncStore {
         var mutations = 0
         var localRemovals = 0
         var removalsWait = false
+        var rereadsLibrary = false
         var goneFromBoth: [String: WatchlistEntry] = [:]
         let mappedCounts = Dictionary(mapped.values.map { ($0, 1) }, uniquingKeysWith: +)
         var unmapped = Set<String>()
@@ -851,10 +858,12 @@ final class SimklSyncStore {
             if previous == nil, !isLocal, remote?.isPlanToWatch == true, removedElsewhere.contains(id) { continue }
             let action = SimklWatchlistPolicy.action(local: isLocal, remote: remote, mapped: simkl != nil,
                 previousLocal: previous?.local, previousRemote: previous?.remote)
-            // Taking a title off Simkl deletes its watch history too, so it
-            // waits for a check that read the library properly.
-            if action == .removeRemote, cache?.unsettled == true {
+            // Taking a title off Simkl deletes its watch history too, so one
+            // whose details may be old waits for the next check, which reads
+            // the whole library again.
+            if action == .removeRemote, let simkl, cache?.unconfirmed?.contains(simkl) == true {
                 moreWatchlistWork = true
+                rereadsLibrary = true
                 continue
             }
             if action != .none {
@@ -945,7 +954,10 @@ final class SimklSyncStore {
         if !moreWatchlistWork { state.lastFullWatchlistCheck = now }
         state.watchlistWorkPending = moreWatchlistWork || lookupsPending
         try save()
-        if !moreWatchlistWork, var settled = cache, settled.unsettled == true {
+        if rereadsLibrary, var stale = cache {
+            stale.unsettled = true
+            storeCache(stale, scope: scope)
+        } else if !moreWatchlistWork, var settled = cache, settled.unsettled == true {
             settled.unsettled = nil
             storeCache(settled, scope: scope)
         }
