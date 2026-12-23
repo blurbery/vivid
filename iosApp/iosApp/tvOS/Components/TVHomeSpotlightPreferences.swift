@@ -99,37 +99,22 @@ final class TVHomeSpotlightPreferences {
 
     /// Saves a first choice of the first three rows with items. A saved Next
     /// Up row that Home has merged into Continue Watching becomes the
-    /// combined row.
-    ///
-    /// A saved choice is replaced only when the server's whole list shows
-    /// that none of its rows exists any more. `isServerList` says `sections`
-    /// is the list the active server has just returned, untouched. Even then
-    /// only Jellyfin's proves a row is gone: Silo leaves out every row that
-    /// has nothing to show, and Emby lists the rows for one kind of device, so
-    /// one chosen on iPhone can be missing on Apple TV. Until a missing row
-    /// comes back, `slides(from:)` fills in for it without saving anything.
-    func initializeIfNeeded(from sections: [ResolvedSection], isServerList: Bool = false) {
+    /// combined row. Nothing else here replaces a choice: a list can miss a
+    /// row that still exists, and `slides(from:)` fills in for it meanwhile.
+    func initializeIfNeeded(from sections: [ResolvedSection]) {
         refresh()
-        // Only from the server itself: rows still on screen can belong to the
-        // profile or server just left.
-        if isServerList { rememberResumeRow(in: sections) }
         let sources = sourceSections(from: sections)
-        renameMergedRows(in: sections, sources: sources, isServerList: isServerList)
+        renameMergedRows(in: sections, sources: sources)
         let candidates = Self.firstRows(of: sources)
-        guard !candidates.isEmpty, storageKey != nil else { return }
-        guard let selectedRowIDs else {
-            save(candidates.map(\.id))
-            return
-        }
-        guard isServerList, provider() == .jellyfin, !selectedRowIDs.isEmpty else { return }
-        let available = Set(sources.map(\.id))
-        // A row saved in Vivid is never in the server's list.
-        if selectedRowIDs.allSatisfy({ !available.contains($0) && !$0.hasPrefix("smart:") }) {
-            save(candidates.map(\.id))
-        }
+        guard selectedRowIDs == nil, !candidates.isEmpty else { return }
+        save(candidates.map(\.id))
     }
 
-    private func rememberResumeRow(in sections: [ResolvedSection]) {
+    /// Learns the server's name for Continue Watching. Only for rows the
+    /// active server just sent: rows still on screen can belong to the
+    /// profile or server just left.
+    func rememberResumeRow(in sections: [ResolvedSection]) {
+        refresh()
         guard let key = loadedKey,
               let id = sections.first(where: { $0.sectionType == "continue_watching" })?.id,
               id != resumeRowID else { return }
@@ -138,17 +123,11 @@ final class TVHomeSpotlightPreferences {
     }
 
     /// Saves the combined row in place of a chosen row merged into it, or of
-    /// the stand-in name it had until the server sent its own row.
-    private func renameMergedRows(in sections: [ResolvedSection], sources: [ResolvedSection], isServerList: Bool) {
+    /// the stand-in name it had until the server's own was known.
+    private func renameMergedRows(in sections: [ResolvedSection], sources: [ResolvedSection]) {
         guard let selectedRowIDs,
               let combined = sources.first(where: { $0.sectionType == "continue_watching" }) else { return }
-        // The stand-in name is only kept when the server has no Continue
-        // Watching row at all, which a list without its empty rows can't show.
-        let isNamed = combined.id != Self.unnamedResumeRowID
-            || sections.contains { $0.id == combined.id }
-            || (isServerList && provider().usesNativeUser)
-        guard isNamed else { return }
-        var renamed: Set<String> = isServerList ? [Self.unnamedResumeRowID] : []
+        var renamed: Set<String> = combined.id == resumeRowID ? [Self.unnamedResumeRowID] : []
         if Self.mergesNextUp(sections, into: sources) {
             renamed.formUnion(sections
                 .filter { $0.sectionType == "continue_watching" || $0.sectionType == "next_up" }

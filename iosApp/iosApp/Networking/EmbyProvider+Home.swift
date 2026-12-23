@@ -68,9 +68,23 @@ extension EmbyAdapter {
         }
     }
 
+    /// The listed rows a saved Spotlight choice names. Without a Continue
+    /// Watching row, the combined row is Next Up alone under Vivid's own name.
+    private static func chosenHomeSectionIDs(
+        _ sections: [[String: Any]], spotlight: [String], combine: Bool
+    ) -> Set<String> {
+        let namesNextUp = combine && spotlight.contains("continue_watching")
+            && !sections.contains { $0["sectionType"] as? String == "continue_watching" }
+        return Set(sections.compactMap { section in
+            guard let id = section["id"] as? String else { return nil }
+            let isNextUp = section["sectionType"] as? String == "next_up"
+            return spotlight.contains(id) || (namesNextUp && isNextUp) ? id : nil
+        })
+    }
+
     /// The rows that need fetching: every row not hidden, plus Spotlight's
-    /// sources. Spotlight with no saved sources, or with none the server
-    /// lists, fetches every row so it can choose or fill in. With Next Up
+    /// sources. Spotlight with no saved choice fetches every row once so it
+    /// can choose; `loadHomeSections` fills in for a missing one. With Next Up
     /// combined into Continue Watching, both feed the combined row while it's
     /// visible, and neither is fetched while it's hidden (unless Spotlight
     /// uses it).
@@ -78,13 +92,8 @@ extension EmbyAdapter {
         _ sections: [[String: Any]], hidden: Set<String>, spotlight: [String]?, combine: Bool
     ) -> Set<String> {
         let available = Set(sections.compactMap { $0["id"] as? String })
-        let spotlightIDs: Set<String>
-        if let spotlight, spotlight.isEmpty || !available.isDisjoint(with: spotlight) {
-            spotlightIDs = Set(spotlight)
-        } else {
-            spotlightIDs = available
-        }
-        var required = available.subtracting(hidden).union(spotlightIDs.intersection(available))
+        let spotlightIDs = spotlight.map { chosenHomeSectionIDs(sections, spotlight: $0, combine: combine) } ?? available
+        var required = available.subtracting(hidden).union(spotlightIDs)
         guard combine else { return required }
 
         let resume = sections.filter { $0["sectionType"] as? String == "continue_watching" }
@@ -338,15 +347,27 @@ extension EmbyAdapter {
                 return ["items": rows.first?["items"] ?? [], "total": rows.first?["totalCount"] ?? 0]
             })
         }
-        let required = Self.requiredHomeSectionIDs(planned.map(\.section), hidden: hidden, spotlight: spotlight, combine: combine)
+        let sections = planned.map(\.section)
+        let required = Self.requiredHomeSectionIDs(sections, hidden: hidden, spotlight: spotlight, combine: combine)
         try Task.checkCancellation()
 
-        let loads = planned.enumerated().compactMap { index, request -> HomeRowLoad? in
-            guard let id = request.section["id"] as? String, required.contains(id) else { return nil }
-            return HomeRowLoad(index: index, load: request.load)
+        func loads(where isWanted: (String) -> Bool) -> [HomeRowLoad] {
+            planned.enumerated().compactMap { index, request in
+                guard let id = request.section["id"] as? String, isWanted(id) else { return nil }
+                return HomeRowLoad(index: index, load: request.load)
+            }
         }
-        let results = await Self.load(loads)
+        var results = await Self.load(loads(where: required.contains))
         try Task.checkCancellation()
+        // None of the chosen Spotlight rows is listed here, so the first rows
+        // with items fill in. Hidden ones help only when too few others can.
+        if let spotlight, !spotlight.isEmpty,
+           Self.chosenHomeSectionIDs(sections, spotlight: spotlight, combine: combine).isEmpty,
+           !Self.fillsSpotlight(results, sections: sections, combine: combine) {
+            let hiddenRows = await Self.load(loads { !required.contains($0) })
+            results.merge(hiddenRows) { first, _ in first }
+            try Task.checkCancellation()
+        }
 
         let failures = planned.enumerated().compactMap { index, request -> HomeRowRecovery.Failure? in
             guard case .failure(let error)? = results[index] else { return nil }
@@ -386,6 +407,26 @@ extension EmbyAdapter {
             }
             return row
         }
+    }
+
+    /// Whether these rows give Spotlight its three sources. True as well once
+    /// a failure is going to fail Home, when asking for more is no use.
+    private static func fillsSpotlight(
+        _ results: [Int: Result<[String: Any], Error>], sections: [[String: Any]], combine: Bool
+    ) -> Bool {
+        var sources = Set<String>()
+        for (index, result) in results {
+            switch result {
+            case .failure(let error):
+                if HomeRowRecovery.failsHome(error) { return true }
+            case .success(let catalog):
+                guard (catalog["items"] as? [Any])?.isEmpty == false else { continue }
+                let type = sections[index]["sectionType"] as? String ?? ""
+                let isCombined = combine && (type == "continue_watching" || type == "next_up")
+                sources.insert(isCombined ? "continue_watching" : sections[index]["id"] as? String ?? "")
+            }
+        }
+        return sources.count >= 3
     }
 
     /// Runs the loads, at most `homeRowConcurrency` at once, and files each

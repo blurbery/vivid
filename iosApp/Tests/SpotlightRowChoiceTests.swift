@@ -17,20 +17,19 @@ final class SpotlightRowChoiceTests: XCTestCase {
             let others = try ["a", "b", "c", "d"].map { try row($0) }
 
             // Home drops empty rows, and so does Silo's own list.
-            rig.spotlight.initializeIfNeeded(from: others)
-            if provider == .silo { rig.spotlight.initializeIfNeeded(from: others, isServerList: true) }
+            rig.server(others)
             XCTAssertEqual(rig.spotlight.slides(from: others).map(\.rowID), ["a", "b", "c"], provider.name)
             XCTAssertEqual(rig.spotlight.selectedRowIDs, ["resume"], provider.name)
             XCTAssertEqual(try rig.saved(), ["resume"], provider.name)
 
             // Emby and Jellyfin send the row with nothing in it.
             let empty = [try row("resume", type: "continue_watching", items: 0)] + others
-            rig.spotlight.initializeIfNeeded(from: empty, isServerList: true)
+            rig.server(empty)
             XCTAssertEqual(rig.spotlight.slides(from: empty).map(\.rowID), ["a", "b", "c"], provider.name)
             XCTAssertEqual(try rig.saved(), ["resume"], provider.name)
 
             let refilled = [try row("resume", type: "continue_watching", items: 2)] + others
-            rig.spotlight.initializeIfNeeded(from: refilled, isServerList: true)
+            rig.server(refilled)
             XCTAssertEqual(rig.spotlight.slides(from: refilled).map(\.rowID), ["resume", "resume"], provider.name)
         }
     }
@@ -38,7 +37,7 @@ final class SpotlightRowChoiceTests: XCTestCase {
     func testChosenRowsThatStillHaveItemsAreNotPadded() throws {
         let rig = try makeRig(.silo, choice: ["resume", "c"])
         let rows = try ["a", "b", "c"].map { try row($0) }
-        rig.spotlight.initializeIfNeeded(from: rows, isServerList: true)
+        rig.server(rows)
         XCTAssertEqual(rig.spotlight.slides(from: rows).map(\.rowID), ["c"])
         XCTAssertEqual(try rig.saved(), ["resume", "c"])
     }
@@ -47,8 +46,7 @@ final class SpotlightRowChoiceTests: XCTestCase {
         for provider in Self.providers {
             let rig = try makeRig(provider, choice: [])
             let rows = try ["a", "b"].map { try row($0) }
-            rig.spotlight.initializeIfNeeded(from: rows)
-            rig.spotlight.initializeIfNeeded(from: rows, isServerList: true)
+            rig.server(rows)
             XCTAssertTrue(rig.spotlight.slides(from: rows).isEmpty, provider.name)
             XCTAssertEqual(try rig.saved(), [], provider.name)
         }
@@ -63,20 +61,17 @@ final class SpotlightRowChoiceTests: XCTestCase {
         XCTAssertEqual(try rig.saved(), ["a", "b", "c"])
     }
 
-    func testOnlyJellyfinsWholeListStartsTheChoiceOver() throws {
-        let rows = try ["a", "b", "c", "d"].map { try row($0) }
+    /// An empty answer from Jellyfin's library list looks as if every library
+    /// row had been deleted, so no list replaces a choice.
+    func testAListWithoutTheChosenRowsNeverReplacesThem() throws {
         for provider in Self.providers {
-            let rig = try makeRig(provider, choice: ["removed"])
-            rig.spotlight.initializeIfNeeded(from: rows)
-            XCTAssertEqual(try rig.saved(), ["removed"], provider.name)
-            rig.spotlight.initializeIfNeeded(from: rows, isServerList: true)
-            XCTAssertEqual(try rig.saved(), provider == .jellyfin ? ["a", "b", "c"] : ["removed"], provider.name)
+            let choice = ["latestmedia_1", "latestmedia_2", "latestmedia_3"]
+            let rig = try makeRig(provider, choice: choice)
+            let rows = [try row("continue_watching", type: "continue_watching"), try row("next_up", type: "next_up")]
+            rig.server(rows)
+            XCTAssertEqual(rig.spotlight.slides(from: rows).map(\.rowID), ["continue_watching", "next_up"], provider.name)
+            XCTAssertEqual(try rig.saved(), choice, provider.name)
         }
-
-        // A row saved in Vivid is never in a server's list.
-        let local = try makeRig(.jellyfin, choice: ["removed", "smart:one"])
-        local.spotlight.initializeIfNeeded(from: rows, isServerList: true)
-        XCTAssertEqual(try local.saved(), ["removed", "smart:one"])
     }
 
     func testTheCombinedRowKeepsItsNameWhileContinueWatchingIsLeftOut() throws {
@@ -84,26 +79,31 @@ final class SpotlightRowChoiceTests: XCTestCase {
         let others = try ["a", "b"].map { try row($0) }
         let nextUp = try row("silo-next", type: "next_up")
         let both = [try row("silo-resume", type: "continue_watching"), nextUp] + others
-        rig.spotlight.initializeIfNeeded(from: both, isServerList: true)
+        rig.server(both)
 
         // The next launch finds nothing in Continue Watching.
         let relaunched = rig.reopened()
-        relaunched.initializeIfNeeded(from: [nextUp] + others, isServerList: true)
+        relaunched.initializeIfNeeded(from: [nextUp] + others)
         XCTAssertEqual(relaunched.slides(from: [nextUp] + others).map(\.id), ["silo-next-0"])
         XCTAssertEqual(relaunched.sourceSections(from: [nextUp] + others).map(\.id), ["silo-resume", "a", "b"])
         XCTAssertEqual(try rig.saved(), ["silo-resume"])
     }
 
-    func testAChosenNextUpRowBecomesTheCombinedRowOnceItsNameIsKnown() throws {
+    func testAChosenNextUpRowBecomesTheCombinedRowUnderTheServersName() throws {
         let rig = try makeRig(.silo, choice: ["silo-next", "a"], combined: true)
         let nextUp = try row("silo-next", type: "next_up")
         let other = try row("a")
-        rig.spotlight.initializeIfNeeded(from: [nextUp, other], isServerList: true)
+        // Silo left out an empty Continue Watching, so its name isn't known.
+        rig.server([nextUp, other])
         XCTAssertEqual(rig.spotlight.slides(from: [nextUp, other]).map(\.id), ["silo-next-0", "a-0"])
-        XCTAssertEqual(try rig.saved(), ["silo-next", "a"])
 
         let both = [try row("silo-resume", type: "continue_watching"), nextUp, other]
-        rig.spotlight.initializeIfNeeded(from: both, isServerList: true)
+        // Rows still on screen can be another server's, so they name nothing.
+        rig.spotlight.initializeIfNeeded(from: [try row("other-resume", type: "continue_watching"), other])
+        XCTAssertFalse(try XCTUnwrap(rig.saved()).contains("other-resume"))
+
+        rig.server(both)
+        XCTAssertEqual(rig.spotlight.slides(from: both).map(\.id), ["silo-resume-0", "a-0", "silo-next-0"])
         XCTAssertEqual(try rig.saved(), ["silo-resume", "a"])
     }
 
@@ -122,6 +122,66 @@ final class SpotlightRowChoiceTests: XCTestCase {
         XCTAssertEqual(try rig.saved(), ["resume"])
     }
 
+    // MARK: The saved Home
+
+    func testAHiddenCombinedRowIsRebuiltBesideAnEmptyNextUp() throws {
+        let home = try makeHome(hidden: ["continue_watching"], combined: true)
+        let slides = try row("continue_watching", items: 2).items.map {
+            TVHomeSpotlightSlide(item: $0, rowID: "continue_watching", rowTitle: "Continue Watching")
+        }
+        let saved = [try row("next_up", type: "next_up", items: 0), try row("a")]
+        let sections = TVHomeMetadataCache.rebuildingHiddenRows(from: slides, into: saved, home: home)
+
+        let rebuilt = sections.filter { $0.id == "continue_watching" }
+        XCTAssertEqual(rebuilt.flatMap(\.items).map(\.contentId), ["continue_watching-0", "continue_watching-1"])
+        XCTAssertEqual(home.arrangedSections(sections).map(\.id), ["a"])
+        // Home Sections lists each row once.
+        let listed = home.arrangedSections(sections, includingHidden: true).map(\.id)
+        XCTAssertEqual(listed.count, Set(listed).count)
+
+        let rig = try makeRig(.jellyfin, choice: ["continue_watching"], combined: true)
+        XCTAssertEqual(rig.spotlight.slides(from: sections).map(\.rowID), ["continue_watching", "continue_watching"])
+    }
+
+    // MARK: Emby's hidden rows
+
+    func testAMissingChoiceLoadsHiddenRowsOnlyWhenTheOthersCannotFillIn() async throws {
+        let ids = ["a", "b", "c", "hidden"]
+        // Three visible rows have titles, on every refresh.
+        for _ in 0..<2 {
+            let loaded = try await Self.loadedEmbyRows(ids, choice: ["removed"])
+            XCTAssertEqual(loaded, ["a", "b", "c"])
+        }
+        let short = try await Self.loadedEmbyRows(ids, empty: ["b"], choice: ["removed"])
+        XCTAssertEqual(short, ["a", "b", "c", "hidden"])
+        // A listed choice with nothing in it borrows from the visible rows.
+        let listed = try await Self.loadedEmbyRows(ids, empty: ["a", "b"], choice: ["a"])
+        XCTAssertEqual(listed, ["a", "b", "c"])
+        let first = try await Self.loadedEmbyRows(ids, choice: nil)
+        XCTAssertEqual(first, ["a", "b", "c", "hidden"])
+    }
+
+    private nonisolated static func loadedEmbyRows(_ ids: [String], empty: Set<String> = [], choice: [String]?) async throws -> [String] {
+        let loaded = LoadedRows()
+        let adapter = EmbyAdapter(connection: EmbyConnection(
+            serverURL: "https://media.example.test", token: nil, userID: "spotlight-choice", identity: nil
+        ))
+        let requests = ids.map { id in
+            EmbyAdapter.HomeSectionRequest(section: ["id": id, "sectionType": id, "title": id]) {
+                await loaded.append(id)
+                return empty.contains(id) ? ["items": [[String: Any]](), "total": 0] : ["items": [["contentId": id]], "total": 1]
+            }
+        }
+        _ = try await adapter.loadHomeSections(requests, hidden: ["hidden"], spotlight: choice, combine: false,
+                                               shown: HomeRowRecovery.ShownRows.none)
+        return await loaded.ids.sorted()
+    }
+
+    private actor LoadedRows {
+        private(set) var ids: [String] = []
+        func append(_ id: String) { ids.append(id) }
+    }
+
     // MARK: Fixture
 
     @MainActor
@@ -136,6 +196,12 @@ final class SpotlightRowChoiceTests: XCTestCase {
         let reopened: () -> TVHomeSpotlightPreferences
         let spotlight: TVHomeSpotlightPreferences
 
+        /// The active server's own answer, as `fetchHomeSections()` takes it.
+        func server(_ sections: [ResolvedSection]) {
+            spotlight.rememberResumeRow(in: sections)
+            spotlight.initializeIfNeeded(from: sections)
+        }
+
         func saved() throws -> [String]? {
             try defaults.data(forKey: key.value).map { try JSONDecoder().decode([String].self, from: $0) }
         }
@@ -145,14 +211,27 @@ final class SpotlightRowChoiceTests: XCTestCase {
         }
     }
 
-    private func makeRig(_ provider: MediaServerProvider, choice: [String]?, combined: Bool = false) throws -> Rig {
+    private func makeDefaults() throws -> SharedDefaults {
         let suiteName = "spotlight-row-choice-tests.\(UUID().uuidString)"
         let suite = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         addTeardownBlock { UserDefaults().removePersistentDomain(forName: suiteName) }
-        let defaults = SharedDefaults(suite: suite, standard: suite)
-        let layout = #"{"orderedSectionIds":[],"hiddenSectionIds":[],"seenSectionIds":[],"combineSiloNextUp":\#(combined)}"#
-        defaults.set(Data(layout.utf8), forKey: "layout")
-        let home = HomeSectionPreferences(defaults: defaults, storageKey: { "layout" })
+        return SharedDefaults(suite: suite, standard: suite)
+    }
+
+    /// Combines on every server, so the active one doesn't matter.
+    private func makeHome(hidden: [String] = [], combined: Bool) throws -> HomeSectionPreferences {
+        let defaults = try makeDefaults()
+        let layout: [String: Any] = [
+            "orderedSectionIds": [String](), "hiddenSectionIds": hidden, "seenSectionIds": hidden,
+            "combineSiloNextUp": combined, "combineEmbyNextUp": combined, "combineJellyfinNextUp": combined,
+        ]
+        defaults.set(try JSONSerialization.data(withJSONObject: layout), forKey: "layout")
+        return HomeSectionPreferences(defaults: defaults, storageKey: { "layout" })
+    }
+
+    private func makeRig(_ provider: MediaServerProvider, choice: [String]?, combined: Bool = false) throws -> Rig {
+        let defaults = try makeDefaults()
+        let home = try makeHome(combined: combined)
         let key = Key()
         if let choice { defaults.set(try JSONEncoder().encode(choice), forKey: key.value) }
         let open = {

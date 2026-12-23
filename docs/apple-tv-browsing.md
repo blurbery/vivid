@@ -43,8 +43,7 @@ Keep looking continues a search that paused after a batch, and Start Over repeat
   New selections start with the first three populated rows.
   While every selected row is empty, missing or not loaded, the first three populated rows fill in, but they are never saved or synced as the choice, so the selected rows return with their items.
   A selected row that still has items is never joined by others, and turning every row off still hides the spotlight.
-  Only Jellyfin's whole Home list can show that a selected row no longer exists, and the choice then starts over: Silo leaves out every row with nothing to show, and Emby lists the rows for one kind of device.
-  On Silo and Emby, a row that is gone for good stays in Settings as Unavailable Home row until it's removed there.
+  A row that is gone for good stays in Settings as Unavailable Home row until it's removed there.
   Configure these separately from row visibility in Settings → Home → Spotlight.
 - The spotlight uses separate rounded cards and shows one at a time: the cards either side rest just off screen and only come into view while the carousel slides.
   Each slide is a native focus target in a horizontal scroll view, with a fixed decorative gradient outline around its picture and no focus enlargement or colour glow.
