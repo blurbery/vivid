@@ -117,6 +117,9 @@ precondition(clicks(tapOnly(1, 0) + [.down(1, 0.2), .move(1, 0.21), .move(1, 0.2
 precondition(clicks(tapOnly(1, 0) + tapOnly(1, 0.15) + [.move(1, 0.4), .move(1, 0.41)]) == 60, "Two late moves for two clicks add nothing")
 precondition(clicks(tapOnly(1, 0) + [.down(1, 0.2), .up(1, 0.3), .move(1, 0.35)]) == 60, "A click heard only by a late move still counts")
 precondition(clicks(tapOnly(1, 0) + [.down(-1, 0.2), .move(1, 0.21), .up(-1, 0.3), .tap(-1, 0.3)]) == 20, "A late Right move during a Left click counts for neither")
+for ending in [[Remote.up(1, 0.3), .tap(1, 0.3)], [.move(1, 0.22), .up(1, 0.3)], [.move(1, 0.22), .up(1, 0.3), .tap(1, 0.3)]] {
+    precondition(clicks([.down(1, 0), .up(1, 0.1), .down(1, 0.15), .move(1, 0.2)] + ending) == 60, "A click whose only report comes during the next one still counts")
+}
 // No press behind the move, as from a swipe.
 precondition(clicks((0..<6).map { .move(1, Double($0) * 0.08) }) == 180, "Moves with no press all count")
 precondition(clicks([.move(1, 0)] + tapOnly(1, 0.05)) == 60, "A click after a move that came before its press counts too")

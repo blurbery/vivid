@@ -149,13 +149,14 @@ struct TVArrowClickFilter {
     private func pressIndex(for report: Report, sign: Int) -> Int? {
         // A tap is recognised as its press ends, before another can begin.
         if report == .tap { return presses.lastIndex { $0.sign == sign } }
-        // A move goes to the press that's down. If it's really a late one from
+        // A press already released that nothing has counted is owed a step,
+        // so a late move is its own even with the next press down.
+        if let owed = presses.firstIndex(where: { $0.sign == sign && $0.releasedAt != nil && !$0.counted }) { return owed }
+        // Otherwise a move goes to the press that's down. If it's really a late one from
         // the press before, this press's own report is dropped in its place,
         // so the total is still one step each.
         if let down = presses.lastIndex(where: { $0.sign == sign && $0.releasedAt == nil }) { return down }
-        // After release, a press nothing has counted yet comes first.
-        return presses.firstIndex { $0.sign == sign && !$0.counted }
-            ?? presses.firstIndex { $0.sign == sign && !$0.hasMove }
+        return presses.firstIndex { $0.sign == sign && !$0.hasMove }
     }
 }
 // END TVTimelineScrubMath

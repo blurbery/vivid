@@ -179,9 +179,10 @@ final class MobileDetailSession {
         guard start == nil || start?.choiceCount == episodeChoiceCount else { return }
         let (page, choices) = (loadedContentId, episodeChoiceCount)
         let isShuffle = start?.isShuffle == true
+        let seasons = isShuffle ? [] : ItemDetailViewModel.playedSeasons(of: seriesId, in: played)
         let following = await model.episode(
             afterLastOf: isShuffle ? [offered] : completed,
-            playedSeasons: isShuffle ? [] : ItemDetailViewModel.playedSeasons(of: seriesId, in: played)
+            playedSeasons: seasons
         )
         guard choices == episodeChoiceCount, page == loadedContentId, !Task.isCancelled else { return }
         switch following {
@@ -191,7 +192,9 @@ final class MobileDetailSession {
             hasMovedOn = true
             continuation = nil
             selectedEpisodeId = nil
-            chosenSeasonNumber = nil
+            // Stays on the season that ended: the reload would otherwise
+            // open an earlier one with something left to watch.
+            chosenSeasonNumber = seasons.max() ?? model.selectedSeason?.seasonNumber
         case .episode(let next):
             hasMovedOn = true
             continuation = EpisodePointer(episodeId: next.contentId, seasonNumber: next.seasonNumber)
