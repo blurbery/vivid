@@ -1539,6 +1539,7 @@ Redirects are rejected; configure the final URL, including any reverse-proxy bas
 A saved password can only be reused when both URL and username are unchanged.
 
 Search, request details and [My Requests](#my-requests) use Seerr’s `/api/v1` endpoints.
+Vivid escapes everything in a query's names and values except ASCII letters, digits and `-._~`, because Seerr refuses a search with a reserved character such as a colon or comma left as it is.
 Movie requests use the default non-4K destination; series requests ask for all seasons, or for named ones: on iPhone and iPad the seasons chosen when some are left out, and the rest of a series with a season already requested.
 Apple TV keeps that open request's state there and sends nothing more.
 Permissions, quotas and destination configuration remain enforced by Seerr.
@@ -1547,7 +1548,7 @@ On a Silo account, the connection is used only once the server's status check ha
 While the first status check since sign-in or a switch is still running, or when Silo refuses the profile, the account gets no request results (a later check keeps the last answer while it runs), and once the check has said Silo's requests are usable, Silo is used instead.
 The mobile app uses this same account-scoped Seerr connection.
 
-Run `scripts/ci/check-seerr-client.sh` for offline authentication, URL validation, response mapping, session renewal, request-body, My Requests and cancel checks.
+Run `scripts/ci/check-seerr-client.sh` for offline authentication, URL validation, query escaping, response mapping, session renewal, request-body, My Requests and cancel checks.
 A live configured Seerr instance is still needed to verify its deployment-specific login and how that server handles requests.
 
 The Requests page in Settings uses the `tray.and.arrow.down` symbol.
