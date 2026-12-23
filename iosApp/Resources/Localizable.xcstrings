@@ -13205,37 +13205,37 @@
         }
       }
     },
-    "App privacy information · Updated 23 December 2026" : {
+    "App privacy information · Updated 24 December 2026" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Datenschutzinformationen der App · Aktualisiert am 23. Dezember 2026"
+            "value" : "Datenschutzinformationen der App · Aktualisiert am 24. Dezember 2026"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Información de privacidad de la app · Actualizada el 23 de diciembre de 2026"
+            "value" : "Información de privacidad de la app · Actualizada el 24 de diciembre de 2026"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Confidentialité de l’app · Mise à jour le 23 décembre 2026"
+            "value" : "Confidentialité de l’app · Mise à jour le 24 décembre 2026"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Appのプライバシー情報 · 2026年12月23日更新"
+            "value" : "Appのプライバシー情報 · 2026年12月24日更新"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "App 隐私信息 · 更新于 2026 年 12 月 23 日"
+            "value" : "App 隐私信息 · 更新于 2026 年 12 月 24 日"
           }
         }
       }
