@@ -130,6 +130,7 @@ final class NativeSignInCheckTests: XCTestCase {
             ("the identity can't be read", { $0.identityReply = .status(502) }),
             ("the account check gets no reply", { $0.accountReply = .failure }),
             ("the account check meets a server error", { $0.accountReply = .status(503) }),
+            ("a proxy asks the account check for its own sign-in", { $0.accountReply = .proxySignIn }),
             ("a proxy redirects the account check", { $0.accountReply = .status(302) }),
             ("a proxy answers the account check with its own page", { $0.accountReply = .status(200) }),
         ]
@@ -538,7 +539,7 @@ private final class SignInCheckLog: Sendable {
 /// The stubbed server's answers and the requests it got.
 private final class SignInCheckServer: Sendable {
     enum Reply: Sendable {
-        case normal, failure, parentalControl
+        case normal, failure, parentalControl, proxySignIn
         case status(Int)
     }
 
@@ -602,6 +603,7 @@ private final class SignInCheckServer: Sendable {
         case .normal: normal
         case .failure: throw URLError(.networkConnectionLost)
         case .parentalControl: (401, ["X-Application-Error-Code": "ParentalControl"], Data())
+        case .proxySignIn: (401, ["WWW-Authenticate": #"Basic realm="Home""#], Data())
         case .status(let status): (status, [:], Data("<html></html>".utf8))
         }
     }

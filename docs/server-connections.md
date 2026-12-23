@@ -477,7 +477,7 @@ A 401 from Emby or Jellyfin doesn't prove the sign-in has ended: Jellyfin sends 
 So before ending a session Vivid asks the address for its public identity without credentials, then asks for the account's own user (`GET /Users/{id}`) once, then for the identity again ([NativeSignInCheck](../iosApp/iosApp/Networking/NativeSignInCheck.swift)).
 The session ends only when the saved server answered both times, it refused the account's own request too, and that sign-in is still the active one.
 If the account's request works, the first request counts as a 403 ("No access") and the sign-in stays.
-If the address reports another server, doesn't answer or answers unclearly, the sign-in stays, the page says the server can't be reached, and a server with extra addresses has them checked again.
+If the address reports another server, doesn't answer or answers unclearly, or a proxy in front asks for its own user name and password, the sign-in stays, the page says the server can't be reached, and a server with extra addresses has them checked again.
 The account's request, which carries the token, goes only to an address that has just reported the saved server's identity.
 A server whose identity was never saved counts as the same one only if it is the same type and reports the server name Vivid saved; otherwise the sign-in stays, because nothing tells it from another server.
 Requests refused together share one check, which takes at most ten seconds, and an answer that keeps the sign-in is used for up to five seconds more, so a page of refused requests doesn't ask again for each.

@@ -226,10 +226,20 @@ actor NativeSignInCheck {
                   let id = user["Id"] as? String, comparable(id) == comparable(subject.userID) else { return .unclear }
             return .accepted
         case 401:
-            return subject.provider == .emby && EmbyConnection.isParentalRefusal(http) ? .restricted : .refused
+            if subject.provider == .emby, EmbyConnection.isParentalRefusal(http) { return .restricted }
+            return asksForAProxySignIn(http) ? .unclear : .refused
         default:
             return .unclear
         }
+    }
+
+    /// Whether something in front of the server wants its own user name and
+    /// password. Emby and Jellyfin never ask for these kinds of sign-in, so
+    /// the 401 says nothing about the account.
+    private static func asksForAProxySignIn(_ response: HTTPURLResponse) -> Bool {
+        let scheme = response.value(forHTTPHeaderField: "WWW-Authenticate")?
+            .trimmingCharacters(in: .whitespaces).prefix { $0 != " " && $0 != "," }.lowercased()
+        return ["basic", "digest", "negotiate", "ntlm"].contains(scheme)
     }
 
     /// Jellyfin writes the same user ID with and without dashes.
