@@ -603,7 +603,7 @@ private final class SignInCheckServer: Sendable {
         case .normal: normal
         case .failure: throw URLError(.networkConnectionLost)
         case .parentalControl: (401, ["X-Application-Error-Code": "ParentalControl"], Data())
-        case .proxySignIn: (401, ["WWW-Authenticate": #"Basic realm="Home""#], Data())
+        case .proxySignIn: (401, ["WWW-Authenticate": #"Bearer realm="example", Basic realm="Home""#], Data())
         case .status(let status): (status, [:], Data("<html></html>".utf8))
         }
     }

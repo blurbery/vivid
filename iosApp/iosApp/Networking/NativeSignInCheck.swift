@@ -237,9 +237,12 @@ actor NativeSignInCheck {
     /// password. Emby and Jellyfin never ask for these kinds of sign-in, so
     /// the 401 says nothing about the account.
     private static func asksForAProxySignIn(_ response: HTTPURLResponse) -> Bool {
-        let scheme = response.value(forHTTPHeaderField: "WWW-Authenticate")?
-            .trimmingCharacters(in: .whitespaces).prefix { $0 != " " && $0 != "," }.lowercased()
-        return ["basic", "digest", "negotiate", "ntlm"].contains(scheme)
+        // One header can offer several, separated by commas as their own
+        // parameters are.
+        (response.value(forHTTPHeaderField: "WWW-Authenticate") ?? "").split(separator: ",").contains { part in
+            let scheme = part.trimmingCharacters(in: .whitespaces).prefix { $0 != " " }.lowercased()
+            return ["basic", "digest", "negotiate", "ntlm"].contains(scheme)
+        }
     }
 
     /// Jellyfin writes the same user ID with and without dashes.
