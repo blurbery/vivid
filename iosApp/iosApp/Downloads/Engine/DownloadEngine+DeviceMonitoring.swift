@@ -312,18 +312,28 @@ extension DownloadManager {
         let previous = playbackHolds.updateValue(downloadId, forKey: owner)
         // Moving on to another download lets go of the one before, as a
         // release does; a retry of the same download keeps it held.
-        guard let previous, previous != downloadId, deviceRetentionDeferred else { return }
-        deviceRetentionDeferred = false
-        noteWatchedStateChanged()
+        guard let previous, previous != downloadId else { return }
+        runDeferredRetention()
     }
 
     /// The player moved on or closed. A watched download kept for it is
     /// judged again.
     func releasePlaybackHold(owner: ObjectIdentifier) {
         guard playbackHolds.removeValue(forKey: owner) != nil else { return }
+        runDeferredRetention()
+    }
+
+    /// Judges again what a player held back. Still held by another player, it
+    /// waits for that one. After a server or profile switch nothing is
+    /// deleted here; that scope's next sync judges it instead.
+    private func runDeferredRetention() {
         guard deviceRetentionDeferred else { return }
         deviceRetentionDeferred = false
-        noteWatchedStateChanged()
+        if monitorsOnDevice {
+            noteWatchedStateChanged()
+        } else if DownloadEngine.ScopeCheck.allowsDeferredDeletion(loaded: loadedScope, active: DownloadScope.activeNow()) {
+            enforceRetention()
+        }
     }
 
     // MARK: Rules
@@ -579,7 +589,7 @@ extension DownloadManager {
         let outcome = await pass.run()
         #if os(iOS)
         if announces, outcome.added > 0, self.generation == generation {
-            DownloadEngine.Alerts.newEpisodes(count: outcome.added, seriesTitles: outcome.seriesTitles)
+            DownloadEngine.Alerts.newEpisodes(count: outcome.added, seriesTitles: outcome.seriesTitles, owner: scope)
         }
         #else
         _ = outcome

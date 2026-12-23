@@ -71,6 +71,11 @@ final class TVSavedAccountStore {
     /// When each saved profile last changed on this device, which decides
     /// whether an iCloud copy is newer.
     private var modificationDates: [String: Date] = [:]
+    private let fieldChangesKey = "vivid.accountFieldChanges.v1"
+    /// How recent each saved profile's PIN and server name are. A profile
+    /// without an entry hasn't changed since these were kept, so neither has
+    /// a known edit, and both can be as recent as the profile.
+    private var fieldChanges: [String: VividCloudFieldChanges] = [:]
 
     /// The shared services most of the saved-profile rules below call,
     /// besides the store's own defaults and Keychain, so a test can stand in
@@ -153,6 +158,7 @@ final class TVSavedAccountStore {
            let values = try? JSONDecoder().decode([String: Date].self, from: data) {
             modificationDates = values
         }
+        fieldChanges = savedFieldChanges
         activeID = defaults.string(forKey: activeKey)
         // Profiles saved before change dates were kept count as changed now.
         let undated = accounts.filter { modificationDates[$0.id] == nil }
@@ -235,29 +241,51 @@ final class TVSavedAccountStore {
         pendingDeletions.delete(key)
     }
 
+    private var savedFieldChanges: [String: VividCloudFieldChanges] {
+        defaults.data(forKey: fieldChangesKey)
+            .flatMap { try? JSONDecoder().decode([String: VividCloudFieldChanges].self, from: $0) } ?? [:]
+    }
+
     private func persist() {
         // JSON object order can differ even when the saved profiles haven't changed.
         if defaults.string(forKey: activeKey) == activeID,
            let list = defaults.data(forKey: listKey),
            let dates = defaults.data(forKey: modificationDatesKey),
            (try? JSONDecoder().decode([TVSavedAccount].self, from: list)) == accounts,
-           (try? JSONDecoder().decode([String: Date].self, from: dates)) == modificationDates { return }
+           (try? JSONDecoder().decode([String: Date].self, from: dates)) == modificationDates,
+           savedFieldChanges == fieldChanges { return }
 
         if let data = try? JSONEncoder().encode(accounts) { defaults.set(data, forKey: listKey) }
         if let data = try? JSONEncoder().encode(modificationDates) {
             defaults.set(data, forKey: modificationDatesKey)
         }
+        if let data = try? JSONEncoder().encode(fieldChanges) { defaults.set(data, forKey: fieldChangesKey) }
         defaults.set(activeID, forKey: activeKey)
         collaborators.savedProfilesDidChange()
     }
 
+    /// The PIN and server name keep their own dates: a new sign-in or a
+    /// renewed session doesn't make them any newer.
     private func markAccountChanged(_ id: String, at date: Date = Date()) {
+        fieldChanges[id] = currentFieldChanges(id)
         modificationDates[id] = date
     }
 
-    /// Saves a local change to one profile and shares it through iCloud.
-    private func commitChange(to id: String) {
+    /// A profile just added here has set neither, so any edit made on another
+    /// device for the same sign-in is newer.
+    private func currentFieldChanges(_ id: String) -> VividCloudFieldChanges {
+        if let changes = fieldChanges[id] { return changes }
+        let changed = modificationDates[id] ?? .distantPast
+        return VividCloudFieldChanges(pin: .inherited(changed), serverName: .inherited(changed))
+    }
+
+    /// Saves a local change to one profile's PIN or server name and shares
+    /// it through iCloud.
+    private func commitChange(to id: String, _ field: WritableKeyPath<VividCloudFieldChanges, VividCloudFieldChange>) {
         markAccountChanged(id)
+        var changes = currentFieldChanges(id)
+        changes[keyPath: field] = .edit(after: changes[keyPath: field])
+        fieldChanges[id] = changes
         persist()
         Task { await collaborators.synchronize() }
     }
@@ -297,6 +325,16 @@ final class TVSavedAccountStore {
         accounts.first { $0.id == id }?.pinEnabled == true || stored(pinKey(id)) != nil
     }
 
+    /// `hasPIN`, but nil when the Keychain can't say whether there is one.
+    func knownPIN(_ id: String) -> Bool? {
+        if accounts.first(where: { $0.id == id })?.pinEnabled == true { return true }
+        do {
+            return try pendingDeletions.usableChecked(pinKey(id)) != nil
+        } catch {
+            return nil
+        }
+    }
+
     func needsLogin(_ account: TVSavedAccount) -> Bool { account.requiresLogin || session(account.id) == nil }
 
     /// Only the signed-in active profile can change its own PIN.
@@ -319,7 +357,7 @@ final class TVSavedAccountStore {
         biometricUnlock.pinChanged(for: accountID, to: pin)
         biometricUnlockRevision += 1
         #endif
-        commitChange(to: accountID)
+        commitChange(to: accountID, \.pin)
         return true
     }
 
@@ -330,7 +368,7 @@ final class TVSavedAccountStore {
         biometricUnlock.disable(for: id)
         biometricUnlockRevision += 1
         #endif
-        commitChange(to: id)
+        commitChange(to: id, \.pin)
         return true
     }
 
@@ -537,17 +575,30 @@ final class TVSavedAccountStore {
                                    siloProfileID: owner.binding,
                                    serverName: existing?.serverName,
                                    isAdmin: user.isAdmin ?? existing?.isAdmin)
-        do {
-            try saveSession(stored, id: id)
-        } catch {
-            self.error = String(localized: "Couldn’t save this profile on this device.")
-            return false
-        }
-        if let index = owner.index { accounts[index] = value } else { accounts.append(value) }
-        activeID = id
-        markAccountChanged(id)
-        persist()
+        guard saveCapture(value, session: stored, isSignIn: pending != nil) else { return false }
         if pending == nil { Task { await VividCloudAccountSync.shared.synchronize() } }
+        return true
+    }
+
+    /// Saves the captured live session under `value` and makes it the active
+    /// profile. The profile counts as changed only for a new sign-in or when
+    /// it or its stored session differs: a routine capture that dated an
+    /// unchanged profile now would replace newer changes in iCloud. A stored
+    /// session that can't be read counts as different.
+    func saveCapture(_ value: TVSavedAccount, session captured: TVSavedAccountSession, isSignIn: Bool) -> Bool {
+        let index = accountIndex(value.id)
+        if isSignIn || index.map({ accounts[$0] }) != value || session(value.id) != captured {
+            do {
+                try saveSession(captured, id: value.id)
+            } catch {
+                self.error = String(localized: "Couldn’t save this profile on this device.")
+                return false
+            }
+            if let index { accounts[index] = value } else { accounts.append(value) }
+            markAccountChanged(value.id)
+        }
+        activeID = value.id
+        persist()
         return true
     }
 
@@ -1102,6 +1153,7 @@ final class TVSavedAccountStore {
             }
             accounts.removeAll { $0.id == account.id }
             modificationDates.removeValue(forKey: account.id)
+            fieldChanges.removeValue(forKey: account.id)
             if unlockedID == account.id { unlockedID = nil }
             persist()
             contentRevision = UUID()
@@ -1134,7 +1186,7 @@ final class TVSavedAccountStore {
         let name = TVSavedAccount.serverName(from: name)
         guard accounts[index].serverName != name else { return true }
         accounts[index].serverName = name
-        commitChange(to: accountID)
+        commitChange(to: accountID, \.serverName)
         return true
     }
 
@@ -1200,12 +1252,15 @@ final class TVSavedAccountStore {
         var snapshot: [String: VividCloudAccountEnvelope] = [:]
         for account in accounts {
             guard let server = collaborators.serverEntry(account.serverID) else { continue }
+            let changes = currentFieldChanges(account.id)
             let envelope = VividCloudAccountEnvelope(
                 account: account,
                 session: nil,
                 server: server,
                 pinRecord: nil,
-                updatedAt: modificationDates[account.id] ?? .distantPast
+                updatedAt: modificationDates[account.id] ?? .distantPast,
+                pinChange: changes.pin,
+                serverNameChange: changes.serverName
             )
             let identity = VividCloudAccountIdentity.key(for: account)
             if let existing = snapshot[identity], existing.updatedAt >= envelope.updatedAt { continue }
@@ -1313,6 +1368,7 @@ final class TVSavedAccountStore {
             biometricUnlock.disable(for: account.id)
             #endif
             modificationDates.removeValue(forKey: account.id)
+            fieldChanges.removeValue(forKey: account.id)
             SeriesTrackPreferences.shared.clear(profile: account.id)
             // Search sweeps these too, but only the next time it opens.
             RecentSearches.shared.clear(for: account.id)
@@ -1330,8 +1386,9 @@ final class TVSavedAccountStore {
     }
 
     /// Adds a profile from iCloud, or replaces the local copy when iCloud's
-    /// is newer, keeping the local ID. A profile whose credentials or server
-    /// can't be saved here is skipped.
+    /// is newer, keeping the local ID. The PIN and server name go by their
+    /// own dates, whichever copy of the rest is newer. A profile whose
+    /// credentials or server can't be saved here is skipped.
     private func importEnvelope(_ envelope: VividCloudAccountEnvelope, identity: String, previousActiveID: String?,
                                 result: inout VividCloudApplyResult) {
         // A household member's saved profile only applies under its own identity.
@@ -1341,16 +1398,36 @@ final class TVSavedAccountStore {
         guard existingIndex != nil || canAddAccount else { return }
         let localID = existingIndex.map { accounts[$0].id } ?? envelope.account.id
         let localDate = modificationDates[localID] ?? .distantPast
-        guard envelope.updatedAt > localDate || existingIndex == nil else {
+        let cloudIsNewer = envelope.updatedAt > localDate || existingIndex == nil
+        var changes = currentFieldChanges(localID)
+        let takesPIN = existingIndex == nil || VividCloudFieldChange.takesCloudValue(
+            cloud: envelope.pinChange, local: changes.pin, cloudProfileIsNewer: cloudIsNewer)
+        let takesServerName = existingIndex == nil || VividCloudFieldChange.takesCloudValue(
+            cloud: envelope.serverNameChange, local: changes.serverName, cloudProfileIsNewer: cloudIsNewer)
+        // An older build's copy can hold an edit made any time up to its date.
+        let undated = VividCloudFieldChange.inherited(envelope.updatedAt)
+        if takesPIN { changes.pin = (envelope.pinChange ?? undated).replacing(changes.pin) }
+        if takesServerName { changes.serverName = (envelope.serverNameChange ?? undated).replacing(changes.serverName) }
+
+        let remote = envelope.account
+        if !cloudIsNewer, let existingIndex {
             adoptNewerAddresses(from: envelope.server)
+            guard takesPIN || takesServerName else { return }
+            if takesPIN {
+                guard importPIN(from: envelope, localID: localID) else { return }
+                accounts[existingIndex].pinEnabled = remote.pinEnabled
+            }
+            if takesServerName { accounts[existingIndex].serverName = remote.serverName }
+            fieldChanges[localID] = changes
             return
         }
 
-        let remote = envelope.account
         let imported = TVSavedAccount(
             id: localID, serverID: remote.serverID, userID: remote.userID, username: remote.username,
-            profile: remote.profile, requiresLogin: remote.requiresLogin, pinEnabled: remote.pinEnabled,
-            siloProfileID: remote.siloProfileID, serverName: remote.serverName,
+            profile: remote.profile, requiresLogin: remote.requiresLogin,
+            pinEnabled: takesPIN ? remote.pinEnabled : existingIndex.flatMap { accounts[$0].pinEnabled },
+            siloProfileID: remote.siloProfileID,
+            serverName: takesServerName ? remote.serverName : existingIndex.flatMap { accounts[$0].serverName },
             // A copy from a device that doesn't know the role yet keeps ours.
             isAdmin: remote.isAdmin ?? existingIndex.flatMap { accounts[$0].isAdmin }
         )
@@ -1359,6 +1436,19 @@ final class TVSavedAccountStore {
         } else {
             remove(sessionKey(localID))
         }
+        if takesPIN { guard importPIN(from: envelope, localID: localID) else { return } }
+        guard collaborators.saveServer(envelope.server) != nil else { return }
+        if let existingIndex { accounts[existingIndex] = imported } else { accounts.append(imported) }
+        modificationDates[localID] = envelope.updatedAt
+        fieldChanges[localID] = changes
+        if localID == previousActiveID, imported.requiresLogin || envelope.session == nil {
+            result.activeSessionInvalidated = true
+        }
+    }
+
+    /// Saves iCloud's PIN for a profile here, or removes the one it no
+    /// longer has. False when Keychain refuses the new one.
+    private func importPIN(from envelope: VividCloudAccountEnvelope, localID: String) -> Bool {
         #if os(iOS)
         // A PIN set or removed on another device ends Face ID and Touch ID
         // unlock here: the PIN kept for it no longer opens the profile.
@@ -1368,16 +1458,11 @@ final class TVSavedAccountStore {
         }
         #endif
         if let pin = envelope.pinRecord {
-            guard save(pin, to: pinKey(localID)) else { return }
+            guard save(pin, to: pinKey(localID)) else { return false }
         } else {
             remove(pinKey(localID))
         }
-        guard collaborators.saveServer(envelope.server) != nil else { return }
-        if let existingIndex { accounts[existingIndex] = imported } else { accounts.append(imported) }
-        modificationDates[localID] = envelope.updatedAt
-        if localID == previousActiveID, imported.requiresLogin || envelope.session == nil {
-            result.activeSessionInvalidated = true
-        }
+        return true
     }
 
     /// Takes iCloud's list of a server's addresses when it changed more

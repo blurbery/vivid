@@ -246,6 +246,9 @@ final class TraktSyncStore {
         var accountID: String
         var activities: TraktActivities
         var items: [String: TraktWatchlistItem]
+        /// Most of the watchlist was missing, twice, and the removals aren't
+        /// all made yet, so the next check reads it again before making more.
+        var unsettled: Bool?
     }
     private struct Target {
         let kind: TraktKind
@@ -749,18 +752,26 @@ final class TraktSyncStore {
         if let cached = cache, cached.accountID != state.accountID { cache = nil }
         let current = try await authorised { try await self.client.activities(token: $0) }
         try await validateContext()
-        if let saved = cache, !current.watchlistMoved(since: saved.activities) { return (saved.items, false) }
+        let saved = cache?.unsettled == true ? nil : cache
+        if let saved, !current.watchlistMoved(since: saved.activities) { return (saved.items, false) }
         var items = try await read()
         // A reply missing most of the watchlist is more likely a bad answer
         // than a mass removal, and trusting it would take those titles off
-        // Vivid's watchlist too. It's read once more before it's believed.
-        if let saved = cache {
-            let gone = Set(saved.items.keys).subtracting(items.keys)
-            if (items.isEmpty && !gone.isEmpty) || gone.count > max(5, saved.items.count / 4) {
-                items = try await read()
-            }
+        // Vivid's watchlist too. It's read once more, and only a title missing
+        // from both replies counts as gone.
+        // Without the cache, which the system can clear, the baseline knows
+        // which titles were there. One Vivid took off itself isn't expected.
+        let expected = saved.map { Set($0.items.keys) } ?? Set(state.watchlist.values.compactMap { entry in
+            guard entry.remote, entry.sent != false else { return nil }
+            return entry.ids.trakt.map { TraktWatchlistItem.key(kind: entry.kind, trakt: $0) }
+        })
+        var unsettled = false
+        if TraktRemovalCheck.isSuspicious(expected: expected, present: Set(items.keys)) {
+            items.merge(try await read()) { _, again in again }
+            unsettled = TraktRemovalCheck.isSuspicious(expected: expected, present: Set(items.keys))
         }
-        storeCache(WatchlistCache(accountID: state.accountID, activities: current, items: items), scope: scope)
+        storeCache(WatchlistCache(accountID: state.accountID, activities: current, items: items,
+                                  unsettled: unsettled ? true : nil), scope: scope)
         return (items, true)
     }
 
@@ -921,6 +932,8 @@ final class TraktSyncStore {
         var localWrites: [(String, Bool, WatchlistEntry)] = []
         var mutations = 0
         var localRemovals = 0
+        var removalsWait = false
+        var goneFromBoth: [String: WatchlistEntry] = [:]
         let keyCounts = Dictionary(remoteKeys.values.map { ($0, 1) }, uniquingKeysWith: +)
         var unmapped = Set<String>()
         for (index, entry) in targets.sorted(by: { $0.key < $1.key }).enumerated() {
@@ -958,6 +971,7 @@ final class TraktSyncStore {
                     // Unknown for now: the baseline stays, so the next check
                     // sees the removal again.
                     moreWatchlistWork = true
+                    removalsWait = true
                     continue
                 }
             } else if action == .removeLocal, found.kind == .show {
@@ -972,7 +986,11 @@ final class TraktSyncStore {
             }
             if action != .none {
                 // A limited batch bounds the effect of any one sync.
-                guard mutations < 32, action != .removeLocal || localRemovals < 10 else { moreWatchlistWork = true; continue }
+                guard mutations < 32, action != .removeLocal || localRemovals < 10 else {
+                    moreWatchlistWork = true
+                    if action == .removeLocal { removalsWait = true }
+                    continue
+                }
                 mutations += 1
             }
             var ids = found.ids
@@ -980,7 +998,11 @@ final class TraktSyncStore {
             var updated = WatchlistEntry(kind: found.kind, ids: ids, local: isLocal, remote: remote != nil)
             switch action {
             case .none:
-                state.watchlist[id] = updated
+                if previous?.local == true, previous?.remote == true, !isLocal, remote == nil {
+                    goneFromBoth[id] = updated
+                } else {
+                    state.watchlist[id] = updated
+                }
             case .addRemote:
                 updated.sent = true
                 remoteAdds.append((id, TraktListItem(kind: found.kind, ids: ids), updated))
@@ -999,6 +1021,10 @@ final class TraktSyncStore {
                 localWrites.append((id, false, updated))
             }
         }
+        // While the rest of a big drop waits, Trakt's list may still turn out
+        // wrong. A title also taken off in Vivid keeps its baseline until
+        // then, so a list that comes back has it removed rather than restored.
+        if !removalsWait { state.watchlist.merge(goneFromBoth) { _, updated in updated } }
         try save()
 
         // Trakt writes, one batch each. `remote` in each baseline is what
@@ -1067,6 +1093,10 @@ final class TraktSyncStore {
         if !moreWatchlistWork { state.lastFullWatchlistCheck = now }
         state.watchlistWorkPending = moreWatchlistWork
         try save()
+        if !moreWatchlistWork, var settled = cache, settled.unsettled == true {
+            settled.unsettled = nil
+            storeCache(settled, scope: scope)
+        }
     }
 
     private func exportCompletions(scope: String, generation: UUID, auth: CapturedOrdinaryRequestAuth,

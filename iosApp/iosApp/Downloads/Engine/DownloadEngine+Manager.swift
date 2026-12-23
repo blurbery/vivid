@@ -73,11 +73,11 @@ final class DownloadManager {
     @ObservationIgnored var flushingProgress = false
     @ObservationIgnored var flushProgressAgain = false
     @ObservationIgnored var pullingProgress = false
-    /// The download each open player is playing, which Emby and Jellyfin
-    /// monitoring never deletes from under it.
+    /// The download each open player is playing, which series monitoring
+    /// never deletes from under it.
     @ObservationIgnored var playbackHolds: [ObjectIdentifier: String] = [:]
-    /// A watched download was kept because a player had it open; monitoring
-    /// runs again once that player lets go.
+    /// A watched download was kept because a player had it open; it's judged
+    /// again once that player lets go.
     @ObservationIgnored var deviceRetentionDeferred = false
     @ObservationIgnored var deviceMonitoringRunning = false
     @ObservationIgnored var deviceMonitoringAgain = false
@@ -134,7 +134,7 @@ final class DownloadManager {
 
     private func scopeStateChanged() {
         let index = Set(file.records.values.lazy
-            .filter { $0.localStatus == .completed || $0.localStatus == .revoked }
+            .filter(\.isPlayableOffline)
             .map(\.leafMediaItemId))
         if index != downloadedIndex { downloadedIndex = index }
         let enabled = file.capability?.isUsable == true
@@ -142,14 +142,29 @@ final class DownloadManager {
         let known = file.capability != nil
         if known != hasDownloadAnswer { hasDownloadAnswer = known }
         #if os(iOS)
+        syncLiveActivity()
+        #endif
+    }
+
+    #if os(iOS)
+    private func syncLiveActivity() {
         let all = records
         liveActivity.sync(
             active: all.filter { $0.localStatus.isActive },
             completedIds: Set(all.lazy.filter { $0.localStatus == .completed }.map(\.id)),
-            totalRate: transferRates.values.reduce(0, +)
+            totalRate: transferRates.values.reduce(0, +),
+            hidesTitles: { DownloadEngine.hidesTitles(of: self.currentScope) }
         )
-        #endif
     }
+
+    /// A PIN may have been set while downloads run. Without any, nothing is
+    /// synced: that would end the Live Activity kept from the last launch
+    /// before the saved records can claim it.
+    func profilePINsMayHaveChanged() {
+        guard loadedScope != nil, file.records.values.contains(where: { $0.localStatus.isActive }) else { return }
+        syncLiveActivity()
+    }
+    #endif
 
     // MARK: Saving
 

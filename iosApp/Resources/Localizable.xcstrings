@@ -9357,6 +9357,42 @@
         }
       }
     },
+    "A download is ready to watch offline." : {
+      "comment" : "Notification when a download finishes, for a profile with a PIN, without the title",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein Download kann jetzt offline angesehen werden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una descarga ya se puede ver sin conexión."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un téléchargement est disponible hors ligne."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ダウンロードをオフラインで視聴できるようになりました。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有下载项已可离线观看。"
+          }
+        }
+      }
+    },
     "A little dialogue, a lot of story." : {
       "comment" : "Sample subtitle line in the appearance preview",
       "extractionState" : "manual",
@@ -13169,37 +13205,37 @@
         }
       }
     },
-    "App privacy information · Updated 21 December 2026" : {
+    "App privacy information · Updated 23 December 2026" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Datenschutzinformationen der App · Aktualisiert am 21. Dezember 2026"
+            "value" : "Datenschutzinformationen der App · Aktualisiert am 23. Dezember 2026"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Información de privacidad de la app · Actualizada el 21 de diciembre de 2026"
+            "value" : "Información de privacidad de la app · Actualizada el 23 de diciembre de 2026"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Confidentialité de l’app · Mise à jour le 21 décembre 2026"
+            "value" : "Confidentialité de l’app · Mise à jour le 23 décembre 2026"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Appのプライバシー情報 · 2026年12月21日更新"
+            "value" : "Appのプライバシー情報 · 2026年12月23日更新"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "App 隐私信息 · 更新于 2026 年 12 月 21 日"
+            "value" : "App 隐私信息 · 更新于 2026 年 12 月 23 日"
           }
         }
       }

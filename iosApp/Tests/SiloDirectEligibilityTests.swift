@@ -439,10 +439,6 @@ final class SiloDirectEligibilityTests: XCTestCase {
             XCTAssertFalse(fields?.contains("127.0.0.1") ?? false, prefix)
         }
         #endif
-
-        let fingerprint = SiloDirectRedactor.keyFingerprint("nodekey:" + String(repeating: "ab", count: 32))
-        XCTAssertEqual(fingerprint.count, 8)
-        XCTAssertFalse(String(repeating: "ab", count: 32).contains(fingerprint))
     }
 
     func testDiagnosticsSectionSaysEverythingAndLeaksNothing() throws {
@@ -474,13 +470,12 @@ final class SiloDirectEligibilityTests: XCTestCase {
         ])
 
         let secret = "0123456789abcdef0123456789abcdef"
-        let nodeKey = "nodekey:" + String(repeating: "cd", count: 32)
         diagnostics.transition(to: "starting", reason: nil)
         diagnostics.capabilityRead(try capability(), httpStatus: 200)
         diagnostics.engineAvailability(embedded: true)
         diagnostics.engineLoaded(
             version: SiloDirectEngineVersion(vdc: "1.0.0", api: 1, statusSchema: 1, protocolRevisions: ["1"]), loadMs: 42)
-        diagnostics.enrolled(renewal: false, leaseSeconds: 600, publicNodeKey: nodeKey, keyStored: true)
+        diagnostics.enrolled(renewal: false, leaseSeconds: 600, keyStored: true)
         diagnostics.engineStarting(receiveWindowMiB: 16)
         diagnostics.engineGatewayUp(afterMs: 900)
         diagnostics.engineReady(afterMs: 2_400)
@@ -515,7 +510,11 @@ final class SiloDirectEligibilityTests: XCTestCase {
         XCTAssertEqual(enrollment["last_status"], .int(503))
         XCTAssertEqual(enrollment["last_error_code"], .string("dependency_unavailable"))
         XCTAssertEqual(enrollment["enrollments"], .int(1))
-        XCTAssertEqual(enrollment["key_fingerprint"], .string(SiloDirectRedactor.keyFingerprint(nodeKey)))
+        // Nothing made from the key is kept: it would be the same in every
+        // report, which would link them.
+        XCTAssertEqual(Set(enrollment.keys), [
+            "state", "enrollments", "renewals", "failures", "last_status", "last_error_code", "lease_s", "key_stored",
+        ])
         XCTAssertEqual(engine["loaded"], .bool(true))
         XCTAssertEqual(engine["load_ms"], .int(42))
         XCTAssertEqual(engine["ready_ms"], .int(2_400))
@@ -539,7 +538,7 @@ final class SiloDirectEligibilityTests: XCTestCase {
 
         // Nothing secret or identifying is anywhere in what would be sent.
         let encoded = String(data: try JSONEncoder().encode(section), encoding: .utf8) ?? ""
-        for forbidden in [secret, nodeKey, String(repeating: "cd", count: 32), "203.0.113.7", "silo.example.com",
+        for forbidden in [secret, "203.0.113.7", "silo.example.com",
                           "stun.example.net", "abc.def", "127.0.0.1:49152", Self.pin, Self.nodeKey] {
             XCTAssertFalse(encoded.contains(forbidden), "\(forbidden) leaked into: \(encoded)")
         }
@@ -645,6 +644,76 @@ final class SiloDirectEligibilityTests: XCTestCase {
         let untouched = PlaybackSessionRecorder.finish(
             report(server: .silo), accumulator, directConnection: SiloDirectDiagnostics())
         XCTAssertNil(untouched.setup.directConnection)
+    }
+
+    /// Earlier versions saved a fingerprint of the node key, the same in
+    /// every report for as long as the key lasted. A record they left on the
+    /// device still loads, and comes out without it and otherwise unchanged,
+    /// in the latest playback record and in a playback failure report.
+    func testASavedRecordComesOutWithoutTheKeyFingerprint() throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("SiloDirectEligibilityTests-" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let fingerprint = "9f86d081"
+        func record(fingerprint: String?) -> [String: DiagnosticsJSONValue] {
+            var enrollment: [String: DiagnosticsJSONValue] = [
+                "state": .string("enrolled"), "enrollments": .int(1), "renewals": .int(2), "last_status": .int(200),
+                "lease_s": .int(600), "key_stored": .bool(true),
+            ]
+            if let fingerprint { enrollment["key_fingerprint"] = .string(fingerprint) }
+            return [
+                "row": .string("on"), "state": .string("ready"), "eligible": .bool(true),
+                "enrollment": .object(enrollment),
+                "engine": .object(["state": .string("ready"), "starts": .int(1)]),
+                "history": .array([.string("+1s starting>ready")]),
+            ]
+        }
+        // Saved dates are whole seconds, and recent enough to be kept.
+        let date = Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded(.down))
+        let app = AppHealthAppInfo(version: "1.1", build: "1", os: "iOS 27.0", device: "iPhone19,1")
+
+        func playback(fingerprint: String?) -> PlaybackSessionReport {
+            var report = PlaybackSessionReport(
+                startedAt: date, updatedAt: date, app: app,
+                setup: .init(), media: .init(), totals: .init(), timeline: [], notMeasured: [])
+            report.setup.serverType = "silo"
+            report.setup.directConnection = record(fingerprint: fingerprint)
+            return report
+        }
+        let playbackFile = folder.appendingPathComponent("LatestPlayback.json")
+        let savedPlayback = try XCTUnwrap(PlaybackSessionRecorder.encode(playback(fingerprint: fingerprint)))
+        XCTAssertTrue(String(decoding: savedPlayback, as: UTF8.self).contains(fingerprint))
+        try savedPlayback.write(to: playbackFile)
+        let loadedPlayback = try XCTUnwrap(PlaybackSessionRecorder.load(from: playbackFile))
+        XCTAssertEqual(loadedPlayback, playback(fingerprint: nil))
+        let sentPlayback = String(decoding: try XCTUnwrap(PlaybackSessionRecorder.encode(loadedPlayback)), as: UTF8.self)
+        XCTAssertFalse(sentPlayback.contains("key_fingerprint"), sentPlayback)
+
+        func failure(fingerprint: String?) -> AppHealthReport {
+            AppHealthReport(
+                kind: .playbackFailure, source: .app, recordedAt: date, app: app,
+                details: [
+                    "reason": .string("network"), "server": .string("silo"), "direct": .bool(true),
+                    "direct_connection": .object(record(fingerprint: fingerprint)),
+                ],
+                context: ["phase": .string("playing"), "direct_connection": .string("ready")],
+                recentEvents: ["14:13:20.000Z I network/SiloDirect direct engine ready"],
+                fingerprintSeed: "saved")
+        }
+        let reports = folder.appendingPathComponent("HealthReports", isDirectory: true)
+        try FileManager.default.createDirectory(at: reports, withIntermediateDirectories: true)
+        let old = failure(fingerprint: fingerprint)
+        let savedFailure = try AppHealthStore.encoder.encode(old)
+        XCTAssertTrue(String(decoding: savedFailure, as: UTF8.self).contains(fingerprint))
+        try savedFailure.write(to: reports.appendingPathComponent(old.id).appendingPathExtension("json"))
+        let store = AppHealthStore(directory: reports, limits: .platformDefault)
+        let loadedFailures = store.reports()
+        XCTAssertEqual(loadedFailures, [failure(fingerprint: nil)])
+        let export = String(decoding: store.exportData(loadedFailures), as: UTF8.self)
+        XCTAssertTrue(export.contains("direct_connection"), export)
+        XCTAssertFalse(export.contains("key_fingerprint"), export)
+        XCTAssertFalse(export.contains(fingerprint), export)
     }
 
     func testFallbackIsRecordedOncePerPlayback() {

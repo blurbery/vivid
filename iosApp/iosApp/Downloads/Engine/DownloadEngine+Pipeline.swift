@@ -175,9 +175,9 @@ extension DownloadManager {
         let status = (error as? HTTPError)?.statusCode
         switch status {
         case 409?:
-            record.localStatus = .revoked
-            record.serverStatus = "revoked"
             file.records[id] = record
+            resolveConflict(id, stage: .preparing)
+            return
         case let busy? where busy == 429 || (500...599).contains(busy):
             if record.retryCount < 4 {
                 // Keeps its slot while it waits; the next save carries the count.
@@ -222,6 +222,134 @@ extension DownloadManager {
     /// report classifies them. A cancellation never counts.
     private static func isTemporaryFailure(_ error: Error) -> Bool {
         DownloadFailureReport.classify(error) != nil && DownloadFailureReport.isRetryable(error)
+    }
+
+    // MARK: Conflicts
+
+    /// A 409 only says the server can't serve the file now: the download may
+    /// be revoked, being prepared again, or its prepared file cleaned up. The
+    /// server's row says which. Each 409 uses one of the record's retries, so
+    /// a server that keeps refusing ends in a failure the person can retry.
+    /// A transfer's 409 arrives without its body, and older servers give no
+    /// reason, so the answer never depends on one.
+    func resolveConflict(_ id: String, stage: DownloadFailureReport.Stage) {
+        guard var record = file.records[id] else { return }
+        // A copy already on the device stays, and isn't fetched again.
+        guard record.mediaFilename == nil else {
+            record.markRevoked()
+            file.records[id] = record
+            persist()
+            runQueue()
+            return
+        }
+        // A reopened download's own transfer was refused, so it's back to
+        // waiting for Retry.
+        guard record.lastError != DownloadRecord.uncheckedConflict else {
+            record.localStatus = .failed
+            file.records[id] = record
+            persist()
+            runQueue()
+            return
+        }
+        guard record.retryCount < 4 else {
+            record.localStatus = .failed
+            record.lastError = "http_409"
+            file.records[id] = record
+            persist()
+            notifyFailure(of: record)
+            report(record, stage: stage, status: 409, urlErrorCode: nil, error: "http")
+            runQueue()
+            return
+        }
+        record.retryCount += 1
+        file.records[id] = record
+        persist()
+        let status = record.localStatus
+        let generation = self.generation
+        // Kept with the retry timers, so pausing, deleting or leaving the
+        // scope stops it and a reconcile leaves the record to it.
+        retryTimers[id]?.task.cancel()
+        retryTimers[id] = DownloadEngine.Running { [weak self] running in
+            await self?.askAboutConflict(id, status: status, generation: generation, running: running)
+            if self?.retryTimers[id]?.id == running { self?.retryTimers[id] = nil }
+        }
+    }
+
+    private func askAboutConflict(_ id: String, status: LocalDownloadStatus, generation: UInt64, running: UUID) async {
+        holdBackgroundTime()
+        defer { releaseBackgroundTime() }
+        func isCurrent() -> Bool {
+            guard !Task.isCancelled, generation == self.generation, retryTimers[id]?.id == running,
+                  let record = file.records[id] else { return false }
+            return record.taskIdentifier == nil && record.localStatus == status
+        }
+        var answer: DownloadEngine.ConflictAnswer?
+        if let identity = await scopeIdentity(), isCurrent() {
+            let isSilo = MediaServerProvider.forServerID(identity.account.serverId) == .silo
+            answer = try? await Self.conflictAnswer(
+                readRow: { try await VividAPI.shared.listDownloads(auth: identity).first { $0.id == id } },
+                prepareAgain: { row in
+                    guard isSilo else { return row }
+                    return try await VividAPI.shared.prepareDownloadAgain(id: id, auth: identity)
+                }
+            )
+        }
+        guard isCurrent(), var record = file.records[id] else { return }
+        switch answer {
+        case nil:
+            // Couldn't ask. The retry fetches the file again.
+            scheduleRetry(id, resumeData: nil, refreshesSignIn: false)
+            return
+        case .ready(let row)?:
+            merge(row, into: &record)
+            guard record.localStatus != status else {
+                file.records[id] = record
+                scheduleRetry(id, resumeData: nil, refreshesSignIn: false)
+                return
+            }
+            // A newer revision, which starts over from the queue.
+            record.localStatus = .queued
+            file.records[id] = record
+        case .preparing(let row)?:
+            record.bytesDownloaded = 0
+            merge(row, into: &record)
+            record.localStatus = .preparing
+            record.lastError = nil
+            file.records[id] = record
+        case .revoked?:
+            record.markRevoked()
+            file.records[id] = record
+            notifyFailure(of: record)
+        case .failed(let reason)?:
+            record.localStatus = .failed
+            record.lastError = reason
+            file.records[id] = record
+            notifyFailure(of: record)
+            if reason == "server_failed" {
+                report(record, stage: .conversion, status: nil, urlErrorCode: nil, error: reason)
+            }
+        }
+        persist()
+        runQueue()
+        startPreparationPoll()
+    }
+
+    /// Reads the server's row for a refused download. One the server says it
+    /// can serve is asked for again first, as Silo keeps such a row unchanged
+    /// after cleaning up its prepared file.
+    static func conflictAnswer(
+        readRow: @MainActor () async throws -> ServerDownloadRow?,
+        prepareAgain: @MainActor (ServerDownloadRow) async throws -> ServerDownloadRow
+    ) async throws -> DownloadEngine.ConflictAnswer {
+        guard let row = try await readRow() else { return .failed("removed_on_server") }
+        if let answer = DownloadEngine.ConflictAnswer(settled: row) { return answer }
+        do {
+            let current = try await prepareAgain(row)
+            return DownloadEngine.ConflictAnswer(settled: current) ?? .ready(current)
+        } catch let error as HTTPError where error.statusCode == 404 || error.statusCode == 405 {
+            // An older server without this request. The file is fetched again.
+            return .ready(row)
+        }
     }
 
     // MARK: Artwork and subtitles
@@ -449,12 +577,30 @@ extension DownloadManager {
 
     func notifyFailure(of record: DownloadRecord) {
         #if os(iOS)
-        DownloadEngine.Alerts.failed(record)
+        DownloadEngine.Alerts.failed(record, owner: currentScope)
         #endif
     }
 }
 
 extension DownloadEngine {
+    /// What the server's row says about a download it refused with a 409.
+    enum ConflictAnswer: Equatable, Sendable {
+        case ready(ServerDownloadRow)
+        case preparing(ServerDownloadRow)
+        case revoked
+        case failed(String)
+
+        /// Nil when the row says the server can serve the file.
+        init?(settled row: ServerDownloadRow) {
+            switch row.status {
+            case "preparing": self = .preparing(row)
+            case "revoked": self = .revoked
+            case "failed", "cancelled": self = .failed("server_failed")
+            default: return nil
+            }
+        }
+    }
+
     /// A retry waiting to restart, with what must still hold when it does.
     struct HeldRetry {
         let recordId: String

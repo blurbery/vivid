@@ -27,6 +27,13 @@ extension VividAPI {
         try await http.delete("/api/v1/downloads/\(id)", expectedAuth: auth)
     }
 
+    /// Asks Silo to make a download's file again after it cleaned up its own
+    /// copy. The row keeps its id and revision, and comes back unchanged when
+    /// the file is still there or already being made. Older servers answer 404.
+    func prepareDownloadAgain(id: String, auth: CapturedOrdinaryRequestAuth) async throws -> ServerDownloadRow {
+        try await http.post("/api/v1/downloads/\(id)/prepare", expectedAuth: auth)
+    }
+
     func fetchManifest(downloadId: String, auth: CapturedOrdinaryRequestAuth) async throws -> OfflineManifest {
         try await http.get("/api/v1/downloads/\(downloadId)/manifest", expectedAuth: auth)
     }

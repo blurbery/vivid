@@ -250,6 +250,19 @@ Receiver subtitles are burned in only; external and stored subtitle files and Op
 Silo replans aren't used during a hand-off, and a replan after an AirPlay route change waits until Vivid knows whether the receiver takes video.
 blurbery checked the receiver attempt against a native v2 Silo server with an Apple TV 4K.
 
+## Downloads Silo refuses
+
+Silo answers `409` for a download it can't serve at that moment, which may be revoked, still being prepared, or finished with its prepared file since cleaned up (`prepared_file_expired`).
+Vivid doesn't rely on the reason, as a background transfer's reply carries only its status and older servers give none.
+It reads the download's row instead, waits while the row is `preparing`, and shows a failure when it is `revoked`, `failed` or gone.
+For any other state it sends `POST /api/v2/downloads/{id}/prepare`, which makes a cleaned-up file again under the same download and changes nothing when the file is still there, then fetches the file again.
+A server without that request answers `404` or `405`, and Vivid only fetches the file again.
+Each refusal uses one of the download's four retries, so a server that keeps refusing ends in a failed download with Retry.
+A download counts as on the device only while it has its file, and a revoked one that has its file stays playable.
+Downloads an earlier version marked revoked without a file reopen as failed and never start by themselves, so an update can't begin a batch of transfers on mobile data.
+The download sync shows one as preparing while the server prepares it and as failed again once its file is ready, and Retry starts it.
+A download revoked while its transfer is running is left to that transfer: it keeps the file if the transfer finishes, and shows a failure if Silo refuses it.
+
 ## Direct connections
 
 A Silo server can let a signed-in device reach it directly over UDP instead of through its HTTPS address, which Silo calls direct connections.

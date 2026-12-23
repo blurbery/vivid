@@ -170,6 +170,15 @@ final class AppHealthStore: Sendable {
         let url: URL
         let size: Int
         let report: AppHealthReport
+
+        /// Every report read from disk comes through here, so one saved by an
+        /// earlier version is shown, exported and counted without the direct
+        /// connection key's fingerprint.
+        init(url: URL, size: Int, report: AppHealthReport) {
+            self.url = url
+            self.size = size
+            self.report = report.withoutDirectKeyFingerprint
+        }
     }
 
     private func fileURL(for id: String) -> URL {

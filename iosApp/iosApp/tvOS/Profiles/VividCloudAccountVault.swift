@@ -14,6 +14,72 @@ struct VividCloudAccountEnvelope: Codable {
     var pinRecord: String?
     var updatedAt: Date
     var authenticatedAt: Date? = nil
+    /// How recent the PIN and the server name are, apart from the rest of the
+    /// profile (see ``VividCloudFieldChange``). Older Vivid builds neither
+    /// write these nor keep them.
+    var pinChange: VividCloudFieldChange? = nil
+    var serverNameChange: VividCloudFieldChange? = nil
+
+    /// Takes the PIN, or its removal, from another copy of the same profile.
+    mutating func takePIN(from other: Self) {
+        account.pinEnabled = other.account.pinEnabled
+        pinRecord = other.pinRecord
+        pinChange = other.pinChange
+    }
+
+    mutating func takeServerName(from other: Self) {
+        account.serverName = other.account.serverName
+        serverNameChange = other.serverNameChange
+    }
+}
+
+/// How recent a saved profile's PIN or server name is. Each travels with its
+/// own, so a device with a newer session but an older PIN or name can't undo
+/// a change made on another.
+struct VividCloudFieldChange: Codable, Equatable {
+    /// When the person changed it or, without a known edit, the latest it can
+    /// have changed: older builds date only the whole profile, for any change.
+    var date: Date
+    var isEdit: Bool
+
+    /// A value with no known edit, from a profile last changed at `date`.
+    static func inherited(_ date: Date) -> Self { Self(date: date, isEdit: false) }
+
+    /// Whether iCloud's value replaces this device's. The later of two edits
+    /// wins, and an edit wins over a value that can't have changed since.
+    /// Anything else can't be told apart, so the newer profile wins as a
+    /// whole, as it does for a copy from an older build, which has no change.
+    static func takesCloudValue(cloud: Self?, local: Self?, cloudProfileIsNewer: Bool) -> Bool {
+        guard let cloud, let local else { return cloudProfileIsNewer }
+        if cloud.isEdit, isLater(cloud.date, than: local.date) { return true }
+        if local.isEdit, isLater(local.date, than: cloud.date) { return false }
+        return cloudProfileIsNewer
+    }
+
+    /// The change to keep for a value that replaced another. One with no
+    /// known edit won because its profile was newer, so an edit older than
+    /// the value it replaced can't bring that edit back over it.
+    func replacing(_ other: Self) -> Self {
+        isEdit ? self : .inherited(max(date, other.date))
+    }
+
+    /// iCloud keeps dates in milliseconds, so a date can read back very
+    /// slightly different from the one saved here.
+    private static func isLater(_ date: Date, than other: Date) -> Bool {
+        date.timeIntervalSince(other) > 0.0005
+    }
+
+    /// An edit made now, always later than the change before it, even when
+    /// that came from a device whose clock runs ahead.
+    static func edit(after previous: Self) -> Self {
+        Self(date: max(Date(), previous.date.addingTimeInterval(0.001)), isEdit: true)
+    }
+}
+
+/// The changes a device keeps for one saved profile.
+struct VividCloudFieldChanges: Codable, Equatable {
+    var pin: VividCloudFieldChange
+    var serverName: VividCloudFieldChange
 }
 
 struct VividCloudAccountTombstone: Codable {
