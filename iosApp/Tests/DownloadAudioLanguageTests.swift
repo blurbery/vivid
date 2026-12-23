@@ -37,8 +37,12 @@ final class DownloadAudioLanguageTests: XCTestCase {
         ]
     }()
 
-    private func audio(_ index: Int, _ language: String, codec: String = "aac", isDefault: Bool = false) -> [String: Any] {
-        ["Type": "Audio", "Index": index, "Codec": codec, "Language": language, "Channels": 6, "IsDefault": isDefault]
+    private func audio(_ index: Int, _ language: String, codec: String = "aac", isDefault: Bool = false,
+                       title: String? = nil) -> [String: Any] {
+        var stream: [String: Any] = ["Type": "Audio", "Index": index, "Codec": codec, "Language": language,
+                                     "Channels": 6, "IsDefault": isDefault]
+        stream["Title"] = title
+        return stream
     }
 
     /// Japanese by default at stream 1, English at 4 and French at 6, with
@@ -119,6 +123,22 @@ final class DownloadAudioLanguageTests: XCTestCase {
             let streams = [audio(2, "kor"), audio(5, "jpn", isDefault: true)]
             let built = try registerOne(episode("one", streams: streams, defaultAudio: nil), on: server, Preference())
             try check(built.entry, on: server, language: "jpn", stream: 5)
+        }
+    }
+
+    /// The server converts any track to AAC, so a second track in the same
+    /// language mustn't win for having a codec Apple devices play.
+    func testTheMainSoundtrackBeatsAnotherTrackInItsLanguage() throws {
+        let described = [audio(1, "eng", codec: "truehd", isDefault: true), audio(7, "eng", title: "Audio Description")]
+        let commentaryFirst = [audio(1, "eng", title: "Director's Commentary"), audio(7, "eng", codec: "truehd")]
+        let japaneseDefault = [audio(1, "jpn", isDefault: true), audio(3, "eng", codec: "truehd"),
+                               audio(5, "eng", title: "Director's Commentary")]
+        for server in servers {
+            for (streams, serverDefault, wanted) in [(described, 1, 1), (commentaryFirst, 7, 7), (japaneseDefault, 1, 3)] {
+                let built = try registerOne(episode("one", streams: streams, defaultAudio: serverDefault), on: server,
+                                            Preference(settings: "en"))
+                try check(built.entry, on: server, language: "eng", stream: wanted)
+            }
         }
     }
 

@@ -99,8 +99,9 @@ enum StreamedTranscodeDownload {
 
     /// The one audio track a transcode carries, as its place in the
     /// manifest's list and the server's stream index, which needn't match.
-    /// It's the track streaming would start with. When no track is in a
-    /// language the profile wants, the server's default is kept.
+    /// It's in the language streaming would start with. The server's default
+    /// is kept when it's already in that language, and when no track is in a
+    /// language the profile wants.
     private static func audioTrack(manifest: [String: Any], source: [String: Any],
                                    audio: AudioPreference) -> (ordinal: Int, streamIndex: Int?) {
         let entries = manifest["audioTracks"] as? [[String: Any]] ?? []
@@ -110,7 +111,9 @@ enum StreamedTranscodeDownload {
         guard streams.count == entries.count else { return fallback }
 
         let tracks = entries.map { entry in
-            AudioTrack(index: nil, codec: entry["codec"] as? String, channels: nil, channelLayout: nil, bitrate: nil,
+            // The server turns whichever track it is into AAC, so the file's
+            // own codec mustn't favour a commentary over the main soundtrack.
+            AudioTrack(index: nil, codec: "aac", channels: nil, channelLayout: nil, bitrate: nil,
                        sampleRate: nil, language: entry["language"] as? String, title: entry["title"] as? String,
                        embeddedTitle: entry["embeddedTitle"] as? String, isDefault: entry["default"] as? Bool)
         }
@@ -127,6 +130,8 @@ enum StreamedTranscodeDownload {
         // follow a language set for the user there.
         let isOriginal = language == PlaybackPrefSentinel.originalLanguage && tracks.contains { $0.isDefault == true }
         guard isWanted || isOriginal || serverDefault == nil else { return fallback }
+        if !isOriginal, let serverDefault, let chosen = tracks[ordinal].language, let kept = tracks[serverDefault].language,
+           SubtitleAutoResolver.languagesMatch(kept, chosen) { return fallback }
         return (ordinal: ordinal, streamIndex: streamIndex)
     }
 
