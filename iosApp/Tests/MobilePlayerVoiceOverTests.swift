@@ -29,6 +29,18 @@ final class MobilePlayerVoiceOverTests: XCTestCase {
         XCTAssertNotNil(touch.hideControlsTask)
     }
 
+    func testControlsShownWhileATitleOpensStayUpOnlyWithVoiceOver() throws {
+        for voiceOver in [true, false] {
+            let model = try PlayerPolishFixture.make(in: self).model
+            model.isVoiceOverRunning = { voiceOver }
+            model.isLoading = true
+            model.revealControlsForVoiceOver()
+            XCTAssertTrue(model.showControls)
+            model.handleFileLoaded()
+            XCTAssertEqual(model.showControls, voiceOver)
+        }
+    }
+
     func testTurningVoiceOverOnHoldsControlsThatAreShowing() throws {
         let model = makeModel(voiceOver: false)
         model.scheduleHideControls()

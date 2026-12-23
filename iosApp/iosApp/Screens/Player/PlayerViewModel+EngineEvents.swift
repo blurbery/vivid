@@ -398,7 +398,13 @@ extension PlayerViewModel {
             "[CMP-SUB] file loaded engine=VividEngine route=\(self.activeRouteLabel, privacy: .public) tracks=\(self.subtitleTracks.count, privacy: .public)"
         )
         hideControlsTask?.cancel()
-        setControlsVisible(false, cause: .fileLoaded)
+        #if os(iOS)
+        // Controls shown with VoiceOver while the title opened stay up.
+        let keepsControls = showControls && voiceOverHoldsControls && isVoiceOverRunning()
+        #else
+        let keepsControls = false
+        #endif
+        if !keepsControls { setControlsVisible(false, cause: .fileLoaded) }
         nowPlaying.update(
             title: title,
             duration: duration,
