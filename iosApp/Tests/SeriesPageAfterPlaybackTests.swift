@@ -191,6 +191,28 @@ final class SeriesPageAfterPlaybackTests: XCTestCase {
         XCTAssertFalse(saved)
         XCTAssertEqual(model.episodes.last?.userData?.played, false)
         XCTAssertEqual(position(of: 1, in: model), 2_100, "the rollback doesn't bring the old position back")
+        let cached = ResponseCache.shared.get(CacheKey.itemEpisodes(seriesId: id, seasonNumber: 2), as: EpisodesResponse.self)
+        XCTAssertEqual(cached?.episodes.last?.userData?.played, false, "a refused change isn't kept for the next visit")
+    }
+
+    func testARefusedWatchedChangeKeepsThePositionPlayedMeanwhile() async throws {
+        let server = await makeServer()
+        await server.hold("write")
+        var requests = server.requests
+        requests.setWatched = { _, _ in try await server.write() }
+        let model = await openSecondSeason(ItemDetailViewModel(requests: requests))
+        let edited = episodeID(2, 1)
+
+        let write = Task { await model.setEpisodeWatched(contentId: edited, played: true) }
+        await server.waitForRequests("write", count: 1)
+        model.playbackDidClose(positions: [edited: 2_100])
+        await server.fail("write", request: 0, with: URLError(.badServerResponse))
+
+        let saved = await write.value
+        XCTAssertFalse(saved)
+        XCTAssertEqual(model.episodes.first?.userData?.played, false)
+        XCTAssertEqual(position(of: 1, in: model), 2_100)
+        XCTAssertEqual(model.episodesBySeason[2], model.episodes)
     }
 
     // MARK: Mark Season Watched (Apple TV)

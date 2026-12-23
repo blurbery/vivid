@@ -144,6 +144,9 @@ extension ItemDetailViewModel {
         if let landed = pageReadStarts[seasonNumber], landed > startedAt, let kept { return kept }
         pageReadStarts[seasonNumber] = startedAt
         var response = answer
+        // A change still being sent shows here but isn't cached: the server
+        // can refuse it.
+        var cached = answer
         response.episodes = answer.episodes.map { episode in
             guard let change = localChanges[episode.contentId],
                   change.savedAt.map({ $0 >= keepingFrom ?? startedAt }) ?? true,
@@ -152,7 +155,10 @@ extension ItemDetailViewModel {
             merged.userData = own.userData
             return merged
         }
-        ResponseCache.shared.set(response, for: CacheKey.itemEpisodes(seriesId: seriesId, seasonNumber: seasonNumber))
+        cached.episodes = zip(answer.episodes, response.episodes).map { sent, shown in
+            localChanges[sent.contentId].map { $0.savedAt == nil } == true ? sent : shown
+        }
+        ResponseCache.shared.set(cached, for: CacheKey.itemEpisodes(seriesId: seriesId, seasonNumber: seasonNumber))
         let page = Self.sortedEpisodes(response.episodes)
         if kept != page { episodesBySeason[seasonNumber] = page }
         return page

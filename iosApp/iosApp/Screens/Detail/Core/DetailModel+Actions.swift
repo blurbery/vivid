@@ -198,9 +198,14 @@ extension ItemDetailViewModel {
             for (id, old) in undone { localChanges[id] = old.change }
             let restore: ([EpisodeListItem]) -> [EpisodeListItem] = { list in
                 list.map { episode in
-                    guard let old = undone[episode.contentId] else { return episode }
+                    guard let old = before[episode.contentId] else { return episode }
                     var restored = episode
-                    restored.userData = old.episode.userData
+                    if undone[episode.contentId] != nil {
+                        restored.userData = old.episode.userData
+                    } else {
+                        // It played meanwhile: its new position stays.
+                        restored.userData?.played = old.episode.userData?.played ?? false
+                    }
                     return restored
                 }
             }
