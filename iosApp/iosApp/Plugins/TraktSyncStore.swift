@@ -1209,6 +1209,9 @@ final class TraktSyncStore {
             owners.append(contentID)
             ownerSeries.append(item.type == "episode" ? item.seriesId : nil)
         }
+        // Reading the titles took time, and these are this account's watches:
+        // another may have signed in on this profile since.
+        try await validateContext()
         try save()
         guard !entries.isEmpty else { return (unresolved, 0) }
         // Trakt records every play it's sent, so an accepted batch is never
