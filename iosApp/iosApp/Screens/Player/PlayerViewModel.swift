@@ -283,6 +283,14 @@ class PlayerViewModel {
 
     var isScrubbing = false
     @ObservationIgnored var scrubResumeOrigin: PlaybackStartOrigin?
+    /// Whether the preview has moved since the scrub began.
+    @ObservationIgnored var scrubPreviewHasMoved = false
+    #if os(tvOS)
+    /// Goes up each time Play/Pause ends a scrub, so the Apple TV timeline
+    /// closes its selection.
+    private(set) var chosenTimePlayCount = 0
+    func noteChosenTimePlayed() { chosenTimePlayCount += 1 }
+    #endif
     var scrubPreviewTime: Double = 0
     /// The latest still for the scrub target, fenced to its load. Nil is a
     /// normal state: a cache miss, or a source that can't open a second

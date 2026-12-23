@@ -66,6 +66,45 @@ struct TVTimelinePanTracker {
         return accumulated
     }
 }
+
+/// Counts one click of Left or Right once. During a time selection the same
+/// click can arrive both as a press and as a move command, in either order,
+/// or as only one of them, depending on the remote. The first to arrive
+/// counts; the other is dropped only if it's the same way and close behind.
+/// Two reports from the same source are always two clicks.
+struct TVArrowClickFilter {
+    enum Source { case press, move }
+
+    /// A move command comes at press-down and its press report at release, up
+    /// to the 0.3 second hold threshold later.
+    static let pressAfterMove: TimeInterval = 0.45
+    /// A press report comes at release, so its move command is close behind.
+    static let moveAfterPress: TimeInterval = 0.15
+
+    private struct Click {
+        let source: Source
+        let sign: Int
+        let time: TimeInterval
+
+        func isOpen(at now: TimeInterval) -> Bool {
+            now - time <= (source == .move ? pressAfterMove : moveAfterPress)
+        }
+    }
+
+    /// Clicks counted from one source that the other may still report.
+    private var unmatched: [Click] = []
+
+    /// Whether to act on this report. `sign` is -1 for Left and 1 for Right.
+    mutating func counts(_ source: Source, sign: Int, at now: TimeInterval) -> Bool {
+        unmatched.removeAll { !$0.isOpen(at: now) }
+        if let twin = unmatched.firstIndex(where: { $0.source != source && $0.sign == sign }) {
+            unmatched.remove(at: twin)
+            return false
+        }
+        unmatched.append(Click(source: source, sign: sign, time: now))
+        return true
+    }
+}
 // END TVTimelineScrubMath
 
 
@@ -76,8 +115,9 @@ struct TVTimelinePanTracker {
 /// seconds through `PlayerViewModel`, which folds quick repeats into one
 /// seek. Select pauses and starts a time selection. While selecting, the
 /// preview moves by Left and Right steps, by swipes, or by holding Left or
-/// Right to seek at a speed; Select commits it, and Menu or opening a player
-/// menu throws it away. The clock labels sit in the footer under the line.
+/// Right to seek at a speed; Select commits it, Play/Pause commits it and
+/// plays, and Menu or opening a player menu throws it away. The clock labels
+/// sit in the footer under the line.
 struct TVPlayerScrubber: View {
     let viewModel: PlayerViewModel
     @FocusState.Binding var isFocused: Bool
@@ -115,6 +155,7 @@ struct TVPlayerScrubber: View {
     /// Whether the preview has moved in this selection. Select straight back
     /// out with no movement resumes the paused pipeline where it was.
     @State private var selectionMoved = false
+    @State private var arrowClicks = TVArrowClickFilter()
 
     private enum Metrics {
         static let restingLine: CGFloat = 5
@@ -214,8 +255,13 @@ struct TVPlayerScrubber: View {
                 }
             }
             .onChange(of: isSelecting) { _, started in
-                if started { selectionMoved = false }
+                if started {
+                    selectionMoved = false
+                    arrowClicks = TVArrowClickFilter()
+                }
             }
+            // Play/Pause has already landed on the chosen time and played.
+            .onChange(of: viewModel.chosenTimePlayCount) { finishSelecting() }
             .onMoveCommand(perform: moved)
             .onExitCommand {
                 if isSelecting || viewModel.isScrubbing {
@@ -386,12 +432,18 @@ struct TVPlayerScrubber: View {
         if isHoldSeeking {
             changeHoldRate(by: sign)
         } else if isSelecting {
-            movePreview(by: Self.selectionStep(sign: sign))
+            stepSelection(.press, sign: sign)
         } else if sign < 0 {
             viewModel.skipBackward(TVTimelineScrubMath.backwardStep)
         } else {
             viewModel.skipForward(TVTimelineScrubMath.forwardStep)
         }
+    }
+
+    /// One step per click, whichever way the click arrives.
+    private func stepSelection(_ source: TVArrowClickFilter.Source, sign: Int) {
+        guard arrowClicks.counts(source, sign: sign, at: ProcessInfo.processInfo.systemUptime) else { return }
+        movePreview(by: Self.selectionStep(sign: sign))
     }
 
     private func sideArrowHeld(_ arrow: TVPressCaptureView.ArrowDirection) {
@@ -410,7 +462,7 @@ struct TVPlayerScrubber: View {
             if isHoldSeeking {
                 changeHoldRate(by: sign)
             } else if isSelecting && !swipeOwnsPreview {
-                movePreview(by: Self.selectionStep(sign: sign))
+                stepSelection(.move, sign: sign)
             }
         case .up:
             // Mid-scrub, an upward move is nearly always a drag spilling over,
@@ -513,6 +565,8 @@ struct TVPlayerScrubber: View {
     }
 
     private func movePreview(by seconds: Double) {
+        // Play/Pause may have just ended the scrub, before this view heard.
+        guard viewModel.isScrubbing else { return }
         let from = shownTime
         let to = TVTimelineScrubMath.clampedTime(from + seconds, duration: viewModel.duration)
         if to != from {

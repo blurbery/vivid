@@ -1,7 +1,7 @@
 #!/bin/bash
 # Checks the Siri Remote timeline maths the Apple TV scrubber uses: the swipe
-# deadzone and distance, the Left and Right steps and the hold-to-seek rate
-# ladder. The script keeps its old name, but circular "wheel" seeking was
+# deadzone and distance, the Left and Right steps, counting each click once and
+# the hold-to-seek rate ladder. The script keeps its old name, but circular "wheel" seeking was
 # removed so it wouldn't compete with horizontal swipes (see
 # docs/playback/README.md); swipes are what it tests now.
 set -euo pipefail
@@ -58,6 +58,29 @@ precondition(TVTimelineScrubMath.fraction(of: 900, duration: 0) == 0, "No durati
 precondition(TVTimelineScrubMath.fraction(of: 4000, duration: 3600) == 1, "Progress stops at the end")
 precondition(TVTimelineScrubMath.fraction(of: -5, duration: 3600) == 0, "Progress stops at the start")
 
+// Clicks: each entry is one report of a click, and the answer is how far the
+// preview moves in all.
+func clicks(_ reports: [(TVArrowClickFilter.Source, Int, TimeInterval)]) -> Double {
+    var filter = TVArrowClickFilter()
+    return reports.reduce(0) { moved, report in
+        guard filter.counts(report.0, sign: report.1, at: 100 + report.2) else { return moved }
+        return moved + (report.1 < 0 ? -TVTimelineScrubMath.backwardStep : TVTimelineScrubMath.forwardStep)
+    }
+}
+precondition(clicks([(.move, 1, 0), (.press, 1, 0.08)]) == 30, "One Right click reported twice moves 30 seconds, not 60")
+precondition(clicks([(.press, -1, 0), (.move, -1, 0.01)]) == -10, "One Left click reported twice moves 10 seconds, in either order")
+precondition(clicks([(.move, 1, 0), (.press, 1, 0.3)]) == 30, "A click just short of a hold still counts once")
+precondition(clicks([(.press, 1, 0)]) == 30 && clicks([(.move, 1, 0)]) == 30, "A click only one handler hears counts")
+for source in [TVArrowClickFilter.Source.press, .move] {
+    precondition(clicks((0..<6).map { (source, 1, Double($0) * 0.08) }) == 180, "Quick clicks through one handler all count")
+}
+precondition(clicks((0..<6).flatMap { [(.move, 1, Double($0) * 0.12), (.press, 1, Double($0) * 0.12 + 0.06)] }) == 180, "Quick clicks through both handlers count once each, move first")
+precondition(clicks((0..<6).flatMap { [(.press, 1, Double($0) * 0.12), (.move, 1, Double($0) * 0.12 + 0.01)] }) == 180, "Quick clicks through both handlers count once each, press first")
+precondition(clicks([(.move, 1, 0), (.move, 1, 0.1), (.press, 1, 0.12), (.press, 1, 0.2)]) == 60, "Two clicks whose reports overlap count twice")
+precondition(clicks([(.move, 1, 0), (.press, -1, 0.1)]) == 20, "Opposite clicks both count")
+precondition(clicks([(.move, 1, 0), (.press, 1, 0.6)]) == 60, "A later click isn't mistaken for the earlier one's twin")
+precondition(clicks([(.press, 1, 0), (.move, 1, 0.3)]) == 60, "A move well after a press is a new click")
+
 // Hold to seek
 precondition(TVTimelineScrubMath.autoSeekBaseStep == 2, "Each 100 ms tick seeks 2 seconds times the rate")
 precondition(TVTimelineScrubMath.autoSeekRate(from: 1, delta: 1) == 2, "Right speeds up a forward seek")
@@ -113,7 +136,7 @@ for rate in -40...40 {
         precondition(TVTimelineScrubMath.autoSeekRate(from: rate, delta: delta) == previousRate(rate, delta), "Rate ladder changed")
     }
 }
-print("Remote timeline checks passed: swipe deadzone and distance, clamping, steps, the rate ladder, and agreement with the previous maths.")
+print("Remote timeline checks passed: swipe deadzone and distance, clamping, steps, clicks counted once, the rate ladder, and agreement with the previous maths.")
 SWIFT
 } > "$wheel_tmp/check.swift"
 xcrun swiftc "$wheel_tmp/check.swift" -o "$wheel_tmp/check"

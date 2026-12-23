@@ -270,6 +270,8 @@ targets:
       # A rewind from the end of a title lands paused, on Apple TV as on
       # iPhone and iPad.
       - path: Tests/PlaybackEndSeekTests.swift
+      # Play/Pause and arrow clicks on the Siri Remote while choosing a time.
+      - path: Tests/TVChosenTimePlayTests.swift
       - path: Tests/PlayerStreamBadgesTests.swift
       # Emby and Jellyfin PlaybackInfo device limits, including Apple TV HD.
       - path: Tests/ServerDeviceProfileTests.swift

@@ -418,6 +418,7 @@ Everything else waits during a hold:
   Apple TV remembers the hold generation at selection, so a call that ends before the viewer presses Select again still cancels the automatic resume.
   Moving the playhead still commits the seek, including one outside the loaded stream.
   Leaving the Apple TV timeline without moving sends no seek.
+  Play/Pause during a selection or a hold-to-seek session is the viewer's own Play, so it ends the hold and plays from the chosen time.
 - The sleep timer is separate: it pauses and cancels autoplay as before, and never ends a hold.
 
 None of this is sent to a Prism group; see [Keeping in step](../playback/README.md#keeping-in-step).

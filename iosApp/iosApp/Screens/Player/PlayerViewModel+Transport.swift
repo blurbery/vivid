@@ -47,6 +47,9 @@ extension PlayerViewModel {
     }
 
     func togglePlayPause(revealedBy cause: PlayerControlsCause = .control) {
+        #if os(tvOS)
+        if playFromChosenTime() { return }
+        #endif
         // The engine's pause callback is the only writer of `isPlaying`, so
         // the controls can't drift from the real state on an error path.
         if isPlaying {

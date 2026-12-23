@@ -627,9 +627,11 @@ Select the timeline and swipe left or right to preview the target time.
 When the server has seek-bar previews for the file (Silo, Jellyfin and Emby), a still of the target appears above the playhead, and in the hold-to-seek panel.
 Without server previews, Vivid makes the still itself from the file's own keyframes when the file is played as stored; transcodes and a few other cases show the target time only, as does a hot device or one in Low Power Mode.
 Repeated swipes move farther through the item; Select confirms and Back cancels.
-Directional button seeking remains available.
+Play/Pause also confirms, and always plays from the chosen time, even if the film was paused when the selection began.
+It does the same in a hold-to-seek session.
+Directional button seeking remains available, and during a selection each click of Left moves the target back 10 seconds and each click of Right moves it forward 30.
 Circular clockwise/counterclockwise seeking has been removed so it does not compete with horizontal swipes.
-`scripts/ci/check-tv-remote-wheel.sh` checks the swipe deadzone and distance, the button steps and the hold-to-seek speed ladder; it keeps its old name from the circular seeking it used to test.
+`scripts/ci/check-tv-remote-wheel.sh` checks the swipe deadzone and distance, the button steps, counting each click once and the hold-to-seek speed ladder; it keeps its old name from the circular seeking it used to test.
 
 Apple TV requests the source frame rate and dynamic range through Apple’s display manager.
 Enable Match Frame Rate and Match Dynamic Range in the Apple TV system settings to allow the TV to switch modes.
