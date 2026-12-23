@@ -26,6 +26,7 @@ extension PlayerViewModel {
         preferredSubtitleTrackIndex: Int? = nil,
         startFromBeginning: Bool,
         resumePositionOverride: Double? = nil,
+        cardPosition: Double? = nil,
         prefersLastUsedVersion: Bool = false,
         movieLimit: MoviePlaybackLimit? = nil,
         offlineDownloadId: String? = nil
@@ -63,6 +64,7 @@ extension PlayerViewModel {
         )
         request.prefersLastUsedVersion = prefersLastUsedVersion
         request.movieLimit = movieLimit
+        request.cardPosition = cardPosition
         attachPlaybackQueue(to: contentId, offline: offlineDownloadId != nil, presentationID: presentationID)
         // The presentation retains its origin even after a profile change
         // or a SharePlay join invalidates the reservation.
@@ -729,6 +731,7 @@ extension PlayerViewModel {
             initialSubtitlePreferences: nil,
             startFromBeginning: request.startFromBeginning,
             resumePosition: resumePosition,
+            cardPosition: request.cardPosition,
             allowNearEndResume: allowNearEndResume,
             prefersLastUsedVersion: request.prefersLastUsedVersion,
             movieLimit: request.movieLimit,

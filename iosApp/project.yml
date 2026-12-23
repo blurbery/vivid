@@ -179,6 +179,8 @@ targets:
       # Preparing the next episode's start during Next Up, and what playback
       # does about a hot device, are shared with iPhone and iPad.
       - path: Tests/PlaybackStartPreparationTests.swift
+      # So is where a start from a Home card begins.
+      - path: Tests/HomeCardStartTests.swift
       - path: Tests/PlaybackHeatTests.swift
       - path: Tests/VividPlaybackStatsProjectionTests.swift
       # The latest-playback record is shared with iPhone and iPad.

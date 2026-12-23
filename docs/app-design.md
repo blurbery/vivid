@@ -501,6 +501,8 @@ VoiceOver pauses automatic rotation too, as on Apple TV, so a slide doesn't chan
 VoiceOver reads a slide's logo as the title's name, and marks the selected page indicator as selected.
 Each indicator takes taps across its 44-point-tall frame and half the gap on either side of it, not only the 8-point dot.
 Continue Watching has no play icon in its heading.
+On iPhone and iPad, a Home row resting at its first card stays at its start when another title takes the front, so the new first card shows.
+A row the viewer has scrolled stays where it is.
 Watched posters show a small translucent pill with a white circled tick in the top-right corner.
 Episode cards and Continue Watching movies carry one status row along the bottom of the artwork, on iPhone, iPad and Apple TV, on Home and on the detail pages' episode cards.
 One pill in the artwork's bottom-right corner shows the minutes left, which is the full runtime before the title is started.

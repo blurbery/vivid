@@ -31,6 +31,10 @@ extension PlayerViewModel {
         /// applying the profile's automatic quality preference.
         var prefersLastUsedVersion = false
         var movieLimit: MoviePlaybackLimit? = nil
+        /// The position on the Home card this start came from. Kept apart
+        /// from an explicit resume position, so repeating the request keeps
+        /// it a fallback for an item fetched without progress.
+        var cardPosition: Double? = nil
         /// A reload of the same item whose subtitle indexes carry what Auto
         /// chose, so it stays on screen. The choice stays Auto's: switching
         /// audio afterwards still runs Auto again.

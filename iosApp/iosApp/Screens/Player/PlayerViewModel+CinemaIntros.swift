@@ -113,8 +113,9 @@ extension PlayerViewModel {
             enabled: settings.cinemaIntrosEnabled,
             provider: cinemaIntroSource.provider(),
             isDownload: request.offlineDownloadId != nil,
-            // A Play from Beginning ignores any resume override.
-            resumePositionOverride: request.startFromBeginning ? nil : resumePositionOverride,
+            // A Play from Beginning ignores any resume override. A Home card
+            // showing progress still skips the lookup.
+            resumePositionOverride: request.startFromBeginning ? nil : resumePositionOverride ?? request.cardPosition,
             isShuffle: shuffleQueue != nil,
             prismActive: PrismCenter.shared.coordinator != nil || PrismCenter.shared.phase != .idle,
             airPlayActive: airPlayActive

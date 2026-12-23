@@ -21,6 +21,8 @@ struct PlayerView: View {
     /// and transcodes start at the same place.
     let startFromBeginning: Bool
     let resumePositionOverride: Double?
+    /// A Home card's position, for an item fetched without progress.
+    let cardPosition: Double?
     let prefersLastUsedVersion: Bool
     let movieLimit: MoviePlaybackLimit?
     /// Set to play a finished download offline. Loading then goes through
@@ -70,6 +72,7 @@ struct PlayerView: View {
         preferredSubtitleTrackIndex: Int? = nil,
         startFromBeginning: Bool = false,
         resumePositionOverride: Double? = nil,
+        cardPosition: Double? = nil,
         prefersLastUsedVersion: Bool = false,
         movieLimit: MoviePlaybackLimit? = nil,
         offlineDownloadId: String? = nil,
@@ -88,6 +91,7 @@ struct PlayerView: View {
         self.preferredSubtitleTrackIndex = preferredSubtitleTrackIndex
         self.startFromBeginning = startFromBeginning
         self.resumePositionOverride = resumePositionOverride
+        self.cardPosition = cardPosition
         self.prefersLastUsedVersion = prefersLastUsedVersion
         self.movieLimit = movieLimit
         self.offlineDownloadId = offlineDownloadId

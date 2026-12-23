@@ -10,6 +10,7 @@ struct HomeFeedRow: View {
 
     @State private var homeCards = TVHomeCardPreferences.shared
     @State private var scrolledItemID: String?
+    @State private var isAtStart = true
 
     init(
         section: ResolvedSection,
@@ -22,6 +23,17 @@ struct HomeFeedRow: View {
     }
 
     private var itemIDs: [String] { section.items.map(\.contentId) }
+
+    /// The card a rail holds on to when its titles change. SwiftUI keeps the
+    /// held card in place, which would hide a new first card to its left, so
+    /// a rail resting at its start holds the new first card instead. iPad
+    /// holds the middle card after a scroll, even back at the start, so the
+    /// offset counts as well as the card.
+    static func scrollTarget(current: String?, isAtStart: Bool, oldIDs: [String], ids: [String]) -> String? {
+        guard let current, ids.contains(current) else { return ids.first }
+        let restsAtStart = isAtStart || current == oldIDs.first
+        return restsAtStart && ids.first != oldIDs.first ? ids.first : current
+    }
 
     var body: some View {
         let request = HomeRowPageRequest.make(for: section)
@@ -46,6 +58,11 @@ struct HomeFeedRow: View {
             .scrollClipDisabled()
             .scrollTargetBehavior(HorizontalMediaRailLayout.targetBehavior)
             .scrollPosition(id: $scrolledItemID, anchor: HorizontalMediaRailLayout.scrollAnchor)
+            .onScrollGeometryChange(for: Bool.self) { geometry in
+                geometry.contentOffset.x <= 1 - geometry.contentInsets.leading
+            } action: { _, atStart in
+                isAtStart = atStart
+            }
         }
         .onAppear {
             let ids = itemIDs
@@ -53,10 +70,10 @@ struct HomeFeedRow: View {
                 scrolledItemID = ids.first
             }
         }
-        .onChange(of: itemIDs) { _, ids in
-            if !(scrolledItemID.map { ids.contains($0) } ?? false) {
-                scrolledItemID = ids.first
-            }
+        .onChange(of: itemIDs) { oldIDs, ids in
+            scrolledItemID = Self.scrollTarget(
+                current: scrolledItemID, isAtStart: isAtStart, oldIDs: oldIDs, ids: ids
+            )
         }
         .task(id: itemIDs) {
             guard cards.usesSeriesBackdrops else { return }
@@ -258,7 +275,7 @@ struct HomeStillCard: View {
     private func play() {
         router.presentPlayer(
             contentId: item.contentId,
-            resumePosition: item.positionSeconds,
+            cardPosition: item.positionSeconds,
             prefersLastUsedVersion: opensResumeContext,
             posterURL: item.posterUrl,
             backdropURL: item.backdropUrl,

@@ -156,6 +156,7 @@ extension AppRouter.PlayerPresentation {
             subtitleTrackIndex: subtitleTrackIndex,
             startFromBeginning: startFromBeginning,
             resumePosition: resumePosition,
+            cardPosition: cardPosition,
             prefersLastUsedVersion: prefersLastUsedVersion,
             movieLimit: movieLimit,
             returnToContentId: returnToContentId,

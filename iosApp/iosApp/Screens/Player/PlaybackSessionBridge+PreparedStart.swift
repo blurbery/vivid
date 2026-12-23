@@ -19,6 +19,8 @@ extension PlaybackSessionBridge {
         var initialSubtitlePreferences: InitialProtocolV3SubtitlePreferences?
         var startFromBeginning: Bool
         var resumePosition: Double?
+        /// A Home card's position, used only when the item carries no progress.
+        var cardPosition: Double? = nil
         var allowNearEndResume = false
         var prefersLastUsedVersion = false
         var movieLimit: MoviePlaybackLimit? = nil
@@ -39,6 +41,17 @@ extension PlaybackSessionBridge {
             case .silo(let detail): detail
             case .emby(let metadata): metadata.detail
             case .jellyfin(let metadata): metadata.detail
+            }
+        }
+
+        /// Whether the server said where this viewer is, a position of zero
+        /// included. Silo leaves the block out without progress. Emby and
+        /// Jellyfin details always have one, so theirs is read from the item.
+        var carriesProgress: Bool {
+            switch self {
+            case .silo(let detail): detail.userData != nil
+            case .emby(let metadata): metadata.raw["UserData"] is [String: Any]
+            case .jellyfin(let metadata): metadata.raw["UserData"] is [String: Any]
             }
         }
     }

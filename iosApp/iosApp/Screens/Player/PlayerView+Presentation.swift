@@ -53,6 +53,7 @@ extension PlayerView {
             preferredSubtitleTrackIndex: preferredSubtitleTrackIndex,
             startFromBeginning: startFromBeginning,
             resumePositionOverride: resumePositionOverride,
+            cardPosition: cardPosition,
             prefersLastUsedVersion: prefersLastUsedVersion,
             movieLimit: movieLimit,
             offlineDownloadId: offlineDownloadId
