@@ -1593,6 +1593,7 @@ See the [Silo core](cores/silo.md) for the details.
 
 Naming a missing episode in Next Up is v2 only on Silo too.
 The player reads `GET /api/v2/capabilities/unavailable-episodes`, then `GET /api/v2/catalog/items/{season}/unavailable-episodes` when Next Up may have passed over an episode; see [Missing episodes in Next Up](cores/silo.md#missing-episodes-in-next-up).
+The series, season and episode pages read the same two routes for the chosen season's episodes still to air; see [Upcoming episodes in a season](cores/silo.md#upcoming-episodes-in-a-season).
 Emby and Jellyfin list missing episodes with the others, so they get no extra request.
 
 The compatibility work follows the Silo v2 contract deployed from `dd8c474b40d1cc485bf37d3117f7c148a891d4a6`.
