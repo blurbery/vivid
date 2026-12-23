@@ -60,7 +60,11 @@ struct LongIDListRequest: Sendable {
                 return Self.page(rows, offset: offset, limit: limit)
             }
             do {
-                return try await fetch(query)
+                let reply = try await fetch(query)
+                // A refresh starts again, so its later pages mustn't come
+                // from an older merge.
+                if offset == 0 { await listings.forget(key) }
+                return reply
             } catch HTTPError.http(statusCode: 414, body: _) {
                 // Something on the way accepts less than the server does.
             }
@@ -318,6 +322,10 @@ actor LongIDListings {
     func rows(for key: Key, now: Date = Date()) -> [Data]? {
         listings.removeAll { $0.expires <= now }
         return listings.first { $0.key == key }?.rows
+    }
+
+    func forget(_ key: Key) {
+        listings.removeAll { $0.key == key }
     }
 
     /// The saved listing for a later page, otherwise a new one from `load`.

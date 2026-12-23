@@ -362,6 +362,41 @@ final class LongWatchlistTests: XCTestCase {
         XCTAssertEqual(kept, [Data("new".utf8)])
     }
 
+    /// A proxy can take the first page's address and refuse a later page's,
+    /// which is a little longer.
+    func testARefreshReadInOnePieceDropsTheOlderMerge() async throws {
+        actor Asked {
+            private(set) var count = 0
+            func add() { count += 1 }
+        }
+        let asked = Asked()
+        let ids = (0..<200).map { String(format: "%032x", $0) }
+        func request(offset: Int) -> LongIDListRequest {
+            LongIDListRequest(
+                query: ["Ids": ids.joined(separator: ","), "SortBy": "SortName", "StartIndex": String(offset), "Limit": "100"],
+                identity: nil, sortFields: ["SortName": .init(property: "SortName", kind: .name)],
+                unsupportedSort: JellyfinError.unsupportedFeature, invalidResponse: JellyfinError.invalidResponse,
+                url: { try JellyfinConnection.url(serverURL: "https://media.example.test", path: "/Items", query: $0) },
+                fetch: { query in
+                    await asked.add()
+                    guard query["StartIndex"] == "0" else { throw HTTPError.http(statusCode: 414, body: nil) }
+                    let rows = (query["Ids"] ?? "").split(separator: ",").map { #"{"Id":"\#($0)","SortName":"\#($0)"}"# }
+                    return Data("{\"Items\":[\(rows.joined(separator: ","))],\"TotalRecordCount\":\(rows.count)}".utf8)
+                }
+            )
+        }
+        let listings = LongIDListings()
+        _ = try await request(offset: 100).page(listings: listings)
+        let merged = await asked.count
+        _ = try await request(offset: 100).page(listings: listings)
+        let reused = await asked.count
+        XCTAssertEqual(reused, merged)
+        _ = try await request(offset: 0).page(listings: listings)
+        _ = try await request(offset: 100).page(listings: listings)
+        let refreshed = await asked.count
+        XCTAssertEqual(refreshed, merged * 2 + 1, "the later page is read again after the refresh")
+    }
+
     func testBatchesAreAskedForAFewAtATime() async throws {
         actor Gauge {
             private(set) var highest = 0

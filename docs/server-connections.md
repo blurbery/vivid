@@ -1103,6 +1103,7 @@ Vivid reads a watchlist from Emby or Jellyfin by sending its item IDs in the add
 [LongIDListRequest](../iosApp/iosApp/Networking/LongIDListRequest.swift) sends a list that fits in one request line of 8,192 bytes as it is.
 That is Kestrel's and nginx's default limit, and about 240 Jellyfin IDs or 1,000 Emby ones, depending on the filters and any base path.
 A longer list, or one a proxy refuses with 414, is read in batches of about 4,096 bytes, at most three at a time, each with the same filters.
+A search can't be read that way, because the server orders it by how well each title matches, so it reports as unsupported.
 Vivid then removes repeats, sorts the titles and pages them on the device, so the pages and the total match what one request would give.
 If any batch fails, or returns fewer titles than it counted, the whole read fails, because tracker sync takes a missing title as removed.
 
