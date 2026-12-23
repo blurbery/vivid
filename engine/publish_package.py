@@ -25,7 +25,9 @@ untracked files before writing anything):
    target links exactly the run commit's engine/config/app-link.txt, the
    dynamic SiloDirect product, which carries VDC and is not part of
    LucidEngine, and one binary target per zip at this release's download
-   URL), README.md, NOTICE, LICENSE (the package's own files,
+   URL), docs/components.md, the marked release block of README.md (the
+   rest of README.md and docs/ is written by hand in the package
+   repository and left alone), NOTICE, LICENSE (the package's own files,
    LGPL-2.1-or-later) and LICENSES/ (each library's licence texts, taken
    from the pinned upstream archives and Go modules, which are downloaded
    and checked through lucid.py's download function);
@@ -101,7 +103,7 @@ LIBRARIES = (
      "home": "https://github.com/mpv-player/mpv",
      "licence": "LGPL-2.1-or-later (built with -Dgpl=false)",
      "texts": ("mpv/LICENSE.LGPL", "mpv/Copyright")},
-    {"pin": "ffmpeg", "name": "FFmpeg", "version": "n8.0.1",
+    {"pin": "ffmpeg", "name": "FFmpeg", "version": "n8.0.4",
      "home": "https://github.com/FFmpeg/FFmpeg",
      "licence": "LGPL-2.1-or-later (built without --enable-gpl, --enable-version3 or OpenSSL; "
                 "TLS through Apple's Secure Transport)",
@@ -117,11 +119,11 @@ LIBRARIES = (
      "short": "libdovi (`dolby_vision` crate)", "version": "3.3.2 (tag libdovi-3.3.2)",
      "home": "https://github.com/quietvoid/dovi_tool", "subfolder": "dolby_vision",
      "licence": "MIT", "texts": ("libdovi/LICENSE",)},
-    {"pin": "freetype", "name": "FreeType", "version": "2.12.1 (tag VER-2-12-1)",
+    {"pin": "freetype", "name": "FreeType", "version": "2.14.3 (tag VER-2-14-3)",
      "home": "https://github.com/freetype/freetype",
      "licence": "FTL (FreeType is FTL OR GPL-2.0-or-later; FTL is used)",
      "texts": ("FreeType/LICENSE.TXT", "FreeType/FTL.TXT"),
-     "notes": ("Portions of this software are copyright (c) 2022 The FreeType Project",
+     "notes": ("Portions of this software are copyright (c) 2026 The FreeType Project",
                "(www.freetype.org). All rights reserved.")},
     {"pin": "fribidi", "name": "GNU FriBidi", "version": "1.0.12 (tag v1.0.12)",
      "home": "https://github.com/fribidi/fribidi", "licence": "LGPL-2.1-or-later",
@@ -248,14 +250,15 @@ VIVID_LICENCE_FILES = ("LICENSE", "LICENSE-APPLE-EXCEPTION")
 # libass 0001 and 0002 are unchanged upstream changes.
 PATCH_LICENCES = {"mpv": "LGPL-2.1-or-later", "ffmpeg": "LGPL-2.1-or-later", "libass": "ISC",
                   "libdovi": "MIT", "uavs3d": "BSD-3-Clause"}
-UPSTREAM_PATCHES = {("mpv", "0001"), ("libass", "0001"), ("libass", "0002")}
+UPSTREAM_PATCHES = {("mpv", "0001"), ("ffmpeg", "0003"), ("ffmpeg", "0004"),
+                     ("libass", "0001"), ("libass", "0002")}
 
 PACKAGE_LICENCE_HEADER = """\
 Lucid Engine Swift package
 ==========================
 
 The files of this repository that are not third-party (Package.swift, the
-Sources folder, README.md and NOTICE) are copyright blurbery and are
+Sources, docs and Examples folders, README.md and NOTICE) are copyright blurbery and are
 licensed under the GNU Lesser General Public License, version 2.1 or (at
 your option) any later version (LGPL-2.1-or-later). The text of version 2.1
 follows.
@@ -277,7 +280,7 @@ SHIM_SOURCE = """\
 // This target only carries VDC.framework, the Silo direct-connection engine,
 // into the SiloDirect product: SwiftPM offers a binary target to an app only
 // through a target of the package. It has no code. Do not link the product:
-// copy VDC.framework into the app and load it with dlopen (see README.md).
+// copy VDC.framework into the app and load it with dlopen (see docs/components.md).
 """
 
 # Set by --local-artefact: the pins, link list and patch series come from the
@@ -617,7 +620,7 @@ SILO_DIRECT_TARGETS = """
 /// The Silo direct-connection engine: VDC, a dynamic framework that is not
 /// part of LucidEngine. Do not link the SiloDirect product. Copy
 /// VDC.framework into the app, sign it, and load it with dlopen when the
-/// feature is first used (see README.md). SwiftPM offers a binary target to
+/// feature is first used (see docs/components.md). SwiftPM offers a binary target to
 /// an app only through a target of the package, so SiloDirectShim, which has
 /// no code, carries it.
 let siloDirect: [Target] = [
@@ -733,7 +736,7 @@ def wrapped(text: str, indent: str = "  ", more: str = "    ") -> list[str]:
 
 
 def silo_direct_readme(vdc: dict, tree: str, blob: str) -> str:
-    """The README's section on the SiloDirect product."""
+    """The components page's section on the SiloDirect product."""
     rows = []
     for m in go_modules(vdc):
         source = f"`{m['source_module']}` {m['source_version']}" if m["replaced"] else m["version"]
@@ -761,7 +764,35 @@ The wrapper itself is Vivid's own code, under Vivid's licence (GPL-3.0-only with
 """
 
 
-def readme(version: str, run: dict, run_id: int, pins, sums: dict[str, str], vdc: dict) -> str:
+RELEASE_BEGIN = "<!-- BEGIN GENERATED: release -->"
+RELEASE_END = "<!-- END GENERATED: release -->"
+
+
+def release_block(version: str, run: dict) -> str:
+    """README.md's install line and build commit, between the markers."""
+    sha = run["headSha"]
+    return f"""{RELEASE_BEGIN}
+The current release is **{version}**:
+
+```swift
+.package(url: "https://github.com/blurbery/lucid-engine", exact: "{version}")
+```
+
+It is built from [`blurbery/vivid` at `{sha[:7]}`](https://github.com/blurbery/vivid/tree/{sha}/engine).
+{RELEASE_END}"""
+
+
+def with_release_block(text: str, block: str) -> str:
+    """README.md with its release block replaced and every other byte kept."""
+    begin, end = text.find(RELEASE_BEGIN), text.find(RELEASE_END)
+    if (text.count(RELEASE_BEGIN), text.count(RELEASE_END)) != (1, 1) or end < begin:
+        raise Failure(f"README.md must have {RELEASE_BEGIN} and {RELEASE_END} once each, in that order")
+    return text[:begin] + block + text[end + len(RELEASE_END):]
+
+
+def components(version: str, run: dict, run_id: int, pins, sums: dict[str, str], vdc: dict) -> str:
+    """docs/components.md, or, in a local package, its README.md."""
+    root = "" if LOCAL_TREE else "../"
     # A local package reads Vivid's licence texts from the working tree.
     vivid_source = "the working tree it was prepared from" if LOCAL_TREE else "Vivid's repository at the build commit"
     sha, short = run["headSha"], run["headSha"][:7]
@@ -780,21 +811,13 @@ def readme(version: str, run: dict, run_id: int, pins, sums: dict[str, str], vdc
                     f"{lib.get('table_licence', lib['licence'].split(' (')[0])} | {patches} |")
     where = f"in GitHub Actions run [{run_id}]({run['url']})" if run_id else \
         "packaged on a developer's machine: a local package, not a release"
-    return f"""# Lucid Engine
+    return f"""# Lucid Engine components
 
-Lucid Engine is the media engine of [Vivid](https://github.com/blurbery/vivid), an Apple media client by blurbery. This repository serves it as a Swift package: libmpv, FFmpeg and every library they use, as static xcframeworks for iOS and tvOS, all built from upstream source by Vivid's own pipeline.
-
-## Using it
-
-```swift
-.package(url: "https://github.com/blurbery/lucid-engine", revision: "<commit of a release tag>")
-```
-
-Add the `LucidEngine` product to the app target and import the frameworks by name, for example `import Libmpv`. The product also links the system frameworks and libraries the engine needs (Vivid's [`engine/config/app-link.txt`]({blob}/engine/config/app-link.txt)). The package's second product, `SiloDirect`, is not part of it and is used differently: see [Silo direct engine](#silo-direct-engine-silodirect).
+What this release contains and how it was built. `engine/publish_package.py` in [`blurbery/vivid`](https://github.com/blurbery/vivid) writes this page for each release, so don't edit it by hand.
 
 - Slices: `ios-arm64`, `ios-arm64-simulator`, `tvos-arm64` and `tvos-arm64-simulator`. There are no x86_64 simulator, arm64e or macOS slices, so the package supports only these four.
-- Platforms: iOS 14 and tvOS 14. Each library keeps its own deployment target, as before: 14.0 for libmpv, FFmpeg, libass, dav1d, libdovi and libplacebo, 13.0 for FreeType, FriBidi, HarfBuzz, libunibreak and uchardet (14.0 on the simulators), and 15.0 for uavs3d. Vivid's apps target iOS 18 and tvOS 26.
-- The `Libavutil` module does not import, because its module map includes FFmpeg's hardware headers for other platforms (AMF, DRM, MediaCodec and OpenHarmony). Its functions still link.
+- Platforms: the package declares iOS 14 and tvOS 14, but the `avfoundation` video output needs iOS 17 or tvOS 17. Each library keeps its own deployment target: 14.0 for libmpv, FFmpeg, libass, dav1d, libdovi and libplacebo, 13.0 for FreeType, FriBidi, HarfBuzz, libunibreak and uchardet (14.0 on the simulators), and 15.0 for uavs3d. Vivid's apps target iOS 18 and tvOS 26.
+- The `LucidEngine` product links the system frameworks and libraries the engine needs, from Vivid's [`engine/config/app-link.txt`]({blob}/engine/config/app-link.txt).
 
 ## Release {version}
 
@@ -804,7 +827,7 @@ Built by Vivid's pipeline from [`blurbery/vivid` at `{short}`]({tree}/engine) (`
 | --- | --- | --- | --- | --- | --- |
 {chr(10).join(rows)}
 
-The patch series are in [`engine/patches`]({tree}/engine/patches). Vivid's own patches are licensed like the library they patch: LGPL-2.1-or-later for mpv and FFmpeg, ISC for libass, MIT for libdovi and BSD-3-Clause for uavs3d. mpv `0001` and libass `0001` and `0002` are upstream changes, unchanged, with their upstream attribution. FFmpeg uses Apple's Secure Transport for TLS; there is no OpenSSL.
+The patch series are in [`engine/patches`]({tree}/engine/patches). Vivid's own patches are licensed like the library they patch: LGPL-2.1-or-later for mpv and FFmpeg, ISC for libass, MIT for libdovi and BSD-3-Clause for uavs3d. mpv `0001`, FFmpeg `0003` and `0004` and libass `0001` and `0002` are upstream changes, unchanged, with their upstream attribution. FFmpeg uses Apple's Secure Transport for TLS; there is no OpenSSL.
 
 {silo_direct_readme(vdc, tree, blob)}## Rebuilding
 
@@ -812,7 +835,7 @@ The build runs in Vivid's [Lucid Engine build workflow]({blob}/.github/workflows
 
 ## Licences
 
-Each library keeps its own licence. [`NOTICE`](NOTICE) lists every library with its version, upstream commit and licence, including the code the libraries contain from other projects and every Go module linked into `VDC`. The licence texts are in [`LICENSES`](LICENSES): each library's from its upstream source at the listed commit, each Go module's from its module zip at the listed version (checked against `go.sum`), Go's own from the pinned toolchain and Vivid's from {vivid_source}. This repository's own files (`Package.swift`, `Sources`, this README and `NOTICE`) are licensed under LGPL-2.1-or-later; see [`LICENSE`](LICENSE).
+Each library keeps its own licence. [`NOTICE`]({root}NOTICE) lists every library with its version, upstream commit and licence, including the code the libraries contain from other projects and every Go module linked into `VDC`. The licence texts are in [`LICENSES`]({root}LICENSES): each library's from its upstream source at the listed commit, each Go module's from its module zip at the listed version (checked against `go.sum`), Go's own from the pinned toolchain and Vivid's from {vivid_source}. This repository's own files (`Package.swift`, `Sources`, the README, docs, examples and `NOTICE`) are licensed under LGPL-2.1-or-later; see [`LICENSE`]({root}LICENSE).
 
 Maintainer: blurbery.
 """
@@ -1110,6 +1133,9 @@ def main(argv=None) -> int:
             check_clean(package)
             run = check_run(args.run, args.repo, args.branch)
             sha, run_id = run["headSha"], args.run
+            # Before anything is written, so a missing marker changes nothing.
+            front_page = with_release_block((package / "README.md").read_text(),
+                                            release_block(args.version, run))
             work = args.work.resolve()
             if work.exists():
                 shutil.rmtree(work)
@@ -1129,13 +1155,21 @@ def main(argv=None) -> int:
         (package / "Sources" / "SiloDirectShim" / "SiloDirectShim.swift").write_text(SHIM_SOURCE)
         (package / "Package.swift").write_text(
             package_swift(args.version, sha, release, sums, link, local))
-        (package / "README.md").write_text(readme(args.version, run, run_id, pins, sums, vdc))
+        page = components(args.version, run, run_id, pins, sums, vdc)
+        if local:
+            (package / "README.md").write_text(page)
+        else:
+            (package / "README.md").write_text(front_page)
+            (package / "docs").mkdir(exist_ok=True)
+            (package / "docs" / "components.md").write_text(page)
         (package / "NOTICE").write_text(notice(args.version, run, pins, vdc))
         check_manifest(package, release, sums, link, local)
 
         generated = [package / n for n in ("Package.swift", "README.md", "NOTICE", "LICENSE")]
         generated += [package / "Sources" / "LucidEngine" / "LucidEngine.swift",
                       package / "Sources" / "SiloDirectShim" / "SiloDirectShim.swift"]
+        if not local:
+            generated.append(package / "docs" / "components.md")
         licences = [package / "LICENSES" / r for r in written]
         if local:
             scan_private(generated + licences, generated)
@@ -1167,12 +1201,16 @@ def main(argv=None) -> int:
         for name in sorted(sums):
             log(f"| {name}.xcframework.zip | {sums[name]} |")
         log("\nReview the changes, then, from the package checkout:\n")
-        log("  git add Package.swift README.md NOTICE LICENSE LICENSES Sources")
+        log("  git add Package.swift README.md docs/components.md NOTICE LICENSE LICENSES Sources")
         log(f"  git commit -m 'feat: serve Lucid Engine {args.version} as a Swift package'")
         log("  git push origin main")
         log(f"  gh release create {tag} --repo {args.package_repo} --target \"$(git rev-parse HEAD)\" "
             f"--title {args.version} --notes-file .build/release-notes-{tag}.md "
             f".build/release-{tag}/*")
+        log("\nThe release must also carry the LGPL libraries' source, which this tool does not make: "
+            "the pinned FFmpeg, mpv, FriBidi, libplacebo and uchardet archives as this run's pins.ini "
+            "names them (never copied from an earlier release), Vivid's pipeline from the run's "
+            "commit, and SOURCE-SHA256SUMS. Also bring the package's docs/ up to date.")
         log("\nAdd --prerelease for a prerelease version. Afterwards, download two assets back with "
             "gh release download and compare them with SHA256SUMS, and resolve the package once "
             "from a scratch consumer.")

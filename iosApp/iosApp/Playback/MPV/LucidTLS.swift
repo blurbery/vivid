@@ -29,9 +29,9 @@ enum LucidTLS {
 }
 
 /// FFmpeg's `const char *avformat_configuration(void)`, the configure flags
-/// libavformat was built with. `import Libavformat` can't be used: the
-/// packaged Libavutil module includes `hwcontext_amf.h`, which needs AMD's
-/// AMF SDK headers, so the module fails to build. A function with no
+/// libavformat was built with. Lucid Engine 0.5.0 and earlier couldn't be
+/// used with `import Libavformat`, because the Libavutil module included
+/// headers for other platforms. A function with no
 /// arguments that returns a pointer is called the same way from Swift and C
 /// on arm64 and x86_64, so this declaration links straight to FFmpeg's.
 @_silgen_name("avformat_configuration")

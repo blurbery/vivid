@@ -1,15 +1,15 @@
 Component: FFmpeg (libavcodec, libavdevice, libavfilter, libavformat, libavutil, libswresample, libswscale)
-Version: 8.0.1 (tag n8.0.1, commit 894da5ca7d742e4429ffb2af534fcda0103ef593)
-Source: https://github.com/FFmpeg/FFmpeg/tree/894da5ca7d742e4429ffb2af534fcda0103ef593
+Version: 8.0.4 (tag n8.0.4, commit 254f19d922331abe208bd4f0b7df0fb0d493fd4a)
+Source: https://github.com/FFmpeg/FFmpeg/tree/254f19d922331abe208bd4f0b7df0fb0d493fd4a
 SPDX: LGPL-2.1-or-later (built without --enable-gpl, --enable-version3 or OpenSSL)
-Note: Built from upstream source by Vivid's engine pipeline for Lucid Engine 0.5.0, with Vivid's engine patches (LGPL-2.1-or-later). Pipeline and patches: https://github.com/blurbery/vivid/tree/35097c8f5816220979f849d7f0ef1350c3a76504/engine
+Note: Built from upstream source by Vivid's engine pipeline for Lucid Engine 0.5.1, with Vivid's engine patches (LGPL-2.1-or-later; patches 0003 and 0004 are unchanged upstream FFmpeg commits). Pipeline and patches: https://github.com/blurbery/vivid/tree/d1a708aa6a369bebd456a56cc04333aec17da7db/engine
 Note: HTTPS uses Apple's Secure Transport; no OpenSSL is included.
 Note: LICENSE.md requires executables that include the IJG-derived DCT files to state in their documentation: this software is based in part on the work of the Independent JPEG Group. The three IJG notices follow the LGPL text.
 ================================================================================
 
 --------------------------------------------------------------------------------
 File: LICENSE.md
-https://github.com/FFmpeg/FFmpeg/blob/894da5ca7d742e4429ffb2af534fcda0103ef593/LICENSE.md
+https://github.com/FFmpeg/FFmpeg/blob/254f19d922331abe208bd4f0b7df0fb0d493fd4a/LICENSE.md
 --------------------------------------------------------------------------------
 
 # License
@@ -142,7 +142,7 @@ compatible with the LGPL.
 
 --------------------------------------------------------------------------------
 File: COPYING.LGPLv2.1
-https://github.com/FFmpeg/FFmpeg/blob/894da5ca7d742e4429ffb2af534fcda0103ef593/COPYING.LGPLv2.1
+https://github.com/FFmpeg/FFmpeg/blob/254f19d922331abe208bd4f0b7df0fb0d493fd4a/COPYING.LGPLv2.1
 --------------------------------------------------------------------------------
 
                   GNU LESSER GENERAL PUBLIC LICENSE
@@ -650,7 +650,7 @@ That's all there is to it!
 
 --------------------------------------------------------------------------------
 File: libavcodec/jfdctfst.c, IJG notice (lines 2-37, verbatim)
-https://github.com/FFmpeg/FFmpeg/blob/894da5ca7d742e4429ffb2af534fcda0103ef593/libavcodec/jfdctfst.c
+https://github.com/FFmpeg/FFmpeg/blob/254f19d922331abe208bd4f0b7df0fb0d493fd4a/libavcodec/jfdctfst.c
 --------------------------------------------------------------------------------
 
  * This file is part of the Independent JPEG Group's software.
@@ -692,7 +692,7 @@ https://github.com/FFmpeg/FFmpeg/blob/894da5ca7d742e4429ffb2af534fcda0103ef593/l
 
 --------------------------------------------------------------------------------
 File: libavcodec/jfdctint_template.c, IJG notice (lines 2-37, verbatim)
-https://github.com/FFmpeg/FFmpeg/blob/894da5ca7d742e4429ffb2af534fcda0103ef593/libavcodec/jfdctint_template.c
+https://github.com/FFmpeg/FFmpeg/blob/254f19d922331abe208bd4f0b7df0fb0d493fd4a/libavcodec/jfdctint_template.c
 --------------------------------------------------------------------------------
 
  * This file is part of the Independent JPEG Group's software.
@@ -734,7 +734,7 @@ https://github.com/FFmpeg/FFmpeg/blob/894da5ca7d742e4429ffb2af534fcda0103ef593/l
 
 --------------------------------------------------------------------------------
 File: libavcodec/jrevdct.c, IJG notice (lines 2-37, verbatim)
-https://github.com/FFmpeg/FFmpeg/blob/894da5ca7d742e4429ffb2af534fcda0103ef593/libavcodec/jrevdct.c
+https://github.com/FFmpeg/FFmpeg/blob/254f19d922331abe208bd4f0b7df0fb0d493fd4a/libavcodec/jrevdct.c
 --------------------------------------------------------------------------------
 
  * This file is part of the Independent JPEG Group's software.

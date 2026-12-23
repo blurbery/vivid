@@ -1,14 +1,14 @@
 Component: FreeType
-Version: 2.12.1 (tag VER-2-12-1, commit e8ebfe988b5f57bfb9a3ecb13c70d9791bce9ecf), built from upstream source by Vivid's engine pipeline for Lucid Engine 0.5.0
-Source: https://github.com/freetype/freetype/tree/e8ebfe988b5f57bfb9a3ecb13c70d9791bce9ecf
+Version: 2.14.3 (tag VER-2-14-3, commit 0a0221a1347e2f1e07c395263540026e9a0aa7c7), built from upstream source by Vivid's engine pipeline for Lucid Engine 0.5.1
+Source: https://github.com/freetype/freetype/tree/0a0221a1347e2f1e07c395263540026e9a0aa7c7
 SPDX: FTL (FreeType is FTL OR GPL-2.0-or-later; FTL elected). Bundled BDF/PCF drivers and fthash.c are MIT-style (X11).
-Note: FTL section 2 requires binary distributions to state in their documentation that the software is based in part on the work of the FreeType Team. FTL's preferred credit text (Introduction), with <year> = 2022 for FreeType 2.12.1: Portions of this software are copyright (c) 2022 The FreeType Project (www.freetype.org). All rights reserved.
-Note: Built with -Dzlib=system, so it uses the system zlib.
+Note: FTL section 2 requires binary distributions to state in their documentation that the software is based in part on the work of the FreeType Team. FTL's preferred credit text (Introduction), with <year> = 2026 for FreeType 2.14.3: Portions of this software are copyright (c) 2026 The FreeType Project (www.freetype.org). All rights reserved.
+Note: Built with -Dzlib=system, so it uses the system zlib, and with -Dharfbuzz=disabled, which leaves out the HarfBuzz code LICENSE.TXT mentions.
 ================================================================================
 
 --------------------------------------------------------------------------------
 File: LICENSE.TXT
-https://github.com/freetype/freetype/blob/e8ebfe988b5f57bfb9a3ecb13c70d9791bce9ecf/LICENSE.TXT
+https://github.com/freetype/freetype/blob/0a0221a1347e2f1e07c395263540026e9a0aa7c7/LICENSE.TXT
 --------------------------------------------------------------------------------
 
 FREETYPE LICENSES
@@ -42,11 +42,16 @@ The contributed  BDF and PCF  drivers come  with a license  similar to
 that  of the  X Window  System.   It is  compatible to  the above  two
 licenses (see files `src/bdf/README`  and `src/pcf/README`).  The same
 holds   for   the   source    code   files   `src/base/fthash.c`   and
-`include/freetype/internal/fthash.h`; they wer part  of the BDF driver
+`include/freetype/internal/fthash.h`; they were part of the BDF driver
 in earlier FreeType versions.
 
 The gzip  module uses the  zlib license (see  `src/gzip/zlib.h`) which
 too is compatible to the above two licenses.
+
+The   files   `src/autofit/ft-hb-ft.c`,   `src/autofit/ft-hb-decls.h`,
+`src/autofit/ft-hb-types.h`,     and    `src/autofit/hb-script-list.h`
+contain code taken (almost) verbatim  from the HarfBuzz library, which
+uses the 'Old MIT' license compatible to the above two licenses.
 
 The  MD5 checksum  support  (only used  for  debugging in  development
 builds) is in the public domain.
@@ -56,7 +61,7 @@ builds) is in the public domain.
 
 --------------------------------------------------------------------------------
 File: docs/FTL.TXT
-https://github.com/freetype/freetype/blob/e8ebfe988b5f57bfb9a3ecb13c70d9791bce9ecf/docs/FTL.TXT
+https://github.com/freetype/freetype/blob/0a0221a1347e2f1e07c395263540026e9a0aa7c7/docs/FTL.TXT
 --------------------------------------------------------------------------------
 
                     The FreeType Project LICENSE
@@ -110,7 +115,7 @@ Introduction
 
    """
     Portions of this software are copyright © <year> The FreeType
-    Project (www.freetype.org).  All rights reserved.
+    Project (https://freetype.org).  All rights reserved.
    """
 
   Please replace <year> with the value from the FreeType version you
@@ -224,14 +229,14 @@ Legal Terms
 
   Our home page can be found at
 
-    https://www.freetype.org
+    https://freetype.org
 
 
 --- end of FTL.TXT ---
 
 --------------------------------------------------------------------------------
 File: src/bdf/README, License section (lines 99-144, verbatim)
-https://github.com/freetype/freetype/blob/e8ebfe988b5f57bfb9a3ecb13c70d9791bce9ecf/src/bdf/README
+https://github.com/freetype/freetype/blob/0a0221a1347e2f1e07c395263540026e9a0aa7c7/src/bdf/README
 --------------------------------------------------------------------------------
 
 License
@@ -283,7 +288,7 @@ THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 --------------------------------------------------------------------------------
 File: src/pcf/README, License section (lines 66-88, verbatim)
-https://github.com/freetype/freetype/blob/e8ebfe988b5f57bfb9a3ecb13c70d9791bce9ecf/src/pcf/README
+https://github.com/freetype/freetype/blob/0a0221a1347e2f1e07c395263540026e9a0aa7c7/src/pcf/README
 --------------------------------------------------------------------------------
 
 License
@@ -312,7 +317,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 --------------------------------------------------------------------------------
 File: src/base/fthash.c, licence header (lines 9-31, verbatim)
-https://github.com/freetype/freetype/blob/e8ebfe988b5f57bfb9a3ecb13c70d9791bce9ecf/src/base/fthash.c
+https://github.com/freetype/freetype/blob/0a0221a1347e2f1e07c395263540026e9a0aa7c7/src/base/fthash.c
 --------------------------------------------------------------------------------
 
 /*

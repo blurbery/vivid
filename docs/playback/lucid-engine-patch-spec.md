@@ -31,7 +31,7 @@ Contents:
 
 ### 1.1 What this document covers
 
-Lucid Engine is libmpv 0.41.0 with FFmpeg n8.0.1 for iPhone, iPad and Apple TV.
+Lucid Engine is libmpv 0.41.0 with FFmpeg n8.0.4 for iPhone, iPad and Apple TV.
 The engine Vivid ships today comes from the previous third-party package, at the revision Vivid's app pins on `main`.
 Its engine carries that package's own GPL-3.0 Apple patch series, plus three Vivid patches on top, and it links the previous third-party build of the libraries listed in 8.3.
 
@@ -54,10 +54,10 @@ Section 13 adds the libass series and the libraries the pipeline now also builds
 | Item | Value |
 | --- | --- |
 | mpv | Upstream tag `v0.41.0`, commit `41f6a645068483470267271e1d09966ca3b9f413` |
-| FFmpeg | Upstream tag `n8.0.1`, commit `894da5ca7d742e4429ffb2af534fcda0103ef593` |
+| FFmpeg | Upstream tag `n8.0.4`, commit `254f19d922331abe208bd4f0b7df0fb0d493fd4a` (`n8.0.1` up to release `0.5.0`) |
 | libass | Upstream tag `0.17.5`, commit `4a05d8127f525943ebf45fdc6497c9e665947f0d`, built with upstream libass commit `057a5334`, upstream libass pull request #951 at `f96a521` and Vivid's own patch `0010` (13.4) |
 | dav1d | Upstream tag `1.5.3`, commit `b546257f770768b2c88258c533da38b91a06f737`, built unpatched |
-| FreeType, FriBidi, HarfBuzz, libunibreak, libplacebo, Little CMS (lcms2), MoltenVK, shaderc, uavs3d, libbluray, uchardet | 2.12.1, 1.0.12, 8.1.1, 6.1, 7.351.0, 2.17, 1.4.1, 2025.5, 1.2, 1.4.0 and 0.0.8, today's versions. Vivid's pipeline now builds all eleven from upstream source with today's options, in place of the previous third-party build of these libraries; only libbluray and uavs3d carry patches, both Vivid's own (13.5) |
+| FreeType, FriBidi, HarfBuzz, libunibreak, libplacebo, Little CMS (lcms2), MoltenVK, shaderc, uavs3d, libbluray, uchardet | 2.14.3 (2.12.1 up to release `0.5.0`), 1.0.12, 8.1.1, 6.1, 7.351.0, 2.17, 1.4.1, 2025.5, 1.2, 1.4.0 and 0.0.8. Vivid's pipeline now builds all eleven from upstream source with today's options, in place of the previous third-party build of these libraries; only libbluray and uavs3d carry patches, both Vivid's own (13.5) |
 | libdovi | `dolby_vision` crate 3.3.2 (tag `libdovi-3.3.2` of `quietvoid/dovi_tool`, MIT). Vivid's pipeline now builds it from source with Vivid's own patch, in place of the prebuilt it used to pin (5.13, 8.3, 12.6) |
 | Build | Vivid's pipeline: `engine/lucid.py`, `engine/pins.ini`, `engine/patches/<library>/series`, `.github/workflows/lucid-engine.yml`; Xcode 26.6; minimum OS 14.0 for Vivid's own libraries, while the eleven libraries above keep today's per-library minimum OS (13.5); four arm64 slices (2.11) |
 | Target behaviour | The engine in Vivid device builds today: upstream plus the third-party common and Apple series plus Vivid's three old patches. blurbery describes playback as perfect, so any observable difference not listed in section 7, 12 or 13 is a regression. |
@@ -85,7 +85,7 @@ Upstream behaviour that this document does not mention must stay exactly as upst
 | `docs/playback/player-bridge-spec.md` | The bridge side of the same contract (sections 6.3, 6.18, 6.19, 7.1 to 7.6, 8). Where the two differ, this document wins for engine behaviour; 11.3 and the bridge editor's correction list cover the differences. |
 | Vivid's engine build pipeline | Everything under `engine/` (`lucid.py`, `pins.ini`, `config/`, `patches/` with its series files and patches, `tests/`), `.github/workflows/lucid-engine.yml`, `docs/cores/lucid-engine-build.md` and `docs/cores/lucid-engine-libs-build-facts.md` (the audited facts for the eleven libraries of 8.3). Both guides link to the build facts document, and some pipeline comments (in `engine/pins.ini`, for example) cite its sections: do not follow those links or look up those citations. |
 | Pristine upstream mpv at `v0.41.0`, and upstream mpv history | |
-| Pristine upstream FFmpeg at `n8.0.1`, libass `0.17.5` and dav1d `1.5.3`; upstream libass commit `057a5334` and pull request #951 at `f96a521`; the upstream sources of the eleven libraries of 8.3 at their pinned versions | Any file. |
+| Pristine upstream FFmpeg at `n8.0.4` (and `n8.0.1`, for comparison with releases up to `0.5.0`), libass `0.17.5` and dav1d `1.5.3`; upstream libass commit `057a5334` and pull request #951 at `f96a521`; the upstream sources of the eleven libraries of 8.3 at their pinned versions | Any file. |
 | libdovi 3.3.2 source and its public C header | MIT. |
 | Apple developer documentation and SDK headers | AVFoundation, AVFAudio, CoreMedia, CoreVideo, CoreImage, CoreGraphics, QuartzCore, Metal, IOSurface, VideoToolbox, UIKit, Security. |
 | Vivid's app source, tests and documentation | Except the files listed below. |
@@ -734,7 +734,9 @@ On this path the cancelling and invalidating may run on the calling thread or on
   The observer object holds the queue, and each of its blocks holds the object, so both outlive the AO for as long as a block is waiting.
   The option cache is released after that block, when nothing on the queue can read it any more.
 - PCM sink: the bounded timer, if any, is cancelled on the AO queue before release.
-  The renderer, synchroniser, queue and format description are released and the notification observer is removed and released in upstream's order, which releases the renderer before removing the observer.
+  The restart observer follows the compressed sink's pattern (mpv `0051`): it is removed from the notification centre first, then, in the same block on the AO queue as the timer, data requests stop, the rate goes to 0 and the observer is marked stopped.
+  The observer holds the queue, and its blocks and the renderer's feed block hold the observer, so a block that runs later finds it stopped and touches no sink state.
+  The renderer, synchroniser, queue and format description are released after that block.
 - Finally, the conditional deactivation of 3.2.4.
 
 ### 3.3 PCM path
@@ -758,6 +760,12 @@ Unchanged from upstream unless stated:
 - The synchroniser has the renderer added and, on iOS and tvOS 14.5 and later, `setDelaysRateChangeUntilHasSufficientMediaData:NO`.
 - Observers for `AVSampleBufferAudioRendererWasFlushedAutomaticallyNotification` and (iOS and tvOS 15 and later) `AVSampleBufferAudioRendererOutputConfigurationDidChangeNotification`, scoped to the renderer object, trigger a restart: `reset` then `start`.
   Only the PCM sink has them.
+  The observer hands each notification to the AO queue without waiting, in both modes.
+- What a notification does depends on what mpv last asked of the output (mpv `0051`).
+  A playing output restarts.
+  A paused one is reset only, with the verbose line `restarting at the unpause`, and the unpause then runs `start`: mpv returns no data while paused, so a restart then would run the clock and have AVFoundation ask for data without end.
+  An unpause of a stopped output runs `start` too, for audio that follows an end of file reached before the pause.
+  One that has not started, was reset or has reached the end is left alone, with the verbose line `not restarting: the output is stopped`.
 - The driver's `reset`, on the AO queue: stop requesting media data, flush the renderer, set the synchroniser rate to 0. **New:** before that it logs a `trace edge` line with edge `reset` (clock = the synchroniser time; fed = the last enqueued end, which may be −1 ns and print as `-0.000`; latency = `AVAudioSession` `outputLatency`) and opens the detail window.
   This applies on iOS too.
 
@@ -768,7 +776,7 @@ Apart from 3.2.4, the `reset` trace edge and the same-queue check, the PCM sink 
 - no bound, no timer, no prefetch guard, no fresh sink, no `pcm:` line;
 - feeding driven by readiness callbacks (`requestMediaDataWhenReadyOnQueue:usingBlock:` on the AO queue);
 - `start` sets the end to −1 and the rate to 1;
-- pause and resume set the synchroniser rate to 0 and 1 from the calling thread;
+- pause and resume set the synchroniser rate to 0 and 1, and like `start` run on the AO queue since mpv `0051`;
 - volume and mute are applied directly;
 - no `start`, `pause` or `resume` trace edges.
 
@@ -832,10 +840,10 @@ The renderer, synchroniser and enqueued end are kept.
 
 1. Log the verbose line `notification name: %s`.
    If the notification's user info has `AVSampleBufferAudioRendererFlushTimeKey`, also log the verbose line `notification flush time %.3f, current %d` (the time through `CMTimeGetSeconds`, unchanged, so it prints `inf` or `-inf` for an infinite time and `nan` for an invalid or indefinite one, 12.1; current = whether the notification came from the current renderer).
-2. Nothing more happens if it came from a renderer other than the current one, or if a fresh sink is pending.
+2. Nothing more happens if it came from a renderer other than the current one, or if a fresh sink is pending; a paused, stopped or ended output is handled as in 3.3.1.
 3. Otherwise log trace edge `restart`, then the warning `restarting due to system notification; this will cause desync`, then run `reset` and `start` inline, which continues the log with trace edge `reset`, `pcm fresh sink after reset` and trace edge `start-fresh`.
 
-Outside this mode, upstream's order stays: the warning, then the notification name, then `reset` and `start`.
+Outside this mode, upstream's order stays for a restart: the warning, then the notification name, then `reset` and `start`.
 
 ### 3.4 Compressed passthrough (AC-3 and E-AC-3 through `AVPlayer`)
 
@@ -2126,7 +2134,8 @@ Above 8× the nominal rate stays, and the servo re-anchors whenever the error ex
 
 **`VOCTRL_RESET`** (upstream's `vo_seek_reset`, at each seek and at track changes and stops):
 
-- Subtitle state is cleared: the cache (4.14.4) is cleared, the bounding box emptied, and an asynchronous flush with removal of the subtitle layer is queued on main.
+- Subtitle state is cleared: the cache (4.14.4) is cleared, the bounding box emptied.
+  No flush is queued on main (mpv `0027`): one that ran after the next cue was enqueued would remove it.
 - The not-ready run, the last drop time, the last recovery time (lifting the throttle) and the last enqueue time are cleared.
 - Media timing is reset: next and last media times cleared, the anchor invalid, the servo (integral, evaluation time, last rate write) and the estimator reset; the nominal rate kept (1.0 if not positive); the applied rate set to the nominal rate; playback's paused state kept and the timebase's paused mark set to match.
 - The host layer's renderer is flushed **without** removing its displayed image and the subtitle layer's renderer **with** removal, both on the VO thread.
@@ -2278,7 +2287,7 @@ Faster versions of the two direct blends, the dimming and the upload copies are 
   The subtitle layer shares the host layer's timebase, so a subtitle change shows on the same frame as its video.
 - Enqueued immediately before the video sample, and only if the subtitle renderer is ready.
   The pending mark clears only when the sample is enqueued.
-- The subtitle layer is flushed with removal at every reset, at every reconfiguration (asynchronously on main), at every composite-mode change, at every real host resize while subtitles are on the separate layer, and at teardown.
+- The subtitle layer is flushed with removal at every reset (on the VO thread only), at every reconfiguration (asynchronously on main), at every composite-mode change, at every real host resize while subtitles are on the separate layer, and at teardown.
 
 #### 4.14.7 Compositing into video samples (Picture in Picture)
 
@@ -2516,7 +2525,7 @@ The final releases of both layers happen on main (12.3).
 | --- | --- |
 | `preinit`, `reconfig`, `control`, `draw_frame`, `flip_page`, `uninit` | mpv's VO thread |
 | Synchronous main hops | Creation: setting `controlTimebase`, the geometry read, subtitle layer creation, registering each kind of observer. Every geometry read: reconfiguration, option or `panscan` changes, a consumed resize, a composite-mode change, and the first `flip_page` with an image after creation and after any subtitle-layer sync (4.14.3). Every recovery: status reads and both non-removing flushes. Teardown: removing both kinds of observer, clearing `controlTimebase`, removing the subtitle layer. |
-| Asynchronous main hops | The subtitle layer frame copy (4.14.2); the subtitle-layer flush with removal queued at reset and reconfiguration; the final release of both layers at teardown (12.3). |
+| Asynchronous main hops | The subtitle layer frame copy (4.14.2); the subtitle-layer flush with removal queued at reconfiguration; the final release of both layers at teardown (12.3). |
 | Directly on the VO thread | Every enqueue to both layers; readiness polls; the reset and teardown flushes; the subtitle-layer flushes with removal for a consumed resize and a composite-mode change; every timebase time, rate and anchor change; all pixel work and Core Image renders. |
 | Key-value observer callback | The thread that changed the layer (main in Vivid); only sets an atomic flag and calls `vo_wakeup`. |
 | App-state notification blocks | The main operation queue; only set a flag (and, on becoming active, an atomic flag plus `vo_wakeup`). |
@@ -2892,6 +2901,11 @@ Already in Vivid's mpv series as `0001`, unchanged from upstream commit `1388a45
 Its behaviour, for reference: on decoder reset the spdif muxer is discarded and recreated on the next usable packet; codec parameters (profile, sample rate) probed from the first packet are cached and reused; TrueHD packets are dropped until an access unit with a major sync arrives, with a periodic warning meanwhile.
 6.4 uses its cached sample rate.
 
+Patch `0052` is Vivid's own: a packet the muxer refuses is dropped and the next one is asked for.
+Reporting a failure left the filter's output request pending with nothing to run it again, so passthrough stayed silent until the next seek.
+A failure to open the muxer is still reported as one.
+Only the first failure of a run and every 500th after it are logged, as mpv reads ahead through a stream of nothing else very quickly.
+
 ### 6.4 mpv: E-AC-3 carrier rate (`audio/decode/ad_spdif.c`)
 
 Required, on top of 6.3: when building the muxer for E-AC-3, the carrier sample rate is four times the codec rate cached for the stream, or 4 × 48000 when that rate is unknown.
@@ -2921,7 +2935,7 @@ Pristine hevcdec's other messages, such as the warning `Error parsing DOVI NAL u
 
 ### 6.7 FFmpeg: Secure Transport without the private identity call
 
-Already in Vivid's FFmpeg series as `0001`, rebased onto pristine n8.0.1.
+Already in Vivid's FFmpeg series as `0001`, rebased onto pristine n8.0.4.
 On iOS and tvOS (`HAVE_SECITEMIMPORT` 0) the client-certificate path, which needs the private `SecIdentityCreate`, is compiled out; loading a client certificate then fails with `AVERROR_PATCHWELCOME`, as pristine already does there, and server trust evaluation is unchanged.
 The pipeline checks `HAVE_SECITEMIMPORT` 0, `--enable-securetransport` and the absence of `_SecIdentityCreate` (8.5).
 
@@ -3187,7 +3201,7 @@ They are accepted; the clean patches neither add nor undo them:
 | Difference | Effect |
 | --- | --- |
 | The AO has no `list_devs` on iOS and tvOS (mpv `0002`) | `audio-device-list` also lists the driver itself, as `avfoundation`: today it holds `auto` and `audiounit`, and with `0002` it holds `avfoundation` as well. Vivid never reads it and never sets `audio-device`, so the difference is harmless. |
-| Version strings | FFmpeg reports `8.0.1` instead of `n8.0.1`, and mpv `v0.41.0` instead of `v0.41.0-dirty`. Vivid reads neither. |
+| Version strings | FFmpeg reports `8.0.4` instead of `n8.0.4`, and mpv `v0.41.0` instead of `v0.41.0-dirty`. Vivid reads neither. |
 | FFmpeg components | No `delogo` filter (GPL-only), and no `whip` muxer or `dtls`, `ffrtmpcrypt`, `rtmpe` and `rtmpte` protocols (they need OpenSSL). Vivid uses none of them. |
 | Slices | arm64 only; the tvOS device slice is `tvos-arm64`, not arm64 plus arm64e. |
 | libdovi linking | Resolved: FFmpeg has been given libdovi again since the Dolby Vision patch landed, and its libdovi references equal today's (8.4, 13.3). |
@@ -3219,9 +3233,9 @@ The source series includes the library changes in section 13 and the removals in
 
 | Library | In the series now | To add |
 | --- | --- | --- |
-| mpv `v0.41.0` | `0001` upstream `1388a45` (6.3); `0002` build for iOS and tvOS, including mpv's CoreFoundation string helpers since `546e11f` (2.11, 6.5); `0010` the E-AC-3 carrier rate (6.4); `0011` the output-chain wake (6.2); `0012` to `0016` the AO (section 3) and `0017` its stall supervision, the `compressed-hold` option, the scoped passthrough block and the queue's end-of-file accessor (3.4.16, 3.2.3, 6.8); `0018` the time-control line (3.4.15); `0019` the `audio-spdif` write that leaves the decoder as it is (6.9); `0020` to `0025` the VO (section 4), `0025` with its meson option and `vo.c` registration, and `0026` the subtitle brightness (4.14.5, 4.14.9); `0040` the hardware decode error tolerance (6.1), `0050` the queued PCM refresh (6.10) | nothing |
-| FFmpeg `n8.0.1` | `0001` Secure Transport without the private identity call (6.7); `0002` Metal-compatible VideoToolbox buffers (5.10); `0010` the explicit sample size (5.5 item 3); `0011` the Dolby Vision VideoToolbox work (section 5); `0012` the hevcdec log levels (6.6) | nothing |
-| libass `0.17.5` | `0001` upstream commit `057a5334`; `0002` upstream pull request #951 at `f96a521`; `0010` Vivid's own (13.4) | nothing |
+| mpv `v0.41.0` | `0001` upstream `1388a45` (6.3); `0002` build for iOS and tvOS, including mpv's CoreFoundation string helpers since `546e11f` (2.11, 6.5); `0010` the E-AC-3 carrier rate (6.4); `0011` the output-chain wake (6.2); `0012` to `0016` the AO (section 3) and `0017` its stall supervision, the `compressed-hold` option, the scoped passthrough block and the queue's end-of-file accessor (3.4.16, 3.2.3, 6.8); `0018` the time-control line (3.4.15); `0019` the `audio-spdif` write that leaves the decoder as it is (6.9); `0020` to `0025` the VO (section 4), `0025` with its meson option and `vo.c` registration, `0026` the subtitle brightness (4.14.5, 4.14.9) and `0027` the single subtitle flush at a reset (4.13); `0040` the hardware decode error tolerance (6.1), `0050` the queued PCM refresh (6.10), `0051` the PCM output's restart and close (3.2.6, 3.3.1) and `0052` the spdif packet that cannot be muxed (6.3) | nothing |
+| FFmpeg `n8.0.4` | `0001` Secure Transport without the private identity call (6.7); `0002` Metal-compatible VideoToolbox buffers (5.10); `0003` and `0004` two upstream HEVC memory fixes from `release/8.0`, newer than n8.0.4; `0010` the explicit sample size (5.5 item 3); `0011` the Dolby Vision VideoToolbox work (section 5); `0012` the hevcdec log levels (6.6) | nothing |
+| libass `0.17.5` | `0001` upstream commit `057a5334`; `0002` upstream pull request #951 at `f96a521`; `0010` Vivid's own (13.4); `0011` Vivid's own, two memory fixes (13.4) | nothing |
 | dav1d `1.5.3` | empty | nothing |
 | libdovi `3.3.2` | `0001`, the patch of 5.13, built from source (12.6) | nothing |
 | uavs3d `1.2` | `0001` Vivid's own (13.5) | nothing |
@@ -3240,7 +3254,7 @@ The split of the new work into patch files, and their order within the "to add" 
 
 | Library | Version | Licence | Notes |
 | --- | --- | --- | --- |
-| FreeType, FriBidi, HarfBuzz, libunibreak | 2.12.1, 1.0.12, 8.1.1, 6.1 | FTL, LGPL-2.1-or-later, MIT, Zlib | libass dependencies; unpatched |
+| FreeType, FriBidi, HarfBuzz, libunibreak | 2.14.3, 1.0.12, 8.1.1, 6.1 | FTL, LGPL-2.1-or-later, MIT, Zlib | libass dependencies; unpatched |
 | libplacebo | 7.351.0 | LGPL-2.1-or-later | mpv dependency, with its five submodules; requires libdovi; unpatched |
 | Little CMS (lcms2) | 2.17 | MIT | unpatched |
 | libdovi | 3.3.2 | MIT | used by libplacebo and by the profile 7 conversion (5.6); Vivid's patch (5.13, 12.6) |
@@ -3310,7 +3324,7 @@ All six are now in place: items 1 to 4 as per-slice checks, and items 5 and 6 as
 ### 8.7 Install, package and the old workflows
 
 > [!NOTE]
-> **Status:** the app pins release `0.5.0` of `blurbery/lucid-engine`, with 18 static media frameworks and the separate dynamic `VDC` framework (14.3).
+> **Status:** the app pins release `0.5.1` of `blurbery/lucid-engine`, with 18 static media frameworks and the separate dynamic `VDC` framework (14.3).
 > The install script and the old audio-driver and experiment workflows have been removed, and `scripts/ci/check-engine-package-pin.py` checks the pin.
 > The original packaging requirements below predate the smaller build in 14.3.
 
@@ -3329,7 +3343,7 @@ All six are now in place: items 1 to 4 as per-slice checks, and items 5 and 6 as
 ### 8.8 Switch-over notes
 
 What changes for Vivid's other code when the app first links the pipeline's builds.
-The app first linked them through release `0.1.0` and now links release `0.5.0`; the install script was removed rather than updated.
+The app first linked them through release `0.1.0` and now links release `0.5.1`; the install script was removed rather than updated.
 
 - **Install script.**
   `scripts/release/use-patched-libmpv.sh` must install every framework the pipeline builds (8.7), not Libmpv alone, and must use the pipeline's slice identifiers, `ios-arm64` (unchanged), `tvos-arm64` (instead of `tvos-arm64_arm64e`), `ios-arm64-simulator` and `tvos-arm64-simulator`, and the new package's artefact path instead of the previous third-party package's folder under `SourcePackages/artifacts/`.
@@ -4314,7 +4328,7 @@ Everything they protected is restated as behaviour in 9.3, and section 9.4 adds 
    Closed: both have been removed.
    Removing `scripts/tests/compressed-audio-recovery-tests.py` and `.github/workflows/mpv-audio-driver.yml` needs the dirty side or blurbery (10.4).
 2. **Linking the pipeline's builds.**
-   Closed with release `0.1.0`: the app pins a release of `blurbery/lucid-engine`, now `0.5.0`, which serves every framework the pipeline builds (8.7, 13.5), and the install script has been retired (8.7, 8.8).
+   Closed with release `0.1.0`: the app pins a release of `blurbery/lucid-engine`, now `0.5.1`, which serves every framework the pipeline builds (8.7, 13.5), and the install script has been retired (8.7, 8.8).
    Vivid's mpv `0002` already links (`546e11f`), and the pipeline checks linkability on every slice (`ad498b4`, 8.5).
 3. **libass threading.**
    The libass series restores today's cost on static events (13.4), but rendering stays on one thread.
@@ -4796,7 +4810,11 @@ No upstream release or merged commit changes the first two points; upstream trea
      The 32 MiB budget still bounds it in between.
 
    Everything else behaves as `0002` does: unchanged static output reports no change, and every real change reports the same value as before.
-4. Rendering stays on one thread; no threading change is carried.
+4. `0011`: Vivid's own, two memory fixes that change no output.
+   `ass_set_selective_style_override` gives the override style a fixed name instead of keeping the caller's pointer, which `0002` would read on every frame.
+   The bracket type array is always allocated, so turning bracket matching on after text has been shaped does not write through NULL.
+   Vivid does neither. Another user of the package can, the second through mpv too, by turning `sub-ass` off while a native ASS track shows.
+5. Rendering stays on one thread; no threading change is carried.
 
 **Required outcomes.**
 Any implementation meeting these is acceptable; they are what the series was built and is tested against:
@@ -4923,7 +4941,7 @@ Device check 46 decides.
   They are static frameworks, so the identifiers do not reach the app.
 - **Package.**
   `blurbery/lucid-engine`, a Swift package of binary targets that serves the pipeline's frameworks.
-  Vivid's app pins its release `0.5.0`.
+  Vivid's app pins its release `0.5.1`.
 
 ### 13.6 Names
 

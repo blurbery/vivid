@@ -1,5 +1,6 @@
-# FreeType 2.12.1: what today's interim build ships, recorded by automated
-# comparison of its xcframework and archives (nm -m -g -U and nm -u on the arm64
+# FreeType 2.14.3: what the build ships, first recorded for 2.12.1 and updated
+# for 2.14.3 (new API symbols and ftlogging.h added, sprintf no longer used), by
+# automated comparison of its xcframework and archives (nm -m -g -U and nm -u on the arm64
 # archive of each slice, the slice's file list and the pkg-config files), for
 # `lucid.py check`. Docs: docs/cores/lucid-engine-build.md.
 
@@ -38,6 +39,7 @@ freetype2/freetype/ftimage.h
 freetype2/freetype/ftincrem.h
 freetype2/freetype/ftlcdfil.h
 freetype2/freetype/ftlist.h
+freetype2/freetype/ftlogging.h
 freetype2/freetype/ftlzw.h
 freetype2/freetype/ftmac.h
 freetype2/freetype/ftmm.h
@@ -131,6 +133,7 @@ _FT_Get_Color_Glyph_ClipBox
 _FT_Get_Color_Glyph_Layer
 _FT_Get_Color_Glyph_Paint
 _FT_Get_Colorline_Stops
+_FT_Get_Default_Named_Instance
 _FT_Get_FSType_Flags
 _FT_Get_First_Char
 _FT_Get_Font_Format
@@ -168,9 +171,11 @@ _FT_Get_Var_Blend_Coordinates
 _FT_Get_Var_Design_Coordinates
 _FT_Get_WinFNT_Header
 _FT_Get_X11_Font_Format
+_FT_GlyphSlot_AdjustWeight
 _FT_GlyphSlot_Embolden
 _FT_GlyphSlot_Oblique
 _FT_GlyphSlot_Own_Bitmap
+_FT_GlyphSlot_Slant
 _FT_Glyph_Copy
 _FT_Glyph_Get_CBox
 _FT_Glyph_Stroke
@@ -312,6 +317,7 @@ _FT_Raccess_Guess
 _FT_Render_Glyph_Internal
 _FT_Request_Metrics
 _FT_Select_Metrics
+_FT_SqrtFixed
 _FT_Stream_Close
 _FT_Stream_EnterFrame
 _FT_Stream_ExitFrame
@@ -636,6 +642,7 @@ _cff_cmap_encoding_class_rec
 _cff_cmap_unicode_class_rec
 _cff_decoder_funcs
 _cff_driver_class
+_find_unicode_charmap
 _ft_adobe_glyph_list
 _ft_bitmap_glyph_class
 _ft_bitmap_sdf_raster
@@ -650,10 +657,14 @@ _ft_glyphslot_set_bitmap
 _ft_grays_raster
 _ft_hash_num_init
 _ft_hash_num_insert
+_ft_hash_num_insert_no_overwrite
+_ft_hash_num_iterator
 _ft_hash_num_lookup
 _ft_hash_str_free
 _ft_hash_str_init
 _ft_hash_str_insert
+_ft_hash_str_insert_no_overwrite
+_ft_hash_str_iterator
 _ft_hash_str_lookup
 _ft_lcd_padding
 _ft_lzwstate_done
@@ -737,25 +748,25 @@ _winfnt_driver_class
 # Symbols each slice's archive needs from outside itself.
 
 [imports-ios-arm64]
-___chkstk_darwin ___memcpy_chk ___sprintf_chk ___stack_chk_fail ___stack_chk_guard _bzero _fclose
+___chkstk_darwin ___memcpy_chk ___stack_chk_fail ___stack_chk_guard _bzero _fclose
 _fopen _fread _free _fseek _ftell _getenv _inflate _inflateEnd _inflateInit2_ _inflateReset _longjmp
 _malloc _memchr _memcmp _memcpy _memmove _memset _memset_pattern16 _qsort _realloc _setjmp _strcat
 _strcmp _strcpy _strlen _strncmp _strncpy _strrchr _strstr _strtol
 
 [imports-ios-arm64-simulator]
-___memcpy_chk ___sprintf_chk ___stack_chk_fail ___stack_chk_guard _bzero _fclose _fopen _fread _free
+___memcpy_chk ___stack_chk_fail ___stack_chk_guard _bzero _fclose _fopen _fread _free
 _fseek _ftell _getenv _inflate _inflateEnd _inflateInit2_ _inflateReset _longjmp _malloc _memchr
 _memcmp _memcpy _memmove _memset _memset_pattern16 _qsort _realloc _setjmp _strcat _strcmp _strcpy
 _strlen _strncmp _strncpy _strrchr _strstr _strtol
 
 [imports-tvos-arm64]
-___chkstk_darwin ___memcpy_chk ___sprintf_chk ___stack_chk_fail ___stack_chk_guard _bzero _fclose
+___chkstk_darwin ___memcpy_chk ___stack_chk_fail ___stack_chk_guard _bzero _fclose
 _fopen _fread _free _fseek _ftell _getenv _inflate _inflateEnd _inflateInit2_ _inflateReset _longjmp
 _malloc _memchr _memcmp _memcpy _memmove _memset _memset_pattern16 _qsort _realloc _setjmp _strcat
 _strcmp _strcpy _strlen _strncmp _strncpy _strrchr _strstr _strtol
 
 [imports-tvos-arm64-simulator]
-___memcpy_chk ___sprintf_chk ___stack_chk_fail ___stack_chk_guard _bzero _fclose _fopen _fread _free
+___memcpy_chk ___stack_chk_fail ___stack_chk_guard _bzero _fclose _fopen _fread _free
 _fseek _ftell _getenv _inflate _inflateEnd _inflateInit2_ _inflateReset _longjmp _malloc _memchr
 _memcmp _memcpy _memmove _memset _memset_pattern16 _qsort _realloc _setjmp _strcat _strcmp _strcpy
 _strlen _strncmp _strncpy _strrchr _strstr _strtol

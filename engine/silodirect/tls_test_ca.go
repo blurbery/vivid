@@ -16,7 +16,7 @@ const buildKind = "test"
 // coordination server. Release builds never compile this file.
 func testTLS(c config) (*tls.Config, error) {
 	if c.TestCAPEM == "" {
-		return nil, nil
+		return &tls.Config{MinVersion: tls.VersionTLS12}, nil
 	}
 	pool := x509.NewCertPool()
 	if !pool.AppendCertsFromPEM([]byte(c.TestCAPEM)) {

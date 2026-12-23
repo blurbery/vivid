@@ -73,7 +73,7 @@ typedef enum vdc_error_code {
 //                                         // name or IP address with an optional port, nothing else
 //     "base_path": "/silo",               // optional; saved base URL path, removed if a request still carries it
 //     "ack_decimation": true,
-//     "receive_window_mib": 128,          // 0 keeps the module default; 0 to 128, else invalid_config
+//     "receive_window_mib": 128,          // 0 keeps the module default; 0 or 4 to 128, else invalid_config
 //     "start_timeout_ms": 15000,          // optional; first registration + netmap
 //     "static_network": false,            // optional; true = no interface monitor: the app
 //                                         // calls vdc_network_changed (from NWPathMonitor)
@@ -138,6 +138,9 @@ int32_t vdc_ready(int64_t handle, int32_t timeout_ms);
 // once the gateway has closed, whatever the engine's own path.
 char *vdc_path(int64_t handle);
 
+// vdc_status, vdc_ready and vdc_network_changed also check that the gateway
+// still listens (gateway_closed); vdc_path and vdc_events do not.
+//
 // vdc_status returns the session's status as JSON (schema 1; times in
 // milliseconds, *_time_ms as Unix time). Two members, time_to_first_ready_ms
 // and time_to_direct_ms, are -1 until the thing has happened; they are times,

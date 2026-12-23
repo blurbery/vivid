@@ -47,10 +47,12 @@ FAMILIES = {
 
 # Builds, in the order lucid.py makes them: name -> number of series patches.
 # The series is upstream's symbol font commit (0001), upstream's event cache
-# pull request (0002) and Vivid's patch (0010).
-SERIES_PREFIXES = ("0001-", "0002-", "0010-")
-VARIANTS = {"upstream": 0, "symbol-font": 1, "event-cache": 2, "patched": 3, "patched-asan": 3}
+# pull request (0002) and Vivid's patches (0010 and 0011).
+SERIES_PREFIXES = ("0001-", "0002-", "0010-", "0011-")
+VARIANTS = {"upstream": 0, "symbol-font": 1, "event-cache": 2, "patched": 4, "patched-asan": 4}
 PROBED = ("event-cache", "patched", "patched-asan")   # builds that have the cache
+# The memory cases of lifetime.c, each run in its own process.
+LIFETIME_CASES = ("override-style", "bracket-matching")
 COUNTED = ("patched", "patched-asan")   # builds with patch 0010's font counters
 # Where patch 0010 changes what the upstream event cache does: any scenario
 # with a glyph that a fallback search could not provide (see unresolved()),

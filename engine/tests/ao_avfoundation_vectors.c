@@ -2320,6 +2320,106 @@ static void test_review(void)
         dump_lines();
     vector_end();
 
+    // mpv patch 0051: what a notification does in each transport state.
+    for (int bounded = 0; bounded < 2; bounded++) {
+        static const char *const note =
+            "AVSampleBufferAudioRendererWasFlushedAutomaticallyNotification";
+
+        vector_begin(bounded ? "bounded: a restart while paused waits for the unpause"
+                             : "unbounded: a restart while paused waits for the unpause");
+        pcm_begin(bounded ? 4 : 0, 0.2, true);
+        F.now = SEC(30);
+        avfao_pcm_start(&PCM);
+        avfao_pcm_pause(&PCM, true);
+        struct fake_renderer *before = cur_renderer();
+        int requests = before->request_when_ready;
+        clear_lines();
+        for (int n = 0; n < 2; n++)
+            avfao_pcm_notification(&PCM, note, false, 0, cur_renderer());
+        CHECK(R.restarts == 0 && cur_sync()->rate == 0, "restarted while paused");
+        CHECK(before->request_when_ready == requests && !PCM.feeding, "asked for data while paused");
+        CHECK(count_prefix("trace edge reset: clock ") >= 1, "stale audio not flushed");
+        CHECK(count_text("restarting due to system notification; this will cause desync") == 0,
+              "restart warning");
+        // A pause that repeats must not lose the pending restart.
+        avfao_pcm_pause(&PCM, true);
+        avfao_pcm_pause(&PCM, false);
+        CHECK(cur_sync()->rate == 1 && PCM.end_ns == -1, "unpause did not start the output");
+        if (bounded) {
+            CHECK(PCM.feeding && cur_renderer() != before, "no fresh sink at the unpause");
+        } else {
+            CHECK(before->request_when_ready == requests + 1, "no data asked for at the unpause");
+        }
+        // Later pauses are plain again.
+        struct fake_renderer *after = cur_renderer();
+        requests = after->request_when_ready;
+        avfao_pcm_pause(&PCM, true);
+        CHECK(cur_sync()->rate == 0, "pause rate");
+        avfao_pcm_pause(&PCM, false);
+        CHECK(cur_sync()->rate == 1 && cur_renderer() == after &&
+              after->request_when_ready == requests, "a plain unpause restarted");
+        avfao_pcm_notification(&PCM, note, false, 0, cur_renderer());
+        CHECK(R.restarts == 1, "restarts while playing %d", R.restarts);
+        vector_end();
+
+        vector_begin(bounded ? "bounded: a start or unpause after the end follows notifications again"
+                             : "unbounded: a start or unpause after the end follows notifications again");
+        for (int unpause = 0; unpause < 2; unpause++) {
+            pcm_begin(bounded ? 4 : 0, 0.2, true);
+            F.now = SEC(30);
+            avfao_pcm_start(&PCM);
+            F.read_eof = unpause;
+            if (unpause)
+                avfao_pcm_feed(&PCM);
+            F.read_eof = false;
+            avfao_pcm_pause(&PCM, true);
+            requests = cur_renderer()->request_when_ready;
+            // More audio: mpv starts the output, or unpauses it where it had
+            // paused it itself.
+            if (unpause) {
+                avfao_pcm_pause(&PCM, false);
+            } else {
+                avfao_pcm_start(&PCM);
+            }
+            CHECK(cur_sync()->rate == 1, "rate");
+            CHECK(bounded ? PCM.feeding : cur_renderer()->request_when_ready == requests + 1,
+                  "no data asked for");
+            avfao_pcm_notification(&PCM, note, false, 0, cur_renderer());
+            CHECK(R.restarts == 1 && cur_sync()->rate == 1, "restarts %d", R.restarts);
+        }
+        vector_end();
+
+        vector_begin(bounded ? "bounded: no restart before the start, after a reset or at the end"
+                             : "unbounded: no restart before the start, after a reset or at the end");
+        pcm_begin(bounded ? 4 : 0, 0.2, true);
+        F.now = SEC(30);
+        avfao_pcm_notification(&PCM, note, false, 0, cur_renderer());
+        CHECK(R.restarts == 0 && cur_sync()->rate == 0, "restarted before the start");
+        avfao_pcm_start(&PCM);
+        avfao_pcm_reset(&PCM);
+        avfao_pcm_notification(&PCM, note, false, 0, cur_renderer());
+        CHECK(R.restarts == 0 && cur_sync()->rate == 0, "restarted after a reset");
+        // A seek while paused forgets the pending restart.
+        avfao_pcm_start(&PCM);
+        avfao_pcm_pause(&PCM, true);
+        avfao_pcm_notification(&PCM, note, false, 0, cur_renderer());
+        avfao_pcm_reset(&PCM);
+        CHECK(!PCM.restart_pending, "the reset kept the pending restart");
+        avfao_pcm_start(&PCM);
+        F.read_eof = true;
+        avfao_pcm_feed(&PCM);
+        F.read_eof = false;
+        clear_lines();
+        double rate = cur_sync()->rate;
+        avfao_pcm_notification(&PCM, note, false, 0, cur_renderer());
+        CHECK(R.restarts == 0 && cur_sync()->rate == rate, "restarted at the end");
+        CHECK(count_prefix("trace edge reset: clock ") == 0, "the end's queued audio was flushed");
+        avfao_pcm_start(&PCM);
+        avfao_pcm_notification(&PCM, note, false, 0, cur_renderer());
+        CHECK(R.restarts == 1, "no restart once more data arrived");
+        vector_end();
+    }
+
     vector_begin("flush times: infinite prints inf or -inf, invalid prints nan");
     pcm_begin(4, 0.2, true);
     avfao_pcm_start(&PCM);

@@ -407,8 +407,10 @@ static void test_reset_and_pause(void)
         show(&h, &a.img, mp_time_ns() + 30 * MS, false);
         ev_reset();
         CHECK(request(&h, VOCTRL_RESET) == VO_TRUE, "reset");
-        CHECK(IN_ORDER(0, "flush_subtitles_async", "flush_host remove=0",
-                       "flush_subtitles remove=1"), "reset steps out of order");
+        CHECK(IN_ORDER(0, "flush_host remove=0", "flush_subtitles remove=1"),
+              "reset steps out of order");
+        // One queued on main could remove the first cue after the seek.
+        CHECK(ev_tally("flush_subtitles_async") == 0, "reset queued a flush on main");
         CHECK(ev_tally("enqueue_") == 0, "reset enqueued something");
         if (host) {
             CHECK(timebase_rate(&h) == 1.0, "host reseed rate %f", timebase_rate(&h));

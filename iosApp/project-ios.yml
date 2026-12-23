@@ -6,7 +6,7 @@ packages:
   # Its README and NOTICE list what the release contains.
   LucidEngine:
     url: https://github.com/blurbery/lucid-engine
-    revision: b60b0671c77d016b941d6b2733c0a45968c01af3
+    revision: cd833272d68dc9874c26e2ca6f23114b191e0d5e
 
 targets:
   Vivid:
@@ -20,7 +20,7 @@ targets:
           - "**/*.xcodeproj"
           - "**/*.xcworkspace"
       - path: CShims/VividStillC/VividStillC.c
-        # Plain includes: the packaged FFmpeg module maps don't build.
+        # Plain includes: the shims use FFmpeg's headers, not its modules.
         compilerFlags: ["-fno-modules"]
       - path: CShims/VividAudioClipC/VividAudioClipC.c
         compilerFlags: ["-fno-modules"]

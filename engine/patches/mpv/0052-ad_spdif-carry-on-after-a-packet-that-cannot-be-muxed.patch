@@ -1,0 +1,74 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: blurbery <271863866+blurbery@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 00:00:00 +0000
+Subject: [PATCH] ad_spdif: carry on after a packet that cannot be muxed
+
+When the spdif muxer refused a packet, such as a damaged AC-3 frame larger
+than a burst, the filter reported a failure and returned. Its output request
+stayed pending with nothing to run it again, so passthrough stayed silent
+until the next seek.
+
+Drop the packet and ask for the next one, as the TrueHD start-up path does.
+A failure to open the muxer still reports a failure, because every later
+packet would fail in the same way. Log the first failure of a run and every
+500th after it.
+
+Copyright (C) 2026 blurbery
+SPDX-License-Identifier: LGPL-2.1-or-later
+
+Licence: this patch is part of Vivid's Lucid Engine patch series for mpv.
+Like the mpv files it adds or changes, it is free software; you can
+redistribute it and/or modify it under the terms of the GNU Lesser General
+Public License as published by the Free Software Foundation; either
+version 2.1 of the License, or (at your option) any later version
+(LGPL-2.1-or-later).
+
+---
+diff --git a/audio/decode/ad_spdif.c b/audio/decode/ad_spdif.c
+index 3d0e6a7..0f4937a 100644
+--- a/audio/decode/ad_spdif.c
++++ b/audio/decode/ad_spdif.c
+@@ -40,6 +40,8 @@
+ #define OUTBUF_SIZE 65536
+ #define TRUEHD_MAJOR_SYNC_WARN_INTERVAL 6000
+ 
++#define MUX_ERROR_LOG_INTERVAL 500
++
+ struct spdifContext {
+     struct mp_log   *log;
+     struct mp_codec_params *codec;
+@@ -54,6 +56,7 @@ struct spdifContext {
+     int              codec_profile;
+     int              codec_rate;
+     unsigned int     dropped_startup_packets;
++    unsigned int     failed_packets;
+     struct mp_aframe *fmt;
+     int              sstride;
+     struct mp_aframe_pool *pool;
+@@ -112,6 +115,7 @@ static void ad_spdif_reset(struct mp_filter *da)
+ 
+     close_lavf_context(spdif_ctx, false);
+     spdif_ctx->dropped_startup_packets = 0;
++    spdif_ctx->failed_packets = 0;
+ }
+ 
+ static bool truehd_has_major_sync(const AVPacket *pkt)
+@@ -389,9 +393,17 @@ static void ad_spdif_process(struct mp_filter *da)
+     int ret = av_write_frame(spdif_ctx->lavf_ctx, spdif_ctx->avpkt);
+     avio_flush(spdif_ctx->lavf_ctx->pb);
+     if (ret < 0) {
+-        MP_ERR(da, "spdif mux error: '%s'\n", mp_strerror(AVUNERROR(ret)));
++        // mpv reads ahead, so a stream of nothing else fails very quickly.
++        if (spdif_ctx->failed_packets++ % MUX_ERROR_LOG_INTERVAL == 0) {
++            MP_ERR(da, "spdif mux error: '%s' (packet dropped, %u in a row)\n",
++                   mp_strerror(AVUNERROR(ret)), spdif_ctx->failed_packets);
++        }
++        // Only this packet is lost. Reporting a failure would leave the
++        // filter with its request pending and nothing to run it again.
++        drop_packet = true;
+         goto done;
+     }
++    spdif_ctx->failed_packets = 0;
+     if (spdif_ctx->dropped_startup_packets) {
+         MP_VERBOSE(da, "dropped %u TrueHD packet%s before major sync\n",
+                    spdif_ctx->dropped_startup_packets,

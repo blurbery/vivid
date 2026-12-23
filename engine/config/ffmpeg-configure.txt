@@ -1,4 +1,4 @@
-# FFmpeg n8.0.1 configure arguments, one per line, in the order today's
+# FFmpeg n8.0.4 configure arguments, one per line, in the order today's
 # binaries were configured (facts 2.2, device arm64 line), with the decided
 # changes marked. lucid.py passes them unchanged after --prefix, so
 # avformat_configuration() reads back exactly this list. --enable-filter=lut*

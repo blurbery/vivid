@@ -1,0 +1,353 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: blurbery <271863866+blurbery@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 00:00:00 +0000
+Subject: [PATCH] ao_avfoundation: restart only a playing output, and never a closed one
+
+The decoded PCM output restarts itself when its renderer is flushed by the
+system or its output configuration changes. Two things were wrong.
+
+The restart ignored the transport. On a paused output it set the clock
+running and asked for data again; mpv returns none while paused, so
+AVFoundation called straight back and a whole CPU core was used until the
+unpause. An output that had stopped or reached the end did the same. Keep
+the state mpv last asked for: a playing output restarts as before, a paused
+one is reset and starts at the unpause, and a stopped one is left alone.
+
+The observer held the AO itself, and without a bound it worked on the
+posting thread. A notification handled while mpv closed the output could
+ask for data again after the reset, and the feed then ran on a freed AO.
+The observer now holds the AO queue and hands every notification to it, as
+the passthrough output's already does. Closing removes it, then stops
+it on the queue. The feed block holds the observer too, so a call already
+on its way finds it stopped.
+
+Start and pause therefore run on the AO queue in both modes, as they
+already did with a bound. mpv calls them outside its buffer lock.
+
+Copyright (C) 2026 blurbery
+SPDX-License-Identifier: LGPL-2.1-or-later
+
+Licence: this patch is part of Vivid's Lucid Engine patch series for mpv.
+Like the mpv files it adds or changes, it is free software; you can
+redistribute it and/or modify it under the terms of the GNU Lesser General
+Public License as published by the Free Software Foundation; either
+version 2.1 of the License, or (at your option) any later version
+(LGPL-2.1-or-later).
+
+---
+diff --git a/audio/out/ao_avfoundation_pcm.c b/audio/out/ao_avfoundation_pcm.c
+index a3dd5a8..391a336 100644
+--- a/audio/out/ao_avfoundation_pcm.c
++++ b/audio/out/ao_avfoundation_pcm.c
+@@ -96,6 +96,7 @@ void avfao_pcm_feed(struct avfao_pcm *pcm)
+     int got = pcm->host->ops->read(pcm->host->ctx, buffer, frames,
+                                    position - now_av + now_mp + request_ns, &eof);
+     if (eof) {
++        pcm->running = false;
+         ops->stop_requesting(pcm->ctx, pcm->renderer);
+         pcm->host->ops->stop_streaming(pcm->host->ctx);
+         // The renderer, synchroniser and enqueued end are kept.
+@@ -177,6 +178,7 @@ void avfao_pcm_reset(struct avfao_pcm *pcm)
+     ops->stop_requesting(pcm->ctx, pcm->renderer);
+     ops->flush(pcm->ctx, pcm->renderer);
+     ops->set_rate(pcm->ctx, pcm->sync, 0);
++    pcm->running = pcm->paused = pcm->restart_pending = false;
+     if (pcm->bounded) {
+         pcm->end_ns = -1;
+         pcm->fresh_pending = true;
+@@ -219,6 +221,8 @@ static bool fresh_sink(struct avfao_pcm *pcm)
+ void avfao_pcm_start(struct avfao_pcm *pcm)
+ {
+     const struct avfao_pcm_ops *ops = pcm->ops;
++    pcm->running = true;
++    pcm->paused = pcm->restart_pending = false;
+     if (!pcm->bounded) {
+         pcm->end_ns = -1;
+         ops->set_rate(pcm->ctx, pcm->sync, 1);
+@@ -241,6 +245,13 @@ void avfao_pcm_start(struct avfao_pcm *pcm)
+ void avfao_pcm_pause(struct avfao_pcm *pcm, bool paused)
+ {
+     const struct avfao_pcm_ops *ops = pcm->ops;
++    // mpv unpauses with this call, not a start, even where more audio followed
++    // an end of file reached before the pause.
++    if (!paused && (pcm->restart_pending || (!pcm->running && !pcm->fresh_pending))) {
++        avfao_pcm_start(pcm);
++        return;
++    }
++    pcm->paused = paused;
+     if (!pcm->bounded) {
+         ops->set_rate(pcm->ctx, pcm->sync, paused ? 0 : 1);
+         return;
+@@ -254,11 +265,34 @@ void avfao_pcm_pause(struct avfao_pcm *pcm, bool paused)
+     avfao_pcm_set_feeding(pcm, !paused);
+ }
+ 
++// Whether a notification may restart the output now. mpv returns no data
++// while it is paused, so a restart then would leave the clock running and the
++// renderer asking for data without end; one after the end would do the same.
++static bool restart_allowed(struct avfao_pcm *pcm)
++{
++    if (!pcm->running) {
++        avfao_log(pcm->host, AVFAO_V, "not restarting: the output is stopped\n");
++        return false;
++    }
++    if (pcm->paused) {
++        avfao_log(pcm->host, AVFAO_V, "restarting at the unpause\n");
++        avfao_pcm_reset(pcm);
++        pcm->running = pcm->paused = pcm->restart_pending = true;
++        return false;
++    }
++    return true;
++}
++
+ void avfao_pcm_notification(struct avfao_pcm *pcm, const char *name,
+                             bool has_flush_time, double flush_time,
+                             void *object)
+ {
+     if (!pcm->bounded) {
++        if (!pcm->running || pcm->paused) {
++            avfao_log(pcm->host, AVFAO_V, "notification name: %s\n", name);
++            restart_allowed(pcm);
++            return;
++        }
+         avfao_log(pcm->host, AVFAO_WARN,
+                   "restarting due to system notification; this will cause desync\n");
+         avfao_log(pcm->host, AVFAO_V, "notification name: %s\n", name);
+@@ -272,7 +306,7 @@ void avfao_pcm_notification(struct avfao_pcm *pcm, const char *name,
+         avfao_log(pcm->host, AVFAO_V, "notification flush time %.3f, current %d\n",
+                   flush_time, current ? 1 : 0);
+     }
+-    if (!current || pcm->fresh_pending)
++    if (!current || pcm->fresh_pending || !restart_allowed(pcm))
+         return;
+     avfao_trace_edge(pcm->host, pcm->trace, "restart", sync_time(pcm), pcm->end_ns);
+     avfao_log(pcm->host, AVFAO_WARN,
+diff --git a/audio/out/ao_avfoundation_pcm.h b/audio/out/ao_avfoundation_pcm.h
+index 97223ef..93ef493 100644
+--- a/audio/out/ao_avfoundation_pcm.h
++++ b/audio/out/ao_avfoundation_pcm.h
+@@ -94,6 +94,14 @@ struct avfao_pcm {
+ 
+     // End of the last enqueued buffer on the renderer timeline.
+     int64_t end_ns;
++
++    // What mpv last asked of the output, so that a restart notification never
++    // starts one that is stopped or paused. Touched on the AO queue only.
++    // running: from start until reset or end of file, paused or not.
++    bool running;
++    bool paused;
++    // A notification reset the paused output; unpausing starts it again.
++    bool restart_pending;
+ };
+ 
+ void avfao_pcm_init(struct avfao_pcm *pcm, const struct avfao_host *host,
+@@ -111,13 +119,15 @@ void avfao_pcm_feed(struct avfao_pcm *pcm);
+ void avfao_pcm_tick(struct avfao_pcm *pcm);
+ void avfao_pcm_set_feeding(struct avfao_pcm *pcm, bool on);
+ 
+-// Transport. In bounded mode all of these run on the AO queue.
++// Transport. All of these run on the AO queue.
+ void avfao_pcm_reset(struct avfao_pcm *pcm);
+ void avfao_pcm_start(struct avfao_pcm *pcm);
+ void avfao_pcm_pause(struct avfao_pcm *pcm, bool paused);
+ 
+ // A WasFlushedAutomatically or OutputConfigurationDidChange notification.
+-// object is the renderer that posted it.
++// object is the renderer that posted it. Restarts a playing output, resets a
++// paused one and leaves the restart to the unpause, and leaves a stopped or
++// ended one alone.
+ void avfao_pcm_notification(struct avfao_pcm *pcm, const char *name,
+                             bool has_flush_time, double flush_time,
+                             void *object);
+diff --git a/audio/out/ao_avfoundation_pcm_av.m b/audio/out/ao_avfoundation_pcm_av.m
+index 286b039..b8cd956 100644
+--- a/audio/out/ao_avfoundation_pcm_av.m
++++ b/audio/out/ao_avfoundation_pcm_av.m
+@@ -30,49 +30,74 @@
+ 
+ #include <TargetConditionals.h>
+ 
++// Receives the restart notifications on whatever thread posts them and hands
++// them to the AO queue. Its blocks hold the object, and the object holds the
++// queue, so both outlive the AO for as long as a block is waiting; a block
++// that runs after stop finds the object stopped and touches no sink state.
+ @interface MPAVFRendererObserver : NSObject {
+-    struct ao *ao;
++    struct avfao_pcm *pcm;
++    dispatch_queue_t queue;
++    BOOL stopped;   // AO queue only
+ }
+-- (instancetype)initWithAO:(struct ao *)_ao;
++- (instancetype)initWithSink:(struct avfao_pcm *)_pcm queue:(dispatch_queue_t)_queue;
+ - (void)handleRestartNotification:(NSNotification *)notification;
++- (void)feed;
++- (void)stop;
+ @end
+ 
+ @implementation MPAVFRendererObserver
+-- (instancetype)initWithAO:(struct ao *)_ao
++- (instancetype)initWithSink:(struct avfao_pcm *)_pcm queue:(dispatch_queue_t)_queue
+ {
+     self = [super init];
+-    if (self)
+-        ao = _ao;
++    if (self) {
++        pcm = _pcm;
++        queue = _queue;
++        dispatch_retain(queue);
++    }
+     return self;
+ }
+ 
++- (void)dealloc
++{
++    dispatch_release(queue);
++    [super dealloc];
++}
++
+ - (void)handleRestartNotification:(NSNotification *)notification
+ {
+-    struct priv *p = ao->priv;
+-    char *name = cfstr_get_cstr((CFStringRef)notification.name);
+-    void *object = notification.object;
++    // The block holds the notification, and with it the renderer that posted
++    // it, so the renderer's address cannot be reused before the comparison.
++    dispatch_async(queue, ^{
++        if (stopped)
++            return;
++        @autoreleasepool {
++            bool has_flush_time = false;
++            double flush_time = 0;
++            id value = notification.userInfo[AVSampleBufferAudioRendererFlushTimeKey];
++            if ([value isKindOfClass:[NSValue class]]) {
++                has_flush_time = true;
++                flush_time = CMTimeGetSeconds([(NSValue *)value CMTimeValue]);
++            }
++            char *name = cfstr_get_cstr((CFStringRef)notification.name);
++            avfao_pcm_notification(pcm, name, has_flush_time, flush_time,
++                                   notification.object);
++            talloc_free(name);
++        }
++    });
++}
+ 
+-    if (!p->pcm.bounded) {
+-        // Upstream's handling, on the posting thread.
+-        avfao_pcm_notification(&p->pcm, name, false, 0, object);
+-        talloc_free(name);
++- (void)feed
++{
++    if (stopped)
+         return;
++    @autoreleasepool {
++        avfao_pcm_feed(pcm);
+     }
++}
+ 
+-    bool has_flush_time = false;
+-    double flush_time = 0;
+-    id value = notification.userInfo[AVSampleBufferAudioRendererFlushTimeKey];
+-    if ([value isKindOfClass:[NSValue class]]) {
+-        has_flush_time = true;
+-        flush_time = CMTimeGetSeconds([(NSValue *)value CMTimeValue]);
+-    }
+-    struct ao *target = ao;
+-    avfao_av_run(target, ^{
+-        @autoreleasepool {
+-            avfao_pcm_notification(&p->pcm, name, has_flush_time, flush_time, object);
+-        }
+-    });
+-    talloc_free(name);
++- (void)stop
++{
++    stopped = YES;
+ }
+ @end
+ 
+@@ -129,11 +154,12 @@ static void op_request_when_ready(void *ctx, void *renderer)
+ {
+     struct ao *ao = ctx;
+     struct priv *p = ao->priv;
++    // The block holds the observer, not the AO: a call already on its way
++    // when the output closes finds the observer stopped.
++    MPAVFRendererObserver *observer = p->observer;
+     [(AVSampleBufferAudioRenderer *)renderer requestMediaDataWhenReadyOnQueue:p->queue
+         usingBlock:^{
+-            @autoreleasepool {
+-                avfao_pcm_feed(&p->pcm);
+-            }
++            [observer feed];
+         }];
+ }
+ 
+@@ -399,7 +425,7 @@ bool avfao_pcm_av_open(struct ao *ao)
+     // AVSampleBufferAudioRenderer read ahead aggressively
+     ao->device_buffer = ao->samplerate * 2;
+ 
+-    p->observer = [[MPAVFRendererObserver alloc] initWithAO:ao];
++    p->observer = [[MPAVFRendererObserver alloc] initWithSink:&p->pcm queue:p->queue];
+     op_observe(ao, p->pcm.renderer, true);
+ 
+     // tvOS can bound the renderer queue and feed it from a timer.
+@@ -431,9 +457,8 @@ bool avfao_pcm_av_open(struct ao *ao)
+     return false;
+ }
+ 
+-// Releases the sink's objects. Closing keeps upstream's order (renderer,
+-// synchroniser, queue and format description, then the observer); a failed
+-// open leaves the queue to the centre.
++// Releases the sink's objects. The observer is already removed and stopped
++// when an open output closes; a failed open leaves the queue to the centre.
+ static void release_objects(struct ao *ao, bool closing)
+ {
+     struct priv *p = ao->priv;
+@@ -473,12 +498,21 @@ void avfao_pcm_av_discard(struct ao *ao)
+ void avfao_pcm_av_close(struct ao *ao)
+ {
+     struct priv *p = ao->priv;
+-    if (p->pcm_timer) {
+-        dispatch_source_t timer = p->pcm_timer;
+-        avfao_av_run(ao, ^{
+-            dispatch_source_cancel(timer);
+-        });
+-    }
++    dispatch_source_t timer = p->pcm_timer;
++    MPAVFRendererObserver *observer = p->observer;
++    // No new notification is taken from here on; one already being handled
++    // may still reach the queue, after the stop below.
++    [[NSNotificationCenter defaultCenter] removeObserver:observer];
++    avfao_av_run(ao, ^{
++        @autoreleasepool {
++            if (timer)
++                dispatch_source_cancel(timer);
++            // A restart may have run since uninit's reset.
++            op_stop_requesting(ao, p->pcm.renderer);
++            op_set_rate(ao, p->pcm.sync, 0);
++            [observer stop];
++        }
++    });
+     release_objects(ao, true);
+ }
+ 
+@@ -497,10 +531,6 @@ void avfao_pcm_av_reset(struct ao *ao)
+ void avfao_pcm_av_start(struct ao *ao)
+ {
+     struct priv *p = ao->priv;
+-    if (!p->pcm.bounded) {
+-        avfao_pcm_start(&p->pcm);
+-        return;
+-    }
+     avfao_av_run(ao, ^{
+         @autoreleasepool {
+             avfao_pcm_start(&p->pcm);
+@@ -511,10 +541,6 @@ void avfao_pcm_av_start(struct ao *ao)
+ void avfao_pcm_av_pause(struct ao *ao, bool paused)
+ {
+     struct priv *p = ao->priv;
+-    if (!p->pcm.bounded) {
+-        avfao_pcm_pause(&p->pcm, paused);
+-        return;
+-    }
+     avfao_av_run(ao, ^{
+         @autoreleasepool {
+             avfao_pcm_pause(&p->pcm, paused);

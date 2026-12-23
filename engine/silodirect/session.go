@@ -20,6 +20,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/darthShadow/shunpike/coordination/protocol"
@@ -29,6 +30,13 @@ import (
 )
 
 const ticketHeader = "Silo-Signaling-Ticket"
+
+// gatewayProbeTimeout bounds checkGateway's loopback connection, which a live
+// or a dead listener answers at once.
+const gatewayProbeTimeout = 250 * time.Millisecond
+
+// gatewayDial is net.DialTimeout, replaced in tests.
+var gatewayDial = net.DialTimeout
 
 // config is the vdc_start JSON. vdc.h documents every key; unknown keys are
 // ignored, so an older framework accepts a newer app's config.
@@ -327,6 +335,27 @@ func (s *session) close() {
 	})
 }
 
+// checkGateway finds a listener the system has reclaimed. Serve does not
+// return then: the socket is dead, but Go's poller is never told. A refused
+// connection to it is the proof; closing the listener makes Serve return,
+// and gatewayClosed reports it. Any other outcome says nothing about the
+// listener, so it changes nothing.
+func (s *session) checkGateway() {
+	if s.listener == nil || s.stopped.Load() || s.gatewayDown.Load() {
+		return
+	}
+	c, err := gatewayDial("tcp4", s.listener.Addr().String(), gatewayProbeTimeout)
+	if err == nil {
+		_ = c.Close()
+		return
+	}
+	if !errors.Is(err, syscall.ECONNREFUSED) || s.stopped.Load() {
+		return
+	}
+	s.gatewayClosed(errors.New("the system closed the listener"))
+	_ = s.listener.Close()
+}
+
 // gatewayClosed records that the gateway stopped listening while the session
 // was running, as when the system reclaims the sockets of a suspended app.
 // The base URL is dead from then on: the session reports that it is not
@@ -335,7 +364,9 @@ func (s *session) gatewayClosed(err error) {
 	if err == nil {
 		err = errors.New("the listener closed")
 	}
-	s.gatewayDown.Store(true)
+	if s.gatewayDown.Swap(true) {
+		return // reported already
+	}
 	s.ready.Store(false)
 	ce := coded(codeGatewayClosed, err)
 	s.d.failCause(opGateway, ce)
@@ -568,7 +599,7 @@ func (w redactingWriter) Write(p []byte) (int, error) {
 // server's coordination service, and an HTTP/3 transport to the API host.
 func connectEngine(ctx context.Context, s *session, c config, api protocol.NodeKey, policy peerhttp3.Policy) (_ backend, retErr error) {
 	// Coordination and signaling use system trust (contract rule 3); testTLS
-	// returns nil unless the build carries the vdctest tag.
+	// adds another CA only in a build with the vdctest tag.
 	tlsConfig, err := testTLS(c)
 	if err != nil {
 		return backend{}, coded(codeInvalidConfig, err)

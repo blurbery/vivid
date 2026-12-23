@@ -19,8 +19,8 @@ Where it and a specification differ, the specification wins.
 
 ## The engine the app links
 
-Both app targets pin release [`0.5.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.5.0) of [`blurbery/lucid-engine`](https://github.com/blurbery/lucid-engine) (package commit `b60b0671c77d016b941d6b2733c0a45968c01af3`).
-It serves exactly what the pipeline built at `35097c8f` in run 51204652010, every library from upstream source apart from the Rust standard library inside libdovi, which comes from the Rust project's pinned `rust-std` archives.
+Both app targets pin release [`0.5.1`](https://github.com/blurbery/lucid-engine/releases/tag/v0.5.1) of [`blurbery/lucid-engine`](https://github.com/blurbery/lucid-engine) (package commit `cd833272d68dc9874c26e2ca6f23114b191e0d5e`).
+It serves exactly what the pipeline built at `d1a708aa` in run 51239242416, every library from upstream source apart from the Rust standard library inside libdovi, which comes from the Rust project's pinned `rust-std` archives.
 The media libraries it retains are at the versions of release [`0.1.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.1.0) (package commit `53ebeac`, built at `fcb6782` in run 38458337996), which the app pinned before release [`0.2.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.2.0) (package commit `ea151e9`, built at `29b96e7` in run 48240217850).
 Release `0.2.0` changed only `Libmpv` among the media zips by removing [mpv's C plugin loader](#libmpvs-core).
 Release `0.3.0` added the [`alimiter` and `acompressor` audio filters](player-engine.md#filters-the-engine-has) to FFmpeg.
@@ -32,6 +32,7 @@ Keep the two apart when you read earlier results, notices or device reports.
 Release `0.4.1` adds mpv `0050` to refresh queued PCM after an audio-only speed change.
 Release `0.4.0` does not include that change.
 Release `0.5.0` adds mpv `0026`, the subtitle brightness option.
+Release `0.5.1` updates FFmpeg and FreeType and adds mpv `0027`, `0051` and `0052` and libass `0011`.
 
 Release `0.4.0` drops Little CMS, shaderc, MoltenVK and libbluray.
 The only video output, mpv's `avfoundation`, [needs no Vulkan](lucid-engine-build.md#what-the-engine-no-longer-builds).
@@ -187,7 +188,7 @@ Vivid reaches it only through two of its public headers, `client.h` and `stream_
 The core demuxes and caches packets (within a budget sized for the device, up to 512 MiB split between ahead and behind and smaller when the process is short of memory, and on Apple TV at most 60 seconds ahead), decodes through FFmpeg, runs the audio filters and output chain, keeps video on the audio clock (mpv's default `video-sync=audio`), decodes subtitles and hands them to the video output as bitmaps, and drives the audio and video outputs.
 Anything the patch specification does not mention behaves as upstream (engine 1.2).
 
-Vivid's patches inside the core itself are small: mpv `0001` (upstream commit `1388a453`, unchanged: the S/PDIF muxer is recreated after a reset), `0010` (E-AC-3 passthrough at four times the stream's codec rate, engine 6.4), `0011` (the output chain is woken after a hard reset, so audio does not stall after an output reload or a passthrough fallback, engine 6.2), `0040` (see [Decoder](#decoder)) and `0050` (audio-only speed changes, engine 6.10).
+Vivid's patches inside the core itself are small: mpv `0001` (upstream commit `1388a453`, unchanged: the S/PDIF muxer is recreated after a reset), `0010` (E-AC-3 passthrough at four times the stream's codec rate, engine 6.4), `0011` (the output chain is woken after a hard reset, so audio does not stall after an output reload or a passthrough fallback, engine 6.2), `0040` (see [Decoder](#decoder)), `0050` (audio-only speed changes, engine 6.10) and `0052` (a passthrough packet that can't be muxed is dropped, engine 6.3).
 
 ### Audio output
 
@@ -276,11 +277,11 @@ Its series gives static events today's change reports and font behaviour (engine
     <tr><th align="left">Library</th><th align="left">Version</th><th align="left">Vivid patch</th><th align="left" width="10000">Role in Vivid's playback (engine 13.5)</th></tr>
   </thead>
   <tbody>
-    <tr><td>FFmpeg</td><td>n8.0.1</td><td><code>0001</code>, <code>0002</code>, <code>0010</code> to <code>0012</code></td><td>Demuxers, decoders, the VideoToolbox hwaccel, network protocols and Secure Transport TLS.</td></tr>
+    <tr><td>FFmpeg</td><td>n8.0.4</td><td><code>0001</code> to <code>0004</code>, <code>0010</code> to <code>0012</code></td><td>Demuxers, decoders, the VideoToolbox hwaccel, network protocols and Secure Transport TLS.</td></tr>
     <tr><td>dav1d</td><td>1.5.3</td><td>none</td><td>AV1 software decoding, through FFmpeg's <code>libdav1d</code> decoder.</td></tr>
     <tr><td>libdovi (<code>dolby_vision</code> crate)</td><td>3.3.2</td><td><code>0001</code> (MIT)</td><td>Parses Dolby Vision RPUs for libplacebo and converts profile 7 RPUs for FFmpeg. The patch makes every C entry point return an error instead of aborting the app (engine 5.13).</td></tr>
     <tr><td>libplacebo</td><td>7.351.0</td><td>none</td><td>CPU colour utilities and the Dolby Vision metadata path through libdovi.</td></tr>
-    <tr><td>FreeType, FriBidi, HarfBuzz, libunibreak</td><td>2.12.1, 1.0.12, 8.1.1, 6.1</td><td>none</td><td>Fonts, bidirectional text, shaping and line breaking for libass, so every text subtitle.</td></tr>
+    <tr><td>FreeType, FriBidi, HarfBuzz, libunibreak</td><td>2.14.3, 1.0.12, 8.1.1, 6.1</td><td>none</td><td>Fonts, bidirectional text, shaping and line breaking for libass, so every text subtitle.</td></tr>
     <tr><td>uchardet</td><td>0.0.8</td><td>none</td><td>Encoding detection for text subtitles that are neither UTF-8 nor marked by a byte-order mark.</td></tr>
     <tr><td>uavs3d</td><td>1.2</td><td><code>0001</code> (BSD-3-Clause)</td><td>AVS3 video, decoded in software.</td></tr>
   </tbody>
@@ -308,7 +309,7 @@ flowchart LR
 - **Which path.**
   At 1x the adapter sets `audio-spdif=ac3,eac3` unless Volume Boost, Enhanced Dialogue or Night Mode is on, so AC-3 and E-AC-3 go to mpv's `ad_spdif`, which wraps them in IEC 61937 bursts, and everything else (DTS, TrueHD, AAC and the rest) is decoded to PCM.
   At any other speed, or while any of those is on, `audio-spdif` is empty and everything is PCM.
-  Night Mode counts only when the linked engine has a compressor, which Lucid Engine 0.5.0 does and 0.2.0 and earlier do not.
+  Night Mode counts only when the linked engine has a compressor, which Lucid Engine 0.5.1 does and 0.2.0 and earlier do not.
 - **PCM.**
   The sink asks `ao_read_data` for up to 100 ms at a time and enqueues timed sample buffers on the renderer; the end time of each read, measured on the synchroniser, becomes mpv's audio clock.
   On tvOS with an AirPlay route the adapter sets `ao-avfoundation-max-lookahead=4`, which selects the bounded mode: a 50 ms timer on the AO queue tops the renderer up to at most four seconds ahead, and every reset starts a fresh renderer (engine 3.3).
@@ -584,7 +585,7 @@ The simulator suites link the pinned package's simulator slices, so they exercis
     <tr><td><code>VividPlayerConversionTests</code></td><td>both</td><td>Bridge 6.16: node conversion, its budgets and the dimension rule, and C string decoding.</td></tr>
     <tr><td><code>VividPlayerDisplayCriteriaTests</code></td><td>both</td><td>Bridge 8: frame rate and snapping, profile 7, dynamic range, format hints, the holds, and both display writes.</td></tr>
     <tr><td><code>VividPlayerEngineTests</code></td><td>both</td><td>Bridge 4.6, 4.7, 6.6 to 6.15 and 6.17 through a real mpv context in the simulator: event payloads, property types, request replies, background filtering, the preload hook and teardown.</td></tr>
-    <tr><td><code>LucidAudioEnhancementTests</code></td><td>both</td><td>Volume Boost, Enhanced Dialogue and Night Mode through a real mpv context: generated tones decoded with the adapter's <code>volume-gain</code>, <code>af</code> and <code>audio-spdif</code> values, built for the filters the linked engine has, to mpv's PCM file output, each channel's level, the largest sample, and no disabled filter. With an engine that has the limiter and compressor, as Lucid Engine 0.5.0 does, it measures both, and its probe test fails an engine without them; with an engine without them (0.2.0 and earlier) it checks that Volume Boost builds no graph, that Night Mode sets no options and keeps passthrough, and that mono, stereo, 5.1 and 7.1 play without a filter error. <code>AudioEngineOptionsTests</code> checks the graphs for engines with and without the filters. One test writes a live change's properties and an <code>audio-delay</code> to a paused load, seeks back to the start, then plays and measures, and another does the same for Night Mode. When either reads a wrong level it prints and attaches a report of the render, described in <a href="player-engine.md#volume-boost-and-enhanced-dialogue">Player Engine</a>.</td></tr>
+    <tr><td><code>LucidAudioEnhancementTests</code></td><td>both</td><td>Volume Boost, Enhanced Dialogue and Night Mode through a real mpv context: generated tones decoded with the adapter's <code>volume-gain</code>, <code>af</code> and <code>audio-spdif</code> values, built for the filters the linked engine has, to mpv's PCM file output, each channel's level, the largest sample, and no disabled filter. With an engine that has the limiter and compressor, as Lucid Engine 0.5.1 does, it measures both, and its probe test fails an engine without them; with an engine without them (0.2.0 and earlier) it checks that Volume Boost builds no graph, that Night Mode sets no options and keeps passthrough, and that mono, stereo, 5.1 and 7.1 play without a filter error. <code>AudioEngineOptionsTests</code> checks the graphs for engines with and without the filters. One test writes a live change's properties and an <code>audio-delay</code> to a paused load, seeks back to the start, then plays and measures, and another does the same for Night Mode. When either reads a wrong level it prints and attaches a report of the render, described in <a href="player-engine.md#volume-boost-and-enhanced-dialogue">Player Engine</a>.</td></tr>
     <tr><td><code>AudioEngineOptionsTests</code></td><td>both</td><td>Without an mpv context: the option and filter graph composition for engines with and without the limiter and compressor, the live-change plans (order, which values are written and when the seek in place is queued), Audio Delay's bounds and labels, and the Settings footer.</td></tr>
     <tr><td><code>PlaybackEndRecoveryTests</code></td><td>both</td><td>How the player view model ends an item: an end the timeline cannot confirm is recovered, a confirmed end completes the item once, and Next Up advances only from settled playback.</td></tr>
     <tr><td><code>VividEndOfStreamConfirmationTests</code></td><td>both</td><td>The adapter's end-of-stream confirmation, in which a queued error, a stop, a new load or a seek still wins.</td></tr>
@@ -718,7 +719,7 @@ publish_package.py               -> the SiloDirect product, separate from LucidE
 
 It is dynamic where everything else is static, and it is a separate package product, `SiloDirect`, because a Go library starts the Go runtime and installs signal handlers when it is loaded.
 An app must load it on demand with `dlopen` and never link it.
-Release `0.2.0` of the package is the first that contains it, and both apps embed it from the pinned release, now `0.5.0`, without linking it ([Silo direct connections](silo.md#direct-connections)).
+Release `0.2.0` of the package is the first that contains it, and both apps embed it from the pinned release, now `0.5.1`, without linking it ([Silo direct connections](silo.md#direct-connections)).
 
 ### Packaging and release assets
 
@@ -733,10 +734,11 @@ The release also carries eight corresponding-source assets, 42 assets in all ([b
 Release [`v0.3.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.3.0) (package commit `79a6bd5`) was prepared the same way from run 49038915059 at `54c023b`, with the same 34 staged and eight corresponding-source assets.
 Release [`v0.4.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.4.0) comes from run 50548313906 at `06e02d83`, with 19 zips, the checksums, the five reports in both formats and seven corresponding-source assets.
 Release [`v0.5.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.5.0) comes from run 51204652010 at `35097c8f`, with 19 zips, the checksums, the five reports in both formats and seven corresponding-source assets.
+Release [`v0.5.1`](https://github.com/blurbery/lucid-engine/releases/tag/v0.5.1), which both apps pin, comes from run 51239242416 at `d1a708aa` with the same set of assets.
 
 ### The package and the app's pin
 
-- **`Package.swift`** at release `0.5.0` declares 19 binary targets, each with its release asset's URL and checksum, and names no other URL.
+- **`Package.swift`** at release `0.5.1` declares 19 binary targets, each with its release asset's URL and checksum, and names no other URL.
   Its `LucidEngine` library product links the 18 media targets and the system frameworks and libraries in [`engine/config/app-link.txt`](../../engine/config/app-link.txt).
   Its `SiloDirect` product is a dynamic library of the target `SiloDirectShim`, whose one dependency is the binary target `VDC`.
   Platforms are iOS 14 and tvOS 14. The package's `NOTICE` and `LICENSES` folder list every library with its version, upstream commit and licence text, and its `LICENSE` puts the package's own files under LGPL-2.1-or-later.
@@ -755,10 +757,11 @@ Release [`v0.5.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.5.0)
     <tr><th align="left">Code</th><th align="left" width="10000">Licence</th></tr>
   </thead>
   <tbody>
-    <tr><td>Vivid's mpv patches (<code>0002</code>, <code>0010</code> to <code>0019</code>, <code>0020</code> to <code>0026</code>, <code>0040</code>, <code>0050</code>) and FFmpeg patches (<code>0001</code>, <code>0002</code>, <code>0010</code> to <code>0012</code>)</td><td>LGPL-2.1-or-later (engine 1.3)</td></tr>
+    <tr><td>Vivid's mpv patches (<code>0002</code>, <code>0010</code> to <code>0019</code>, <code>0020</code> to <code>0027</code>, <code>0040</code>, <code>0050</code> to <code>0052</code>) and FFmpeg patches (<code>0001</code>, <code>0002</code>, <code>0010</code> to <code>0012</code>)</td><td>LGPL-2.1-or-later (engine 1.3)</td></tr>
     <tr><td>mpv <code>0001</code></td><td>Upstream mpv commit <code>1388a453</code>, unchanged, with its upstream attribution</td></tr>
+    <tr><td>FFmpeg <code>0003</code> and <code>0004</code></td><td>Upstream FFmpeg commits <code>02ea66e56e</code> and <code>2e9e40729a</code>, unchanged, with their upstream attribution (LGPL-2.1-or-later)</td></tr>
     <tr><td>libass <code>0001</code> and <code>0002</code></td><td>Upstream libass changes, unchanged, with their upstream attribution (ISC)</td></tr>
-    <tr><td>libass <code>0010</code></td><td>ISC, like libass</td></tr>
+    <tr><td>libass <code>0010</code> and <code>0011</code></td><td>ISC, like libass</td></tr>
     <tr><td>libdovi <code>0001</code></td><td>MIT, like libdovi</td></tr>
     <tr><td>uavs3d <code>0001</code></td><td>BSD-3-Clause, like uavs3d</td></tr>
     <tr><td>mpv and FFmpeg as built</td><td>LGPL-2.1-or-later: mpv with <code>-Dgpl=false</code>, FFmpeg without <code>--enable-gpl</code> or <code>--enable-version3</code>, and no OpenSSL</td></tr>

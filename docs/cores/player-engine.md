@@ -66,7 +66,7 @@ The video surface, Match Content and EDR, external displays and lifecycle observ
 Console lines from the bridge start with `[VividPlayerCore]`.
 
 With this bridge and Lucid Engine 0.1.0, the complete iOS simulator suite (as a normal and as an optimised build) and the Apple TV simulator suite pass in CI, and both apps build for devices.
-The app now pins release 0.5.0 ([Builds](#builds)).
+The app now pins release 0.5.1 ([Builds](#builds)).
 The full device checklists in bridge section 16.3 and patch specification sections 9.5, 12.7, 13.7 and 14.2 remain outstanding.
 
 ### The end of a title
@@ -181,7 +181,7 @@ The player's Audio popover on iPhone and iPad and the Audio tab of the Apple TV 
 The filters share one FFmpeg graph in mpv's `af`, written as a single `lavfi=[...]` entry.
 Its stages run in a fixed order, and each is present only when the engine has its filter: Enhanced Dialogue's `firequalizer` while Enhanced Dialogue is on, Night Mode's `acompressor` while Night Mode is on, then the `alimiter`, while Volume Boost is on (applying the boost) or Night Mode is on (at `level_in=1.0000` when Volume Boost is off).
 Every stage takes any channel layout and keeps the channel count, and the compressor and limiter turn every channel down together, so a surround mix keeps its balance.
-Lucid Engine 0.5.0, which the app pins, has all three; 0.2.0 and earlier have `firequalizer` but neither `acompressor` nor `alimiter`.
+Lucid Engine 0.5.1, which the app pins, has all three; 0.2.0 and earlier have `firequalizer` but neither `acompressor` nor `alimiter`.
 See [Filters the engine has](#filters-the-engine-has).
 
 - **Volume Boost** raises the signal by 20·log10(level/100): +1.94, +3.52, +4.86 and +6.02 dB, so 200% doubles the signal level.
@@ -208,11 +208,11 @@ See [Filters the engine has](#filters-the-engine-has).
   The adapter then writes `audio-spdif` empty in both directions and skips its seek in place because the output is never swapped.
   With all of them off, Lucid's options are exactly as before, apart from `audio-delay`, which is always set and is `0.000` by default.
 
-Measured on a Mac with mpv 0.41.0 (Lucid's mpv version) and Homebrew's FFmpeg 9.0.2, whose `firequalizer` differs from Lucid's FFmpeg 8.0.1 only by an extra input check: with the exact `af` string Vivid builds, 1 kHz, 3 kHz and 60 Hz tones on every channel came out with the front centre unchanged (within 0.03 dB) and the other channels 6.0 dB lower in 5.1(side) and 7.1, and at −2, 0 and −8 dB in stereo and mono.
+Measured on a Mac with mpv 0.41.0 (Lucid's mpv version) and Homebrew's FFmpeg 9.0.2, whose `firequalizer` differed from Lucid's FFmpeg at the time, 8.0.1, only by an extra input check: with the exact `af` string Vivid builds, 1 kHz, 3 kHz and 60 Hz tones on every channel came out with the front centre unchanged (within 0.03 dB) and the other channels 6.0 dB lower in 5.1(side) and 7.1, and at −2, 0 and −8 dB in stereo and mono.
 `volume-gain` raised the level by exactly the four values above.
 Switching between stereo, 5.1 and mono tracks during playback and seeking kept the filter running, with no "Disabling filter" error, and the filter added roughly 0.2% of one Mac core on 96 kHz 7.1.
 
-The limiter and compressor stages were first measured on a Mac with Homebrew's FFmpeg 9.1, before any Lucid Engine had the two filters; `LucidAudioEnhancementTests` now measures them through Lucid's FFmpeg 8.0.1 as well (below).
+The limiter and compressor stages were first measured on a Mac with Homebrew's FFmpeg 9.1, before any Lucid Engine had the two filters; `LucidAudioEnhancementTests` now measures them through Lucid's FFmpeg 8.0.4 as well (below).
 The measurement used the exact stage strings Vivid builds and 3 kHz sines on every channel, in mono, stereo, 5.1(side) and 7.1.
 The results were identical on all four layouts, and each kept its channel count.
 - A full-scale sine boosted to 200% peaked at −0.45 dBFS, the limiter's ceiling, instead of 6 dB over full scale.
@@ -256,7 +256,7 @@ The saved value is kept, so it applies once the app links an engine that has the
 
 Lucid Engine's FFmpeg enables an explicit list of filters.
 Release 0.3.0 was the first with `alimiter` and `acompressor`, which the [engine pipeline](lucid-engine-build.md#differences-from-todays-binaries) enables.
-Both filters remain in the pinned release, 0.5.0.
+Both filters remain in the pinned release, 0.5.1.
 
 mpv builds a `lavfi` graph only when playback starts and disables the whole graph when it names a missing filter, so Vivid checks before it puts a filter in a graph.
 The C shim in `iosApp/CShims/VividAudioFilterC/` provides `vivid_audio_filter_available(name)`, which calls `avfilter_get_by_name` in the linked libavfilter.
@@ -264,7 +264,7 @@ The C shim in `iosApp/CShims/VividAudioFilterC/` provides `vivid_audio_filter_av
 The adapter and `PlayerSettings.audioCapabilities` both start from that value.
 The adapter's copy is private state that nothing outside it writes.
 Tests replace only `PlayerSettings.audioCapabilities`, and the `VividMPVAudio` functions take a `capabilities:` argument, which is how `AudioEngineOptionsTests` covers engines with and without the filters.
-With Lucid Engine 0.5.0 the limiter and Night Mode are available: when Volume Boost is turned on it moves into the graph's `alimiter`, and Night Mode is offered, off until it is turned on.
+With Lucid Engine 0.5.1 the limiter and Night Mode are available: when Volume Boost is turned on it moves into the graph's `alimiter`, and Night Mode is offered, off until it is turned on.
 With an engine without the filters (0.2.0 and earlier) Volume Boost is `volume-gain`, Enhanced Dialogue is its `firequalizer` graph, and Night Mode is not offered.
 
 ### Audio Delay
@@ -709,11 +709,12 @@ See [track and subtitle ownership](../playback/architecture.md#tracks-subtitles-
 
 ## Builds
 
-Both platform specs pin [`blurbery/lucid-engine`](https://github.com/blurbery/lucid-engine) at `b60b0671c77d016b941d6b2733c0a45968c01af3`, the commit of its release [`0.5.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.5.0), and link its `LucidEngine` product.
-Vivid's [engine pipeline](../../engine) built the package at `35097c8f` in run 51204652010.
-It built mpv 0.41.0, FFmpeg 8.0.1, libass 0.17.5, dav1d, libdovi and their supporting libraries from upstream source with Vivid's patches.
+Both platform specs pin [`blurbery/lucid-engine`](https://github.com/blurbery/lucid-engine) at `cd833272d68dc9874c26e2ca6f23114b191e0d5e`, the commit of its release [`0.5.1`](https://github.com/blurbery/lucid-engine/releases/tag/v0.5.1), and link its `LucidEngine` product.
+Vivid's [engine pipeline](../../engine) built the package at `d1a708aa` in run 51239242416.
+It built mpv 0.41.0, FFmpeg 8.0.4, libass 0.17.5, dav1d, libdovi and their supporting libraries from upstream source with Vivid's patches.
 The one prebuilt part is the Rust standard library inside libdovi, from the Rust project's pinned `rust-std` archives.
 mpv and FFmpeg are LGPL-2.1-or-later as built.
+FreeType is 2.14.3.
 The versions of the remaining media libraries are those of release [`0.1.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.1.0) (`53ebeac793f251df987a8d80b997e7fe8064d1b7`, built at `fcb6782` in run 38458337996).
 Release [`0.2.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.2.0) (`ea151e923d70afd25b72785e4191c562d6b6430b`, built at `29b96e7` in run 48240217850) changed only `Libmpv` among the media zips.
 Release [`0.3.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.3.0) (`79a6bd597d0f7b25b1ce0c910070430bed59ff20`, built at `54c023b` in run 49038915059) added the [limiter and compressor](#filters-the-engine-has) to FFmpeg and changed only the seven FFmpeg zips.

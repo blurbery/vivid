@@ -12,7 +12,7 @@ Vivid uses GPL-3.0-only with the [Apple distribution permission](LICENSE-APPLE-E
 
 | Component | Version / revision | Licence |
 | --- | --- | --- |
-| Lucid media engine package (`blurbery/lucid-engine`, products `LucidEngine` and `SiloDirect`, release `0.5.0`) | `b60b0671c77d016b941d6b2733c0a45968c01af3` | mpv and FFmpeg LGPL-2.1-or-later as built; every library's licence in the package's [NOTICE](https://github.com/blurbery/lucid-engine/blob/b60b0671c77d016b941d6b2733c0a45968c01af3/NOTICE); the Silo direct engine's Go components below |
+| Lucid media engine package (`blurbery/lucid-engine`, products `LucidEngine` and `SiloDirect`, release `0.5.1`) | `cd833272d68dc9874c26e2ca6f23114b191e0d5e` | mpv and FFmpeg LGPL-2.1-or-later as built; every library's licence in the package's [NOTICE](https://github.com/blurbery/lucid-engine/blob/cd833272d68dc9874c26e2ca6f23114b191e0d5e/NOTICE); the Silo direct engine's Go components below |
 | Silo Apple (portions of the app's source, `Silo-Server/silo-apple`), copyright 2026 Silo Media L.L.C. and contributors | `463c140b6a94b910752ddedf7353b28ad98db07a` | AGPL-3.0-or-later with the Silo Apple App Store exception ([text](iosApp/Resources/OpenSourceLicenses/Silo-Apple-AGPL-3.0-or-later.txt)) |
 | CollectionHStack (tvOS Home rows) | `15baaaa759a0e252addae08431c79a49a25e4afc` | MIT |
 | DifferenceKit (CollectionHStack dependency) | 1.3.0, `073b9671ce2b9b5b96398611427a1f929927e428` | Apache-2.0 |
@@ -61,8 +61,8 @@ The Jellyfin logo and icon are artwork by the [Jellyfin project](https://jellyfi
 ## Lucid Engine dependencies (iOS and tvOS)
 
 `iosApp/project-ios.yml` and `iosApp/project.yml` pin [`blurbery/lucid-engine`](https://github.com/blurbery/lucid-engine) at
-`b60b0671c77d016b941d6b2733c0a45968c01af3` (release [`0.5.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.5.0), tag `v0.5.0`) and link its
-`LucidEngine` product. Its [`NOTICE`](https://github.com/blurbery/lucid-engine/blob/b60b0671c77d016b941d6b2733c0a45968c01af3/NOTICE)
+`cd833272d68dc9874c26e2ca6f23114b191e0d5e` (release [`0.5.1`](https://github.com/blurbery/lucid-engine/releases/tag/v0.5.1), tag `v0.5.1`) and link its
+`LucidEngine` product. Its [`NOTICE`](https://github.com/blurbery/lucid-engine/blob/cd833272d68dc9874c26e2ca6f23114b191e0d5e/NOTICE)
 and `LICENSES` folder list every library it contains, with version, upstream
 commit and licence text, its README describes the release, and its
 `Package.swift` records the URL and SHA-256 checksum of every binary. The
@@ -75,7 +75,7 @@ library linked into libdovi, which comes from the Rust project's prebuilt
 `rust-std` archive for each target, pinned by URL and SHA-256 in
 `engine/pins.ini`. The corresponding source is this repository's
 [`engine/`](engine) at
-[`35097c8f5816220979f849d7f0ef1350c3a76504`](https://github.com/blurbery/vivid/tree/35097c8f5816220979f849d7f0ef1350c3a76504/engine),
+[`d1a708aa6a369bebd456a56cc04333aec17da7db`](https://github.com/blurbery/vivid/tree/d1a708aa6a369bebd456a56cc04333aec17da7db/engine),
 the commit the release was built from: the pipeline (`engine/lucid.py`), the
 upstream sources pinned by URL, commit and SHA-256 (`engine/pins.ini`), the
 build configuration and every patch (`engine/patches`). The
@@ -89,20 +89,20 @@ Each patch is licensed like the library it patches:
 
 | Library | Patches | Licence of the patches |
 | --- | --- | --- |
-| mpv | Vivid's `0002`, `0010` to `0019`, `0020` to `0026`, `0040` and `0050`; `0001` is an unchanged upstream mpv commit | LGPL-2.1-or-later |
-| FFmpeg | Vivid's `0001`, `0002` and `0010` to `0012` | LGPL-2.1-or-later |
-| libass | `0001`, upstream libass commit `057a5334`, and `0002`, upstream libass pull request #951, both unchanged; Vivid's `0010` | ISC |
+| mpv | Vivid's `0002`, `0010` to `0019`, `0020` to `0027`, `0040` and `0050` to `0052`; `0001` is an unchanged upstream mpv commit | LGPL-2.1-or-later |
+| FFmpeg | Vivid's `0001`, `0002` and `0010` to `0012`; `0003` and `0004`, unchanged upstream FFmpeg commits | LGPL-2.1-or-later |
+| libass | `0001`, upstream libass commit `057a5334`, and `0002`, upstream libass pull request #951, both unchanged; Vivid's `0010` and `0011` | ISC |
 | libdovi | Vivid's `0001` | MIT |
 | uavs3d | Vivid's `0001` | BSD-3-Clause |
 
 | Library | Version | Licence |
 | --- | --- | --- |
 | mpv (libmpv) | 0.41.0 | LGPL-2.1-or-later as built (`-Dgpl=false`) |
-| FFmpeg (libavcodec, libavdevice, libavfilter, libavformat, libavutil, libswresample, libswscale) | 8.0.1 | LGPL-2.1-or-later as built |
+| FFmpeg (libavcodec, libavdevice, libavfilter, libavformat, libavutil, libswresample, libswscale) | 8.0.4 | LGPL-2.1-or-later as built |
 | libass | 0.17.5 | ISC |
 | dav1d | 1.5.3 | BSD-2-Clause |
 | libdovi (`dolby_vision` crate, its 12 Rust crate dependencies and the Rust 1.98.0 standard library, with the 10 crates.io crates built into the standard library) | 3.3.2 | MIT; crates MIT, Apache-2.0 or zlib (MIT used); Rust standard library MIT or Apache-2.0; its crates MIT, Apache-2.0, zlib, 0BSD or Unlicense (MIT used) |
-| FreeType | 2.12.1 | FreeType Licence |
+| FreeType | 2.14.3 | FreeType Licence |
 | FriBidi | 1.0.12 | LGPL-2.1-or-later |
 | HarfBuzz | 8.1.1 | MIT |
 | libunibreak | 6.1 | zlib |
@@ -118,7 +118,7 @@ Settings → About → Open Source Licences lists every library above, and each
 library opens on its own page with its notice and full licence text. FFmpeg
 and FreeType also ask for these credits: this software is based in part on
 the work of the Independent JPEG Group, and portions of this software are
-copyright © 2022 The FreeType Project (www.freetype.org). All rights reserved.
+copyright © 2026 The FreeType Project (www.freetype.org). All rights reserved.
 
 Vivid's player bridge (`VividPlayerCoreBase`, `VividPlayerCore` and the components beside them in `iosApp/iosApp/Playback/MPV/`) and the `VividMPVPlayer` adapter are Vivid's own code. Vivid’s additional Apple distribution permission does not extend to third-party code.
 
@@ -128,7 +128,7 @@ Source changes and successful device builds do not establish Apple distribution 
 
 ## Silo direct engine (iOS and tvOS)
 
-Both apps embed `VDC` 1.0.0, the engine for a Silo server's direct connections: a separate dynamic framework, the `SiloDirect` product of the same Lucid Engine release `0.5.0`.
+Both apps embed `VDC` 1.0.0, the engine for a Silo server's direct connections: a separate dynamic framework, the `SiloDirect` product of the same Lucid Engine release `0.5.1`.
 It is not part of the `LucidEngine` product and is never linked: each app copies `VDC.framework` into its `Frameworks` folder and loads it only when a Silo server offers direct connections.
 Unlike FFmpeg, it carries its own TLS (Go's `crypto/tls`) for Silo's coordination service and inside QUIC, rather than Apple's; it uses no OpenSSL either.
 Its components are listed below, in [`licences.json`](iosApp/Resources/OpenSourceLicenses/licences.json) and on the licences page, from the package's `NOTICE` and `LICENSES/SiloDirect` folder for this release; the in-app notice holds every module's licence files.
@@ -151,6 +151,6 @@ The [Silo direct engine guide](docs/cores/silo-direct-engine.md) and the [build 
 | `github.com/golang/groupcache`, `go4.org/mem` | 2024-11-29 snapshot, 2024-05-01 snapshot | Apache-2.0 |
 | `gvisor.dev/gvisor` | 2026-11-17 snapshot | Apache-2.0, with MIT and BSD-3-Clause for some files |
 
-Lucid Engine `0.5.0` uses shunpike `v0.2.1` and the same two forks as the Silo server.
+Lucid Engine `0.5.1` uses shunpike `v0.2.1` and the same two forks as the Silo server.
 The list is the set of modules the build links, which the pipeline reads from `go list -deps` and records in its provenance report; the publish tool refuses a build whose linked modules differ from the ones whose licences it lists.
 shunpike's own `NOTICE`, which the in-app notice reproduces unchanged, also lists nine modules of shunpike's Linux build (godbus, rtnetlink, netlink, socket, go-ps, intmap, hyperloglog, go-metro and hashtriemap) that are not compiled into `VDC`.
