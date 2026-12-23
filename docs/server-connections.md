@@ -37,6 +37,11 @@ The existing Preserve sort & filters preference also retains this selection.
 Genre is single-select on every provider: choosing another genre replaces the previous one, and choosing the only ticked genre clears it.
 A filter saved earlier with several genres still loads, and collapses to the next genre chosen.
 A filter saved with the removed Rating sort (or any sort Vivid no longer offers) loads sorted by Title A-Z.
+On Silo, the Filter menu also offers Resolution, Audio Language and Subtitle Language when the library has values for them.
+The two language filters list languages by name in the app's language, sorted by that name, and chosen filters and saved Home rows show the same name.
+Vivid still sends Silo the original code, because Silo matches it exactly.
+When a library has two codes for one language, such as `en` and `eng`, both stay in the menu and the less usual one keeps its code after the name.
+A value that isn't a known language code shows as it is.
 
 TV Shows libraries also offer Date Last Episode Released and Date Last Episode Added, both starting with Newest.
 They reorder the shows themselves, still as show posters, rather than listing episodes.
@@ -1554,6 +1559,7 @@ The adapter preserves Vivid's existing screens and translates renamed endpoints,
 New-server catalogue windows retain the server's opaque cursor while Vivid keeps its current scrolling behaviour.
 Browse filters become v2's JSON rule groups; watch status, favourites, watchlist, HDR and Dolby Vision rules are sent as true/false values and decades as whole-number years, because v2 compares the JSON type as sent.
 Genres, content ratings and other text facets stay strings.
+Silo v2 returns the resolution, audio language and subtitle language filter values inside `technical`, and Vivid reads them from there; replies that list them beside the other filters still work.
 Older Silo requests retain their v1 routes, including `/api/v1/auth/setup`, `/api/v1/auth/login` and `/api/v1/theme/branding`.
 Emby continues through its separate adapter.
 

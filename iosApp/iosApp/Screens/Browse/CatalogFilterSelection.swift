@@ -276,6 +276,25 @@ struct CatalogFilterState: Equatable, Codable, Hashable {
         value == dolbyVisionValue ? "Dolby Vision" : "HDR"
     }
 
+    /// An audio or subtitle language by the name playback settings give it, or
+    /// the value as it is when it has none. Silo matches the exact code, so a
+    /// second spelling of a language (`eng` beside `en`) stays a separate
+    /// choice and keeps its code after the name.
+    static func languageLabel(_ code: String) -> String {
+        let name = PlaybackLanguageOption.label(forCode: code)
+        guard name != code.uppercased() else { return code }
+        let language = String(code.prefix { $0 != "-" && $0 != "_" })
+        let usualSpellings = [
+            language,
+            Locale.LanguageCode(language).identifier(.alpha2) ?? language,
+            PlaybackLanguageOption.languageIdentity(code),
+        ]
+        let isSecondSpelling = usualSpellings.contains {
+            $0.lowercased() != code.lowercased() && PlaybackLanguageOption.label(forCode: $0) == name
+        }
+        return isSecondSpelling ? "\(name) (\(code))" : name
+    }
+
     private var dynamicRangeValues: Set<String> {
         var values: Set<String> = []
         if hdr { values.insert(Self.hdrValue) }
@@ -293,6 +312,8 @@ struct CatalogFilterState: Equatable, Codable, Hashable {
             return dynamicRangeLabel(value)
         case .watchStatus:
             return WatchStatus(rawValue: value)?.label ?? value
+        case .audioLanguage, .subtitleLanguage:
+            return languageLabel(value)
         default:
             return value
         }

@@ -62,14 +62,27 @@ struct CatalogFacets {
         case .network: return Self.pairs(networks)
         case .country: return Self.pairs(countries)
         case .resolution: return Self.pairs(resolutions)
-        case .audioLanguage: return Self.pairs(audioLanguages)
-        case .subtitleLanguage: return Self.pairs(subtitleLanguages)
+        case .audioLanguage: return Self.languagePairs(audioLanguages)
+        case .subtitleLanguage: return Self.languagePairs(subtitleLanguages)
         case .originalLanguage: return Self.pairs(originalLanguages)
         }
     }
 
     private static func pairs(_ values: [String]) -> [(value: String, label: String)] {
         values.map { ($0, $0) }
+    }
+
+    /// Track languages by name, sorted by it. The value stays the server's
+    /// own code. Two codes that would still read the same both show theirs.
+    private static func languagePairs(_ codes: [String]) -> [(value: String, label: String)] {
+        let named = pairs(codes).map { (value: $0.value, label: CatalogFilterState.languageLabel($0.value)) }
+        let counts = Dictionary(named.map { ($0.label, 1) }, uniquingKeysWith: +)
+        return named
+            .map { counts[$0.label] == 1 ? $0 : (value: $0.value, label: "\($0.label) (\($0.value))") }
+            .sorted { first, second in
+                let order = first.label.localizedStandardCompare(second.label)
+                return order == .orderedSame ? first.value < second.value : order == .orderedAscending
+            }
     }
 }
 

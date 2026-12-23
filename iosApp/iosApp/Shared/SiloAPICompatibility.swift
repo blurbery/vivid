@@ -392,6 +392,12 @@ enum SiloAPICompatibility {
         if let cursor = object["window_cursor"] {
             object["snapshot"] = cursor
         }
+        if path == "/api/v1/catalog/filters", let technical = object["technical"] as? [String: Any] {
+            // v1 kept the filters read from the files beside the others.
+            for key in ["resolutions", "audio_languages", "subtitle_languages"] where object[key] == nil {
+                object[key] = technical[key] as? [String]
+            }
+        }
         if path == "/api/v1/images/capability" {
             object["schema_version"] = 1
         }
