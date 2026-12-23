@@ -312,7 +312,48 @@ final class TVSavedAccountStoreTests: XCTestCase {
         XCTAssertEqual(makeStore(rig).serverSwitch(to: server, userID: "1", viewingProfileID: nil), .chooseProfile)
     }
 
-    func testChoosingAServerWithoutAPINSwitchesAsBefore() async throws {
+    /// The last profile used there is a household member with a PIN, beside
+    /// a primary profile without one.
+    func testChoosingAServerWhoseSessionCannotBeReadOpensTheSelector() throws {
+        let faults = KeychainFaults()
+        let rig = try makeRig(faults: faults)
+        let server = Self.siloServerID()
+        let primary = account("primary", serverID: server, profile: Self.profile("primary", isPrimary: true))
+        let member = account("member", serverID: server, profile: Self.profile("member"), pinEnabled: true, siloProfileID: "member")
+        try seed([primary, member], in: rig)
+        for profile in [primary, member] { try saveSession(Self.session(profile.username), for: profile, in: rig) }
+        let launch = ProfileLaunchPreferences(defaults: rig.defaults, stateDidChange: {})
+        XCTAssertTrue(launch.remember(profileID: "member", requiresPIN: true, accountEpoch: "epoch", for: server))
+        let access = TokenStore.accessTokenKey(for: server)
+        let epoch = TokenStore.accountEpochKey(for: server)
+        let proof = TokenStore.profileTokenKey(for: server)
+        for (item, value) in [(access, "access"), (epoch, "epoch"), (proof, "proof")] {
+            XCTAssertTrue(rig.keychain.set(value, for: item))
+        }
+        let store = makeStore(rig)
+        func step() -> SavedServerSwitch {
+            store.serverSwitch(to: server, userID: "1", keychain: rig.keychain, launch: launch)
+        }
+
+        XCTAssertEqual(step(), .enterPIN(member))
+        for item in [access, epoch, proof] {
+            faults.reads = [item]
+            XCTAssertEqual(step(), .chooseProfile, item)
+        }
+        faults.reads = []
+        XCTAssertEqual(step(), .enterPIN(member))
+
+        // One that is simply absent means the primary profile opens.
+        for (item, value) in [(epoch, "epoch"), (proof, "proof")] {
+            XCTAssertTrue(rig.keychain.delete(item))
+            XCTAssertEqual(step(), .switchServer, item)
+            XCTAssertTrue(rig.keychain.set(value, for: item))
+        }
+        XCTAssertTrue(rig.keychain.delete(access))
+        XCTAssertEqual(step(), .switchServer)
+    }
+
+    func testChoosingAServerWithoutAPINSwitchesAsBefore() throws {
         let rig = try makeRig()
         let server = Self.siloServerID()
         let elsewhere = account("elsewhere", serverID: Self.siloServerID(), pinEnabled: true)
@@ -323,8 +364,7 @@ final class TVSavedAccountStoreTests: XCTestCase {
 
         for destination in [server, Self.siloServerID()] {
             XCTAssertEqual(store.serverSwitch(to: destination, userID: nil, viewingProfileID: nil), .switchServer)
-            let step = await store.serverSwitch(to: destination)
-            XCTAssertEqual(step, .switchServer)
+            XCTAssertEqual(store.serverSwitch(to: destination), .switchServer)
         }
     }
 

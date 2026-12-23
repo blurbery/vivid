@@ -17,25 +17,35 @@ enum SavedServerSwitch: Equatable {
 extension TVSavedAccountStore {
     /// Works out what choosing a saved server would open, without changing
     /// the server or profile in use.
-    func serverSwitch(to serverID: String) async -> SavedServerSwitch {
+    func serverSwitch(to serverID: String) -> SavedServerSwitch {
+        serverSwitch(to: serverID, userID: VividCacheScope.accountID(for: serverID),
+                     keychain: SharedKeychain(), launch: .shared)
+    }
+
+    /// The same, reading the server's session from `keychain`. An item that
+    /// can't be read isn't taken as missing: the switch could read it a
+    /// moment later and open a different profile.
+    func serverSwitch(to serverID: String, userID: String?, keychain: SharedKeychain,
+                      launch: ProfileLaunchPreferences) -> SavedServerSwitch {
         guard hasPINProfile(on: serverID) else { return .switchServer }
-        let credentials = SharedKeychain(audience: SharedStorage.accountCredentialAudience)
+        let credentials = keychain.withAudience(TokenStore.accountCredentialAudience)
+        let proofs = keychain.withAudience(TokenStore.profileCredentialAudience)
+        let resolution: ProfileLaunchResolution
         do {
             // Without a session the server only shows its sign-in page.
             guard try credentials.getChecked(TokenStore.accessTokenKey(for: serverID)) != nil else { return .switchServer }
+            // The same rule the switch restores the viewing profile by.
+            resolution = launch.resolution(
+                for: serverID,
+                accountEpoch: try credentials.getChecked(TokenStore.accountEpochKey(for: serverID)),
+                hasStoredProfileToken: try proofs.getChecked(TokenStore.profileTokenKey(for: serverID)) != nil
+            )
         } catch {
             return .chooseProfile
         }
-        // The same rule the switch restores the viewing profile by.
-        let resolution = ProfileLaunchPreferences.shared.resolution(
-            for: serverID,
-            accountEpoch: credentials.get(TokenStore.accountEpochKey(for: serverID)),
-            hasStoredProfileToken: await TokenStore.shared.hasStoredProfileToken(for: serverID)
-        )
         var viewingProfileID: String?
         if case .restore(let remembered) = resolution { viewingProfileID = remembered.profileID }
-        return serverSwitch(to: serverID, userID: VividCacheScope.accountID(for: serverID),
-                            viewingProfileID: viewingProfileID)
+        return serverSwitch(to: serverID, userID: userID, viewingProfileID: viewingProfileID)
     }
 
     /// The decision for a server with a session.

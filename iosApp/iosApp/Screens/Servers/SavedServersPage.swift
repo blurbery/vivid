@@ -44,7 +44,7 @@ struct ServerListView: View {
             let store = TVSavedAccountStore.shared
             // Decided before anything changes, so cancelling the PIN leaves
             // the server and profile in use as they were.
-            switch await store.serverSwitch(to: entry.id) {
+            switch store.serverSwitch(to: entry.id) {
             case .switchServer:
                 break
             case .enterPIN(let account):

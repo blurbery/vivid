@@ -244,7 +244,7 @@ The posters are small copies each device saves for itself when a profile's Home 
 Manage Servers and Add Profile share the registered server list.
 Choosing another server in Manage Servers opens the profile last used there.
 When that saved profile has a Vivid PIN, Vivid asks for it on [the pad](#pin-entry) first and then switches to the profile; Cancel leaves the current server and profile as they were.
-When Vivid can't tell which saved profile would open, or that profile has to sign in again, and one on that server has a Vivid PIN, it shows Who's watching instead.
+When Vivid can't tell which saved profile would open, for example because the Keychain can't be read, or that profile has to sign in again, and one on that server has a Vivid PIN, it shows Who's watching instead.
 A server with no saved profile, no profile with a Vivid PIN or no saved session switches straight away and asks for whatever it still needs.
 Add Profile starts on the type of the server its address is filled from, and its saved-server list shows only servers of the chosen type on mobile and Apple TV.
 Switching type swaps a saved server of another type for the most recent saved server of the new type, or clears the address when there isn't one.
