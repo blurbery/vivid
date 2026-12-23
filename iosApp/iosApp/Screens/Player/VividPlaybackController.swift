@@ -567,6 +567,9 @@ final class VividPlaybackController {
 
     func pause() {
         playOrigin = nil
+        #if os(iOS)
+        loadPausedDuringReceiverTry = nil
+        #endif
         _ = startTransportIntent()
         #if os(iOS)
         if handOffEngaged {
@@ -668,6 +671,7 @@ final class VividPlaybackController {
     var isPlaybackWanted: Bool {
         #if os(iOS)
         if handOffEngaged, let playing = airPlayVideo.receiverIsPlaying { return playing }
+        if isPausedDuringReceiverTry { return false }
         #endif
         return shouldPlayWhenReady
     }
@@ -1488,22 +1492,26 @@ final class VividPlaybackController {
 
     @discardableResult
     private func handleHandOff(_ event: AirPlayHandOffPolicy.Event) -> [AirPlayHandOffPolicy.Effect] {
+        // The receiver has the title now, so the pause is over.
+        if case .playbackStarted = event { loadPausedDuringReceiverTry = nil }
         let effects = handOffPolicy.handle(event)
         guard !effects.isEmpty else { return effects }
         for effect in effects { applyHandOff(effect) }
         updateExternalPlaybackStatus()
-        settlePauseDuringReceiverTry()
+        if !handOffEngaged, !handOffPolicy.ownsOutputRoute, isPausedDuringReceiverTry { pause() }
         return effects
     }
 
-    private func settlePauseDuringReceiverTry() {
-        guard let paused = loadPausedDuringReceiverTry else { return }
-        if handOffEngaged {
-            loadPausedDuringReceiverTry = nil
-        } else if !handOffPolicy.ownsOutputRoute {
-            loadPausedDuringReceiverTry = nil
-            if paused == activeLoadEpoch { pause() }
-        }
+    private var isPausedDuringReceiverTry: Bool {
+        loadPausedDuringReceiverTry != nil && loadPausedDuringReceiverTry == activeLoadEpoch
+    }
+
+    /// No receiver took the title, so Lucid takes it back paused, as leaving
+    /// the app left it.
+    private func keepPauseFromReceiverTry() {
+        guard isPausedDuringReceiverTry else { return }
+        loadPausedDuringReceiverTry = nil
+        playOrigin = nil
     }
 
     private func applyHandOff(_ effect: AirPlayHandOffPolicy.Effect) {
@@ -1538,12 +1546,14 @@ final class VividPlaybackController {
                 handleHandOff(.restartRequested(position: position))
             }
         case .resumeLucid(let position):
+            keepPauseFromReceiverTry()
             onControllerEvent?(.airPlayHandOff(.resumeLucid(at: position)))
         case .resumeLucidInPlace:
             // Lucid never lost its session: it plays on where it paused, as
             // the viewer last asked, unless a hold is in place. Paused, the
             // engine's own state goes out again, since its pause was held
             // back while engaged.
+            keepPauseFromReceiverTry()
             if shouldPlayWhenReady, play(origin: .automatic) {
                 // Playing on.
             } else {
@@ -1616,6 +1626,14 @@ final class VividPlaybackController {
     }
 
     func debugEndAirPlayReceiverTry() { handleHandOff(.probeTimedOut) }
+
+    /// The stream was ready and Lucid gave way, then the server refused it.
+    func debugRefuseAirPlayReceiverStream(at position: Double) {
+        _ = handOffPolicy.handle(.probeExternalActive)
+        _ = handOffPolicy.handle(.streamReady(request: 1, position: position))
+        engageHandOff()
+        handleHandOff(.commitFinished(request: 1, result: .refused))
+    }
 
     func debugAirPlayVideoSignal(_ signal: AirPlayVideoHandOff.Signal) {
         airPlayVideoSignal(signal)

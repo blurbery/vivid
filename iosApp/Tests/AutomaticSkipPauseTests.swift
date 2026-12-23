@@ -193,12 +193,26 @@ final class AutomaticSkipPauseTests: XCTestCase {
         XCTAssertFalse(controller.isAirPlayHandOffEngaged)
         controller.engine.pauseForBackground()
         XCTAssertTrue(controller.shouldPlayWhenReady)
+        XCTAssertFalse(controller.isPlaybackWanted, "no count or skip runs meanwhile")
         XCTAssertFalse(controller.engine.debugWantsPlay)
 
         // No receiver took it, so it's a pause like any other on leaving.
         controller.debugEndAirPlayReceiverTry()
         XCTAssertFalse(controller.airPlayHandOffOwnsOutputRoute)
         XCTAssertFalse(controller.shouldPlayWhenReady)
+    }
+
+    func testAReceiverStreamTheServerRefusesLeavesTheTitlePaused() throws {
+        for leaves in [true, false] {
+            let controller: VividPlaybackController = try fixture(position: 1_200).model.vividPlaybackController
+            controller.engine.backgroundPlaybackEnabled = false
+            controller.engine.debugMarkSessionReady()
+            controller.debugTryAirPlayReceiver()
+            if leaves { controller.engine.pauseForBackground() }
+            controller.debugRefuseAirPlayReceiverStream(at: 1_200)
+            XCTAssertFalse(controller.isAirPlayHandOffEngaged)
+            XCTAssertEqual(controller.shouldPlayWhenReady, !leaves)
+        }
     }
 
     func testAReceiverTryThatEndsLeavesAPlayingTitleAlone() throws {

@@ -736,6 +736,7 @@ A saved quality outside the list stays selected until another is chosen.
 
 Streaming also holds Background Playback on iPhone and iPad.
 Background Playback also applies to a video that is already playing: turning it off while a video or Picture in Picture is running pauses that video the next time Vivid goes to the background, unless Picture in Picture is still showing it, and never while an AirPlay video hand-off is under way.
+Left while an AirPlay receiver is still being tried, the video pauses on this device and starts on the receiver if one takes it.
 On Emby and Jellyfin, [Cinema Intros](playback/README.md#cinema-intros) appears in Streaming and defaults to off.
 On Silo, builds with the direct engine show [Direct Connections](cores/silo.md#direct-connections) in a separate Connection group.
 It defaults to on and applies to every profile on the device.
