@@ -249,6 +249,85 @@ final class TVSavedAccountStoreTests: XCTestCase {
         XCTAssertFalse(store.hasPIN(plain.id))
     }
 
+    // MARK: Choosing a server in Manage Servers
+
+    func testChoosingAServerAsksForThePINOfTheProfileItWouldOpen() async throws {
+        for server in [Self.siloServerID(), "emby:\(UUID().uuidString)", "jellyfin:\(UUID().uuidString)"] {
+            let rig = try makeRig()
+            rig.fakes.isLoggedIn = true
+            let current = account("current", serverID: Self.siloServerID(), userID: "7")
+            let locked = account("locked", serverID: server, userID: "1", profile: Self.profile("main", isPrimary: true))
+            try seed([current, locked], activeID: locked.id, in: rig)
+            try saveSession(Self.session("locked"), for: locked, in: rig)
+            let setup = makeStore(rig)
+            XCTAssertTrue(setup.setPIN("4821", accountID: locked.id))
+            await waitForSynchronize(1, rig)
+            rig.defaults.set(current.id, forKey: SharedStorage.activeSavedAccountKey)
+            let store = makeStore(rig)
+            let saved = try XCTUnwrap(store.accounts.last)
+            let revision = store.contentRevision
+
+            XCTAssertEqual(store.serverSwitch(to: server, userID: "1", viewingProfileID: "main"), .enterPIN(saved))
+            // Without a viewing profile to restore, Silo enters the primary one.
+            XCTAssertEqual(store.serverSwitch(to: server, userID: "1", viewingProfileID: nil), .enterPIN(saved))
+
+            // Cancelling leaves everything as it was.
+            XCTAssertEqual(store.activeID, current.id)
+            XCTAssertEqual(store.accounts.map(\.id), [current.id, locked.id])
+            XCTAssertEqual(store.contentRevision, revision)
+            XCTAssertFalse(store.showsSelector)
+            // The pad opens it with the right PIN only.
+            XCTAssertFalse(store.unlock(saved.id, pin: "0000"))
+            XCTAssertEqual(store.activeID, current.id)
+            XCTAssertTrue(store.unlock(saved.id, pin: "4821"))
+        }
+    }
+
+    func testChoosingAServerWithSeveralProfilesFindsTheOneItWouldOpen() throws {
+        let rig = try makeRig()
+        let server = Self.siloServerID()
+        let parent = account("parent", serverID: server, profile: Self.profile("parent", isPrimary: true), pinEnabled: true)
+        let child = account("child", serverID: server, profile: Self.profile("child"), siloProfileID: "child")
+        let other = account("other", serverID: server, userID: "2", profile: Self.profile("other", isPrimary: true))
+        try seed([parent, child, other], in: rig)
+        for profile in [parent, child, other] { try saveSession(Self.session(profile.username), for: profile, in: rig) }
+        let store = makeStore(rig)
+
+        XCTAssertEqual(store.serverSwitch(to: server, userID: "1", viewingProfileID: "parent"), .enterPIN(parent))
+        XCTAssertEqual(store.serverSwitch(to: server, userID: "1", viewingProfileID: nil), .enterPIN(parent))
+        XCTAssertEqual(store.serverSwitch(to: server, userID: "1", viewingProfileID: "child"), .switchServer)
+        XCTAssertEqual(store.serverSwitch(to: server, userID: "2", viewingProfileID: "other"), .switchServer)
+        // An unknown user, or a viewing profile with no saved profile.
+        XCTAssertEqual(store.serverSwitch(to: server, userID: nil, viewingProfileID: "parent"), .chooseProfile)
+        XCTAssertEqual(store.serverSwitch(to: server, userID: "3", viewingProfileID: nil), .chooseProfile)
+        XCTAssertEqual(store.serverSwitch(to: server, userID: "1", viewingProfileID: "guest"), .chooseProfile)
+    }
+
+    func testChoosingAServerWhoseLockedProfileMustSignInAgainOpensTheSelector() throws {
+        let rig = try makeRig()
+        let server = "emby:\(UUID().uuidString)"
+        let signedOut = account("signed-out", serverID: server, requiresLogin: true, pinEnabled: true)
+        try seed([signedOut], in: rig)
+
+        XCTAssertEqual(makeStore(rig).serverSwitch(to: server, userID: "1", viewingProfileID: nil), .chooseProfile)
+    }
+
+    func testChoosingAServerWithoutAPINSwitchesAsBefore() async throws {
+        let rig = try makeRig()
+        let server = Self.siloServerID()
+        let elsewhere = account("elsewhere", serverID: Self.siloServerID(), pinEnabled: true)
+        let first = account("first", serverID: server, userID: "1")
+        let second = account("second", serverID: server, userID: "2")
+        try seed([elsewhere, first, second], in: rig)
+        let store = makeStore(rig)
+
+        for destination in [server, Self.siloServerID()] {
+            XCTAssertEqual(store.serverSwitch(to: destination, userID: nil, viewingProfileID: nil), .switchServer)
+            let step = await store.serverSwitch(to: destination)
+            XCTAssertEqual(step, .switchServer)
+        }
+    }
+
     // MARK: Launch and background
 
     func testAColdLaunchAsksWhoIsWatchingOnlyWhenItMatters() throws {

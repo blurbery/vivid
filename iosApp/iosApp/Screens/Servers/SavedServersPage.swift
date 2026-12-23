@@ -7,6 +7,8 @@ struct ServerListView: View {
     @State private var registry = ServerRegistry.shared
     @State private var pendingRemoval: ServerEntry?
     @State private var removalError: String?
+    /// The saved profile a chosen server would open, while its PIN is asked.
+    @State private var pinAccount: TVSavedAccount?
 
     #if os(tvOS)
     private enum FocusTarget: Hashable {
@@ -39,6 +41,19 @@ struct ServerListView: View {
             return
         }
         Task {
+            let store = TVSavedAccountStore.shared
+            // Decided before anything changes, so cancelling the PIN leaves
+            // the server and profile in use as they were.
+            switch await store.serverSwitch(to: entry.id) {
+            case .switchServer:
+                break
+            case .enterPIN(let account):
+                pinAccount = account
+                return
+            case .chooseProfile:
+                store.showsSelector = true
+                return
+            }
             guard await ServerRegistry.shared.switchTo(serverId: entry.id, resolveDestinationProfile: true) else { return }
             await MainActor.run {
                 TVSavedAccountStore.shared.noteChosenServer()
@@ -118,6 +133,9 @@ struct ServerListView: View {
         }
         .settingsFormChrome()
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(item: $pinAccount) { account in
+            SavedAccountPINEntry(account: account) { pinAccount = nil }
+        }
         .confirmationDialog(
             "Remove this server?",
             isPresented: Binding(
@@ -197,6 +215,9 @@ struct ServerListView: View {
             }
         }
         .background(SettingsBackdrop())
+        .fullScreenCover(item: $pinAccount) { account in
+            SavedAccountPINEntry(account: account) { pinAccount = nil }
+        }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: pendingRemoval?.id)
         .onChange(of: pendingRemoval?.id) { oldID, newID in
             guard let oldID, newID == nil else { return }

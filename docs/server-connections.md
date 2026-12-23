@@ -242,6 +242,10 @@ The saved-account selector is the “Who’s watching?” title over an arc of p
 The posters are small copies each device saves for itself when a profile's Home loads; they never go to iCloud.
 
 Manage Servers and Add Profile share the registered server list.
+Choosing another server in Manage Servers opens the profile last used there.
+When that saved profile has a Vivid PIN, Vivid asks for it on [the pad](#pin-entry) first and then switches to the profile; Cancel leaves the current server and profile as they were.
+When Vivid can't tell which saved profile would open, or that profile has to sign in again, and one on that server has a Vivid PIN, it shows Who's watching instead.
+A server with no saved profile, no profile with a Vivid PIN or no saved session switches straight away and asks for whatever it still needs.
 Add Profile starts on the type of the server its address is filled from, and its saved-server list shows only servers of the chosen type on mobile and Apple TV.
 Switching type swaps a saved server of another type for the most recent saved server of the new type, or clears the address when there isn't one.
 A typed address that matches a saved server is treated like a picked one; any other typed address is used as entered.
@@ -573,7 +577,7 @@ These controls manage saved Vivid connections, not accounts on the media server.
 
 ### PIN entry
 
-A PIN that opens a profile is typed on the same four-digit pad (<a href="../iosApp/iosApp/Screens/Profiles/ProfilePINPad.swift">PINEntryView</a>) on iPhone, iPad and Apple TV: a Vivid PIN when switching to a saved profile from Who's Watching or Settings > Profiles, and a Silo viewing profile's PIN when signing in, entering a profile or adding a household member.
+A PIN that opens a profile is typed on the same four-digit pad (<a href="../iosApp/iosApp/Screens/Profiles/ProfilePINPad.swift">PINEntryView</a>) on iPhone, iPad and Apple TV: a Vivid PIN when switching to a saved profile from Who's Watching or Settings > Profiles, or by choosing its server in Manage Servers, and a Silo viewing profile's PIN when signing in, entering a profile or adding a household member.
 Setting or changing a Vivid PIN in Settings still uses its own fields.
 The pad checks the PIN once the fourth digit is in and takes no input, Cancel or Menu press until the answer arrives.
 A refused PIN shakes the dots, clears them and says why under them, with the error haptic on iPhone and iPad and a VoiceOver announcement; the pad stays open for another try.
