@@ -201,6 +201,34 @@ extension TraktSyncStore: TrackerStore {}
             plays: { fake.lock.withLock { fake.plays } },
             forget: { TraktSyncStore.forget(scope: scope) }
         ).run()
+
+        print("\nAnother account signs in while the waiting titles are read")
+        TraktSyncStore.forget(scope: scope)
+        fake.lock.withLock { fake.refreshAllowed = true; fake.account = "tester"; fake.plays = [] }
+        let first = fake.lock.withLock {
+            TraktTokens(accessToken: fake.accessToken, refreshToken: fake.refreshToken, expiresAt: Date().addingTimeInterval(86_400))
+        }
+        check(TraktTokenVault().write(first, scope: scope), "signed in")
+        // The last of the two is no longer in the library.
+        UserDefaults.standard.set(try JSONSerialization.data(withJSONObject: [
+            "accountID": "tester", "watchlist": [String: Any](), "exported": [String: Any](), "unmatched": [String: Any](),
+            "skipped": [Any](), "unmapped": [Any](), "watchlistWorkPending": false, "failures": 0,
+            "pendingCompletions": ["t-1": ["watchedAt": "2026-12-01T08:00:00Z", "attempts": 0],
+                                   "t-2": ["watchedAt": "2026-12-02T08:00:00Z", "attempts": 0]],
+        ] as [String: Any]), forKey: checkpointKey)
+        let store = TraktSyncStore(client: client)
+        HTTPClient.shared.heldItem = "t-2"
+        let sync = Task { await store.sync(force: true) }
+        check(await waitUntil(20) { HTTPClient.shared.isHoldingItem }, "the last title is being read")
+        try await store.disconnect()
+        fake.lock.withLock { fake.account = "someone-else" }
+        store.beginSignIn()
+        check(await waitUntil(20) { store.isConnected }, "the other account signs in")
+        HTTPClient.shared.heldItem = nil
+        await sync.value
+        _ = await waitUntil(20) { !store.isSyncing }
+        check(fake.lock.withLock { fake.plays }.isEmpty, "the first account's film isn't sent to it")
+        TraktSyncStore.forget(scope: scope)
     }
 
     static func run() async throws {

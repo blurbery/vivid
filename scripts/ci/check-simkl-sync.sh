@@ -125,6 +125,10 @@ enum CacheKey { static let watchlist = "watchlist" }
     static let shared = HTTPClient()
     struct Response { let data: Data }
     var items: [String: ItemDetail] = [:]
+    /// The title whose details are being waited for, and answered 404 once
+    /// released.
+    var heldItem: String?
+    var isHoldingItem = false
     var watchlist: [String] = []
     /// On the watchlist but left out of its listing, as Silo leaves out a
     /// fully watched series.
@@ -145,6 +149,11 @@ enum CacheKey { static let watchlist = "watchlist" }
             let words = (query["q"] ?? "").lowercased()
             return try page(items.values.filter { $0.type == query["type"] && $0.title.lowercased().contains(words) }
                 .map(\.contentId).sorted())
+        }
+        if method == "GET", let heldItem, path == "/api/v1/catalog/items/" + heldItem {
+            isHoldingItem = true
+            while self.heldItem != nil { try? await Task.sleep(for: .milliseconds(5)) }
+            throw HTTPError.http(statusCode: 404, body: "")
         }
         if method == "GET", path.hasPrefix("/api/v1/catalog/items/") {
             guard let item = items[String(path.dropFirst("/api/v1/catalog/items/".count))] else {
