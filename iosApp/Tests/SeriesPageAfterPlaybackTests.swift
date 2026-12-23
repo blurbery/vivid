@@ -312,6 +312,9 @@ final class SeriesPageAfterPlaybackTests: XCTestCase {
         session.chooseEpisode(episodeID(2, 2), seasonNumber: 2)
         await finish([episodeID(2, 2)], seasons: [2], in: session)
         XCTAssertNil(session.selectedEpisodeId)
+        await session.reload(contentId: id)
+        XCTAssertNil(session.selectedEpisodeId)
+        XCTAssertEqual(session.model.selectedSeason?.seasonNumber, 2, "not the partly watched season 1")
 
         // The same again, with a third season that can't be read.
         await server.set("seasons:\(id)", seasons([1, 2, 3]))
