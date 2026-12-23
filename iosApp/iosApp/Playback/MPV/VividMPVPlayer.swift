@@ -118,6 +118,9 @@ final class VividMPVPlayer: NSObject, ObservableObject {
         (appliedAudioEnhancement, audioDelayMs, subtitleAppearance, subtitleDelaySeconds)
     }
 
+    /// Puts the engine in a state with no media, for tests.
+    func debugSetState(_ state: PlaybackState) { self.state = state }
+
     /// The subtitle style last sent to Lucid, for tests.
     var debugSubtitleStyle: [String: String] { subtitleStyleOptions }
     var debugEngineSubtitleBrightness: String { engineSubtitleBrightness }

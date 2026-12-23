@@ -334,7 +334,7 @@ final class ReturnWithVideoTests: XCTestCase {
             for pin in [false, true] {
                 let scene = try makeScene(pin: pin, inWindow: inWindow, due: false)
                 scene.player.vividPlaybackController.pause()
-                scene.player.vividEngine.state = .paused
+                scene.player.vividEngine.debugSetState(.paused)
                 noteAway(scene.store, minutes: 16)
                 scene.open.cameToForeground()
                 XCTAssertEqual(scene.player.isDisposed, pin, "a paused window can't accept Play again")
@@ -362,7 +362,7 @@ final class ReturnWithVideoTests: XCTestCase {
             let scene = try makeScene(pin: false)
             if !playing {
                 scene.player.vividPlaybackController.pause()
-                scene.player.vividEngine.state = .paused
+                scene.player.vividEngine.debugSetState(.paused)
             }
             let before = scene.open.heldVideoHasPIN
             XCTAssertEqual(before, false)
@@ -414,7 +414,7 @@ final class ReturnWithVideoTests: XCTestCase {
     func testAnythingInDoubtIsNotStillPlaying() throws {
         let doubts: [(String, @MainActor (PlayerViewModel) -> Void)] = [
             ("paused by the viewer", { $0.vividPlaybackController.pause() }),
-            ("engine paused alone", { $0.vividEngine.state = .paused }),
+            ("engine paused alone", { $0.vividEngine.debugSetState(.paused) }),
             ("not started", { $0.startedVividLoadEpoch = nil }),
             ("still opening", { $0.establishedVividLoadEpoch = nil }),
             ("being replaced", { $0.freshLoadOwnsFailureHandling = true }),
@@ -514,7 +514,7 @@ final class ReturnWithVideoTests: XCTestCase {
     private func makePlayingModel(position: Double = 1_200) throws -> PlayerViewModel {
         VividPlaybackHold.shared.resetForTesting()
         let player = try PlayerPolishFixture.make(in: self, position: position).model
-        player.vividEngine.state = .playing
+        player.vividEngine.debugSetState(.playing)
         return player
     }
 
