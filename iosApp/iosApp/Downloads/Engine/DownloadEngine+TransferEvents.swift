@@ -230,7 +230,7 @@ extension DownloadManager {
             // Back in that scope already: the next reconcile queues it again.
             guard currentScope != scope, var record = state.records[tag.recordId], record.taskIdentifier == task else { return }
             record.taskIdentifier = nil
-            record.localStatus = .queued
+            record.transferLost()
             if let resumeData {
                 let url = DownloadEngine.Disk.file(DownloadEngine.Disk.resumeFileName, scope: scope, downloadId: record.id)
                 if (try? resumeData.write(to: url, options: .atomic)) != nil {
