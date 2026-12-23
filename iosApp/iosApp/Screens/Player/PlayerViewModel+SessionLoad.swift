@@ -243,8 +243,10 @@ extension PlayerViewModel {
         resetRebuildInFlight = resetRecovery
         if !resetRecovery { resetRouteCheckPending = false }
         var kept = request
-        kept.resumePosition = resumePositionOverride
-        kept.allowsNearEndResume = allowNearEndResume
+        kept.startIntent = request.startIntent ?? .init(
+            startFromBeginning: request.startFromBeginning, resumePosition: resumePositionOverride,
+            allowsNearEndResume: allowNearEndResume
+        )
         lastLoadRequest = kept
         offlinePlaybackContext = nil
         // The download about to open is held from now, not once it's
@@ -481,7 +483,7 @@ extension PlayerViewModel {
                     if loadFailure.shouldAdvanceRoute,
                        await self.sessionBridge.promotePendingProtocolV3TransitionForRecovery(uncommittedPrepared) {
                         Self.logger.warning(
-                            "Initial Protocol V3 route failed to open; requesting next route: \(MediaLogRedactor.sanitize(error), privacy: .public)"
+                            "Initial Protocol V3 route failed to open; requesting next route: \(PlaybackFailureText.logReason(error), privacy: .public)"
                         )
                         if self.attemptProtocolV3Replan(
                             position: self.currentTime,
@@ -518,7 +520,7 @@ extension PlayerViewModel {
                 )
                 // A replacement made while stopping owns its own failure and reservation.
                 guard isCurrentLoad() else { return }
-                Self.logger.error("Load failed: \(MediaLogRedactor.sanitize(error), privacy: .public)")
+                Self.logger.error("Load failed: \(PlaybackFailureText.logReason(error), privacy: .public)")
                 if let burnedInLoad,
                    self.fallBackFromFailedServerBurnIn(burnedInLoad, error: error, request: request, origin: origin,
                                                        startOrigin: self.vividPlaybackController.resolvedStart(start)) {
@@ -772,7 +774,7 @@ extension PlayerViewModel {
             )
         case .autoplay:
             Self.logger.warning(
-                "[CMP] beginFreshLoad recovered from autoplay failure: \(MediaLogRedactor.sanitize(message), privacy: .public)"
+                "[CMP] beginFreshLoad recovered from autoplay failure: \(PlaybackFailureText.logReason(error), privacy: .public)"
             )
             // Only the engine dispose and the loading and playing flags are
             // shared with the Retry screen's teardown, and there's no

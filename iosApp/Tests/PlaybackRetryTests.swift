@@ -85,12 +85,35 @@ final class PlaybackRetryTests: XCTestCase {
 
     func testASeekWhileOpeningIsWhereRetryResumes() throws {
         let model = try PlayerPolishFixture.make(in: self).model
-        model.lastLoadRequest?.resumePosition = 1_200
         XCTAssertFalse(model.hasStartedPlayback)
+        // A Start Over gives way too: the seek is the later choice.
+        model.lastLoadRequest?.startFromBeginning = true
+        model.lastLoadRequest?.startIntent = .init(startFromBeginning: true)
         model.commitSeek(to: 2_000, source: "test")
         model.seekReplanTask?.cancel()
         model.finalizeTerminalPlaybackError("The media could not be opened.")
-        XCTAssertEqual(try retried(model).position, 2_000)
+        let retry = try retried(model)
+        XCTAssertEqual(retry.position, 2_000)
+        XCTAssertFalse(retry.request.startFromBeginning)
+    }
+
+    /// Silo's plan replaces the load's request before the first picture. The
+    /// open then fails here, as the prepared session names no stream.
+    func testRetryAfterSilosPlanWasAdoptedStillStartsAsAsked() async throws {
+        let cases: [(position: Double?, fromBeginning: Bool)] = [(4_200, false), (nil, true), (nil, false)]
+        for asked in cases {
+            let model = try playerWithAnotherTitleOnTheClock()
+            let prepared = try siloPlayback()
+            model.testRecorder?.prepareFreshPlayback = { _ in prepared }
+            await load(request(startFromBeginning: asked.fromBeginning), in: model, resumingAt: asked.position)
+            let adopted = try XCTUnwrap(model.lastLoadRequest)
+            XCTAssertEqual(adopted.preferredFileId, 42, "the plan was adopted")
+            XCTAssertFalse(adopted.startFromBeginning, "a recovery of the plan doesn't start over")
+
+            let retry = try retried(model)
+            XCTAssertEqual(retry.position, asked.position, "\(asked)")
+            XCTAssertEqual(retry.request.startFromBeginning, asked.fromBeginning, "\(asked)")
+        }
     }
 
     // MARK: After playback started
@@ -99,7 +122,7 @@ final class PlaybackRetryTests: XCTestCase {
         let model = try PlayerPolishFixture.make(in: self, position: 1_200).model
         model.hasStartedPlayback = true
         model.lastLoadRequest?.startFromBeginning = true
-        model.lastLoadRequest?.resumePosition = 60
+        model.lastLoadRequest?.startIntent = .init(startFromBeginning: true, resumePosition: 60)
         model.finalizeTerminalPlaybackError("The media stream ended.")
         let retry = try retried(model)
         XCTAssertEqual(retry.position, 1_200)
@@ -197,7 +220,76 @@ final class PlaybackRetryTests: XCTestCase {
         XCTAssertNil(timeout.shown)
     }
 
+    /// Silo's own words show as they are, unless they name an address.
+    func testServerTextIsHiddenOnlyWhenItNamesAnAddress() {
+        let addresses = [
+            "Get https://media.example.invalid/x failed", "rtsp://nas/film", "Can't reach media.example.com.",
+            "nas.local refused the connection", "Node media-1.tail0000.ts.net is offline", "nas:8096 is offline",
+            "dial tcp 192.0.2.7:8096: connection refused", "Node 192.0.2.7 is busy.", "lookup nas: no such host",
+            "Node 2001:db8::7 is busy", "dial [2001:db8::7]:8096", "fe80::1%en0: refused", "::1: refused",
+            "Node 2001:db8:0:0:0:0:0:7.",
+        ]
+        let ordinary = [
+            "You're already playing too many videos.", "Couldn't open The.Film.2024.1080p.WEB-DL.x264-GROUP.mkv",
+            "Film (2024).mkv is missing", "Update Silo to 1.12.3 or later", "Needs version 4.10.2.0",
+            "Resume at 1:10:00 failed", "Available from 10:30", "H.264, HEVC, E-AC-3 5.1 and TrueHD 7.1 aren't allowed",
+            "Unsupported codec hvc1.2.4.L153.B0 or avc1.640028", "status:503", "16:9 at 23.976 fps",
+            "Metadata lookup failed: try again", "Transcoding is off, e.g. for guests.",
+        ]
+        for (texts, hidden) in [(addresses, true), (ordinary, false)] {
+            for text in texts {
+                XCTAssertEqual(PlaybackFailureText.namesAnAddress(text), hidden, text)
+                let refusal = PlaybackV3TerminalFailure(reason: "route_capacity_unavailable", message: text, retryable: false)
+                let shown = PlaybackFailureText.describe(refusal).shown ?? PlaybackFailureText.localized(text)
+                XCTAssertEqual(shown != text, hidden, text)
+                let http = HTTPError.http(statusCode: 503, body: String(
+                    decoding: try! JSONEncoder().encode(["message": text]), as: UTF8.self))
+                XCTAssertEqual(PlaybackFailureText.describe(http).shown != text, hidden, text)
+            }
+        }
+    }
+
+    func testLogLinesNeverCarryAnErrorsOwnText() {
+        let address = "https://media.example.invalid:8920/Items/1"
+        let network = URLError(.cannotConnectToHost, userInfo: ["NSErrorFailingURLStringKey": address])
+        let refusal = PlaybackV3TerminalFailure(reason: "route_capacity_unavailable", message: address, retryable: false)
+        let engine = PlaybackErrorInfo(kind: .sourceRefused, message: "The media source returned HTTP 404.", underlyingCode: 404)
+        let expected: [(Error, String)] = [
+            (network, "cannot_connect_to_host"), (HTTPError.network(underlying: network), "cannot_connect_to_host"),
+            (HTTPError.http(statusCode: 503, body: address), "http_error(status: 503)"),
+            (refusal, "refused route_capacity_unavailable"),
+            (engine, "sourceRefused status 404: The media source returned HTTP 404."),
+            (PlaybackErrorInfo(kind: .vodSourceFailed, message: "nas.local"), "vodSourceFailed: [message with an address]"),
+        ]
+        for (error, reason) in expected { XCTAssertEqual(PlaybackFailureText.logReason(error), reason) }
+        XCTAssertFalse(PlaybackFailureText.logReason(VividLoadSpec.ValidationError.invalidStreamURL(address)).contains("example"))
+    }
+
     // MARK: Helpers
+
+    /// A playback on a Silo plan whose session has no stream to open.
+    private func siloPlayback() throws -> PreparedPlayback {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let detail = try decoder.decode(WatchDetail.self, from: Data(
+            #"{"content_id":"film","type":"movie","title":"Film"}"#.utf8))
+        let plan = PlaybackEndFixtures.plan(sessionId: "silo-session", durationSeconds: PlayerPolishFixture.duration)
+        let session = PlaybackSessionResponse(
+            sessionId: "silo-session", userId: nil, profileId: nil, mediaFileId: 42,
+            playMethod: "DirectPlay", position: 900, isPaused: false,
+            streamUrl: "", audioTrackIndex: nil, durationSeconds: PlayerPolishFixture.duration,
+            subtitleUrls: nil, playbackInfo: nil
+        )
+        return PreparedPlayback(
+            watchDetail: detail, selectedVersion: PlayerPolishFixture.version(), session: session,
+            protocolV3: PreparedPlaybackV3(
+                playbackAttemptId: "apple:fixture", planAttemptId: "apple-plan:fixture",
+                planAttemptKey: plan.planAttemptKey,
+                outputContextId: ApplePlaybackV3Capabilities.snapshot().outputContextId,
+                serverFeatures: [PlaybackProtocolV3.planFeature], plan: plan
+            )
+        )
+    }
 
     private func assertEndedAtRetry(
         _ model: PlayerViewModel, _ recorder: PlayerTestRecorder, resumingAt position: Double,

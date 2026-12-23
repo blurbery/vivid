@@ -43,12 +43,19 @@ extension PlayerViewModel {
         /// page. An older download's saved details can't confirm it, so it's
         /// kept for the engine to check once it opens the file.
         var audioRestoredFromPlayback = false
-        /// Where this load was asked to resume, set by `beginFreshLoad`. Nil
-        /// leaves it to the place saved on the server or with the download.
-        /// Until the item has played, a Retry asks for this again.
-        var resumePosition: Double? = nil
-        /// Whether `resumePosition` counts even right at the end of the item.
-        var allowsNearEndResume = false
+        /// How the viewer asked the item to start, for a Retry before it has
+        /// played. `beginFreshLoad` fills it in, and recovery copies carry it
+        /// without starting from it themselves.
+        var startIntent: StartIntent? = nil
+
+        struct StartIntent: Equatable {
+            var startFromBeginning = false
+            /// Nil leaves it to the place saved on the server or with the
+            /// download.
+            var resumePosition: Double? = nil
+            /// Whether `resumePosition` counts even right at the item's end.
+            var allowsNearEndResume = false
+        }
 
         /// The same request, resuming at the reload's own position. A Play
         /// from Beginning ignores any resume override, so a retry or seek
@@ -56,6 +63,7 @@ extension PlayerViewModel {
         func resumingInPlace() -> LoadRequest {
             var request = self
             request.startFromBeginning = false
+            request.startIntent = nil
             return request
         }
 
@@ -82,6 +90,7 @@ extension PlayerViewModel {
                 preferredQualityOverride: preferredQualityOverride,
                 carriedBandwidthCap: carriedBandwidthCap
             )
+            request.startIntent = startIntent
             // A sidecar picked after the last Silo plan asks the new session
             // for its combined index; keeping the old plan's index would pick
             // its embedded subtitle again. Local Off also goes with a burn-in,

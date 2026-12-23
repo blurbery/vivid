@@ -108,6 +108,8 @@ extension PlayerViewModel: PrismPlaybackTarget {
             request = last.resumingInPlace()
             request.preferredAudioTrackIndex = resolvedAudioTrackIndexForResume()
         }
+        // The group's position is the start now.
+        request.startIntent = nil
         beginFreshLoad(
             request: request,
             progressPosition: currentTime,

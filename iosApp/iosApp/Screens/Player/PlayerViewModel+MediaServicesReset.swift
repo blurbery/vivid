@@ -161,8 +161,6 @@ extension PlayerViewModel {
         let startPosition = currentTime.isFinite ? max(0, currentTime) : 0
         if hasStartedPlayback || startPosition > 0 {
             lastLoadRequest?.startFromBeginning = false
-            lastLoadRequest?.resumePosition = startPosition
-            lastLoadRequest?.allowsNearEndResume = true
         }
         // A progressive remux reopens at its origin. An explicit seek
         // outside the timeline needs a new plan even for server HLS.

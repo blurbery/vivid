@@ -174,16 +174,116 @@ enum PlaybackFailureText {
             return (message, ErrorState(error).message)
         case is APIError:
             return (message, couldNotPlay)
+        case let refusal as PlaybackV3TerminalFailure:
+            return (message, namesAnAddress(refusal.message) ? serverCouldNotPrepare : nil)
         default:
             return (message, described.isEmpty ? couldNotPlay : nil)
         }
     }
 
-    /// A server passing on its own network error can name an address in it.
-    private static func namesAnAddress(_ text: String) -> Bool {
-        MediaLogRedactor.sanitize(text, maxLength: .max) != text
-            || text.range(of: #"\d{1,3}(\.\d{1,3}){3}|[A-Za-z0-9\]]:\d{2,5}\b"#, options: .regularExpression) != nil
+    // MARK: Logs
+
+    /// Why a load or replan failed, for a public log line: a status, a reason
+    /// code or an error's domain and code. Never the system's or the server's
+    /// own text, which can name an address.
+    @MainActor
+    static func logReason(_ error: Error) -> String {
+        switch error {
+        case HTTPError.network(let underlying):
+            return HTTPDiagnosticsErrorCode.classify(transport: underlying)
+        case is URLError:
+            return HTTPDiagnosticsErrorCode.classify(transport: error)
+        case let http as HTTPError:
+            return http.description
+        case APIError.httpError(let status):
+            return HTTPDiagnosticsErrorCode.http(status: status)
+        case let refusal as PlaybackV3TerminalFailure:
+            return "refused " + PlayerViewModel.playbackFailureToken(message: "", terminalReason: refusal.reason)
+        case let load as VividPlaybackController.LoadFailure:
+            return logReason(load.failure)
+        case let failure as PlaybackErrorInfo:
+            let code = failure.underlyingCode.map { " \(failure.underlyingDomain ?? "status") \($0)" } ?? ""
+            return "\(failure.kind.rawValue)\(code): \(logText(failure.message))"
+        default:
+            let system = error as NSError
+            return "\(system.domain) \(system.code)"
+        }
     }
+
+    /// A failure message for a public log line, left out when it names an
+    /// address.
+    static func logText(_ message: String) -> String {
+        namesAnAddress(message) ? "[message with an address]" : MediaLogRedactor.sanitize(message)
+    }
+
+    // MARK: Addresses
+
+    /// Whether text that may be the server's own names an address: a URL, an
+    /// IP address or a host. File names, versions, times and codec names
+    /// don't count. When it could be either, it counts. A one-word host name
+    /// is only recognised beside a port or in a network error's wording.
+    static func namesAnAddress(_ text: String) -> Bool {
+        if text.range(of: networkWording, options: .regularExpression) != nil { return true }
+        return hasHostWithPort(text) || hasDottedAddress(text) || hasIPv6Address(text)
+    }
+
+    /// A URL's scheme, or what Go's network errors say around a host.
+    private static let networkWording =
+        #"(?i)\b[a-z][a-z0-9+.-]*://|\blocalhost\b|\bno such host\b|\bdial (?:tcp|udp)"#
+
+    /// The last part of a dotted word that makes it a file rather than a host.
+    private static let fileExtensions: Set<String> = [
+        "aac", "ass", "avi", "dll", "eac", "exe", "flac", "go", "idx", "iso", "jpeg", "jpg", "js", "json", "log",
+        "mka", "mkv", "mov", "mpd", "mpeg", "mpg", "mts", "nfo", "ogg", "opus", "png", "so", "srt", "ssa", "strm",
+        "sub", "sup", "ts", "txt", "vob", "vtt", "wav", "webm", "webp", "wmv", "xml", "yaml", "yml",
+    ]
+
+    private static func matches(_ pattern: String, in text: String) -> [Range<String.Index>] {
+        var found: [Range<String.Index>] = []
+        var rest = text.startIndex..<text.endIndex
+        while let match = text.range(of: pattern, options: .regularExpression, range: rest) {
+            found.append(match)
+            rest = match.upperBound..<text.endIndex
+        }
+        return found
+    }
+
+    /// `nas:8096`, but not `status:503`.
+    private static func hasHostWithPort(_ text: String) -> Bool {
+        matches(#"[\p{L}][\p{L}\p{N}_-]*:\d{2,5}(?!\d)"#, in: text).contains { match in
+            guard let port = text[match].split(separator: ":").last.flatMap({ Int($0) }) else { return false }
+            return port == 80 || port == 443 || (1_024...65_535).contains(port)
+        }
+    }
+
+    private static func hasDottedAddress(_ text: String) -> Bool {
+        matches(#"[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)+"#, in: text).contains { match in
+            let parts = text[match].split(separator: ".")
+            guard let last = parts.last?.lowercased() else { return false }
+            if parts.count == 4, parts.allSatisfy({ UInt8($0) != nil }) {
+                // "version 4.10.2.0" reads like an IPv4 address.
+                return text[..<match.lowerBound]
+                    .range(of: #"(?i)\b(?:version|build|release)\s+$"#, options: .regularExpression) == nil
+            }
+            if last.hasPrefix("xn--") { return true }
+            return last.count >= 2 && last.allSatisfy(\.isLetter) && !fileExtensions.contains(last)
+        }
+    }
+
+    private static func hasIPv6Address(_ text: String) -> Bool {
+        matches(#"[\p{L}\p{N}:.]*:[\p{L}\p{N}:.]*"#, in: text).contains { match in
+            let word = String(text[match])
+            let trimmed = word.trimmingCharacters(in: CharacterSet(charactersIn: ".:"))
+            // Trimming a sentence's full stop or colon also takes an
+            // address's own leading or trailing "::", so try both.
+            return [word, trimmed, String(word.dropLast())].contains { candidate in
+                var address = in6_addr()
+                return candidate.contains(where: \.isHexDigit) && inet_pton(AF_INET6, candidate, &address) == 1
+            }
+        }
+    }
+
+    // MARK: Wording
 
     static func localized(_ message: String) -> String {
         if let exact = exact(message) { return exact }

@@ -297,6 +297,8 @@ extension PlayerViewModel {
             serverSubtitlesDisabled: hasDisabledServerSubtitlesForResume
         )
         request.keepsAutomaticSubtitles = !hasExplicitSubtitleChoice
+        // The receiver has played the item, so it no longer starts as asked.
+        request.startIntent = nil
         beginFreshLoad(
             request: request,
             progressPosition: target,

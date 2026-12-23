@@ -253,7 +253,7 @@ extension PlayerViewModel {
     /// Returns false when the item that failed isn't an intro.
     func skipFailedCinemaIntro(_ message: String) -> Bool {
         guard isPlayingCinemaIntro, cinemaIntroQueue != nil else { return false }
-        Self.logger.warning("Cinema intro failed; playing the movie: \(MediaLogRedactor.sanitize(message), privacy: .public)")
+        Self.logger.warning("Cinema intro failed; playing the movie: \(PlaybackFailureText.logText(message), privacy: .public)")
         leaveCinemaIntro(all: true, startOrigin: .automatic)
         return true
     }

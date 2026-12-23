@@ -34,7 +34,7 @@ extension PlayerViewModel {
     // MARK: Entry point
 
     func handlePlaybackError(_ message: String, failure: PlaybackErrorInfo? = nil) {
-        let redacted = MediaLogRedactor.sanitize(message)
+        let redacted = PlaybackFailureText.logText(message)
         Self.logger.error("Player error: \(redacted, privacy: .public)")
         if hasReachedEndOfFile {
             Self.logger.info("Ignoring playback error after EOF: \(redacted, privacy: .public)")
@@ -957,7 +957,7 @@ extension PlayerViewModel {
                     self.pendingProtocolV3SeekReanchorPosition = target
                 }
                 guard !Task.isCancelled, !self.isDisposed else { return }
-                Self.logger.error("Protocol V3 replan failed: \(MediaLogRedactor.sanitize(error), privacy: .public)")
+                Self.logger.error("Protocol V3 replan failed: \(PlaybackFailureText.logReason(error), privacy: .public)")
                 if let end = PlaybackSessionBridge.playbackSessionEnd(error) {
                     // Silo ended the session for good: no fallback route and
                     // no new session, whatever this replan was for.
@@ -1166,6 +1166,7 @@ extension PlayerViewModel {
 
         @MainActor
         func apply(to player: PlayerViewModel) {
+            let startIntent = player.lastLoadRequest?.startIntent
             player.activePlaybackSessionId = sessionID
             player.currentWatchDetail = detail
             player.currentSelectedVersion = version
@@ -1183,6 +1184,8 @@ extension PlayerViewModel {
             player.resolvedServerUrl = serverURL
             player.prefsForCurrentItem = prefs
             player.prefsResolvedForCurrentItem = prefsResolved
+            // A seek made while the replan ran is still the viewer's choice.
+            player.lastLoadRequest?.startIntent = startIntent
         }
     }
 

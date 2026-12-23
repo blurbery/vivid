@@ -25,13 +25,15 @@ extension PlayerViewModel {
             }
         }
         Self.logger.info("Retrying playback for contentId=\(last.contentId, privacy: .public)")
-        // A load that never opened is repeated as it was, resume position
-        // included: until the item has played, `currentTime` can be zero or
-        // the outgoing item's. Once it has, it resumes where it stopped (a
+        // An item that never played starts again as the viewer asked, whatever
+        // Silo's plan or a recovery made of the load since: until then,
+        // `currentTime` can be zero or the outgoing item's. Once it has, it resumes where it stopped (a
         // Play from Beginning would ignore `currentTime`) with the audio that
         // was playing, which may be a track switched to since.
         let resumesInPlace = hasStartedPlayback && !retryingQueueStart
+        let intent = last.startIntent ?? .init(startFromBeginning: last.startFromBeginning)
         var request = last
+        request.startFromBeginning = intent.startFromBeginning
         if resumesInPlace {
             request = last.resumingInPlace()
             request.preferredAudioTrackIndex = resolvedAudioTrackIndexForResume()
@@ -40,8 +42,8 @@ extension PlayerViewModel {
         beginFreshLoad(
             request: request,
             progressPosition: currentTime,
-            resumePositionOverride: resumesInPlace ? currentTime : last.resumePosition,
-            allowNearEndResume: resumesInPlace || last.allowsNearEndResume,
+            resumePositionOverride: resumesInPlace ? currentTime : intent.resumePosition,
+            allowNearEndResume: resumesInPlace || intent.allowsNearEndResume,
             startOrigin: .viewer(VividPlaybackHold.shared.viewerStamp())
         )
     }

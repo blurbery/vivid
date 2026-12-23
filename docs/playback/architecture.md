@@ -129,13 +129,14 @@ By then the old engine has gone, so Retry is the way back, and it resumes where 
 Offline failures retain their existing Retry behaviour.
 Retry on a title that has played resumes where it stopped.
 Before its first picture, Retry repeats the original request: its own resume position, a start from the beginning, or no position at all, so the place saved on the server or with the download applies.
-A seek made while the title was still opening replaces that position.
+That request holds through Silo's plan and any recovery made before the first picture.
+A seek made while the title was still opening replaces it, a start from the beginning included.
 Retry never uses the player's clock then, because it can read zero or still belong to the previous title.
 
 When a load or replan fails for a reason other than playback itself, such as a server that can't be reached, the Retry screen and the Next Up notice use the app's ordinary error wording (`ErrorState`), through `PlaybackFailureText.describe`.
 A reason the server gives for refusing, such as a stream limit, shows in its own words unless it contains an address.
 The system's own error text never shows, because it can include the server's address.
-Diagnostics still read a short English reason.
+Diagnostics still read a short English reason, and the player's failure lines in the unified log carry a status, reason code or error domain and code instead of either text.
 An Emby, Jellyfin or other stream opened straight from a URL that ends early is opened again first, as described under [Dropped connections](#dropped-connections).
 
 Focused handler tests cover these boundaries with instrumented recovery calls.
