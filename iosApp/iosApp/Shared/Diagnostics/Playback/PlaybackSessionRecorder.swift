@@ -88,7 +88,7 @@ final class PlaybackSessionRecorder {
     // MARK: Session lifecycle
 
     /// Starts a new session, replacing the previous one on disk.
-    func begin(matchContentEnabled: Bool) {
+    func begin(matchContentEnabled: Bool, audioOnly: Bool? = nil) {
         guard Self.isEnabled else { return }
         let started = Date()
         sessionID &+= 1
@@ -98,6 +98,7 @@ final class PlaybackSessionRecorder {
         setup.matchContentEnabled = matchContentEnabled
         setup.serverType = MediaServerProvider.active.rawValue
         setup.playMethod = nextPlayMethod
+        setup.audioOnly = audioOnly
         report = PlaybackSessionReport(
             startedAt: started, updatedAt: started, app: .current, setup: setup,
             media: .init(), totals: .init(), timeline: [], notMeasured: []

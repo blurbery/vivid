@@ -141,6 +141,7 @@ A server now reached at another address gets a new session instead, and a reopen
 See [Dropped connections](../playback/architecture.md#dropped-connections).
 Its device profile comes from the shared [decode capabilities](../../iosApp/iosApp/Shared/AppleDecodeCapabilities.swift), built separately from Emby's request and named `Vivid`.
 On Apple TV 4K, iPhone and iPad it offers direct play of H.264, HEVC, AV1, MPEG-2 and VP9 with no device resolution limit.
+Every Jellyfin item loads with video on, even when the server's details leave out the video codec, so a missing codec never costs the picture, Picture in Picture or Jellyfin's own seek-bar previews.
 Vivid asks VideoToolbox once whether the device decodes AV1 in hardware (`VTIsHardwareDecodeSupported`).
 Without it, as on chips older than the A17 Pro and M3, the profile adds the AV1 software limits Apple TV HD uses: Main profile, up to 10-bit, 1080p, 30 fps and 3 Mbps.
 AV1 outside those limits, such as 4K, 1080p60 or a bitrate over 3 Mbps, is left for Jellyfin to transcode instead of being decoded on the CPU, to HEVC or H.264 depending on the server and what Vivid asks for, and HDR AV1 may arrive as SDR; if the account can't transcode, it won't play.

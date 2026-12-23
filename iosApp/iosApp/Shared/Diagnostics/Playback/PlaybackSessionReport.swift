@@ -55,6 +55,10 @@ struct PlaybackSessionReport: Codable, Equatable {
         var externalScreen: Bool?
         var serverType: String?
         var playMethod: String?
+        /// Whether Vivid opened the player with video turned off. False with
+        /// no picture size means video was asked for but no picture was
+        /// recorded.
+        var audioOnly: Bool?
         /// Silo only: the direct connection's record when this was saved
         /// (the switch, why it was or wasn't used, the engine's state and
         /// counters, and whether this playback asked for and kept the direct

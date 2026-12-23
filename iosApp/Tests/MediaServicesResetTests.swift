@@ -391,7 +391,7 @@ final class MediaServicesResetTests: XCTestCase {
         let file = try VividPlaybackBoundaryTests().embeddedMediaFixture(secondAudio: true, durationSeconds: 30)
         addTeardownBlock { try? FileManager.default.removeItem(at: file) }
         let model = makeModel()
-        try await open(file, in: model, playing: false, video: true)
+        try await open(file, in: model, playing: false)
         let engine = model.vividPlaybackController.engine
         let source = try XCTUnwrap(engine.softwarePiPSource)
         let host = try XCTUnwrap(engine.surface.superview)
@@ -474,7 +474,7 @@ final class MediaServicesResetTests: XCTestCase {
         let file = try VividPlaybackBoundaryTests().embeddedMediaFixture(secondAudio: true, durationSeconds: 30)
         addTeardownBlock { try? FileManager.default.removeItem(at: file) }
         let model = makeModel()
-        try await open(file, in: model, playing: false, video: true)
+        try await open(file, in: model, playing: false)
         let secondary = try XCTUnwrap(model.subtitleTracks.last)
         model.selectSecondarySubtitle(secondary)
         XCTAssertEqual(model.selectedSecondarySubtitleId, secondary.trackId)
@@ -1541,37 +1541,63 @@ final class MediaServicesResetTests: XCTestCase {
 
     // MARK: The dead engine
 
-    func testDeadEngineCannotPublishVideoOrAudioStartup() async throws {
-        for video in [true, false] {
-            let model = makeModel()
-            let file = try makeFile()
-            // Hold back the fixture's own start. Deliver each milestone
-            // explicitly, first for the dead engine and then its replacement.
-            model.vividPlaybackController.onEvent = nil
-            try await open(file, in: model, playing: false, video: video)
-            let epoch = try XCTUnwrap(model.activeVividLoadEpoch)
-            XCTAssertEqual(model.isAudioOnlyVividLoad, !video)
-            XCTAssertNil(model.startedVividLoadEpoch)
-            model.freshLoadOwnsFailureHandling = true
-            hold.mediaServicesWereReset()
-            let event: VividPlaybackController.Event = video ? .firstFrame : .state(.playing)
-            model.handleVividEvent(.init(epoch: epoch, event: event))
-            XCTAssertNil(model.startedVividLoadEpoch)
-            XCTAssertFalse(model.hasStartedPlayback)
-            XCTAssertNil(model.progressTask)
+    func testDeadEngineCannotPublishStartup() async throws {
+        let model = makeModel()
+        let file = try makeFile()
+        // Hold back the fixture's own start. Deliver each milestone
+        // explicitly, first for the dead engine and then its replacement.
+        model.vividPlaybackController.onEvent = nil
+        try await open(file, in: model, playing: false)
+        let epoch = try XCTUnwrap(model.activeVividLoadEpoch)
+        XCTAssertNil(model.startedVividLoadEpoch)
+        model.freshLoadOwnsFailureHandling = true
+        hold.mediaServicesWereReset()
+        let event: VividPlaybackController.Event = .firstFrame
+        model.handleVividEvent(.init(epoch: epoch, event: event))
+        XCTAssertNil(model.startedVividLoadEpoch)
+        XCTAssertFalse(model.hasStartedPlayback)
+        XCTAssertNil(model.progressTask)
 
-            model.freshLoadOwnsFailureHandling = false
-            model.recoverPendingUnexpectedEnd()
-            await settleRebuild(model)
-            let replacement = try XCTUnwrap(model.activeVividLoadEpoch)
-            XCTAssertNotEqual(replacement, epoch)
-            model.handleVividEvent(.init(epoch: replacement, event: event))
-            XCTAssertEqual(model.startedVividLoadEpoch, replacement)
-            XCTAssertTrue(model.hasStartedPlayback)
-            XCTAssertNotNil(model.progressTask)
-            model.cleanup()
-            await model.waitForCleanupCompletion()
-        }
+        model.freshLoadOwnsFailureHandling = false
+        model.recoverPendingUnexpectedEnd()
+        await settleRebuild(model)
+        let replacement = try XCTUnwrap(model.activeVividLoadEpoch)
+        XCTAssertNotEqual(replacement, epoch)
+        model.handleVividEvent(.init(epoch: replacement, event: event))
+        XCTAssertEqual(model.startedVividLoadEpoch, replacement)
+        XCTAssertTrue(model.hasStartedPlayback)
+        XCTAssertNotNil(model.progressTask)
+        model.cleanup()
+        await model.waitForCleanupCompletion()
+    }
+
+    /// Only a Silo plan loads sound only, and it starts when its audio plays.
+    /// A dead engine can't start it; the engine that replaces it can.
+    func testSoundOnlySiloPlanStartsOnlyOnTheEngineThatReplacesADeadOne() async throws {
+        let player = try await openSiloPlayer(canSeekAnywhere: true, reanchors: true, soundOnly: true)
+        let model = player.model
+        player.controller.onEvent = nil
+        let epoch = try XCTUnwrap(model.activeVividLoadEpoch)
+        XCTAssertTrue(model.isAudioOnlyVividLoad)
+        XCTAssertNil(model.startedVividLoadEpoch)
+        model.freshLoadOwnsFailureHandling = true
+        hold.mediaServicesWereReset()
+        model.handleVividEvent(.init(epoch: epoch, event: .state(.playing)))
+        XCTAssertNil(model.startedVividLoadEpoch)
+        XCTAssertFalse(model.hasStartedPlayback)
+        XCTAssertNil(model.progressTask)
+
+        model.freshLoadOwnsFailureHandling = false
+        model.recoverPendingUnexpectedEnd()
+        await settleRebuild(model)
+        let replacement = try XCTUnwrap(model.activeVividLoadEpoch)
+        XCTAssertNotEqual(replacement, epoch)
+        XCTAssertTrue(model.isAudioOnlyVividLoad)
+        XCTAssertNil(model.startedVividLoadEpoch)
+        model.handleVividEvent(.init(epoch: replacement, event: .state(.playing)))
+        XCTAssertEqual(model.startedVividLoadEpoch, replacement)
+        XCTAssertTrue(model.hasStartedPlayback)
+        XCTAssertNotNil(model.progressTask)
     }
 
     /// While a reset waits (here for a load in flight), the engine it killed
@@ -1890,7 +1916,7 @@ final class MediaServicesResetTests: XCTestCase {
         addTeardownBlock { try? FileManager.default.removeItem(at: file) }
         let model = makeModel()
         let controller: VividPlaybackController = model.vividPlaybackController
-        try await open(file, in: model, video: true)
+        try await open(file, in: model)
         try await wait("the title plays") { controller.engine.state == .playing }
 
         // The viewer's picks, none of which the load started with.
@@ -2103,7 +2129,7 @@ final class MediaServicesResetTests: XCTestCase {
         let controller: VividPlaybackController = model.vividPlaybackController
         let external = SubtitleUrl(index: 3, language: "en", codec: "srt", label: "English", source: nil,
                                    forced: false, url: sidecar.absoluteString)
-        try await open(file, in: model, video: true, subtitles: [external])
+        try await open(file, in: model, subtitles: [external])
         let id = SubtitleTrackIdSpace.makeSidecarTrackId(urlIndex: 3)
         model.selectSubtitle(try XCTUnwrap(model.subtitleTracks.first { $0.trackId == id }))
         await postReset()
@@ -2291,10 +2317,9 @@ final class MediaServicesResetTests: XCTestCase {
     }
 
     /// Opens `file` through `PlayerViewModel.loadVivid` as a download, as an
-    /// automatic load. `video` opens it on the picture route, which is where
-    /// the engine shows subtitles.
+    /// automatic load.
     private func open(
-        _ file: URL, in model: PlayerViewModel, playing: Bool = true, video: Bool = false,
+        _ file: URL, in model: PlayerViewModel, playing: Bool = true,
         subtitles: [SubtitleUrl]? = nil, origin: PlaybackStartOrigin = .automatic, position: Double = 0
     ) async throws {
         let decoder = JSONDecoder()
@@ -2303,8 +2328,7 @@ final class MediaServicesResetTests: XCTestCase {
             {"content_id":"reset-fixture","type":"movie","title":"Reset fixture"}
             """.utf8))
         let version = FileVersion(fileId: 42, fileName: "reset-fixture.mkv", resolution: nil,
-                                  codecVideo: video ? "h264" : nil,
-                                  codecAudio: "pcm", hdr: false, container: "mkv", fileSize: 1_000,
+                                  codecVideo: nil, codecAudio: "pcm", hdr: false, container: "mkv", fileSize: 1_000,
                                   duration: 30, bitrate: 768_000, videoTracks: nil, audioTracks: nil,
                                   subtitleTracks: nil, chapters: nil)
         let session = PlaybackSessionResponse(
@@ -2338,7 +2362,7 @@ final class MediaServicesResetTests: XCTestCase {
     /// a server.
     private func openSiloPlayer(
         canSeekAnywhere: Bool, reanchors: Bool, freshHeaders: Bool = false,
-        gateway: SiloDirectGateway? = nil, hlsOffset: Double? = nil, oldOutput: Bool = false
+        gateway: SiloDirectGateway? = nil, hlsOffset: Double? = nil, oldOutput: Bool = false, soundOnly: Bool = false
     ) async throws -> Player {
         let model = makeModel()
         let controller: VividPlaybackController = model.vividPlaybackController
@@ -2346,7 +2370,7 @@ final class MediaServicesResetTests: XCTestCase {
         let plan = PlaybackEndFixtures.plan(
             sessionId: siloSessionId, durationSeconds: (hlsOffset ?? 0) + 30, canSeekAnywhere: canSeekAnywhere,
             delivery: hlsOffset == nil ? PlaybackProtocolV3.PlanDelivery.originalHTTP : PlaybackProtocolV3.PlanDelivery.remuxHLS,
-            timelineOffset: hlsOffset ?? 0
+            timelineOffset: hlsOffset ?? 0, soundOnly: soundOnly
         )
         // The file fixture needs no credentials. Only reconstruction
         // failures opt in to the header-authenticated path.
