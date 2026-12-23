@@ -4,6 +4,33 @@ import OSLog
 // MARK: - Rules
 
 extension PlaybackSessionBridge {
+    /// Whether the request's track indexes name tracks of the chosen file.
+    /// On Emby and Jellyfin a reload says which file they were read from,
+    /// since a quality change names no file and can choose another one.
+    /// Silo's rule only looks at the file asked for.
+    static func trackIndexesApply(_ request: StartRequest, to fileId: Int, isSilo: Bool) -> Bool {
+        let source = isSilo ? request.preferredFileId : request.trackSourceFileId ?? request.preferredFileId
+        return source == nil || source == fileId
+    }
+
+    /// The audio a start asks for: the request's own track when its index
+    /// applies, else the viewing's language, the series' and Settings'.
+    static func startingAudioOrdinal(
+        for request: StartRequest, version: FileVersion, seriesId: String?, settingsLanguage: String,
+        indexesApply: Bool
+    ) -> Int? {
+        let tracks = version.audioTracks ?? []
+        return VividInitialAudioPreference.selectedOrdinal(
+            manual: indexesApply ? request.preferredAudioTrackIndex : nil,
+            tracks: tracks,
+            preferredLanguage: VividInitialAudioPreference.preferredLanguage(
+                viewing: request.viewingAudioLanguage ?? seriesId.flatMap { request.seriesAudio[$0] },
+                settings: settingsLanguage,
+                tracks: tracks
+            )
+        )
+    }
+
     /// Works out "Auto" before the first V3 request. Otherwise the player
     /// would only apply these rules after opening the file, and could show a
     /// default or forced track while the server's plan still had subtitles

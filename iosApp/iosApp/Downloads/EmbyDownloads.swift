@@ -175,6 +175,7 @@ actor EmbyDownloads {
         }
         guard let source, let sourceID = source["Id"] as? String else { throw EmbyError.playbackUnavailable }
 
+        let audio = await audioPreference(connection: connection, user: user)
         let id = "emby-" + UUID().uuidString
         var (entry, row) = try Self.record(id: id, raw: raw, itemID: itemID, source: source, sourceID: sourceID,
                                            format: format, adapter: adapter)
@@ -195,7 +196,7 @@ actor EmbyDownloads {
         entry["row"] = row
         // Without a conversion job the playback transcoder streams the
         // smaller file instead.
-        if conversion == nil { StreamedTranscodeDownload.apply(format, to: &entry, source: source) }
+        if conversion == nil { StreamedTranscodeDownload.apply(format, to: &entry, source: source, audio: audio) }
         do {
             try await connection.validate()
             var store = try load(connection)
@@ -262,7 +263,8 @@ actor EmbyDownloads {
             return try await registerConvertedEpisodes(built, items: items, format: format, options: conversion,
                                                        connection: connection, user: user)
         }
-        let built = try Self.batchEpisodes(items, body: body, format: format, adapter: adapter)
+        let audio = await audioPreference(connection: connection, user: user)
+        let built = try Self.batchEpisodes(items, body: body, format: format, audio: audio, adapter: adapter)
         guard !built.isEmpty else { throw BatchError.noEpisodes }
         try await connection.validate()
         // No await from here to the save, so overlapping requests can't
@@ -372,11 +374,18 @@ actor EmbyDownloads {
 
     // MARK: Building registrations
 
+    /// The audio languages of the profile this request belongs to.
+    private func audioPreference(connection: EmbyConnection, user: String) async -> StreamedTranscodeDownload.AudioPreference {
+        await .saved(for: connection.identity, accountID: String(EmbyAdapter.numberID(user)))
+    }
+
     /// Registrations for each downloadable episode, in server order: the
-    /// original file, or a stream transcoded to `format`.
+    /// original file, or a stream transcoded to `format` with the track `audio`
+    /// picks from each episode's own.
     nonisolated static func batchEpisodes(_ items: [[String: Any]], body: [String: Any], format: DownloadFormat = .original,
+                                          audio: StreamedTranscodeDownload.AudioPreference = .init(),
                                           adapter: EmbyAdapter) throws -> [BatchEpisode] {
-        try episodeRegistrations(items, body: body, format: format, streamed: true, adapter: adapter)
+        try episodeRegistrations(items, body: body, format: format, streamed: true, audio: audio, adapter: adapter)
     }
 
     /// Registrations for each downloadable episode of a converted batch, in
@@ -389,7 +398,8 @@ actor EmbyDownloads {
     }
 
     private nonisolated static func episodeRegistrations(_ items: [[String: Any]], body: [String: Any], format: DownloadFormat,
-                                                         streamed: Bool, adapter: EmbyAdapter) throws -> [BatchEpisode] {
+                                                         streamed: Bool, audio: StreamedTranscodeDownload.AudioPreference = .init(),
+                                                         adapter: EmbyAdapter) throws -> [BatchEpisode] {
         var built: [BatchEpisode] = []
         for raw in downloadableEpisodes(items) {
             try Task.checkCancellation()
@@ -405,7 +415,7 @@ actor EmbyDownloads {
                 // stays in episodeId.
                 row["contentId"] = body["content_id"] as? String ?? itemID
                 entry["row"] = row
-                if streamed { StreamedTranscodeDownload.apply(format, to: &entry, source: source) }
+                if streamed { StreamedTranscodeDownload.apply(format, to: &entry, source: source, audio: audio) }
                 built.append((itemID, id, entry, entry["row"] as? [String: Any] ?? row))
             } catch EmbyError.invalidResponse, EmbyError.invalidURL {
                 continue
@@ -548,12 +558,17 @@ actor EmbyDownloads {
 
     // MARK: The file
 
-    /// Where the background transfer fetches the file: the converted file,
-    /// the transcoded stream, or the original.
+    /// Where the background transfer fetches the file.
     func fileURL(id: String, connection: EmbyConnection) async throws -> URL {
         try await connection.validate()
-        guard let entry = try load(connection)[id],
-              let itemID = entry["itemID"] as? String,
+        guard let entry = try load(connection)[id] else { throw EmbyError.invalidResponse }
+        return try Self.fileURL(of: entry, connection: connection)
+    }
+
+    /// A stored registration's file: the converted file, the transcoded stream,
+    /// or the original.
+    nonisolated static func fileURL(of entry: [String: Any], connection: EmbyConnection) throws -> URL {
+        guard let itemID = entry["itemID"] as? String,
               let sourceID = entry["sourceID"] as? String else { throw EmbyError.invalidResponse }
         if let syncItemID = entry["syncItemID"] as? String {
             guard let status = (entry["row"] as? [String: Any])?["status"] as? String,

@@ -26,6 +26,11 @@ enum DetailDateFormatting {
         return result
     }
 
+    /// "5 Jan", for a pill with no room for the year.
+    static func dayAndMonth(_ raw: String?) -> String? {
+        trimmedInput(raw).flatMap(parse).map { dayAndMonthFormatter.string(from: $0) }
+    }
+
     private final class CachedText {
         let value: String?
         init(_ value: String?) { self.value = value }
@@ -72,6 +77,14 @@ enum DetailDateFormatting {
 
     private static let longFormatter = dateFormatter(style: .long)
     private static let mediumFormatter = dateFormatter(style: .medium)
+
+    private static let dayAndMonthFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = .current
+        formatter.timeZone = .gmt
+        formatter.setLocalizedDateFormatFromTemplate("dMMM")
+        return formatter
+    }()
 
     private static func dateFormatter(style: DateFormatter.Style) -> DateFormatter {
         let formatter = DateFormatter()

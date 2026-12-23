@@ -24,6 +24,7 @@ enum MobileEpisodeText {
 
     /// The air date and running time, for VoiceOver.
     static func metadata(_ episode: EpisodeListItem) -> String? {
+        if episode.isUpcoming { return UpcomingEpisodes.spoken(episode) }
         var parts: [String] = []
         if let aired = DetailDateFormatting.abbreviatedDate(episode.airDate) {
             parts.append(aired)
@@ -65,7 +66,8 @@ struct MobileEpisodeStill: View {
     var symbolSize: CGFloat = 22
 
     var body: some View {
-        let covered = episode.hidesSpoilers
+        // An upcoming episode shows the series' background, not its own still.
+        let covered = episode.hidesSpoilers && !episode.isUpcoming
         AsyncImageView(
             url: episode.stillUrl ?? "",
             thumbhash: episode.stillThumbhash,
@@ -76,25 +78,32 @@ struct MobileEpisodeStill: View {
         .frame(width: size.width, height: size.height)
         .clipped()
         .spoilerCovered(covered, symbolSize: symbolSize)
+        .upcomingArtwork(episode, symbolSize: symbolSize)
     }
 }
 
 /// The status row over an episode's still: the resume bar on its bottom
 /// edge when it's part watched, and a pill with the time left or the watched
 /// tick. It brings its own padding, and spans the still so the bar reaches
-/// both sides.
+/// both sides. An upcoming episode has only its pill.
 struct MobileEpisodeStatus: View {
     let episode: EpisodeListItem
     var isCompact = false
+    /// The card has no date line, so an upcoming episode's pill has it.
+    var showsAirDate = false
 
     var body: some View {
-        MediaRuntimeStatusOverlay(
-            isPlayed: episode.userData?.played == true,
-            duration: episode.userData?.durationSeconds,
-            progress: MobileEpisodeText.progress(episode),
-            runtimeMinutes: episode.runtime,
-            metrics: isCompact ? .compact : .standard
-        )
+        if episode.isUpcoming {
+            UpcomingEpisodePill(episode: episode, showsDate: showsAirDate, metrics: isCompact ? .compact : .standard)
+        } else {
+            MediaRuntimeStatusOverlay(
+                isPlayed: episode.userData?.played == true,
+                duration: episode.userData?.durationSeconds,
+                progress: MobileEpisodeText.progress(episode),
+                runtimeMinutes: episode.runtime,
+                metrics: isCompact ? .compact : .standard
+            )
+        }
     }
 }
 
@@ -175,7 +184,7 @@ struct MobileEpisodeCarousel: View {
 
     private func chooseAnchoredEpisode() {
         guard let anchoredId, anchoredId != currentEpisodeId,
-              let episode = episodes.first(where: { $0.contentId == anchoredId }) else { return }
+              let episode = episodes.first(where: { $0.contentId == anchoredId }), !episode.isUpcoming else { return }
         onSelect(episode)
     }
 
@@ -184,34 +193,22 @@ struct MobileEpisodeCarousel: View {
         let stillSize = CGSize(width: width, height: width * 9 / 16)
         return ZStack(alignment: .top) {
             Button {
-                onSelect(episode)
+                if !episode.isUpcoming { onSelect(episode) }
             } label: {
                 VStack(alignment: .leading, spacing: 8) {
-                    still(episode, size: stillSize, isCurrent: isCurrent)
+                    still(episode, size: stillSize, isCurrent: isCurrent, showsAirDate: !caption.showsMetadata)
                     if caption.showsTitle {
-                        VStack(alignment: .leading, spacing: 4) {
-                            if MobileEpisodeText.hasOwnTitle(episode) {
-                                Text("EPISODE \(String(episode.episodeNumber))")
-                                    .vividFont(size: 12, weight: .regular)
-                                    .foregroundStyle(Color.vividSecondaryText)
-                            }
-                            Text(verbatim: MobileEpisodeText.title(episode))
-                                .vividFont(size: 14, weight: .semibold)
-                                .foregroundStyle(isCurrent ? Color.vividTextPrimary : Color.vividTextStrong)
-                                .vividLineLimit(1, reservesGrownSpace: true)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            if caption.showsMetadata {
-                                Text(verbatim: episode.overview ?? "")
-                                    .vividFont(size: 12, weight: .regular)
-                                    .foregroundStyle(Color.vividTextBody)
-                                    .lineLimit(2, reservesSpace: true)
-                                    .lineSpacing(2)
-                                    .multilineTextAlignment(.leading)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                Text(verbatim: DetailDateFormatting.abbreviatedDate(episode.airDate) ?? "")
-                                    .vividFont(size: 12, weight: .regular)
-                                    .foregroundStyle(Color.vividTextTertiary)
-                            }
+                        if episode.isUpcoming {
+                            // The card keeps the height of the others, with
+                            // the spare space at the bottom instead of
+                            // between the title and the date.
+                            captionText(episode, isCurrent: isCurrent, caption: caption, reservesTitleSpace: true)
+                                .hidden()
+                                .overlay(alignment: .topLeading) {
+                                    captionText(episode, isCurrent: isCurrent, caption: caption, reservesTitleSpace: false)
+                                }
+                        } else {
+                            captionText(episode, isCurrent: isCurrent, caption: caption, reservesTitleSpace: true)
                         }
                     }
                 }
@@ -221,8 +218,9 @@ struct MobileEpisodeCarousel: View {
             .buttonStyle(.plain)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(verbatim: MobileEpisodeText.spokenDescription(episode, isCurrent: isCurrent)))
+            .accessibilityRemoveTraits(episode.isUpcoming ? .isButton : [])
 
-            if let onPlay {
+            if let onPlay, !episode.isUpcoming {
                 Button {
                     onPlay(episode)
                 } label: {
@@ -240,11 +238,48 @@ struct MobileEpisodeCarousel: View {
         .modifier(MobileEpisodeWatchedMenu(episode: episode))
     }
 
-    private func still(_ episode: EpisodeListItem, size: CGSize, isCurrent: Bool) -> some View {
+    private func captionText(_ episode: EpisodeListItem, isCurrent: Bool, caption: CardCaptionStyle,
+                             reservesTitleSpace: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if MobileEpisodeText.hasOwnTitle(episode) {
+                Text("EPISODE \(String(episode.episodeNumber))")
+                    .vividFont(size: 12, weight: .regular)
+                    .foregroundStyle(Color.vividSecondaryText)
+            }
+            Text(verbatim: MobileEpisodeText.title(episode))
+                .vividFont(size: 14, weight: .semibold)
+                .foregroundStyle(isCurrent ? Color.vividTextPrimary : Color.vividTextStrong)
+                .vividLineLimit(1, reservesGrownSpace: reservesTitleSpace)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if caption.showsMetadata {
+                // An upcoming episode's date sits under its title,
+                // as many have no description yet.
+                if episode.isUpcoming {
+                    Text(verbatim: UpcomingEpisodes.dateLine(episode))
+                        .vividFont(size: 12, weight: .regular)
+                        .foregroundStyle(Color.vividTextStrong)
+                }
+                Text(verbatim: episode.overview ?? "")
+                    .vividFont(size: 12, weight: .regular)
+                    .foregroundStyle(Color.vividTextBody)
+                    .lineLimit(2, reservesSpace: true)
+                    .lineSpacing(2)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if !episode.isUpcoming {
+                    Text(verbatim: UpcomingEpisodes.dateLine(episode))
+                        .vividFont(size: 12, weight: .regular)
+                        .foregroundStyle(Color.vividTextTertiary)
+                }
+            }
+        }
+    }
+
+    private func still(_ episode: EpisodeListItem, size: CGSize, isCurrent: Bool, showsAirDate: Bool) -> some View {
         let shape = RoundedRectangle(cornerRadius: 8)
         return ZStack(alignment: .bottom) {
             MobileEpisodeStill(episode: episode, size: size)
-            MobileEpisodeStatus(episode: episode)
+            MobileEpisodeStatus(episode: episode, showsAirDate: showsAirDate)
         }
         .frame(width: size.width, height: size.height)
         .clipShape(shape)

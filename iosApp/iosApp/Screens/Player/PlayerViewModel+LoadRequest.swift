@@ -8,8 +8,13 @@ extension PlayerViewModel {
         let contentId: String
         let preferredFileId: Int?
         var preferredAudioTrackIndex: Int?
-        let preferredSubtitleTrackIndex: Int?
-        let preferredSidecarSubtitleTrackId: Int64?
+        var preferredSubtitleTrackIndex: Int?
+        var preferredSidecarSubtitleTrackId: Int64?
+        /// Emby and Jellyfin: the file the track picks above were read from,
+        /// once one has been opened. Kept apart from `preferredFileId`, which
+        /// a quality change leaves nil so the quality can pick another file.
+        /// Nil means the picks belong to `preferredFileId`.
+        var trackSourceFileId: Int? = nil
         var startFromBeginning: Bool
         /// The Silo combined index of the subtitle. Unlike
         /// `preferredSubtitleTrackIndex`, it can also name external,
@@ -96,6 +101,7 @@ extension PlayerViewModel {
                 carriedBandwidthCap: carriedBandwidthCap
             )
             request.startIntent = startIntent
+            request.trackSourceFileId = trackSourceFileId
             // A sidecar picked after the last Silo plan asks the new session
             // for its combined index; keeping the old plan's index would pick
             // its embedded subtitle again. Local Off also goes with a burn-in,

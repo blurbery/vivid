@@ -60,7 +60,7 @@ struct MobileEpisodeList: View {
         let thumbnailSize = CGSize(width: 168, height: 168 * 9 / 16)
         let shape = RoundedRectangle(cornerRadius: VividTheme.smallCornerRadius)
         return Button {
-            onSelect(episode)
+            if !episode.isUpcoming { onSelect(episode) }
         } label: {
             HStack(alignment: .top, spacing: 14) {
                 ZStack(alignment: .bottom) {
@@ -82,6 +82,11 @@ struct MobileEpisodeList: View {
                         .font(.headline)
                         .foregroundStyle(isCurrent ? Color.vividTextPrimary : Color.vividTextStrong)
                         .lineLimit(1)
+                    if episode.isUpcoming {
+                        Text(verbatim: UpcomingEpisodes.dateLine(episode))
+                            .font(.caption)
+                            .foregroundStyle(Color.vividTextStrong)
+                    }
                     if let overview = episode.overview, !overview.isEmpty {
                         Text(verbatim: overview)
                             .font(.subheadline)
@@ -89,9 +94,11 @@ struct MobileEpisodeList: View {
                             .lineLimit(2)
                             .multilineTextAlignment(.leading)
                     }
-                    Text(verbatim: DetailDateFormatting.abbreviatedDate(episode.airDate) ?? "")
-                        .font(.caption)
-                        .foregroundStyle(Color.vividTextTertiary)
+                    if !episode.isUpcoming {
+                        Text(verbatim: UpcomingEpisodes.dateLine(episode))
+                            .font(.caption)
+                            .foregroundStyle(Color.vividTextTertiary)
+                    }
                 }
                 .padding(.vertical, 2)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -102,6 +109,7 @@ struct MobileEpisodeList: View {
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: MobileEpisodeText.spokenDescription(episode, isCurrent: isCurrent)))
+        .accessibilityRemoveTraits(episode.isUpcoming ? .isButton : [])
         .modifier(MobileEpisodeWatchedMenu(episode: episode))
     }
 }

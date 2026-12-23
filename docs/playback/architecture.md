@@ -633,6 +633,9 @@ Reduced-quality downloads are a separate server operation from playback quality.
 Silo retains its prepared-download API, including smaller qualities for seasons and series where it advertises `bulk_quality`.
 Silo lists presets other than `original` in `quality_presets` only when `download.transcode_enabled` is on and the user's policy has `download_transcode_allowed`, so a server with either off offers Original only.
 On iPhone and iPad, Emby and Jellyfin accounts allowed to download and transcode playback save the server's playback transcode of `/Videos/{Id}/stream.mp4` (H.264 with its video bitrate capped to the preset, stereo AAC at 128 or 192 kbps on top, in MP4, with a height cap and a fresh play session per request; embedded text subtitles are saved as separate files because the transcode leaves them out) through the background session.
+That file carries one audio track, chosen with `VividInitialAudioPreference` when the download is registered: the series preference, then Settings > Playback > Audio Language with its English fallback, both read for the profile that owns the download, and the server's default track when none of them match (or, for Original Language, the file's own default).
+When the server's default is already in the chosen language it's kept, unless it's a commentary and another track in that language isn't, and the source codec doesn't count, because the server converts whichever track it is to AAC.
+The registration stores the track's stream index, and the manifest, every retry and every restart use it, so changing the setting affects only later downloads.
 The response has no length, so Vivid estimates the size from the bitrate and runtime and records the actual size when the transfer finishes.
 If the runtime is missing or the estimate is too large to store, the size stays unknown until then.
 An interrupted transfer restarts unless Apple's downloader has usable resume data.
@@ -947,6 +950,8 @@ The overlay scales the colours in `VividSubtitleRenderStyle`.
 The engine is sent undimmed colours and the percentage in `avfoundation-sub-brightness`, which darkens everything it draws once, ASS and image-based subtitles included, and is sent again when that format changes.
 Automatic audio selection uses English when the requested language is unavailable, then the file default if English is also absent.
 A reload of the same item (quality change, session renewal, Silo replan or Retry) asks for the audio that's playing: the engine's track when its list lines up with the file's, otherwise the track the load asked for, since a transcode's single track is its ordinal 0 and not the file's first.
+On Emby and Jellyfin the reload also says which file those track numbers came from, because a quality change can open another version of the title.
+When it does, the numbers are dropped: audio starts in the viewing's language or by the usual preferences, a subtitle picked in this viewing is matched by language, and Off or an OpenSubtitles file stays.
 On a packaged Silo plan the Audio menu lists the file's catalogue tracks instead of the engine's single track, so the reload asks for the ticked row's catalogue ordinal: the plan's track, or the one just picked.
 A reload that carries the subtitle Auto chose keeps it Auto's choice, so switching audio afterwards still runs Auto again.
 Emby and Jellyfin progress reports send the playing audio's stream index and the stream index of the viewer's subtitle selection (a server file's stream index, an embedded stream's index when the file plays directly, or -1 for none or an OpenSubtitles file).

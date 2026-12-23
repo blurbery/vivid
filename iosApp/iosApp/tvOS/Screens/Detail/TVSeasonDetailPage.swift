@@ -185,6 +185,12 @@ struct TVSeasonDetailPage: View {
 
     // MARK: Episodes
 
+    /// The season's episodes, then the ones still to air.
+    private var shownEpisodes: [EpisodeListItem] {
+        guard let season = viewModel.selectedSeason else { return viewModel.episodes }
+        return UpcomingEpisodes.joined(viewModel.episodes, with: viewModel.shownUpcoming[season.seasonNumber])
+    }
+
     private var episodesSection: some View {
         VStack(alignment: .leading, spacing: Self.sectionSpacing) {
             TVDetailSectionHeader("Episodes", label: "This Season")
@@ -201,13 +207,13 @@ struct TVSeasonDetailPage: View {
                     .tint(Color.vividOnSurface)
                     .padding()
                     .frame(maxWidth: .infinity)
-            } else if viewModel.episodes.isEmpty {
+            } else if shownEpisodes.isEmpty {
                 Text("No episodes available")
                     .font(.system(size: 22))
                     .foregroundStyle(Color.vividSecondaryText)
             } else {
                 TVEpisodeRail(
-                    episodes: viewModel.episodes,
+                    episodes: shownEpisodes,
                     onSelect: selectEpisode,
                     spoilerSeasons: viewModel.seasons,
                     onSetWatched: actions.setEpisodeWatched,

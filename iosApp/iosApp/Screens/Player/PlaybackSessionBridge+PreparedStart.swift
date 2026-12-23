@@ -12,6 +12,9 @@ extension PlaybackSessionBridge {
         var contentId: String
         var preferredFileId: Int?
         var preferredAudioTrackIndex: Int?
+        /// The file the track indexes were read from, when it isn't simply
+        /// `preferredFileId`. Not used on Silo.
+        var trackSourceFileId: Int? = nil
         var viewingAudioLanguage: String?
         var seriesAudio: [String: String] = [:]
         var preferredSubtitleTrackIndex: Int?

@@ -195,6 +195,8 @@ extension PlayerViewModel {
             offlineDownloadId: nil,
             serverSubtitlesDisabled: true
         )
+        // Its audio pick was read before this load chose `failure.fileId`.
+        fallback.trackSourceFileId = request.trackSourceFileId ?? request.preferredFileId
         // `request` is the load as it was asked for, before the player kept
         // how the viewer wanted it to start.
         fallback.startIntent = lastLoadRequest?.startIntent

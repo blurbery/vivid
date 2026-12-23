@@ -1,7 +1,8 @@
 #!/bin/bash
 # Runs Vivid's real Trakt client and sync store against a simulated Trakt and
 # a simulated media server, to check what a wrong or a genuinely shorter Trakt
-# watchlist does to Vivid's. Nothing reaches the network.
+# watchlist does to Vivid's, and what happens to watches finished after a
+# sign-in ends. Nothing reaches the network.
 set -euo pipefail
 repo_root="$(cd "$(dirname "$0")/../.." && pwd)"
 test_dir="$(mktemp -d /private/tmp/vivid-trakt-check.XXXXXX)"
@@ -30,7 +31,9 @@ end = trackers.index('\n}\n', start) + 3
 (temporary/'Wakeup.swift').write_text('import Foundation\n' + trackers[start:end])
 simkl = (root/'scripts/ci/check-simkl-sync.sh').read_text()
 start = simkl.index('// MARK: Stand-ins for the app')
-(temporary/'StandIns.swift').write_text('import Foundation\n' + simkl[start:simkl.index('// MARK: Simulated Simkl', start)])
+ended = simkl.index('// MARK: A sign-in the tracker ends')
+(temporary/'StandIns.swift').write_text('import Foundation\n' + simkl[start:simkl.index('// MARK: Simulated Simkl', start)]
+                                         + simkl[ended:simkl.index('// MARK: The simulation', ended)])
 PY
 cat > "$test_dir/Simulation.swift" <<'SWIFT'
 import Foundation
@@ -47,6 +50,15 @@ final class FakeTrakt: @unchecked Sendable {
     /// Whether each of the next replies for a type comes back empty.
     var lost: [String: [Bool]] = [:]
     var requests: [String] = []
+    var tokenNumber = 1
+    var refreshAllowed = true
+    var account = "tester"
+    /// Records the next batch of watches, then drops the connection.
+    var losesHistoryReply = false
+    /// Every watch received, with its time.
+    var plays: [String] = []
+    var accessToken: String { tokenNumber == 1 ? "access" : "access-\(tokenNumber)" }
+    var refreshToken: String { tokenNumber == 1 ? "refresh" : "refresh-\(tokenNumber)" }
 
     func set(_ numbers: some Sequence<Int>) { lock.withLock { listed = Set(numbers); stamp += 1 } }
 
@@ -57,10 +69,44 @@ final class FakeTrakt: @unchecked Sendable {
         }
     }
 
-    func handle(_ request: URLRequest, body: Data?) -> Any {
+    /// The status, 0 for a lost reply, and the body.
+    func handle(_ request: URLRequest, body: Data?) -> (Int, Any) {
         let path = request.url!.path
+        let json = body.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any] ?? [:]
         requests.append("\(request.httpMethod ?? "GET") \(path)")
+        func tokens() -> [String: Any] {
+            tokenNumber += 1
+            return ["access_token": accessToken, "refresh_token": refreshToken, "expires_in": 86_400, "token_type": "bearer",
+                    "scope": "public", "created_at": Int(Date().timeIntervalSince1970)]
+        }
         switch path {
+        case "/oauth/device/code":
+            return (200, ["device_code": "device-secret", "user_code": "CODE", "verification_url": "https://trakt.tv/activate",
+                          "expires_in": 600, "interval": 5])
+        case "/oauth/device/token": return (200, tokens())
+        case "/oauth/token":
+            guard refreshAllowed, json["refresh_token"] as? String == refreshToken else { return (400, ["error": "invalid_grant"]) }
+            return (200, tokens())
+        case "/oauth/revoke": return (200, [String: Any]())
+        default: break
+        }
+        guard request.value(forHTTPHeaderField: "Authorization") == "Bearer \(accessToken)" else { return (401, [String: Any]()) }
+        if path == "/sync/history" {
+            let movies = json["movies"] as? [[String: Any]] ?? []
+            for movie in movies {
+                let tmdb = ((movie["ids"] as? [String: Any])?["tmdb"] as? NSNumber)?.intValue ?? 0
+                plays.append("Title \(tmdb - 1000) at \(movie["watched_at"] as? String ?? "?")")
+            }
+            defer { losesHistoryReply = false }
+            return (losesHistoryReply ? 0 : 201, ["added": ["movies": movies.count, "episodes": 0], "not_found": [String: Any]()])
+        }
+        return (200, watchlist(path, json))
+    }
+
+    private func watchlist(_ path: String, _ json: [String: Any]) -> Any {
+        switch path {
+        case "/users/settings":
+            return ["user": ["username": account, "ids": ["slug": account]]]
         case "/sync/last_activities":
             return ["all": "stamp-\(stamp)", "movies": ["watchlisted_at": "stamp-\(stamp)"]]
         case "/sync/watchlist/movies":
@@ -68,8 +114,7 @@ final class FakeTrakt: @unchecked Sendable {
         case "/sync/watchlist/shows":
             return rows("shows", "show", listed.filter { $0 > 10 })
         case "/sync/watchlist/remove":
-            let json = body.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
-            let gone = ["movies", "shows"].flatMap { json?[$0] as? [[String: Any]] ?? [] }.compactMap { ($0["ids"] as? [String: Any])?["trakt"] as? Int }
+            let gone = ["movies", "shows"].flatMap { json[$0] as? [[String: Any]] ?? [] }.compactMap { ($0["ids"] as? [String: Any])?["trakt"] as? Int }
             listed.subtract(gone)
             stamp += 1
             return ["deleted": ["movies": gone.count, "shows": 0], "not_found": ["movies": [Any](), "shows": [Any]()]]
@@ -92,8 +137,12 @@ final class FakeTraktProtocol: URLProtocol, @unchecked Sendable {
             body = data
         }
         let fake = FakeTrakt.shared
-        let json = fake.lock.withLock { fake.handle(request, body: body) }
-        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1",
+        let (status, json) = fake.lock.withLock { fake.handle(request, body: body) }
+        guard status != 0 else {
+            client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost))
+            return
+        }
+        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: "HTTP/1.1",
             headerFields: ["Content-Type": "application/json"])!, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: try! JSONSerialization.data(withJSONObject: json))
         client?.urlProtocolDidFinishLoading(self)
@@ -101,11 +150,7 @@ final class FakeTraktProtocol: URLProtocol, @unchecked Sendable {
     override func stopLoading() {}
 }
 
-@MainActor var failures = 0
-@MainActor func check(_ ok: Bool, _ what: String) {
-    if !ok { failures += 1 }
-    print(ok ? "  ✓ \(what)" : "  ✗ \(what)")
-}
+extension TraktSyncStore: TrackerStore {}
 
 @main @MainActor struct TraktSimulation {
     static let scope = VividCloudPreferences.testScope
@@ -116,7 +161,10 @@ final class FakeTraktProtocol: URLProtocol, @unchecked Sendable {
     }
 
     static func main() async {
-        do { try await run() } catch { check(false, "the simulation stopped: \(error)") }
+        do {
+            try await run()
+            try await ended()
+        } catch { check(false, "the simulation stopped: \(error)") }
         UserDefaults.standard.removeObject(forKey: checkpointKey)
         UserDefaults.standard.removePersistentDomain(forName: "vivid-trakt-simulation")
         if let cacheFile {
@@ -128,6 +176,59 @@ final class FakeTraktProtocol: URLProtocol, @unchecked Sendable {
         }
         print(failures == 0 ? "Trakt simulation passed." : "Trakt simulation failed: \(failures) checks.")
         exit(failures == 0 ? 0 : 1)
+    }
+
+    static func ended() async throws {
+        let fake = FakeTrakt.shared
+        fake.set([])
+        HTTPClient.shared.watchlist = []
+        UserDefaults.standard.removeObject(forKey: checkpointKey)
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [FakeTraktProtocol.self]
+        let client = TraktClient(configuration: configuration, clientID: "test-client", clientSecret: nil)
+        try await EndedSignInCheck(
+            name: "Trakt", tracker: .trakt, checkpointKey: checkpointKey, accountID: "tester", resendsLostReply: false,
+            open: { TraktSyncStore(client: client) },
+            connect: {
+                let tokens = fake.lock.withLock {
+                    TraktTokens(accessToken: fake.accessToken, refreshToken: fake.refreshToken, expiresAt: Date().addingTimeInterval(86_400))
+                }
+                check(TraktTokenVault().write(tokens, scope: scope), "signed in")
+            },
+            refuse: { fake.lock.withLock { fake.refreshAllowed = false; fake.tokenNumber += 1 } },
+            accept: { first in fake.lock.withLock { fake.refreshAllowed = true; fake.account = first ? "tester" : "someone-else" } },
+            loseNextReply: { fake.lock.withLock { fake.losesHistoryReply = true } },
+            plays: { fake.lock.withLock { fake.plays } },
+            forget: { TraktSyncStore.forget(scope: scope) }
+        ).run()
+
+        print("\nAnother account signs in while the waiting titles are read")
+        TraktSyncStore.forget(scope: scope)
+        fake.lock.withLock { fake.refreshAllowed = true; fake.account = "tester"; fake.plays = [] }
+        let first = fake.lock.withLock {
+            TraktTokens(accessToken: fake.accessToken, refreshToken: fake.refreshToken, expiresAt: Date().addingTimeInterval(86_400))
+        }
+        check(TraktTokenVault().write(first, scope: scope), "signed in")
+        // The last of the two is no longer in the library.
+        UserDefaults.standard.set(try JSONSerialization.data(withJSONObject: [
+            "accountID": "tester", "watchlist": [String: Any](), "exported": [String: Any](), "unmatched": [String: Any](),
+            "skipped": [Any](), "unmapped": [Any](), "watchlistWorkPending": false, "failures": 0,
+            "pendingCompletions": ["t-1": ["watchedAt": "2026-12-01T08:00:00Z", "attempts": 0],
+                                   "t-2": ["watchedAt": "2026-12-02T08:00:00Z", "attempts": 0]],
+        ] as [String: Any]), forKey: checkpointKey)
+        let store = TraktSyncStore(client: client)
+        HTTPClient.shared.heldItem = "t-2"
+        let sync = Task { await store.sync(force: true) }
+        check(await waitUntil(20) { HTTPClient.shared.isHoldingItem }, "the last title is being read")
+        try await store.disconnect()
+        fake.lock.withLock { fake.account = "someone-else" }
+        store.beginSignIn()
+        check(await waitUntil(20) { store.isConnected }, "the other account signs in")
+        HTTPClient.shared.heldItem = nil
+        await sync.value
+        _ = await waitUntil(20) { !store.isSyncing }
+        check(fake.lock.withLock { fake.plays }.isEmpty, "the first account's film isn't sent to it")
+        TraktSyncStore.forget(scope: scope)
     }
 
     static func run() async throws {

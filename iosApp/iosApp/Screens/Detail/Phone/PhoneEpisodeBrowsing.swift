@@ -8,6 +8,8 @@ struct MobileEpisodeBrowser: View {
     let selectedSeason: Season?
     let episodes: [EpisodeListItem]
     let episodesBySeason: [Int: [EpisodeListItem]]
+    /// Episodes still to air, shown among the others but never chosen.
+    let upcomingBySeason: [Int: [EpisodeListItem]]
     let isLoading: Bool
     let onSelectSeason: (Season) -> Void
     let onSelectEpisode: (EpisodeListItem) -> Void
@@ -37,13 +39,15 @@ struct MobileEpisodeBrowser: View {
     private var content: some View {
         let isExpanded = !forcesCarousel && width >= 640
         let position = spoilerPosition
-        let coveredEpisodes = EpisodeSpoilerPolicy.cover(episodes, after: position)
+        let coveredEpisodes = EpisodeSpoilerPolicy.cover(shownEpisodes, after: position)
         if isExpanded, allowsSeasonPaging, seasons.count > 1 {
             MobileSeasonPager(
                 seasons: seasons,
                 selectedSeason: selectedSeason,
                 episodes: coveredEpisodes,
-                episodesBySeason: EpisodeSpoilerPolicy.cover(episodesBySeason, after: position),
+                episodesBySeason: EpisodeSpoilerPolicy.cover(
+                    UpcomingEpisodes.joined(episodesBySeason, with: upcomingBySeason), after: position
+                ),
                 isLoading: isLoading,
                 width: width,
                 currentEpisodeId: currentEpisodeId,
@@ -65,6 +69,13 @@ struct MobileEpisodeBrowser: View {
         }
     }
 
+    /// The chosen season's episodes with the upcoming ones, once its own
+    /// have loaded.
+    private var shownEpisodes: [EpisodeListItem] {
+        guard let selectedSeason, !(isLoading && episodes.isEmpty) else { return episodes }
+        return UpcomingEpisodes.joined(episodes, with: upcomingBySeason[selectedSeason.seasonNumber])
+    }
+
     /// Where the viewer is up to, when Hide Episode Spoilers is on.
     private var spoilerPosition: EpisodeSpoilerPolicy.Position? {
         guard playerSettings.hideFutureEpisodeSpoilers else { return nil }
@@ -72,7 +83,7 @@ struct MobileEpisodeBrowser: View {
         if !isLoading, let selectedSeason {
             pages[selectedSeason.seasonNumber] = episodes
         }
-        return EpisodeSpoilerPolicy.currentPosition(seasons: seasons, pages: pages)
+        return EpisodeSpoilerPolicy.currentPosition(seasons: seasons, pages: pages, upcoming: upcomingBySeason)
     }
 }
 

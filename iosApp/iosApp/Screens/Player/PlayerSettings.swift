@@ -809,6 +809,12 @@ extension PlayerSettings {
         return Data("\(serverURL)|\(profileID)|\(deviceID)".utf8).base64EncodedString()
     }
 
+    /// The Audio Language saved for one partition, which needn't be the one
+    /// in use. Empty for no preference.
+    static func savedAudioLanguage(scopeID: String, defaults: UserDefaults = .standard) -> String {
+        defaults.string(forKey: cacheKey(Keys.audioLanguage, scopeID: scopeID)) ?? ""
+    }
+
     /// Removes every setting saved for one partition, when its saved
     /// profile is removed, with iPhone and iPad's skip-marker switch. The
     /// plain keys, Apple TV's shared skip-marker switch and every other

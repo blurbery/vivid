@@ -103,6 +103,30 @@ enum ServerAddressProbe {
         }
     }
 
+    /// How an Emby or Jellyfin server names itself to anyone who asks.
+    struct NativeIdentity: Equatable, Sendable {
+        let id: String
+        let name: String?
+        /// The type of server, when the reply makes it clear.
+        let product: MediaServerProvider?
+    }
+
+    /// The identity and name the server at `address` reports without
+    /// credentials, or nil when nothing answers or the reply isn't clear.
+    /// `session` is for tests.
+    static func nativeIdentity(at address: String, provider: MediaServerProvider,
+                               session: URLSession? = nil) async -> NativeIdentity? {
+        let url: URL?
+        switch provider {
+        case .emby: url = try? EmbyConnection.url(serverURL: address, path: "/System/Info/Public")
+        case .jellyfin: url = try? JellyfinConnection.url(serverURL: address, path: "/System/Info/Public")
+        case .silo: return nil
+        }
+        guard case .object(let info) = await get(url, session: session ?? nativeSession),
+              let id = info["Id"] as? String, !id.isEmpty, info["Version"] is String else { return nil }
+        return NativeIdentity(id: id, name: info["ServerName"] as? String, product: ServerProduct.provider(forPublicInfo: info))
+    }
+
     /// The status is checked before the body is read, and the body stops
     /// downloading once it passes `maximumReplyBytes`.
     private static func get(_ url: URL?, session: URLSession) async -> Reply {

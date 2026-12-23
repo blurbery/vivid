@@ -728,7 +728,7 @@ final class CalendarStore {
         let posterThumbhash: String?
         /// A few more than are shown, so ones that air while it's saved are
         /// replaced by the next.
-        let episodes: [Episode]
+        var episodes: [Episode]
         /// When it's looked up again.
         var refreshAfter: Date
     }
@@ -774,10 +774,21 @@ final class CalendarStore {
         candidates.filter { force || (saved[$0.contentId]?.refreshAfter ?? .distantPast) <= now }
     }
 
-    private static func upcomingWindow() -> DateInterval {
-        let start = Calendar.current.startOfDay(for: Date())
-        let end = Calendar.current.date(byAdding: .day, value: upcomingDays, to: start) ?? start
+    nonisolated static func upcomingWindow(now: Date = Date(), calendar: Calendar = .current) -> DateInterval {
+        let start = calendar.startOfDay(for: now)
+        let end = calendar.date(byAdding: .day, value: upcomingDays, to: start) ?? start
         return DateInterval(start: start, end: end)
+    }
+
+    /// Whether a TVmaze season's dates overlap the window. A day either side
+    /// covers seasons dated in another time zone.
+    nonisolated static func seasonOverlaps(
+        premiereDate: String?, endDate: String?, window: DateInterval, calendar: Calendar = .current
+    ) -> Bool {
+        guard let premiere = localDay(premiereDate, calendar: calendar) else { return false }
+        let lastDay = localDay(endDate, calendar: calendar)
+        return premiere <= window.end.addingTimeInterval(86_400)
+            && (lastDay.map { $0 >= window.start.addingTimeInterval(-86_400) } ?? true)
     }
 
     private enum Lookup: Sendable {
@@ -834,13 +845,9 @@ final class CalendarStore {
         case .found(let showID):
             if let seasons: [TVmazeSeason] = try? await get(Self.tvmazeBase + "shows/\(showID)/seasons") {
                 // Only the seasons that overlap the window: a long daily show's
-                // whole episode list runs to several megabytes. A day either
-                // side covers seasons dated in another time zone.
-                let current = seasons.filter { season in
-                    guard let premiere = Self.localDay(season.premiereDate) else { return false }
-                    let lastDay = Self.localDay(season.endDate)
-                    return premiere <= window.end.addingTimeInterval(86_400)
-                        && (lastDay.map { $0 >= window.start.addingTimeInterval(-86_400) } ?? true)
+                // whole episode list runs to several megabytes.
+                let current = seasons.filter {
+                    Self.seasonOverlaps(premiereDate: $0.premiereDate, endDate: $0.endDate, window: window)
                 }
                 // A season that fails could hold the next episodes, so TMDb's
                 // date stands in unless every season loaded.
@@ -1017,18 +1024,24 @@ final class CalendarStore {
         if trendingLoad?.task == task { trendingLoad = nil }
     }
 
+    /// The first and last days Trending and the Popular rails ask TMDb for.
+    /// Popular is out already: the year up to yesterday.
+    nonisolated static func trendingDates(
+        now: Date = Date(), calendar: Calendar = .current
+    ) -> (from: String, to: String, popularFrom: String, popularTo: String) {
+        let start = calendar.startOfDay(for: now)
+        func day(_ offset: Int) -> String {
+            dayString(calendar.date(byAdding: .day, value: offset, to: start) ?? start, calendar: calendar)
+        }
+        return (day(0), day(trendingDays), day(-popularDays), day(-1))
+    }
+
     private func fetchTrending(context: String, filter: CalendarTrendingFilter, key: String) async {
-        let start = Calendar.current.startOfDay(for: Date())
-        let end = Calendar.current.date(byAdding: .day, value: Self.trendingDays, to: start) ?? start
-        let from = Self.dayString(start), to = Self.dayString(end)
+        let (from, to, since, until) = Self.trendingDates()
         async let series = trending(
             media: "tv", kind: .series, query: ["first_air_date.gte": from, "first_air_date.lte": to], filter: filter)
         async let movies = trending(
             media: "movie", kind: .movie, query: ["primary_release_date.gte": from, "primary_release_date.lte": to], filter: filter)
-        // Out already: the year up to yesterday.
-        let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: start) ?? start
-        let yearAgo = Calendar.current.date(byAdding: .day, value: -Self.popularDays, to: start) ?? start
-        let since = Self.dayString(yearAgo), until = Self.dayString(yesterday)
         async let popularTV = trending(
             media: "tv", kind: .series, query: ["first_air_date.gte": since, "first_air_date.lte": until], filter: filter)
         async let popularFilms = trending(
@@ -1469,7 +1482,7 @@ final class CalendarStore {
     /// One profile's Calendar, in the Caches folder, so the system can clear
     /// it when space runs low: which series are in its Continue Watching and
     /// Watchlist, their titles, posters and air dates, and Trending.
-    private struct Saved: Codable {
+    struct Saved: Codable {
         /// Saved days are local, so another time zone starts again.
         var timeZone = TimeZone.current.identifier
         /// TMDb's episode names and Trending come in Vivid's language, so
@@ -1494,6 +1507,29 @@ final class CalendarStore {
         /// Trending visit alone has none, so the Upcoming widget doesn't take
         /// its empty list as "nothing coming". Optional for older files.
         var upcomingLoadedAt: Date?
+        /// Earlier builds read TMDb's and TVmaze's dates in the device's own
+        /// calendar, which gave wrong days unless it was Gregorian. Their
+        /// files don't have this.
+        var datesAreGregorian: Bool? = true
+
+        /// Drops what an earlier build may have saved on the wrong day, and
+        /// has every series looked up again. An episode with an exact time
+        /// always had the right day, so it stays, along with its alert.
+        mutating func dropMisreadDates() {
+            for id in series.keys {
+                series[id]?.episodes.removeAll { $0.airsAt == nil }
+                series[id]?.refreshAfter = .distantPast
+            }
+            // With nothing left, the widget waits for the new look-up rather
+            // than saying nothing is coming.
+            if series.values.allSatisfy(\.episodes.isEmpty) { upcomingLoadedAt = nil }
+            trendingSeries = []
+            trendingMovies = []
+            popularSeries = nil
+            popularMovies = nil
+            trendingSavedAt = nil
+            filteredTrendingSavedAt = nil
+        }
     }
 
     /// Reads and writes in order, off the main thread.
@@ -1516,12 +1552,17 @@ final class CalendarStore {
 
     nonisolated private static func read(_ url: URL?) -> Saved {
         guard let url else { return Saved() }
-        let data = files.sync { try? Data(contentsOf: url) }
-        guard let data, var saved = try? JSONDecoder().decode(Saved.self, from: data),
+        return files.sync { try? Data(contentsOf: url) }.map { decodeSaved($0) } ?? Saved()
+    }
+
+    nonisolated static func decodeSaved(_ data: Data, calendar: Calendar = .current) -> Saved {
+        guard var saved = try? JSONDecoder().decode(Saved.self, from: data),
               saved.timeZone == TimeZone.current.identifier,
               saved.language == VividAppLanguage.tmdbLanguage else { return Saved() }
         // A series saved by an earlier build only for being in history.
         saved.candidates.removeAll { $0.sources.isEmpty }
+        if saved.datesAreGregorian != true, calendar.identifier != .gregorian { saved.dropMisreadDates() }
+        saved.datesAreGregorian = true
         return saved
     }
 
@@ -1569,14 +1610,24 @@ final class CalendarStore {
     }
 
     /// A "yyyy-MM-dd" date as that day here. Built from its parts, so the day
-    /// never shifts in a time zone behind UTC.
+    /// never shifts in a time zone behind UTC. TMDb's and TVmaze's dates are
+    /// Gregorian whatever calendar the device uses, so only `calendar`'s time
+    /// zone counts.
     nonisolated static func localDay(_ text: String?, calendar: Calendar = .current) -> Date? {
         guard let parts = text?.split(separator: "-").compactMap({ Int($0) }), parts.count == 3 else { return nil }
-        return calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
+        return gregorian(calendar.timeZone).date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
     }
 
-    nonisolated static func dayString(_ date: Date) -> String {
-        let parts = Calendar.current.dateComponents([.year, .month, .day], from: date)
+    /// The reverse of `localDay`: the day `date` falls on here, as TMDb
+    /// writes it.
+    nonisolated static func dayString(_ date: Date, calendar: Calendar = .current) -> String {
+        let parts = gregorian(calendar.timeZone).dateComponents([.year, .month, .day], from: date)
         return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+    }
+
+    nonisolated private static func gregorian(_ timeZone: TimeZone) -> Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        return calendar
     }
 }

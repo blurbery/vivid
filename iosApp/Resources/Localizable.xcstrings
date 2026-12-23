@@ -11751,6 +11751,42 @@
         }
       }
     },
+    "Airs %@" : {
+      "comment" : "An episode's air date still to come, e.g. Airs 5 Jan 2027",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ausstrahlung: %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se emite: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diffusion : %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 放送予定"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 播出"
+          }
+        }
+      }
+    },
     "All" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -13205,37 +13241,37 @@
         }
       }
     },
-    "App privacy information · Updated 23 December 2026" : {
+    "App privacy information · Updated 24 December 2026" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Datenschutzinformationen der App · Aktualisiert am 23. Dezember 2026"
+            "value" : "Datenschutzinformationen der App · Aktualisiert am 24. Dezember 2026"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Información de privacidad de la app · Actualizada el 23 de diciembre de 2026"
+            "value" : "Información de privacidad de la app · Actualizada el 24 de diciembre de 2026"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Confidentialité de l’app · Mise à jour le 23 décembre 2026"
+            "value" : "Confidentialité de l’app · Mise à jour le 24 décembre 2026"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Appのプライバシー情報 · 2026年12月23日更新"
+            "value" : "Appのプライバシー情報 · 2026年12月24日更新"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "App 隐私信息 · 更新于 2026 年 12 月 23 日"
+            "value" : "App 隐私信息 · 更新于 2026 年 12 月 24 日"
           }
         }
       }
@@ -84139,6 +84175,41 @@
         }
       }
     },
+    "This account can’t be used right now. Your server limits when it can be used." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Account kann gerade nicht verwendet werden. Dein Server legt fest, wann er verwendet werden kann."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta cuenta no se puede usar en este momento. Tu servidor limita cuándo se puede usar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce compte ne peut pas être utilisé pour le moment. Votre serveur limite les moments où il peut être utilisé."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このアカウントは現在使用できません。使用できる時間がサーバで制限されています。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此账户目前无法使用。你的服务器限制了它的可用时间。"
+          }
+        }
+      }
+    },
     "This batch is synced. More watchlist changes remain for the next check." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -98455,7 +98526,7 @@
     },
     "seriesStatus.upcoming" : {
       "comment" : "Series status poster badge",
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {

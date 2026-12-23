@@ -63,6 +63,9 @@ A reply without a product name is accepted as before, so a real Emby server is n
 This is covered by `ServerTypeDetectionTests` and hasn't been checked against a live server.
 An explicitly entered HTTPS address keeps HTTPS during Emby discovery.
 Saved sessions retain the native Emby user ID.
+A 401 ends the session only once Emby has [confirmed it](../server-connections.md#refused-requests-on-emby-and-jellyfin).
+Outside the hours an account's access schedule allows, Emby [documents](https://dev.emby.media/doc/restapi/Parental-Control.html) a 401 with `X-Application-Error-Code: ParentalControl`: Vivid keeps the sign-in and shows "This account can’t be used right now. Your server limits when it can be used." where the error would appear.
+That the same token works again once the schedule allows it hasn't been checked against a live Emby server.
 The current user's details come from `/Users/{userId}`, and its `Policy.IsAdministrator` becomes the Admin or User shown on the profile in Settings.
 
 The library list carries each library's own image: when the server's view for a library reports a `Primary` image tag, Vivid passes that image along with the library.
@@ -306,6 +309,7 @@ Original-file downloads use the existing download manager with native Emby authe
 Their detail-page progress ring, poster artwork and Downloads cards use the shared mobile presentation.
 For a movie or single episode on Auto at Original quality, Vivid requests the media source shown in Download Options, even when Emby lists another source first.
 On iPhone and iPad, an account allowed to download and to transcode playback (`EnableVideoPlaybackTranscoding`, on by default) can also download a smaller file: Vivid saves the server's playback transcode of `/Videos/{Id}/stream.mp4` (H.264 with its video bitrate capped to the chosen preset, stereo AAC at 128 or 192 kbps on top, in MP4, with a height cap) through the background session, so it keeps downloading with the app closed and needs no Emby Premiere.
+The smaller file holds one audio track, in the series' remembered language or Settings > Playback > Audio Language, as [the playback architecture](../playback/architecture.md) describes; a conversion job uses the track Emby chooses.
 An account that may only use sync transcoding falls back to Emby's native conversion jobs, when the service advertises conversion options for this device.
 Emby builds those options from the items being synced and answers `/Sync/Options` with HTTP 500 when no `ItemIds` are named, so registration names the item it will convert and the capability check names one movie or episode from the library.
 Emby's [Downloads and Sync feature](https://emby.media/support/articles/Sync-Introduction.html) requires Emby Premiere.
@@ -324,7 +328,7 @@ The report carries no `PlaySessionId`, so it can't end a transcode, and no `Medi
 Emby's own apps have reported offline plays through its sync service (`/Sync/OfflineActions`), which in Emby's last open-source server ran the same resume calculation and kept the original play time; Vivid doesn't use it because it belongs to Emby's Downloads and Sync feature and couldn't be confirmed to work without Emby Premiere.
 Offline completion still follows with the separate watched write; if that fails, retries repeat only the watched write, not a stop Emby has acknowledged once Vivid has saved that acknowledgement.
 A stop whose answer never arrived, or whose acknowledgement wasn't saved before the app closed, stays queued and can be sent again.
-A stop Emby refuses outright (a 4xx other than 401, 408 or 429) is reported back as an error, so it doesn't hold up the rest of the queue and leaves it after the usual retries, unless the item was watched to the end.
+A stop Emby refuses outright (a 4xx other than 401, 408 or 429, or a 401 while the sign-in still works) is reported back as an error, so it doesn't hold up the rest of the queue and leaves it after the usual retries, unless the item was watched to the end.
 Offline progress still waiting to be sent keeps its local state, and marking an item unwatched on the server clears it on the device.
 On Emby, Settings > Downloads > New Series Downloads sets the defaults for Episodes to Keep, Delete Watched Episodes and Storage Limit.
 These defaults apply to series you start downloading from then on.
@@ -348,6 +352,7 @@ Native routes and original-file byte ranges were checked against Emby 4.9.5.0.
 A 1 Mbps streamed episode download was checked end to end against a live Emby 4.9 server from the iOS simulator with the app in the background; the conversion fallback's job creation, progress, transfer and cleanup still require verification with an account that can only use sync transcoding.
 
 The watchlist is Vivid's own, stored on the device per server and user, and syncs between the person's iPhone, iPad and Apple TV through the private iCloud vault (see [Emby and Jellyfin watchlists](../server-connections.md#emby-and-jellyfin-watchlists)).
+Watchlists too long for one address are read in batches (see [Long watchlists](../server-connections.md#long-watchlists)).
 Vivid syncs watchlist changes directly with MDBList, Simkl or Trakt when connected.
 It uses the full list without the extra checks for hidden entries on Silo.
 Vivid sends completed or explicitly marked watches after Emby confirms the write.
@@ -386,7 +391,7 @@ Initial audio selection uses Emby’s existing track metadata.
 Vivid prefers a compatible non-commentary track in the selected language, maps its ordinal to the source stream index, and then requests PlaybackInfo.
 It preserves an explicit manual choice and falls back to the original choice when no same-language alternative exists.
 No separate media probe is added.
-The selected language is Settings > Playback > Audio Language, or the language of a track picked earlier in the viewing; Emby's own default audio stream and Vivid's old per-series audio picks are no longer used, and picks aren't saved.
+The selected language is Settings > Playback > Audio Language, or the language of a track picked earlier in the viewing or saved on the device for the series; Emby's own default audio stream isn't used for streaming.
 Progress reports (`/Sessions/Playing`, `/Sessions/Playing/Progress` and the stop) send the stream indexes of the playing audio and of the viewer's subtitle selection: the audio track switched to, a server subtitle file's stream index, an embedded subtitle's index when the file plays directly, or -1 for none or an OpenSubtitles file.
 A skip-back replay's track isn't reported: while one is showing, the report is what it would be for the selection the replay goes back to (-1 for Off).
 On a transcode, the audio (its single track can't be matched to the file's) and an embedded subtitle keep the indexes the session started with; a server subtitle file, Off and an OpenSubtitles file are still reported as they are.

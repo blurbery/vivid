@@ -145,6 +145,8 @@ targets:
       - path: Tests/ImageDataCoalescingTests.swift
       # The frozen Settings contract: Apple TV's keys, defaults and screens.
       - path: Tests/SettingsContractManifestTests.swift
+      # A person's titles past the first page on Silo, on Apple TV too.
+      - path: Tests/SiloPersonTitlesTests.swift
       # The Settings tree's row values, the Requests note and Apple TV's rail.
       - path: Tests/SettingsTreeTests.swift
       # Signed artwork links share one disk entry on Apple TV too.
@@ -154,14 +156,20 @@ targets:
       - path: Tests/HomeRowPageTests.swift
       - path: Tests/StudioLibraryDatabaseTests.swift
       - path: Tests/ProviderWatchlistSyncTests.swift
+      # Emby and Jellyfin watchlists too long for one address.
+      - path: Tests/LongWatchlistTests.swift
       - path: Tests/LibraryPlaylistsTests.swift
       - path: Tests/TraktClientTests.swift
       # A Silo server's own tracker sync and its whole watchlist.
       - path: Tests/SiloServerTrackersTests.swift
       - path: Tests/PersonSearchTests.swift
       - path: Tests/MyRequestsTests.swift
+      # Silo's Resolution and language filters, on Apple TV's menu too.
+      - path: Tests/SiloLibraryFiltersTests.swift
       # The Calendar's Trending filter is shared with iPhone and iPad.
       - path: Tests/CalendarTrendingFilterTests.swift
+      # Release dates on a device set to another calendar, on Apple TV too.
+      - path: Tests/CalendarGregorianDatesTests.swift
       # The PIN pad is shared, and a refused PIN stays on it on Apple TV too.
       - path: Tests/PINEntryTests.swift
       # The Who's watching wall's drift is shared with iPhone and iPad.
@@ -199,6 +207,8 @@ targets:
       - path: Tests/NextUpMissingEpisodeTests.swift
       # Silo's own list of missing episodes, which Next Up reads on Apple TV too.
       - path: Tests/SiloMissingEpisodesTests.swift
+      # Which episodes still to air reach the cards.
+      - path: Tests/UpcomingEpisodesTests.swift
       # Loads and a Prism group during a hold. The cases for the iPhone and
       # iPad router, pages and queue sheet are compiled out on Apple TV.
       - path: Tests/PlayerLoadHoldTests.swift
@@ -314,6 +324,8 @@ targets:
         buildPhase: resources
       # Audio through reloads, next episodes and Emby and Jellyfin reports.
       - path: Tests/PlayerAudioContinuityTests.swift
+      # And through a quality change that opens another file of the title.
+      - path: Tests/QualityChangeTrackTests.swift
       # Shared loading and launch models, with stand-in servers and storage:
       # detail page loads, Search's titles, shared metadata requests, Home's
       # series backgrounds, saved profiles and the launch route.
@@ -382,6 +394,8 @@ targets:
       # plain HTTP redirect guard.
       - path: Tests/ServerAddressCandidatesTests.swift
       - path: Tests/ServerAlternateAddressTests.swift
+      # A refused Emby or Jellyfin request, confirmed before it ends the sign-in.
+      - path: Tests/NativeSignInCheckTests.swift
       # Silo progress keeps saving after a move to another address.
       - path: Tests/SiloProgressAddressChangeTests.swift
       # Server registry isolation: saves on main, snapshots and their saved

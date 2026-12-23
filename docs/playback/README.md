@@ -506,6 +506,7 @@ While it is on, a movie, series, season or episode page plays the title's theme 
 The Intro & Credit Skipper toggle controls the public TheIntroDB and IntroDB lookups, with separate automatic intro/credit skip switches that stay available while it is off.
 Hide Episode Spoilers, off by default, blurs the preview and scrambles the description of episodes after the viewer’s current position, keeping the episode title readable, in the series, season and episode page lists on iPhone, iPad and Apple TV, for Silo, Emby and Jellyfin alike.
 The position is the episode in progress, otherwise the first unwatched episode of the season the viewer is up to; watched, in-progress and current episodes stay readable, Specials are never covered, and opening a covered episode shows its page as normal.
+A viewer who has watched every available episode is up to the season's next [upcoming episode](../cores/silo.md#upcoming-episodes-in-a-season) on Silo, so only the upcoming ones after it are covered.
 The softened preview is the still decoded at 64 by 36 points (multiplied by the screen scale) and blurred once in the image pipeline, then cached like any other decoded image, so no blur filter runs per frame and the full-size decode is skipped; if the blur cannot be produced the card shows its placeholder rather than the sharp still.
 Home rows, search, the player and Top Shelf are unchanged.
 
@@ -557,11 +558,14 @@ On iPhone and iPad, closing the player clears the detail page’s audio and subt
 Apple TV keeps the audio pick on a cached movie page and clears the next episode’s audio and subtitle picks when you return to a series or season page.
 A subtitle track or Off chosen on the Apple TV detail page applies to the next play of that file.
 A track switched to in the player stays through quality changes, Silo replans, session renewals and Retry.
+If a quality change on Emby or Jellyfin opens another version of the title, Vivid keeps the audio language you chose when that version has it, and otherwise uses the usual preferences.
+A subtitle language you picked in the player stays when that version has a track in it that automatic selection can use, and otherwise subtitles are off; subtitles you turned off stay off.
 A transcode that carries only the track it was asked for keeps that track through those reloads rather than falling back to the file's first.
 A downloaded file starts with the audio the same rule picks from the tracks it carries, not the track the server had chosen when it was downloaded.
 On iPhone and iPad, a manual audio choice on the detail page carries over only to an Original download of the same file that lists the chosen track.
 A smaller copy can have different tracks in the same positions, so Vivid uses the usual language preference for that copy.
 This applies both when you choose Play Downloaded and when Vivid plays the download automatically because the server is unreachable.
+On Emby and Jellyfin, a smaller copy holds a single audio track, in the language that same preference picks when the download is added, so changing Audio Language later needs a new download; a copy made by an Emby conversion job has the track Emby chooses.
 Retry on a download keeps the track that was playing, even on an older download that saved no list of its audio tracks.
 Emby and Jellyfin progress reports name the playing audio and the viewer's subtitle selection, not the ones the session started with; a skip-back replay's track isn't reported, and an OpenSubtitles file is reported as no subtitles because the server doesn't have it.
 On a transcode, which carries only the audio it was asked for, the audio and any embedded subtitle stay as the session asked; a server subtitle file is still named.
