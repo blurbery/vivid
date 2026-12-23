@@ -48,15 +48,28 @@ final class LaterSeasonSpoilerTests: XCTestCase {
         XCTAssertEqual(held(seasons, pages: [1: try watched(1), 2: try watched(2), 3: [], 4: []]), ["season-3", "season-4"])
     }
 
-    func testAnEmptySeasonWithoutCountsIsHeldBackOnceItsPageIsKnownEmpty() throws {
+    func testAnEmptySeasonWithoutCountsIsHeldBackBeforeAndAfterItsPageLoads() throws {
         // Emby leaves the counts out when nothing in a season is watched.
         for played in [true, false] {
             let seasons = [
                 try season(1, userData: Self.watchedAll),
                 try season(2, episodes: 0, userData: #"{"played":\#(played)}"#),
+                try season(3, episodes: 0, userData: #"{"played":\#(played)}"#),
             ]
-            XCTAssertEqual(held(seasons, pages: [1: try watched(1), 2: []]), ["season-2"])
+            XCTAssertEqual(held(seasons), ["season-2", "season-3"], "played \(played)")
+            XCTAssertEqual(held(seasons, pages: [1: try watched(1)]), ["season-2", "season-3"], "played \(played)")
+            XCTAssertEqual(held(seasons, pages: [1: try watched(1), 2: []]), ["season-2", "season-3"], "played \(played)")
+            XCTAssertEqual(held(seasons, pages: [1: try watched(1), 2: [], 3: []]), ["season-2", "season-3"], "played \(played)")
         }
+    }
+
+    func testAnUnwatchedSeasonWithoutCountsShowsOnceItsEpisodesLoad() throws {
+        let seasons = [
+            try season(1, userData: Self.watchedAll), try season(2, episodes: 0, userData: #"{"played":false}"#),
+            try season(3, episodes: 0, userData: #"{"played":false}"#),
+        ]
+        XCTAssertEqual(held(seasons), ["season-2", "season-3"])
+        XCTAssertEqual(held(seasons, pages: [2: [try episode(2, 1), try episode(2, 2)]]), ["season-3"])
     }
 
     func testTheNextUpcomingEpisodeIsWhereACaughtUpViewerIsUpTo() throws {
@@ -70,26 +83,41 @@ final class LaterSeasonSpoilerTests: XCTestCase {
                        "The season about to start shows its own, as a new one in the library does")
     }
 
-    // MARK: - Watched seasons stay
+    // MARK: - Watched seasons
 
     func testAFinishedSeriesShowsEverySeason() throws {
         let seasons = [try season(1, userData: Self.watchedAll), try season(2, userData: Self.watchedAll)]
         XCTAssertEqual(held(seasons), [])
         XCTAssertEqual(held(seasons, pages: [1: try watched(1), 2: try watched(2)]), [])
-        // Even when the server leaves out the episode counts.
-        let uncounted = [try season(1, episodes: 0, userData: #"{"played":true}"#), try season(2, episodes: 0, userData: #"{"played":true}"#)]
-        XCTAssertEqual(held(uncounted), [])
     }
 
-    func testAWatchedSeasonAfterTheCurrentOneStays() throws {
-        let seasons = [
-            try season(1), try season(2, userData: Self.watchedAll), try season(3, userData: Self.watchedNone),
-        ]
+    func testAFinishedSeriesWithoutCountsShowsEverySeasonOnceLoaded() throws {
+        for userData in [#"{"played":true}"#, nil] {
+            let seasons = [
+                try season(1, episodes: 0, userData: userData), try season(2, episodes: 0, userData: userData),
+                try season(3, episodes: 0, userData: userData),
+            ]
+            XCTAssertEqual(held(seasons), ["season-2", "season-3"], "Not known to be watched yet")
+            XCTAssertEqual(held(seasons, pages: [1: try watched(1), 2: try watched(2)]), ["season-3"])
+            XCTAssertEqual(held(seasons, pages: [1: try watched(1), 2: try watched(2), 3: try watched(3)]), [])
+        }
+    }
+
+    func testARewatchHoldsBackEveryLaterSeason() throws {
         let rewatching = [1: [try episode(1, 1, inProgress: true), try episode(1, 2, played: true)]]
-        XCTAssertEqual(held(seasons, pages: rewatching), ["season-3"])
-        let lateArrival = [1: try watched(1), 2: try watched(2), 3: try watched(3)]
-        XCTAssertEqual(held(seasons, pages: lateArrival, upcoming: [1: [try episode(1, 3, upcoming: true)]]), [],
-                       "An upcoming episode in an earlier season hides nothing already watched")
+        for second in [Self.watchedAll, #"{"played":false,"watchedCount":1,"unplayedCount":1}"#] {
+            let seasons = [try season(1), try season(2, userData: second), try season(3, userData: Self.watchedNone)]
+            XCTAssertEqual(held(seasons, pages: rewatching), ["season-2", "season-3"])
+        }
+    }
+
+    func testAnUpcomingEpisodeInAnEarlierSeasonHidesNothingWatched() throws {
+        let seasons = [
+            try season(1, userData: Self.watchedAll), try season(2, episodes: 0, userData: Self.empty),
+            try season(3, userData: Self.watchedAll),
+        ]
+        XCTAssertEqual(held(seasons, pages: [1: try watched(1), 2: [], 3: try watched(3)],
+                            upcoming: [1: [try episode(1, 3, upcoming: true)]]), [])
     }
 
     func testAnEmptySeasonBetweenWatchedOnesStays() throws {
@@ -100,7 +128,7 @@ final class LaterSeasonSpoilerTests: XCTestCase {
         XCTAssertEqual(held(seasons), [])
     }
 
-    // MARK: - Not finished, not started, specials and loading
+    // MARK: - Not finished, not started and specials
 
     func testLaterSeasonsAreHeldBackPartWayThrough() throws {
         let seasons = [
@@ -123,12 +151,5 @@ final class LaterSeasonSpoilerTests: XCTestCase {
             try season(99, userData: Self.watchedNone, isSpecials: true),
         ]
         XCTAssertEqual(held(seasons, pages: [0: [try episode(0, 1)], 1: try watched(1)]), [])
-    }
-
-    func testASeasonNothingIsKnownAboutYetIsNotGuessedAt() throws {
-        let seasons = [try season(1), try season(2), try season(3)]
-        XCTAssertEqual(held(seasons), [], "Nothing has loaded")
-        XCTAssertEqual(held(seasons, pages: [2: try watched(2)]), [], "Season 3 may be watched too")
-        XCTAssertEqual(held(seasons, pages: [1: try watched(1), 2: [try episode(2, 1)]]), ["season-3"])
     }
 }

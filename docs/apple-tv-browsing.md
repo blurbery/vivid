@@ -697,8 +697,9 @@ It turns over to the next poster when the season changes (a plain swap under Red
 It doesn't turn when the next season shows the same picture, such as two seasons that both fall back to the series poster.
 The header's height is fixed at 270 points, so the selector and the episode row never move with the synopsis length, and the next shelf's heading starts below the screen's bottom edge.
 A season with no synopsis of its own shows the series synopsis in its place.
-With Hide Episode Spoilers on, numbered seasons after the one the viewer is up to show the series synopsis instead of their own, unless the viewer has started them.
-A viewer who has watched every available episode is up to the season of the next [upcoming episode](cores/silo.md#upcoming-episodes-in-a-season) on Silo, otherwise the last season they started, so a later season with no episodes yet is held back too.
+With Hide Episode Spoilers on, numbered seasons after the one the viewer is up to show the series synopsis instead of their own, including ones already watched during a rewatch.
+A viewer who has watched every available episode is up to the last season they started or, on Silo, the season of the next [upcoming episode](cores/silo.md#upcoming-episodes-in-a-season) when that is later.
+Seasons after it are held back too, including one with no episodes yet and one whose progress Vivid doesn't know until its episodes load.
 Specials are never held back and always show their own synopsis when they have one.
 The approved baseline before this layout is tagged `checkpoint/tvos-approved-detail-flow` (`a8ab50c`).
 When focus first enters the shelf from the hero, the selector shows the Play target's season and the episode row opens on that episode.
