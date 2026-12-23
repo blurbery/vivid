@@ -285,6 +285,8 @@ actor NativeSignInCheck {
                   await Self.reportedIdentity(of: subject)?.id == reported.id,
                   await tokenStore.refreshAccountIdentity() == account else { return }
             await saveIdentity(reported.id, account.serverId)
+            // One that couldn't be saved is read again later.
+            guard await savedServer(account.serverId)?.remoteServerID == reported.id else { return }
         }
         // Settled for as long as this sign-in lasts.
         identityReads.withLock { $0[account] = ContinuousClock.now + .seconds(365 * 86_400) }

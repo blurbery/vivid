@@ -293,6 +293,15 @@ final class NativeSignInCheckTests: XCTestCase {
         XCTAssertEqual(failure.message, EmbyError.accountRestricted.errorDescription)
     }
 
+    /// The server has just said the sign-in works, so opening the profile
+    /// offers to try again rather than to sign out.
+    func testARefusedProfileOnAWorkingSignInDoesNotOfferToSignOut() {
+        let refused = HTTPError.http(statusCode: 403, body: nil)
+        let native = LoginPreparationFailure.classify(refused, enteredPIN: false, usesNativeUser: true)
+        XCTAssertFalse(native.primaryActionSignsOut)
+        XCTAssertEqual(LoginPreparationFailure.classify(refused, enteredPIN: false), .signInExpired, "Silo is unchanged")
+    }
+
     // MARK: - Signing in
 
     /// Signing in has no captured sign-in, so a wrong password is still a

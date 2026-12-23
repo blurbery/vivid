@@ -20,7 +20,10 @@ enum LoginPreparationFailure: Equatable {
     case accountRestricted
     case unknown
 
-    static func classify(_ error: Error, enteredPIN: Bool) -> LoginPreparationFailure {
+    /// `usesNativeUser` is for an Emby or Jellyfin account. Its sign-in only
+    /// ends with a 401 the server has confirmed, so a 403 there refuses the
+    /// one request and mustn't offer to sign out.
+    static func classify(_ error: Error, enteredPIN: Bool, usesNativeUser: Bool = false) -> LoginPreparationFailure {
         let error = unwrapped(error)
         if let urlError = error as? URLError {
             switch urlError.code {
@@ -30,6 +33,7 @@ enum LoginPreparationFailure: Equatable {
         }
         if let status = httpStatus(of: error) {
             switch status {
+            case 403 where usesNativeUser: return .unknown
             case 401, 403: return enteredPIN ? .wrongPIN : .signInExpired
             case 429: return .tooManyAttempts
             // Gateway and Cloudflare origin errors mean the server behind the
@@ -242,7 +246,9 @@ final class TVLoginPreparation {
         } catch {
             Logger(subsystem: "Vivid", category: "LoginPreparation")
                 .error("Profile preparation failed: \(String(describing: type(of: error)), privacy: .public)")
-            let failure = LoginPreparationFailure.classify(error, enteredPIN: checkedPIN)
+            let failure = LoginPreparationFailure.classify(
+                error, enteredPIN: checkedPIN, usesNativeUser: MediaServerProvider.active.usesNativeUser
+            )
             if Self.staysOnPINPad(failure, checkedPIN: checkedPIN, padIsShowing: pinProfile != nil) {
                 pinRejection = failure
             } else {
