@@ -30,6 +30,7 @@ final class AppRootModel {
     @ObservationIgnored var returnLocked = { ProfileLaunchPreferences.shared.requiresSelectionAfterBackground() }
     @ObservationIgnored var selectingAccount = { OpenPlayer.shared.linksWait }
     @ObservationIgnored var selectedAccount = { TVSavedAccountStore.shared.activeAccount?.id }
+    @ObservationIgnored var downloadedCopies = DownloadedCopies.live
     #endif
     /// The player settings this model reloads once the server or profile
     /// they belong to has changed. On Apple TV nothing else does: without it

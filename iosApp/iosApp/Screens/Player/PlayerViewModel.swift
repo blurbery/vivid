@@ -76,6 +76,10 @@ class PlayerViewModel {
     /// them so no server is reached.
     @ObservationIgnored
     var nextUpRequests = PlayerNextUpRequests()
+    /// The downloaded copies that can stand in when the server is away.
+    /// Tests replace them so no download store or server is read.
+    @ObservationIgnored
+    var downloadedCopies = DownloadedCopies.live
     /// Whether a downloaded item was finished on this device.
     @ObservationIgnored
     var offlineWatchedLookup: @MainActor (String) -> Bool = { contentId in

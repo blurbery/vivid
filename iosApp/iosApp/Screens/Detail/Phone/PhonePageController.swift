@@ -130,9 +130,18 @@ struct MobileDetailPage: View {
             ErrorView(state: error) {
                 Task { await session.model.loadDetail(contentId: contentId) }
             }
+            .offeringDownload(downloadedCopyAction)
         } else {
             MobilePageLoadingDots()
         }
+    }
+
+    /// Plays the copy of the title that couldn't load, if there is one.
+    private var downloadedCopyAction: (() -> Void)? {
+        guard let copy = session.copyForFailedPage(contentId: contentId, resumeContext: resumeContext) else { return nil }
+        let session = session
+        let router = router
+        return { session.playCopy(copy, router: router) }
     }
 
     private var navigation: MobileDetailNavigation {

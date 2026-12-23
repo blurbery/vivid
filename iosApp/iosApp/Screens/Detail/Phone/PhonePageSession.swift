@@ -25,6 +25,8 @@ struct MobileOfflineChoice: Equatable {
 @MainActor @Observable
 final class MobileDetailSession {
     let model: ItemDetailViewModel
+    /// The downloaded copies Play can use. Tests replace them.
+    @ObservationIgnored var copies = DownloadedCopies.live
     // A series may still be fetching its seasons before episode loading begins.
     private var pageLoad: UUID?
     var waitingForEpisodes: Bool { pageLoad != nil || model.isLoadingEpisodes }
@@ -527,8 +529,11 @@ final class MobileDetailSession {
     /// `stream`. The answer to either question is a press of its own, and
     /// is stamped when it is given.
     private func play(_ request: MobilePlayRequest, router: AppRouter, viewerStart: ViewerStartStamp? = nil) {
-        if let record = DownloadManager.shared.record(forContentId: request.contentId), record.isPlayableOffline {
-            if !ConnectionMonitor.shared.isServerReachable {
+        let isReachable = copies.isServerReachable()
+        // The alert leaves the choice to the viewer. Without it, another
+        // edition than the one picked never plays by itself.
+        if let record = copies.copy(of: request.contentId, wanted: isReachable ? nil : wantedVersion(for: request)) {
+            if !isReachable {
                 refreshesWhenPlayerCloses = true
                 seriesStart = nil
                 router.presentOfflinePlayer(
@@ -549,11 +554,44 @@ final class MobileDetailSession {
             }
             return
         }
-        guard ConnectionMonitor.shared.isServerReachable else {
+        guard isReachable else {
             pendingUnreachable = request
             return
         }
         stream(request, router: router, viewerStart: viewerStart)
+    }
+
+    /// The version picked on this page, with the title's others.
+    private func wantedVersion(for request: MobilePlayRequest) -> WantedVersion? {
+        guard let fileId = request.fileId else { return nil }
+        var versions: [FileVersion]?
+        if let nextUpDetail, nextUpDetail.contentId == request.contentId {
+            versions = nextUpDetail.versions
+        } else if let detail = model.detail, detail.contentId == request.contentId {
+            versions = detail.versions
+        }
+        return WantedVersion(fileId: fileId, versions: versions ?? [])
+    }
+
+    /// The copy a page that couldn't load offers: this title's, or the
+    /// episode's that Continue Watching opened the series at. Only a server
+    /// that is away or failing (a 5xx) offers it, so a refusal, such as
+    /// outside the account's allowed hours, stands.
+    func copyForFailedPage(contentId: String, resumeContext: AppRouter.ItemDetailResumeContext?) -> DownloadRecord? {
+        guard let error = model.error,
+              error.gotNoReply ? !copies.isServerReachable() : (error.statusCode ?? 0) >= 500 else { return nil }
+        return copies.copy(of: resumeContext?.episodeContentId ?? contentId)
+    }
+
+    /// Plays that copy from the position saved with it.
+    func playCopy(_ copy: DownloadRecord, router: AppRouter) {
+        refreshesWhenPlayerCloses = true
+        seriesStart = nil
+        router.presentOfflinePlayer(
+            downloadId: copy.id,
+            contentId: copy.leafMediaItemId,
+            viewerStart: VividPlaybackHold.shared.viewerStamp()
+        )
     }
 
     /// Opens the player on the server's copy. `viewerStart` is when the

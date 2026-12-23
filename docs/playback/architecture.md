@@ -761,6 +761,26 @@ PiP, AirPlay, HDR and audio-format behaviour depend on the exact engine route, d
 In particular, a receiver cannot be assumed to reproduce the sender's private authentication headers.
 Do not widen an advertised capability based only on a package upgrade or a successful build.
 
+### Downloaded copies when the server is away
+
+[DownloadedCopies](../../iosApp/iosApp/Downloads/DownloadedCopies.swift) decides, for iPhone and iPad, whether a downloaded copy can play in place of a stream.
+A title page's Play and its error panel, Home's Play, the Resume widget, Siri and `vivid://play` links all use it.
+A copy counts only when it is finished, its video and manifest are still on the device, its movie or episode ID is exactly the one asked for, and it belongs to the server and profile in use.
+A copy of another edition than the one picked on the title page never plays by itself; from Home and links the edition is the one a part-watched title was last played on, when Vivid has read the title's details.
+
+Home and links read what `ConnectionMonitor` already knows and ask nothing first, so a start on a reachable server is unchanged.
+When the server is marked unreachable, the copy opens straight away.
+If that profile's downloads are still being read from the device, the start waits for them, and a profile or server switch, a due Who's watching or another player ends it.
+When Vivid still believes a server that has gone, or knows nothing yet because a widget has just opened it, the stream starts as usual.
+If that start gets no reply, the server is asked once more unless it is already marked unreachable, and the player then moves to the copy instead of showing Retry (`LoadRequest.downloadStandIn`).
+Any reply, a refusal included, ends the start as before, and so does a server or profile switch meanwhile.
+A server still marked unreachable just after it came back plays the copy; the regular checks correct that within 15 seconds.
+
+A copy started this way resumes from the position saved with the download, which includes offline viewings not sent yet.
+A Home card's position is used only when nothing is saved or the card's progress is newer.
+Prism, device handoff, the playback queue, Choose for me and Stream from Server never move to a copy.
+`DownloadedCopyStartTests` covers these rules with stand-in state; no live server or device has been tested.
+
 ### Offline Next Up
 
 A download played offline finds its Next Up episode in [OfflineNextUp](../../iosApp/iosApp/Downloads/Engine/DownloadEngine+OfflineNextUp.swift), from the loaded scope's records and the files on the device, with no request.

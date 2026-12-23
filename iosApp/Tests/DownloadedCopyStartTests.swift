@@ -1,0 +1,514 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Additional permission: LICENSE-APPLE-EXCEPTION at the repository root.
+import Foundation
+import XCTest
+@testable import Vivid
+
+/// Play from Home, a widget or a link while the server can't be reached: the
+/// downloaded copy of exactly that title plays, for the server and profile
+/// in use, and nothing changes while the server answers. A title page that
+/// can't load offers the same copy.
+///
+/// Every test has its own device, profile and server state. Nothing reads
+/// the downloads store, the active server or the connection monitor.
+@MainActor
+final class DownloadedCopyStartTests: XCTestCase {
+    private nonisolated static let idPrefix = "downloaded-copy-test-"
+    private nonisolated static let mine = DownloadScope(serverId: "server", profileId: "mine")
+    private nonisolated static let other = DownloadScope(serverId: "server", profileId: "other")
+
+    override func tearDown() async throws {
+        ResponseCache.shared.removeAll(withPrefix: "item:" + Self.idPrefix)
+        try await super.tearDown()
+    }
+
+    // MARK: Fixtures
+
+    /// The device and the connection as one test sets them.
+    @MainActor
+    private final class Device {
+        var isReachable = false
+        /// What asking the server once more finds.
+        var isStillAway = true
+        var timesAsked = 0
+        var active: DownloadScope? = DownloadedCopyStartTests.mine
+        var loaded: DownloadScope? = DownloadedCopyStartTests.mine
+        var isLocked = false
+        var records: [DownloadRecord] = []
+        var missing: Set<String> = []
+        var progress: [String: SavedProgress] = [:]
+        var lastWatched: WantedVersion?
+        var onLoad: @MainActor () -> Void = {}
+        var onAsk: @MainActor () -> Void = {}
+
+        var copies: DownloadedCopies {
+            DownloadedCopies(
+                isServerReachable: { self.isReachable },
+                isServerStillAway: {
+                    self.timesAsked += 1
+                    self.onAsk()
+                    return self.isStillAway
+                },
+                activeScope: { self.active },
+                loadedScope: { self.loaded },
+                load: { self.onLoad() },
+                isLocked: { self.isLocked },
+                records: { self.records },
+                hasFiles: { !self.missing.contains($0.id) },
+                savedProgress: { self.progress[$0] },
+                lastWatchedVersion: { _ in self.lastWatched }
+            )
+        }
+    }
+
+    private func movie(_ contentId: String, id: String? = nil, file: Int = 42, status: LocalDownloadStatus = .completed,
+                       media: String? = "media.mp4", registered: TimeInterval = 0) -> DownloadRecord {
+        DownloadRecord(
+            id: id ?? "download-\(contentId)", contentId: contentId, episodeId: nil, mediaFileId: file,
+            format: "original", serverStatus: "ready", localStatus: status, fileSize: 100, bytesDownloaded: 100,
+            mediaFilename: media, manifestFilename: "manifest.json", type: "movie",
+            registeredAt: Date(timeIntervalSince1970: registered)
+        )
+    }
+
+    private func episode(_ episodeId: String, series: String) -> DownloadRecord {
+        DownloadRecord(
+            id: "download-\(episodeId)", contentId: series, episodeId: episodeId, mediaFileId: 7,
+            format: "original", serverStatus: "ready", localStatus: .completed, fileSize: 100, bytesDownloaded: 100,
+            mediaFilename: "media.mp4", manifestFilename: "manifest.json", type: "episode", seriesId: series,
+            seasonNumber: 1, episodeNumber: 1, registeredAt: Date(timeIntervalSince1970: 0)
+        )
+    }
+
+    /// Two files of the theatrical cut and one extended.
+    private func versions() throws -> [FileVersion] {
+        try JSONDecoder().decode([FileVersion].self, from: Data(Self.versionsJSON.utf8))
+    }
+
+    private nonisolated static let versionsJSON = """
+        [{"fileId":42,"editionRaw":"Theatrical","editionKey":"theatrical"},
+         {"fileId":43,"editionRaw":"Theatrical","editionKey":"theatrical"},
+         {"fileId":50,"editionRaw":"Extended","editionKey":"extended"}]
+        """
+
+    private func play(_ contentId: String, on device: Device, router: AppRouter = AppRouter(),
+                      card: Double? = nil, cardSavedAt: Date? = nil) -> AppRouter.PlayerPresentation? {
+        router.presentPlayerOrDownload(
+            contentId: contentId, cardPosition: card, cardSavedAt: cardSavedAt, prefersLastUsedVersion: true,
+            viewerStart: VividPlaybackHold.shared.viewerStamp(), copies: device.copies
+        )
+        return router.presentedPlayer
+    }
+
+    // MARK: Home and play links
+
+    func testAServerThatIsAwayPlaysTheCopy() throws {
+        let device = Device()
+        device.records = [movie("film"), episode("pilot", series: "show")]
+
+        let film = try XCTUnwrap(play("film", on: device))
+        XCTAssertEqual(film.offlineDownloadId, "download-film")
+        XCTAssertEqual(film.contentId, "film")
+        XCTAssertNotNil(film.viewerStart, "still the viewer's own start")
+        XCTAssertEqual(play("pilot", on: device)?.offlineDownloadId, "download-pilot")
+        XCTAssertEqual(device.timesAsked, 0, "nothing is asked of the server first")
+    }
+
+    func testAReachableServerStreamsAsBefore() throws {
+        let device = Device()
+        device.isReachable = true
+        device.records = [movie("film")]
+
+        let player = try XCTUnwrap(play("film", on: device, card: 720))
+        XCTAssertNil(player.offlineDownloadId)
+        XCTAssertEqual(player.cardPosition, 720)
+        XCTAssertNil(player.resumePosition)
+        XCTAssertTrue(player.prefersLastUsedVersion)
+        XCTAssertEqual(player.downloadStandIn, DownloadStandIn(scope: Self.mine))
+        XCTAssertEqual(device.timesAsked, 0)
+    }
+
+    func testOnlyAPlayableCopyOfExactlyThatTitleCounts() throws {
+        let device = Device()
+        device.records = [
+            episode("pilot", series: "show"),
+            movie("partial", status: .downloading),
+            movie("paused", status: .paused, media: nil),
+            movie("revoked", status: .revoked, media: nil),
+            movie("deleted"),
+        ]
+        device.missing = ["download-deleted"]
+        for id in ["show", "another", "partial", "paused", "revoked", "deleted"] {
+            let player = try XCTUnwrap(play(id, on: device))
+            XCTAssertNil(player.offlineDownloadId, id)
+            XCTAssertEqual(player.contentId, id)
+        }
+        // A second copy whose files are there still plays.
+        device.records.append(movie("deleted", id: "second", registered: -1))
+        XCTAssertEqual(play("deleted", on: device)?.offlineDownloadId, "second")
+    }
+
+    func testAnotherEditionThanTheOneLastWatchedNeverPlays() throws {
+        let device = Device()
+        device.records = [movie("film", file: 42)]
+        device.lastWatched = WantedVersion(fileId: 50, versions: try versions())
+        XCTAssertNil(play("film", on: device)?.offlineDownloadId)
+        // Another file of the same cut does, and the exact file comes first.
+        device.lastWatched = WantedVersion(fileId: 43, versions: try versions())
+        XCTAssertEqual(play("film", on: device)?.offlineDownloadId, "download-film")
+        device.records.append(movie("film", id: "exact", file: 43, registered: -1))
+        XCTAssertEqual(play("film", on: device)?.offlineDownloadId, "exact")
+    }
+
+    func testAnotherProfilesCopyNeverPlays() {
+        let device = Device()
+        device.records = [movie("film")]
+        // Switched, with the previous profile's downloads still in memory.
+        device.active = Self.other
+        XCTAssertNil(device.copies.copy(of: "film"))
+        device.active = nil
+        XCTAssertNil(device.copies.copy(of: "film"))
+        XCTAssertNil(play("film", on: device)?.offlineDownloadId)
+    }
+
+    // MARK: Downloads still being read
+
+    /// A start made before the active profile's downloads are in memory.
+    private func startWhileLoading(_ device: Device, router: AppRouter) async {
+        device.loaded = nil
+        let read = expectation(description: "the downloads were read")
+        let finish = device.onLoad
+        device.onLoad = {
+            finish()
+            read.fulfill()
+        }
+        XCTAssertNil(play("film", on: device, router: router), "waits for the device, not the server")
+        await fulfillment(of: [read], timeout: 5)
+        for _ in 0..<20 { await Task.yield() }
+    }
+
+    private func signedInRouter() -> AppRouter {
+        let router = AppRouter()
+        router.authState = .authenticated
+        return router
+    }
+
+    func testAStartBeforeTheDownloadsAreReadPlaysTheCopyOnceTheyAre() async {
+        let device = Device()
+        device.onLoad = {
+            device.loaded = Self.mine
+            device.records = [self.movie("film")]
+        }
+        let router = signedInRouter()
+        await startWhileLoading(device, router: router)
+        XCTAssertEqual(router.presentedPlayer?.offlineDownloadId, "download-film")
+    }
+
+    func testDownloadsThatCantBeReadLeaveTheStartToTheServer() async {
+        let device = Device()
+        let router = signedInRouter()
+        await startWhileLoading(device, router: router)
+        XCTAssertEqual(router.presentedPlayer?.contentId, "film")
+        XCTAssertNil(router.presentedPlayer?.offlineDownloadId)
+    }
+
+    func testASwitchOrALockWhileReadingEndsTheStart() async {
+        let changes: [(String, @MainActor (Device, AppRouter) -> Void)] = [
+            ("another profile", { device, _ in (device.active, device.loaded) = (Self.other, Self.other) }),
+            ("Who's watching is due", { device, _ in device.isLocked = true }),
+            ("signed out", { _, router in router.authState = .needsProfile }),
+        ]
+        for (name, change) in changes {
+            let device = Device()
+            let router = signedInRouter()
+            device.records = [movie("film")]
+            device.onLoad = {
+                device.loaded = Self.mine
+                change(device, router)
+            }
+            await startWhileLoading(device, router: router)
+            XCTAssertNil(router.presentedPlayer, name)
+        }
+    }
+
+    // MARK: Where the copy resumes
+
+    func testTheNewerOfTheSavedAndTheCardsPositionWins() {
+        let device = Device()
+        device.records = [movie("film")]
+        let savedAt = Date(timeIntervalSince1970: 1_000)
+        func resume(_ card: Double?, at offset: TimeInterval?) -> Double? {
+            play("film", on: device, card: card, cardSavedAt: offset.map { savedAt.addingTimeInterval($0) })?.resumePosition
+        }
+        XCTAssertEqual(resume(720, at: nil), 720, "nothing is saved on the device")
+
+        device.progress["film"] = SavedProgress(position: 3_000, duration: 6_000, completed: false, updatedAt: savedAt)
+        // Nil leaves the start to the position saved with the download.
+        XCTAssertNil(resume(720, at: -60), "watched offline since Home was read")
+        XCTAssertNil(resume(720, at: nil))
+        XCTAssertEqual(resume(4_200, at: 60), 4_200, "watched further on another device")
+        XCTAssertNil(resume(0, at: 60), "Emby and Jellyfin cards without progress carry a zero")
+        XCTAssertNil(resume(.nan, at: 60))
+    }
+
+    func testCardTimesAreReadAsEachServerWritesThem() {
+        let expected = Date(timeIntervalSince1970: 1_783_684_800)
+        for text in ["2026-07-10T12:00:00Z", "2026-07-10T12:00:00.0000000Z", "2026-07-10T12:00:00.000+00:00"] {
+            XCTAssertEqual(DownloadStandIn.date(text), expected, text)
+        }
+        XCTAssertNil(DownloadStandIn.date("yesterday"))
+        XCTAssertNil(DownloadStandIn.date(nil))
+    }
+
+    // MARK: Links
+
+    func testAPlayLinkPlaysTheCopyOnlyOnceTheProfileIsUnlocked() async throws {
+        let device = Device()
+        device.records = [movie("film")]
+        let model = AppRootModel()
+        model.router.authState = .authenticated
+        model.selectingAccount = { false }
+        model.selectedAccount = { "owner" }
+        model.returnLocked = { true }
+        model.downloadedCopies = device.copies
+        let link = try XCTUnwrap(URL(string: "vivid://play/film"))
+
+        model.handleDeepLink(link)
+        for _ in 0..<20 { await Task.yield() }
+        XCTAssertNil(model.router.presentedPlayer)
+        XCTAssertEqual(model.pendingDeepLink, link)
+
+        model.returnLocked = { false }
+        model.openPendingDeepLink()
+        for _ in 0..<200 where model.router.presentedPlayer == nil { await Task.yield() }
+        XCTAssertEqual(model.router.presentedPlayer?.offlineDownloadId, "download-film")
+    }
+
+    // MARK: A start the server never answers
+
+    private struct Outcome {
+        var copyLoads: [PlayerViewModel.LoadRequest] = []
+        var origins: [PlaybackStartOrigin] = []
+        var error: String?
+        var resume: Double?
+    }
+
+    /// Starts "film" as Home or a link would, while the app still believes
+    /// the server is there, and the session start fails with `error`.
+    private func start(
+        failingWith error: Error, on device: Device, standIn: DownloadStandIn? = DownloadStandIn(scope: DownloadedCopyStartTests.mine),
+        card: Double? = nil, origin: PlaybackStartOrigin = .automatic
+    ) async throws -> Outcome {
+        let model = try PlayerPolishFixture.make(in: self).model
+        model.downloadedCopies = device.copies
+        model.testRecorder?.prepareFreshPlayback = { _ in throw error }
+        var outcome = Outcome()
+        model.debugFreshLoadInterceptor = { request, origin in
+            guard request.offlineDownloadId != nil else { return false }
+            outcome.copyLoads.append(request)
+            outcome.origins.append(origin)
+            return true
+        }
+        var request = PlayerViewModel.LoadRequest(
+            contentId: "film", preferredFileId: nil, preferredAudioTrackIndex: nil,
+            preferredSubtitleTrackIndex: nil, preferredSidecarSubtitleTrackId: nil, startFromBeginning: false
+        )
+        request.cardPosition = card
+        request.downloadStandIn = standIn
+        model.beginFreshLoad(request: request, progressPosition: nil, startOrigin: origin)
+        await model.freshLoadTask?.value
+        outcome.error = model.error
+        outcome.resume = model.testRecorder?.freshResumePosition
+        return outcome
+    }
+
+    func testAStartTheServerNeverAnswersMovesToTheCopy() async throws {
+        let press = PlaybackStartOrigin.viewer(VividPlaybackHold.shared.viewerStamp())
+        // Emby and Jellyfin throw the system's error, Silo wraps it.
+        for error in [URLError(.cannotConnectToHost), HTTPError.network(underlying: URLError(.timedOut))] as [Error] {
+            let device = Device()
+            device.isReachable = true
+            device.records = [movie("film")]
+            let outcome = try await start(failingWith: error, on: device, card: 720, origin: press)
+            XCTAssertEqual(outcome.copyLoads.map(\.offlineDownloadId), ["download-film"])
+            XCTAssertEqual(outcome.copyLoads.first?.contentId, "film")
+            XCTAssertEqual(outcome.origins, [press], "the same press")
+            XCTAssertEqual(outcome.resume, 720)
+            XCTAssertNil(outcome.error, "no Retry screen on the way")
+        }
+    }
+
+    func testAStartWithoutACopyStillEndsAtRetry() async throws {
+        let outcome = try await start(failingWith: URLError(.cannotConnectToHost), on: Device())
+        XCTAssertTrue(outcome.copyLoads.isEmpty)
+        XCTAssertNotNil(outcome.error)
+    }
+
+    func testAReplyFromTheServerIsNeverReplacedByTheCopy() async throws {
+        let device = Device()
+        device.records = [movie("film")]
+        let replies: [Error] = [
+            EmbyError.accountRestricted, HTTPError.http(statusCode: 403, body: nil),
+            HTTPError.http(statusCode: 500, body: nil), APIError.httpError(statusCode: 404),
+        ]
+        for reply in replies {
+            let outcome = try await start(failingWith: reply, on: device)
+            XCTAssertTrue(outcome.copyLoads.isEmpty, "\(reply)")
+            XCTAssertNotNil(outcome.error)
+        }
+        XCTAssertEqual(device.timesAsked, 0)
+
+        // One dropped request, or a 401 Vivid couldn't check, isn't an outage.
+        device.isStillAway = false
+        let dropped = try await start(failingWith: URLError(.cannotConnectToHost), on: device)
+        XCTAssertTrue(dropped.copyLoads.isEmpty)
+        XCTAssertNotNil(dropped.error)
+        XCTAssertEqual(device.timesAsked, 1)
+    }
+
+    func testOnlyAStartFromHomeOrALinkMovesToTheCopy() async throws {
+        let device = Device()
+        device.records = [movie("film")]
+        // Prism, a device handoff, the queue and Stream from Server.
+        let outcome = try await start(failingWith: URLError(.cannotConnectToHost), on: device, standIn: nil)
+        XCTAssertTrue(outcome.copyLoads.isEmpty)
+        XCTAssertNotNil(outcome.error)
+    }
+
+    func testAProfileSwitchDuringTheStartNeverPlaysTheNextProfilesCopy() async throws {
+        let device = Device()
+        device.records = [movie("film")]
+        device.onAsk = { (device.active, device.loaded) = (Self.other, Self.other) }
+        let outcome = try await start(failingWith: URLError(.cannotConnectToHost), on: device)
+        XCTAssertEqual(device.timesAsked, 1)
+        XCTAssertTrue(outcome.copyLoads.isEmpty)
+    }
+
+    func testThePlayerIsToldWhoseCopyMayStandIn() throws {
+        let model = PlayerViewModel()
+        defer { model.cleanup() }
+        var loads: [PlayerViewModel.LoadRequest] = []
+        model.debugFreshLoadInterceptor = { request, _ in
+            loads.append(request)
+            return true
+        }
+        let standIn = DownloadStandIn(scope: Self.mine)
+        model.loadAndPlay(contentId: "film", startFromBeginning: false, cardPosition: 720, downloadStandIn: standIn)
+        XCTAssertEqual(loads.first?.downloadStandIn, standIn)
+        let recovery = try XCTUnwrap(loads.first).copyForRecovery(
+            preferredFileId: nil, preferredAudioTrackIndex: nil, preferredSubtitleTrackIndex: nil,
+            preferredSidecarSubtitleTrackId: nil, offlineDownloadId: nil
+        )
+        XCTAssertNil(recovery.downloadStandIn)
+    }
+
+    // MARK: Title pages
+
+    private func requests(detail: @escaping @Sendable () throws -> ItemDetail) -> ItemDetailRequests {
+        ItemDetailRequests(
+            itemDetail: { _, _, _ in try detail() },
+            watchDetail: { _, _ in throw URLError(.cannotConnectToHost) },
+            seasons: { _, _ in throw URLError(.cannotConnectToHost) },
+            episodes: { _, _, _, _ in throw URLError(.cannotConnectToHost) },
+            isFavorite: { _ in false },
+            isInWatchlist: { _ in false },
+            noteIntentToPlay: {}
+        )
+    }
+
+    /// A page whose title can't load.
+    private func failedPage(_ error: any Error, id: String, device: Device) async -> MobileDetailSession {
+        let session = MobileDetailSession(model: ItemDetailViewModel(requests: requests { throw error }))
+        session.copies = device.copies
+        await session.model.loadDetail(contentId: id)
+        return session
+    }
+
+    func testAPageThatCantLoadOffersItsCopy() async throws {
+        let id = Self.idPrefix + UUID().uuidString
+        let device = Device()
+        device.records = [movie(id)]
+        let session = await failedPage(HTTPError.network(underlying: URLError(.timedOut)), id: id, device: device)
+        let copy = try XCTUnwrap(session.copyForFailedPage(contentId: id, resumeContext: nil))
+        XCTAssertEqual(copy.id, "download-\(id)")
+
+        let router = AppRouter()
+        session.playCopy(copy, router: router)
+        XCTAssertEqual(router.presentedPlayer?.offlineDownloadId, copy.id)
+        XCTAssertEqual(router.presentedPlayer?.contentId, id)
+        XCTAssertNil(router.presentedPlayer?.resumePosition, "resumes where the download was left")
+        XCTAssertTrue(session.refreshesWhenPlayerCloses)
+
+        let failing = await failedPage(HTTPError.http(statusCode: 502, body: nil), id: id, device: device)
+        XCTAssertNotNil(failing.copyForFailedPage(contentId: id, resumeContext: nil))
+        device.missing = [copy.id]
+        XCTAssertNil(session.copyForFailedPage(contentId: id, resumeContext: nil), "the file is gone")
+    }
+
+    func testARefusedPageOffersNothing() async {
+        let id = Self.idPrefix + UUID().uuidString
+        let device = Device()
+        device.records = [movie(id)]
+        let refusals: [any Error] = [
+            EmbyError.accountRestricted, HTTPError.http(statusCode: 401, body: nil),
+            HTTPError.http(statusCode: 403, body: nil), HTTPError.http(statusCode: 404, body: nil),
+        ]
+        for refusal in refusals {
+            let session = await failedPage(refusal, id: id, device: device)
+            XCTAssertNotNil(session.model.error)
+            XCTAssertNil(session.copyForFailedPage(contentId: id, resumeContext: nil), "\(refusal)")
+        }
+        // A 401 Vivid couldn't check reads as no reply, but the server is up.
+        device.isReachable = true
+        let unchecked = await failedPage(URLError(.cannotConnectToHost), id: id, device: device)
+        XCTAssertNil(unchecked.copyForFailedPage(contentId: id, resumeContext: nil))
+    }
+
+    func testAFailedSeriesPageOffersOnlyTheEpisodeItWasOpenedAt() async throws {
+        let id = Self.idPrefix + UUID().uuidString
+        let device = Device()
+        device.records = [episode("pilot", series: id)]
+        let session = await failedPage(URLError(.cannotConnectToHost), id: id, device: device)
+        XCTAssertNil(session.copyForFailedPage(contentId: id, resumeContext: nil), "no episode was named")
+
+        func context(_ episode: String) throws -> AppRouter.ItemDetailResumeContext {
+            let item = try JSONDecoder().decode(SectionItem.self, from: Data(
+                #"{"contentId":"\#(episode)","type":"episode","title":"Episode","seriesId":"\#(id)","seasonNumber":1}"#.utf8))
+            return try XCTUnwrap(AppRouter.ItemDetailResumeContext(continueWatching: item))
+        }
+        XCTAssertEqual(session.copyForFailedPage(contentId: id, resumeContext: try context("pilot"))?.id, "download-pilot")
+        XCTAssertNil(session.copyForFailedPage(contentId: id, resumeContext: try context("second")))
+    }
+
+    func testAPagesPlaySharesTheDecision() async throws {
+        let id = Self.idPrefix + UUID().uuidString
+        let json = #"{"contentId":"\#(id)","type":"movie","title":"Film","versions":\#(Self.versionsJSON)}"#
+        let detail = try JSONDecoder().decode(ItemDetail.self, from: Data(json.utf8))
+        let device = Device()
+        device.records = [movie(id, file: 42)]
+        let session = MobileDetailSession(model: ItemDetailViewModel(requests: requests {
+            try JSONDecoder().decode(ItemDetail.self, from: Data(json.utf8))
+        }))
+        session.copies = device.copies
+        await session.model.loadDetail(contentId: id)
+
+        // The theatrical copy stands in for the other theatrical file.
+        session.chooseMovieVersion(43, detail: detail)
+        let router = AppRouter()
+        session.playMovie(contentId: id, detail: detail, fromBeginning: false, router: router)
+        XCTAssertEqual(router.presentedPlayer?.offlineDownloadId, "download-\(id)")
+
+        // Never for the extended cut the viewer picked.
+        session.chooseMovieVersion(50, detail: detail)
+        let extended = AppRouter()
+        session.playMovie(contentId: id, detail: detail, fromBeginning: false, router: extended)
+        XCTAssertNil(extended.presentedPlayer)
+        XCTAssertNotNil(session.pendingUnreachable)
+
+        // With the server there, the page asks, as before.
+        device.isReachable = true
+        session.playMovie(contentId: id, detail: detail, fromBeginning: false, router: extended)
+        XCTAssertNil(extended.presentedPlayer)
+        XCTAssertEqual(session.pendingOffline?.downloadId, "download-\(id)")
+    }
+}

@@ -68,6 +68,9 @@ final class AppRouter {
         /// Nil when nobody at this device did (a group's title, a queue's
         /// next item), and such a player opens paused while playback is held.
         var viewerStart: ViewerStartStamp? = nil
+        /// Set when the downloaded copy may take over a start the server
+        /// never answers.
+        var downloadStandIn: DownloadStandIn? = nil
         /// The detail sheet that opened the player; nil for the root.
         var detailPresentationID: UUID? = nil
         let posterURL: String?
@@ -513,7 +516,8 @@ final class AppRouter {
         returnToContentId: String? = nil,
         posterURL: String? = nil,
         backdropURL: String? = nil,
-        viewerStart: ViewerStartStamp? = nil
+        viewerStart: ViewerStartStamp? = nil,
+        downloadStandIn: DownloadStandIn? = nil
     ) {
         DiagTrace.breadcrumb(
             .essential, category: .focus, tag: "Navigation", message: "player presented",
@@ -533,6 +537,7 @@ final class AppRouter {
             returnToContentId: returnToContentId,
             handoffID: handoffID,
             viewerStart: viewerStart,
+            downloadStandIn: downloadStandIn,
             detailPresentationID: currentDetailID,
             posterURL: posterURL,
             backdropURL: backdropURL

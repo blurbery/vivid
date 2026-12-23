@@ -29,7 +29,8 @@ extension PlayerViewModel {
         cardPosition: Double? = nil,
         prefersLastUsedVersion: Bool = false,
         movieLimit: MoviePlaybackLimit? = nil,
-        offlineDownloadId: String? = nil
+        offlineDownloadId: String? = nil,
+        downloadStandIn: DownloadStandIn? = nil
     ) {
         let startOrigin = presentationStartOrigin
         if let transfer = incomingHandoff?.snapshot {
@@ -65,6 +66,7 @@ extension PlayerViewModel {
         request.prefersLastUsedVersion = prefersLastUsedVersion
         request.movieLimit = movieLimit
         request.cardPosition = cardPosition
+        request.downloadStandIn = downloadStandIn
         attachPlaybackQueue(to: contentId, offline: offlineDownloadId != nil, presentationID: presentationID)
         // The presentation retains its origin even after a profile change
         // or a SharePlay join invalidates the reservation.
@@ -527,6 +529,13 @@ extension PlayerViewModel {
                 if let burnedInLoad,
                    self.fallBackFromFailedServerBurnIn(burnedInLoad, error: error, request: request, origin: origin,
                                                        startOrigin: self.vividPlaybackController.resolvedStart(start)) {
+                    return
+                }
+                let copy = await self.downloadedCopy(for: request, after: error)
+                guard isCurrentLoad() else { return }
+                if let copy {
+                    self.playDownloadedCopy(copy, insteadOf: request,
+                                            startOrigin: self.vividPlaybackController.resolvedStart(start))
                     return
                 }
                 self.handleBeginFreshLoadFailure(error: error, origin: resetRecovery ? .userInitiated : origin)

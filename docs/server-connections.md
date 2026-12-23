@@ -322,6 +322,7 @@ With a time-away lock, the rows stay until the lock would ask who's watching, th
 Vivid asks WidgetKit to reload only when something the widgets read has changed, so the reload budget lasts.
 While the device is locked, the cards' titles, details, progress, artwork and page dots (how many cards there are) are redacted, and they appear once it's unlocked.
 Tapping the middle of a Home Screen widget's card, anywhere on a widget with one card, or a Lock Screen widget opens `vivid://play/<id>` for a movie or episode in Continue Watching and `vivid://item/<id>` for anything else, and the app queues the link behind the profile lock like any other.
+While the server can't be reached, a Play link plays the downloaded copy, if the profile has one, once that lock allows it.
 A link that arrives while the saved-profile picker is showing waits for the choice, and opens only if the same profile is chosen.
 A Play link counts as an automatic start from the time it arrives.
 It cannot end a [playback hold](cores/player-engine.md#interruptions-and-lost-headphones), and the title opens paused if a hold began while the link waited, even if the interruption has since ended.
@@ -462,7 +463,9 @@ Any HTTP reply, an error status included, shows the server is up.
 A request that gets no reply counts against it, and the second in a row marks the server unreachable.
 The first one asks the server once more straight away (Silo's `/api/v1/health`, or `/System/Info/Public` for Emby and Jellyfin, each given 15 seconds), so a single dropped request doesn't change the state, while a server that is really down fails that check and is marked at once.
 A GET that was sent again and failed both times has already asked twice, so it marks the server unreachable without a further check, unless the server answered another request, or the device's network came back, between the two attempts.
-While the server is unreachable, Home and library pages with cached content show it under the "Can't reach server" pill, Play on iPhone and iPad plays a downloaded copy directly or asks before streaming, and Vivid asks the server again after 3 seconds and then every 15 until it answers.
+While the server is unreachable, Home and library pages with cached content show it under the "Can't reach server" pill, and Vivid asks the server again after 3 seconds and then every 15 until it answers.
+On iPhone and iPad, Play then uses the downloaded copy of that title: on a title page, which asks before streaming when there's no copy, on Home, and from the Resume widget, Siri and `vivid://play` links.
+[Downloaded copies when the server is away](playback/architecture.md#downloaded-copies-when-the-server-is-away) describes which copy counts and what happens when Vivid hasn't noticed the outage yet.
 Only requests from the signed-in account to the address in use count; a sign-in page checking an address, or a request to another saved server, never changes the state.
 
 A GET that gets no reply because the connection dropped or the server's name didn't resolve is sent once more after 200 to 500 milliseconds, before any error shows.
@@ -474,6 +477,8 @@ Requests made before sign-in or to another saved server, token refresh, artwork,
 
 A request that got no reply shows one of four messages in the error panel: the device is offline, the server can't be reached, a secure connection couldn't be made (TLS or its certificate), or the server took too long to respond.
 Emby and Jellyfin failures show the same messages as Silo's.
+On iPhone and iPad, a title page that can't load because the server is away or failing (a 5xx) also offers Play Downloaded under Try Again when the title, or the episode Continue Watching opened its series at, has a playable copy on the device.
+A refusal never offers it, including Emby's outside an account's allowed hours.
 A 403 shows "No access" with Try Again, or Go Back where the page can't retry; "Session expired" and Sign In Again are kept for a 401.
 
 ### Refused requests on Emby and Jellyfin

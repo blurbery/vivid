@@ -66,6 +66,7 @@ struct PlayerPresentationModifier: ViewModifier {
             prefersLastUsedVersion: presentation.prefersLastUsedVersion,
             movieLimit: presentation.movieLimit,
             offlineDownloadId: presentation.offlineDownloadId,
+            downloadStandIn: presentation.downloadStandIn,
             viewerStart: presentation.viewerStart,
             posterURLHint: presentation.posterURL,
             backdropURLHint: presentation.backdropURL,
