@@ -181,6 +181,8 @@ targets:
       - path: Tests/MovieChoiceRankingTests.swift
       # Per-series audio and subtitle choices are shared with iPhone and iPad.
       - path: Tests/SeriesTrackPreferencesTests.swift
+      # So is starting with the main soundtrack, not a description or commentary.
+      - path: Tests/MainSoundtrackFirstTests.swift
       - path: Tests/DeviceHandoffTests.swift
       - path: Tests/DeviceHandoffStoreTests.swift
       - path: Tests/DeviceHandoffPlayerTests.swift

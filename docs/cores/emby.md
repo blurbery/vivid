@@ -388,7 +388,7 @@ Both platform builds passed, and the owner subsequently confirmed that iOS and t
 ## Compatible audio
 
 Initial audio selection uses Emby’s existing track metadata.
-Vivid prefers a compatible non-commentary track in the selected language, maps its ordinal to the source stream index, and then requests PlaybackInfo.
+Vivid prefers a compatible track in the selected language that isn't labelled as an audio description or a commentary, maps its ordinal to the source stream index, and then requests PlaybackInfo.
 It preserves an explicit manual choice and falls back to the original choice when no same-language alternative exists.
 No separate media probe is added.
 The selected language is Settings > Playback > Audio Language, or the language of a track picked earlier in the viewing or saved on the device for the series; Emby's own default audio stream isn't used for streaming.

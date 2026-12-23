@@ -530,15 +530,19 @@ See [After a media services reset](../cores/player-engine.md#after-a-media-servi
 ## Audio selection and startup
 
 Before loading, Vivid uses track metadata already supplied by the provider to prefer a compatible audio track in the chosen language.
-AAC, AC-3, E-AC-3, MP3, ALAC, FLAC and PCM are eligible; commentary-labelled alternatives are excluded.
+AAC, AC-3, E-AC-3, MP3, ALAC, FLAC and PCM are eligible.
+A track labelled as an audio description or a commentary starts by itself only when its language has no normal track, even when the file marks it as the default, and Vivid never changes the language to avoid one.
+The label is read from the track's titles (`AudioTrackPurpose`), because none of the servers flags these tracks: descriptions in English, German, Spanish, French, Japanese and Simplified Chinese, or a standalone AD or DVS in capitals, and commentaries in English.
+An unlabelled track counts as a normal one, whatever its channel count.
 An unavailable preferred audio language falls back to English, then the file default when English is absent.
 An explicit manual choice wins.
 If no compatible same-language alternative exists, the original choice remains available to the decoder fallback.
 This is a selection policy, not a guarantee that every codec/profile will play.
 
 On Silo, Emby and Jellyfin, a manual choice takes priority, followed by the language chosen earlier in this viewing, the series preference and Settings > Playback > Audio Language.
+A description or commentary picked by hand carries as that kind of track, so the next episode, or the series when it's remembered, starts with the same kind in that language when the file has one, and the normal track otherwise.
 During an episode on iPhone, iPad or Apple TV, choose a track, then use Remember for this series in the player's Audio or Subtitles menu.
-The Audio menu saves the current language when known.
+The Audio menu saves the current language when known, and whether the track is a description or a commentary.
 The Subtitles menu saves the primary subtitle language and track characteristics, including forced and hearing-impaired flags, or Off.
 Each menu's Reset to defaults removes just that preference for future starts and leaves the current tracks playing.
 When a saved subtitle choice applies, it's read once when the episode starts, so a later Remember or Reset, or a change to the device's caption settings, doesn't change the episode already playing.

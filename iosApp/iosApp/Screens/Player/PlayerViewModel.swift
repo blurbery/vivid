@@ -856,7 +856,7 @@ class PlayerViewModel {
     /// The language of an audio pick made in this viewing, in the player or
     /// on the detail page. Next episodes that play on start in it when they
     /// have it; anything started afresh goes back to Settings > Playback >
-    /// Audio Language.
+    /// Audio Language. See `VividInitialAudioPreference.carriedLanguage`.
     var viewingAudioLanguage: String?
     /// A detail-page audio pick whose language is read once its file is
     /// known, at the start of the load.

@@ -77,29 +77,36 @@ extension PlayerViewModel {
         scheduleHideControls()
     }
 
-    /// The language an audio pick carries to next episodes in this viewing.
+    /// The language an audio pick carries to next episodes in this viewing,
+    /// marked when the track is an audio description or a commentary.
     func viewingAudioLanguage(for track: PlayerTrack) -> String? {
         let catalog = currentSelectedVersion?.audioTracks ?? []
         let linesUp = audioTracks.count == catalog.count
         return Self.viewingAudioLanguage(
             stream: track.normalizedLanguageCode,
             catalog: linesUp ? catalog : [],
-            ordinal: audioSelectionIndex(for: track)
+            ordinal: audioSelectionIndex(for: track),
+            streamTitle: track.title
         )
     }
 
     /// The stream's language tag, or the catalogue's language for that track
     /// when the stream has none. Nil when neither names a language, so the
     /// next episode follows Settings.
-    static func viewingAudioLanguage(stream: String?, catalog: [AudioTrack], ordinal: Int?) -> String? {
-        if let stream, !stream.isEmpty { return stream }
-        guard let ordinal, catalog.indices.contains(ordinal),
-              let language = catalog[ordinal].language?.trimmingCharacters(in: .whitespacesAndNewlines),
+    static func viewingAudioLanguage(
+        stream: String?, catalog: [AudioTrack], ordinal: Int?, streamTitle: String? = nil
+    ) -> String? {
+        let entry = ordinal.flatMap { catalog.indices.contains($0) ? catalog[$0] : nil }
+        let purpose = AudioTrackPurpose(titles: [streamTitle, entry?.title, entry?.embeddedTitle])
+        if let stream, !stream.isEmpty {
+            return VividInitialAudioPreference.carriedLanguage(stream, purpose: purpose)
+        }
+        guard let language = entry?.language?.trimmingCharacters(in: .whitespacesAndNewlines),
               !language.isEmpty,
               language.caseInsensitiveCompare("und") != .orderedSame else {
             return nil
         }
-        return language
+        return VividInitialAudioPreference.carriedLanguage(language, purpose: purpose)
     }
 
     /// The track's position in the source's audio list, which is what the
