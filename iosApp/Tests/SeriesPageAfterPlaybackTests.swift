@@ -215,6 +215,50 @@ final class SeriesPageAfterPlaybackTests: XCTestCase {
         XCTAssertEqual(model.episodesBySeason[2], model.episodes)
     }
 
+    func testAClosingPositionDoesNotPutAnUnsentWatchedChangeInTheCache() async throws {
+        let server = await makeServer()
+        await server.hold("write")
+        var requests = server.requests
+        requests.setWatched = { _, _ in try await server.write() }
+        let model = await openSecondSeason(ItemDetailViewModel(requests: requests))
+        let (key, series, edited) = ("episodes:\(id):2", id, episodeID(2, 1))
+        await server.hold(key)
+
+        let write = Task { await model.setEpisodeWatched(contentId: edited, played: true) }
+        await server.waitForRequests("write", count: 1)
+        let refresh = Task { await model.refreshPlayedSeasons(seriesId: series, seasonNumbers: [2]) }
+        await server.waitForRequests(key, count: 2)
+        model.playbackDidClose(positions: [edited: 2_100])
+        await server.answer(key, request: 1, episodes(season: 2, count: 2, position: 600))
+        _ = await refresh.value
+        await server.fail("write", request: 0, with: URLError(.badServerResponse))
+        _ = await write.value
+
+        let cached = ResponseCache.shared.get(CacheKey.itemEpisodes(seriesId: id, seasonNumber: 2), as: EpisodesResponse.self)
+        XCTAssertEqual(cached?.episodes.first?.userData?.played, false)
+        XCTAssertEqual(model.episodes.first?.userData?.played, false)
+        XCTAssertEqual(position(of: 1, in: model), 2_100)
+    }
+
+    func testAPlayedSeasonReadFromBeforeAWatchedChangeIsNotUsed() async throws {
+        let server = await makeServer()
+        var requests = server.requests
+        requests.setWatched = { _, _ in }
+        let model = await openSecondSeason(ItemDetailViewModel(requests: requests))
+        let (key, series) = ("episodes:\(id):1", id)
+        XCTAssertNil(model.episodesBySeason[1])
+        await server.hold(key)
+
+        let refresh = Task { await model.refreshPlayedSeasons(seriesId: series, seasonNumbers: [1]) }
+        await server.waitForRequests(key, count: 1)
+        await model.toggleSeriesWatched()
+        await server.answer(key, request: 0, episodes(season: 1, count: 2))
+        let refreshed = await refresh.value
+
+        XCTAssertEqual(refreshed, [])
+        XCTAssertNil(model.episodesBySeason[1], "it would show the episodes as unwatched")
+    }
+
     // MARK: Mark Season Watched (Apple TV)
 
     func testMarkSeasonWatchedFollowsThePlayTargetNotTheBrowsedSeason() async throws {
@@ -372,6 +416,35 @@ final class SeriesPageAfterPlaybackTests: XCTestCase {
         XCTAssertEqual(session.selectedEpisodeId, episodeID(2, 2))
     }
 
+    /// Gathering a shuffle takes a while, and the viewer can choose meanwhile.
+    func testAnEpisodeChosenWhileAShuffleGathersStays() async throws {
+        let server = await makeServer(secondSeasonCount: 5)
+        let session = await openSession(server)
+        session.chooseEpisode(episodeID(2, 1), seasonNumber: 2)
+        let offer = session.currentOffer(isShuffle: true)
+        session.chooseEpisode(episodeID(2, 3), seasonNumber: 2)
+        session.stream(
+            MobilePlayRequest(contentId: episodeID(2, 4), fileId: nil, audioTrackIndex: nil,
+                              startFromBeginning: true, resumePosition: nil),
+            router: AppRouter(), offer: offer
+        )
+        await session.moveOn(afterFinishing: [episodeID(2, 4), episodeID(2, 1), episodeID(2, 3)], played: [id, "\(id)-S2"])
+        XCTAssertEqual(session.selectedEpisodeId, episodeID(2, 3))
+    }
+
+    func testAnEarlierPlaybacksLateReportLeavesTheNewStart() async throws {
+        let server = await makeServer(secondSeasonCount: 5)
+        let session = await openSession(server)
+        session.chooseEpisode(episodeID(2, 3), seasonNumber: 2)
+        play(in: session, isShuffle: true)
+        // The player closed before this one reports only now.
+        await session.moveOn(afterFinishing: [episodeID(2, 1)], played: [id, "\(id)-S2"])
+        XCTAssertEqual(session.selectedEpisodeId, episodeID(2, 3))
+        // After a shuffle, Play goes past its own episode, not the last one.
+        await session.moveOn(afterFinishing: [episodeID(2, 3), episodeID(2, 4)], played: [id, "\(id)-S2"])
+        XCTAssertEqual(session.selectedEpisodeId, episodeID(2, 4))
+    }
+
     func testJellyfinOffersAnotherEpisodeOnlyOnceTheServerHasAnswered() async throws {
         let server = await makeServer()
         let session = await openSession(server)
@@ -401,7 +474,7 @@ final class SeriesPageAfterPlaybackTests: XCTestCase {
         session.stream(
             MobilePlayRequest(contentId: session.selectedEpisodeId ?? "", fileId: nil, audioTrackIndex: nil,
                               startFromBeginning: true, resumePosition: nil),
-            router: AppRouter(), isShuffle: isShuffle
+            router: AppRouter(), offer: session.currentOffer(isShuffle: isShuffle)
         )
     }
 

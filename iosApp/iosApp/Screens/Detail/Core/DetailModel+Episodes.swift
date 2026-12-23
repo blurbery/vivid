@@ -156,7 +156,7 @@ extension ItemDetailViewModel {
             return merged
         }
         cached.episodes = zip(answer.episodes, response.episodes).map { sent, shown in
-            localChanges[sent.contentId].map { $0.savedAt == nil } == true ? sent : shown
+            localChanges[sent.contentId]?.awaitsServer == true ? sent : shown
         }
         ResponseCache.shared.set(cached, for: CacheKey.itemEpisodes(seriesId: seriesId, seasonNumber: seasonNumber))
         let page = Self.sortedEpisodes(response.episodes)
@@ -224,9 +224,13 @@ extension ItemDetailViewModel {
         var refreshed: Set<Int> = []
         for number in seasonNumbers.sorted() {
             let startedAt = ContinuousClock.now
+            let writeTurn = watchedWriteTurn
             let answer = try? await requestEpisodes(seriesId: seriesId, seasonNumber: number, pooled: false)
             guard !Task.isCancelled, scope == VividCacheScope.current else { return refreshed }
             guard let response = answer else { continue }
+            // A season not kept yet has no rows to carry a watched change
+            // made meanwhile, so this older answer isn't used.
+            guard writeTurn == watchedWriteTurn || episodesBySeason[number] != nil else { continue }
             let page = keepPage(response, seriesId: seriesId, seasonNumber: number, startedAt: startedAt,
                                 keepingFrom: keepingFrom)
             refreshed.insert(number)

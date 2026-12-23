@@ -55,7 +55,7 @@ final class MobileDetailSession {
     }
 
     /// What Play offered when a series' player opened.
-    private struct SeriesStart {
+    struct SeriesStart {
         let offeredEpisodeId: String?
         let choiceCount: Int
         let isShuffle: Bool
@@ -173,9 +173,10 @@ final class MobileDetailSession {
     func moveOn(afterFinishing completed: Set<String>, played: Set<String>) async {
         guard model.detail?.type == "series", let seriesId = model.seriesIdInUse else { return }
         let start = seriesStart
+        // Another playback's late report leaves this start for its own.
+        guard let offered = start?.offeredEpisodeId ?? selectedEpisodeId, completed.contains(offered) else { return }
         seriesStart = nil
-        guard let offered = start?.offeredEpisodeId ?? selectedEpisodeId, completed.contains(offered),
-              start == nil || start?.choiceCount == episodeChoiceCount else { return }
+        guard start == nil || start?.choiceCount == episodeChoiceCount else { return }
         let (page, choices) = (loadedContentId, episodeChoiceCount)
         let isShuffle = start?.isShuffle == true
         let following = await model.episode(
@@ -526,6 +527,7 @@ final class MobileDetailSession {
         if let record = DownloadManager.shared.record(forContentId: request.contentId), record.isPlayableOffline {
             if !ConnectionMonitor.shared.isServerReachable {
                 refreshesWhenPlayerCloses = true
+                seriesStart = nil
                 router.presentOfflinePlayer(
                     downloadId: record.id,
                     contentId: record.leafMediaItemId,
@@ -556,14 +558,13 @@ final class MobileDetailSession {
     /// suits a press that calls straight in; a caller that got here after
     /// waiting (Shuffle gathering its episodes, Play pressed before the next
     /// episode was known) passes the stamp it took at the press, so a
-    /// playback hold that began in between keeps the title paused.
+    /// playback hold that began in between keeps the title paused. Shuffle
+    /// passes the offer it took at the press as well, so an episode chosen
+    /// since stays chosen.
     func stream(_ request: MobilePlayRequest, router: AppRouter, viewerStart: ViewerStartStamp? = nil,
-                isShuffle: Bool = false) {
+                offer: SeriesStart? = nil) {
         refreshesWhenPlayerCloses = true
-        seriesStart = model.detail?.type == "series" ? SeriesStart(
-            offeredEpisodeId: playbackEpisode(isSeries: true)?.contentId,
-            choiceCount: episodeChoiceCount, isShuffle: isShuffle
-        ) : nil
+        seriesStart = offer ?? currentOffer()
         let ownItem = model.detail?.contentId == request.contentId ? model.detail : nil
         router.presentPlayer(
             contentId: request.contentId,
@@ -578,6 +579,13 @@ final class MobileDetailSession {
         )
     }
 
+    /// What Play on a series page offers now. Nil on any other page.
+    func currentOffer(isShuffle: Bool = false) -> SeriesStart? {
+        guard model.detail?.type == "series" else { return nil }
+        return SeriesStart(offeredEpisodeId: playbackEpisode(isSeries: true)?.contentId,
+                           choiceCount: episodeChoiceCount, isShuffle: isShuffle)
+    }
+
     /// An ordinal belongs to the file the viewer picked it on. The offline
     /// builder checks it against the tracks the saved copy actually carries.
     func offlineAudioIndex(_ request: MobilePlayRequest, record: DownloadRecord?) -> Int? {
@@ -589,6 +597,7 @@ final class MobileDetailSession {
 
     func playOffline(_ choice: MobileOfflineChoice, router: AppRouter) {
         refreshesWhenPlayerCloses = true
+        seriesStart = nil
         router.presentOfflinePlayer(
             downloadId: choice.downloadId,
             contentId: choice.leafContentId,

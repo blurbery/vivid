@@ -339,6 +339,7 @@ struct MobileSeriesPage: View {
         pendingPlay = nil
         // Shuffle was pressed now; gathering the episodes can take a while.
         let start = VividPlaybackHold.shared.waitingStart()
+        let offer = session.currentOffer(isShuffle: true)
         let series = detail
         let task = Task { @MainActor in
             defer { if !Task.isCancelled { shuffleTask = nil } }
@@ -358,7 +359,7 @@ struct MobileSeriesPage: View {
                                   startFromBeginning: true, resumePosition: nil),
                 router: router,
                 viewerStart: pressedAt,
-                isShuffle: true
+                offer: offer
             )
         }
         shuffleTask = (task, start)

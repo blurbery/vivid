@@ -200,6 +200,11 @@ class ItemDetailViewModel {
         /// Nil while a watched change is still being sent.
         var savedAt: ContinuousClock.Instant?
         let marksWatched: Bool
+        /// A closing position put over a watched change still being sent.
+        var coversPendingWrite = false
+
+        /// The server can still refuse something in it.
+        var awaitsServer: Bool { savedAt == nil || coversPendingWrite }
     }
 
     /// Each episode's last local change. It wins over reads that started

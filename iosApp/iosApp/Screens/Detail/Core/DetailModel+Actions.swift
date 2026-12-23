@@ -186,7 +186,10 @@ extension ItemDetailViewModel {
             if coversLeaf { successfulLeafWatchedTurn = watchedWriteTurn }
             let savedAt = ContinuousClock.now
             watchedSavedAt = savedAt
-            for id in before.keys where localChanges[id]?.savedAt == nil { localChanges[id]?.savedAt = savedAt }
+            for id in before.keys {
+                if localChanges[id]?.savedAt == nil { localChanges[id]?.savedAt = savedAt }
+                localChanges[id]?.coversPendingWrite = false
+            }
             dropStaleCacheEntries(contentId: target, seriesId: seriesIdInUse, seasonNumber: targetSeasonNumber,
                                   changesWatched: true)
             refreshHome()
@@ -196,6 +199,7 @@ extension ItemDetailViewModel {
             // and a player that closed meanwhile keep their newer state.
             let undone = before.filter { localChanges[$0.key]?.savedAt == nil }
             for (id, old) in undone { localChanges[id] = old.change }
+            for id in before.keys { localChanges[id]?.coversPendingWrite = false }
             let restore: ([EpisodeListItem]) -> [EpisodeListItem] = { list in
                 list.map { episode in
                     guard let old = before[episode.contentId] else { return episode }
@@ -304,7 +308,10 @@ extension ItemDetailViewModel {
         guard !positions.isEmpty else { return }
         let closedAt = ContinuousClock.now
         for episode in episodesBySeason.values.joined() where positions[episode.contentId] != nil {
-            localChanges[episode.contentId] = LocalChange(savedAt: closedAt, marksWatched: false)
+            localChanges[episode.contentId] = LocalChange(
+                savedAt: closedAt, marksWatched: false,
+                coversPendingWrite: localChanges[episode.contentId]?.awaitsServer == true
+            )
         }
         let place: ([EpisodeListItem]) -> [EpisodeListItem] = { list in
             list.map { episode in
