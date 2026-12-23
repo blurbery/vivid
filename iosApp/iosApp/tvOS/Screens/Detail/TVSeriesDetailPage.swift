@@ -223,11 +223,14 @@ struct TVSeriesDetailPage: View {
     // MARK: Shelves
 
     /// The loaded pages with the selected season's current list in its slot
-    /// and spoilers covered.
+    /// and its upcoming episodes, with spoilers covered.
     private var shelfPages: [Int: [EpisodeListItem]] {
-        var pages = loadedPages
+        let upcoming = viewModel.shownUpcoming
+        var pages = UpcomingEpisodes.joined(loadedPages, with: upcoming)
         if PlayerSettings.shared.hideFutureEpisodeSpoilers {
-            let position = EpisodeSpoilerPolicy.currentPosition(seasons: viewModel.seasons, pages: pages)
+            let position = EpisodeSpoilerPolicy.currentPosition(
+                seasons: viewModel.seasons, pages: loadedPages, upcoming: upcoming
+            )
             pages = EpisodeSpoilerPolicy.cover(pages, after: position)
         }
         return pages

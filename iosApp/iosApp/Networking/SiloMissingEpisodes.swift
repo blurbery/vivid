@@ -2,7 +2,8 @@ import Foundation
 
 /// Silo's list of the episodes in a season that have an air date but no file
 /// in any library, aired or not. Its ordinary episode list leaves them out,
-/// so Next Up reads this one to notice an episode it passes over.
+/// so Next Up reads this one to notice an episode it passes over, and the
+/// detail pages read it for the episodes still to air (`UpcomingEpisodes`).
 ///
 /// - `GET /api/v2/capabilities/unavailable-episodes` says whether the server
 ///   offers the list. An administrator can turn it off, and servers from
@@ -83,6 +84,8 @@ actor SiloMissingEpisodes {
             let contentId: String
             let seasonNumber: Int
             let episodeNumber: Int
+            let title: String?
+            let overview: String?
             let airDate: String?
         }
     }
@@ -97,12 +100,13 @@ actor SiloMissingEpisodes {
               let page = try? HTTPClient.makeJSONDecoder().decode(Page.self, from: reply.data)
         else { return [] }
         // Silo sends these rows without `files`, which elsewhere means the
-        // server said nothing about them.
+        // server said nothing about them. Their stills are left out: only
+        // some have one, so the cards use the series' own background.
         return page.items.map {
             EpisodeListItem(
                 contentId: $0.contentId, seasonNumber: $0.seasonNumber, episodeNumber: $0.episodeNumber,
-                title: nil, overview: nil, airDate: $0.airDate, runtime: nil, imdbId: nil, tmdbId: nil,
-                tvdbId: nil, stillUrl: nil, stillThumbhash: nil, userData: nil, files: []
+                title: $0.title, overview: $0.overview, airDate: $0.airDate, runtime: nil, imdbId: nil,
+                tmdbId: nil, tvdbId: nil, stillUrl: nil, stillThumbhash: nil, userData: nil, files: []
             )
         }
     }

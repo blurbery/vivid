@@ -510,6 +510,8 @@ Once the title is watched, the pill shows the same white circled tick on its own
 The pill's text is 18 points on Apple TV, 12 on iPhone and iPad and 10 on the small thumbnails of episode list rows, and the pill sits 12 points in from the artwork's right and bottom edges (7 on those thumbnails), in the same place whether or not there is a resume bar, so the cards of a row line up.
 The resume bar runs along the artwork's bottom edge from one side to the other, the same length on an episode as on a movie: a square-ended white fill on a 30% white track with no label, clipped by the card's own rounded corners.
 It is 6 points tall on Apple TV, 4 on iPhone and iPad and 3 on the list-row thumbnails, so the pill always stands clear of it, and a watched title shows its tick without a bar.
+On Silo, an [upcoming episode](cores/silo.md#upcoming-episodes-in-a-season) on the detail pages shows the series' background, dimmed (the film symbol when the series has none), an Upcoming pill in place of the runtime and no Play button, and "Airs 5 Jan 2027" at Strong directly under its title, above any description.
+Cards with no date line, such as the Apple TV season page's, put the day in the pill, as in `Upcoming · 5 Jan`.
 On iPhone and iPad Home, a downloaded title's mark moves to the bottom-left corner of a card with the status row, leaving the right corner to the pill.
 Wide stills on Home that aren't episodes or Continue Watching movies keep green circles with white ticks.
 The Movie and Series pills on Favourites and Watchlist use the same borderless translucent capsule, tinted blue or purple.

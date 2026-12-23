@@ -82,6 +82,7 @@ struct TVItemDetailView: View {
                 await load()
                 if !Task.isCancelled { loadingDetail = false }
             }
+            .loadsUpcomingEpisodes(viewModel)
             // An episode that's about to open its series holds the music instead.
             .themeMusicClaim(viewModel.detail.flatMap { redirectTarget(for: $0) == nil ? ThemeMusicItem($0) : nil })
             .onAppear {

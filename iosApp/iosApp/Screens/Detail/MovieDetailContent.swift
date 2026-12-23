@@ -424,6 +424,7 @@ struct MobileMoviePage: View {
                 selectedSeason: model.selectedSeason,
                 episodes: model.episodes,
                 episodesBySeason: model.episodesBySeason,
+                upcomingBySeason: model.shownUpcoming,
                 isLoading: model.isLoadingEpisodes,
                 onSelectSeason: { season in
                     Task { await model.selectSeason(season) }

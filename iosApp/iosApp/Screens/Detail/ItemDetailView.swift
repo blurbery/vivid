@@ -115,7 +115,7 @@ struct MobileEpisodeWatchedMenu: ViewModifier {
     @Environment(MobileDetailSession.self) private var session: MobileDetailSession?
 
     func body(content: Content) -> some View {
-        if let setWatched {
+        if let setWatched, !episode.isUpcoming {
             let isPlayed = episode.userData?.played == true
             content.contextMenu {
                 if let session, let detail = session.model.detail,

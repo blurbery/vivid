@@ -199,6 +199,8 @@ targets:
       - path: Tests/NextUpMissingEpisodeTests.swift
       # Silo's own list of missing episodes, which Next Up reads on Apple TV too.
       - path: Tests/SiloMissingEpisodesTests.swift
+      # Which episodes still to air reach the cards.
+      - path: Tests/UpcomingEpisodesTests.swift
       # Loads and a Prism group during a hold. The cases for the iPhone and
       # iPad router, pages and queue sheet are compiled out on Apple TV.
       - path: Tests/PlayerLoadHoldTests.swift

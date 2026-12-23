@@ -277,6 +277,7 @@ struct MobileSeasonPage: View {
                 selectedSeason: model.selectedSeason,
                 episodes: model.episodes,
                 episodesBySeason: model.episodesBySeason,
+                upcomingBySeason: model.shownUpcoming,
                 isLoading: model.isLoadingEpisodes,
                 onSelectSeason: openSeason,
                 onSelectEpisode: { episode in

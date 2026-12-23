@@ -205,10 +205,11 @@ struct MediaRuntimeStatusOverlay: View {
 }
 
 /// The dark capsule behind a status row's text.
-private struct MediaStatusPillStyle: ViewModifier {
+struct MediaStatusPillStyle: ViewModifier {
     let fontSize: CGFloat
     let horizontalPadding: CGFloat
     let verticalPadding: CGFloat
+    var fillOpacity = 0.45
 
     func body(content: Content) -> some View {
         content
@@ -217,7 +218,7 @@ private struct MediaStatusPillStyle: ViewModifier {
             .fixedSize()
             .padding(.horizontal, horizontalPadding)
             .padding(.vertical, verticalPadding)
-            .background(Capsule().fill(Color.black.opacity(0.45)))
+            .background(Capsule().fill(Color.black.opacity(fillOpacity)))
     }
 }
 
