@@ -289,6 +289,8 @@ extension TVSettingsView {
     struct SubtitleAppearancePage: View {
         let model: TVSettingsViewModel
         @State private var asksToReset = false
+        /// The sample shows the brightness whose row was used last, HDR's to begin with.
+        @State private var previewedRange = SubtitleVideoRange.hdr
         @FocusState private var focus: Focus?
         private var followsDevice: Bool { model.followsDeviceCaptions }
         private var editsAppearance: Bool { model.usesCustomSubtitleAppearance && !followsDevice }
@@ -319,6 +321,12 @@ extension TVSettingsView {
             SubtitlePositionPreset.allCases.map { MenuOption(id: $0.rawValue, label: $0.label) }
         }
 
+        private static var brightnessOptions: [MenuOption] {
+            SubtitleAppearance.brightnessLevels.map {
+                MenuOption(id: String($0), label: SubtitleAppearance.brightnessLabel($0))
+            }
+        }
+
         var body: some View {
             // The preview is drawn by Settings' shared pane, so it stays
             // put as this page opens and closes; the page keeps its place.
@@ -336,6 +344,9 @@ extension TVSettingsView {
                             }
                             .tvSettingsEnabled(!followsDevice)
                         }
+                        // Above the custom rows: with Use Device Settings on they're all
+                        // disabled, and focus can't start on a row that's off screen.
+                        brightnessGroup.padding(.top, 20)
                         TVSettingsSectionHeader("TEXT")
                         textGroup
                         if editsAppearance && appearance.isLowLegibilityRisk {
@@ -368,7 +379,7 @@ extension TVSettingsView {
             .tvSettingsPageSurface()
             // The pane shows this page's live preview while the page is in
             // view, and drops it as soon as the page starts to leave.
-            .tvSettingsPaneHost(override: .init(picture: preview, hidesWords: followsDevice))
+            .tvSettingsPaneHost(override: .init(picture: preview))
             .tvSystemAlert("Reset Custom Appearance?", isPresented: $asksToReset,
                            message: "This restores all custom subtitle appearance options to their defaults.",
                            buttons: [
@@ -379,7 +390,9 @@ extension TVSettingsView {
 
         /// The style being edited, which the shared pane shows.
         private var preview: TVSettingsPanePictureKind {
-            .film(.subtitles(model.effectiveSubtitleAppearance, note: previewNote))
+            var sample = model.effectiveSubtitleAppearance
+            sample.hdrBrightness = sample.brightness(for: previewedRange)
+            return .film(.subtitles(sample, note: previewNote))
         }
 
         private var previewNote: String? {
@@ -459,6 +472,37 @@ extension TVSettingsView {
                 .focused($focus, equals: .position)
             }
             .tvSettingsEnabled(editsAppearance)
+        }
+
+        /// These follow the screen, not the style, so they also apply to the
+        /// default appearance and the device's.
+        private var brightnessGroup: some View {
+            TVSettingsGroup {
+                brightnessRow("SDR Brightness", detail: "Dims subtitles while SDR video plays.",
+                              \.subtitleSDRBrightness, focus: .sdrBrightness)
+                brightnessRow("HDR Brightness", detail: "Dims subtitles while HDR video plays.",
+                              \.subtitleHDRBrightness, focus: .hdrBrightness)
+                brightnessRow("Dolby Vision Brightness", detail: "Dims subtitles while Dolby Vision video plays.",
+                              \.subtitleDolbyVisionBrightness, focus: .dolbyVisionBrightness)
+            }
+            .onChange(of: focus) { _, row in
+                switch row {
+                case .sdrBrightness: previewedRange = .sdr
+                case .hdrBrightness: previewedRange = .hdr
+                case .dolbyVisionBrightness: previewedRange = .dolbyVision
+                default: break
+                }
+            }
+        }
+
+        private func brightnessRow(_ title: LocalizedStringResource, detail: LocalizedStringResource,
+                                   _ value: ReferenceWritableKeyPath<TVSettingsViewModel, Int>, focus row: Focus) -> some View {
+            ChoiceRow(title: title, detail: detail, value: SubtitleAppearance.brightnessLabel(model[keyPath: value]),
+                      options: Self.brightnessOptions, selection: String(model[keyPath: value])) { id in
+                guard let level = Int(id) else { return }
+                model[keyPath: value] = level
+            }
+            .focused($focus, equals: row)
         }
 
         /// Saves a copy of the appearance with one change. A choice equal to

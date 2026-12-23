@@ -125,6 +125,7 @@ extension VividMPVPlayer {
         sourceDVProfile = nil
         sourceVideoFormat = .sdr
         videoFormat = .sdr
+        setSubtitleVideoRange(.sdr)
         outputChannels = nil
         outputAudioFormat = nil
         videoDecoder = nil

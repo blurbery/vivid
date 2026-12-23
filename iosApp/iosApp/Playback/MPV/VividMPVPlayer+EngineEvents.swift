@@ -53,6 +53,9 @@ extension VividMPVPlayer {
         case "video-out-params":
             let info = value as? [String: Any] ?? [:]
             videoFormat = Self.format(info, dolbyVision: sourceDVProfile != nil && core?.hdrEnabled == true)
+            // Empty while there's no video output, as in the background. The
+            // same video comes back, so subtitles keep its brightness.
+            if !info.isEmpty { setSubtitleVideoRange(SubtitleVideoRange(videoFormat)) }
             // The record corrects this label by what the display can show.
             PlaybackSessionRecorder.shared.setOutputDynamicRange(
                 Self.dynamicRangeToken(videoFormat),

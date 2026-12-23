@@ -273,6 +273,9 @@ extension TVPlayerInfoHUD {
             case backgroundColor
             case opacity
             case position
+            case sdrBrightness
+            case hdrBrightness
+            case dolbyVisionBrightness
         }
 
         private var appearance: SubtitleAppearance {
@@ -306,6 +309,10 @@ extension TVPlayerInfoHUD {
                             }
                             .focused($focusedField, equals: .matchSystem)
                             .id(Field.matchSystem)
+
+                            brightnessRow(.sdrBrightness, "SDR Brightness", \.subtitleSDRBrightness)
+                            brightnessRow(.hdrBrightness, "HDR Brightness", \.subtitleHDRBrightness)
+                            brightnessRow(.dolbyVisionBrightness, "Dolby Vision Brightness", \.subtitleDolbyVisionBrightness)
 
                             // The device's caption style is in charge while Use
                             // Device Settings is on; editing here would quietly
@@ -482,6 +489,23 @@ extension TVPlayerInfoHUD {
             }
         }
 
+        private func brightnessRow(
+            _ field: Field,
+            _ title: LocalizedStringKey,
+            _ value: ReferenceWritableKeyPath<PlayerSettings, Int>
+        ) -> some View {
+            pickerRow(
+                field,
+                label: title,
+                value: SubtitleAppearance.brightnessLabel(viewModel.settings[keyPath: value]),
+                title: title,
+                options: Self.brightnessOptions,
+                selection: String(viewModel.settings[keyPath: value])
+            ) { id in
+                if let level = Int(id) { viewModel.settings[keyPath: value] = level }
+            }
+        }
+
         /// A row that opens a picker and takes focus back when it closes.
         private func pickerRow(
             _ field: Field,
@@ -545,6 +569,9 @@ extension TVPlayerInfoHUD {
                     ? String(localized: "Off")
                     : String(localized: "\($0)%", comment: "Subtitle background opacity as a percentage"))
             }
+
+        private static let brightnessOptions: [HUDDropdownOption] =
+            SubtitleAppearance.brightnessLevels.map { .init(id: String($0), label: SubtitleAppearance.brightnessLabel($0)) }
 
         private static let fontColorOptions: [HUDDropdownOption] =
             SubtitleAppearance.fontColors.map { .init(id: $0.hex, label: $0.label, colorHex: $0.hex) }

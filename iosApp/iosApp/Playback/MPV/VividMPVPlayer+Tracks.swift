@@ -108,10 +108,8 @@ extension VividMPVPlayer {
         secondarySubtitleDelaySeconds = Double(secondaryDelayMilliseconds ?? delayMilliseconds) / 1000
         subtitleAppearance = appearance
         subtitleGeometry = currentSubtitleGeometry
-        subtitleStyleOptions = LucidSubtitleStyle.options(appearance, geometry: subtitleGeometry)
-        for (name, value) in subtitleStyleOptions {
-            core?.setProperty(name, value: value)
-        }
+        subtitleStyleOptions = LucidSubtitleStyle.options(appearance, geometry: subtitleGeometry, range: subtitleVideoRange)
+        for (name, value) in subtitleStyleOptions { sendSubtitleStyle(name, value) }
         core?.setProperty("sub-delay", value: lucidDelay(subtitleDelaySeconds, track: activeSubtitleTrackIndex))
         core?.setProperty("secondary-sub-delay",
                           value: lucidDelay(secondarySubtitleDelaySeconds, track: secondarySubtitleID))
@@ -359,15 +357,28 @@ extension VividMPVPlayer {
     /// minimum sizes are points on screen, so on a small picture the same
     /// appearance needs larger values.
     func refreshSubtitleGeometry() {
-        guard let appearance = subtitleAppearance else { return }
         let geometry = currentSubtitleGeometry
-        guard geometry != subtitleGeometry else { return }
+        guard subtitleAppearance != nil, geometry != subtitleGeometry else { return }
         subtitleGeometry = geometry
-        let options = LucidSubtitleStyle.options(appearance, geometry: geometry)
-        for (name, value) in options where subtitleStyleOptions[name] != value {
-            core?.setProperty(name, value: value)
-        }
+        refreshSubtitleStyle()
+    }
+
+    /// Sends the style keys that differ from the ones last sent.
+    func refreshSubtitleStyle() {
+        guard let appearance = subtitleAppearance else { return }
+        let options = LucidSubtitleStyle.options(appearance, geometry: subtitleGeometry, range: subtitleVideoRange)
+        for (name, value) in options where subtitleStyleOptions[name] != value { sendSubtitleStyle(name, value) }
         subtitleStyleOptions = options
+    }
+
+    /// The brightness is left out while the core already has it, so a viewer
+    /// who never changes it adds no write to a load.
+    private func sendSubtitleStyle(_ name: String, _ value: String) {
+        if name == LucidSubtitleStyle.brightnessOption {
+            guard value != engineSubtitleBrightness else { return }
+            engineSubtitleBrightness = value
+        }
+        core?.setProperty(name, value: value)
     }
 
     #if DEBUG

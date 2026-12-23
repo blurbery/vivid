@@ -2758,7 +2758,8 @@ def cmd_test(args) -> None:
 
 # Option names the video output registers. The option table stores each
 # short name; the group prefix is stored once (patch spec 2.3, 7.2).
-VO_OPTION_NAMES = (b"composite-osd", b"pip-composite-osd", b"queue-lead-ms", b"presentation")
+VO_OPTION_NAMES = (b"composite-osd", b"pip-composite-osd", b"queue-lead-ms", b"presentation",
+                   b"sub-brightness")
 VO_ABSENT_OPTIONS = (b"osd-max-height", b"osd-video-res")
 # What the output must reference to do its job (patch spec 4). "a|b" accepts
 # either name: below a deployment target of iOS and tvOS 15 the SDK maps

@@ -176,6 +176,19 @@ enum SystemCaptionTextEdgeStyle: Equatable {
     case dropShadow
 }
 
+/// The kinds of video that have their own subtitle brightness.
+enum SubtitleVideoRange {
+    case sdr, hdr, dolbyVision
+
+    init(_ format: VideoFormat) {
+        switch format {
+        case .sdr: self = .sdr
+        case .hdr10, .hdr10Plus, .hlg: self = .hdr
+        case .dolbyVision: self = .dolbyVision
+        }
+    }
+}
+
 struct SystemCaptionContentOverrides: OptionSet, Equatable {
     let rawValue: Int
 
@@ -225,6 +238,12 @@ struct SubtitleAppearance: Codable, Equatable {
     var captionWindowCornerRadius: Double
     var systemContentOverrides: SystemCaptionContentOverrides
 
+    /// SDR, HDR and Dolby Vision Brightness, as percentages. Also left out of CodingKeys:
+    /// they suit one screen, so `PlayerSettings` saves them on the device.
+    var sdrBrightness: Int
+    var hdrBrightness: Int
+    var dolbyVisionBrightness: Int
+
     init(
         fontSize: SubtitleFontSizePreset,
         fontFamily: SubtitleFontFamilyPreset,
@@ -241,7 +260,10 @@ struct SubtitleAppearance: Codable, Equatable {
         captionWindowColor: String = "#000000",
         captionWindowOpacity: Int = 0,
         captionWindowCornerRadius: Double = 0,
-        systemContentOverrides: SystemCaptionContentOverrides = []
+        systemContentOverrides: SystemCaptionContentOverrides = [],
+        sdrBrightness: Int = 100,
+        hdrBrightness: Int = 100,
+        dolbyVisionBrightness: Int = 100
     ) {
         self.fontSize = fontSize
         self.fontFamily = fontFamily
@@ -259,6 +281,9 @@ struct SubtitleAppearance: Codable, Equatable {
         self.captionWindowOpacity = captionWindowOpacity
         self.captionWindowCornerRadius = captionWindowCornerRadius
         self.systemContentOverrides = systemContentOverrides
+        self.sdrBrightness = sdrBrightness
+        self.hdrBrightness = hdrBrightness
+        self.dolbyVisionBrightness = dolbyVisionBrightness
     }
 
     static let `default` = SubtitleAppearance(
@@ -272,6 +297,27 @@ struct SubtitleAppearance: Codable, Equatable {
         textOutlineColor: "#000000",
         position: .bottom
     )
+
+    func brightness(for range: SubtitleVideoRange) -> Int {
+        switch range {
+        case .sdr: return sdrBrightness
+        case .hdr: return hdrBrightness
+        case .dolbyVision: return dolbyVisionBrightness
+        }
+    }
+
+    /// The brightness choices, brightest first.
+    static let brightnessLevels = Array(stride(from: 100, through: 40, by: -10))
+
+    static func brightnessLabel(_ percent: Int) -> String {
+        String(localized: "\(percent)%")
+    }
+
+    /// The nearest choice to a saved value.
+    static func brightnessLevel(_ percent: Int) -> Int {
+        let percent = max(0, min(100, percent))
+        return brightnessLevels.min { abs($0 - percent) < abs($1 - percent) } ?? 100
+    }
 
     static let fontColors: [(hex: String, label: String)] = [
         ("#ffffff", String(localized: "White", comment: "Subtitle colour")),
@@ -324,6 +370,9 @@ struct SubtitleAppearance: Codable, Equatable {
         self.captionWindowOpacity = 0
         self.captionWindowCornerRadius = 0
         self.systemContentOverrides = []
+        self.sdrBrightness = 100
+        self.hdrBrightness = 100
+        self.dolbyVisionBrightness = 100
     }
 
     static func decode(from json: String?) -> SubtitleAppearance {
@@ -354,6 +403,9 @@ struct SubtitleAppearance: Codable, Equatable {
         copy.backgroundOpacity = max(0, min(100, copy.backgroundOpacity))
         copy.fontOpacity = max(0, min(100, copy.fontOpacity))
         copy.captionWindowOpacity = max(0, min(100, copy.captionWindowOpacity))
+        copy.sdrBrightness = max(0, min(100, copy.sdrBrightness))
+        copy.hdrBrightness = max(0, min(100, copy.hdrBrightness))
+        copy.dolbyVisionBrightness = max(0, min(100, copy.dolbyVisionBrightness))
         if let scale = copy.systemRelativeFontScale {
             copy.systemRelativeFontScale = scale.isFinite ? max(0.1, min(5, scale)) : nil
         }

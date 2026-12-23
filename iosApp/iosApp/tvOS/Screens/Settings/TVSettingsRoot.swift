@@ -353,6 +353,7 @@ extension TVSettingsView {
         case audioLanguage, boostLevel, themeMusicVolume, showNextUp
         case backupLanguage, behavior, useDeviceSettings
         case fontSize, fontColor, backgroundStyle, backgroundOpacity, backgroundColor, position
+        case sdrBrightness, hdrBrightness, dolbyVisionBrightness
         case addresses, manageServers
 
         var isRail: Bool {

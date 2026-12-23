@@ -762,6 +762,10 @@ Choosing the backup's language as the main language clears the backup.
 Appearance shows Device, Default or Custom and opens a separate page with a sample that stays visible while the controls scroll.
 Use Device Settings follows the language and style in Accessibility and disables the local overrides.
 With it off, Custom Appearance lets the current profile change text size and colour, background and position on this device.
+SDR, HDR and Dolby Vision Brightness, near the top of Appearance and of the Apple TV player's Appearance dialog, dim every subtitle Vivid draws, image-based and ASS included, from 100% (the default) to 40% over each kind of video.
+They suit the screen rather than the style, so they stay available with Custom Appearance off or Use Device Settings on.
+Changing them, or the style, in Settings while Picture in Picture plays applies straight away.
+The sample line shows HDR Brightness to begin with, then whichever of the three was used last.
 The optional OpenSubtitles plugin adds manual search and download from the player’s subtitle picker.
 Downloaded tracks remain temporary and use the existing subtitle renderer.
 On a Silo server that translates subtitles, the same picker offers Translate Subtitles: a sheet on iPhone and iPad and a menu on Apple TV, each with the language first and then the tracks, and the translated track's row shows its progress (approved by blurbery on 16 December 2026).

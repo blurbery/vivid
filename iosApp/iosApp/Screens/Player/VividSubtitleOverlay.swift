@@ -19,9 +19,10 @@ struct VividSubtitleOverlay: View {
     @State private var primary: [SubtitleCue] = []
     @State private var secondary: [SubtitleCue] = []
     @State private var vividSourceTime: Double = 0
+    @State private var videoRange = SubtitleVideoRange.sdr
 
     private var renderStyle: VividSubtitleRenderStyle {
-        VividSubtitleRenderStyle(appearance: appearance)
+        VividSubtitleRenderStyle(appearance: appearance, range: videoRange)
     }
 
     private var hasCues: Bool { !primary.isEmpty || !secondary.isEmpty }
@@ -44,6 +45,7 @@ struct VividSubtitleOverlay: View {
         .accessibilityHidden(true)
         .onReceive(engine.$subtitleCues) { primary = $0; syncEngineTime() }
         .onReceive(engine.$secondarySubtitleCues) { secondary = $0; syncEngineTime() }
+        .onReceive(engine.$subtitleVideoRange) { videoRange = $0 }
         .onReceive(engine.clock.$currentTime) { time in
             if hasCues { vividSourceTime = time }
         }
@@ -192,7 +194,7 @@ struct VividSubtitleOverlay: View {
             min(2, style.fontSizeAt1080Lines * 0.03) * scale
         )
         let outline = style.drawsOutline ? color(style.outlineColor) : .clear
-        let raised = style.drawsRaisedEdge ? Color.white.opacity(0.8) : .clear
+        let raised = style.drawsRaisedEdge ? color(style.raisedEdgeColor, opacity: 0.8) : .clear
         let depressed = style.drawsDepressedEdge ? Color.black.opacity(0.9) : .clear
         let dropShadow = style.drawsDropShadow ? Color.black.opacity(0.85) : .clear
         let boxHorizontalPadding = style.drawsBox ? max(6, 10 * scale) : 0
@@ -366,7 +368,7 @@ struct VividSubtitleOverlay: View {
                 red: Double(authored.r) / 255,
                 green: Double(authored.g) / 255,
                 blue: Double(authored.b) / 255
-            )
+            ).dimmed(to: style.brightness)
         } else {
             resolvedColor = style.foreground
         }
