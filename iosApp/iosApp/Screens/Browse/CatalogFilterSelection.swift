@@ -289,11 +289,21 @@ struct CatalogFilterState: Equatable, Codable, Hashable {
             Locale.LanguageCode(language).identifier(.alpha2) ?? language,
             PlaybackLanguageOption.languageIdentity(code),
         ]
-        let isSecondSpelling = usualSpellings.contains {
+        let twoLetterCode = twoLetterCodes[PlaybackLanguageOption.label(forCode: language)]
+        let isSecondSpelling = (twoLetterCode ?? language.lowercased()) != language.lowercased() || usualSpellings.contains {
             $0.lowercased() != code.lowercased() && PlaybackLanguageOption.label(forCode: $0) == name
         }
         return isSecondSpelling ? "\(name) (\(code))" : name
     }
+
+    /// The two-letter code for each language name, which shows without its
+    /// code. Foundation has no two-letter form for some others, such as `tgl`
+    /// or the old `iw`. It names `tl` but leaves it off its list.
+    private static let twoLetterCodes = Dictionary(
+        (Locale.LanguageCode.isoLanguageCodes.map(\.identifier).filter { $0.count == 2 } + ["tl"])
+            .map { (PlaybackLanguageOption.label(forCode: $0), $0) },
+        uniquingKeysWith: { first, _ in first }
+    )
 
     private var dynamicRangeValues: Set<String> {
         var values: Set<String> = []

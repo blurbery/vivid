@@ -104,13 +104,19 @@ final class SiloLibraryFiltersTests: XCTestCase {
 
     /// Silo matches the exact code, so every code stays a choice of its own.
     func testSpellingsOfOneLanguageStayApart() async throws {
-        let codes = ["en", "eng", "no", "nor", "por-br", "pt-br", "tgl", "tl"]
+        let codes = ["en", "eng", "he", "iw", "no", "nor", "por-br", "pt-br", "tgl", "tl"]
         let options = try await audioOptions(codes)
         XCTAssertEqual(Set(options.map(\.value)), Set(codes))
         XCTAssertEqual(Set(options.map(\.label)).count, codes.count)
         let english = PlaybackLanguageOption.label(forCode: "en")
         XCTAssertEqual(options.first { $0.value == "en" }?.label, english)
         XCTAssertEqual(options.first { $0.value == "eng" }?.label, "\(english) (eng)")
+        XCTAssertEqual(options.first { $0.value == "tl" }?.label, PlaybackLanguageOption.label(forCode: "tl"))
+        // A chosen filter and a saved Home row name each one as the menu does.
+        var state = CatalogFilterState.none
+        for code in codes { state.toggle(.audioLanguage, value: code) }
+        XCTAssertEqual(Dictionary(uniqueKeysWithValues: state.activeChips.map { ($0.value, $0.label) }),
+                       Dictionary(uniqueKeysWithValues: options.map { ($0.value, $0.label) }))
     }
 
     func testAValueWithoutANameShowsAsItIs() async throws {
