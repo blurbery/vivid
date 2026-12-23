@@ -206,7 +206,8 @@ private final class PersonTitlesStub: URLProtocol {
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         let query = Dictionary(items.map { ($0.name, $0.value ?? "") }) { _, last in last }
         let titles = state.withLock { state in
-            state.queries.append(query)
+            // Sent once the simulator's own signed-in server offers sizes.
+            state.queries.append(query.filter { $0.key != "image_size" })
             return state.titles
         }
         if modern {
