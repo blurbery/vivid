@@ -156,7 +156,11 @@ enum StartupContentPrefetcher {
         let recent = RecentHomeSections(response: capped, fetchedAt: Date())
         #endif
         rememberHomeSections(recent, scope: flight.scope, cacheGenerationAtStart: flight.cacheGeneration)
-        TVHomeMetadataCache.shared.store(capped)
+        // An answer asked for before a profile or server switch says nothing
+        // about the rows that now apply.
+        TVHomeMetadataCache.shared.store(
+            capped, isServerList: flight.scope != nil && flight.scope == VividCacheScope.current
+        )
         let seriesRowItems = capped.sections
             .filter { HomeSeriesBackdrops.applies(toSectionType: $0.sectionType) }
             .flatMap(\.items)

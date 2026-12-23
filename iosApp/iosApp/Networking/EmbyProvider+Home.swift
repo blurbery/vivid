@@ -69,8 +69,8 @@ extension EmbyAdapter {
     }
 
     /// The rows that need fetching: every row not hidden, plus Spotlight's
-    /// sources. Spotlight with no saved sources, or with sources the server
-    /// no longer has, fetches every row once so it can choose. With Next Up
+    /// sources. Spotlight with no saved sources, or with none the server
+    /// lists, fetches every row so it can choose or fill in. With Next Up
     /// combined into Continue Watching, both feed the combined row while it's
     /// visible, and neither is fetched while it's hidden (unless Spotlight
     /// uses it).
