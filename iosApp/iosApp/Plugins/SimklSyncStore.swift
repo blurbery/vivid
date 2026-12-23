@@ -338,14 +338,28 @@ final class SimklSyncStore {
             await client.revoke(token: tokens.refreshToken)
             throw CancellationError()
         }
-        guard Self.writeTokens(tokens, key: Self.tokenKey(captured), keychain) else {
-            await client.revoke(token: tokens.refreshToken)
-            throw SimklFailure.storage
-        }
+        // Another account's checkpoint replaces the old one before its sign-in
+        // is saved. Vivid may be closed between the two, and must never open
+        // with this sign-in beside another account's waiting watches.
+        let previous = state
         if state.accountID != accountID {
             let queued = state.accountID == 0 ? state.pendingCompletions : [:]
             state = Checkpoint(accountID: accountID)
             state.pendingCompletions = queued
+            do { try save() }
+            catch {
+                state = previous
+                await client.revoke(token: tokens.refreshToken)
+                throw error
+            }
+        }
+        guard Self.writeTokens(tokens, key: Self.tokenKey(captured), keychain) else {
+            state = previous
+            try? save()
+            await client.revoke(token: tokens.refreshToken)
+            throw SimklFailure.storage
+        }
+        if previous.accountID != accountID {
             cache = nil
             Self.removeCache(captured)
         }

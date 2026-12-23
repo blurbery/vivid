@@ -85,7 +85,10 @@ struct SharedKeychain {
     func getChecked(_ key: String) throws -> String? { get(key) }
     nonisolated(unsafe) static var replacements: [String: String] = [:]
     func matchesReplacement(_ retirement: String, for account: String) throws -> Bool { Self.replacements[account] == retirement }
+    /// Runs before each save, which is refused when it returns false.
+    nonisolated(unsafe) static var willSet: (() -> Bool)?
     @discardableResult func set(_ value: String, for key: String, replacing retirement: String? = nil) -> Bool {
+        if let willSet = Self.willSet, !willSet() { return false }
         Self.values[key] = value
         Self.replacements[key] = retirement
         return true
@@ -692,7 +695,20 @@ final class FakeSimklProtocol: URLProtocol, @unchecked Sendable {
         await finish(5, store)
         check(queue.count == 1, "a finished film waits")
         accept(false)
+        SharedKeychain.willSet = { false }
+        store.beginSignIn()
+        check(await waitUntil(20) { store.signInMessage != nil && store.signInMessage != expired }, "a sign-in Keychain refuses fails")
+        SharedKeychain.willSet = nil
+        check(!store.isConnected && queue.count == 1 && saved["signInEnded"] as? Bool == true, "and the first account's film still waits")
+        // Vivid may be closed just after the sign-in is saved.
+        nonisolated(unsafe) var waiting = -1
+        SharedKeychain.willSet = {
+            MainActor.assumeIsolated { waiting = max(waiting, queue.count) }
+            return true
+        }
         await signIn(store)
+        SharedKeychain.willSet = nil
+        check(waiting == 0, "it's dropped before the other sign-in is saved, not after")
         check(sent(5) == 0 && queue.isEmpty && saved["signInEnded"] == nil, "the first account's film is never sent")
         store = open()
         await finish(6, store)
