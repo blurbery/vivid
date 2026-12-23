@@ -190,6 +190,8 @@ final class TraktSyncStore {
     private static let foregroundInterval: TimeInterval = 15 * 60
     private static let routineInterval: TimeInterval = 60 * 60
     private static let changeDelay: TimeInterval = 90
+    /// How many watches wait for an ended sign-in. The oldest go first.
+    private static let endedQueueLimit = 500
 
     struct Checkpoint: Codable {
         var accountID = ""
@@ -222,6 +224,9 @@ final class TraktSyncStore {
         /// The additions waiting on that hold, left out of the check for
         /// changes so the hold doesn't make every pass compare everything.
         var heldAdds: Set<String>?
+        /// Trakt ended the sign-in to `accountID`. Watches finished until the
+        /// person signs in again wait here, for that account only.
+        var signInEnded: Bool?
     }
     struct PendingCompletion: Codable {
         var watchedAt: String
@@ -300,9 +305,14 @@ final class TraktSyncStore {
             .flatMap { try? JSONDecoder().decode(Checkpoint.self, from: $0) } ?? Checkpoint()
         hasLocalConnection = session != nil
         localStatus = hasLocalConnection ? String(localized: "Connected") : String(localized: "Not connected")
+        if waitsForSignIn, signInTask == nil { signInMessage = TraktFailure.signInExpired.localizedDescription }
         nextSync = state.pendingCompletions.isEmpty
             ? (state.lastAttempt ?? .distantPast).addingTimeInterval(Self.foregroundInterval) : .distantPast
     }
+
+    /// Trakt ended this profile's sign-in and the person hasn't signed in
+    /// again or disconnected.
+    var waitsForSignIn: Bool { !hasLocalConnection && state.signInEnded == true }
 
     // MARK: Sign-in
 
@@ -314,8 +324,8 @@ final class TraktSyncStore {
               context.scope == captured,
               MediaServerProvider.forServerID(context.auth.account.serverId) == .silo else { return }
         guard (try? await SiloServerTrackers.shared.refresh(scope: captured, auth: context.auth)) != nil,
-              scope == captured, hasLocalConnection, isServerManaged else { return }
-        retireLocalConnection(scope: captured)
+              scope == captured, isServerManaged else { return }
+        if hasLocalConnection { retireLocalConnection(scope: captured) } else { dropEndedSignIn(scope: captured) }
     }
 
     func beginSignIn() {
@@ -351,9 +361,13 @@ final class TraktSyncStore {
                 return end(error.localizedDescription)
             }
             guard signInID == id, scope == captured, !Task.isCancelled else { return end() }
-            if isServerManaged { return end() }
+            if isServerManaged {
+                dropEndedSignIn(scope: captured)
+                return end()
+            }
             if SiloServerTrackers.shared.offers(.trakt, scope: captured) {
                 await runServerSignIn(id: id, scope: captured, auth: context.auth)
+                if isServerManaged { dropEndedSignIn(scope: captured) }
                 return
             }
         }
@@ -462,17 +476,32 @@ final class TraktSyncStore {
             await client.revoke(token: tokens.accessToken)
             throw CancellationError()
         }
-        guard vault.write(tokens, scope: captured) else {
-            await client.revoke(token: tokens.accessToken)
-            throw TraktFailure.storage
-        }
+        // Another account's checkpoint replaces the old one before its sign-in
+        // is saved. Vivid may be closed between the two, and must never open
+        // with this sign-in beside another account's waiting watches.
+        let previous = state
         if state.accountID != accountID {
             let queued = state.accountID.isEmpty ? state.pendingCompletions : [:]
             state = Checkpoint(accountID: accountID)
             state.pendingCompletions = queued
+            do { try save() }
+            catch {
+                state = previous
+                await client.revoke(token: tokens.accessToken)
+                throw error
+            }
+        }
+        guard vault.write(tokens, scope: captured) else {
+            state = previous
+            try? save()
+            await client.revoke(token: tokens.accessToken)
+            throw TraktFailure.storage
+        }
+        if previous.accountID != accountID {
             cache = nil
             Self.removeCache(captured)
         }
+        state.signInEnded = nil
         session?.close()
         session = TraktSession(scope: captured, tokens: tokens, vault: vault, client: client)
         revision = UUID()
@@ -492,10 +521,18 @@ final class TraktSyncStore {
         if isServerManaged {
             guard let context = await SiloServerTrackers.activeContext(), context.scope == scope else { throw CancellationError() }
             try await SiloServerTrackers.shared.disconnect(.trakt, scope: scope, auth: context.auth)
+            dropEndedSignIn(scope: scope)
             signInMessage = nil
             return
         }
+        let wasEnded = state.signInEnded == true
         try endLocalSignIn(scope: scope)
+        // Watches that waited for an ended sign-in go with it. A working
+        // connection's unsent ones stay for the same account, as before.
+        guard wasEnded else { return }
+        state.signInEnded = nil
+        state.pendingCompletions = [:]
+        try save()
     }
 
     /// Deletes this device's sign-in and ends it on Trakt.
@@ -555,6 +592,18 @@ final class TraktSyncStore {
         cache = nil
     }
 
+    /// The server syncs Trakt for this profile now and sends its watches
+    /// itself, so what waited for Vivid's own ended sign-in goes unsent.
+    private func dropEndedSignIn(scope: String) {
+        guard loadedScope == scope, waitsForSignIn else { return }
+        UserDefaults.standard.removeObject(forKey: Self.checkpointKey(scope))
+        Self.removeCache(scope)
+        state = Checkpoint()
+        cache = nil
+        // A message about the server's own connection stays.
+        if signInMessage == TraktFailure.signInExpired.localizedDescription { signInMessage = nil }
+    }
+
     /// A connection the server keeps follows the server's own schedule.
     func syncNow() {
         guard !isServerManaged else { return }
@@ -566,10 +615,12 @@ final class TraktSyncStore {
         guard TraktApp.isAvailable, let expected, let current = await TokenStore.shared.captureOrdinaryRequestAuth(),
               current.account == expected.account, current.profileId == expected.profileId else { return }
         reload()
-        guard hasLocalConnection, state.exported[contentID] == nil else { return }
+        if isServerManaged { dropEndedSignIn(scope: loadedScope ?? "") }
+        guard hasLocalConnection || waitsForSignIn, state.exported[contentID] == nil else { return }
         if state.pendingCompletions[contentID] == nil {
             state.pendingCompletions[contentID] = PendingCompletion(watchedAt: ISO8601DateFormatter().string(from: Date()))
         }
+        if waitsForSignIn { trimEndedQueue() }
         do {
             try save()
             nextSync = min(nextSync, Date().addingTimeInterval(Self.changeDelay))
@@ -591,6 +642,8 @@ final class TraktSyncStore {
         // Coming back to Vivid checks again once 15 minutes have passed. A
         // failed sync's backoff still holds in `sync()`.
         nextSync = min(nextSync, (state.lastAttempt ?? .distantPast).addingTimeInterval(Self.foregroundInterval))
+        // `sync()` asks the server who syncs Trakt, but only while signed in.
+        if waitsForSignIn { await refreshServer() }
         while !Task.isCancelled {
             if hasLocalConnection { await sync() }
             await wakeup.wait(connected: hasLocalConnection)
@@ -665,6 +718,7 @@ final class TraktSyncStore {
             state.lastSync = Date()
             state.failures = 0
             state.backoffUntil = nil
+            state.signInEnded = nil
             try save()
             // The rest of the waiting watches go soon, whatever the status.
             if moreHistoryWork { nextSync = min(nextSync, Date().addingTimeInterval(Self.changeDelay)) }
@@ -718,10 +772,23 @@ final class TraktSyncStore {
         localStatus = failure?.localizedDescription ?? String(localized: "Sync interrupted. It will try again later.")
     }
 
+    /// Keeps the latest watches waiting for an ended sign-in.
+    private func trimEndedQueue() {
+        guard state.pendingCompletions.count > Self.endedQueueLimit else { return }
+        let keep = state.pendingCompletions.sorted { $0.value.watchedAt > $1.value.watchedAt }.prefix(Self.endedQueueLimit)
+        state.pendingCompletions = Dictionary(uniqueKeysWithValues: keep.map { ($0.key, $0.value) })
+    }
+
     /// The grant can't be used any more. The checkpoint stays, so signing
-    /// in to the same Trakt account carries on from it.
+    /// in to the same Trakt account carries on from it, and watches finished
+    /// until then keep joining its queue.
     private func endSession(scope: String, reason: TraktFailure) {
         guard self.scope == scope else { return }
+        // Without a known account there's no telling whose watches they'd be.
+        if !state.accountID.isEmpty {
+            state.signInEnded = true
+            trimEndedQueue()
+        }
         try? save()
         // If Keychain refuses the delete, the refused pair isn't loaded again.
         if !vault.delete(scope: scope) { rejectedRefreshToken = session?.tokens.refreshToken }
@@ -1163,6 +1230,9 @@ final class TraktSyncStore {
             owners.append(contentID)
             ownerSeries.append(item.type == "episode" ? item.seriesId : nil)
         }
+        // Reading the titles took time, and these are this account's watches:
+        // another may have signed in on this profile since.
+        try await validateContext()
         try save()
         guard !entries.isEmpty else { return (unresolved, 0) }
         // Trakt records every play it's sent, so an accepted batch is never

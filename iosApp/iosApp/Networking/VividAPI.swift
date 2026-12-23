@@ -249,7 +249,7 @@ actor VividAPI {
             "order": "desc",
         ]
         if let type { query["type"] = type }
-        if let snapshot { query["snapshot_at"] = snapshot }
+        if let snapshot { query["snapshot"] = snapshot }
         return try await catalog(query: query)
     }
 

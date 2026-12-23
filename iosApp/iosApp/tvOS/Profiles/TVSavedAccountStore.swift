@@ -1013,6 +1013,8 @@ final class TVSavedAccountStore {
                 self.error = String(localized: "Couldn’t finish signing in with Emby Connect. Please try again.")
             } else if siloDeviceSignIn != nil {
                 self.error = String(localized: "Couldn’t finish signing in with Device Sign-In. Please try again.")
+            } else if case EmbyError.accountRestricted = error {
+                self.error = EmbyError.accountRestricted.localizedDescription
             } else {
                 self.error = String(localized: "Couldn’t sign in. Check the server address, username and password, then try again.")
             }

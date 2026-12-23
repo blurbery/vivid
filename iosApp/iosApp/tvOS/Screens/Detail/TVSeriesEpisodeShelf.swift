@@ -87,7 +87,7 @@ struct TVSeriesEpisodeShelf: View {
                 episodeRow(proxy)
             }
             .onPlayPauseCommand {
-                guard let id = focusedEpisodeId, episode(id) != nil else { return }
+                guard let id = focusedEpisodeId, let episode = episode(id), !episode.isUpcoming else { return }
                 onPlayEpisode(id)
             }
             .onChange(of: playTarget?.contentId, initial: true) { _, _ in
@@ -762,7 +762,9 @@ private struct TVSeriesShelfCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Button(action: onPlay) {
+            // An upcoming episode takes focus, so the row can be read to its
+            // end, but Select does nothing.
+            Button { if !episode.isUpcoming { onPlay() } } label: {
                 still.overlay { TVTitleFocusRing() }
             }
             .buttonStyle(.card)
@@ -770,7 +772,7 @@ private struct TVSeriesShelfCard: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(verbatim: accessibilityLabel))
             .modifier(TVEpisodeCardMenu(
-                isEnabled: true,
+                isEnabled: !episode.isUpcoming,
                 episode: episode,
                 isWatched: isWatched,
                 isFavorite: isFavoriteShown,
@@ -792,7 +794,7 @@ private struct TVSeriesShelfCard: View {
     }
 
     private var still: some View {
-        let hidesSpoilers = episode.hidesSpoilers
+        let hidesSpoilers = episode.hidesSpoilers && !episode.isUpcoming
         let progress = resumeProgress
         return CachedAsyncImage(
             url: episode.stillUrl ?? "",
@@ -802,14 +804,20 @@ private struct TVSeriesShelfCard: View {
         )
         .frame(width: Self.stillSize.width, height: Self.stillSize.height)
         .spoilerCovered(hidesSpoilers, symbolSize: 40)
+        .upcomingArtwork(episode, symbolSize: 48)
+        .frame(width: Self.stillSize.width, height: Self.stillSize.height)
         .overlay(alignment: .bottom) {
-            MediaRuntimeStatusOverlay(
-                isPlayed: isWatched,
-                duration: episode.userData?.durationSeconds,
-                progress: progress?.fraction,
-                runtimeMinutes: episode.runtime,
-                metrics: .standard
-            )
+            if episode.isUpcoming {
+                UpcomingEpisodePill(episode: episode)
+            } else {
+                MediaRuntimeStatusOverlay(
+                    isPlayed: isWatched,
+                    duration: episode.userData?.durationSeconds,
+                    progress: progress?.fraction,
+                    runtimeMinutes: episode.runtime,
+                    metrics: .standard
+                )
+            }
         }
         // After the status row, so the resume bar's ends follow the still's
         // corners.
@@ -826,16 +834,23 @@ private struct TVSeriesShelfCard: View {
                 .font(.vividLandscapeCardTitle)
                 .foregroundStyle(isFocused ? Color.vividTextPrimary : Color.vividTextStrong)
                 .lineLimit(1)
+            // An upcoming episode's date sits under its title, as many have
+            // no overview yet.
+            if episode.isUpcoming { dateLine(Color.vividTextStrong) }
             Text(verbatim: episode.overview ?? "")
                 .font(.vividLandscapeCardMetadata)
                 .foregroundStyle(Color.vividTextBody)
                 .lineLimit(3)
                 .frame(height: Self.overviewHeight, alignment: .top)
-            Text(verbatim: DetailDateFormatting.abbreviatedDate(episode.airDate) ?? "")
-                .font(.vividLandscapeCardMetadata)
-                .foregroundStyle(Color.vividTextTertiary)
-                .lineLimit(1)
+            if !episode.isUpcoming { dateLine(Color.vividTextTertiary) }
         }
+    }
+
+    private func dateLine(_ colour: Color) -> some View {
+        Text(verbatim: UpcomingEpisodes.dateLine(episode))
+            .font(.vividLandscapeCardMetadata)
+            .foregroundStyle(colour)
+            .lineLimit(1)
     }
 
     /// "3 · The Long Way Home", the number a little dimmer than the name.
@@ -850,10 +865,12 @@ private struct TVSeriesShelfCard: View {
 
     private var accessibilityLabel: String {
         var parts: [String] = []
-        if let aired = DetailDateFormatting.abbreviatedDate(episode.airDate) {
+        if episode.isUpcoming {
+            parts.append(UpcomingEpisodes.spoken(episode))
+        } else if let aired = DetailDateFormatting.abbreviatedDate(episode.airDate) {
             parts.append(aired)
         }
-        if let runtime = episode.runtime, runtime > 0 {
+        if !episode.isUpcoming, let runtime = episode.runtime, runtime > 0 {
             parts.append(TVHeroMetadata.shortRuntime(runtime))
         }
         return episodeRailAccessibilityLabel(

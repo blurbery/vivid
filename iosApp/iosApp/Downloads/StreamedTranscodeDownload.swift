@@ -57,13 +57,100 @@ enum StreamedTranscodeDownload {
         return Int64(exactly: (bytesPerSecond * seconds).rounded(.towardZero))
     }
 
+    // MARK: The audio track
+
+    /// The audio languages one saved profile asks for: Settings > Playback >
+    /// Audio Language, and the ones it remembered for a series, by series ID.
+    struct AudioPreference: Equatable, Sendable {
+        var settings = ""
+        var series: [String: String] = [:]
+
+        /// The preference of the profile that `identity` signed in, which may
+        /// no longer be the active one. `accountID` is the saved account's
+        /// number for the server's user.
+        @MainActor
+        static func saved(for identity: CapturedOrdinaryRequestAuth?, accountID: String) -> Self {
+            guard let identity else { return Self() }
+            return saved(
+                for: identity, accountID: accountID,
+                mainAddress: ServerRegistry.addresses(forServerID: identity.account.serverId)?.first,
+                deviceID: AppleDeviceIdentity.current.id, accounts: TVSavedAccountStore.shared.accounts,
+                seriesTracks: .shared, defaults: .standard
+            )
+        }
+
+        /// Settings are kept under the server's main address, whichever of
+        /// its addresses the sign-in is using.
+        @MainActor
+        static func saved(for identity: CapturedOrdinaryRequestAuth, accountID: String, mainAddress: String?,
+                          deviceID: String, accounts: [TVSavedAccount], seriesTracks: SeriesTrackPreferences,
+                          defaults: UserDefaults) -> Self {
+            let scopeID = PlayerSettings.scopeIdentifier(
+                serverURL: mainAddress ?? identity.account.serverURL, profileID: identity.profileId ?? "",
+                deviceID: deviceID
+            )
+            let account = accounts.first { $0.serverID == identity.account.serverId && $0.userID == accountID }
+            return Self(
+                settings: scopeID.map { PlayerSettings.savedAudioLanguage(scopeID: $0, defaults: defaults) } ?? "",
+                series: seriesTracks.choices(for: account?.id).compactMapValues(\.audio)
+            )
+        }
+    }
+
+    /// The one audio track a transcode carries, as its place in the
+    /// manifest's list and the server's stream index, which needn't match.
+    /// It's in the language streaming would start with. The server's default
+    /// is kept when it's already in that language, unless it's a commentary
+    /// and another track isn't, and when no track is in a language the
+    /// profile wants.
+    private static func audioTrack(manifest: [String: Any], source: [String: Any],
+                                   audio: AudioPreference) -> (ordinal: Int, streamIndex: Int?) {
+        let entries = manifest["audioTracks"] as? [[String: Any]] ?? []
+        let streams = (source["MediaStreams"] as? [[String: Any]] ?? []).filter { $0["Type"] as? String == "Audio" }
+        let serverDefault = (manifest["selectedAudioTrackIndex"] as? Int).flatMap { entries.indices.contains($0) ? $0 : nil }
+        let fallback = (ordinal: serverDefault ?? 0, streamIndex: source["DefaultAudioStreamIndex"] as? Int)
+        guard streams.count == entries.count else { return fallback }
+
+        let tracks = entries.map { entry in
+            // The server turns whichever track it is into AAC, so the file's
+            // own codec mustn't favour a commentary over the main soundtrack.
+            AudioTrack(index: nil, codec: "aac", channels: nil, channelLayout: nil, bitrate: nil,
+                       sampleRate: nil, language: entry["language"] as? String, title: entry["title"] as? String,
+                       embeddedTitle: entry["embeddedTitle"] as? String, isDefault: entry["default"] as? Bool)
+        }
+        let language = VividInitialAudioPreference.preferredLanguage(
+            viewing: (manifest["seriesId"] as? String).flatMap { audio.series[$0] }, settings: audio.settings, tracks: tracks
+        )
+        guard let ordinal = VividInitialAudioPreference.selectedOrdinal(manual: nil, tracks: tracks, preferredLanguage: language),
+              let streamIndex = streams[ordinal]["Index"] as? Int else { return fallback }
+        let wanted = VividInitialAudioPreference.languages(selectedOrdinal: nil, tracks: tracks, fallbackLanguage: language)
+        let isWanted = tracks[ordinal].language.map { track in
+            wanted.contains { SubtitleAutoResolver.languagesMatch(track, $0) }
+        } ?? false
+        // Original Language means the file's own default. The server's can
+        // follow a language set for the user there.
+        let isOriginal = language == PlaybackPrefSentinel.originalLanguage && tracks.contains { $0.isDefault == true }
+        guard isWanted || isOriginal || serverDefault == nil else { return fallback }
+        if !isOriginal, let serverDefault, let chosen = tracks[ordinal].language, let kept = tracks[serverDefault].language,
+           SubtitleAutoResolver.languagesMatch(kept, chosen), !isCommentary(tracks[serverDefault]) || isCommentary(tracks[ordinal]) {
+            return fallback
+        }
+        return (ordinal: ordinal, streamIndex: streamIndex)
+    }
+
+    private static func isCommentary(_ track: AudioTrack) -> Bool {
+        [track.title, track.embeddedTitle].contains { $0?.localizedCaseInsensitiveContains("commentary") == true }
+    }
+
     // MARK: The stored registration
 
     /// Rewrites an original-file registration (its `manifest` and `row`) to
     /// describe the transcoded file the stream will make, and records the
-    /// preset and audio track the file request needs. Does nothing for the
-    /// original quality.
-    static func apply(_ format: DownloadFormat, to entry: inout [String: Any], source: [String: Any]) {
+    /// preset and audio track the file request needs. The track is chosen
+    /// only here, so every later request for the file asks for the same one.
+    /// Does nothing for the original quality.
+    static func apply(_ format: DownloadFormat, to entry: inout [String: Any], source: [String: Any],
+                      audio: AudioPreference = AudioPreference()) {
         guard format != .original,
               var manifest = entry["manifest"] as? [String: Any],
               var row = entry["row"] as? [String: Any] else { return }
@@ -83,9 +170,9 @@ enum StreamedTranscodeDownload {
             manifest["resolution"] = "\(height)p"
         }
         // The transcode carries one audio track: the one the request asks for.
+        let selected = audioTrack(manifest: manifest, source: source, audio: audio)
         if let tracks = manifest["audioTracks"] as? [[String: Any]], !tracks.isEmpty {
-            let selected = (manifest["selectedAudioTrackIndex"] as? Int).flatMap { tracks.indices.contains($0) ? $0 : nil } ?? 0
-            var track = tracks[selected]
+            var track = tracks[selected.ordinal]
             track["index"] = 0
             track["codec"] = "aac"
             if let channels = track["channels"] as? Int { track["channels"] = min(channels, 2) }
@@ -102,7 +189,7 @@ enum StreamedTranscodeDownload {
         entry["manifest"] = manifest
         entry["row"] = row
         entry["transcode"] = format.rawValue
-        entry["audioStreamIndex"] = source["DefaultAudioStreamIndex"] as? Int
+        entry["audioStreamIndex"] = selected.streamIndex
     }
 
     /// The preset a stored registration streams in, or nil for an original file.

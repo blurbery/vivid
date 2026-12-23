@@ -276,6 +276,37 @@ struct CatalogFilterState: Equatable, Codable, Hashable {
         value == dolbyVisionValue ? "Dolby Vision" : "HDR"
     }
 
+    /// An audio, subtitle or original language by the name playback settings give it, or
+    /// the value as it is when it has none. Silo matches the exact code, so a
+    /// second spelling of a language (`eng` beside `en`) stays a separate
+    /// choice and keeps its code after the name.
+    static func languageLabel(_ code: String) -> String {
+        let name = PlaybackLanguageOption.label(forCode: code)
+        guard name != code.uppercased() else { return code }
+        let language = String(code.prefix { $0 != "-" && $0 != "_" })
+        let usualSpellings = [
+            language,
+            Locale.LanguageCode(language).identifier(.alpha2) ?? language,
+            PlaybackLanguageOption.languageIdentity(code),
+        ]
+        let usualCode = usualCodes[PlaybackLanguageOption.label(forCode: language)]
+        let isSecondSpelling = (usualCode ?? language.lowercased()) != language.lowercased() || usualSpellings.contains {
+            $0.lowercased() != code.lowercased() && PlaybackLanguageOption.label(forCode: $0) == name
+        }
+        return isSecondSpelling ? "\(name) (\(code))" : name
+    }
+
+    /// The code each language name shows without its code after it: the
+    /// two-letter one where there is one. Foundation has no two-letter form
+    /// for some others, such as `tgl` or the old `iw`. It names `tl` but
+    /// leaves it off its list.
+    private static let usualCodes = Dictionary(
+        (Locale.LanguageCode.isoLanguageCodes.map(\.identifier) + ["tl"])
+            .sorted { ($0.count, $0) < ($1.count, $1) }
+            .map { (PlaybackLanguageOption.label(forCode: $0), $0) },
+        uniquingKeysWith: { first, _ in first }
+    )
+
     private var dynamicRangeValues: Set<String> {
         var values: Set<String> = []
         if hdr { values.insert(Self.hdrValue) }
@@ -293,6 +324,8 @@ struct CatalogFilterState: Equatable, Codable, Hashable {
             return dynamicRangeLabel(value)
         case .watchStatus:
             return WatchStatus(rawValue: value)?.label ?? value
+        case .audioLanguage, .subtitleLanguage, .originalLanguage:
+            return languageLabel(value)
         default:
             return value
         }

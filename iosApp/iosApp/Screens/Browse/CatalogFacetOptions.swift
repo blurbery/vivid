@@ -62,14 +62,24 @@ struct CatalogFacets {
         case .network: return Self.pairs(networks)
         case .country: return Self.pairs(countries)
         case .resolution: return Self.pairs(resolutions)
-        case .audioLanguage: return Self.pairs(audioLanguages)
-        case .subtitleLanguage: return Self.pairs(subtitleLanguages)
-        case .originalLanguage: return Self.pairs(originalLanguages)
+        case .audioLanguage: return Self.languagePairs(audioLanguages)
+        case .subtitleLanguage: return Self.languagePairs(subtitleLanguages)
+        case .originalLanguage: return Self.languagePairs(originalLanguages)
         }
     }
 
     private static func pairs(_ values: [String]) -> [(value: String, label: String)] {
         values.map { ($0, $0) }
+    }
+
+    /// Languages by name, sorted by it. The value stays the server's
+    /// own code. Chosen filters and saved Home rows use the same label.
+    private static func languagePairs(_ codes: [String]) -> [(value: String, label: String)] {
+        codes.map { (value: $0, label: CatalogFilterState.languageLabel($0)) }
+            .sorted { first, second in
+                let order = first.label.localizedStandardCompare(second.label)
+                return order == .orderedSame ? first.value < second.value : order == .orderedAscending
+            }
     }
 }
 

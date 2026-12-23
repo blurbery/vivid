@@ -639,6 +639,7 @@ extension PlayerViewModel {
         // this viewing's pick), read once the engine lists its tracks. A pick
         // passed in with the request always wins, so none is taken then.
         validateQueuedEdition(fileID: prepared.selectedVersion.fileId)
+        if prepared.protocolV3 == nil { adoptTrackSource(fileID: prepared.selectedVersion.fileId) }
         seriesSubtitlePrefsForCurrentItem = savedTracks(for: prepared.watchDetail)?.subtitles
         if !hasExplicitSubtitleChoice {
             prefsForCurrentItem = automaticSubtitlePrefsSnapshot()
@@ -732,6 +733,7 @@ extension PlayerViewModel {
             contentId: request.contentId,
             preferredFileId: request.preferredFileId,
             preferredAudioTrackIndex: request.preferredAudioTrackIndex,
+            trackSourceFileId: request.trackSourceFileId,
             viewingAudioLanguage: viewingAudioLanguage,
             seriesAudio: SeriesTrackPreferences.shared.choices(for: seriesProfileID).compactMapValues(\.audio),
             // Subtitles are never asked of the server at start: Vivid picks
@@ -1073,6 +1075,30 @@ extension PlayerViewModel {
     }
 
     // MARK: Reload intent
+
+    /// Emby and Jellyfin: `fileID` is the file this load opens, so it's the
+    /// one later reloads read their tracks from. When the carried picks came
+    /// from another file (a quality change can choose one), their numbers
+    /// name other tracks here and are dropped. The bridge has then chosen the
+    /// audio by language, and the automatic subtitle pick runs again, with a
+    /// track picked in this viewing still leading it. -1 names no track: it
+    /// is Off, or an OpenSubtitles file restored after the load, and stays.
+    func adoptTrackSource(fileID: Int) {
+        guard let last = lastLoadRequest, last.offlineDownloadId == nil else { return }
+        lastLoadRequest?.trackSourceFileId = fileID
+        guard let source = last.trackSourceFileId ?? last.preferredFileId, source != fileID else { return }
+        lastLoadRequest?.preferredAudioTrackIndex = nil
+        pendingAudioFfIndex = nil
+        viewingAudioSeedOrdinal = nil
+        lastLoadRequest?.preferredSidecarSubtitleTrackId = nil
+        // A copied request keeps the server file's number here too.
+        lastLoadRequest?.preferredProtocolV3SubtitleIndex = nil
+        pendingSidecarSubtitleTrackId = nil
+        if let subtitle = last.preferredSubtitleTrackIndex, subtitle < 0 { return }
+        lastLoadRequest?.preferredSubtitleTrackIndex = nil
+        pendingSubtitleFfIndex = nil
+        hasExplicitSubtitleChoice = false
+    }
 
     /// The catalogue ordinal of the audio playing now, for a reload of the
     /// same item. A transcode can carry fewer audio tracks than the file, so

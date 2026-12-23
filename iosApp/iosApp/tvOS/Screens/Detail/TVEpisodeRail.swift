@@ -64,7 +64,8 @@ struct TVEpisodeRail: View {
         guard PlayerSettings.shared.hideFutureEpisodeSpoilers, let first = episodes.first else { return episodes }
         let position = EpisodeSpoilerPolicy.currentPosition(
             seasons: spoilerSeasons,
-            pages: [first.seasonNumber: episodes]
+            pages: [first.seasonNumber: episodes.filter { !$0.isUpcoming }],
+            upcoming: [first.seasonNumber: episodes.filter(\.isUpcoming)]
         )
         return EpisodeSpoilerPolicy.cover(episodes, after: position)
     }
@@ -173,10 +174,12 @@ private struct TVEpisodeRailCard: View {
     private var stillSize: CGSize { CGSize(width: cardWidth, height: cardWidth * 9 / 16) }
     private var isWatched: Bool { watchedOverride ?? episode.userData?.played ?? false }
     private var isFavoriteShown: Bool { favoriteOverride ?? isFavorite }
-    private var hasMenu: Bool { onPlay != nil || onSetWatched != nil || onSetFavorite != nil }
+    private var hasMenu: Bool { !episode.isUpcoming && (onPlay != nil || onSetWatched != nil || onSetFavorite != nil) }
 
     var body: some View {
-        Button(action: onSelect) {
+        // An upcoming episode takes focus, so the row can be read to its
+        // end, but Select does nothing.
+        Button { if !episode.isUpcoming { onSelect() } } label: {
             VStack(alignment: .leading, spacing: 18) {
                 still
                 if caption.showsTitle {
@@ -208,7 +211,7 @@ private struct TVEpisodeRailCard: View {
     }
 
     private var still: some View {
-        let hidesSpoilers = episode.hidesSpoilers
+        let hidesSpoilers = episode.hidesSpoilers && !episode.isUpcoming
         return ZStack(alignment: .bottom) {
             Color.vividSurfaceElevated
             if let url = episode.stillUrl, !url.isEmpty {
@@ -221,19 +224,25 @@ private struct TVEpisodeRailCard: View {
                 )
                 .frame(width: stillSize.width, height: stillSize.height)
                 .spoilerCovered(hidesSpoilers, symbolSize: 40)
+                .upcomingArtwork(episode, symbolSize: 48)
             } else {
                 Image(systemName: "film")
                     .font(.system(size: 48))
                     .foregroundStyle(Color.vividSecondaryText)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            MediaRuntimeStatusOverlay(
-                isPlayed: isWatched,
-                duration: episode.userData?.durationSeconds,
-                progress: resumeProgress?.fraction,
-                runtimeMinutes: episode.runtime,
-                metrics: .standard
-            )
+            if episode.isUpcoming {
+                // These cards have no date line.
+                UpcomingEpisodePill(episode: episode, showsDate: true)
+            } else {
+                MediaRuntimeStatusOverlay(
+                    isPlayed: isWatched,
+                    duration: episode.userData?.durationSeconds,
+                    progress: resumeProgress?.fraction,
+                    runtimeMinutes: episode.runtime,
+                    metrics: .standard
+                )
+            }
         }
         .frame(width: stillSize.width, height: stillSize.height)
         .clipShape(RoundedRectangle(cornerRadius: 18))
@@ -272,10 +281,12 @@ private struct TVEpisodeRailCard: View {
 
     private var accessibilityLabel: String {
         var parts: [String] = []
-        if let aired = DetailDateFormatting.abbreviatedDate(episode.airDate) {
+        if episode.isUpcoming {
+            parts.append(UpcomingEpisodes.spoken(episode))
+        } else if let aired = DetailDateFormatting.abbreviatedDate(episode.airDate) {
             parts.append(aired)
         }
-        if let runtime = episode.runtime, runtime > 0 {
+        if !episode.isUpcoming, let runtime = episode.runtime, runtime > 0 {
             parts.append(TVHeroMetadata.shortRuntime(runtime))
         }
         return episodeRailAccessibilityLabel(

@@ -731,8 +731,8 @@ struct EpisodeListItem: Codable, Identifiable, Hashable {
     let imdbId: String?
     let tmdbId: String?
     let tvdbId: String?
-    let stillUrl: String?
-    let stillThumbhash: String?
+    var stillUrl: String?
+    var stillThumbhash: String?
     var userData: LeafItemUserData?
     let files: [EpisodeFile]?
     /// Nil when the episode list didn't answer the favourite question.
@@ -744,11 +744,24 @@ struct EpisodeListItem: Codable, Identifiable, Hashable {
     /// Set when `files` came from the episode itself. Emby's episode lists
     /// carry only one source per episode. Never decoded or encoded.
     var hasEveryFile = false
+    /// Silo's later episodes that this one's file also plays, which it leaves
+    /// out of the list. Read only to keep them from showing as upcoming.
+    var spannedEpisodes: [SpannedEpisode]? = nil
+    /// Set by `UpcomingEpisodes` on an episode still to air that no library
+    /// has. It can't be opened, played, queued or marked watched. Never
+    /// decoded or encoded.
+    var isUpcoming = false
     var id: String { contentId }
 
     enum CodingKeys: String, CodingKey {
         case contentId, seasonNumber, episodeNumber, title, overview, airDate, runtime
         case imdbId, tmdbId, tvdbId, stillUrl, stillThumbhash, userData, files, isFavorite
+        case spannedEpisodes
+    }
+
+    struct SpannedEpisode: Codable, Hashable {
+        let contentId: String?
+        let episodeNumber: Int?
     }
 }
 

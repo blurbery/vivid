@@ -25,6 +25,9 @@ methods = '\n'.join(method(marker) for marker in [
     '    func stopSession(', '    func reportProgress(',
     '    func adoptSession(', '    private static func usableResumePosition(',
     '    private func initialVersion(', '    func adoptJellyfinPlayback('])
+rules = (player / 'PlaybackSessionBridge+Rules.swift').read_text()
+methods += '\n' + '\n'.join(method(marker, rules) for marker in [
+    '    static func trackIndexesApply(', '    static func startingAudioOrdinal('])
 completions = method('    final class ProgressCompletions {')
 
 # Keep the production request/route types and decision policy alongside both
@@ -89,7 +92,7 @@ final class PlayerSettings {
     let fallbackMode: PlaybackFallbackMode? = nil
     let preferredQuality: String? = nil
     let maxBitrateKbps: Int? = nil
-    let audioLanguage: String? = nil
+    let audioLanguage = ""
 }
 enum PlaybackFallbackMode: String { case auto; static func matching(_ s: String?) -> Self? { nil } }
 enum ApplePlaybackQuality { static func protocolV3QualityId(_ s: String?) -> String { "auto" } }

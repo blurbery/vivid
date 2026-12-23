@@ -24,10 +24,26 @@ When Silo already combines the rows, **Combine Next Up with Continue Watching** 
 When Silo keeps them separate, the switch is Vivid's own, saved with the Home layout for that server and profile: Vivid merges Silo's Continue Watching and Next Up rows itself, as it does for Emby and Jellyfin, and [See All](../server-connections.md#see-all-on-home) pages Silo's Continue Watching section, then its Next Up section, by their own IDs (Next Up alone when Silo sent no Continue Watching row).
 Without a separate Next Up row, nothing is merged, so a switch left on after Silo started combining the rows changes nothing.
 
+## Upcoming episodes in a season
+
+On iPhone, iPad and Apple TV, a season's episode cards include the episodes still to air, in episode order, when the Silo server lists them.
+They come from the same `unavailable-episodes` list as [missing episodes in Next Up](#missing-episodes-in-next-up), read when a page opens, its season changes, a new day starts or the viewer comes back to the app, and not at all for a series Silo calls ended.
+Only episodes airing today or later, by the device's own calendar day, are shown; aired episodes that no library has stay hidden.
+Silo leaves out episodes with no air date, so a season can still be longer than its cards.
+
+[UpcomingEpisodes](../../iosApp/iosApp/Components/UpcomingEpisodes.swift) keeps them apart from the page's own episode lists and joins them only where the cards are drawn.
+Play, Next Up, Shuffle, the queue, downloads, watched changes and episode counts never include them.
+Every upcoming card shows the series' background, because Silo has stills for only some of these episodes; a season or episode page may ask for the series' details to get it.
+When the series has no background, or its details can't be read, the cards show a film symbol instead.
+An upcoming card can't be opened or played and has no menu; on Apple TV it still takes focus.
+Once a library has the episode, it replaces the upcoming card the next time either list is read: when a card's episode has left Silo's list, Vivid reads the season's own episodes again before the card goes.
+A season whose own episodes haven't loaded shows no upcoming cards.
+Emby, Jellyfin, older or v1 Silo servers, a list that is turned off and a failed read show the season as before.
+
 ## Missing episodes in Next Up
 
 Silo's ordinary episode lists leave out an episode that no library has a file for, so on their own they can't show that [Next Up](../playback/README.md) is about to pass over one.
-Newer Silo servers (from 16 December 2026) keep those episodes in a separate list for each season, and [SiloMissingEpisodes](../../iosApp/iosApp/Networking/SiloMissingEpisodes.swift) reads it for the player.
+Newer Silo servers (from 16 December 2026) keep those episodes in a separate list for each season, and [SiloMissingEpisodes](../../iosApp/iosApp/Networking/SiloMissingEpisodes.swift) reads it for the player and for [upcoming episodes](#upcoming-episodes-in-a-season).
 Vivid first asks `GET /api/v2/capabilities/unavailable-episodes`, and reads the list only when the answer is `available` and doesn't refuse the profile.
 An administrator can turn the list off, which makes that answer `disabled`.
 The list is `GET /api/v2/catalog/items/{season}/unavailable-episodes`, and Vivid treats every episode in it as having no file.

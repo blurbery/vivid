@@ -8,6 +8,8 @@ import Foundation
 
 enum EmbyError: LocalizedError {
     case invalidResponse, invalidURL, unsupportedFeature, signInRequired, playbackUnavailable
+    /// The server's parental controls don't let the account in right now.
+    case accountRestricted
     case connectUnavailable, connectPINExpired, connectServerNotLinked
     case filterRequestFailed(step: String, status: Int)
 
@@ -18,6 +20,7 @@ enum EmbyError: LocalizedError {
         case .invalidURL: String(localized: "The Emby server returned an invalid address.")
         case .unsupportedFeature: String(localized: "This feature is not available with Emby yet.")
         case .signInRequired: String(localized: "Please sign in to Emby again.")
+        case .accountRestricted: String(localized: "This account can’t be used right now. Your server limits when it can be used.")
         case .playbackUnavailable: String(localized: "Emby could not provide a playable media source.")
         case .connectUnavailable: String(localized: "Emby Connect couldn’t be reached. Please try again later.")
         case .connectPINExpired: String(localized: "This Emby Connect PIN has expired.")
@@ -63,6 +66,8 @@ struct EmbyConnection: Sendable {
     let userID: String?
     let identity: CapturedOrdinaryRequestAuth?
     var sessionOverride: URLSession? = nil
+    /// Confirms a 401 before the sign-in is ended. Replaced in tests.
+    var signInCheck: NativeSignInCheck = .shared
 
     /// The active Emby account. Throws `signInRequired` without one.
     static func current() async throws -> Self {
@@ -92,7 +97,7 @@ struct EmbyConnection: Sendable {
     func validate() async throws {
         try Task.checkCancellation()
         if let identity,
-           await TokenStore.shared.currentOrdinaryRequestAuth(matchingIdentityOf: identity) != identity {
+           await signInCheck.tokenStore.currentOrdinaryRequestAuth(matchingIdentityOf: identity) != identity {
             throw HTTPError.requestIdentityChanged
         }
     }
@@ -175,9 +180,10 @@ struct EmbyConnection: Sendable {
         return data.isEmpty ? [:] : try JSONSerialization.jsonObject(with: data)
     }
 
-    /// The raw reply. A 401 retires this sign-in's token (posting the
-    /// session expiry once) and throws `signInRequired`; any other non-2xx
-    /// throws `HTTPError.http` without a body.
+    /// The raw reply. A 401 throws what ``refusal(_:mayExpire:)`` makes of
+    /// it, which retires this sign-in's token (posting the session expiry
+    /// once) only when the server confirms it; any other non-2xx throws
+    /// `HTTPError.http` without a body.
     func data(_ method: String = "GET", _ path: String, query: [String: String] = [:], body: Any? = nil,
               expireOnUnauthorized: Bool = true) async throws -> Data {
         try await validate()
@@ -195,10 +201,10 @@ struct EmbyConnection: Sendable {
         guard let response = response as? HTTPURLResponse else { throw EmbyError.invalidResponse }
         switch response.statusCode {
         case 200..<300:
+            if let identity { signInCheck.requestAccepted(identity.account, subject: signInSubject) }
             return data
         case 401:
-            if expireOnUnauthorized { await expireSession() }
-            throw EmbyError.signInRequired
+            throw try await refusal(response, mayExpire: expireOnUnauthorized)
         default:
             throw HTTPError.http(statusCode: response.statusCode, body: nil)
         }
@@ -245,12 +251,43 @@ struct EmbyConnection: Sendable {
         return (try? await roundTrip(request, retries: false).1) is HTTPURLResponse
     }
 
-    private func expireSession() async {
-        guard let identity,
-              let event = await TokenStore.shared.invalidateNativeToken(identity),
-              await TokenStore.shared.shouldConsumeSessionExpiryEvent(event)
-        else { return }
-        await MainActor.run { NotificationCenter.default.post(name: .vividSessionExpired, object: event) }
+    /// Whether Emby refused the request because its parental controls don't
+    /// let the account in right now, as its API documents. The token still
+    /// works once they do.
+    static func isParentalRefusal(_ response: HTTPURLResponse) -> Bool {
+        response.value(forHTTPHeaderField: "X-Application-Error-Code")?
+            .trimmingCharacters(in: .whitespaces).caseInsensitiveCompare("ParentalControl") == .orderedSame
+    }
+
+    /// What a 401 means for the request that got it. Emby's parental
+    /// controls say so themselves. Otherwise the sign-in is ended only once
+    /// `NativeSignInCheck` has confirmed it: a sign-in the server still
+    /// accepts makes this a refusal of the one request, and an unclear answer
+    /// counts as not reaching the server. A connection with no captured
+    /// sign-in has nothing to end, so its 401 is a refused sign-in.
+    private func refusal(_ response: HTTPURLResponse, mayExpire: Bool) async throws -> any Error {
+        if Self.isParentalRefusal(response) { return EmbyError.accountRestricted }
+        guard mayExpire, let subject = signInSubject() else { return EmbyError.signInRequired }
+        let verdict = await signInCheck.verdict(for: subject)
+        try Task.checkCancellation()
+        if verdict == .expired { return EmbyError.signInRequired }
+        try await validate()
+        switch verdict {
+        case .accepted: return HTTPError.http(statusCode: 403, body: nil)
+        case .restricted: return EmbyError.accountRestricted
+        case .expired, .unconfirmed, .superseded, nil: return URLError(.cannotConnectToHost)
+        }
+    }
+
+    /// This connection's sign-in as `NativeSignInCheck` asks about it.
+    private func signInSubject() -> NativeSignInSubject? {
+        guard let identity, let userID, let id = try? Self.id(userID),
+              let url = try? Self.url(serverURL: serverURL, path: "/Users/\(id)") else { return nil }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: ServerAddressProbe.timeout)
+        for (field, value) in headers { request.setValue(value, forHTTPHeaderField: field) }
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        return NativeSignInSubject(provider: .emby, auth: identity, userID: userID, accountRequest: request,
+                                   session: sessionOverride ?? Self.session, identitySession: sessionOverride)
     }
 
     /// An artwork or file URL the server returned, fetched through this

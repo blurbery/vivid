@@ -244,6 +244,8 @@ struct TVMovieDetailPage: View {
         }
         .modifier(TVEpisodePlayPause(isEnabled: detail.type == "episode") {
             if let focusedEpisodeId, focusedEpisodeId != contentId {
+                // Never an upcoming episode, which only the row shows.
+                guard viewModel.episodes.contains(where: { $0.contentId == focusedEpisodeId }) else { return }
                 playEpisodeShortcut(focusedEpisodeId)
             } else {
                 play(false)
@@ -305,6 +307,12 @@ struct TVMovieDetailPage: View {
         }
     }
 
+    /// The season's episodes, then the ones still to air.
+    private var shownEpisodes: [EpisodeListItem] {
+        guard let season = viewModel.selectedSeason else { return viewModel.episodes }
+        return UpcomingEpisodes.joined(viewModel.episodes, with: viewModel.shownUpcoming[season.seasonNumber])
+    }
+
     @ViewBuilder
     private var episodesSection: some View {
         if detail.type == "episode", !viewModel.episodes.isEmpty {
@@ -323,7 +331,7 @@ struct TVMovieDetailPage: View {
                         .frame(maxWidth: .infinity)
                 } else {
                     TVEpisodeRail(
-                        episodes: viewModel.episodes,
+                        episodes: shownEpisodes,
                         onSelect: selectEpisode,
                         spoilerSeasons: viewModel.seasons,
                         onFocusedEpisodeChange: { focusedEpisodeId = $0 },

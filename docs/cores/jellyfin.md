@@ -50,6 +50,8 @@ An address that already starts with the base path is used as sent, so the base p
 This follows Jellyfin's source; it hasn't been played against a live server behind a base path.
 The signed-in account's requests report whether they got a reply to Vivid's [connection state](../server-connections.md#connection-state-and-retries), which probes `/System/Info/Public`, and a GET that loses its connection or fails its name lookup is sent once more; neither has been checked against a live Jellyfin server going down.
 For a server with [extra addresses](../server-connections.md#extra-server-addresses), an account request to the address in use that gets no reply has Vivid ask that address again and move to another that answers as the same server; the check reads `/System/Info/Public` without following redirects.
+Jellyfin answers 401 when the user can't see the library or collection a listing asks for (`ItemsController.GetItems`, read in its 10.11.6 source).
+Vivid shows "No access" for that and keeps the sign-in: a 401 ends the session only once Jellyfin has [confirmed it](../server-connections.md#refused-requests-on-emby-and-jellyfin).
 
 ### Quick Connect
 
@@ -192,7 +194,7 @@ PlaybackInfo uses `AutoOpenLiveStream=false`, so cancelled or superseded negotia
 While Next Up shows, the next episode's metadata and PlaybackInfo answer are fetched ahead of its start and dropped the same way when they no longer apply; see [Preparing the next episode](../playback/architecture.md#preparing-the-next-episode).
 The player's Stream badge on Apple TV reads each video stream's `VideoRangeType`, `DvProfile`, `DvBlSignalCompatibilityId` and `Hdr10PlusPresentFlag` to show the Dolby Vision profile (for example DV P8.1), HDR10+, HDR10 or HLG; `DOVIInvalid` streams aren't labelled as Dolby Vision.
 Detail pages, version pickers and Continue Watching in the Apple TV Home focus info show the same label.
-Audio starts with Settings > Playback > Audio Language (or a language picked earlier in the viewing), mapped from its catalogue ordinal to the stream index sent as PlaybackInfo's `AudioStreamIndex`; the server's `DefaultAudioStreamIndex` and Vivid's old per-series audio picks aren't used, and picks aren't saved.
+Audio starts with Settings > Playback > Audio Language (or a language picked earlier in the viewing or saved on the device for the series), mapped from its catalogue ordinal to the stream index sent as PlaybackInfo's `AudioStreamIndex`; the server's `DefaultAudioStreamIndex` isn't used for streaming.
 `/Sessions/Playing` and `/Sessions/Playing/Progress` send the stream indexes of the playing audio and of the viewer's subtitle selection: the audio track switched to, a server subtitle file's stream index, an embedded subtitle's index when the file plays directly, or -1 for none or an OpenSubtitles file.
 A skip-back replay's track isn't reported: while one is showing, the report is what it would be for the selection the replay goes back to (-1 for Off).
 On a transcode, the audio (its single track can't be matched to the file's) and an embedded subtitle keep the indexes the session started with; a server subtitle file, Off and an OpenSubtitles file are still reported as they are.
@@ -209,7 +211,7 @@ blurbery checked the receiver session against a Jellyfin server with an Apple TV
 
 When playback loads, Vivid requests `GET /MediaSegments/{mediaSourceId}` (Jellyfin 10.10 and later) for each media source, in parallel and capped at two seconds.
 An older server, an error or a slow reply leaves that source without server markers and never fails playback.
-A refusal of this optional request, even a 401, never signs anyone out; only the main requests do that.
+A refusal of this optional request, even a 401, never signs anyone out; only the main requests can, once Jellyfin has [confirmed it](../server-connections.md#refused-requests-on-emby-and-jellyfin).
 `Intro`, `Outro` (credits) and `Recap` segments become the file's skip markers: the earliest valid segment of each kind is used, converted from ticks to seconds.
 Plugins that write media segments, such as Intro Skipper, are picked up this way.
 While the Intro & Credit Skipper is on, these fill only the kinds TheIntroDB and IntroDB lack; while it is off, they are used alone.
@@ -349,6 +351,7 @@ More Like This uses Jellyfin’s similar-items endpoint on iOS and tvOS.
 Downloads respect the account's download permission.
 For a movie or single episode on Auto at Original quality, Vivid requests the media source shown in Download Options, even when Jellyfin lists another source first.
 An account that may also transcode playback (`EnableVideoPlaybackTranscoding`) can download movies, episodes, seasons and whole series at 20, 10, 5, 2 or 1 Mbps: Vivid saves the server's playback transcode of `/Videos/{Id}/stream.mp4` (H.264 with its video bitrate capped to the chosen preset, stereo AAC on top, in MP4, up to 4K at 20 Mbps, 1080p at 10 and 5 Mbps, 720p at 2 Mbps and 480p at 1 Mbps, with embedded text subtitles saved as separate files) through the background session, so it keeps downloading with the app closed.
+The smaller file holds one audio track, in the series' remembered language or Settings > Playback > Audio Language, as [the playback architecture](../playback/architecture.md) describes.
 Progress uses a size estimate when the runtime gives a valid byte count, then the actual size when the file finishes.
 In a season or series download each episode's record names the series as its content ID, as Silo's do, with the episode kept as its episode ID; a single episode download keeps the episode as its content ID.
 An interrupted transfer resumes only if Apple's downloader has usable resume data, which a server can't normally offer for a transcode it's still producing, so it usually starts again.
@@ -364,7 +367,7 @@ The report carries no `PlaySessionId`, so it can't end a transcode, and no `Medi
 Jellyfin records the sync time as the last played date when it keeps a position or marks the title played, logs the stop in its activity log and notifies plugins such as webhooks, and a report for an item it no longer has changes nothing and is accepted, so partial progress for it leaves the queue.
 Offline completion still follows with the separate watched write, which keeps its queue entry until that write succeeds; retries repeat only the watched write, not a stop Jellyfin has acknowledged once Vivid has saved that acknowledgement.
 A stop whose answer never arrived, or whose acknowledgement wasn't saved before the app closed, stays queued and can be sent again.
-A stop Jellyfin refuses outright for another reason (a 4xx other than 401, 408 or 429) is reported back as an error, so it doesn't hold up the rest of the queue and leaves it after the usual retries, unless the item was watched to the end.
+A stop Jellyfin refuses outright for another reason (a 4xx other than 401, 408 or 429, or a 401 while the sign-in still works) is reported back as an error, so it doesn't hold up the rest of the queue and leaves it after the usual retries, unless the item was watched to the end.
 Offline progress still waiting to be sent keeps its local state, and marking an item unwatched on the server clears it on the device.
 The stop report's request shape is covered by a provider test; it hasn't been checked against a live Jellyfin server.
 Series monitoring runs on the device, as described in [the playback architecture](../playback/architecture.md#series-monitoring-on-emby-and-jellyfin), because Jellyfin keeps no download records for Vivid to subscribe to.
@@ -374,6 +377,7 @@ Only a monitoring rule with Delete Watched Episodes turned on can automatically 
 This is covered by provider and merge tests in the iOS simulator and hasn't been checked against a live Jellyfin server.
 Emby Sync jobs, server-side series subscriptions and server administration are not implemented.
 Watchlists are account-scoped: Vivid keeps its own per server and user, and syncs it between the person's iPhone, iPad and Apple TV through the private iCloud vault (see [Emby and Jellyfin watchlists](../server-connections.md#emby-and-jellyfin-watchlists)).
+Watchlists too long for one address are read in batches (see [Long watchlists](../server-connections.md#long-watchlists)).
 Removing items from Continue Watching is a Silo feature and is not offered for Jellyfin, so Continue Watching follows the server.
 Vivid syncs watchlist changes and sends newly confirmed watches directly to MDBList, Simkl or Trakt when connected.
 It uses the full list without the extra checks for hidden entries on Silo.

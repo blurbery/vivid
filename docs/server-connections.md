@@ -37,6 +37,11 @@ The existing Preserve sort & filters preference also retains this selection.
 Genre is single-select on every provider: choosing another genre replaces the previous one, and choosing the only ticked genre clears it.
 A filter saved earlier with several genres still loads, and collapses to the next genre chosen.
 A filter saved with the removed Rating sort (or any sort Vivid no longer offers) loads sorted by Title A-Z.
+On Silo, the Filter menu also offers Resolution, Audio Language and Subtitle Language when the library has values for them.
+Those two and Original Language list languages by name in the app's language, sorted by that name, and chosen filters and saved Home rows show the same name.
+Vivid still sends Silo the original code, because Silo matches it exactly.
+When a library has two codes for one language, such as `en` and `eng`, both stay in the menu and the less usual one keeps its code after the name.
+A value that isn't a known language code shows as it is.
 
 TV Shows libraries also offer Date Last Episode Released and Date Last Episode Added, both starting with Newest.
 They reorder the shows themselves, still as show posters, rather than listing episodes.
@@ -408,6 +413,8 @@ Typed without a scheme, HTTPS is tried first and, for a local address, plain HTT
 The address is saved in the form that answered.
 Vivid checks it's the same server by the identity the server reports: Silo's `server_id` from `/api/v2/system/identity`, or the `Id` Emby and Jellyfin report from `/System/Info/Public`.
 That identity is learnt from the main address and saved with the server, and another device's copy never replaces it.
+For Emby and Jellyfin, servers with one address included, Vivid also reads it once per sign-in each time it runs, after the first request the server accepts.
+A saved identity that no longer matches, as after the server was set up again, is replaced only when the server reporting the new one accepts the account's own sign-in.
 Once it's known, an address is used only while it reports that same identity: one that reports a different identity, or none, is refused when it's added and never used afterwards, since it could be another device at the same local address on a different network.
 A Silo server too old to report an identity at any address is accepted once its main address answers its health check.
 Until a server's identity is known, a main address that doesn't answer proves nothing, so no other address is used or added: adding one then asks you to try again while the main address is reachable.
@@ -434,7 +441,7 @@ Checks of the server in use run one at a time, and one asked for while another r
 Moving pauses requests briefly and cancels any still in flight, as switching servers does, but keeps every cache, because it's the same server.
 A Silo playback session that carries on at the new address also keeps its progress count, so Silo goes on saving the position.
 Removing the address in use moves requests to the main address at once, then to whichever address answers.
-A server with only its main address is never checked, so it behaves exactly as before.
+A server with only its main address has nothing to choose between, so its address is never checked this way.
 
 Artwork saved while another address was in use (on Home and in Apple TV's caches) is fetched through the address in use instead, and so are downloads' saved subtitle links, as long as the address they were saved under is still one of the server's.
 Artwork and subtitle links saved under an address that has since been removed are still moved until Vivid next starts; after that they aren't, and may not load.
@@ -468,6 +475,22 @@ Requests made before sign-in or to another saved server, token refresh, artwork,
 A request that got no reply shows one of four messages in the error panel: the device is offline, the server can't be reached, a secure connection couldn't be made (TLS or its certificate), or the server took too long to respond.
 Emby and Jellyfin failures show the same messages as Silo's.
 A 403 shows "No access" with Try Again, or Go Back where the page can't retry; "Session expired" and Sign In Again are kept for a 401.
+
+### Refused requests on Emby and Jellyfin
+
+A 401 from Emby or Jellyfin doesn't prove the sign-in has ended: Jellyfin sends one for a library or collection the user can't see, and another server at the same local address on a different network, or a sign-in proxy, sends one for any token.
+So before ending a session Vivid asks the address for its public identity without credentials, then asks for the account's own user (`GET /Users/{id}`) once, then for the identity again ([NativeSignInCheck](../iosApp/iosApp/Networking/NativeSignInCheck.swift)).
+The session ends only when the saved server answered both times, it refused the account's own request too, and that sign-in is still the active one.
+If the account's request works, the first request counts as a 403 ("No access") and the sign-in stays.
+If the address reports another server, doesn't answer or answers unclearly, or a proxy in front asks for its own user name and password, the sign-in stays, the page says the server can't be reached, and a server with extra addresses has them checked again.
+In this check the account's request, which carries the token, goes only to an address that has just reported the saved server's identity.
+When Vivid learns a new identity it goes only to an address that has just accepted the same sign-in.
+A server whose identity was never saved counts as the same one only if it is the same type and reports the server name Vivid saved; otherwise the sign-in stays, because nothing tells it from another server.
+Requests refused together share one check, which takes at most ten seconds, and an answer that keeps the sign-in is used for up to five seconds more, so a page of refused requests doesn't ask again for each.
+A server set up again at the same address reports a new identity, so its old sign-in stays and the page says the server can't be reached until you sign in to it again.
+Emby's parental controls refuse an account outside its allowed hours with a 401 marked `X-Application-Error-Code: ParentalControl`; the sign-in stays and the page says the account can't be used right now.
+A 401 to a sign-in itself, such as a wrong password, isn't checked and reads as before.
+`NativeSignInCheckTests` covers these with simulated responses; no live server, proxy or access schedule has been tested.
 
 ### Silo direct connections
 
@@ -539,6 +562,7 @@ Access and refresh tokens are captured together with the matching viewing-profil
 A server can still revoke or expire a session, in which case fresh authentication may be necessary.
 When Silo refuses a token refresh, Vivid sends the same refresh again after three seconds and again after six before treating the session as expired, so a server that briefly refuses a valid session (for example while its database restarts) does not sign the account out.
 Other requests that hit a 401 during that wait share the same refresh, and a 429, 5xx or network failure on a retry keeps the session as before.
+Emby and Jellyfin have no refresh, so Vivid [confirms a refusal](#refused-requests-on-emby-and-jellyfin) before it ends their session.
 When a session does expire, with any provider, the saved-account selector opens straight away with that account marked as needing sign-in.
 Vivid doesn't restore the refused session by itself after that, including on relaunch; only a newer sign-in for that account arriving from another device through iCloud brings it back without a password.
 The expiry isn't pushed to other devices, although an account update that hasn't uploaded yet can still carry the signed-out state with it.
@@ -1097,6 +1121,28 @@ A list that changed after the profile was removed is kept and sent instead, judg
 `ProviderWatchlistSyncTests` cover the merge, the limits, undated lists, profile removal and the MDBList and Simkl rules above, on iPhone and Apple TV.
 This hasn't been checked between two physical devices on one Apple Account.
 
+#### Long watchlists
+
+Vivid reads a watchlist from Emby or Jellyfin by sending its item IDs in the address of an item query.
+[LongIDListRequest](../iosApp/iosApp/Networking/LongIDListRequest.swift) sends a list that fits in one request line of 8,192 bytes as it is.
+That is Kestrel's and nginx's default limit, and about 240 Jellyfin IDs or 1,000 Emby ones, depending on the filters and any base path.
+A longer list, or one a proxy refuses with 414, is read in batches of about 4,096 bytes, at most three at a time, each with the same filters.
+A search can't be read that way, because the server orders it by how well each title matches, so it reports as unsupported.
+Vivid then removes repeats, sorts the titles and pages them on the device, so the pages and the total match what one request would give.
+If any batch fails, or returns fewer titles than it counted, the whole read fails, because tracker sync takes a missing title as removed.
+
+Titles with the same sort value stay in the order the server sent them.
+Vivid compares sort names the way that best matches the order inside the batches: exactly, ignoring case, or by number and without accents.
+Jellyfin compares them exactly; Emby doesn't document its rule.
+The same check decides whether a title without a release date sorts by its year, as it does from Jellyfin 10.11.
+Emby's items don't include the dates of a series' newest episode, so a batched Emby watchlist reports Date Last Episode Released and Date Last Episode Added as unsupported instead of showing a wrong order.
+Jellyfin lists copies of one title as one when they share a request, so copies saved separately can both appear when they fall in different batches.
+
+Later pages reuse the merged list for up to a minute, only for the same sign-in, address, filters, sort and watchlist.
+The first page always reads the server again.
+`LongWatchlistTests` compare both servers' batched pages with one full list, on iPhone and Apple TV, using a simulated server.
+This hasn't been checked against a live server or proxy.
+
 The implementation lives in <a href="../iosApp/iosApp/tvOS/Profiles/TVSavedAccountStore.swift">TVSavedAccountStore</a> and <a href="../iosApp/iosApp/tvOS/Profiles/TVSavedAccountViews.swift">TVSavedAccountViews</a>.
 On mobile, the account cards are in `PhoneProfileCards.swift` and the editor is in `PhoneAccountEditor.swift`, using the same store.
 `TVSavedAccountStoreTests` cover the store's saving and loading, PINs, the launch and return rules, Silo household members, two devices changing one profile and the iCloud import, deletion and restore rules, with storage and services of the test's own.
@@ -1219,7 +1265,8 @@ That listing leaves out fully watched series and titles the profile can't see, e
 For MDBList, Simkl and Trakt, `SyncWatchlistEntries.complete` checks each missing title that the previous sync confirmed or the current sync just added.
 It uses `GET /api/v1/watchlist/{id}` (`GET /api/v2/watchlist/{id}` on v2), where only a 404 counts as missing.
 This keeps Vivid from adding a hidden title on every pass or treating it as a removal and taking it off the tracker.
-Emby and Jellyfin use Vivid's unfiltered watchlists and skip these extra reads.
+On Emby and Jellyfin the watchlist is Vivid's own, so a confirmed title missing from the read counts as removed only once it's off that saved list.
+A title skipped because the list changed between pages, or that the server left out, is never taken off a tracker.
 
 For MDBList, Connect validates the API key and shows Connected without waiting for watchlist work.
 Vivid doesn't scan the media server or MDBList for past watches.
@@ -1273,6 +1320,8 @@ The app registration has no client secret, so its client ID is public; the devic
 For Vivid's own Simkl connection, each device signs in separately because each refresh ends the previous access token.
 Vivid keeps the 7-day access token and 180-day sliding refresh token in that device's Keychain for the server account and profile, outside the iCloud vault.
 Tokens refresh 12 hours before they expire, or once after a 401; a refused refresh ends the local sign-in and keeps the sync checkpoint for the same Simkl account.
+The checkpoint also saves that Simkl ended the sign-in, so the plugin page still says so after Vivid is opened again, and completed watches keep joining its queue (the latest 500) while watchlist sync stays off.
+Signing in to the same account sends that queue; a different account, Disconnect, a Silo server that syncs Simkl for the profile, or removing the saved account drops it.
 Disconnecting or removing the saved account deletes the tokens and tries to revoke the grant.
 If Keychain refuses deletion during account removal, Vivid stops using the tokens and retries at the next launch or sync.
 
@@ -1328,6 +1377,8 @@ For Vivid's own Trakt connection, each device signs in separately because Trakt 
 Vivid keeps the access and refresh tokens in that device's Keychain for the server account and profile, outside the iCloud vault.
 Expiry comes from Trakt's `expires_in`, counted from `created_at` when the device's clock is within a day of it.
 Tokens refresh an hour before they expire, or once after a 401, one refresh at a time, and the new pair is saved before it's used; a refused refresh ends the local sign-in and keeps the sync checkpoint for the same Trakt account.
+The checkpoint also saves that Trakt ended the sign-in, so the plugin page still says so after Vivid is opened again, and completed watches keep joining its queue (the latest 500) while watchlist sync stays off.
+Signing in to the same account sends that queue; a different account, Disconnect, a Silo server that syncs Trakt for the profile, or removing the saved account drops it.
 Disconnecting or removing the saved account deletes the tokens and tries to revoke the grant through `POST /oauth/revoke`.
 If Keychain refuses deletion during account removal, Vivid stops using the tokens and retries at the next launch or sync.
 
@@ -1373,10 +1424,10 @@ The new Silo connection and watchlist checks still need testing against a live s
 
 The shared plugin UI is available with all three server providers.
 Jellyfin routes watchlist and watched writes through its own [native core](cores/jellyfin.md); live Jellyfin plugin-account scenarios still need verification.
-Simkl is covered by focused unit tests of its request shapes, response parsing and watchlist rules, and by `scripts/ci/check-simkl-sync.sh`, which runs the real client and sync store against a simulated Simkl and media server: sign-in, the first sync, completed watches, each watchlist rule, an untrustworthy removal list, a wrong and a genuine drop of most titles with and without the cache, token renewal and a revoked sign-in, the daily limit and disconnecting, while checking the request rules above.
+Simkl is covered by focused unit tests of its request shapes, response parsing and watchlist rules, and by `scripts/ci/check-simkl-sync.sh`, which runs the real client and sync store against a simulated Simkl and media server: sign-in, the first sync, completed watches, each watchlist rule, an untrustworthy removal list, a wrong and a genuine drop of most titles with and without the cache, token renewal and a revoked sign-in, watches finished after a sign-in ends, the daily limit and disconnecting, while checking the request rules above.
 Live Simkl accounts haven't been tested: a code was requested with Vivid's client ID, but no sign-in was approved.
 Trakt is covered by focused unit tests (`TraktClientTests`) of the availability guard, the device-code and token answers, token refresh and rotation, per-scope Keychain storage, request bodies, response confirmation, error mapping and the watchlist rules.
-`scripts/ci/check-trakt-sync.sh` runs the real client and sync store against a simulated Trakt and media server, but only for wrong and genuine watchlist drops, with and without the cache; sign-in and watches have no simulated end-to-end check like Simkl's.
+`scripts/ci/check-trakt-sync.sh` runs the real client and sync store against a simulated Trakt and media server, but only for wrong and genuine watchlist drops, with and without the cache, and for watches finished after a sign-in ends: signing in again to the same or another account, Disconnect, a lost reply and a Silo server taking over.
 On 17 December 2026 ([PR #450](https://github.com/blurbery/vivid/pull/450), revision 03159af) a live sign-in with a secretless Development Trakt app connected and synced on an iPhone 18 Pro simulator (iOS 27.2), and a test script confirmed that Trakt accepts the device-code sign-in, a token refresh and a revoke without a client secret.
 A Production Trakt app, Apple TV and physical devices haven't been tested live.
 The following record dates from [PR #8](https://github.com/blurbery/vivid/pull/8) (merged 11 September 2026), which added MDBList and OpenSubtitles: the owner reported testing the preceding plugin build on iPhone and Apple TV, and that PR's follow-up fixes passed targeted checks, signed device builds and remote iOS tests/tvOS build checks; those follow-up builds were not installed.
@@ -1554,6 +1605,7 @@ The adapter preserves Vivid's existing screens and translates renamed endpoints,
 New-server catalogue windows retain the server's opaque cursor while Vivid keeps its current scrolling behaviour.
 Browse filters become v2's JSON rule groups; watch status, favourites, watchlist, HDR and Dolby Vision rules are sent as true/false values and decades as whole-number years, because v2 compares the JSON type as sent.
 Genres, content ratings and other text facets stay strings.
+Silo v2 returns the resolution, audio language and subtitle language filter values inside `technical`, and Vivid reads them from there; replies that list them beside the other filters still work.
 Older Silo requests retain their v1 routes, including `/api/v1/auth/setup`, `/api/v1/auth/login` and `/api/v1/theme/branding`.
 Emby continues through its separate adapter.
 
@@ -1593,6 +1645,7 @@ See the [Silo core](cores/silo.md) for the details.
 
 Naming a missing episode in Next Up is v2 only on Silo too.
 The player reads `GET /api/v2/capabilities/unavailable-episodes`, then `GET /api/v2/catalog/items/{season}/unavailable-episodes` when Next Up may have passed over an episode; see [Missing episodes in Next Up](cores/silo.md#missing-episodes-in-next-up).
+The series, season and episode pages read the same two routes for the chosen season's episodes still to air; see [Upcoming episodes in a season](cores/silo.md#upcoming-episodes-in-a-season).
 Emby and Jellyfin list missing episodes with the others, so they get no extra request.
 
 The compatibility work follows the Silo v2 contract deployed from `dd8c474b40d1cc485bf37d3117f7c148a891d4a6`.

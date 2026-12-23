@@ -352,17 +352,42 @@ final class SiloServerTrackersTests: XCTestCase {
         XCTAssertEqual(Set(asked), ["/api/v2/watchlist/series-b", "/api/v2/watchlist/movie-c"])
     }
 
-    /// Emby and Jellyfin lists aren't filtered, so nothing is asked.
-    func testOtherServersWatchlistsAreTakenAsListed() async throws {
-        let http = await makeClient(serverID: "emby:server-a")
-        TrackerWireStub.configure { _ in (500, [:], "{}") }
-        let auth = try await capturedAuth()
+    /// On Emby and Jellyfin the list is Vivid's own, so a title the read
+    /// missed is removed only once it's off that list. Nothing is asked.
+    func testOtherServersMissingTitlesAreCheckedAgainstVividsOwnList() async throws {
+        let suite = "SiloServerTrackersTests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        for (provider, server) in [(MediaServerProvider.emby, "emby:server-a"), (.jellyfin, "jellyfin:server-a")] {
+            let http = await makeClient(serverID: server)
+            TrackerWireStub.configure { _ in (500, [:], "{}") }
+            let auth = try await capturedAuth()
+            let tokens = try XCTUnwrap(tokenStore)
+            // The list belongs to the server's user, not Vivid's profile.
+            let prefix = try XCTUnwrap(ProviderWatchlistStore.storagePrefix(
+                provider: provider, serverID: server, userID: "server-user"))
+            for id in ["a", "skipped", "never-synced", "taken-off"] {
+                ProviderWatchlistStore.set(id, present: true, prefix: prefix, defaults: defaults)
+            }
+            // Taken off after its page was read.
+            ProviderWatchlistStore.set("taken-off", present: false, prefix: prefix, defaults: defaults)
 
-        let entries = try await SyncWatchlistEntries.complete(
-            listed: ["a"], alsoCheck: ["a", "b"], auth: auth, identity: identity(auth), http: http, validate: {})
+            let entries = try await SyncWatchlistEntries.complete(
+                listed: ["a", "taken-off", "listed-under-another-id"], alsoCheck: ["a", "skipped", "removed"], auth: auth, identity: identity(auth),
+                http: http, tokenStore: tokens, defaults: defaults, validate: {})
 
-        XCTAssertEqual(entries, ["a"])
-        XCTAssertTrue(TrackerWireStub.requests().isEmpty)
+            XCTAssertEqual(entries, ["a", "skipped", "listed-under-another-id"])
+            XCTAssertTrue(TrackerWireStub.requests().isEmpty)
+
+            // Without the user the list can't be read, so the pass stops.
+            await tokens.switchActiveServer(serverId: "another-server")
+            do {
+                _ = try await SyncWatchlistEntries.complete(
+                    listed: ["a"], alsoCheck: ["skipped"], auth: auth, identity: identity(auth),
+                    http: http, tokenStore: tokens, defaults: defaults, validate: {})
+                XCTFail("A list that can't be checked must not report removals")
+            } catch is CancellationError {}
+        }
     }
 
     // MARK: - Helpers
@@ -391,7 +416,7 @@ final class SiloServerTrackersTests: XCTestCase {
         await tokens.switchActiveServer(serverId: serverID)
         await tokens.setServerUrl("http://silo-trackers-test.invalid")
         await tokens.setProfileId("profile-a")
-        await tokens.saveTokens(accessToken: "fake", refreshToken: "dummy")
+        await tokens.saveTokens(accessToken: "fake", refreshToken: "dummy", nativeUserID: "server-user")
         tokenStore = tokens
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [TrackerWireStub.self]

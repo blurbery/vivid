@@ -58,6 +58,16 @@ enum EpisodeSpoilerPolicy {
         return nil
     }
 
+    /// The same, or for a viewer who has watched everything a library has,
+    /// the first upcoming episode, so the ones after it are covered.
+    static func currentPosition(
+        seasons: [Season], pages: [Int: [EpisodeListItem]], upcoming: [Int: [EpisodeListItem]]
+    ) -> Position? {
+        if let position = currentPosition(seasons: seasons, pages: pages) { return position }
+        guard !upcoming.isEmpty else { return nil }
+        return currentPosition(seasons: seasons, pages: UpcomingEpisodes.joined(pages, with: upcoming))
+    }
+
     static func isFuture(_ episode: EpisodeListItem, after position: Position?) -> Bool {
         guard let position, episode.seasonNumber > 0, !isPlayed(episode), !isInProgress(episode) else { return false }
         return Position(episode) > position
@@ -128,7 +138,8 @@ extension EpisodeListItem {
             userData: userData,
             files: files,
             hidesSpoilers: true,
-            hasEveryFile: hasEveryFile
+            hasEveryFile: hasEveryFile,
+            isUpcoming: isUpcoming
         )
     }
 }

@@ -21,6 +21,9 @@ struct ItemDetailRequests: Sendable {
                              _ pooled: Bool) async throws -> EpisodesResponse
     var isFavorite: @Sendable (_ contentId: String) async throws -> Bool
     var isInWatchlist: @Sendable (_ contentId: String) async throws -> Bool
+    /// A season's episodes no library has a file for, aired or not. Empty
+    /// on servers that don't list them and when the read fails.
+    var unavailableEpisodes: @Sendable (_ seasonId: String) async -> [EpisodeListItem] = { _ in [] }
     /// Warms Silo's direct connection when a page opens.
     var noteIntentToPlay: @Sendable () -> Void
 
@@ -74,6 +77,10 @@ struct ItemDetailRequests: Sendable {
         },
         isFavorite: { try await VividAPI.shared.isFavorite(contentId: $0) },
         isInWatchlist: { try await VividAPI.shared.isInWatchlist(contentId: $0) },
+        unavailableEpisodes: { seasonId in
+            guard let list = await SiloMissingEpisodes.shared.seasonList() else { return [] }
+            return await list(seasonId)
+        },
         noteIntentToPlay: { SiloDirectConnection.shared.noteIntentToPlay() }
     )
 }
@@ -148,6 +155,9 @@ class ItemDetailViewModel {
     #endif
     /// Sorted episode pages kept for each season number.
     var episodesBySeason: [Int: [EpisodeListItem]] = [:]
+    /// Each season's episodes still to air, kept out of the lists above. The
+    /// episode cards join `shownUpcoming` on with `UpcomingEpisodes.joined`.
+    var upcomingBySeason: [Int: [EpisodeListItem]] = [:]
     #if os(tvOS)
     var episodeFavoriteStates: [String: Bool] = [:]
     #endif

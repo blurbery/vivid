@@ -443,6 +443,7 @@ struct MobileSeriesPage: View {
                 selectedSeason: selected,
                 episodes: model.episodes,
                 episodesBySeason: model.episodesBySeason,
+                upcomingBySeason: model.shownUpcoming,
                 isLoading: model.isLoadingEpisodes,
                 onSelectSeason: chooseSeason,
                 onSelectEpisode: chooseEpisode,

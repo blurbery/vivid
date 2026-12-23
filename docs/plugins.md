@@ -90,6 +90,7 @@ Check your server's settings to see which changes it shares.
 If Silo doesn't answer when Vivid checks for a connection, Vivid puts its own sync on hold for two minutes.
 A fully watched series can stay on Silo's watchlist even when it disappears from view.
 Vivid [checks for hidden entries](server-connections.md#trackers-vivid-syncs-itself) before treating them as removed.
+On Emby and Jellyfin, a title missing from the server's reply counts as removed only once it's off the watchlist Vivid keeps itself.
 
 **Disconnect** removes the server connection for every app using that profile and keeps your history and lists.
 Deleting a saved profile in Vivid leaves the server connection in place.
@@ -340,6 +341,8 @@ These tips cover Vivid's own Simkl connection.
   Vivid was removed from Simkl's Connected Apps, or the sign-in went unused for six months.
   Sign in again.
   Vivid carries on from where it was for the same Simkl account.
+  Movies and episodes you finish in the meantime wait on this device, up to the latest 500, and are sent to Simkl with the time you finished them once you sign in again.
+  If you sign in to a different Simkl account, or your Silo server connects Simkl for your profile, they're dropped instead.
 - **"Simkl's daily request limit was reached.
   Sync will continue after it resets."**
   Simkl gives each account a daily request allowance, shared by every app you've connected to it.
@@ -450,6 +453,8 @@ These tips cover Vivid's own Trakt connection.
   Vivid was removed from Trakt's Connected Apps, or Trakt ended the sign-in.
   Sign in again.
   Vivid carries on from where it was for the same Trakt account.
+  Movies and episodes you finish in the meantime wait on this device, up to the latest 500, and are sent to Trakt with the time you finished them once you sign in again.
+  If you sign in to a different Trakt account, or your Silo server connects Trakt for your profile, they're dropped instead.
 - **"Sync finished.
   Your Trakt watchlist is full, so some titles weren't added.
   Make room on Trakt or upgrade your Trakt account."**

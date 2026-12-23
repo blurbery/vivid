@@ -184,6 +184,89 @@ extension ItemDetailViewModel {
         return try await requests.episodes(seriesId, seasonNumber, nil, pooled)
     }
 
+    // MARK: - Upcoming episodes
+
+    /// The upcoming episodes cards may show: only for a season whose own
+    /// episodes have loaded, so a failed read never leaves a season of
+    /// nothing but upcoming ones.
+    var shownUpcoming: [Int: [EpisodeListItem]] {
+        upcomingBySeason.filter { episodesBySeason[$0.key] != nil }
+    }
+
+    /// Reads the chosen season's episodes still to air, then again those of
+    /// any other season already showing some.
+    func loadUpcomingEpisodes() async {
+        guard let selected = selectedSeason else { return }
+        await loadUpcomingEpisodes(of: selected)
+        for season in seasons where season.seasonNumber != selected.seasonNumber
+            && upcomingBySeason[season.seasonNumber] != nil {
+            guard !Task.isCancelled else { return }
+            await loadUpcomingEpisodes(of: season)
+        }
+    }
+
+    /// A series that has ended has none, so it isn't asked about. A cancelled
+    /// one can still have episodes left to air.
+    private func loadUpcomingEpisodes(of season: Season) async {
+        if detail?.showStatus?.lowercased() == "ended" { return }
+        let number = season.seasonNumber
+        let scope = VividCacheScope.current
+        let rows = await requests.unavailableEpisodes(season.contentId)
+        guard !Task.isCancelled, scope == VividCacheScope.current else { return }
+
+        let listed = Set(rows.map(\.contentId))
+        if let kept = upcomingBySeason[number], kept.contains(where: { !listed.contains($0.contentId) }) {
+            // One may have reached a library, so the season's own page is
+            // read before its card goes. When that fails the cards stay,
+            // apart from any that have now aired.
+            guard await rereadPage(seasonNumber: number) else {
+                if !Task.isCancelled, scope == VividCacheScope.current {
+                    showUpcoming(UpcomingEpisodes.upcoming(in: kept), seasonNumber: number)
+                }
+                return
+            }
+        }
+
+        var upcoming = UpcomingEpisodes.upcoming(in: rows)
+        if !upcoming.isEmpty {
+            let series = await upcomingArtworkSource()
+            for index in upcoming.indices {
+                upcoming[index].stillUrl = series?.backdropUrl
+                upcoming[index].stillThumbhash = series?.backdropThumbhash
+            }
+        }
+        guard !Task.isCancelled, scope == VividCacheScope.current else { return }
+        showUpcoming(upcoming, seasonNumber: number)
+    }
+
+    private func showUpcoming(_ upcoming: [EpisodeListItem], seasonNumber: Int) {
+        guard upcoming != upcomingBySeason[seasonNumber] ?? [] else { return }
+        upcomingBySeason[seasonNumber] = upcoming.isEmpty ? nil : upcoming
+    }
+
+    /// Reads a season's own episodes again in place. False when the read
+    /// failed or a watched change was made meanwhile.
+    private func rereadPage(seasonNumber: Int) async -> Bool {
+        guard let seriesId = seriesIdInUse, !isWatchedWritePending else { return false }
+        let scope = VividCacheScope.current
+        let (startedAt, writeTurn) = (ContinuousClock.now, watchedWriteTurn)
+        guard let response = try? await requestEpisodes(seriesId: seriesId, seasonNumber: seasonNumber, pooled: false),
+              !Task.isCancelled, scope == VividCacheScope.current, seriesIdInUse == seriesId,
+              watchedWriteTurn == writeTurn else { return false }
+        let page = keepPage(response, seriesId: seriesId, seasonNumber: seasonNumber, startedAt: startedAt)
+        if shownSeasonNumber == seasonNumber, episodes != page { episodes = page }
+        return true
+    }
+
+    /// The series, whose background every upcoming card shows. A season or
+    /// episode page reads it from the cache when it's there.
+    private func upcomingArtworkSource() async -> ItemDetail? {
+        guard let seriesId = seriesIdInUse else { return detail }
+        if let detail, detail.contentId == seriesId { return detail }
+        if let cached = ResponseCache.shared.get(CacheKey.itemDetail(seriesId), as: ItemDetail.self) { return cached }
+        return try? await requests.itemDetail(seriesId, false, true)
+    }
+
     // MARK: - Reloading an open page
 
     /// Reloads a page the viewer already has open without moving it to

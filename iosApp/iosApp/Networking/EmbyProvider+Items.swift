@@ -7,6 +7,14 @@ import Foundation
 /// tracks, and `EmbyProvider+Home.swift` builds Home.
 struct EmbyAdapter {
     let connection: EmbyConnection
+    let longLists: LongIDListings
+
+    init(connection: EmbyConnection) {
+        self.connection = connection
+        // Only a captured sign-in can share entries across adapter instances.
+        longLists = connection.identity == nil ? LongIDListings() : .shared
+    }
+
     var userID: String { connection.userID! }
 
     static let fields = "ProductionYear,Overview,Genres,Studios,People,ProviderIds,MediaSources,MediaStreams,Chapters,DateCreated,UserData,SortName,Taglines,ChildCount,RecursiveItemCount,PrimaryImageAspectRatio"
@@ -442,13 +450,44 @@ struct EmbyAdapter {
         try await connection.object("GET", "/Users/\(userID)/Items/\(EmbyConnection.id(id))", query: ["Fields": fields])
     }
 
+    /// The reply for a page of items. A list of IDs too long for one address,
+    /// as a long watchlist's is, is read in batches (``LongIDListRequest``).
+    func itemsData(_ path: String?, query: [String: String]) async throws -> Data {
+        let itemsPath = "/Users/\(userID)/Items"
+        guard path == nil, query["Ids"] != nil else { return try await connection.data("GET", path ?? itemsPath, query: query) }
+        let connection = connection
+        let request = LongIDListRequest(
+            query: query, identity: connection.identity, sortFields: Self.longListSorts,
+            unsupportedSort: EmbyError.unsupportedFeature, invalidResponse: EmbyError.invalidResponse,
+            url: { try EmbyConnection.url(serverURL: connection.serverURL, path: itemsPath, query: $0) },
+            fetch: { try await connection.data("GET", itemsPath, query: $0) }
+        )
+        let data = try await request.page(listings: longLists)
+        try await connection.validate()
+        return data
+    }
+
+    /// Emby's sorts and the item values they read. Its items don't report the
+    /// dates of a series' newest episode, so those two sorts aren't here.
+    private static let longListSorts: [String: LongIDListRequest.SortField] = [
+        "SortName": .init(property: "SortName", kind: .name, field: "SortName"),
+        "ProductionYear": .init(property: "ProductionYear", kind: .number, field: "ProductionYear"),
+        "PremiereDate": .init(property: "PremiereDate", kind: .date, field: "PremiereDate"),
+        "DateCreated": .init(property: "DateCreated", kind: .date, field: "DateCreated"),
+        "CommunityRating": .init(property: "CommunityRating", kind: .number, field: "CommunityRating"),
+        "Runtime": .init(property: "RunTimeTicks", kind: .number),
+    ]
+
     /// A page of items as a catalogue response. Without a `path` it searches
     /// the user's whole library.
     func items(_ path: String? = nil, query: [String: String] = [:]) async throws -> [String: Any] {
         var defaults = ["UserId": userID, "Fields": Self.fields, "EnableUserData": "true"]
         if path == nil { defaults["Recursive"] = "true" }
         let merged = defaults.merging(query) { _, new in new }
-        let raw = try await connection.object("GET", path ?? "/Users/\(userID)/Items", query: merged)
+        let data = try await itemsData(path, query: merged)
+        guard let raw = try data.isEmpty ? [:] : JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw EmbyError.invalidResponse
+        }
         let converted = try convert(raw["Items"] as? [[String: Any]] ?? [])
         let total = raw["TotalRecordCount"] as? Int ?? converted.count
         let start = Int(merged["StartIndex"] ?? "0") ?? 0

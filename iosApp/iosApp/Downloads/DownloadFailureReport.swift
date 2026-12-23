@@ -143,6 +143,7 @@ struct DownloadFailureReport: Equatable {
         case .invalidURL: named("invalid_url")
         case .unsupportedFeature: named("unsupported_feature")
         case .signInRequired: named("sign_in_required")
+        case .accountRestricted: named("account_restricted")
         case .playbackUnavailable: named("media_source_unavailable")
         case .filterRequestFailed(_, let status): (status, nil, "http")
         case .connectUnavailable, .connectPINExpired, .connectServerNotLinked: named("other")
@@ -165,11 +166,12 @@ struct DownloadFailureReport: Equatable {
     private static func named(_ token: String) -> Classification { (nil, nil, token) }
 
     /// Whether a fetch that failed this way could work later: a cancellation,
-    /// an account switch, a network failure, an expired sign-in, or the
-    /// server being busy or failing. A refusal such as 403 or 404 isn't.
+    /// an account switch, a network failure, an expired sign-in, an account
+    /// outside its allowed hours, or the server being busy or failing. A
+    /// refusal such as 403 or 404 isn't.
     static func isRetryable(_ error: Error) -> Bool {
         guard let classified = classify(error) else { return true }
-        if classified.urlErrorCode != nil || classified.token == "sign_in_required" { return true }
+        if classified.urlErrorCode != nil || ["sign_in_required", "account_restricted"].contains(classified.token) { return true }
         guard let status = classified.status else { return false }
         return [401, 408, 429].contains(status) || (500...599).contains(status)
     }
