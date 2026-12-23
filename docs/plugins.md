@@ -90,6 +90,7 @@ Check your server's settings to see which changes it shares.
 If Silo doesn't answer when Vivid checks for a connection, Vivid puts its own sync on hold for two minutes.
 A fully watched series can stay on Silo's watchlist even when it disappears from view.
 Vivid [checks for hidden entries](server-connections.md#trackers-vivid-syncs-itself) before treating them as removed.
+On Emby and Jellyfin, a title missing from the server's reply counts as removed only once it's off the watchlist Vivid keeps itself.
 
 **Disconnect** removes the server connection for every app using that profile and keeps your history and lists.
 Deleting a saved profile in Vivid leaves the server connection in place.
