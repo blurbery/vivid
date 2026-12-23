@@ -520,6 +520,12 @@ extension PlayerViewModel {
         // The next download went since the first picture: before the end
         // there's nothing left to show, so the episode plays on.
         if offlinePlaybackContext != nil, !videoEnded, !showNextUpScreen, !canShowNextUpScreen { return }
+        #if os(iOS)
+        // With only the window up there's no screen for a prompt, so a title
+        // a PIN let carry on plays to its end first.
+        if !videoEnded, !isPlayerPresentationVisible, openPlayer.pinGuards(self) { return }
+        #endif
+        if locksInsteadOfAnotherTitle() { return }
         #if DEBUG
         testRecorder?.record(.postroll(videoEnded: videoEnded))
         #endif
@@ -549,6 +555,17 @@ extension PlayerViewModel {
             return
         }
         startNextUpCountdownIfNeeded()
+    }
+
+    /// Asked before the player shows or starts another title. On iPhone and
+    /// iPad, a PIN that let only this title carry on after time away ends the
+    /// session here instead (see `OpenPlayer`). Never on Apple TV.
+    func locksInsteadOfAnotherTitle() -> Bool {
+        #if os(iOS)
+        openPlayer.locksInsteadOfAnotherTitle(in: self)
+        #else
+        false
+        #endif
     }
 
     // MARK: - Countdown

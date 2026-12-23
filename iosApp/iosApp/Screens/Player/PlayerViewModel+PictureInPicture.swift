@@ -17,7 +17,7 @@ extension PlayerViewModel {
         // A cover that adopts this session after a restore must not take the
         // token left from the start that closed the last one as a new request.
         pictureInPictureMinimiseToken = nil
-        OpenPlayer.shared.arrived(self)
+        openPlayer.arrived(self)
         // Only reached once SwiftUI has really mounted the cover (for a
         // restore, through `PlayerPresentationRestoration.consumeAdoption`).
         // That's the first moment AVKit's restore can honestly succeed.
@@ -37,7 +37,7 @@ extension PlayerViewModel {
             Self.logger.info("Deferring player cleanup while a PiP restore is pending")
             return
         }
-        OpenPlayer.shared.left(self)
+        openPlayer.left(self)
         guard PictureInPictureCoordinator.shared.ownsEngagedSession(self) else {
             cleanup()
             return
@@ -88,7 +88,7 @@ extension PlayerViewModel {
         // confirms the adoption, or the timeout ends the session.
         resolvePendingPictureInPictureRestore(false)
         pendingRestoreCompletion = completion
-        OpenPlayer.shared.arrived(self)
+        openPlayer.arrived(self)
         pendingRestoreTimeoutTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: Self.pictureInPictureRestoreTimeoutNanoseconds)
             guard !Task.isCancelled else { return }
@@ -136,7 +136,7 @@ extension PlayerViewModel {
         pictureInPictureMinimisePending = false
         isPlayerPresentationVisible = false
         closedForPictureInPictureStart = true
-        OpenPlayer.shared.left(self)
+        openPlayer.left(self)
     }
 
     /// The coordinator stopped the window to rebuild its controller for a new

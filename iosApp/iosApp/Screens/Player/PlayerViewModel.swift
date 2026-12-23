@@ -615,6 +615,8 @@ class PlayerViewModel {
     #endif
     #if os(iOS)
     var isPlayerPresentationVisible = false
+    /// Knows whether Who's watching is due behind this player. Tests replace it.
+    @ObservationIgnored var openPlayer = OpenPlayer.shared
     /// Set when Picture in Picture starts from the player's own button, so
     /// the full-screen player closes and leaves the session playing in the
     /// window. See `pictureInPictureWillStartFromPlayer`.
@@ -1232,7 +1234,7 @@ class PlayerViewModel {
         PrismCenter.shared.playerClosed(self)
         transientRecoveryBudget.cancel()
         #if os(iOS)
-        OpenPlayer.shared.left(self)
+        openPlayer.left(self)
         // A restore waiting on a cover that will now never mount has to be
         // answered, or AVKit is left holding a handler for a dead session.
         resolvePendingPictureInPictureRestore(false)

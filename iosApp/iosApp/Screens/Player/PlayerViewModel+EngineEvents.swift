@@ -151,6 +151,8 @@ extension PlayerViewModel {
         observeHandoffPlayback()
         updatePlaybackCompletion(at: movieTime)
         updateNextUpPresentation(for: movieTime)
+        // Next Up can end the session instead of opening.
+        guard !isDisposed else { return }
         autoSkipIntroIfNeeded(at: movieTime)
         autoSkipCreditsIfNeeded(at: movieTime)
         updateReplaySubtitles(at: movieTime)

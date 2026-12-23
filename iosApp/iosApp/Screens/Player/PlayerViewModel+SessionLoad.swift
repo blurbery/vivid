@@ -130,6 +130,7 @@ extension PlayerViewModel {
         resetSource: OpenedSource? = nil
     ) {
         guard !isDisposed, !handoffRetired else { return }
+        if let lastLoadRequest, lastLoadRequest.contentId != request.contentId, locksInsteadOfAnotherTitle() { return }
         #if DEBUG
         testRecorder?.freshResumePosition = resumePositionOverride
         if debugFreshLoadInterceptor?(request, startOrigin) == true { return }

@@ -104,6 +104,9 @@ struct MobilePlayerControls: View {
             if value != nil { viewModel.pinControlsVisible() }
             else { viewModel.resumeAutoHide() }
         }
+        .onChange(of: OpenPlayer.shared.panelCloses) {
+            OpenPlayer.withoutAnimation { activePopover = nil }
+        }
         // The S key on a hardware keyboard (`MobilePlayerKeyboardShortcuts`).
         .onReceive(NotificationCenter.default.publisher(for: .mobilePlayerSubtitlesShortcut, object: viewModel)) { _ in
             activePopover = .subtitles

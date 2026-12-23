@@ -138,7 +138,7 @@ extension AppRootModel {
         switch phase {
         case .active:
             #if os(iOS)
-            savedAccounts.enteredForeground(video: OpenPlayer.shared.returningVideo)
+            OpenPlayer.shared.cameToForeground()
             #else
             savedAccounts.enteredForeground()
             #endif

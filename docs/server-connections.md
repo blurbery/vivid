@@ -273,20 +273,27 @@ On iPhone and iPad, including iPhone Duo, a return after fifteen minutes that wo
 | --- | --- | --- |
 | Still playing (Background Playback, AirPlay or Picture in Picture) | Carries on | Carries on |
 | Paused | Stays open | Who's watching shows straight away |
-| Loading, buffering, seeking, ended, failed, or held for a call or lost headphones | Stays open | Who's watching shows straight away |
+| Rebuffering, or a seek landing, in a video that was playing | Stays open | Carries on |
+| Still opening, being replaced, on Next Up, ended, failed, or held for a call or lost headphones | Stays open | Who's watching shows straight away |
 
 Who's watching is still due, and shows the moment the player closes, before any other page.
 It also shows when that player is replaced by another one.
-With a PIN it doesn't wait past the video that was playing: it shows when that video ends, fails or gives way to another title, or when a call, Siri, an alarm or lost headphones stop it.
+Without a PIN that is all it does: the player keeps its queue, Next Up and everything else until it closes.
+With a PIN only the title that was playing carries on.
+When it ends or fails, or a call, Siri, an alarm or lost headphones stop it, its progress is saved, the player closes and Who's watching shows.
+The same happens in place of anything that would show or start another title: Next Up, More > Queue, a queued title or a Prism group's next one.
+Popovers and sheets left open over the player close on the way back.
+A PIN that arrives from iCloud while Who's watching is due judges the open video again by the table above.
 Pausing in the player isn't a reason to lock, because the person pausing is already watching.
 While Who's watching is due, every return from the background checks again, however short, so a PIN profile whose video was left paused locks then.
 
 A video playing only in the Picture in Picture window doesn't keep the rest of Vivid open: Who's watching shows at once and the window plays on.
 Returning from the window to the full player opens it over Who's watching, and closing it shows Who's watching again.
-A video that wasn't allowed to carry on doesn't come back this way.
+With a PIN, the window's title plays to its end without Next Up, then the window closes and no other title starts.
+A window left paused on a profile with a PIN closes when you come back, with its progress saved.
 
 Vivid links, Siri, widgets, Spotlight and notifications opened meanwhile wait, and open only if the same profile is chosen.
-A new Prism invitation waits too.
+A new Prism invitation waits too, and still waits after the player closes, until a profile is chosen.
 With no video open nothing here applies, a relaunch always follows the cold launch rules, and Apple TV shows the selector whether or not a video is open.
 An unreadable PIN counts as a PIN.
 

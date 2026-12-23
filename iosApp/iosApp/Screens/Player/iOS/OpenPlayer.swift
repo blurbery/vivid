@@ -8,8 +8,18 @@ struct ReturningVideo: Equatable, Sendable {
     /// The full-screen player is up, or on its way back from Picture in
     /// Picture. False for a video playing only in the window.
     let isOnScreen: Bool
-    /// Certainly playing right now. Anything in doubt counts as not playing.
+    /// Playing right now. Anything in doubt counts as not playing.
     let isStillPlaying: Bool
+}
+
+/// What coming back made of the open video.
+enum ReturnOutcome: Equatable, Sendable {
+    /// Nothing is due, or there is no video.
+    case unchanged
+    /// It carries on while Who's watching is due or shows.
+    case carriesOn
+    /// A PIN doesn't let it.
+    case refused
 }
 
 /// Which full-screen player is on screen on iPhone and iPad, whichever
@@ -19,24 +29,25 @@ struct ReturningVideo: Equatable, Sendable {
 @MainActor
 @Observable
 final class OpenPlayer {
-    static let shared = OpenPlayer(accounts: { TVSavedAccountStore.shared })
-
-    /// What a profile with a PIN was let back in to: this title, in this
-    /// player, until it ends or fails.
-    struct HeldVideo: Equatable {
-        let player: ObjectIdentifier
-        let contentID: String?
-        let hasStopped: Bool
-    }
+    static let shared = OpenPlayer(
+        accounts: { TVSavedAccountStore.shared },
+        window: { PictureInPictureCoordinator.shared.engagedOwner as? PlayerViewModel }
+    )
 
     @ObservationIgnored private let accounts: @MainActor () -> TVSavedAccountStore
+    /// The player whose video is in the Picture in Picture window.
+    @ObservationIgnored private let window: @MainActor () -> PlayerViewModel?
     @ObservationIgnored private weak var player: PlayerViewModel?
     /// Goes up as `player` changes, which observation can't see for a weak
     /// reference.
     private var changes = 0
+    /// Goes up when sheets and popovers over the player have to close.
+    private(set) var panelCloses = 0
 
-    init(accounts: @escaping @MainActor () -> TVSavedAccountStore) {
+    init(accounts: @escaping @MainActor () -> TVSavedAccountStore,
+         window: @escaping @MainActor () -> PlayerViewModel? = { nil }) {
         self.accounts = accounts
+        self.window = window
     }
 
     // MARK: The player on screen
@@ -59,22 +70,32 @@ final class OpenPlayer {
         player = nil
         changes &+= 1
         videoClosed(continuingInWindow: !model.isDisposed
-            && PictureInPictureCoordinator.shared.ownsEngagedSession(model))
+            && window() === model)
     }
 
     private func videoClosed(continuingInWindow: Bool) {
-        withoutAnimation { accounts().waitedForVideoClosed(continuingInWindow: continuingInWindow) }
+        Self.withoutAnimation { accounts().waitedForVideoClosed(continuingInWindow: continuingInWindow) }
     }
 
     /// The video open as Vivid comes back: the one on screen, otherwise one
     /// playing in the Picture in Picture window with its player closed.
     var returningVideo: ReturningVideo? {
         if let player, !player.isDisposed {
-            return ReturningVideo(isOnScreen: true, isStillPlaying: player.isCertainlyPlaying)
+            return ReturningVideo(isOnScreen: true, isStillPlaying: player.isStillPlaying)
         }
-        guard let windowed = PictureInPictureCoordinator.shared.engagedOwner as? PlayerViewModel,
-              !windowed.isDisposed else { return nil }
-        return ReturningVideo(isOnScreen: false, isStillPlaying: windowed.isCertainlyPlaying)
+        guard let windowed = window(), !windowed.isDisposed else { return nil }
+        return ReturningVideo(isOnScreen: false, isStillPlaying: windowed.isStillPlaying)
+    }
+
+    /// Vivid came back to the front. A video a PIN doesn't let carry on ends
+    /// here, with its progress saved, so nothing is left to press Play on.
+    func cameToForeground() {
+        let video = player ?? window()
+        switch accounts().enteredForeground(video: returningVideo) {
+        case .unchanged: break
+        case .carriesOn: if accounts().activeProfileMayHavePIN { panelCloses &+= 1 }
+        case .refused: video?.cleanup()
+        }
     }
 
     // MARK: Links
@@ -90,40 +111,67 @@ final class OpenPlayer {
 
     // MARK: A profile with a PIN
 
-    /// Nil unless Who's watching waits for the player on screen, or is behind
-    /// a player brought back from Picture in Picture.
-    var heldVideo: HeldVideo? {
+    // Only a PIN has something to protect. Without one, Who's watching just
+    // waits, and the open player keeps everything it does.
+
+    /// The video that carries on while Who's watching is due or showing, on
+    /// screen or only in the window.
+    private var heldVideo: PlayerViewModel? {
         let accounts = accounts()
         guard accounts.selectorWaitsForVideo || accounts.selectorKeepsVideo else { return nil }
         _ = changes
-        guard let player else { return nil }
-        return HeldVideo(player: ObjectIdentifier(player), contentID: player.lastLoadRequest?.contentId,
-                         hasStopped: player.hasReachedEndOfFile || player.error != nil)
+        return player ?? (accounts.selectorKeepsVideo ? window() : nil)
     }
 
-    /// The video a PIN waits for ended, failed or gave way to another. The
-    /// viewer pausing it changes nothing here: they are already watching, and
-    /// the next return from the background asks again.
-    func heldVideoChanged(from old: HeldVideo?, to new: HeldVideo?) {
-        guard let new, new.hasStopped || (old != nil && old != new) else { return }
-        lockForPIN()
+    /// Whether a PIN let only this player's title carry on.
+    func pinGuards(_ model: PlayerViewModel) -> Bool {
+        heldVideo === model && accounts().activeProfileMayHavePIN
     }
 
-    /// A call, Siri, an alarm or lost headphones stopped playback, rather
-    /// than the viewer.
-    func playbackHoldBegan() {
-        guard heldVideo != nil else { return }
-        lockForPIN()
+    /// Whether a PIN guards the held video. Nil with none held.
+    var heldVideoHasPIN: Bool? {
+        heldVideo == nil ? nil : accounts().activeProfileMayHavePIN
     }
 
-    private func lockForPIN() {
-        let accounts = accounts()
-        guard accounts.activeProfileMayHavePIN else { return }
-        withoutAnimation { accounts.stopWaitingForVideo() }
+    /// iCloud can bring a PIN while the video is open, and it's judged again.
+    func heldVideoPINChanged(from old: Bool?, to new: Bool?) {
+        guard old == false, new == true, let video = heldVideo else { return }
+        if video.isStillPlaying { panelCloses &+= 1 } else { lock(video) }
     }
 
-    /// The cover goes at once: sliding away, it would show the page under it.
-    private func withoutAnimation(_ change: () -> Void) {
+    /// The held video failed or reached its end.
+    var heldVideoStopped: Bool {
+        heldVideo.map { $0.error != nil || $0.hasReachedEndOfFile } ?? false
+    }
+
+    /// Something other than the viewer stopped it: a failure, a call, Siri,
+    /// an alarm or lost headphones. The viewer's own pause changes nothing:
+    /// they are already watching, and the next return judges it.
+    func heldVideoWasStopped() {
+        guard let video = heldVideo, pinGuards(video) else { return }
+        lock(video)
+    }
+
+    /// Asked before anything in the player shows or starts another title.
+    /// True when a PIN let only this one carry on: the session has then ended
+    /// and Who's watching has its place.
+    func locksInsteadOfAnotherTitle(in model: PlayerViewModel) -> Bool {
+        guard pinGuards(model) else { return false }
+        lock(model)
+        return true
+    }
+
+    /// Who's watching first, so the cover uncovers it. The cleanup saves
+    /// progress, closes the window and leaves the player unable to start
+    /// anything.
+    private func lock(_ model: PlayerViewModel) {
+        Self.withoutAnimation { accounts().stopWaitingForVideo() }
+        model.cleanup()
+    }
+
+    /// Covers and sheets go at once: sliding away, they would show the page
+    /// or the titles under or in them.
+    static func withoutAnimation(_ change: () -> Void) {
         var still = Transaction(animation: nil)
         still.disablesAnimations = true
         withTransaction(still, change)
@@ -131,29 +179,40 @@ final class OpenPlayer {
 }
 
 extension PlayerViewModel {
-    /// Playing beyond doubt. False while loading, buffering or seeking, after
-    /// an end or a failure, and while a call or lost headphones hold playback.
-    var isCertainlyPlaying: Bool {
-        !isDisposed && isPlaying && !vividPlaybackController.isPaused && isVividLoadEstablished
-            && !isLoading && !isBuffering && !isNextUpTransitioning
-            && !hasReachedEndOfFile && error == nil && !VividPlaybackHold.shared.isHeld
+    /// Playing for a PIN: the load that started is the one open, with play
+    /// asked for and nothing holding, ending, failing or replacing it. A
+    /// rebuffer or a seek landing is still playing. Anything in doubt isn't.
+    var isStillPlaying: Bool {
+        let controller = vividPlaybackController!
+        guard !isDisposed, isVividLoadEstablished, startedVividLoadEpoch == activeVividLoadEpoch,
+              !freshLoadOwnsFailureHandling, protocolV3ReplanTask == nil, !mediaServicesRebuildPending,
+              !hasReachedEndOfFile, error == nil, !showNextUpScreen, !isNextUpTransitioning,
+              !VividPlaybackHold.shared.isHeld else { return false }
+        // An AirPlay receiver's own remote plays and pauses without changing
+        // the intent. Leaving with Background Playback off can pause the
+        // engine alone, so the intent isn't enough either.
+        return (controller.isAirPlayHandOffEngaged || controller.shouldPlayWhenReady)
+            && (!controller.isPaused || controller.isSeeking)
     }
 }
 
 /// The root's watch on Who's watching while it shows or is due: availability
-/// checks pause, and a profile with a PIN stops waiting once its video ends,
-/// fails, changes or is interrupted.
+/// checks pause, and a video a PIN let carry on is judged again when it stops
+/// or the PIN itself changes.
 struct PendingSelectionModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onChange(of: TVSavedAccountStore.shared.selectionIsPending) { _, pending in
                 if pending { AvailabilityNotifications.shared.pause() }
             }
-            .onChange(of: OpenPlayer.shared.heldVideo) { old, new in
-                OpenPlayer.shared.heldVideoChanged(from: old, to: new)
+            .onChange(of: OpenPlayer.shared.heldVideoStopped) { _, stopped in
+                if stopped { OpenPlayer.shared.heldVideoWasStopped() }
+            }
+            .onChange(of: OpenPlayer.shared.heldVideoHasPIN) { old, new in
+                OpenPlayer.shared.heldVideoPINChanged(from: old, to: new)
             }
             .onReceive(NotificationCenter.default.publisher(for: VividPlaybackHold.holdBeganNotification)) { _ in
-                OpenPlayer.shared.playbackHoldBegan()
+                OpenPlayer.shared.heldVideoWasStopped()
             }
     }
 }

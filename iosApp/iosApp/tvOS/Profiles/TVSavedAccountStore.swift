@@ -532,38 +532,39 @@ final class TVSavedAccountStore {
     }
 
     #if os(iOS)
-    /// As above, with a video open. One that is certainly playing carries on,
+    /// As above, with a video open. One that is still playing carries on,
     /// and so does any other on a profile without a Vivid PIN. Who's watching
     /// then waits for the player to close, or shows at once when the video is
     /// only in the Picture in Picture window. While it waits, every return
     /// checks again, however short the time away.
-    func enteredForeground(video: ReturningVideo?) {
+    @discardableResult
+    func enteredForeground(video: ReturningVideo?) -> ReturnOutcome {
         guard let video else {
             // The video it waited for is gone, however it went.
             let waited = selectorWaitsForVideo
             enteredForeground()
             if waited, !showsSelector { askWhoIsWatching() }
             selectorKeepsVideo = false
-            return
+            return .unchanged
         }
         let left = defaults.string(forKey: backgroundedAtKey) != nil
         let asks = timeAwayAsksAgain
         defaults.removeObject(forKey: backgroundedAtKey)
-        guard left else { return }
+        guard left, asks || selectionIsPending else { return .unchanged }
         let carriesOn = video.isStillPlaying || !activeProfileMayHavePIN
         if showsSelector {
-            let keepsVideo = selectorKeepsVideo && carriesOn
+            // Shown for another reason, with nothing due, it judges no video.
+            guard asks || selectorKeepsVideo else { return .unchanged }
             if asks { askWhoIsWatching() }
-            selectorKeepsVideo = keepsVideo
-        } else if asks || selectorWaitsForVideo {
-            if carriesOn, video.isOnScreen {
-                unlockedID = nil
-                selectorWaitsForVideo = true
-            } else {
-                askWhoIsWatching()
-                selectorKeepsVideo = carriesOn
-            }
+            selectorKeepsVideo = carriesOn
+        } else if carriesOn, video.isOnScreen {
+            unlockedID = nil
+            selectorWaitsForVideo = true
+        } else {
+            askWhoIsWatching()
+            selectorKeepsVideo = carriesOn
         }
+        return carriesOn ? .carriesOn : .refused
     }
 
     /// Whether the active profile has a Vivid PIN, or might: one that can't

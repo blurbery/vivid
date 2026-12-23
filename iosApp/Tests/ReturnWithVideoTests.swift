@@ -104,10 +104,6 @@ final class ReturnWithVideoTests: XCTestCase {
         XCTAssertTrue(paused.showsSelector)
         XCTAssertFalse(paused.selectorKeepsVideo)
 
-        // Pressing Play in the window later doesn't earn it a way back.
-        comeBack(to: paused, afterMinutes: 16, video: playingInWindow)
-        XCTAssertFalse(paused.selectorKeepsVideo)
-
         let stopped = try makeStore(pin: true)
         comeBack(to: stopped, afterMinutes: 16, video: playingInWindow)
         comeBack(to: stopped, afterMinutes: 1, video: pausedInWindow)
@@ -174,61 +170,188 @@ final class ReturnWithVideoTests: XCTestCase {
         XCTAssertFalse(store.selectionIsPending)
     }
 
-    func testAPINStopsWaitingWhenItsVideoEndsFailsOrChanges() throws {
-        let endings: [@MainActor (PlayerViewModel) -> Void] = [
-            { $0.hasReachedEndOfFile = true },
-            { $0.error = "failed" },
+    // MARK: A PIN and other titles
+
+    func testAPINLocksWhenItsVideoFailsOrIsInterrupted() throws {
+        for pin in [false, true] {
+            for inWindow in [false, true] {
+                let scene = try makeScene(pin: pin, inWindow: inWindow)
+                // The person already watching pauses.
+                scene.player.vividPlaybackController.pause()
+                XCTAssertFalse(scene.open.heldVideoStopped)
+                XCTAssertFalse(scene.player.isDisposed)
+
+                scene.player.error = "failed"
+                XCTAssertTrue(scene.open.heldVideoStopped)
+                scene.open.heldVideoWasStopped()
+                assertLocked(pin, scene)
+            }
+        }
+    }
+
+    /// The window has no cover to take away, so only ending its session stops
+    /// it accepting Play or going on to the next episode.
+    func testTheEndOfAnEpisodeStartsNoSuccessorForAPIN() throws {
+        for pin in [false, true] {
+            for inWindow in [false, true] {
+                let scene = try makeScene(pin: pin, inWindow: inWindow, position: PlayerPolishFixture.duration)
+                scene.player.handleEndOfFile()
+
+                XCTAssertEqual(scene.player.showNextUpScreen, !pin)
+                XCTAssertNil(scene.starts.first, "nothing loads by itself at once")
+                assertLocked(pin, scene)
+                let entries = scene.player.testRecorder?.entries ?? []
+                XCTAssertTrue(entries.contains {
+                    if case .progressReport(_, let completed) = $0 { return completed == PlayerPolishFixture.contentId }
+                    return false
+                }, "the finished episode is recorded before the session ends")
+            }
+        }
+    }
+
+    func testAnotherTitleLocksInsteadOfStarting() throws {
+        let routes: [@MainActor (PlayerViewModel) -> Void] = [
+            { $0.playNextEpisode(startOrigin: .automatic) },
+            { $0.playNextEpisodeNow() },
+            { $0.prismLoad(contentId: "group-next", fileId: nil, position: nil) },
         ]
         for pin in [false, true] {
-            for end in endings {
-                let store = try makeStore(pin: pin)
-                let open = OpenPlayer(accounts: { store })
-                let player = try PlayerPolishFixture.make(in: self).model
-                open.arrived(player)
-                comeBack(to: store, afterMinutes: 16, video: playing)
-                let before = try XCTUnwrap(open.heldVideo)
-
-                // The person already watching pauses.
-                player.isPlaying = false
-                XCTAssertEqual(open.heldVideo, before)
-
-                end(player)
-                open.heldVideoChanged(from: before, to: open.heldVideo)
-                XCTAssertEqual(store.showsSelector, pin)
+            for inWindow in [false, true] {
+                for route in routes {
+                    let scene = try makeScene(pin: pin, inWindow: inWindow)
+                    route(scene.player)
+                    XCTAssertEqual(scene.starts.count, pin ? 0 : 1)
+                    assertLocked(pin, scene)
+                }
             }
-            let store = try makeStore(pin: pin)
-            let open = OpenPlayer(accounts: { store })
-            let player = try PlayerPolishFixture.make(in: self).model
-            open.arrived(player)
-            comeBack(to: store, afterMinutes: 16, video: playing)
-            let now = try XCTUnwrap(open.heldVideo)
-            let next = OpenPlayer.HeldVideo(player: now.player, contentID: "next", hasStopped: false)
-            open.heldVideoChanged(from: now, to: next)
-            XCTAssertEqual(store.showsSelector, pin, "Next Up is another video")
         }
     }
 
-    func testAnInterruptionLocksAPIN() throws {
+    func testReloadingTheSameTitleIsNotAnotherOne() throws {
+        let scene = try makeScene(pin: true)
+        scene.player.beginFreshLoad(request: try XCTUnwrap(scene.player.lastLoadRequest), progressPosition: nil)
+        XCTAssertEqual(scene.starts.count, 1)
+        XCTAssertFalse(scene.player.isDisposed)
+    }
+
+    func testAQueueChoiceLocksAPIN() throws {
+        let scene = try makeScene(pin: true)
+        scene.player.playQueuedItem(PlaybackQueueEntry(contentId: "queued", title: "Queued"))
+        XCTAssertTrue(scene.starts.isEmpty)
+        assertLocked(true, scene)
+    }
+
+    func testNextUpNeverOpensForAPIN() throws {
+        let scene = try makeScene(pin: true)
+        scene.player.beginNextUpPostroll(videoEnded: false, source: .automatic)
+        XCTAssertFalse(scene.player.showNextUpScreen)
+        assertLocked(true, scene)
+
+        let window = try makeScene(pin: true, inWindow: true)
+        window.player.beginNextUpPostroll(videoEnded: false, source: .automatic)
+        XCTAssertFalse(window.player.showNextUpScreen)
+        XCTAssertFalse(window.player.isDisposed, "no screen to prompt on, so it plays to its end")
+    }
+
+    func testNothingLocksWhenNothingIsDue() throws {
+        let scene = try makeScene(pin: true, due: false)
+        XCTAssertFalse(scene.player.locksInsteadOfAnotherTitle())
+        scene.open.heldVideoWasStopped()
+        XCTAssertFalse(scene.player.isDisposed)
+        XCTAssertFalse(scene.store.selectionIsPending)
+    }
+
+    // MARK: Coming back through the player
+
+    func testComingBackEndsAVideoAPINRefuses() throws {
+        for inWindow in [false, true] {
+            for pin in [false, true] {
+                let scene = try makeScene(pin: pin, inWindow: inWindow, due: false)
+                scene.player.vividPlaybackController.pause()
+                scene.player.vividEngine.state = .paused
+                noteAway(scene.store, minutes: 16)
+                scene.open.cameToForeground()
+                XCTAssertEqual(scene.player.isDisposed, pin, "a paused window can't accept Play again")
+                XCTAssertEqual(scene.store.showsSelector, pin || inWindow)
+                XCTAssertEqual(scene.open.panelCloses, 0)
+            }
+        }
+    }
+
+    func testPanelsCloseOnlyForAPIN() throws {
         for pin in [false, true] {
-            let store = try makeStore(pin: pin)
-            let open = OpenPlayer(accounts: { store })
-            let player = try PlayerPolishFixture.make(in: self).model
-            open.playbackHoldBegan()
-            open.arrived(player)
-            open.playbackHoldBegan()
-            XCTAssertFalse(store.selectionIsPending, "nothing is due")
-            comeBack(to: store, afterMinutes: 16, video: playing)
-            open.playbackHoldBegan()
-            XCTAssertEqual(store.showsSelector, pin)
+            let scene = try makeScene(pin: pin, due: false)
+            noteAway(scene.store, minutes: 16)
+            scene.open.cameToForeground()
+            XCTAssertTrue(scene.store.selectorWaitsForVideo)
+            XCTAssertEqual(scene.open.panelCloses, pin ? 1 : 0)
+            // Control Centre isn't a return.
+            scene.open.cameToForeground()
+            XCTAssertEqual(scene.open.panelCloses, pin ? 1 : 0)
         }
     }
 
-    func testDoubtfulPlaybackIsNotCertainlyPlaying() throws {
+    func testAPINFromICloudJudgesTheOpenVideoAgain() throws {
+        for playing in [false, true] {
+            let scene = try makeScene(pin: false)
+            if !playing {
+                scene.player.vividPlaybackController.pause()
+                scene.player.vividEngine.state = .paused
+            }
+            let before = scene.open.heldVideoHasPIN
+            XCTAssertEqual(before, false)
+            XCTAssertTrue(scene.keychain.set("{}", for: SharedStorage.savedProfilePINAccount(for: "profile-0")))
+            XCTAssertEqual(scene.open.heldVideoHasPIN, true)
+            scene.open.heldVideoPINChanged(from: before, to: true)
+            assertLocked(!playing, scene)
+            XCTAssertEqual(scene.open.panelCloses, playing ? 1 : 0)
+        }
+    }
+
+    // MARK: Still playing
+
+    func testARebufferOrASeekIsStillPlaying() throws {
+        let player = try makePlayingModel()
+        XCTAssertTrue(player.isStillPlaying)
+        player.isBuffering = true
+        player.isLoading = true
+        XCTAssertTrue(player.isStillPlaying, "a rebuffer")
+        player.isBuffering = false
+        player.isLoading = false
+        player.isScrubbing = true
+        XCTAssertTrue(player.isStillPlaying, "a scrub")
+    }
+
+    func testAnythingInDoubtIsNotStillPlaying() throws {
+        let doubts: [(String, @MainActor (PlayerViewModel) -> Void)] = [
+            ("paused by the viewer", { $0.vividPlaybackController.pause() }),
+            ("engine paused alone", { $0.vividEngine.state = .paused }),
+            ("not started", { $0.startedVividLoadEpoch = nil }),
+            ("still opening", { $0.establishedVividLoadEpoch = nil }),
+            ("being replaced", { $0.freshLoadOwnsFailureHandling = true }),
+            ("ended", { $0.hasReachedEndOfFile = true }),
+            ("failed", { $0.error = "failed" }),
+            ("Next Up showing", { $0.showNextUpScreen = true }),
+            ("held", { _ in VividPlaybackHold.shared.holdUntilPlay() }),
+        ]
+        defer { VividPlaybackHold.shared.resetForTesting() }
+        for (what, change) in doubts {
+            let player = try makePlayingModel()
+            change(player)
+            XCTAssertFalse(player.isStillPlaying, what)
+            player.freshLoadOwnsFailureHandling = false
+        }
+    }
+
+    // MARK: Prism
+
+    func testAWaitingInvitationOutlivesThePlayer() throws {
+        let center = PrismCenter.shared
         let player = try PlayerPolishFixture.make(in: self).model
-        // The view model still says playing, but its engine isn't.
-        player.isPlaying = true
-        XCTAssertTrue(player.vividPlaybackController.isPaused)
-        XCTAssertFalse(player.isCertainlyPlaying)
+        defer { center.debugInvitationWaits(false, player: nil) }
+        center.debugInvitationWaits(true, player: player)
+        center.playerClosed(player)
+        XCTAssertEqual(center.phase, .joining, "it waits for a profile to be chosen")
     }
 
     // MARK: Links
@@ -267,8 +390,63 @@ final class ReturnWithVideoTests: XCTestCase {
 
     // MARK: Fixture
 
+    /// A playing episode with another after it, open as Vivid came back.
+    private final class Scene {
+        let store: TVSavedAccountStore
+        let open: OpenPlayer
+        let player: PlayerViewModel
+        let keychain: SharedKeychain
+        var starts: [String] = []
+
+        init(store: TVSavedAccountStore, open: OpenPlayer, player: PlayerViewModel, keychain: SharedKeychain) {
+            self.store = store
+            self.open = open
+            self.player = player
+            self.keychain = keychain
+        }
+    }
+
+    private func makePlayingModel(position: Double = 1_200) throws -> PlayerViewModel {
+        VividPlaybackHold.shared.resetForTesting()
+        let player = try PlayerPolishFixture.make(in: self, position: position).model
+        player.vividEngine.state = .playing
+        return player
+    }
+
+    private func makeScene(pin: Bool, inWindow: Bool = false, position: Double = 1_200, due: Bool = true) throws -> Scene {
+        let store = try makeStore(pin: pin)
+        let player = try makePlayingModel(position: position)
+        let open = OpenPlayer(accounts: { store }, window: { [weak player] in inWindow ? player : nil })
+        player.openPlayer = open
+        player.isPlayerPresentationVisible = !inWindow
+        if !inWindow { open.arrived(player) }
+        let scene = Scene(store: store, open: open, player: player,
+                          keychain: try XCTUnwrap(keychains[ObjectIdentifier(store)]))
+        player.debugFreshLoadInterceptor = { [weak scene] request, _ in
+            scene?.starts.append(request.contentId)
+            return true
+        }
+        if due {
+            comeBack(to: store, afterMinutes: 16, video: inWindow ? playingInWindow : playing)
+            XCTAssertTrue(inWindow ? store.selectorKeepsVideo : store.selectorWaitsForVideo)
+        }
+        return scene
+    }
+
+    /// Locked: the session has ended and only Who's watching is left.
+    private func assertLocked(_ locked: Bool, _ scene: Scene, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(scene.player.isDisposed, locked, file: file, line: line)
+        if locked {
+            XCTAssertTrue(scene.store.showsSelector, file: file, line: line)
+            XCTAssertFalse(scene.store.selectorKeepsVideo, file: file, line: line)
+        } else {
+            XCTAssertTrue(scene.store.selectorWaitsForVideo || scene.store.selectorKeepsVideo, file: file, line: line)
+        }
+    }
+
     private static let backgroundedAtKey = "vivid.accounts.backgroundedAt"
     private var defaults: [ObjectIdentifier: SharedDefaults] = [:]
+    private var keychains: [ObjectIdentifier: SharedKeychain] = [:]
 
     private func noteAway(_ store: TVSavedAccountStore, minutes: Double) {
         defaults[ObjectIdentifier(store)]?.set(String(Date().timeIntervalSince1970 - minutes * 60),
@@ -304,12 +482,10 @@ final class ReturnWithVideoTests: XCTestCase {
         if active { shared.set("profile-0", forKey: SharedStorage.activeSavedAccountKey) }
         var collaborators = TVSavedAccountStore.Collaborators.live
         collaborators.resetLaunchBehavior = {}
-        let store = TVSavedAccountStore(
-            defaults: shared,
-            keychain: SharedKeychain(service: service, accessGroup: nil, usesUserIndependentKeychain: false,
-                                     allowsAppLocalFallback: false),
-            collaborators: collaborators
-        )
+        let keychain = SharedKeychain(service: service, accessGroup: nil, usesUserIndependentKeychain: false,
+                                      allowsAppLocalFallback: false)
+        let store = TVSavedAccountStore(defaults: shared, keychain: keychain, collaborators: collaborators)
+        keychains[ObjectIdentifier(store)] = keychain
         defaults[ObjectIdentifier(store)] = shared
         return store
     }
