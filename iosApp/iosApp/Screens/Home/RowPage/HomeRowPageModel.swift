@@ -228,6 +228,9 @@ final class HomeRowPageModel {
     /// Counts the times a refresh replaced the list, however it was started,
     /// queued behind a page or not, so a page can reset what it kept.
     private(set) var replacements = 0
+    /// Whether a refresh is running. Still true just after a replacement when
+    /// another refresh was waiting for it.
+    @ObservationIgnored private(set) var isReplacing = false
 
     @ObservationIgnored private var offset = 0
     @ObservationIgnored private var snapshot: String?
@@ -281,24 +284,26 @@ final class HomeRowPageModel {
         _ = await run(replacing: false)
     }
 
+    /// Starts the list over from its first page, as pull to refresh does.
     /// True when the page now shows what the server sent: false when the
     /// request failed, was dropped, or waits behind another one.
     @discardableResult
     func refresh() async -> Bool {
-        await run(replacing: true)
+        reloadThrough = nil
+        return await run(replacing: true)
     }
 
     /// A changed list can move every later offset. Rebuild the loaded range
     /// from zero and publish it together so a late failure keeps the old grid.
     func refreshLoadedPages() async {
         // Nothing came from the server yet, or it can't page this row, so
-        // the row's own cards stay.
-        guard offset > 0 else {
+        // the row's own cards stay. A list the server emptied can fill again.
+        guard offset > 0 || replacements > 0 else {
             if isLoading { editedDuringFirstLoad = true }
             return
         }
         reloadThrough = offset
-        await refresh()
+        _ = await run(replacing: true)
     }
 
     /// Asks again for whatever failed last.
@@ -306,7 +311,8 @@ final class HomeRowPageModel {
     @discardableResult
     func retry() async -> Bool {
         if failedRefresh || offset == 0 {
-            return await refresh()
+            // As much of the list as the refresh that failed.
+            return await run(replacing: true)
         }
         error = nil
         await loadMore()
@@ -342,7 +348,7 @@ final class HomeRowPageModel {
         // on its own, where `read` still checks the server and profile.
         if refreshPending, Task.isCancelled {
             refreshPending = false
-            Task { [weak self] in await self?.refresh() }
+            Task { [weak self] in await self?.run(replacing: true) }
         }
         return committed
     }
@@ -350,7 +356,11 @@ final class HomeRowPageModel {
     private func read(replacing: Bool) async -> Bool {
         guard !isLoading, !Task.isCancelled, isCurrent() else { return false }
         isLoading = true
-        defer { isLoading = false }
+        isReplacing = replacing
+        defer {
+            isLoading = false
+            isReplacing = false
+        }
         do {
             var start = replacing ? 0 : offset
             var cursor = replacing ? nil : snapshot

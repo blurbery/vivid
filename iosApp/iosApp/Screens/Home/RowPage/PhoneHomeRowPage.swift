@@ -59,7 +59,7 @@ struct PhoneHomeRowPage: View {
             .onReceive(NotificationCenter.default.publisher(for: .homeSectionsShouldRefresh)) { _ in
                 // Progress and dismissals can change which episode belongs here.
                 // A poster's menu updates its tick without losing the scrolled page.
-                if cards.usesStills { Task { await refresh() } }
+                if cards.usesStills { Task { await reloadLoadedPages() } }
             }
         } else if let error = model.error {
             ErrorView(state: error) { Task { await retry() } }
@@ -152,6 +152,15 @@ struct PhoneHomeRowPage: View {
         loadedFirstPage = !Task.isCancelled && model.error == nil
     }
 
+    /// Playback and other changes keep the pages already loaded, so the
+    /// viewer keeps their place. Only pull to refresh starts over.
+    private func reloadLoadedPages() async {
+        // The first page never arrived, so there is nothing to keep.
+        guard model.replacements > 0 || model.error == nil else { return await refresh() }
+        await model.refreshLoadedPages()
+        if !Task.isCancelled, model.replacements > 0, model.error == nil { loadedFirstPage = true }
+    }
+
     private func retry() async {
         await model.retry()
         if !Task.isCancelled, model.error == nil { loadedFirstPage = true }
@@ -209,11 +218,17 @@ private struct PhoneHomeRowPaging: ViewModifier {
     }
 
     /// Check the last six again when the server replaces the seed cards, even
-    /// if the visible cards stayed the same.
-    private var nextPageAfter: String? {
+    /// if the visible cards stayed the same. A refresh drops a page asked for
+    /// while it ran, so a replaced list asks again even with the same last card.
+    private var nextPageAfter: NextPage? {
         guard loadedFirstPage, model.hasMore, model.error == nil,
               model.items.suffix(6).contains(where: { visibleIDs.contains($0.contentId) }) else { return nil }
-        return model.items.last?.contentId
+        return NextPage(lastID: model.items.last?.contentId, replacements: model.replacements)
+    }
+
+    private struct NextPage: Equatable {
+        let lastID: String?
+        let replacements: Int
     }
 }
 #endif

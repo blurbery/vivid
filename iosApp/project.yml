@@ -154,6 +154,8 @@ targets:
       # Emby and Jellyfin artwork widths, which Apple TV leaves as they are.
       - path: Tests/ServerArtworkSizingTests.swift
       - path: Tests/HomeRowPageTests.swift
+      # See All's reload after playback is shared with iPhone and iPad.
+      - path: Tests/SeeAllKeepsPlaceTests.swift
       - path: Tests/StudioLibraryDatabaseTests.swift
       - path: Tests/ProviderWatchlistSyncTests.swift
       # Emby and Jellyfin watchlists too long for one address.

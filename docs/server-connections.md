@@ -701,6 +701,10 @@ If a request fails, the page keeps the cards it already shows.
 Page requests leave Home and its saved rows alone.
 On Apple TV, returning from a detail page keeps the loaded list unless a watched, favourite or watchlist change succeeded.
 After a change, See All reloads the pages from the start so shifted titles are included and keeps focus on the selected card or a nearby title.
+On iPhone, iPad and Apple TV, a Continue Watching or Next Up page also reloads every page it had loaded after playback, so a long list keeps the viewer's place.
+On iPhone and iPad it does the same whenever Home is asked to refresh, such as after a Home layout edit or an iCloud change.
+The list on screen is replaced only once all of those pages have arrived; if one fails, the list stays and Try Again asks for them all again.
+On iPhone and iPad, pull to refresh still starts over from the first page.
 
 [Saved library rows](#saved-library-rows) use the same library, filters and sort order as Home.
 [Silo](cores/silo.md) resolves its own sections by ID.
