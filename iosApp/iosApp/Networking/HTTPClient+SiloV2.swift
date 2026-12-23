@@ -98,7 +98,7 @@ extension HTTPClient {
         } else {
             nil
         }
-        let sessionKey = (body["session_id"] as? String ?? pathSessionID).map { authority.absoluteString + "|" + $0 }
+        let sessionKey = body["session_id"] as? String ?? pathSessionID
         var installation = sessionKey.flatMap { siloPlaybackSessions[$0]?.installation } ?? siloPlaybackInstallations[authority]
         if installation == nil {
             var capability = mapped
@@ -257,8 +257,7 @@ extension HTTPClient {
         if let sessionID = object["session_id"] as? String,
            let body = mapped.httpBody.flatMap({ try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }),
            let installation = body["installation_id"] as? String {
-            let key = authority.absoluteString + "|" + sessionID
-            if siloPlaybackSessions[key] == nil { siloPlaybackSessions[key] = (installation, 0) }
+            if siloPlaybackSessions[sessionID] == nil { siloPlaybackSessions[sessionID] = (installation, 0) }
         }
     }
 }

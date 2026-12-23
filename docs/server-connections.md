@@ -399,6 +399,7 @@ At launch and on returning from the background it also checks the other saved se
 Each address gets five seconds in all, however many requests checking it takes, and a Silo address that can't be reached at all isn't asked twice.
 Checks of the server in use run one at a time, and one asked for while another runs follows straight after it.
 Moving pauses requests briefly and cancels any still in flight, as switching servers does, but keeps every cache, because it's the same server.
+A Silo playback session that carries on at the new address also keeps its progress count, so Silo goes on saving the position.
 Removing the address in use moves requests to the main address at once, then to whichever address answers.
 A server with only its main address is never checked, so it behaves exactly as before.
 
@@ -1524,6 +1525,8 @@ Older Silo requests retain their v1 routes, including `/api/v1/auth/setup`, `/ap
 Emby continues through its separate adapter.
 
 Native v2 playback uses the server's installation identity and sequenced progress contract.
+Silo saves nothing from a progress report numbered lower than the last one it accepted for that session, so each session's count carries over when requests move to another of the server's addresses, and is dropped when the account, profile or server changes or on sign-out.
+A report cancelled by such a move isn't sent again: the next one carries the current position under the next number, so an older position can't replace a newer seek.
 Its session-scoped stream references are retained, while account credentials remain request headers.
 An AirPlay video receiver can't send headers, so on iPhone and iPad Vivid starts a separate native v2 playback attempt for it without header-authenticated media and hands it a URL carrying the `st` reference, never the account token; Jellyfin and Emby receiver URLs carry the account's access token instead (see [AirPlay video](playback/architecture.md#airplay-video)).
 Vivid asks for proxy media origins (`authorized_media_origins_v1`) on its own playback starts when the server advertises them, on native v2 as on v1, except for an AirPlay receiver attempt and on a server whose proxy already failed on this device (see below).

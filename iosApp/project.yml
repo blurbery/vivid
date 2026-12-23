@@ -374,6 +374,8 @@ targets:
       # plain HTTP redirect guard.
       - path: Tests/ServerAddressCandidatesTests.swift
       - path: Tests/ServerAlternateAddressTests.swift
+      # Silo progress keeps saving after a move to another address.
+      - path: Tests/SiloProgressAddressChangeTests.swift
       # Server registry isolation: saves on main, snapshots and their saved
       # starting state.
       - path: Tests/ServerRegistryIsolationTests.swift
