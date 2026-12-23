@@ -91,10 +91,15 @@ struct TVArrowClickFilter {
     private var presses: [Press] = []
     /// The last move counted with no press behind it.
     private var loneMove: (sign: Int, time: TimeInterval)?
+    /// The last move dropped as a released press's late one.
+    private var droppedMove: (sign: Int, time: TimeInterval)?
 
     /// An arrow went down at `time`, the button's own time rather than now.
-    /// `sign` is -1 for Left and 1 for Right throughout.
-    mutating func pressBegan(sign: Int, at time: TimeInterval) {
+    /// `sign` is -1 for Left and 1 for Right throughout. Returns whether to
+    /// step now: a move already dropped was made after this button went down,
+    /// so it was this press's and not the one before's.
+    @discardableResult
+    mutating func pressBegan(sign: Int, at time: TimeInterval) -> Bool {
         // One press per arrow can be down; a release that never came is lost.
         presses.removeAll { $0.sign == sign && $0.releasedAt == nil }
         var press = Press(sign: sign)
@@ -104,7 +109,14 @@ struct TVArrowClickFilter {
             press.hasMove = true
         }
         loneMove = nil
+        let reclaims = droppedMove.map { $0.sign == sign && $0.time >= time } ?? false
+        droppedMove = nil
+        if reclaims {
+            press.counted = true
+            press.hasMove = true
+        }
         presses.append(press)
+        return reclaims
     }
 
     mutating func pressEnded(sign: Int, at now: TimeInterval) {
@@ -126,7 +138,10 @@ struct TVArrowClickFilter {
             return true
         }
         if report == .move { presses[index].hasMove = true }
-        guard !presses[index].counted else { return false }
+        guard !presses[index].counted else {
+            if report == .move, presses[index].releasedAt != nil { droppedMove = (sign, now) }
+            return false
+        }
         presses[index].counted = true
         return true
     }
@@ -495,7 +510,9 @@ struct TVPlayerScrubber: View {
 
     private func sideArrowWentDown(_ arrow: TVPressCaptureView.ArrowDirection, at time: TimeInterval) {
         guard let sign = Self.sideSign(of: arrow) else { return }
-        arrowClicks.pressBegan(sign: sign, at: time)
+        if arrowClicks.pressBegan(sign: sign, at: time), isSelecting {
+            movePreview(by: Self.selectionStep(sign: sign))
+        }
     }
 
     private func sideArrowCameUp(_ arrow: TVPressCaptureView.ArrowDirection, cancelled: Bool) {

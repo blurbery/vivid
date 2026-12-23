@@ -73,7 +73,10 @@ func clicks(_ events: [Remote]) -> Double {
     }
     for event in events {
         switch event {
-        case .down(let sign, let time): filter.pressBegan(sign: sign, at: 100 + time)
+        case .down(let sign, let time):
+            if filter.pressBegan(sign: sign, at: 100 + time) {
+                moved += sign < 0 ? -TVTimelineScrubMath.backwardStep : TVTimelineScrubMath.forwardStep
+            }
         case .up(let sign, let time): filter.pressEnded(sign: sign, at: 100 + time)
         case .cancel(let sign): filter.pressCancelled(sign: sign)
         case .hold: filter = TVArrowClickFilter()
@@ -104,6 +107,11 @@ precondition(clicks(moveOnly(1, 0) + tapOnly(1, 0.25)) == 60, "Two clicks 250 ms
 precondition(clicks([.down(1, 0), .move(1, 0), .up(1, 0.5), .tap(1, 0.5)]) == 30, "Reports 500 ms apart are still one click")
 precondition(clicks(tapOnly(1, 0) + [.move(1, 0.6)]) == 30, "A move 500 ms after release doesn't count again")
 precondition(clicks([.move(1, 0.001), .down(1, 0), .up(1, 0.1), .tap(1, 0.1)]) == 30, "A move heard just before its own press is still one click")
+// A press whose move is heard before its button, after a click heard as a tap.
+for ending in [[Remote.up(1, 0.3)], [.up(1, 0.3), .tap(1, 0.3)], [.move(1, 0.22), .up(1, 0.3), .tap(1, 0.3)]] {
+    precondition(clicks(tapOnly(1, 0) + [.move(1, 0.201), .down(1, 0.2)] + ending) == 60, "A move heard before its button still counts after a tap")
+}
+precondition(clicks(tapOnly(1, 0) + [.move(1, 0.15), .down(1, 0.2), .up(1, 0.3), .tap(1, 0.3)]) == 60, "A late move from before the button went down isn't reclaimed")
 precondition(clicks(tapOnly(1, 0) + [.down(1, 0.2), .move(1, 0.21), .up(1, 0.3), .tap(1, 0.3)]) == 60, "A late move during the next click doesn't swallow it")
 precondition(clicks(tapOnly(1, 0) + [.down(1, 0.2), .move(1, 0.21), .move(1, 0.22), .up(1, 0.3), .tap(1, 0.3)]) == 60, "Nor does it add to it")
 precondition(clicks(tapOnly(1, 0) + tapOnly(1, 0.15) + [.move(1, 0.4), .move(1, 0.41)]) == 60, "Two late moves for two clicks add nothing")

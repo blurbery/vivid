@@ -526,6 +526,12 @@ extension PlayerViewModel {
                 vividPlaybackController.playAfterMediaServicesRebuild(origin: start)
             }
             reloadsPlayback = commitSeek(to: target, source: "chosenTimePlay", scrubResume: start)
+            // Seeking can give up a handoff still arriving, which retires
+            // this player: it mustn't play on from the old place.
+            if handoffRetired {
+                cancelScrub()
+                return true
+            }
         } else {
             // As with Select, a time that never moved isn't seeked to.
             cancelScrub()
