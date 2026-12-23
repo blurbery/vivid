@@ -1520,6 +1520,9 @@ final class CalendarStore {
                 series[id]?.episodes.removeAll { $0.airsAt == nil }
                 series[id]?.refreshAfter = .distantPast
             }
+            // With nothing left, the widget waits for the new look-up rather
+            // than saying nothing is coming.
+            if series.values.allSatisfy(\.episodes.isEmpty) { upcomingLoadedAt = nil }
             trendingSeries = []
             trendingMovies = []
             popularSeries = nil

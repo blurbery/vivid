@@ -87,12 +87,12 @@ final class CalendarGregorianDatesTests: XCTestCase {
     // MARK: Saved by an earlier build
 
     /// `datesAreGregorian` is nil in a file from an earlier build.
-    private func file(datesAreGregorian: Bool?) throws -> Data {
+    private func file(datesAreGregorian: Bool?, timedEpisode: Bool = true) throws -> Data {
         let title = TrendingTitle(tmdbId: 1, kind: .movie, title: "Film", overview: nil, posterURL: nil, day: now)
         var saved = CalendarStore.Saved()
         saved.candidates = [.init(contentId: "a", source: .watchlist)]
         saved.series = ["a": self.saved([
-            .init(season: 1, number: 1, name: nil, day: now, airsAt: now),
+            .init(season: 1, number: 1, name: nil, day: now, airsAt: timedEpisode ? now : nil),
             .init(season: 1, number: 2, name: nil, day: now, airsAt: nil),
         ])]
         saved.trendingSeries = [title]
@@ -120,6 +120,9 @@ final class CalendarGregorianDatesTests: XCTestCase {
             XCTAssertNil(saved.filteredTrendingSavedAt)
             XCTAssertEqual(saved.upcomingLoadedAt, now)
             XCTAssertEqual(saved.datesAreGregorian, true, "Only dropped once")
+            let emptied = CalendarStore.decodeSaved(
+                try file(datesAreGregorian: nil, timedEpisode: false), calendar: Calendar(identifier: identifier))
+            XCTAssertNil(emptied.upcomingLoadedAt, "the widget doesn't take the emptied list as nothing coming")
         }
     }
 
