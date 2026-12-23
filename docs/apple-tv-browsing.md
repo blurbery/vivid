@@ -59,6 +59,7 @@ Keep looking continues a search that paused after a batch, and Start Over repeat
   It cross-fades over 0.8 seconds when the slide changes (at once with Reduce Motion).
   It hides when a slide is pressed and returns as Back starts, fading in over 0.3 seconds while the picture shrinks back into the card; with Reduce Motion, or for a slide with no logo to fly, there is no flight and it stays put.
   Nothing of the spotlight shows until the current card's picture and logo are ready: the card, its text, the blurred artwork and the shading then fade in together over 0.4 seconds, and the countdown pill waits for them, so Home never opens on a block of the slide's colour.
+  A picture or logo that fails its first try counts as ready, so the slide shows its colour or title instead; Vivid keeps trying, and one that arrives later fades in over the same 0.4 seconds.
   The same holds when focus moves to a card that isn't ready yet: the blurred artwork, shading and pill wait with it.
   Home's rows start below the first screen, and Home rests on either the spotlight or the rows, never in between: Down from the spotlight is one focus-driven scroll that carries the spotlight off and puts the first row under the tab bar, and Up from the first row returns to the top.
   Leaving the spotlight is a focus pull, as with a film camera: the picture is held still while the rows rise over it, goes out of focus, and only then fades into the page.

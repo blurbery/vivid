@@ -4,8 +4,9 @@ import Vision
 
 /// A Home spotlight backdrop, cropped so the faces or people in it (or else
 /// its most eye-catching part) stay in view. `onReady` runs once the image is
-/// shown, or once it's clear there won't be one, so the spotlight can reveal
-/// itself either way.
+/// shown, or at the first failed try, so the spotlight can reveal itself
+/// either way. After a passing failure the image is still tried for, and
+/// fades in if it arrives.
 struct TVSpotlightBackdropImage: View {
     let url: String
     let size: CGSize
@@ -16,7 +17,19 @@ struct TVSpotlightBackdropImage: View {
     var onLayout: ((UIImage, CGRect) -> Void)? = nil
     @State private var image: UIImage?
     @State private var subject: CGRect?
+    /// The last load gave up on a failure that may since have passed.
+    @State private var canRetry = false
+    @State private var retryGeneration = 0
+    /// The artwork whose failure `onReady` has reported, until it arrives.
+    @State private var reportedFailure: String?
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    #if os(tvOS)
+    private static let lateFade = Animation.easeOut(duration: TVHomeSpotlightCarousel.arrival)
+    #else
+    private static let lateFade = Animation.easeOut(duration: VividTheme.slowDuration)
+    #endif
 
     /// Read in `body`, so moving to another of the server's addresses
     /// restarts the artwork load.
@@ -25,6 +38,7 @@ struct TVSpotlightBackdropImage: View {
     }
 
     var body: some View {
+        let artwork = "\(url)#\(size)#\(displayScale)#\(ServerRegistry.shared.activeServerRoute)"
         ZStack(alignment: .topLeading) {
             if let image {
                 let crop = TVSpotlightCrop.layout(image: image.size, viewport: size, subject: subject, fillsViewport: fillsViewport)
@@ -37,35 +51,60 @@ struct TVSpotlightBackdropImage: View {
         }
         .frame(width: size.width, height: size.height, alignment: .topLeading)
         .clipped()
-        .task(id: "\(url)#\(size)#\(displayScale)#\(ServerRegistry.shared.activeServerRoute)") {
+        .task(id: "\(artwork)#\(retryGeneration)") {
+            canRetry = false
             guard let imageURL = SiloAPICompatibility.artworkURL(url, relativeTo: artworkBase) else {
                 onReady()
                 return
             }
-            let request = PosterImageCache.displayRequest(
-                url: imageURL,
-                pixelSize: CGSize(width: size.width * displayScale, height: size.height * displayScale)
-            )
+            let pixelSize = CGSize(width: size.width * displayScale, height: size.height * displayScale)
+            let scope = VividCacheScope.artwork
             let loaded: UIImage
-            do { loaded = try await VividImagePipeline.shared.image(for: request) }
-            catch {
-                // The existing background and text are the terminal fallback.
-                if !Task.isCancelled { onReady() }
+            do {
+                loaded = try await VividImagePipeline.shared.recoveredImage(
+                    for: { PosterImageCache.displayRequest(url: imageURL, pixelSize: pixelSize) },
+                    // The existing background and text stand in from here on.
+                    onFirstFailure: { reportFailure(of: artwork) }
+                )
+            } catch {
+                if !Task.isCancelled { canRetry = VividImageRetry.isRecoverable(error) }
                 return
             }
             guard !Task.isCancelled else { return }
             #if os(tvOS)
             let region = await TVHomeMetadataCache.shared.preparedSpotlightSubject(in: loaded, url: imageURL.absoluteString)
             #else
-            let task = Task.detached(priority: .utility) { await TVSpotlightCrop.prepareSubject(in: loaded, key: request.cacheScope + "|" + imageURL.absoluteString) }
+            let task = Task.detached(priority: .utility) { await TVSpotlightCrop.prepareSubject(in: loaded, key: scope + "|" + imageURL.absoluteString) }
             let region = await withTaskCancellationHandler(operation: { await task.value }, onCancel: { task.cancel() })
             #endif
             guard !Task.isCancelled else { return }
-            subject = region
-            image = loaded
+            guard scope == VividCacheScope.artwork else {
+                reportFailure(of: artwork)
+                return
+            }
+            let isLate = reportedFailure == artwork
+            let show = {
+                subject = region
+                image = loaded
+            }
+            if isLate, image == nil, !reduceMotion { withAnimation(Self.lateFade, show) } else { show() }
             onLayout?(loaded, TVSpotlightCrop.layout(image: loaded.size, viewport: size, subject: region, fillsViewport: fillsViewport))
-            onReady()
+            // A late image was already reported, as its first failure.
+            if isLate { reportedFailure = nil } else { onReady() }
         }
+        .onArtworkRetrySignal {
+            guard canRetry else { return }
+            canRetry = false
+            retryGeneration &+= 1
+        }
+        // Back on screen, the load starts again by itself.
+        .onDisappear { canRetry = false }
+    }
+
+    private func reportFailure(of artwork: String) {
+        guard reportedFailure != artwork else { return }
+        reportedFailure = artwork
+        onReady()
     }
 }
 

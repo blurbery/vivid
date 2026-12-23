@@ -463,6 +463,7 @@ A request that gets no reply counts against it, and the second in a row marks th
 The first one asks the server once more straight away (Silo's `/api/v1/health`, or `/System/Info/Public` for Emby and Jellyfin, each given 15 seconds), so a single dropped request doesn't change the state, while a server that is really down fails that check and is marked at once.
 A GET that was sent again and failed both times has already asked twice, so it marks the server unreachable without a further check, unless the server answered another request, or the device's network came back, between the two attempts.
 While the server is unreachable, Home and library pages with cached content show it under the "Can't reach server" pill, Play on iPhone and iPad plays a downloaded copy directly or asks before streaming, and Vivid asks the server again after 3 seconds and then every 15 until it answers.
+When it does, or when the device's network comes back, artwork on screen that failed during the outage is asked for again.
 Only requests from the signed-in account to the address in use count; a sign-in page checking an address, or a request to another saved server, never changes the state.
 
 A GET that gets no reply because the connection dropped or the server's name didn't resolve is sent once more after 200 to 500 milliseconds, before any error shows.

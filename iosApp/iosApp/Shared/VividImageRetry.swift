@@ -49,16 +49,31 @@ enum VividImageRetry {
 
     /// At most four calls, waiting longer before each retry. Only recoverable
     /// failures are retried.
-    static func recover<Value>(operation: () async throws -> Value) async throws -> Value {
+    ///
+    /// The retries start again if the connection came back while the last call
+    /// was failing: a view only answers `vividConnectionReturned` once it shows
+    /// an error, so it would have missed that one. Runs on the caller's actor,
+    /// so a view records the error before it can miss another.
+    static func recover<Value>(
+        isolation: isolated (any Actor)? = #isolation,
+        reconnects: () -> Int = { ConnectionMonitor.reconnectCountSnapshot },
+        delays: [Duration] = recoveryDelays,
+        operation: () async throws -> Value
+    ) async throws -> Value {
         var retries = 0
         while true {
             try Task.checkCancellation()
+            let reconnectsBefore = reconnects()
             do {
                 return try await operation()
             } catch {
                 try Task.checkCancellation()
-                guard retries < recoveryDelays.count, isRecoverable(error) else { throw error }
-                try await Task.sleep(for: recoveryDelays[retries])
+                guard isRecoverable(error) else { throw error }
+                if retries == delays.count {
+                    guard reconnects() != reconnectsBefore else { throw error }
+                    retries = 0
+                }
+                try await Task.sleep(for: delays[retries])
                 retries += 1
             }
         }

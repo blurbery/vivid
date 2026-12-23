@@ -3,6 +3,14 @@ import Network
 import os
 import OSLog
 
+extension Notification.Name {
+    /// Posted on the main thread each time `ConnectionMonitor.isOffline` goes
+    /// from true to false, and never for a reply while already online. A
+    /// notification, not observed state, so the many artwork views on a page
+    /// can act on it without any of them being redrawn.
+    static let vividConnectionReturned = Notification.Name("vivid.connection.returned")
+}
+
 /// The app's connection state: whether the device has a network path, and
 /// whether the server answers, learned from the outcome of every `HTTPClient`
 /// request. Screens use it to tell cached data shown during an outage from a
@@ -68,6 +76,11 @@ final class ConnectionMonitor {
     nonisolated static var isDeviceOnlineSnapshot: Bool { deviceOnlineSnapshot.withLock { $0 } }
     private nonisolated static let deviceOnlineSnapshot = OSAllocatedUnfairLock(initialState: true)
 
+    /// How many times `vividConnectionReturned` has been posted, for code that
+    /// needs to know whether the connection came back during a request.
+    nonisolated static var reconnectCountSnapshot: Int { reconnectCount.withLock { $0 } }
+    private nonisolated static let reconnectCount = OSAllocatedUnfairLock(initialState: 0)
+
     private static let logger = Logger(
         subsystem: Bundle.main.bundleIdentifier ?? "com.vivid.app",
         category: "ConnectionMonitor"
@@ -123,6 +136,7 @@ final class ConnectionMonitor {
     /// settings, whose reply lands back here: reporting every time caused a
     /// settings request every few seconds.
     func noteServerResponded() {
+        let wasOffline = isOffline
         startFailureCountAgain()
         if serverStatus != .reachable {
             Self.logger.info("Server marked reachable")
@@ -131,6 +145,7 @@ final class ConnectionMonitor {
         }
         serverStatus = .reachable
         stopProbing()
+        announceReturn(wasOffline: wasOffline)
     }
 
     /// A request failed with no HTTP response. Callers don't report
@@ -157,6 +172,13 @@ final class ConnectionMonitor {
         startProbing()
         // A server with other addresses may still answer at one of them.
         ServerRouteCoordinator.shared.scheduleActiveServerCheck()
+    }
+
+    /// Call after a change that may have ended an outage.
+    private func announceReturn(wasOffline: Bool) {
+        guard wasOffline, !isOffline else { return }
+        Self.reconnectCount.withLock { $0 &+= 1 }
+        NotificationCenter.default.post(name: .vividConnectionReturned, object: nil)
     }
 
     private func startFailureCountAgain() {
@@ -223,6 +245,7 @@ final class ConnectionMonitor {
         Self.deviceOnlineSnapshot.withLock { $0 = online }
         hasInitialPath = true
         guard online != isDeviceOnline else { return }
+        let wasOffline = isOffline
         isDeviceOnline = online
         pathGeneration &+= 1
         AppHealthMonitor.deviceOnlineChanged(online)
@@ -243,6 +266,7 @@ final class ConnectionMonitor {
             startProbing()
             Task { await self.probeServer() }
         }
+        announceReturn(wasOffline: wasOffline)
     }
 
     /// Moving to another kind of network can change which of a server's

@@ -194,6 +194,14 @@ struct TVHomeSpotlightArtwork: View {
     @State private var reportedReady = false
     @State private var model = TVSpotlightArtworkModel()
     @State private var logo: UIImage?
+    /// The last logo load gave up on a failure that may since have passed.
+    @State private var canRetryLogo = false
+    @State private var logoRetryGeneration = 0
+
+    private struct LogoLoad: Equatable {
+        let url: String?
+        let retryGeneration: Int
+    }
 
     /// The centred card starts 60 points in from the screen edge (the
     /// carousel's margin), so this puts the logo and details on the detail
@@ -415,20 +423,44 @@ struct TVHomeSpotlightArtwork: View {
             if model.backdropURL == nil { artworkReady = true }
             if reportedReady { onReady() }
         }
-        .onDisappear { model.suspend() }
+        .onDisappear {
+            model.suspend()
+            // Back on screen, the logo's load starts again by itself.
+            canRetryLogo = false
+        }
         .onChange(of: artworkReady && logoReady) { _, ready in
             if ready { reportReady() }
         }
-        .task(id: slide.item.logoUrl) {
+        .task(id: LogoLoad(url: slide.item.logoUrl, retryGeneration: logoRetryGeneration)) {
             defer { logoReady = true }
+            canRetryLogo = false
             guard let string = slide.item.logoUrl, let url = URL(string: string) else { return }
-            // Trimmed, so a logo with empty space baked into its image
-            // still sits right on the details line.
-            var request = VividImageRequest(url: url)
-            request.trimsTransparentEdges = true
-            let image = try? await VividImagePipeline.shared.image(for: request)
-            guard !Task.isCancelled else { return }
-            logo = image
+            do {
+                let image = try await VividImagePipeline.shared.recoveredImage(for: {
+                    // Trimmed, so a logo with empty space baked into its image
+                    // still sits right on the details line.
+                    var request = VividImageRequest(url: url)
+                    request.trimsTransparentEdges = true
+                    return request
+                }, onFirstFailure: {
+                    // The title stands in, and the slide doesn't wait longer.
+                    logo = nil
+                    logoReady = true
+                })
+                guard !Task.isCancelled else { return }
+                if logoReady, logo == nil {
+                    withAnimation(.easeOut(duration: TVHomeSpotlightCarousel.arrival)) { logo = image }
+                } else {
+                    logo = image
+                }
+            } catch {
+                if !Task.isCancelled { canRetryLogo = VividImageRetry.isRecoverable(error) }
+            }
+        }
+        .onArtworkRetrySignal {
+            guard canRetryLogo else { return }
+            canRetryLogo = false
+            logoRetryGeneration &+= 1
         }
     }
 

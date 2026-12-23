@@ -748,6 +748,10 @@ The later Add Profile loading presentation in `a584044` had not been installed o
 Spotlight retains its existing crop-before-display sequence, readiness gate, six-second rotation timing and native navigation.
 Shared image transport retries a temporary connection, DNS or timeout failure once, including Silo, and caps each resource transfer at 45 seconds; prefetching keeps only that single retry.
 Images loaded on demand by visible views can try up to three more times, after 2, 5 and 15 seconds, for those transport failures and HTTP 408, 500, 502, 503 and 504.
+Spotlight's picture and logo get the same tries: the slide still counts as ready at the first failure, so its reveal and rotation don't wait, and a picture or logo that arrives later fades in.
+If those tries run out, artwork on screen is asked for again when the app returns to the front or when the connection comes back while it stays open (`ConnectionMonitor` going from offline to online).
+The reconnect only restarts artwork that failed for one of those reasons, and a load already under way isn't started twice.
+An outage of the artwork alone, with the server still answering, doesn't change `ConnectionMonitor`, so that artwork waits for the next foreground or for the view to come back on screen.
 Other HTTP, decoding and cancellation failures are not retried.
 Regression checks cover recovery, persistent failure and cancellation; the subsequent all-poster stall was reproduced even after clearing artwork and Home metadata.
 Spotlight crop preparation now runs serially on a bounded Core Graphics thumbnail with CPU-only Vision requests, avoiding synchronous UIImage preparation alongside artwork decoding.
