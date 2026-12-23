@@ -133,8 +133,12 @@ final class DownloadAudioLanguageTests: XCTestCase {
         let commentaryFirst = [audio(1, "eng", title: "Director's Commentary"), audio(7, "eng", codec: "truehd")]
         let japaneseDefault = [audio(1, "jpn", isDefault: true), audio(3, "eng", codec: "truehd"),
                                audio(5, "eng", title: "Director's Commentary")]
+        // The server's own default can be the commentary.
+        let commentaryDefault = [audio(1, "eng", title: "Director's Commentary"), audio(7, "eng", codec: "truehd", isDefault: true)]
+        let onlyCommentary = [audio(1, "eng", title: "Commentary 1"), audio(7, "eng", title: "Commentary 2")]
         for server in servers {
-            for (streams, serverDefault, wanted) in [(described, 1, 1), (commentaryFirst, 7, 7), (japaneseDefault, 1, 3)] {
+            for (streams, serverDefault, wanted) in [(described, 1, 1), (commentaryFirst, 7, 7), (japaneseDefault, 1, 3),
+                                                     (commentaryDefault, 1, 7), (onlyCommentary, 7, 7)] {
                 let built = try registerOne(episode("one", streams: streams, defaultAudio: serverDefault), on: server,
                                             Preference(settings: "en"))
                 try check(built.entry, on: server, language: "eng", stream: wanted)
