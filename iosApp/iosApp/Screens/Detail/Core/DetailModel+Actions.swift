@@ -228,6 +228,13 @@ extension ItemDetailViewModel {
             // out and get the page from before the write.
             await loadEpisodes(seriesId: seriesId, seasonNumber: waitingSeasonNumber, fallbackSeasonNumber: nil, pooled: false)
         }
+        #if os(tvOS)
+        if !seasonsAwaitingWrite.isEmpty, detail?.contentId == snapshotDetailId, let seriesId = seriesIdInUse {
+            let played = seasonsAwaitingWrite
+            seasonsAwaitingWrite = []
+            await refreshPlayedSeasons(seriesId: seriesId, seasonNumbers: played)
+        }
+        #endif
         return succeeded
     }
 

@@ -24,7 +24,7 @@ struct MobileOfflineChoice: Equatable {
 /// pages, and the play request waiting on an alert.
 @MainActor @Observable
 final class MobileDetailSession {
-    let model = ItemDetailViewModel()
+    let model: ItemDetailViewModel
     // A series may still be fetching its seasons before episode loading begins.
     private var pageLoad: UUID?
     var waitingForEpisodes: Bool { pageLoad != nil || model.isLoadingEpisodes }
@@ -41,17 +41,47 @@ final class MobileDetailSession {
     var nextUpDetail: WatchDetail?
     var isLoadingNextUp = false
 
-    /// The episode chosen on the series page.
-    var selectedEpisodeId: String?
+    /// The episode the series page remembers for Play: the one Continue
+    /// Watching opened, the viewer's own choice, or the one after the last
+    /// episode finished. Nil follows the season's default.
+    private(set) var selectedEpisodeId: String?
     var refreshesWhenPlayerCloses = false
     var pendingOffline: MobileOfflineChoice?
     var pendingUnreachable: MobilePlayRequest?
+
+    private struct EpisodePointer {
+        let episodeId: String
+        let seasonNumber: Int?
+    }
+
+    /// What Play offered when a series' player opened.
+    private struct SeriesStart {
+        let offeredEpisodeId: String?
+        let choiceCount: Int
+        let isShuffle: Bool
+    }
+
+    @ObservationIgnored private var loadedContentId: String?
+    /// Where Play moved on to after an episode finished here.
+    @ObservationIgnored private var continuation: EpisodePointer?
+    /// Play has moved on from the episode Continue Watching opened, so
+    /// loading the page again doesn't go back to it.
+    @ObservationIgnored private var hasMovedOn = false
+    @ObservationIgnored private var seriesStart: SeriesStart?
+    /// Counts the viewer's own episode and season choices. One made after
+    /// Play was pressed is kept when playback ends.
+    @ObservationIgnored private var episodeChoiceCount = 0
 
     /// Counts the viewer's next-episode choices, so a refresh never replaces
     /// one made while it ran.
     @ObservationIgnored private var nextUpChoiceCount = 0
     /// Only the latest next-episode refresh may change the page.
     @ObservationIgnored private var nextUpGeneration = 0
+
+    /// The app makes its own model; tests give it one with a stand-in server.
+    init(model: ItemDetailViewModel? = nil) {
+        self.model = model ?? ItemDetailViewModel()
+    }
 
     // MARK: Loading
 
@@ -70,16 +100,85 @@ final class MobileDetailSession {
         nextUpDetail = nil
         isLoadingNextUp = false
 
-        selectedEpisodeId = resumeContext?.episodeContentId
-        model.initialResumeSeasonNumber = resumeContext?.seasonNumber
-        if let resumeContext, MediaServerProvider.active == .jellyfin {
-            model.jellyfinResumeEpisode = (resumeContext.episodeContentId, resumeContext.seasonNumber)
+        if loadedContentId != contentId {
+            loadedContentId = contentId
+            continuation = nil
+            hasMovedOn = false
+            seriesStart = nil
+        }
+        let opening = hasMovedOn ? continuation : resumeContext.map {
+            EpisodePointer(episodeId: $0.episodeContentId, seasonNumber: $0.seasonNumber)
+        }
+        selectedEpisodeId = opening?.episodeId
+        model.initialResumeSeasonNumber = opening?.seasonNumber
+        if let opening, MediaServerProvider.active == .jellyfin {
+            model.jellyfinResumeEpisode = (opening.episodeId, opening.seasonNumber)
         } else {
             model.jellyfinResumeEpisode = nil
         }
         refreshesWhenPlayerCloses = false
         scrollState.prepare(for: contentId)
         await model.loadDetail(contentId: contentId)
+    }
+
+    /// Reloads the open page after playback. While Play points at the
+    /// episode it moved on to, the page stays on that episode's season.
+    func reload(contentId: String, coalescesMetadataRequests: Bool = true) async {
+        if let continuation, continuation.episodeId == selectedEpisodeId {
+            await model.reloadKeepingSeason(contentId: contentId)
+        } else {
+            await model.loadDetail(contentId: contentId, coalescesMetadataRequests: coalescesMetadataRequests)
+        }
+    }
+
+    // MARK: The series page's episode
+
+    /// The viewer chose an episode, or with nil a season.
+    func chooseEpisode(_ episodeId: String?) {
+        selectedEpisodeId = episodeId
+        episodeChoiceCount += 1
+    }
+
+    /// Moves Play on once the episode it offered has finished: to the one
+    /// after the last episode that finished, or after a shuffle to the one
+    /// after its own. An earlier unwatched episode is never next. A choice
+    /// made since Play was pressed stays, and so does everything when a
+    /// season it depends on can't be read.
+    func moveOn(afterFinishing completed: Set<String>, played: Set<String>) async {
+        guard model.detail?.type == "series", let seriesId = model.seriesIdInUse else { return }
+        let start = seriesStart
+        seriesStart = nil
+        guard let offered = start?.offeredEpisodeId ?? selectedEpisodeId, completed.contains(offered),
+              start == nil || start?.choiceCount == episodeChoiceCount else { return }
+        let (page, choices) = (loadedContentId, episodeChoiceCount)
+        let isShuffle = start?.isShuffle == true
+        let following = await model.episode(
+            afterLastOf: isShuffle ? [offered] : completed,
+            playedSeasons: isShuffle ? [] : ItemDetailViewModel.playedSeasons(of: seriesId, in: played)
+        )
+        guard choices == episodeChoiceCount, page == loadedContentId, !Task.isCancelled else { return }
+        switch following {
+        case .unknown:
+            return
+        case .end:
+            hasMovedOn = true
+            continuation = nil
+            selectedEpisodeId = nil
+        case .episode(let next):
+            hasMovedOn = true
+            continuation = EpisodePointer(episodeId: next.contentId, seasonNumber: next.seasonNumber)
+            selectedEpisodeId = next.contentId
+            // Its page is kept already, so both change together.
+            if let season = model.seasons.first(where: { $0.seasonNumber == next.seasonNumber }) {
+                await model.selectSeason(season)
+            }
+        }
+    }
+
+    /// Whether the episode that has just loaded is the one a waiting Play
+    /// press was for. A press never starts another episode in its place.
+    nonisolated static func answersPress(chosenAtPress: String?, chosenNow: String?, arrived: String) -> Bool {
+        chosenAtPress == chosenNow && (chosenAtPress == nil || chosenAtPress == arrived)
     }
 
     // MARK: Versions and audio
@@ -165,14 +264,17 @@ final class MobileDetailSession {
     }
 
     /// The episode whose playback options the page loads. The series page
-    /// follows the episode the viewer chose; Jellyfin waits for it to load.
-    func playbackEpisode(isSeries: Bool) -> EpisodeListItem? {
+    /// follows the episode the viewer chose. Jellyfin waits for it to load,
+    /// and falls back to the season's default only once the server has
+    /// answered without it: after a failed read it may still be there.
+    func playbackEpisode(isSeries: Bool, provider: MediaServerProvider = .active) -> EpisodeListItem? {
         let episodes = model.episodes
         guard isSeries, let selectedEpisodeId else { return Self.defaultEpisode(episodes) }
         if let chosen = episodes.first(where: { $0.contentId == selectedEpisodeId }) {
             return EpisodeShuffleQueue.canPlay(chosen) ? chosen : Self.defaultEpisode(episodes)
         }
-        return MediaServerProvider.active == .jellyfin ? nil : Self.defaultEpisode(episodes)
+        if provider == .jellyfin, waitingForEpisodes || !model.isEpisodePageConfirmed { return nil }
+        return Self.defaultEpisode(episodes)
     }
 
     private enum NextUpResult {
@@ -427,8 +529,13 @@ final class MobileDetailSession {
     /// waiting (Shuffle gathering its episodes, Play pressed before the next
     /// episode was known) passes the stamp it took at the press, so a
     /// playback hold that began in between keeps the title paused.
-    func stream(_ request: MobilePlayRequest, router: AppRouter, viewerStart: ViewerStartStamp? = nil) {
+    func stream(_ request: MobilePlayRequest, router: AppRouter, viewerStart: ViewerStartStamp? = nil,
+                isShuffle: Bool = false) {
         refreshesWhenPlayerCloses = true
+        seriesStart = model.detail?.type == "series" ? SeriesStart(
+            offeredEpisodeId: playbackEpisode(isSeries: true)?.contentId,
+            choiceCount: episodeChoiceCount, isShuffle: isShuffle
+        ) : nil
         let ownItem = model.detail?.contentId == request.contentId ? model.detail : nil
         router.presentPlayer(
             contentId: request.contentId,

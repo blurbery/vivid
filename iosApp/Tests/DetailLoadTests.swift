@@ -1243,7 +1243,7 @@ final class DetailLoadTests: XCTestCase {
 /// is cancelled. An answer given before its request arrives is kept for it,
 /// so a slow run can't leave a load waiting for ever. A key with nothing set
 /// fails like an unreachable server.
-private actor DetailTestServer {
+actor DetailTestServer {
     private var payloads: [String: String] = [:]
     private var failures: [String: any Error] = [:]
     private var heldKeys: Set<String> = []

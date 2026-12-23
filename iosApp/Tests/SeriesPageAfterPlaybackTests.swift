@@ -1,0 +1,282 @@
+import XCTest
+#if os(tvOS)
+@testable import VividTV
+#else
+@testable import Vivid
+#endif
+
+/// What a series page does once an episode has played or an edit was saved:
+/// it stays on the viewer's season, shows the new position, and moves Play
+/// on from a finished episode.
+///
+/// Every series here has a partly watched season 1, the one a fresh open
+/// would pick, while the viewer is in season 2.
+@MainActor
+final class SeriesPageAfterPlaybackTests: XCTestCase {
+    private let id = "series-after-playback-test-" + UUID().uuidString
+
+    override func tearDown() async throws {
+        ResponseCache.shared.removeAll(withPrefix: "item:" + id)
+        try await super.tearDown()
+    }
+
+    #if os(tvOS)
+    // MARK: After playback (Apple TV)
+
+    func testPlaybackRefreshesThePlayedSeasonWithoutLeavingIt() async throws {
+        let server = await makeServer()
+        let cache = ItemDetailCache { ItemDetailViewModel(requests: server.requests) }
+        let model = await openSecondSeason(cache.viewModel(for: id))
+        XCTAssertEqual(position(of: 1, in: model), 600)
+
+        await server.set("episodes:\(id):2", episodes(season: 2, count: 2, position: 2_100))
+        await cache.refreshAfterPlayback(contentIds: [episodeID(2, 1), id, "\(id)-S2"])
+
+        XCTAssertEqual(model.selectedSeason?.seasonNumber, 2)
+        XCTAssertEqual(position(of: 1, in: model), 2_100, "Resume starts from the new position")
+        XCTAssertEqual(model.episodesBySeason[2], model.episodes)
+        let firstSeasonReads = await server.count("episodes:\(id):1")
+        XCTAssertEqual(firstSeasonReads, 0)
+    }
+
+    func testPlaybackAlsoRefreshesASeasonTheViewerIsNotOn() async throws {
+        let server = await makeServer()
+        let cache = ItemDetailCache { ItemDetailViewModel(requests: server.requests) }
+        let model = await openSecondSeason(cache.viewModel(for: id))
+
+        await cache.refreshAfterPlayback(contentIds: [id, "\(id)-S1", "\(id)-S2"])
+
+        XCTAssertEqual(model.selectedSeason?.seasonNumber, 2)
+        XCTAssertEqual(model.episodes.map(\.seasonNumber), [2, 2])
+        XCTAssertEqual(model.episodesBySeason[1]?.map(\.contentId), [episodeID(1, 1), episodeID(1, 2)])
+    }
+
+    func testAnEditRefreshKeepsTheSeason() async throws {
+        let server = await makeServer()
+        let cache = ItemDetailCache { ItemDetailViewModel(requests: server.requests) }
+        let model = await openSecondSeason(cache.viewModel(for: id))
+
+        cache.markStaleFamily(contentId: id)
+        await server.waitForRequests("episodes:\(id):2", count: 2)
+
+        XCTAssertEqual(model.selectedSeason?.seasonNumber, 2)
+        let firstSeasonReads = await server.count("episodes:\(id):1")
+        XCTAssertEqual(firstSeasonReads, 0)
+    }
+
+    func testAReadOvertakenByAWatchedChangeIsAskedForAgain() async throws {
+        let server = await makeServer()
+        var requests = server.requests
+        requests.setWatched = { _, _ in }
+        let model = await openSecondSeason(ItemDetailViewModel(requests: requests))
+        let (key, series) = ("episodes:\(id):2", id)
+        await server.hold(key)
+
+        let refresh = Task { await model.refreshPlayedSeasons(seriesId: series, seasonNumbers: [2]) }
+        await server.waitForRequests(key, count: 2)
+        let saved = await model.setEpisodeWatched(contentId: episodeID(2, 2), played: true)
+        XCTAssertTrue(saved)
+        await server.answer(key, request: 1, episodes(season: 2, count: 2, position: 2_100))
+        await server.waitForRequests(key, count: 3)
+        XCTAssertEqual(model.episodes.last?.userData?.played, true, "the older answer can't undo the change")
+
+        await server.answer(key, request: 2, episodes(season: 2, count: 2, position: 2_100, played: [2]))
+        let refreshed = await refresh.value
+        XCTAssertEqual(refreshed, [2])
+        XCTAssertEqual(model.episodes.last?.userData?.played, true)
+        XCTAssertEqual(position(of: 1, in: model), 2_100)
+    }
+
+    func testARefusedWatchedChangeStillGetsThePlayedSeason() async throws {
+        let server = await makeServer()
+        await server.hold("write")
+        var requests = server.requests
+        requests.setWatched = { _, _ in try await server.write() }
+        let model = await openSecondSeason(ItemDetailViewModel(requests: requests))
+        let edited = episodeID(2, 2)
+
+        let write = Task { await model.setEpisodeWatched(contentId: edited, played: true) }
+        await server.waitForRequests("write", count: 1)
+        await server.set("episodes:\(id):2", episodes(season: 2, count: 2, position: 2_100))
+        let refreshed = await model.refreshPlayedSeasons(seriesId: id, seasonNumbers: [2])
+        XCTAssertEqual(refreshed, [], "the write reads it when it ends")
+        await server.fail("write", request: 0, with: URLError(.badServerResponse))
+
+        let saved = await write.value
+        XCTAssertFalse(saved)
+        XCTAssertEqual(position(of: 1, in: model), 2_100, "the rollback doesn't bring the old position back")
+    }
+
+    // MARK: Mark Season Watched (Apple TV)
+
+    func testMarkSeasonWatchedFollowsThePlayTargetNotTheBrowsedSeason() async throws {
+        let server = await makeServer()
+        let model = await openSecondSeason(ItemDetailViewModel(requests: server.requests))
+        let first = try XCTUnwrap(model.seasons.first { $0.seasonNumber == 1 })
+        let target = try XCTUnwrap(model.episodes.first)
+
+        func season(_ target: EpisodeListItem?, selected: Season?) -> Int? {
+            TVDetailPlaybackRules.watchedMenuSeason(playTarget: target, seasons: model.seasons, selected: selected)?.seasonNumber
+        }
+        XCTAssertEqual(season(target, selected: first), 2)
+        XCTAssertEqual(season(nil, selected: first), 1, "with nothing to play it's the selected season")
+        XCTAssertNil(season(nil, selected: nil))
+    }
+    #endif
+
+    #if os(iOS)
+    // MARK: Moving Play on (iPhone and iPad)
+
+    func testPlayMovesToTheNextEpisodeAndTheReloadStaysOnItsSeason() async throws {
+        let server = await makeServer(secondSeasonCount: 4)
+        let session = await openSession(server)
+        session.chooseEpisode(episodeID(2, 3))
+
+        await finish([episodeID(2, 3)], seasons: [2], in: session)
+        XCTAssertEqual(session.playbackEpisode(isSeries: true)?.contentId, episodeID(2, 4))
+
+        await session.reload(contentId: id, coalescesMetadataRequests: false)
+        XCTAssertEqual(session.model.selectedSeason?.seasonNumber, 2)
+        XCTAssertEqual(session.playbackEpisode(isSeries: true)?.contentId, episodeID(2, 4),
+                       "not the unwatched episodes 1 and 2, or season 1")
+    }
+
+    func testPlayMovesPastEverythingAutoplayFinished() async throws {
+        let server = await makeServer(secondSeasonCount: 3)
+        await server.set("seasons:\(id)", seasons([1, 2, 3]))
+        await server.set("episodes:\(id):3", episodes(season: 3, count: 2))
+        let session = await openSession(server)
+        session.chooseEpisode(episodeID(2, 2))
+
+        // Into a season the page hasn't loaded.
+        await finish([episodeID(2, 2), episodeID(2, 3), episodeID(3, 1)], seasons: [2, 3], in: session)
+        XCTAssertEqual(session.playbackEpisode(isSeries: true)?.contentId, episodeID(3, 2))
+        XCTAssertEqual(session.model.selectedSeason?.seasonNumber, 3)
+    }
+
+    func testAFinaleRetiresTheEpisodeAndAFailedReadDoesNot() async throws {
+        let server = await makeServer()
+        let session = await openSession(server)
+        session.chooseEpisode(episodeID(2, 2))
+        await finish([episodeID(2, 2)], seasons: [2], in: session)
+        XCTAssertNil(session.selectedEpisodeId)
+
+        // The same again, with a third season that can't be read.
+        await server.set("seasons:\(id)", seasons([1, 2, 3]))
+        let offline = await openSession(server)
+        offline.chooseEpisode(episodeID(2, 2))
+        await finish([episodeID(2, 2)], seasons: [2], in: offline)
+        XCTAssertEqual(offline.selectedEpisodeId, episodeID(2, 2))
+    }
+
+    func testALaterChoiceAndAnUnfinishedEpisodeStay() async throws {
+        let server = await makeServer(secondSeasonCount: 4)
+        let session = await openSession(server)
+        session.chooseEpisode(episodeID(2, 2))
+        play(in: session)
+        // Chosen to watch again while the player closed.
+        session.chooseEpisode(episodeID(2, 1))
+        await session.moveOn(afterFinishing: [episodeID(2, 1), episodeID(2, 2)], played: [id, "\(id)-S2"])
+        XCTAssertEqual(session.selectedEpisodeId, episodeID(2, 1))
+
+        await finish([episodeID(2, 3)], seasons: [2], in: session)
+        XCTAssertEqual(session.selectedEpisodeId, episodeID(2, 1), "Play didn't offer the one that finished")
+    }
+
+    func testAShuffleMovesOnOnlyFromTheEpisodePlayOffered() async throws {
+        let server = await makeServer(secondSeasonCount: 5)
+        let session = await openSession(server)
+        session.chooseEpisode(episodeID(2, 1))
+        play(in: session, isShuffle: true)
+        await session.moveOn(afterFinishing: [episodeID(2, 4), episodeID(2, 1)], played: [id, "\(id)-S2"])
+        XCTAssertEqual(session.selectedEpisodeId, episodeID(2, 2))
+    }
+
+    func testJellyfinOffersAnotherEpisodeOnlyOnceTheServerHasAnswered() async throws {
+        let server = await makeServer()
+        let session = await openSession(server)
+        session.chooseEpisode("gone")
+        XCTAssertEqual(session.playbackEpisode(isSeries: true, provider: .jellyfin)?.contentId, episodeID(2, 1))
+
+        await server.fail("episodes:\(id):2", with: URLError(.cannotConnectToHost))
+        let season = try XCTUnwrap(session.model.selectedSeason)
+        await session.model.selectSeason(season, forceRefresh: true)
+        XCTAssertFalse(session.waitingForEpisodes)
+        XCTAssertNil(session.playbackEpisode(isSeries: true, provider: .jellyfin), "a failed read says nothing about it")
+    }
+
+    func testAWaitingPressStartsOnlyTheEpisodeItWasFor() {
+        XCTAssertTrue(MobileDetailSession.answersPress(chosenAtPress: "a", chosenNow: "a", arrived: "a"))
+        XCTAssertTrue(MobileDetailSession.answersPress(chosenAtPress: nil, chosenNow: nil, arrived: "a"))
+        XCTAssertFalse(MobileDetailSession.answersPress(chosenAtPress: "a", chosenNow: "a", arrived: "b"))
+        XCTAssertFalse(MobileDetailSession.answersPress(chosenAtPress: "a", chosenNow: "b", arrived: "b"))
+        XCTAssertFalse(MobileDetailSession.answersPress(chosenAtPress: nil, chosenNow: "b", arrived: "b"))
+    }
+
+    private func openSession(_ server: DetailTestServer) async -> MobileDetailSession {
+        MobileDetailSession(model: await openSecondSeason(ItemDetailViewModel(requests: server.requests)))
+    }
+
+    private func play(in session: MobileDetailSession, isShuffle: Bool = false) {
+        session.stream(
+            MobilePlayRequest(contentId: session.selectedEpisodeId ?? "", fileId: nil, audioTrackIndex: nil,
+                              startFromBeginning: true, resumePosition: nil),
+            router: AppRouter(), isShuffle: isShuffle
+        )
+    }
+
+    /// Plays what the page offers, then reports the episodes as finished.
+    private func finish(_ finished: Set<String>, seasons: Set<Int>, in session: MobileDetailSession) async {
+        play(in: session)
+        session.model.applyCompletedPlayback(contentIds: finished)
+        await session.moveOn(afterFinishing: finished, played: finished.union([id]).union(seasons.map { "\(id)-S\($0)" }))
+    }
+    #endif
+
+    // MARK: Helpers
+
+    private func makeServer(secondSeasonCount: Int = 2) async -> DetailTestServer {
+        let server = DetailTestServer()
+        await server.set("detail:\(id)", #"{"contentId":"\#(id)","type":"series","title":"Show"}"#)
+        await server.set("seasons:\(id)", seasons([1, 2]))
+        await server.set("episodes:\(id):1", episodes(season: 1, count: 2))
+        await server.set("episodes:\(id):2", episodes(season: 2, count: secondSeasonCount, position: 600))
+        return server
+    }
+
+    /// Opens the series on season 2, as its Continue Watching card does.
+    private func openSecondSeason(_ model: ItemDetailViewModel) async -> ItemDetailViewModel {
+        model.initialResumeSeasonNumber = 2
+        await model.loadDetail(contentId: id)
+        XCTAssertEqual(model.selectedSeason?.seasonNumber, 2)
+        XCTAssertNil(model.initialResumeSeasonNumber)
+        return model
+    }
+
+    private func episodeID(_ season: Int, _ episode: Int) -> String {
+        "\(id)-s\(season)e\(episode)"
+    }
+
+    private func position(of episode: Int, in model: ItemDetailViewModel) -> Double? {
+        model.episodes.first { $0.episodeNumber == episode }?.userData?.positionSeconds
+    }
+
+    /// Season 1 is partly watched, the rest not started.
+    private func seasons(_ numbers: [Int]) -> String {
+        let rows = numbers.map { number in
+            #"{"contentId":"\#(id)-season-\#(number)","seasonNumber":\#(number),"episodeCount":2,"#
+                + #""userData":{"played":false,"watchedCount":\#(number == 1 ? 1 : 0)}}"#
+        }
+        return #"{"seasons":[\#(rows.joined(separator: ","))]}"#
+    }
+
+    /// One season's episodes. `position` is episode 1's saved position.
+    private func episodes(season: Int, count: Int, position: Double = 0, played: Set<Int> = []) -> String {
+        let rows = (1...count).map { number in
+            #"{"contentId":"\#(episodeID(season, number))","seasonNumber":\#(season),"episodeNumber":\#(number),"#
+                + #""userData":{"played":\#(played.contains(number)),"positionSeconds":\#(number == 1 ? position : 0),"#
+                + #""durationSeconds":2700}}"#
+        }
+        return #"{"episodes":[\#(rows.joined(separator: ","))]}"#
+    }
+}

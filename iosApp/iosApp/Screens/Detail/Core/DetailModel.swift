@@ -152,6 +152,10 @@ class ItemDetailViewModel {
     var episodeFavoriteStates: [String: Bool] = [:]
     #endif
     var isLoadingEpisodes = false
+    /// The server has answered for the season on screen. False while only a
+    /// kept or cached page shows, and after a read that failed, so an episode
+    /// missing from the page may still exist.
+    var isEpisodePageConfirmed = false
     var isFavorite = false
     var inWatchlist = false
     var isWatched = false
@@ -211,6 +215,8 @@ class ItemDetailViewModel {
     @ObservationIgnored var episodeFavoriteEdits: [String: Int] = [:]
     @ObservationIgnored var favoriteRefreshTurn = 0
     @ObservationIgnored var favoriteRefresh: Task<Void, Never>?
+    /// Seasons played while a watched write was out. They're read once it ends.
+    @ObservationIgnored var seasonsAwaitingWrite: Set<Int> = []
     #endif
     /// Detail requests, including watched writes.
     let requests: ItemDetailRequests
@@ -299,6 +305,7 @@ class ItemDetailViewModel {
         episodes = page
         episodesBySeason[seasonNumber] = page
         shownSeasonNumber = seasonNumber
+        isEpisodePageConfirmed = false
     }
 
     // MARK: - Loading

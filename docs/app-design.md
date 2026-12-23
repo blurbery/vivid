@@ -925,6 +925,10 @@ Long descriptions open separately.
 On iPhone and iPad, More on a movie or episode offers Play Next, Add to Queue and View Queue.
 On series and season pages, the queue actions apply to the episode on Play.
 On iPhone and iPad, Vivid remembers a press of Play while episodes load and disables Play if none are available once loading finishes.
+A remembered press only starts the episode it was for.
+On a series page, once the episode on Play finishes, Play moves to the one after the last finished episode, including after autoplay and into the next season, rather than back to an earlier unwatched one.
+After a shuffle it moves to the one after its own episode, and choosing another episode or season yourself always wins.
+On Jellyfin, a remembered episode that the server no longer lists gives way to the season's usual next episode; if the list couldn't be read, Play stays disabled.
 Downloads retain their progress rings and main-series artwork.
 Retry states use the shared glass treatment; cancelled or stale detail requests do not flash an error while closing.
 

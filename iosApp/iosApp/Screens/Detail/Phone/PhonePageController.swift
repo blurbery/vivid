@@ -54,7 +54,7 @@ struct MobileDetailPage: View {
                 guard previous != nil, current == nil, session.refreshesWhenPlayerCloses else { return }
                 session.refreshesWhenPlayerCloses = false
                 Task {
-                    await model.loadDetail(contentId: contentId)
+                    await session.reload(contentId: contentId)
                     session.movieAudioIndex = nil
                 }
             }
@@ -64,7 +64,8 @@ struct MobileDetailPage: View {
                 let completed = event.completedContentIds
                 model.applyCompletedPlayback(contentIds: completed)
                 Task {
-                    await model.loadDetail(contentId: contentId, coalescesMetadataRequests: false)
+                    await session.moveOn(afterFinishing: completed, played: event.contentIds)
+                    await session.reload(contentId: contentId, coalescesMetadataRequests: false)
                     // Some servers briefly return the old episode list.
                     model.applyCompletedPlayback(contentIds: completed)
                     session.movieAudioIndex = nil

@@ -311,6 +311,7 @@ targets:
       # detail page loads, Search's titles, shared metadata requests, Home's
       # series backgrounds, saved profiles and the launch route.
       - path: Tests/DetailLoadTests.swift
+      - path: Tests/SeriesPageAfterPlaybackTests.swift
       - path: Tests/SearchPageModelTests.swift
       - path: Tests/MetadataRequestPoolTests.swift
       - path: Tests/HomeSeriesBackdropsTests.swift
