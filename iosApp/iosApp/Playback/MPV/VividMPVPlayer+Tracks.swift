@@ -30,7 +30,9 @@ extension VividMPVPlayer {
         subtitleTracks += externalTracks.sorted { $0.key < $1.key }.map { id, track in
             let drawnByLucid = nativeExternalFiles[id] != nil
             return TrackInfo(id: id, name: track.name ?? String(localized: "External subtitles"),
-                             codec: drawnByLucid ? "ass" : "", language: track.language, isForced: track.isForced,
+                             codec: drawnByLucid ? "ass" : "", language: track.language,
+                             isDefault: track.isDefault, isForced: track.isForced,
+                             isHearingImpaired: track.isHearingImpaired,
                              isExternal: true, isNativelyRenderedSubtitle: drawnByLucid)
         }
         videoTrack = rawTracks.first { $0["type"] as? String == "video" } ?? [:]

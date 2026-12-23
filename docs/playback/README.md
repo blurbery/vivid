@@ -543,6 +543,7 @@ The Subtitles menu saves the primary subtitle language and track characteristics
 Each menu's Reset to defaults removes just that preference for future starts and leaves the current tracks playing.
 When a saved subtitle choice applies, it's read once when the episode starts, so a later Remember or Reset, or a change to the device's caption settings, doesn't change the episode already playing.
 A remembered full-dialogue subtitle never falls back to a forced (signs-only) track, even when Show Forced Subtitles is on.
+When an episode's signs track and full track match it equally well, the full track plays, unless the signs track is what was remembered.
 These choices stay on this device for the saved profile and series, including downloaded episodes on iPhone and iPad.
 Deleting the profile removes its choices, including when the deletion comes from another device through iCloud.
 No server's remembered audio track is used, and audio picks aren't saved to the server, so a title starts with the same audio on every server.
@@ -694,6 +695,10 @@ With Auto, the full subtitles in the chosen language play when the audio is in a
 When the audio is already in that language, only that language's forced track plays (if Show Forced Subtitles is on), so subtitles appear just for foreign dialogue and signs.
 A track counts as forced when the file flags it as forced, when the server marks its subtitle file as forced, or when its name says Forced.
 With Show Forced Subtitles off, a forced track is never picked automatically, even when it's the language's only track.
+A track named only for its signs and songs, such as Signs & Songs or English Signs, isn't forced, but Vivid picks a track with the dialogue ahead of it when the two match your settings equally well.
+Language order, an exact region and the SDH preference still come first.
+A name that adds them to the dialogue, such as Dialogue + Signs or Full + Karaoke, counts as a full track.
+A signs track with no such alternative is still picked, and the file's default flag doesn't decide between two full tracks in a chosen language.
 Always plays the full track in the chosen language.
 Off means no subtitles, forced ones included, except during a skip-back replay (described below).
 A Backup Language under Language is used when full subtitles would play but the title has none in your language, so an Arabic viewer with an English backup gets English subtitles on an English film without Arabic ones.

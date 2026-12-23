@@ -22,7 +22,7 @@ enum SubtitleTrackCandidates {
                 sourceId = nil
             }
             let playerTrack = PlayerTrack(
-                trackId: trackId, kind: .sub, title: track.title ?? track.embeddedTitle,
+                trackId: trackId, kind: .sub, title: title(of: track),
                 lang: track.language, codec: track.codec, audioChannelCount: nil, bitrate: nil,
                 isDefault: track.isDefault == true, isForced: track.forced == true,
                 isHearingImpaired: track.hearingImpaired == true, isExternal: isExternal,
@@ -34,6 +34,17 @@ enum SubtitleTrackCandidates {
 
     static func playerTracks(from tracks: [SubtitleTrack]) -> [PlayerTrack] {
         indexedPlayerTracks(from: tracks).map(\.track)
+    }
+
+    /// The server's title, or the file's own when only that one says the
+    /// track holds signs and songs, as when a server's title is just the
+    /// language and format. The engine reads the file's, so the preview
+    /// chooses as the player does.
+    private static func title(of track: SubtitleTrack) -> String? {
+        if track.external != true, SubtitleAutoResolver.titleIndicatesSignsOnly(track.embeddedTitle, language: track.language) {
+            return track.embeddedTitle
+        }
+        return track.title ?? track.embeddedTitle
     }
 }
 
