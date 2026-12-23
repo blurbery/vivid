@@ -305,6 +305,7 @@ extension DownloadManager {
             record.bytesDownloaded = 0
             merge(row, into: &record)
             record.localStatus = .preparing
+            record.lastError = nil
             file.records[id] = record
         case .revoked?:
             record.markRevoked()

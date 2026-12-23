@@ -274,7 +274,7 @@ extension DownloadManager {
                 let wasDropped = record.localStatus == .failed || record.localStatus == .revoked
                 merge(row, into: &record)
                 if wasDropped {
-                    record.localStatus = Self.initialStatus(row.status, hasMedia: record.mediaFilename != nil)
+                    record.localStatus = Self.restartStatus(row.status, hasMedia: record.mediaFilename != nil)
                     record.lastError = nil
                     record.retryCount = 0
                 }
@@ -310,6 +310,14 @@ extension DownloadManager {
         case "failed": .failed
         default: .registering
         }
+    }
+
+    /// The status of a dropped download the person asked for again. Silo hands
+    /// back the same row, which an earlier attempt can have left as
+    /// downloading or completed though its file never arrived.
+    static func restartStatus(_ serverStatus: String, hasMedia: Bool) -> LocalDownloadStatus {
+        if !hasMedia, serverStatus == "downloading" || serverStatus == "completed" { return .queued }
+        return initialStatus(serverStatus, hasMedia: hasMedia)
     }
 
     /// A record for a row the app hasn't seen, with no display fields.

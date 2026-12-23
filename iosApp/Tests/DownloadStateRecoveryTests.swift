@@ -75,32 +75,86 @@ final class DownloadStateRecoveryTests: XCTestCase {
         XCTAssertEqual(state.records["kept"], kept, "A revoked copy with its file is left as it was")
     }
 
-    func testAReopenedDownloadFollowsTheServersState() throws {
-        let saved = try XCTUnwrap(reloaded([record("empty", status: .revoked, media: nil)]).records["empty"])
-        func settled(_ status: String) -> DownloadRecord {
-            var record = saved
-            record.settleUncheckedConflict(serverStatus: status)
-            return record
-        }
-        for status in ["ready", "downloading", "completed"] {
-            XCTAssertEqual(settled(status).localStatus, .queued, status)
-        }
-        XCTAssertEqual(settled("preparing").localStatus, .preparing)
-        var running = saved
-        running.taskIdentifier = 7
-        running.settleUncheckedConflict(serverStatus: "downloading")
-        XCTAssertEqual(running.localStatus, .downloading, "A transfer still running isn't started twice")
-        XCTAssertEqual(settled("revoked").localStatus, .failed)
-        XCTAssertEqual(settled("revoked").lastError, "revoked")
+    private func reopened(_ ids: [String]) throws -> DownloadStoreFile {
+        try reloaded(ids.map { id in
+            var saved = record(id, status: .revoked, media: nil)
+            saved.serverStatus = "revoked"
+            return saved
+        })
     }
 
-    func testOtherFailuresAreNotRestarted() {
-        for reason in ["revoked", "http_409", "not_found"] {
-            var failed = record("failed", status: .failed, media: nil)
-            failed.lastError = reason
-            failed.settleUncheckedConflict(serverStatus: "ready")
-            XCTAssertEqual(failed.localStatus, .failed, reason)
+    func testReopenedDownloadsWaitForRetry() throws {
+        let statuses = ["ready", "downloading", "completed", "preparing", "revoked"]
+        var state = try reopened(statuses)
+        for status in statuses { state.records[status]?.follow(serverStatus: status) }
+        XCTAssertFalse(state.records.values.contains { $0.localStatus == .queued }, "None starts by itself")
+        for status in ["ready", "downloading", "completed"] {
+            XCTAssertEqual(state.records[status]?.localStatus, .failed, status)
         }
+        XCTAssertEqual(state.records["preparing"]?.localStatus, .preparing)
+        XCTAssertEqual(state.records["revoked"]?.localStatus, .failed)
+        XCTAssertEqual(state.records["revoked"]?.lastError, "revoked")
+
+        state.records["preparing"]?.follow(serverStatus: "ready")
+        XCTAssertEqual(state.records["preparing"]?.localStatus, .failed, "Its file being ready doesn't start it")
+
+        XCTAssertTrue(state.retryFailed(recordId: "ready"))
+        XCTAssertEqual(state.records.values.filter { $0.localStatus == .queued }.map(\.id), ["ready"])
+        state.records["ready"]?.follow(serverStatus: "ready")
+        XCTAssertEqual(state.records["ready"]?.localStatus, .queued, "A later sync leaves the retry alone")
+    }
+
+    func testAskingAgainStartsARowTheServerThinksIsUnderWay() {
+        for status in ["ready", "downloading", "completed"] {
+            XCTAssertEqual(DownloadManager.restartStatus(status, hasMedia: false), .queued, status)
+        }
+        XCTAssertEqual(DownloadManager.restartStatus("preparing", hasMedia: false), .preparing)
+        XCTAssertEqual(DownloadManager.restartStatus("completed", hasMedia: true), .registering)
+    }
+
+    func testAnOrdinaryPreparedDownloadStillStarts() {
+        var preparing = record("new", status: .preparing, media: nil)
+        preparing.follow(serverStatus: "ready")
+        XCTAssertEqual(preparing.localStatus, .queued)
+    }
+
+    // MARK: Revoked while transferring
+
+    func testARevocationLeavesARunningTransferToFinish() {
+        var running = record("running", status: .downloading, media: nil)
+        running.taskIdentifier = 7
+        running.follow(serverStatus: "revoked")
+        XCTAssertEqual(running.localStatus, .downloading, "No Retry beside a running transfer")
+        XCTAssertEqual(running.taskIdentifier, 7, "Its completion still matches")
+
+        // The transfer finishes late, then the next sync runs.
+        running.localStatus = .completed
+        running.mediaFilename = "media.mp4"
+        running.taskIdentifier = nil
+        running.follow(serverStatus: "revoked")
+        XCTAssertEqual(running.localStatus, .revoked)
+        XCTAssertTrue(running.isPlayableOffline)
+    }
+
+    func testALostTransferOfARevokedDownloadEndsAsFailed() {
+        var lost = record("lost", status: .downloading, media: nil)
+        lost.taskIdentifier = 7
+        lost.follow(serverStatus: "revoked")
+        lost.taskIdentifier = nil
+        lost.transferLost()
+        XCTAssertEqual(lost.localStatus, .queued)
+        lost.follow(serverStatus: "revoked")
+        XCTAssertEqual(lost.localStatus, .failed)
+    }
+
+    func testAReopenedDownloadGoesBackToItsTransfer() throws {
+        var saved = record("running", status: .revoked, media: nil)
+        saved.taskIdentifier = 7
+        var running = try XCTUnwrap(reloaded([saved]).records["running"])
+        XCTAssertEqual(running.localStatus, .downloading)
+        running.taskIdentifier = nil
+        running.transferLost()
+        XCTAssertEqual(running.localStatus, .failed, "Losing it doesn't start another by itself")
     }
 
     // MARK: Answering a 409

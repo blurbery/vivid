@@ -305,17 +305,14 @@ extension DownloadManager {
             return
         }
         record.localStatus = .queued
+        record.lastError = nil
         file.records[id] = record
         persist()
         runQueue()
     }
 
     func retryFailed(recordId id: String) {
-        guard var record = file.records[id], record.localStatus == .failed else { return }
-        record.localStatus = .queued
-        record.retryCount = 0
-        record.lastError = nil
-        file.records[id] = record
+        guard file.retryFailed(recordId: id) else { return }
         persist()
         runQueue()
     }

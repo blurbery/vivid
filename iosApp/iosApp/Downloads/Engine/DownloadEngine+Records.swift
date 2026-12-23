@@ -124,7 +124,7 @@ struct DownloadRecord: Codable, Identifiable, Hashable, Sendable {
     }
 
     /// The `lastError` of a download an earlier version marked revoked with
-    /// no file. The next reconcile asks the server what it really is.
+    /// no file. It waits for Retry.
     static let uncheckedConflict = "conflict_unchecked"
 
     /// The server revoked this download. A copy already on the device stays
@@ -140,31 +140,42 @@ struct DownloadRecord: Codable, Identifiable, Hashable, Sendable {
     }
 
     /// Earlier versions took any conflict for a revocation, so an unfinished
-    /// download showed as downloaded with nothing to play.
+    /// download showed as downloaded with nothing to play. One whose transfer
+    /// was still running when it was marked goes back to it.
     mutating func reopenUncheckedConflict() {
         guard localStatus == .revoked, mediaFilename == nil else { return }
-        localStatus = .failed
+        localStatus = taskIdentifier == nil ? .failed : .downloading
         lastError = Self.uncheckedConflict
         retryCount = 0
     }
 
-    /// Takes such a download up again from the server's current state.
-    mutating func settleUncheckedConflict(serverStatus status: String) {
-        guard localStatus == .failed, lastError == Self.uncheckedConflict else { return }
+    /// Follows the server's row, apart from a failed one. A reopened download
+    /// never starts by itself: it shows what the server says, and waits for
+    /// Retry once the file is ready.
+    mutating func follow(serverStatus status: String) {
+        let reopened = lastError == Self.uncheckedConflict
         switch status {
         case "ready", "downloading", "completed":
-            // A transfer that may still be running is left to finish; the
-            // reconcile queues it again when it isn't.
-            localStatus = taskIdentifier == nil ? .queued : .downloading
-            lastError = nil
+            if reopened {
+                if localStatus == .preparing { localStatus = .failed }
+            } else if status == "ready", localStatus == .preparing || localStatus == .registering {
+                localStatus = .queued
+            }
         case "preparing":
-            localStatus = .preparing
-            lastError = nil
+            if reopened, localStatus == .failed { localStatus = .preparing }
         case "revoked":
-            markRevoked()
+            // A transfer still running either finishes, and its file is kept,
+            // or is refused and the server is asked why. Failing it now would
+            // offer Retry beside it.
+            if localStatus == .completed || (taskIdentifier == nil && (localStatus.isActive || reopened)) { markRevoked() }
         default:
             break
         }
+    }
+
+    /// The system no longer has this download's transfer.
+    mutating func transferLost() {
+        localStatus = lastError == Self.uncheckedConflict ? .failed : .queued
     }
 
     /// The id progress and badges use: the episode, else the item itself.
@@ -350,6 +361,16 @@ struct DownloadStoreFile: Codable, Sendable {
         }
         waitingDownloads = nil
         return tasks
+    }
+
+    /// The person asked for a failed download again. False when it isn't one.
+    mutating func retryFailed(recordId id: String) -> Bool {
+        guard var record = records[id], record.localStatus == .failed else { return false }
+        record.localStatus = .queued
+        record.retryCount = 0
+        record.lastError = nil
+        records[id] = record
+        return true
     }
 
     enum CodingKeys: String, CodingKey {

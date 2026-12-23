@@ -259,7 +259,9 @@ For any other state it sends `POST /api/v2/downloads/{id}/prepare`, which makes 
 A server without that request answers `404`, and Vivid only fetches the file again.
 Each refusal uses one of the download's four retries, so a server that keeps refusing ends in a failed download with Retry.
 A download counts as on the device only while it has its file, and a revoked one that has its file stays playable.
-Downloads an earlier version marked revoked without a file reopen as failed, and the next download sync takes them up again from the server's state.
+Downloads an earlier version marked revoked without a file reopen as failed and never start by themselves, so an update can't begin a batch of transfers on mobile data.
+The download sync shows one as preparing while the server prepares it and as failed again once its file is ready, and Retry starts it.
+A download revoked while its transfer is running is left to that transfer: it keeps the file if the transfer finishes, and shows a failure if Silo refuses it.
 
 ## Direct connections
 

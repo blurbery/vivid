@@ -29,25 +29,16 @@ extension DownloadManager {
             var record = before
             if let row = rowsById[id] {
                 merge(row, into: &record)
-                record.settleUncheckedConflict(serverStatus: row.status)
+                record.follow(serverStatus: row.status)
                 if record.localStatus == .completed, row.status == "ready" || row.status == "downloading" {
                     completions.append((id, record.revision, record.downloadedAt))
                 }
-                switch row.status {
-                case "ready":
-                    if record.localStatus == .preparing || record.localStatus == .registering { record.localStatus = .queued }
-                case "revoked":
-                    if record.localStatus == .completed || record.localStatus.isActive { record.markRevoked() }
-                case "failed":
-                    if record.localStatus != .completed {
-                        record.localStatus = .failed
-                        record.lastError = "server_failed"
-                        if before.localStatus != .failed {
-                            report(record, stage: .conversion, status: nil, urlErrorCode: nil, error: "server_failed")
-                        }
+                if row.status == "failed", record.localStatus != .completed {
+                    record.localStatus = .failed
+                    record.lastError = "server_failed"
+                    if before.localStatus != .failed {
+                        report(record, stage: .conversion, status: nil, urlErrorCode: nil, error: "server_failed")
                     }
-                default:
-                    break
                 }
             } else if record.localStatus.isActive {
                 // Its transfer and files are left as they are.
@@ -98,7 +89,7 @@ extension DownloadManager {
             guard record.localStatus == .downloading || record.localStatus == .fetchingAssets else { continue }
             if record.localStatus == .downloading, let task = record.taskIdentifier, live.contains(task) { continue }
             if record.localStatus == .fetchingAssets, preparations[id] != nil { continue }
-            record.localStatus = .queued
+            record.transferLost()
             requeued = true
         }
         file = state
