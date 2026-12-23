@@ -272,6 +272,7 @@ These are Vivid preferences, not a claim that Emby synchronises them between its
 The shared player exposes embedded subtitles, text subtitle files Emby keeps beside the media (SRT, VTT, ASS and SSA) and device-local caption preferences.
 Those files are fetched with the account's request headers, and redirects are refused so credentials never follow them elsewhere.
 When Emby transcodes, its text subtitle streams are offered the same way.
+Each row is named by Emby's `DisplayTitle`, and also carries the stream's own `Title`, which only tells Vivid's automatic pick whether a track holds just signs and songs; a smaller download saves both.
 PGS, VobSub and DVB tracks can't travel beside a transcode, so on a transcode they're listed after the others and Emby draws the chosen one into the video: choosing one, or Auto choosing one, reloads playback at the same point with Emby burning it in, and choosing anything else reloads without it.
 Vivid only plays that burn-in once Emby's transcode URL confirms it (`SubtitleMethod=Encode` for that stream).
 If Emby answers without confirming it, or the burned-in stream itself won't open, playback carries on without subtitles, a notice says so and that track isn't offered again until another title plays.

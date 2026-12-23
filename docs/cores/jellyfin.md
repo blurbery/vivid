@@ -176,6 +176,7 @@ The item the player opens asks for `Trickplay` in `Fields`, and when Jellyfin (1
 The narrowest set at least 480 pixels wide is used, otherwise the widest.
 Trickplay sheets have not been verified against a live Jellyfin server.
 The player also offers text subtitle files Jellyfin keeps beside the media, and its text streams while transcoding, fetched with the account's request headers and without following redirects.
+Each row is named by Jellyfin's `DisplayTitle`, and also carries the stream's own `Title`, which only tells Vivid's automatic pick whether a track holds just signs and songs; a smaller download saves both.
 On a transcode the file's PGS, VobSub and DVB tracks are listed too, and Jellyfin draws the chosen one into the video: choosing one, or Auto choosing one, reloads playback at the same point with Jellyfin burning it in, and choosing anything else reloads without it.
 Vivid plays that burn-in only when the transcode URL confirms it (`SubtitleMethod=Encode` for that stream).
 If Jellyfin answers without confirming it, or the burned-in stream itself won't open, playback carries on without subtitles, a notice says so and that track isn't offered again until another title plays.
