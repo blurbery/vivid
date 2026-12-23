@@ -486,6 +486,16 @@ final class TraktClientTests: XCTestCase {
         XCTAssertEqual(P.action(local: true, remote: true, sendable: true, started: false, previousLocal: false, previousRemote: false), .none)
     }
 
+    func testAWatchlistReplyMissingMostTitlesIsReadAgain() {
+        let forty = Set((1...40).map { "movie:\($0)" })
+        XCTAssertTrue(TraktRemovalCheck.isSuspicious(expected: forty, present: []))
+        XCTAssertTrue(TraktRemovalCheck.isSuspicious(expected: ["movie:1"], present: []))
+        XCTAssertTrue(TraktRemovalCheck.isSuspicious(expected: forty, present: Set((1...29).map { "movie:\($0)" })))
+        XCTAssertFalse(TraktRemovalCheck.isSuspicious(expected: forty, present: Set((1...30).map { "movie:\($0)" })))
+        XCTAssertFalse(TraktRemovalCheck.isSuspicious(expected: forty, present: forty))
+        XCTAssertFalse(TraktRemovalCheck.isSuspicious(expected: [], present: []), "Nothing confirmed, nothing missing")
+    }
+
     func testASeriesWithAnyEpisodeWatchedCountsAsStarted() throws {
         func season(_ json: String) throws -> SeasonUserData {
             try JSONDecoder().decode(SeasonUserData.self, from: Data(json.utf8))

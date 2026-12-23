@@ -695,5 +695,14 @@ enum TraktWatchlistPolicy {
     }
 }
 
+/// Guards against a watchlist reply missing most of what was there. It's more
+/// likely a bad answer than a mass removal, so it's read again.
+enum TraktRemovalCheck {
+    static func isSuspicious(expected: Set<String>, present: Set<String>) -> Bool {
+        let gone = expected.subtracting(present)
+        return (present.isEmpty && !gone.isEmpty) || gone.count > max(5, expected.count / 4)
+    }
+}
+
 /// Trakt's progress line reads the same as Simkl's.
 typealias TraktSyncProgress = SimklSyncProgress

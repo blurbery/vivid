@@ -1,7 +1,7 @@
 #!/bin/bash
 # Runs Vivid's real Simkl client and sync store against a simulated Simkl and
 # a simulated media server: sign-in, the first sync, completed watches, the
-# watchlist rules, token renewal, the daily limit and disconnecting. Nothing
+# watchlist rules, wrong and genuine watchlist drops, token renewal, the daily limit and disconnecting. Nothing
 # reaches the network.
 set -euo pipefail
 repo_root="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -28,6 +28,7 @@ cat > "$test_dir/Simulation.swift" <<'SWIFT'
 import Foundation
 
 // MARK: Stand-ins for the app
+// check-trakt-sync.sh uses this section too.
 
 struct Account: Equatable { var serverId = "server"; var serverURL = "https://media.example"; var credentialGenerationID = UUID() }
 struct CapturedOrdinaryRequestAuth { var account = Account(); var profileId: String? = "profile"; var accessToken: String? = "server-token" }
@@ -101,7 +102,7 @@ struct SharedKeychain {
     func refreshProviderWatchlists() async {}
     func removedProviderWatchlistIDs() -> Set<String> { [] }
 }
-struct UserData: Codable { var played: Bool? }
+struct UserData: Codable { var played: Bool?; var isInProgress: Bool?; var positionSeconds: Double? }
 struct ItemDetail: Codable {
     var contentId: String
     var type: String
@@ -186,6 +187,10 @@ final class FakeSimkl: @unchecked Sendable {
     var polls = 0
     var remaining = 450
     var brokenIDsReply = false
+    /// Library replies still to come back empty, and activities without a
+    /// single timestamp.
+    var emptyReplies = 0
+    var missingTimestamps = false
     /// Replies for the next ID lookups, before they work again.
     var lookupFailures: [Int] = []
     var failedActivities = 0
@@ -315,6 +320,7 @@ final class FakeSimkl: @unchecked Sendable {
                 failedActivities -= 1
                 return (503, headers, ["error": "unavailable"])
             }
+            if missingTimestamps { return (200, headers, ["all": NSNull()]) }
             var object: [String: Any] = ["settings": ["all": NSNull()]]
             var all: String?
             for domain in ["movies", "tv_shows", "anime"] {
@@ -345,6 +351,10 @@ final class FakeSimkl: @unchecked Sendable {
         let type = parts[2]
         let status = parts.count > 3 ? parts[3] : nil
         let key = type == "movies" ? "movie" : "show"
+        if emptyReplies > 0 {
+            emptyReplies -= 1
+            return [String: Any]()
+        }
         let rows = library.filter { simkl, entry in
             titles[simkl]?.type == type && (status == nil || entry.status == status)
                 && (query["date_from"].map { entry.changed > $0 } ?? true)
@@ -805,6 +815,100 @@ final class FakeSimklProtocol: URLProtocol, @unchecked Sendable {
         check(fake.lock.withLock { fake.requests.count } == beforeServer + 1, "with no Simkl call but the revoke")
         try await store.disconnect()
         check(SiloServerTrackers.shared.disconnected == [.simkl] && !store.isConnected, "Disconnect goes to the server")
+
+        step("\n16. Forty matched titles, and Simkl loses them for a moment")
+        SiloServerTrackers.shared.connected = []
+        SharedKeychain.values[tokenKey] = signedIn
+        let all = Set((1...40).map { "w-\($0)" })
+        server.items = Dictionary(uniqueKeysWithValues: (1...40).map {
+            ("w-\($0)", movie("w-\($0)", "Title \($0)", tmdb: String(1000 + $0)))
+        })
+        // The last client is still waiting for the daily allowance.
+        let fresh = SimklClient(configuration: configuration, clientID: "test-client")
+        fake.lock.withLock {
+            fake.remaining = 5000
+            // Each client spaces its own writes.
+            fake.lastPostAnswered = nil
+            fake.titles = [:]
+            for number in 1001...1040 {
+                let ids: [String: Any] = ["simkl": number, "tmdb": String(number)]
+                fake.titles[number] = .init(simkl: number, type: "movies", ids: ids, listed: ids, name: "Title \(number - 1000)", animeType: nil)
+            }
+        }
+        func clearCache() { if let cacheFile { try? FileManager.default.removeItem(at: cacheFile) } }
+        func pass() async throws { store = try relaunch(fresh); await store.sync() }
+        /// Both lists hold all forty, and a sync has confirmed it.
+        func matched() async throws {
+            UserDefaults.standard.set(try JSONEncoder().encode(SimklSyncStore.Checkpoint(accountID: 4242)), forKey: checkpointKey)
+            clearCache()
+            server.watchlist = all.sorted()
+            fake.lock.withLock {
+                fake.library = [:]
+                for number in 1...40 { fake.put(1000 + number, "plantowatch") }
+            }
+            try await pass()
+            let state = try JSONDecoder().decode(SimklSyncStore.Checkpoint.self, from: UserDefaults.standard.data(forKey: checkpointKey)!)
+            check(state.watchlist.count == 40 && state.watchlist.values.allSatisfy { $0.local && $0.remote }, "forty titles are matched")
+            fake.lock.withLock { fake.removals = [] }
+        }
+        func planned() -> Int { fake.lock.withLock { fake.library.count } }
+        /// Whole passes of empty replies: the ID list and the full read with
+        /// a cache, three types read twice without one.
+        for cached in [true, false] {
+            let what = cached ? "with the saved library" : "with the saved library cleared"
+            func lose(_ replies: Int) async throws {
+                if !cached { clearCache() }
+                fake.lock.withLock {
+                    fake.emptyReplies = replies
+                    _ = fake.touch("movies", "removed_from_list")
+                }
+                try await pass()
+                fake.lock.withLock { fake.emptyReplies = 0 }
+            }
+            try await matched()
+            try await lose(cached ? 1 : 3)
+            check(Set(server.watchlist) == all && planned() == 40, "\(what), one empty answer takes nothing off (\(server.watchlist.count) left)")
+            try await lose(cached ? 2 : 6)
+            check(server.watchlist.count == 30, "\(what), a whole check of them takes ten at most (\(server.watchlist.count) left)")
+            try await pass()
+            check(Set(server.watchlist) == all && planned() == 40, "and the next check reads again and puts them back (\(server.watchlist.count))")
+            server.watchlist.removeAll { $0 == "w-3" }
+            try await lose(cached ? 1 : 3)
+            for _ in 0..<2 { try await pass() }
+            check(Set(server.watchlist) == all.subtracting(["w-3"]) && planned() == 39, "a title taken off in Vivid meanwhile stays off, and leaves Simkl")
+        }
+
+        step("\n17. Simkl leaves out its timestamps while the saved library is cleared")
+        try await matched()
+        clearCache()
+        fake.lock.withLock { fake.missingTimestamps = true }
+        try await pass()
+        fake.lock.withLock { fake.missingTimestamps = false }
+        check(Set(server.watchlist) == all, "reads the library rather than calling it empty (\(server.watchlist.count) left)")
+
+        step("\n18. Plan to Watch is really cleared")
+        for cached in [true, false] {
+            try await matched()
+            if !cached { clearCache() }
+            fake.lock.withLock { for number in 1...40 { fake.deletedElsewhere(1000 + number) } }
+            var left: [Int] = []
+            for _ in 0..<5 { try await pass(); left.append(server.watchlist.count) }
+            check(left == [30, 20, 10, 0, 0], "arrives over several checks: \(left)")
+            mark = fake.lock.withLock { fake.requests.count }
+            try await pass()
+            check(since() == ["GET /sync/activities"], "then an idle check is one request again: \(since())")
+        }
+
+        step("\n19. Three titles are taken off Plan to Watch")
+        for cached in [true, false] {
+            try await matched()
+            if !cached { clearCache() }
+            fake.lock.withLock { for number in 1...3 { fake.deletedElsewhere(1000 + number) } }
+            mark = fake.lock.withLock { fake.requests.count }
+            try await pass()
+            check(Set(server.watchlist) == all.subtracting(["w-1", "w-2", "w-3"]), "leaves Vivid at the next check")
+            check(since().filter { $0 == "GET /sync/all-items/movies" }.count == (cached ? 0 : 1), "without a second read")
+        }
 
         print("\nAcross the whole run")
         let summary = fake.lock.withLock { (fake.problems, fake.shortestPostGap, fake.mostInFlight, fake.requests.count) }

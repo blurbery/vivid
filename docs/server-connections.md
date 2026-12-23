@@ -1194,7 +1194,8 @@ That watchlist also syncs between the person's devices through iCloud, so each w
 Missing, ambiguous or conflicting matches remain untouched and are retried later.
 An unavailable server item does not remove its MDBList entry.
 Completed writes are read back before advancing the local sync baseline.
-Each pass changes at most 32 titles.
+A watchlist reply that's empty, or missing more than a quarter of the titles the saved baseline has on MDBList (and more than five), is read once more before it's believed.
+Each pass changes at most 32 titles and removes at most 10 from the server watchlist, so a wrong reply can only take a few and a genuine clear arrives over several passes.
 In-app watchlist edits request another foreground check; Sync now runs a manual check.
 Watchlist changes never call watched-state or playback APIs.
 
@@ -1232,6 +1233,8 @@ Each check reads `/sync/activities` first and stops there when nothing has moved
 The first check reads the whole library (`/sync/all-items/movies`, `shows` and `anime`, splitting by status if Simkl says it's too large); later ones read only the types whose status timestamps moved, with `date_from` set to the saved snapshot, and compare `extended=simkl_ids_only` lists only when `removed_from_list` moved.
 A list that's empty, or missing more than a quarter of that type's cached titles (and more than five), isn't trusted: Vivid reads that type again in full instead.
 The library and its snapshot are kept together in Caches; if the system clears them, the next check reads the library again.
+That read is compared with the titles the saved baseline has on Plan to Watch, and is made even when Simkl sends no activity timestamp if there are any; one missing that many of them is made once more before it's believed.
+When a second read still shows such a drop, the next check reads the library again before making the rest of the removals.
 Checks run on launch and foreground (at most every 15 minutes), about 90 seconds after a completed watch or watchlist edit, about hourly while the app stays open, and from Sync now (at most once a minute).
 After a failed check only Sync now runs until its backoff ends: 5 minutes after a per-second limit or write lock, otherwise 5 minutes doubling with each failure in a row up to 2 hours.
 The backoff still holds when Vivid is opened again.
@@ -1302,6 +1305,8 @@ It also stays if Vivid can't read its seasons or a season has no progress counts
 Emby and Jellyfin count a started episode as unplayed, so Vivid leaves the counts for a non-empty season unknown until at least one episode is watched.
 A 420 on an addition turns the whole batch down, so nothing is recorded: additions wait a day (Sync now ends the wait), the status says the Trakt watchlist is full, and they're sent again once the day is up; titles waiting on the hold don't count as changes, so checks meanwhile stay quick.
 A refresh that finds a newer pair saved by an earlier session for the same profile uses it instead of renewing again, and one Trakt refuses because that pair was renewed meanwhile picks up the saved one.
+A watchlist reply that's empty, or missing more than a quarter of the cached titles (and more than five), is read once more before it's believed; if the system has cleared the cache, it's compared with the titles the saved baseline has on Trakt.
+When the second read still shows such a drop, the next check reads the watchlist again before making the rest of the removals.
 A 502, 504 or 520 to 524 reply to `/sync/history` can come after Trakt recorded the plays, so it's treated like a lost reply: unconfirmed, not sent again.
 Each pass changes at most 32 titles and removes at most 10 from the server watchlist.
 Server writes are read back before the baseline moves, and the baseline's Trakt side only changes from watchlist reads.
@@ -1311,15 +1316,16 @@ Media-server credentials are never sent to Trakt.
 ### Plugin verification
 
 `SiloServerTrackersTests` uses simulated responses to check profile-specific connections, missing routes, an unanswered check, an expired session, an answer for an earlier sign-in, MDBList key and settings requests, rejected keys and settings, a connection whose later requests fail, server sign-in polling, Disconnect, the last-synced status, hidden Silo entries and an unfiltered Emby list.
+The MDBList CI simulation covers the same wrong and genuine watchlist drops.
 The MDBList and Simkl CI simulations also check a server that doesn't answer and one that syncs the tracker itself, and the Simkl one checks that a series Silo's listing hides is neither added again nor taken off Plan to Watch.
 The new Silo connection and watchlist checks still need testing against a live server and on devices.
 
 The shared plugin UI is available with all three server providers.
 Jellyfin routes watchlist and watched writes through its own [native core](cores/jellyfin.md); live Jellyfin plugin-account scenarios still need verification.
-Simkl is covered by focused unit tests of its request shapes, response parsing and watchlist rules, and by `scripts/ci/check-simkl-sync.sh`, which runs the real client and sync store against a simulated Simkl and media server: sign-in, the first sync, completed watches, each watchlist rule, an untrustworthy removal list, token renewal and a revoked sign-in, the daily limit and disconnecting, while checking the request rules above.
+Simkl is covered by focused unit tests of its request shapes, response parsing and watchlist rules, and by `scripts/ci/check-simkl-sync.sh`, which runs the real client and sync store against a simulated Simkl and media server: sign-in, the first sync, completed watches, each watchlist rule, an untrustworthy removal list, a wrong and a genuine drop of most titles with and without the cache, token renewal and a revoked sign-in, the daily limit and disconnecting, while checking the request rules above.
 Live Simkl accounts haven't been tested: a code was requested with Vivid's client ID, but no sign-in was approved.
 Trakt is covered by focused unit tests (`TraktClientTests`) of the availability guard, the device-code and token answers, token refresh and rotation, per-scope Keychain storage, request bodies, response confirmation, error mapping and the watchlist rules.
-It has no simulated end-to-end check like Simkl's.
+`scripts/ci/check-trakt-sync.sh` runs the real client and sync store against a simulated Trakt and media server, but only for wrong and genuine watchlist drops, with and without the cache; sign-in and watches have no simulated end-to-end check like Simkl's.
 On 17 December 2026 ([PR #450](https://github.com/blurbery/vivid/pull/450), revision 03159af) a live sign-in with a secretless Development Trakt app connected and synced on an iPhone 18 Pro simulator (iOS 27.2), and a test script confirmed that Trakt accepts the device-code sign-in, a token refresh and a revoke without a client secret.
 A Production Trakt app, Apple TV and physical devices haven't been tested live.
 The following record dates from [PR #8](https://github.com/blurbery/vivid/pull/8) (merged 11 September 2026), which added MDBList and OpenSubtitles: the owner reported testing the preceding plugin build on iPhone and Apple TV, and that PR's follow-up fixes passed targeted checks, signed device builds and remote iOS tests/tvOS build checks; those follow-up builds were not installed.

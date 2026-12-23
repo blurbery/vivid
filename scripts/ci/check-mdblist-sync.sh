@@ -91,14 +91,30 @@ struct CatalogResponse: Codable { var items: [BrowseItem] = []; var hasMore: Boo
 @MainActor final class HTTPClient {
     static let shared = HTTPClient()
     var paths: [String] = []; var played = true
+    /// The server watchlist: "w-7" is a movie called "Title 7".
+    var watchlist = Set<String>()
     struct Response { let data: Data }
     func requestData(method: String, path: String, query: [String:String] = [:], requestIdentity: HTTPRequestIdentity) async throws -> Response {
         paths.append(path)
-        if path == "/api/v1/watchlist" { return Response(data: try JSONEncoder().encode(CatalogResponse())) }
+        if path == "/api/v1/watchlist" {
+            return Response(data: try JSONEncoder().encode(CatalogResponse(items: watchlist.sorted().map { BrowseItem(contentId: $0) })))
+        }
+        if path == "/api/v1/catalog" {
+            let id = (query["q"] ?? "").replacingOccurrences(of: "Title ", with: "w-")
+            return Response(data: try JSONEncoder().encode(CatalogResponse(items: [BrowseItem(contentId: id)])))
+        }
+        if path.hasPrefix("/api/v1/watchlist/") {
+            let id = String(path.dropFirst("/api/v1/watchlist/".count))
+            if method == "PUT" { watchlist.insert(id) } else { watchlist.remove(id) }
+            return Response(data: Data())
+        }
         precondition(path.hasPrefix("/api/v1/catalog/items/"), "Unexpected historical scan")
         var detail = ItemDetail(); detail.userData?.played = played
         if path.hasSuffix("unmatched") { detail.tmdbId = "999" }
         if path.hasSuffix("next") { detail.tmdbId = "456" }
+        if let number = path.components(separatedBy: "/w-").last.flatMap(Int.init) {
+            detail.title = "Title \(number)"; detail.tmdbId = String(1000 + number)
+        }
         return Response(data: try JSONEncoder().encode(detail))
     }
 }
@@ -109,8 +125,17 @@ enum CacheKey { static let watchlist = "watchlist" }
     static var fail = false; static var quota = false; static var validations = 0
     static var afterAdd: (() -> Void)?
     func validate(key: String) async throws -> Int { Self.validations += 1; if Self.quota { throw MDBListFailure.quota }; return 1 }
-    func watchlist(key: String) async throws -> [MDBListWatchlistItem] { [] }
-    func setWatchlist(_ item: MDBListWatchlistItem, present: Bool, key: String) async throws {}
+    /// MDBList's watchlist, and how many of the next reads lose it.
+    static var remote: [MDBListWatchlistItem] = []; static var emptyReads = 0; static var reads = 0
+    func watchlist(key: String) async throws -> [MDBListWatchlistItem] {
+        Self.reads += 1
+        if Self.emptyReads > 0 { Self.emptyReads -= 1; return [] }
+        return Self.remote
+    }
+    func setWatchlist(_ item: MDBListWatchlistItem, present: Bool, key: String) async throws {
+        Self.remote.removeAll { $0.matches(item) }
+        if present { Self.remote.append(item) }
+    }
     func add(_ item: MDBListItemID, watchedAt: String, key: String) async throws {
         Self.attempts.append(watchedAt)
         if item.value == "999" { throw MDBListFailure.incomplete }
@@ -213,6 +238,54 @@ enum CacheKey { static let watchlist = "watchlist" }
         let recovered = MDBListSyncStore()
         await recovered.sync(force: true)
         precondition(MDBListClient.validations == attempts + 1, "Expired quota backoff must allow recovery")
+        // Watchlist drops. Every pass is a new launch, so only the saved
+        // baseline says what MDBList had.
+        let watchlistKey = "vivid.mdblist.watchlist.v1." + scope
+        let all = Set((1...40).map { "w-\($0)" })
+        func titles(_ numbers: [Int]) -> [MDBListWatchlistItem] {
+            numbers.map { MDBListWatchlistItem(type: "movie", title: "Title \($0)", tmdb: String(1000 + $0), imdb: nil)! }
+        }
+        func pass() async { await MDBListSyncStore().sync(force: true) }
+        func matched() async throws {
+            UserDefaults.standard.set(try JSONEncoder().encode(MDBListSyncStore.Checkpoint(userID: 1)), forKey: checkpointKey)
+            UserDefaults.standard.removeObject(forKey: watchlistKey)
+            HTTPClient.shared.watchlist = all
+            MDBListClient.remote = titles(Array(1...40))
+            await pass()
+            let baseline = try JSONDecoder().decode([String: MDBListSyncStore.WatchlistEntry].self,
+                                                    from: UserDefaults.standard.data(forKey: watchlistKey)!)
+            precondition(baseline.count == 40 && baseline.values.allSatisfy { $0.local && $0.remote })
+        }
+        try await matched()
+        MDBListClient.emptyReads = 1
+        await pass()
+        precondition(HTTPClient.shared.watchlist == all && MDBListClient.remote.count == 40, "One empty reply takes nothing off either list")
+        MDBListClient.emptyReads = 2
+        await pass()
+        precondition(HTTPClient.shared.watchlist.count == 30 && MDBListClient.remote.count == 40, "Two empty replies take ten titles at most")
+        for _ in 0..<2 { await pass() }
+        precondition(HTTPClient.shared.watchlist == all && MDBListClient.remote.count == 40, "The full list brings them back")
+        // A title taken off in Vivid during an empty reply still goes from MDBList.
+        HTTPClient.shared.watchlist.remove("w-3")
+        MDBListClient.emptyReads = 1
+        await pass()
+        for _ in 0..<2 { await pass() }
+        precondition(HTTPClient.shared.watchlist == all.subtracting(["w-3"]) && MDBListClient.remote.count == 39,
+                     "A deliberate removal isn't undone")
+        try await matched()
+        MDBListClient.remote = []
+        var left: [Int] = []
+        for _ in 0..<5 { await pass(); left.append(HTTPClient.shared.watchlist.count) }
+        precondition(left == [30, 20, 10, 0, 0] && MDBListClient.remote.isEmpty, "A cleared list arrives over several passes: \(left)")
+        let settledReads = MDBListClient.reads
+        await pass()
+        precondition(MDBListClient.reads == settledReads + 1, "A settled empty list is read once")
+        try await matched()
+        MDBListClient.remote = titles(Array(4...40))
+        let smallReads = MDBListClient.reads
+        await pass()
+        precondition(HTTPClient.shared.watchlist == all.subtracting(["w-1", "w-2", "w-3"]) && MDBListClient.reads == smallReads + 1,
+                     "A small removal applies at once, without a second read")
         // A Silo server that doesn't answer the check holds Vivid's pass back,
         // and Vivid keeps its own connection.
         SiloServerTrackers.shared.failRefresh = true
@@ -233,7 +306,7 @@ enum CacheKey { static let watchlist = "watchlist" }
         precondition(!recovered.hasLocalConnection && recovered.isConnected && recovered.isServerManaged)
         try await recovered.disconnect()
         precondition(SiloServerTrackers.shared.disconnected == [.mdblist] && !recovered.isConnected, "Disconnect goes to the server")
-        print("MDBList checks passed: connect-only validation, no history scans, legacy checkpoint, retry/reload, timestamp preservation, duplicates, disconnect, unwatch, partial exports, account switching, persistent quota backoff/recovery, a Silo server that didn't answer and one that syncs MDBList itself")
+        print("MDBList checks passed: connect-only validation, no history scans, legacy checkpoint, retry/reload, timestamp preservation, duplicates, disconnect, unwatch, partial exports, watchlist drops and clears, account switching, persistent quota backoff/recovery, a Silo server that didn't answer and one that syncs MDBList itself")
     }
 }
 SWIFT

@@ -346,6 +346,17 @@ enum MDBListWatchlistPolicy {
     }
 }
 
+/// Guards against a watchlist reply missing most of what the last sync
+/// confirmed. It's more likely a bad answer than a mass removal, so it's
+/// read again.
+enum MDBListRemovalCheck {
+    static func isSuspicious(confirmed: [MDBListWatchlistItem], remote: [MDBListWatchlistItem]) -> Bool {
+        let present = Set(remote.flatMap(\.keys))
+        let gone = confirmed.filter { $0.keys.isDisjoint(with: present) }.count
+        return (remote.isEmpty && gone > 0) || gone > max(5, confirmed.count / 4)
+    }
+}
+
 struct MDBListSyncProgress: Equatable, Sendable {
     let step: Int
     let label: String

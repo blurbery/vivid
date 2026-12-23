@@ -266,6 +266,18 @@ final class MDBListClientTests: XCTestCase {
         XCTAssertTrue(MDBListWatchlistPolicy.desired(local: false, remote: true, previousLocal: false, previousRemote: false))
     }
 
+    func testWatchlistReplyMissingMostConfirmedTitlesIsReadAgain() throws {
+        let forty = try (1...40).map { try XCTUnwrap(MDBListWatchlistItem(type: "movie", title: "", tmdb: String($0), imdb: "tt\($0)")) }
+        XCTAssertTrue(MDBListRemovalCheck.isSuspicious(confirmed: forty, remote: []))
+        XCTAssertTrue(MDBListRemovalCheck.isSuspicious(confirmed: Array(forty.prefix(1)), remote: []))
+        XCTAssertTrue(MDBListRemovalCheck.isSuspicious(confirmed: forty, remote: Array(forty.prefix(29))))
+        XCTAssertFalse(MDBListRemovalCheck.isSuspicious(confirmed: forty, remote: Array(forty.prefix(30))))
+        XCTAssertFalse(MDBListRemovalCheck.isSuspicious(confirmed: [], remote: []), "Nothing confirmed, nothing missing")
+        // One shared ID is enough for a title to count as still listed.
+        let imdbOnly = try (1...40).map { try XCTUnwrap(MDBListWatchlistItem(type: "movie", title: "", tmdb: nil, imdb: "tt\($0)")) }
+        XCTAssertFalse(MDBListRemovalCheck.isSuspicious(confirmed: forty, remote: imdbOnly))
+    }
+
     func testWatchlistInterruptedSyncReplaysTheSameRemoval() {
         XCTAssertFalse(MDBListWatchlistPolicy.desired(local: false, remote: false, previousLocal: true, previousRemote: true))
         XCTAssertTrue(MDBListWatchlistPolicy.desired(local: true, remote: true, previousLocal: nil, previousRemote: nil))

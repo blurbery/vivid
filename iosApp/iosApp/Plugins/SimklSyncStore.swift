@@ -103,6 +103,9 @@ final class SimklSyncStore {
         var accountID: Int
         var activities: SimklActivities
         var items: [Int: SimklLibraryItem]
+        /// Most of the library was missing, twice, and the removals aren't
+        /// all made yet, so the next check reads it again before making more.
+        var unsettled: Bool?
     }
     private struct Target {
         let kind: SimklKind
@@ -578,21 +581,38 @@ final class SimklSyncStore {
         if let cached = cache, cached.accountID != state.accountID { cache = nil }
         let current = try await authorised(scope) { try await self.client.activities(token: $0) }
         try await validateContext()
-        guard let saved = cache else {
+        guard let saved = cache, saved.unsettled != true else {
             // The first read takes the whole library, one type at a time.
-            var items: [Int: SimklLibraryItem] = [:]
-            if current.all != nil {
+            func readAll() async throws -> [Int: SimklLibraryItem] {
+                var items: [Int: SimklLibraryItem] = [:]
                 for type in ["movies", "shows", "anime"] {
                     let page = try await authorised(scope) { try await self.client.library(type, dateFrom: nil, token: $0) }
                     try await validateContext()
                     for item in page { items[item.simkl] = item }
                 }
+                return items
             }
-            storeCache(LibraryCache(accountID: state.accountID, activities: current, items: items), scope: scope)
+            // The system can clear the cache, but the baseline still knows
+            // which titles were in the library. A missing timestamp only
+            // means an empty library when there were none, and a reply
+            // missing most of them is read once more before it's believed.
+            let expected = state.watchlist.values.filter(\.remote).compactMap(\.ids.simkl)
+            var items: [Int: SimklLibraryItem] = [:]
+            var unsettled = false
+            if current.all != nil || !expected.isEmpty {
+                items = try await readAll()
+                if SimklRemovalCheck.removals(cached: expected, present: Set(items.keys)) == nil {
+                    items = try await readAll()
+                    unsettled = SimklRemovalCheck.removals(cached: expected, present: Set(items.keys)) == nil
+                }
+            }
+            storeCache(LibraryCache(accountID: state.accountID, activities: current, items: items,
+                                    unsettled: unsettled ? true : nil), scope: scope)
             return (items, true)
         }
         guard current.all != saved.activities.all else { return (saved.items, false) }
         var items = saved.items
+        var unsettled = false
         for (domain, type) in SimklActivities.domains.sorted(by: { $0.key < $1.key }) {
             if current.statusesMoved(domain, since: saved.activities) {
                 let delta = try await authorised(scope) {
@@ -613,10 +633,12 @@ final class SimklSyncStore {
                     try await validateContext()
                     for simkl in cached { items.removeValue(forKey: simkl) }
                     for item in full { items[item.simkl] = item }
+                    if SimklRemovalCheck.removals(cached: cached, present: Set(full.map(\.simkl))) == nil { unsettled = true }
                 }
             }
         }
-        storeCache(LibraryCache(accountID: state.accountID, activities: current, items: items), scope: scope)
+        storeCache(LibraryCache(accountID: state.accountID, activities: current, items: items,
+                                unsettled: unsettled ? true : nil), scope: scope)
         return (items, true)
     }
 
@@ -886,6 +908,10 @@ final class SimklSyncStore {
         if !moreWatchlistWork { state.lastFullWatchlistCheck = now }
         state.watchlistWorkPending = moreWatchlistWork || lookupsPending
         try save()
+        if !moreWatchlistWork, var settled = cache, settled.unsettled == true {
+            settled.unsettled = nil
+            storeCache(settled, scope: scope)
+        }
     }
 
     private func exportCompletions(scope: String, generation: UUID, auth: CapturedOrdinaryRequestAuth,

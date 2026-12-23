@@ -447,7 +447,7 @@ final class MDBListSyncStore {
         await VividCloudPreferences.shared.refreshProviderWatchlists()
         try await validateContext()
         syncProgress = MDBListSyncProgress(step: 2, label: String(localized: "Reading watchlists"))
-        let remote = try await client.watchlist(key: key)
+        var remote = try await client.watchlist(key: key)
         try await validateContext()
         let local = try await catalog(path: "/api/v1/watchlist")
         // Silo's listing leaves fully watched series out, so a title the last
@@ -463,6 +463,14 @@ final class MDBListSyncStore {
             .init(local: localIDs.sorted(), remote: remote, removed: removed, baseline: watchlistEntries)
         }
         if !force, try state.watchlistCheck?.covers(inputs(), now: now) == true { return }
+        // A reply missing most of the titles the last sync confirmed is more
+        // likely a bad answer than a mass removal, and trusting it would take
+        // them off Vivid's watchlist too. It's read once more before it's
+        // believed.
+        if MDBListRemovalCheck.isSuspicious(confirmed: watchlistEntries.values.filter(\.remote).map(\.item), remote: remote) {
+            remote = try await client.watchlist(key: key)
+            try await validateContext()
+        }
         // Only a complete, settled pass can enable the shortcut again.
         state.watchlistCheck = nil
         var unmatched: [String: Date] = [:]
@@ -512,6 +520,7 @@ final class MDBListSyncStore {
         var writtenLocally = Set<String>()
         var addedLocally = Set<String>()
         var mutations = 0
+        var localRemovals = 0
         for (index, entry) in resolved.sorted(by: { $0.key < $1.key }).enumerated() {
             let (id, item) = entry
             syncProgress = MDBListSyncProgress(step: 2, label: String(localized: "Syncing watchlist changes"), completed: index, total: resolved.count)
@@ -530,6 +539,12 @@ final class MDBListSyncStore {
             let desired = MDBListWatchlistPolicy.desired(local: localPresent, remote: remotePresent,
                 previousLocal: previous?.local, previousRemote: previous?.remote)
             try await validateContext()
+            // If MDBList's list is wrong after all, one pass takes only a few
+            // titles off Vivid's, and the next pass reads the list again.
+            if localPresent && !desired {
+                guard localRemovals < 10 else { pendingWatchlistWork = true; continue }
+                localRemovals += 1
+            }
             if localPresent != desired || remotePresent != desired {
                 guard mutations < 32 else { pendingWatchlistWork = true; break }
                 mutations += 1
