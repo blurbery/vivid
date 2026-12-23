@@ -11,6 +11,9 @@ struct ErrorState: Equatable {
     /// same person wouldn't change the answer.
     var isForbidden: Bool { statusCode == 403 }
     var isNotFound: Bool { statusCode == 404 }
+    /// The server answered that this isn't there or isn't allowed, so titles
+    /// it sent earlier shouldn't stay on screen.
+    var isRefusal: Bool { isForbidden || isNotFound }
     /// Worth retrying: no status at all, a server fault, a timeout or rate limiting.
     var isTransient: Bool {
         guard let statusCode else { return true }

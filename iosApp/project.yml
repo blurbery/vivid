@@ -159,6 +159,8 @@ targets:
       # Emby and Jellyfin watchlists too long for one address.
       - path: Tests/LongWatchlistTests.swift
       - path: Tests/LibraryPlaylistsTests.swift
+      # A collection page keeps its titles when a refresh fails.
+      - path: Tests/KeepListAfterFailedRefreshTests.swift
       - path: Tests/TraktClientTests.swift
       # A Silo server's own tracker sync and its whole watchlist.
       - path: Tests/SiloServerTrackersTests.swift

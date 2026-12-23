@@ -764,6 +764,9 @@ On iPhone and iPad, Watchlist and Favourites show the cached first page while re
 A refresh reloads as many titles as you have already scrolled through, so you keep your place.
 If a later page fails, Try Again keeps the titles already shown and retries that page.
 Applying a filter still loads all matching titles.
+A refresh that fails keeps the titles on screen, with or without a filter.
+With a filter on, a refresh the server refuses because the list isn't there or isn't allowed clears them and shows the error.
+Changing the filter, server or profile never keeps the earlier titles.
 
 ## Search matching
 
@@ -934,11 +937,14 @@ Library has no watch history list, and the adapters answer no history route.
 An episode in a playlist shows its series' poster and title with an "S1 E2 · Title" line in the year's place, and opens the episode's page.
 Playlists has A–Z and no Filter, and its cards are the Collections cards, A to Z, skipping a leading The, A or An.
 A playlist opens on the collection page, 60 titles at a time.
+Refreshing a collection or playlist keeps its titles until the new first page arrives, then swaps both the titles and the paging in together.
+If the refresh fails, the titles stay and later pages carry on from them; if the server says the collection isn't there or isn't allowed, the page clears and shows the error.
 Each time Playlists opens it shows the last list it loaded, if any, while it loads the list again.
 Everything comes from the signed-in server; nothing new is sent anywhere else or stored beyond the in-memory response cache.
 
 The requests are in [VividAPI+Playlists](../iosApp/iosApp/Networking/VividAPI+Playlists.swift), [EmbyProvider+Playlists](../iosApp/iosApp/Networking/EmbyProvider+Playlists.swift) and [JellyfinProvider+Playlists](../iosApp/iosApp/Networking/JellyfinProvider+Playlists.swift), the iPhone and iPad page tabs in [RecommendationsView](../iosApp/iosApp/Screens/Recommendations/ForYouPage.swift), and the Apple TV sub-tabs in [TVLibraryRootPage](../iosApp/iosApp/tvOS/Screens/Libraries/TVLibraryRootPage.swift).
 `LibraryPlaylistsTests` cover the Emby and Jellyfin requests and their mapping, how an episode reads on a poster, and which sub-tabs each server offers.
+`KeepListAfterFailedRefreshTests` cover refreshing a collection page and a filtered list: a failure, a refusal, an empty answer, a page asked for at the same time and a change of account.
 Playlists haven't been checked against live servers or in the app yet.
 
 ## Private iCloud account sync
