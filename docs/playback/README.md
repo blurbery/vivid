@@ -344,6 +344,7 @@ When the server lists no version durations, only the title's runtime in whole mi
 A session that opens Vivid from FaceTime waits for the saved login to be read before deciding anything.
 When Who's Watching or a profile PIN is in front of the library, or nobody is signed in, the join waits instead of failing: a short banner over the picker or sign-in says "Choose a profile to join Prism" or "Sign in to join Prism", and once a profile is chosen or the viewer signs in, Vivid finds the title and joins by itself.
 The banner takes no touches or focus, and a join still waiting after 15 minutes leaves the session quietly.
+While Who's watching waits for an open video on iPhone and iPad, those 15 minutes start once it can show.
 If the library is locked again later in the session, the group's next title loads as soon as it's unlocked.
 If the title isn't on the viewer's server, or the server couldn't be reached, Vivid says so instead of joining: as a notice when the player is open, so playback carries on untouched, and otherwise as an alert, with Try Again when the server couldn't be reached.
 
