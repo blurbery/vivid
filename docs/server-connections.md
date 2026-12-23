@@ -919,6 +919,12 @@ Only entering credentials again after the deletion can deliberately restore that
 A sign-in made while a sync is already running is kept: that sync skips the newly added account, and the next sync retires the deletion.
 Removing the app does not delete the private CloudKit vault or accounts from the user’s other devices; it removes data held by that installation.
 
+Between two copies of a saved profile, the one changed most recently wins.
+Saving the live session counts as a change only when the profile or its stored session differs, or after a new sign-in, so opening Vivid or Settings on another device doesn't make an unchanged copy look newer.
+The Vivid PIN, including its removal, and the server name each carry their own change date, so a device with a newer session but an older PIN or name can't undo a change made elsewhere.
+A copy from an older Vivid build has neither date, so there the most recently changed copy still wins as a whole, PIN and server name included.
+Vivid keeps these dates in the app's defaults on each device and beside the profile in iCloud.
+
 When a sync leaves the saved profiles, their order, modification dates and active profile unchanged, Vivid skips rewriting them and notifying Top Shelf or widgets.
 The encrypted private iCloud vault syncs saved accounts, their servers' [extra addresses](#extra-server-addresses), sessions, optional Vivid PINs, profile order, shared browsing/navigation/metadata preferences, saved Home row names, libraries, filters and sort orders, Home layout and row revision IDs, creation counters, [Emby and Jellyfin watchlists](#emby-and-jellyfin-watchlists) and the Seerr, MDBList and OpenSubtitles credentials Vivid manages.
 Silo keeps its own tracker connections on the server, outside Vivid's vault.
@@ -1052,7 +1058,7 @@ This hasn't been checked between two physical devices on one Apple Account.
 
 The implementation lives in <a href="../iosApp/iosApp/tvOS/Profiles/TVSavedAccountStore.swift">TVSavedAccountStore</a> and <a href="../iosApp/iosApp/tvOS/Profiles/TVSavedAccountViews.swift">TVSavedAccountViews</a>.
 On mobile, the account cards are in `PhoneProfileCards.swift` and the editor is in `PhoneAccountEditor.swift`, using the same store.
-`TVSavedAccountStoreTests` cover the store's saving and loading, PINs, the launch and return rules, Silo household members and the iCloud import, deletion and restore rules, with storage and services of the test's own.
+`TVSavedAccountStoreTests` cover the store's saving and loading, PINs, the launch and return rules, Silo household members, two devices changing one profile and the iCloud import, deletion and restore rules, with storage and services of the test's own.
 Servers remains a separate Settings category for registered connections.
 Mobile Sign Out is in the account editor, not Servers.
 Saved Emby sessions additionally preserve the native user ID; the Emby adapter implements its API translation.

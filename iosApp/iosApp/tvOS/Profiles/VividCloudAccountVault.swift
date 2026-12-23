@@ -14,6 +14,51 @@ struct VividCloudAccountEnvelope: Codable {
     var pinRecord: String?
     var updatedAt: Date
     var authenticatedAt: Date? = nil
+    /// When the PIN and the server name last changed, apart from the rest of
+    /// the profile (see ``VividCloudFieldDates``). Older Vivid builds neither
+    /// write these nor keep them.
+    var pinUpdatedAt: Date? = nil
+    var serverNameUpdatedAt: Date? = nil
+
+    /// Takes the PIN, or its removal, from another copy of the same profile.
+    mutating func takePIN(from other: Self) {
+        account.pinEnabled = other.account.pinEnabled
+        pinRecord = other.pinRecord
+        pinUpdatedAt = other.pinUpdatedAt
+    }
+
+    mutating func takeServerName(from other: Self) {
+        account.serverName = other.account.serverName
+        serverNameUpdatedAt = other.serverNameUpdatedAt
+    }
+}
+
+/// When one saved profile's PIN and server name last changed. Each travels
+/// with its own date, so a device with a newer session but an older PIN or
+/// name can't undo a change made on another.
+struct VividCloudFieldDates: Codable, Equatable {
+    var pin: Date
+    var serverName: Date
+
+    /// Whether iCloud's value of one field replaces this device's. A copy
+    /// from an older build has no date, so the newer profile wins as a whole.
+    /// With equal dates it does too, which puts back a value lost here.
+    static func takesCloudValue(cloud: Date?, local: Date?, cloudProfileIsNewer: Bool) -> Bool {
+        guard let cloud, let local else { return cloudProfileIsNewer }
+        return cloudProfileIsNewer ? !isLater(local, than: cloud) : isLater(cloud, than: local)
+    }
+
+    /// iCloud keeps dates in milliseconds, so a date can read back very
+    /// slightly different from the one saved here.
+    private static func isLater(_ date: Date, than other: Date) -> Bool {
+        date.timeIntervalSince(other) > 0.0005
+    }
+
+    /// The date for a change made now, always later than the one before it,
+    /// even when that came from a device whose clock runs ahead.
+    static func change(after previous: Date) -> Date {
+        max(Date(), previous.addingTimeInterval(0.001))
+    }
 }
 
 struct VividCloudAccountTombstone: Codable {

@@ -770,6 +770,178 @@ final class TVSavedAccountStoreTests: XCTestCase {
         XCTAssertEqual(try savedChangeDates(rig), [local.id: Self.later])
     }
 
+    // MARK: Two devices sharing one saved profile
+
+    func testARoutineCaptureOfAnUnchangedProfileKeepsItsDateAndStillMakesItActive() async throws {
+        let rig = try makeRig()
+        let server = Self.siloServerID()
+        let first = account("first", serverID: server, userID: "1")
+        let second = account("second", serverID: server, userID: "2")
+        try seed([first, second], activeID: first.id, in: rig)
+        for profile in [first, second] { try saveSession(Self.session(profile.username), for: profile, in: rig) }
+        let store = makeStore(rig)
+
+        XCTAssertTrue(store.saveCapture(second, session: Self.session("second"), isSignIn: false))
+        XCTAssertEqual(try savedChangeDates(rig), [first.id: Self.seededAt, second.id: Self.seededAt])
+        XCTAssertEqual(makeStore(rig).activeID, second.id, "the active profile is saved even when nothing else changed")
+
+        // A renewed session, new details, a new sign-in and a first capture are changes.
+        XCTAssertTrue(store.saveCapture(second, session: Self.session("renewed"), isSignIn: false))
+        let renewed = try XCTUnwrap(try savedChangeDates(rig)[second.id])
+        XCTAssertGreaterThan(renewed, Self.seededAt)
+        XCTAssertEqual(store.savedSession(for: second)?.accessToken, "access-renewed")
+        var detailed = first
+        detailed.isAdmin = true
+        XCTAssertTrue(store.saveCapture(detailed, session: Self.session("first"), isSignIn: false))
+        let changed = try XCTUnwrap(try savedChangeDates(rig)[first.id])
+        XCTAssertGreaterThan(changed, Self.seededAt)
+        XCTAssertTrue(store.saveCapture(detailed, session: Self.session("first"), isSignIn: true))
+        XCTAssertGreaterThan(try XCTUnwrap(try savedChangeDates(rig)[first.id]), changed)
+        let added = account("added", serverID: server, userID: "3")
+        XCTAssertTrue(store.saveCapture(added, session: Self.session("added"), isSignIn: false))
+        XCTAssertEqual(store.accounts.last, added)
+        XCTAssertNotNil(try savedChangeDates(rig)[added.id])
+    }
+
+    func testAPINSetOnAnotherDeviceSurvivesACaptureHere() async throws {
+        for token in ["shared", "renewed"] {
+            let (phone, tv) = try makeTwoDevices()
+            var vault = VividCloudAccountVault()
+            XCTAssertTrue(phone.store.setPIN("4821", accountID: phone.id))
+            try await sync(phone, &vault)
+
+            // The TV captures its live session before it has seen the PIN.
+            try capture(tv, session: Self.session(token))
+            try await sync(tv, &vault)
+            try await sync(phone, &vault)
+            try await sync(tv, &vault)
+
+            for device in [phone, tv] {
+                XCTAssertTrue(device.store.hasPIN(device.id), token)
+                XCTAssertTrue(device.store.unlock(device.id, pin: "4821"), token)
+                XCTAssertEqual(device.store.accounts.first?.pinEnabled, true, token)
+                XCTAssertEqual(device.store.activeAccount.flatMap { device.store.savedSession(for: $0) }?.accessToken,
+                               "access-\(token)", "the newer session is shared")
+            }
+            XCTAssertNotNil(vault.accounts.values.first?.pinRecord, token)
+        }
+    }
+
+    func testAPINRemovedOnAnotherDeviceStaysRemovedAfterACaptureHere() async throws {
+        for token in ["shared", "renewed"] {
+            let (phone, tv) = try makeTwoDevices()
+            var vault = VividCloudAccountVault()
+            XCTAssertTrue(tv.store.setPIN("4821", accountID: tv.id))
+            try await sync(tv, &vault)
+            try await sync(phone, &vault)
+            XCTAssertTrue(phone.store.hasPIN(phone.id))
+            XCTAssertTrue(phone.store.removePIN(phone.id))
+            try await sync(phone, &vault)
+
+            try capture(tv, session: Self.session(token))
+            try await sync(tv, &vault)
+            try await sync(phone, &vault)
+
+            XCTAssertFalse(phone.store.hasPIN(phone.id), token)
+            XCTAssertFalse(tv.store.hasPIN(tv.id), token)
+            XCTAssertNil(vault.accounts.values.first?.pinRecord, token)
+        }
+    }
+
+    func testAServerNameSetOnAnotherDeviceSurvivesACaptureHere() async throws {
+        for token in ["shared", "renewed"] {
+            let (phone, tv) = try makeTwoDevices()
+            var vault = VividCloudAccountVault()
+            XCTAssertTrue(phone.store.renameServer(for: phone.id, to: "Lounge"))
+            try await sync(phone, &vault)
+
+            // The TV changes its PIN too, so each device has one newer field.
+            try capture(tv, session: Self.session(token))
+            XCTAssertTrue(tv.store.setPIN("4821", accountID: tv.id))
+            try await sync(tv, &vault)
+            try await sync(phone, &vault)
+
+            for device in [phone, tv] {
+                XCTAssertEqual(device.store.accounts.first?.serverName, "Lounge", token)
+                XCTAssertTrue(device.store.hasPIN(device.id), token)
+            }
+        }
+    }
+
+    /// The session here can be older than iCloud's while the PIN is newer.
+    func testANewerPINGoesUpWithoutReplacingANewerSession() async throws {
+        let (phone, tv) = try makeTwoDevices()
+        var vault = VividCloudAccountVault()
+        XCTAssertTrue(phone.store.setPIN("4821", accountID: phone.id))
+        try capture(tv, session: Self.session("renewed"))
+        try await sync(tv, &vault)
+
+        try await sync(phone, &vault)
+        let shared = try XCTUnwrap(vault.accounts.values.first)
+        XCTAssertNotNil(shared.pinRecord)
+        XCTAssertEqual(shared.session?.accessToken, "access-renewed")
+        try await sync(tv, &vault)
+        XCTAssertTrue(tv.store.hasPIN(tv.id))
+    }
+
+    func testASignOutOnAnotherDeviceSurvivesARoutineCaptureHere() async throws {
+        let (_, tv) = try makeTwoDevices()
+        let viewer = try XCTUnwrap(tv.store.activeAccount)
+        let signedOut = copyFromAnotherDevice(of: viewer, requiresLogin: true)
+        try capture(tv, session: Self.session("shared"))
+
+        let result = await tv.store.applyCloudVault(
+            Self.vault([Self.envelope(signedOut, session: nil, changedAt: Self.later)]))
+
+        XCTAssertTrue(result.activeSessionInvalidated)
+        XCTAssertEqual(tv.store.accounts.first?.requiresLogin, true)
+        XCTAssertNil(tv.store.savedSession(for: viewer))
+    }
+
+    /// A copy from an older build has no dates for its PIN or server name,
+    /// so whichever copy of the whole profile is newer wins.
+    func testAnOlderBuildsCopyStillWinsOrLosesAsAWhole() async throws {
+        let (_, tv) = try makeTwoDevices()
+        let viewer = try XCTUnwrap(tv.store.activeAccount)
+        XCTAssertTrue(tv.store.setPIN("4821", accountID: tv.id))
+        XCTAssertTrue(tv.store.renameServer(for: tv.id, to: "Lounge"))
+        let copy = copyFromAnotherDevice(of: viewer, serverName: "Study")
+
+        var vault = Self.vault([Self.envelope(copy, session: Self.session("older"), changedAt: Self.seededAt)])
+        _ = await tv.store.applyCloudVault(vault)
+        XCTAssertTrue(tv.store.hasPIN(tv.id))
+        XCTAssertEqual(tv.store.accounts.first?.serverName, "Lounge")
+        VividCloudAccountSync.mergeLocalProfiles(tv.store.uploadableCloudSnapshot(), into: &vault, resurrections: [:])
+        XCTAssertNotNil(vault.accounts.values.first?.pinRecord)
+        XCTAssertEqual(vault.accounts.values.first?.account.serverName, "Lounge")
+
+        let newer = Self.vault([Self.envelope(copy, session: Self.session("newer"),
+                                              changedAt: Date().addingTimeInterval(60))])
+        _ = await tv.store.applyCloudVault(newer)
+        XCTAssertFalse(tv.store.hasPIN(tv.id))
+        XCTAssertEqual(tv.store.accounts.first?.serverName, "Study")
+    }
+
+    func testAPINThatCannotBeReadHereIsKeptEverywhere() async throws {
+        let faults = KeychainFaults()
+        let (phone, tv) = try makeTwoDevices(tvFaults: faults)
+        var vault = VividCloudAccountVault()
+        XCTAssertTrue(phone.store.setPIN("4821", accountID: phone.id))
+        try await sync(phone, &vault)
+        try await sync(tv, &vault)
+
+        faults.reads = [Self.pinAccount(tv.id)]
+        try capture(tv, session: Self.session("renewed"))
+        try await sync(tv, &vault)
+        try await sync(phone, &vault)
+        XCTAssertNotNil(vault.accounts.values.first?.pinRecord)
+        XCTAssertTrue(phone.store.unlock(phone.id, pin: "4821"))
+        XCTAssertTrue(tv.store.hasPIN(tv.id))
+
+        faults.reads = []
+        XCTAssertTrue(tv.store.unlock(tv.id, pin: "4821"))
+    }
+
     func testImportingStopsAtEightSavedProfiles() async throws {
         let rig = try makeRig()
         let server = Self.siloServerID()
@@ -1625,6 +1797,44 @@ final class TVSavedAccountStoreTests: XCTestCase {
         try saveSession(Self.session("viewer"), for: viewer, in: rig)
         rig.fakes.servers[viewer.serverID] = Self.entry(viewer.serverID)
         return makeStore(rig)
+    }
+
+    /// One device's store and its own ID for the shared saved profile.
+    private struct Device {
+        let store: TVSavedAccountStore
+        let id: String
+    }
+
+    /// Two devices signed in to the same saved profile, last changed at the
+    /// same time.
+    private func makeTwoDevices(tvFaults: KeychainFaults? = nil) throws -> (phone: Device, tv: Device) {
+        let server = Self.siloServerID()
+        func device(_ faults: KeychainFaults? = nil) throws -> Device {
+            let rig = try makeRig(faults: faults)
+            let viewer = account("viewer", serverID: server)
+            try seed([viewer], activeID: viewer.id, in: rig)
+            try saveSession(Self.session("shared"), for: viewer, in: rig)
+            rig.fakes.isLoggedIn = true
+            rig.fakes.servers[server] = Self.entry(server)
+            return Device(store: makeStore(rig), id: viewer.id)
+        }
+        return (try device(), try device(tvFaults))
+    }
+
+    /// A routine capture of the device's live session.
+    private func capture(_ device: Device, session: TVSavedAccountSession) throws {
+        let viewer = try XCTUnwrap(device.store.activeAccount)
+        XCTAssertTrue(device.store.saveCapture(viewer, session: session, isSignIn: false))
+    }
+
+    /// One sync's import and upload, with the vault stored as iCloud keeps it.
+    private func sync(_ device: Device, _ vault: inout VividCloudAccountVault) async throws {
+        _ = await device.store.applyCloudVault(vault)
+        VividCloudAccountSync.mergeLocalProfiles(device.store.uploadableCloudSnapshot(), into: &vault, resurrections: [:])
+        let encoder = JSONEncoder(), decoder = JSONDecoder()
+        encoder.dateEncodingStrategy = .millisecondsSince1970
+        decoder.dateDecodingStrategy = .millisecondsSince1970
+        vault = try decoder.decode(VividCloudAccountVault.self, from: try encoder.encode(vault))
     }
 
     /// Writes the saved list as an earlier launch left it. Every profile is

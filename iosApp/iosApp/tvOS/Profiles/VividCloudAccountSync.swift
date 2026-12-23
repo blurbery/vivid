@@ -229,7 +229,7 @@ final class VividCloudAccountSync {
                 activeWasDeleted = activeWasDeleted || applyResult.activeAccountDeleted
                 activeSessionWasInvalidated = activeSessionWasInvalidated || applyResult.activeSessionInvalidated
 
-                mergeLocalProfiles(into: &vault, resurrections: resurrections)
+                Self.mergeLocalProfiles(store.uploadableCloudSnapshot(), into: &vault, resurrections: resurrections)
                 var deletedLayouts: [String: VividCloudPreference] = [:]
                 for (identity, layouts) in homeDeletions where !signedInAfterDeletion(identity, in: vault) {
                     deletedLayouts.merge(layouts) { current, _ in current }
@@ -293,27 +293,44 @@ final class VividCloudAccountSync {
 
     /// Puts this device's profiles into the vault where they are newer or
     /// carry a newer sign-in than iCloud's copy.
-    private func mergeLocalProfiles(into vault: inout VividCloudAccountVault, resurrections: [String: Date]) {
-        for (identity, var envelope) in store.uploadableCloudSnapshot() where vault.tombstones[identity] == nil {
+    static func mergeLocalProfiles(_ local: [String: VividCloudAccountEnvelope], into vault: inout VividCloudAccountVault,
+                                   resurrections: [String: Date]) {
+        for (identity, var envelope) in local where vault.tombstones[identity] == nil {
             let existing = vault.accounts[identity]
             envelope.authenticatedAt = [existing?.authenticatedAt, resurrections[identity]].compactMap { $0 }.max()
             if let existing, existing.updatedAt >= envelope.updatedAt,
                existing.authenticatedAt == envelope.authenticatedAt {
                 // iCloud's copy is current, unless this device has a newer
-                // list of the server's addresses (for example after an older
-                // build synced the profile without one). Then only the list
-                // goes up, dated now so other devices take it.
-                guard Self.hasNewerAddresses(envelope.server, than: existing.server) else { continue }
+                // PIN, server name or list of the server's addresses (for
+                // example after an older build synced the profile without
+                // one). Then only those go up, dated now so other devices
+                // take them.
+                let hasNewerAddresses = Self.hasNewerAddresses(envelope.server, than: existing.server)
+                let hasNewerPIN = !VividCloudFieldDates.takesCloudValue(
+                    cloud: existing.pinUpdatedAt, local: envelope.pinUpdatedAt, cloudProfileIsNewer: true)
+                let hasNewerName = !VividCloudFieldDates.takesCloudValue(
+                    cloud: existing.serverNameUpdatedAt, local: envelope.serverNameUpdatedAt, cloudProfileIsNewer: true)
+                guard hasNewerAddresses || hasNewerPIN || hasNewerName else { continue }
                 var updated = existing
-                updated.server = ServerEntry.merging(envelope.server, over: existing.server)
+                if hasNewerAddresses { updated.server = ServerEntry.merging(envelope.server, over: existing.server) }
+                if hasNewerPIN { updated.takePIN(from: envelope) }
+                if hasNewerName { updated.takeServerName(from: envelope) }
                 updated.updatedAt = max(Date(), existing.updatedAt.addingTimeInterval(0.001))
                 vault.accounts[identity] = updated
                 continue
             }
             if let existing {
-                // A newer profile doesn't carry an older address list over a
-                // newer one.
+                // A newer profile doesn't carry an older address list, PIN or
+                // server name over a newer one.
                 envelope.server = ServerEntry.merging(envelope.server, over: existing.server)
+                if VividCloudFieldDates.takesCloudValue(
+                    cloud: existing.pinUpdatedAt, local: envelope.pinUpdatedAt, cloudProfileIsNewer: false) {
+                    envelope.takePIN(from: existing)
+                }
+                if VividCloudFieldDates.takesCloudValue(
+                    cloud: existing.serverNameUpdatedAt, local: envelope.serverNameUpdatedAt, cloudProfileIsNewer: false) {
+                    envelope.takeServerName(from: existing)
+                }
             }
             vault.accounts[identity] = envelope
         }
