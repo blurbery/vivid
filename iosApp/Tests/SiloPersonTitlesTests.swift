@@ -31,7 +31,7 @@ final class SiloPersonTitlesTests: XCTestCase {
         ])
     }
 
-    func testSiloV2KeepsTheFirstPagesCursorForEveryLaterPage() async throws {
+    func testSiloV2SendsTheWindowsCursorWithEveryLaterPage() async throws {
         let model = try await makeModel(titles: 121, legacy: false)
         for _ in 1...4 { await model.loadMore() }
 
