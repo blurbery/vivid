@@ -209,6 +209,8 @@ targets:
       - path: Tests/SiloMissingEpisodesTests.swift
       # Which episodes still to air reach the cards.
       - path: Tests/UpcomingEpisodesTests.swift
+      # Which seasons' synopses the series page holds back as spoilers.
+      - path: Tests/LaterSeasonSpoilerTests.swift
       # Loads and a Prism group during a hold. The cases for the iPhone and
       # iPad router, pages and queue sheet are compiled out on Apple TV.
       - path: Tests/PlayerLoadHoldTests.swift
