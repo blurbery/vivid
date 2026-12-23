@@ -222,7 +222,10 @@ enum PlaybackFailureText {
     /// IP address or a host. File names, versions, times and codec names
     /// don't count. When it could be either, it counts. A one-word host name
     /// is only recognised beside a port or in a network error's wording.
+    /// Text longer than any message worth showing counts too, unread: it can
+    /// be a whole error page.
     static func namesAnAddress(_ text: String) -> Bool {
+        if text.utf8.count > 600 { return true }
         if text.range(of: networkWording, options: .regularExpression) != nil { return true }
         return hasHostWithPort(text) || hasDottedAddress(text) || hasIPv6Address(text)
     }
@@ -233,9 +236,9 @@ enum PlaybackFailureText {
 
     /// The last part of a dotted word that makes it a file rather than a host.
     private static let fileExtensions: Set<String> = [
-        "aac", "ass", "avi", "dll", "eac", "exe", "flac", "go", "idx", "iso", "jpeg", "jpg", "js", "json", "log",
-        "mka", "mkv", "mov", "mpd", "mpeg", "mpg", "mts", "nfo", "ogg", "opus", "png", "so", "srt", "ssa", "strm",
-        "sub", "sup", "ts", "txt", "vob", "vtt", "wav", "webm", "webp", "wmv", "xml", "yaml", "yml",
+        "aac", "alac", "ass", "avi", "dll", "eac", "exe", "flac", "go", "idx", "iso", "jpeg", "jpg", "js", "json",
+        "log", "mka", "mkv", "mov", "mpd", "mpeg", "mpg", "mts", "nfo", "ogg", "opus", "pgs", "png", "so", "srt",
+        "ssa", "strm", "sub", "sup", "ts", "txt", "vob", "vtt", "wav", "webm", "webp", "wmv", "xml", "yaml", "yml",
     ]
 
     private static func matches(_ pattern: String, in text: String) -> [Range<String.Index>] {

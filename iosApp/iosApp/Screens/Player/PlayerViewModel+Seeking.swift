@@ -265,7 +265,8 @@ extension PlayerViewModel {
         seekOriginTime = currentTime
         seekTargetTime = clampedTarget
         currentTime = clampedTarget
-        if !hasStartedPlayback, activeVividLoadEpoch != nil || protocolV3ReplanTask != nil {
+        if !hasStartedPlayback,
+           activeVividLoadEpoch != nil || protocolV3ReplanTask != nil || freshLoadTask != nil {
             // The latest choice wins, over a Play from Beginning too: should
             // the item fail before its first picture, Retry opens here.
             lastLoadRequest?.startIntent = .init(resumePosition: clampedTarget, allowsNearEndResume: true)
