@@ -5,6 +5,8 @@ import SwiftUI
 struct PhoneHomeRowPage: View {
     @State private var model: HomeRowPageModel
     @State private var loadedFirstPage = false
+    /// Reloading an emptied page for playback, which isn't the viewer waiting.
+    @State private var refillsEmptyPage = false
     @State private var gridWidth: CGFloat = 0
     @State private var updating = Set<String>()
     @State private var actionError: ErrorState?
@@ -24,6 +26,15 @@ struct PhoneHomeRowPage: View {
                 guard !loadedFirstPage else { return }
                 await model.load()
                 loadedFirstPage = !Task.isCancelled && model.error == nil
+            }
+            // Out here, so a page a refresh emptied can fill again.
+            .onReceive(NotificationCenter.default.publisher(for: .homeSectionsShouldRefresh)) { _ in
+                // Progress and dismissals can change which episode belongs here.
+                // A poster's menu updates its tick without losing the scrolled page.
+                // An emptied row is told apart by the cards it opened with.
+                let cards = HomeFeedCards(sectionType: model.request.sectionType,
+                                          items: model.items.isEmpty ? model.request.seedItems : model.items)
+                if cards.usesStills { Task { await reloadLoadedPages() } }
             }
             .alert("Couldn\u{2019}t Update Item", isPresented: Binding(
                 get: { actionError != nil },
@@ -56,14 +67,9 @@ struct PhoneHomeRowPage: View {
             .task(id: cards.usesSeriesBackdrops ? model.items.map(\.contentId) : []) {
                 if cards.usesSeriesBackdrops { await HomeSeriesBackdrops.shared.keepPrepared(model.items) }
             }
-            .onReceive(NotificationCenter.default.publisher(for: .homeSectionsShouldRefresh)) { _ in
-                // Progress and dismissals can change which episode belongs here.
-                // A poster's menu updates its tick without losing the scrolled page.
-                if cards.usesStills { Task { await reloadLoadedPages() } }
-            }
         } else if let error = model.error {
             ErrorView(state: error) { Task { await retry() } }
-        } else if model.isLoading || !loadedFirstPage {
+        } else if (model.isLoading && !refillsEmptyPage) || !loadedFirstPage {
             MobilePageLoadingDots()
         } else {
             // In a scroll view so pull to refresh still reaches an emptied page.
@@ -155,8 +161,11 @@ struct PhoneHomeRowPage: View {
     /// Playback and other changes keep the pages already loaded, so the
     /// viewer keeps their place. Only pull to refresh starts over.
     private func reloadLoadedPages() async {
-        // The first page never arrived, so there is nothing to keep.
-        guard model.replacements > 0 || model.error == nil else { return await refresh() }
+        // The first page never arrived, so ask for that.
+        guard model.replacements > 0 || model.error == nil else { return await retry() }
+        let refills = loadedFirstPage && model.items.isEmpty && !refillsEmptyPage
+        if refills { refillsEmptyPage = true }
+        defer { if refills { refillsEmptyPage = false } }
         await model.refreshLoadedPages()
         if !Task.isCancelled, model.replacements > 0, model.error == nil { loadedFirstPage = true }
     }

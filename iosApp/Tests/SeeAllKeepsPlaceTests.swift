@@ -50,6 +50,35 @@ final class SeeAllKeepsPlaceTests: XCTestCase {
         XCTAssertEqual(model.items.map(\.id), ["new"])
     }
 
+    func testAnEmptyFirstAnswerIsAskedForAgain() async throws {
+        let server = Server()
+        server.ids = []
+        let model = try makeModel(server, seeds: ["a", "b"])
+        await model.load()
+        XCTAssertEqual(model.items.map(\.id), ["a", "b"])
+
+        // Still nothing: a row the server can't page keeps Home's cards.
+        await model.refreshLoadedPages()
+        XCTAssertEqual(model.items.map(\.id), ["a", "b"])
+        XCTAssertFalse(model.hasMore)
+
+        // A failure keeps them too, and the retry asks for the same page.
+        server.failsAt = 0
+        await model.refreshLoadedPages()
+        XCTAssertNotNil(model.error)
+        server.failsAt = nil
+        await model.retry()
+        XCTAssertEqual(model.items.map(\.id), ["a", "b"])
+        XCTAssertNil(model.error)
+
+        server.ids = ["b", "c", "d"]
+        await model.refreshLoadedPages()
+        XCTAssertEqual(model.items.map(\.id), ["b", "c"])
+        await model.loadMore()
+        XCTAssertEqual(model.items.map(\.id), ["b", "c", "d"])
+        XCTAssertEqual(server.starts, [0, 0, 0, 0, 0, 2])
+    }
+
     func testAnotherChangeDuringAReloadStillCoversEveryPage() async throws {
         let server = Server()
         let model = try await loadedModel(server, pages: 3)
@@ -136,18 +165,25 @@ final class SeeAllKeepsPlaceTests: XCTestCase {
             starts.append(start)
             await whenAsked?(start)
             if start == failsAt { throw URLError(.timedOut) }
-            let items = try ids.dropFirst(start).prefix(2).map { id in
-                try JSONDecoder().decode(SectionItem.self, from: Data(#"{"contentId":"\#(id)","type":"movie","title":"Test"}"#.utf8))
-            }
+            let items = try ids.dropFirst(start).prefix(2).map(SeeAllKeepsPlaceTests.item)
             return .init(items: items, hasMore: start + items.count < ids.count, snapshot: nil)
         }
     }
 
-    private func loadedModel(_ server: Server, pages: Int) async throws -> HomeRowPageModel {
-        let request = HomeRowPageRequest(sectionId: "row", sectionType: "continue_watching", title: "Row", seedItems: [])
-        let model = HomeRowPageModel(request: request, isCurrent: { server.isCurrent }) { start, _ in
+    private static func item(_ id: String) throws -> SectionItem {
+        try JSONDecoder().decode(SectionItem.self, from: Data(#"{"contentId":"\#(id)","type":"movie","title":"Test"}"#.utf8))
+    }
+
+    private func makeModel(_ server: Server, seeds: [String] = []) throws -> HomeRowPageModel {
+        let request = HomeRowPageRequest(sectionId: "row", sectionType: "continue_watching", title: "Row",
+                                         seedItems: try seeds.map(Self.item))
+        return HomeRowPageModel(request: request, isCurrent: { server.isCurrent }) { start, _ in
             try await server.page(start)
         }
+    }
+
+    private func loadedModel(_ server: Server, pages: Int) async throws -> HomeRowPageModel {
+        let model = try makeModel(server)
         await model.load()
         for _ in 1..<pages { await model.loadMore() }
         XCTAssertEqual(model.items.count, pages * 2)

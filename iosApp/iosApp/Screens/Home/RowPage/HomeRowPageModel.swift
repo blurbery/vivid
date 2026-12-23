@@ -296,9 +296,9 @@ final class HomeRowPageModel {
     /// A changed list can move every later offset. Rebuild the loaded range
     /// from zero and publish it together so a late failure keeps the old grid.
     func refreshLoadedPages() async {
-        // Nothing came from the server yet, or it can't page this row, so
-        // the row's own cards stay. A list the server emptied can fill again.
-        guard offset > 0 || replacements > 0 else {
+        // Nothing came from the server yet, so the row's own cards stay. Once
+        // it has answered, even with nothing, its first page is asked again.
+        guard !showsSeed else {
             if isLoading { editedDuringFirstLoad = true }
             return
         }
@@ -390,9 +390,11 @@ final class HomeRowPageModel {
                 }
                 // A server that can't page this row answers an empty first
                 // page. Keep the row's own cards rather than showing nothing.
-                // A later refresh that comes back empty does empty the page.
-                if replacing, end == nil, showsSeed, added.isEmpty, !items.isEmpty {
+                // Asking again after playback keeps them too. A later refresh
+                // that comes back empty does empty the page.
+                if replacing, end == nil ? showsSeed : replacements == 0, added.isEmpty, !items.isEmpty {
                     showsSeed = false
+                    if !refreshPending { reloadThrough = nil }
                     hasMore = false
                     error = nil
                     failedRefresh = false
