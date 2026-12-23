@@ -141,7 +141,7 @@ The check can't see a string written in Swift that was never synced into a catal
 - **One English word with two meanings** gets its own key, such as `String(localized: "series.typeLabel", defaultValue: "Series", comment: "Media type label for a single series")` beside the Series tab.
 - **Playback failure messages** stay English where they're made, because their wording drives route fallback, diagnostics and reports to the server.
   `PlaybackFailureText` translates them where they're shown, and shows Vivid's technical failures (engine, protocol and route details) as plain messages that say what to do next.
-  The original message stays in logs and diagnostics.
+  Diagnostics keep a short reason, and logs keep a message only when it names no address, otherwise its status or error code.
 - **Not translated:** logs, diagnostics reports sent to Vivid, identifiers, product names, and legal text (the copyright line, the TMDB attribution, Trakt's notice, the line in Acknowledgements saying Vivid isn't made, endorsed or supported by Silo, Emby or Jellyfin, licences and the privacy policy).
 
 ## Adding a language

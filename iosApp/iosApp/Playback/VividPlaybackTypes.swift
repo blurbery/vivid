@@ -220,7 +220,8 @@ enum PlaybackFailureText {
 
     /// Whether text that may be the server's own names an address: a URL, an
     /// IP address or a host. File names, versions, times and codec names
-    /// don't count. When it could be either, it counts. A one-word host name
+    /// don't count, so a host whose name ends like a file isn't recognised.
+    /// Anything else that could be either counts. A one-word host name
     /// is only recognised beside a port or in a network error's wording.
     /// Text longer than any message worth showing counts too, unread: it can
     /// be a whole error page.
