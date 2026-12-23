@@ -1526,7 +1526,6 @@ final class CalendarStore {
             popularMovies = nil
             trendingSavedAt = nil
             filteredTrendingSavedAt = nil
-            datesAreGregorian = true
         }
     }
 
@@ -1560,6 +1559,7 @@ final class CalendarStore {
         // A series saved by an earlier build only for being in history.
         saved.candidates.removeAll { $0.sources.isEmpty }
         if saved.datesAreGregorian != true, calendar.identifier != .gregorian { saved.dropMisreadDates() }
+        saved.datesAreGregorian = true
         return saved
     }
 

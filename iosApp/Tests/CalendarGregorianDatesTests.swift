@@ -1,5 +1,9 @@
 import XCTest
+#if os(tvOS)
+@testable import VividTV
+#else
 @testable import Vivid
+#endif
 
 /// TMDb's and TVmaze's dates are Gregorian whatever calendar the device is
 /// set to.
@@ -130,6 +134,8 @@ final class CalendarGregorianDatesTests: XCTestCase {
             XCTAssertEqual(saved.trendingMovies.count, 1)
             XCTAssertEqual(saved.popularSeries?.count, 1)
             XCTAssertEqual(saved.trendingSavedAt, now)
+            // So the device moving to another calendar later keeps it too.
+            XCTAssertEqual(saved.datesAreGregorian, true)
         }
         XCTAssertEqual(CalendarStore.Saved().datesAreGregorian, true)
     }
