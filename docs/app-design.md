@@ -382,6 +382,8 @@ Trending is kept on the device too.
 It refreshes after six hours for a complete read, on the next visit after an incomplete read or about 0.7 seconds after the last change to the active filter.
 The saved Calendar is in the app's caches, and deleting the saved account removes it.
 It starts again when Vivid's language or the device's time zone changes, because TMDb's episode names and Trending come in Vivid's language and the saved days are local.
+TMDb's and TVmaze's dates are always read, and TMDb's date filters always written, as Gregorian dates in the device's time zone, while the month grid and the dates on screen follow the calendar the device is set to.
+A file saved by a version that read those dates in the device's calendar has no `datesAreGregorian` mark, so on a device set to another calendar it keeps only the episodes with an exact time, once, and everything is looked up again.
 Trending leads with Popular Series and Popular Movies, TMDb's most popular titles that came out in the past year, which have no date badge, then its most popular series premiering and movies releasing in the next 60 days; the Movies and Series filters each show one grid, the popular titles first and then the ones coming; choosing a title opens its library page when the profile has it, or its request page when the account has a request source.
 On iPhone and iPad either page zooms out of the poster and back into it, as a title does from Home.
 A title the profile's library already has carries an In library ribbon in the poster's top corner, where a coming title has its date; a title with both shows the date with the ribbon under it.
