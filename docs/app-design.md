@@ -734,7 +734,7 @@ It defaults to on and applies to every profile on the device.
 
 Audio holds Audio Language, Volume Boost, Boost Level, Enhanced Dialogue and, when the engine has a compressor, Night Mode.
 Boost Level is a menu and stays dimmed and disabled while Volume Boost is off (see [Volume Boost and Enhanced Dialogue](cores/player-engine.md#volume-boost-and-enhanced-dialogue)).
-Lucid Engine 0.4.1, which the app pins, has a compressor and a limiter, so Night Mode is shown and the footer leaves out the distortion sentence; with 0.2.0 and earlier, which have neither, Night Mode is not shown.
+Lucid Engine 0.5.0, which the app pins, has a compressor and a limiter, so Night Mode is shown and the footer leaves out the distortion sentence; with 0.2.0 and earlier, which have neither, Night Mode is not shown.
 The section's footer reads "Changes apply straight away, including to a video that’s playing.", then "While Volume Boost or Enhanced Dialogue is on, Dolby Atmos plays as standard surround sound.", which names Night Mode as well when the engine has a compressor, then, only without a limiter, "The loudest moments can distort at higher boost levels."
 Audio Delay is not in Settings; it is set in the player.
 
@@ -762,6 +762,10 @@ Choosing the backup's language as the main language clears the backup.
 Appearance shows Device, Default or Custom and opens a separate page with a sample that stays visible while the controls scroll.
 Use Device Settings follows the language and style in Accessibility and disables the local overrides.
 With it off, Custom Appearance lets the current profile change text size and colour, background and position on this device.
+SDR, HDR and Dolby Vision Brightness, near the top of Appearance and of the Apple TV player's Appearance dialog, dim every subtitle Vivid draws, image-based and ASS included, from 100% (the default) to 40% over each kind of video.
+They suit the screen rather than the style, so they stay available with Custom Appearance off or Use Device Settings on.
+Changing them, or the style, in Settings while Picture in Picture plays applies straight away.
+The sample line shows HDR Brightness to begin with, then whichever of the three was used last.
 The optional OpenSubtitles plugin adds manual search and download from the player’s subtitle picker.
 Downloaded tracks remain temporary and use the existing subtitle renderer.
 On a Silo server that translates subtitles, the same picker offers Translate Subtitles: a sheet on iPhone and iPad and a menu on Apple TV, each with the language first and then the tracks, and the translated track's row shows its progress (approved by blurbery on 16 December 2026).
@@ -1054,6 +1058,7 @@ The minimised corner tab bar and the platter glass, both first made for the Duo,
   Home's spotlight artwork runs under the strip, and keeps its slower-moving parallax on the inner screen.
   The spotlight's slides run under the strip too: the logo, metadata and page dots are centred on the whole screen rather than beside the strip, and a swiped slide comes in from the screen's edge.
   The logo and metadata keep the width they had beside the strip, so a logo that fills it reaches 22 points into the strip on the cover screen.
+- **Loading your Home:** the page shown while a profile opens centres its logo, status text and loading dots on the whole screen, not beside the strip, with the dots under the text.
 - **Portrait tab bar:** the inner screen in portrait has no side strip, and the platter lies across its top trailing corner.
   The same minimised tab bar lies across the bottom trailing corner, as on other iPhones and iPad: 20 points in from the trailing edge and centred 48 points above the bottom, as the platter is from the top.
   It opens towards the leading edge, so its trailing end stays put.

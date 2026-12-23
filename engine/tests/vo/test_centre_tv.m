@@ -34,7 +34,7 @@ void avf_test_centre_tv(void)
     const struct avf_opts *defaults = avf_conf.defaults;
     CHECK(defaults->presentation == AVF_PRESENT_HOST, "tvOS default is not host");
     CHECK(defaults->queue_lead_ms == 128 && !defaults->pip_composite_osd &&
-          !defaults->composite_osd, "other defaults changed");
+          !defaults->composite_osd && defaults->sub_brightness == 100, "other defaults changed");
 
     // A VO created with the defaults latches host mode: its timebase is
     // seeded at the host time, rate 1, before it reaches the layer.

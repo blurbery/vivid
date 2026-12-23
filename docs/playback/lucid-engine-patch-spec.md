@@ -206,8 +206,9 @@ The new engine has no MoltenVK context and rejects `gpu-context=moltenvk`; it mu
 
 **Run-time writes and commands.**
 
-- Straight after `mpv_initialize` and before `loadfile`, the adapter sends the subtitle style as asynchronous property writes, and sends the same set again whenever the viewer changes subtitle appearance or timing, at any moment, mid-play and while paused included: `sub-ass-override` and `secondary-sub-ass-override` `no`; `sub-font`; `sub-bold`; `sub-font-size`; `sub-color`; `sub-border-style` `background-box` or `outline-and-shadow`; `sub-back-color`; `sub-outline-color`; `sub-outline-size`; `sub-shadow-offset` (negative for a raised edge); `sub-align-y` `top` or `bottom`; `sub-margin-x`; `sub-margin-y`; `sub-pos` and `secondary-sub-pos`; `sub-scale-with-window` `no`; `sub-use-margins` `no`; plus `sub-delay` and `secondary-sub-delay`.
+- Straight after `mpv_initialize` and before `loadfile`, the adapter sends the subtitle style as asynchronous property writes, and sends the same set again whenever the viewer changes subtitle appearance or timing, at any moment, mid-play and while paused included: `sub-ass-override` and `secondary-sub-ass-override` `no`; `sub-font`; `sub-bold`; `sub-font-size`; `sub-color`; `sub-border-style` `background-box` or `outline-and-shadow`; `sub-back-color`; `sub-outline-color`; `sub-outline-size`; `sub-shadow-offset` (negative for a raised edge); `sub-align-y` `top` or `bottom`; `sub-margin-x`; `sub-margin-y`; `sub-pos` and `secondary-sub-pos`; `sub-scale-with-window` `no`; `sub-use-margins` `no`; `avfoundation-sub-brightness`, unless the engine already has that value (100 for a new one); plus `sub-delay` and `secondary-sub-delay`.
   The style values are worked out from the text overlay's own sizes (`LucidSubtitleStyle` in the adapter), and when the shown video changes size or shape (a layout pass, new video parameters or Picture in Picture starting or stopping) the adapter writes again only the style keys whose values changed.
+  A new kind of video (SDR, HDR or Dolby Vision) can change `avfoundation-sub-brightness` the same way.
   Selecting a primary subtitle track writes `sid` and `sub-delay`, and selecting a secondary one writes `secondary-sid` and `secondary-sub-delay`; clearing either writes only its own `sid` or `secondary-sid` (`no`).
   Each such change must show on the next frame or redraw, in both subtitle modes.
 - `avfoundation-pip-composite-osd` `yes` or `no` (iOS only), as an asynchronous property write whenever the Picture in Picture flag is assigned.
@@ -358,6 +359,7 @@ The VO reads them through an `m_config_cache` whose wakeup callback calls `vo_wa
 | `avfoundation-pip-composite-osd` | flag | `no` | `yes` burns subtitles into the video samples on the frame's own pixel grid (4.14.7). | Written at run time on iOS. |
 | `avfoundation-queue-lead-ms` | integer, 0 to 1000 | 128 | How long before a frame's display time mpv hands it to `flip_page`, applied with `vo_set_queue_params(lead in ns, 1)` at creation and whenever it changes. | Default. |
 | `avfoundation-presentation` | choice `media` or `host` | `host` when built for tvOS (device and simulator), otherwise `media` | Timing model (4.8). Read once per VO, at creation. | `host` on tvOS devices; the tvOS simulator gets `host` through the default; iOS keeps `media`. |
+| `avfoundation-sub-brightness` | integer, 0 to 100 | 100 | Brightness, in percent, of everything the VO draws over the video: text, ASS and bitmap subtitles, on the separate layer and in Picture in Picture composites (4.14.5). 100 leaves every pixel as drawn. | 40 to 100, written at load and at run time, but only when it differs from what the engine has. |
 
 `avfoundation-osd-max-height` and `avfoundation-osd-video-res` are not registered (7.2).
 
@@ -409,7 +411,7 @@ So frames the VO enqueues must make the host report `isReadyForDisplay`, and a h
 | --- | --- |
 | `vo->dwidth`, `vo->dheight`, `vo->monitor_par` | The host layer's pixel size (2.5) with `monitor_par` 1.0, updated on every geometry read. Upstream derives the OSD resolution and related properties from these. |
 | Drop count | Each frame the VO drops at its readiness deadline (4.10) adds exactly 1 through `vo_increment_drop_count`. Subtitle sample drops are not counted. |
-| `vo->want_redraw` | Set after a real host resize while subtitles are on the separate layer (4.15.2). |
+| `vo->want_redraw` | Set after a real host resize while subtitles are on the separate layer (4.15.2), and when `avfoundation-sub-brightness` changes while a subtitle is present (4.14.9). |
 | Capabilities | `vo_driver.caps` is 0: no `VO_CAP_ROTATE90`, no `VO_CAP_FRAMEDROP`, no untimed or no-retain flags, no film grain, no vertical flip. |
 | Not implemented | `get_vsync`, `get_image`, `wait_events`, `wakeup`, and every `VOCTRL_*` request not listed in 4.16.4, including `VOCTRL_GET_DISPLAY_FPS`, display resolution queries and `VOCTRL_SCREENSHOT`. Implementing any of them would change `display-fps`, `vo-delayed-frame-count`, `frame-drop-count` or the filter chain. |
 | Events | The VO raises no `VO_EVENT_*` of its own. |
@@ -2260,7 +2262,14 @@ Any box with x1 ≤ x0 or y1 ≤ y0 is empty and behaves the same, whichever for
 **CoreGraphics image (compositing only).**
 An RGBA bitmap at the canvas size (device RGB, `kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big`, stride width × 4), cleared, drawn with the CoreGraphics path for every object in order, then snapshotted into a `CGImage`.
 
-Faster versions of the two direct blends and of the upload copies are allowed if bit-identical.
+**Brightness.**
+When `avfoundation-sub-brightness` (*p*) is below 100, the finished canvas is dimmed once, after every object is blended and before the buffer is unlocked, inside the bounding box only.
+Each premultiplied B, G and R becomes (*c* · *p* + 50) div 100, and alpha keeps its value, so no more of the picture shows through than before and colour never exceeds alpha.
+The CoreGraphics image is dimmed the same way, inside the same box, before it is snapshotted.
+Only a freshly rendered canvas is ever dimmed, never the cached one, so dimming cannot build up.
+At 100 this pass does not run, and the pixels are exactly those described above.
+
+Faster versions of the two direct blends, the dimming and the upload copies are allowed if bit-identical.
 
 #### 4.14.6 Timed subtitle samples (separate layer)
 
@@ -2363,6 +2372,8 @@ Released when an option refresh finds `avfoundation-pip-composite-osd` off, and 
 
 1. Refresh the option cache; stop if nothing changed.
 2. If the queue lead changed, call `vo_set_queue_params(new lead in ns, 1)`.
+   If `avfoundation-sub-brightness` changed: record the new value, reset change tracking so the next frame renders its subtitles again from scratch, and set `vo->want_redraw` if a subtitle is present.
+   The cached canvas is not written and no layer is flushed.
 3. If `avfoundation-pip-composite-osd` changed: log the new value at verbose; clear the subtitle cache; if it is now off, release the Core Image context; flush the subtitle layer's renderer with removal (VO thread); sync the subtitle layer (4.14.2).
    Nothing else: no video buffer is written, so a decoder buffer that carries a composited cue keeps it (13.1).
 
@@ -2372,7 +2383,18 @@ It adds no flush of its own.
 **On `VOCTRL_SET_PANSCAN`:** clear the subtitle cache and sync the subtitle layer.
 No flush.
 
-**No redraw is requested** by any of these.
+**A brightness change while paused.**
+`vo->want_redraw` makes upstream's VO thread wake the player, which calls `vo_redraw` from `handle_osd_redraw`; the VO thread then sends `VOCTRL_REDRAW` and draws the current frame again (4.13).
+Nothing is flushed, so the cue never disappears.
+In host presentation the new sample has a new time and shows.
+In media presentation it has the time of the sample already on the layer, and an iOS 27.2 simulator ignored such repeats: often only the first change in a pause showed, and the old level could stay until the next cue, a seek or a new output.
+Other subtitle style changes made while paused behave the same way, and did before this option.
+Vivid's iPhone and iPad player has no brightness control, and Apple TV uses host presentation.
+The request is made once per changed value, so it cannot loop, and not at all when no subtitle is present: before the first cue, or once a cue has ended.
+During normal playback upstream leaves the request pending and the next video frame carries the new brightness; the pending request then causes one ordinary redraw at the next pause.
+The value belongs to the option, not to the output, so a new VO reads it at creation and its first cue already has it.
+
+**No redraw is requested** by any other option change.
 Turning compositing on while paused shows no subtitle until the next frame or redraw; turning it off while paused leaves the last composited sample, with its burned-in cue, visible until the following frame or redraw (hazard V15).
 
 **Buffers that may be on screen (13.1).**
@@ -3037,7 +3059,7 @@ LGPL-2.1-or-later, like the file.
 
 ### 6.10 mpv: speed changes with queued PCM and no video (`0050`)
 
-Patch `0050` ships in `0.4.1` and is absent from `0.4.0`.
+Patch `0050` ships from `0.4.1` and is absent from `0.4.0`.
 With no timed video, `handle_playback_time` takes the position from `playing_audio_pts`, which subtracts the output delay multiplied by the current audio speed from `last_out_pts`.
 That speed applies to new samples, but the device and software queues still hold samples timed at the old speed.
 With a queue of D seconds at 1x, a change to 0.5x moves the reported time forward by 0.5D and a change from 0.5x to 2x moves it back by 1.5D for the same queue.
@@ -3133,7 +3155,7 @@ The rewrite destroys the list after removing the entry and releasing the device 
 **3. Every subtitle object is drawn.**
 Today, when more than one OSD object has content in the same frame (in Vivid, a primary and a secondary subtitle shown together), the VO treats each object as a complete replacement of the last, so only the secondary subtitle is visible, in both subtitle modes, and both objects are re-rendered (and on the separate layer re-enqueued) on every frame. blurbery chose to show both.
 The rewrite draws all objects with content into one canvas, in mpv's object order, later objects over earlier ones, in the separate layer and in the Picture in Picture composite alike, with one bounding box and one subtitle sample per change (4.14.4, 4.14.5).
-It re-renders only when the set of objects or one of their `change_id` values changes, apart from the change-tracking resets in 4.9, 4.11, 4.13 and 4.14.3.
+It re-renders only when the set of objects or one of their `change_id` values changes, apart from the change-tracking resets in 4.9, 4.11, 4.13, 4.14.3 and 4.14.9.
 When exactly one object has content, the output must be identical to today's.
 
 Two consequences, both accepted:
@@ -3197,7 +3219,7 @@ The source series includes the library changes in section 13 and the removals in
 
 | Library | In the series now | To add |
 | --- | --- | --- |
-| mpv `v0.41.0` | `0001` upstream `1388a45` (6.3); `0002` build for iOS and tvOS, including mpv's CoreFoundation string helpers since `546e11f` (2.11, 6.5); `0010` the E-AC-3 carrier rate (6.4); `0011` the output-chain wake (6.2); `0012` to `0016` the AO (section 3) and `0017` its stall supervision, the `compressed-hold` option, the scoped passthrough block and the queue's end-of-file accessor (3.4.16, 3.2.3, 6.8); `0018` the time-control line (3.4.15); `0019` the `audio-spdif` write that leaves the decoder as it is (6.9); `0020` to `0025` the VO (section 4), `0025` with its meson option and `vo.c` registration; `0040` the hardware decode error tolerance (6.1), `0050` the queued PCM refresh (6.10) | nothing |
+| mpv `v0.41.0` | `0001` upstream `1388a45` (6.3); `0002` build for iOS and tvOS, including mpv's CoreFoundation string helpers since `546e11f` (2.11, 6.5); `0010` the E-AC-3 carrier rate (6.4); `0011` the output-chain wake (6.2); `0012` to `0016` the AO (section 3) and `0017` its stall supervision, the `compressed-hold` option, the scoped passthrough block and the queue's end-of-file accessor (3.4.16, 3.2.3, 6.8); `0018` the time-control line (3.4.15); `0019` the `audio-spdif` write that leaves the decoder as it is (6.9); `0020` to `0025` the VO (section 4), `0025` with its meson option and `vo.c` registration, and `0026` the subtitle brightness (4.14.5, 4.14.9); `0040` the hardware decode error tolerance (6.1), `0050` the queued PCM refresh (6.10) | nothing |
 | FFmpeg `n8.0.1` | `0001` Secure Transport without the private identity call (6.7); `0002` Metal-compatible VideoToolbox buffers (5.10); `0010` the explicit sample size (5.5 item 3); `0011` the Dolby Vision VideoToolbox work (section 5); `0012` the hevcdec log levels (6.6) | nothing |
 | libass `0.17.5` | `0001` upstream commit `057a5334`; `0002` upstream pull request #951 at `f96a521`; `0010` Vivid's own (13.4) | nothing |
 | dav1d `1.5.3` | empty | nothing |
@@ -3288,7 +3310,7 @@ All six are now in place: items 1 to 4 as per-slice checks, and items 5 and 6 as
 ### 8.7 Install, package and the old workflows
 
 > [!NOTE]
-> **Status:** the app pins release `0.4.1` of `blurbery/lucid-engine`, with 18 static media frameworks and the separate dynamic `VDC` framework (14.3).
+> **Status:** the app pins release `0.5.0` of `blurbery/lucid-engine`, with 18 static media frameworks and the separate dynamic `VDC` framework (14.3).
 > The install script and the old audio-driver and experiment workflows have been removed, and `scripts/ci/check-engine-package-pin.py` checks the pin.
 > The original packaging requirements below predate the smaller build in 14.3.
 
@@ -3307,7 +3329,7 @@ All six are now in place: items 1 to 4 as per-slice checks, and items 5 and 6 as
 ### 8.8 Switch-over notes
 
 What changes for Vivid's other code when the app first links the pipeline's builds.
-The app first linked them through release `0.1.0` and now links release `0.4.1`; the install script was removed rather than updated.
+The app first linked them through release `0.1.0` and now links release `0.5.0`; the install script was removed rather than updated.
 
 - **Install script.**
   `scripts/release/use-patched-libmpv.sh` must install every framework the pipeline builds (8.7), not Libmpv alone, and must use the pipeline's slice identifiers, `ios-arm64` (unchanged), `tvos-arm64` (instead of `tvos-arm64_arm64e`), `ios-arm64-simulator` and `tvos-arm64-simulator`, and the new package's artefact path instead of the previous third-party package's folder under `SourcePackages/artifacts/`.
@@ -3397,6 +3419,7 @@ Update `THIRD_PARTY_NOTICES.md`, `iosApp/Resources/OpenSourceLicenses/README.txt
 | `wid` "no layer" value | −1 (creation fails) |
 | Queue lead | 128 ms default, range 0 to 1000; `vo_set_queue_params` requested future frames 1 |
 | Default presentation mode | `host` on tvOS builds, `media` otherwise |
+| Subtitle brightness | 100 percent default, range 0 to 100 |
 | CMTime timescale for every sample and timebase time | 1,000,000,000 (nanoseconds) |
 | Media seconds to nanoseconds | `pts` × 10⁹ plus 0.5 (minus 0.5 when negative) as one fused multiply-add, truncated towards zero; finite values outside the int64 range saturate (12.2) |
 | Timebase reading | `CMTimeConvertScale` to nanoseconds with `kCMTimeRoundingMethod_Default`; not numeric reads as 0 |
@@ -4064,6 +4087,8 @@ The tests must establish these properties.
 - **Blend arithmetic:** for fixed 8-bit and 10-bit frames and fixed libass and BGRA subtitle lists, the direct libass and BGRA blends (4.14.5) and the YUV composite (4.14.7, with its evaluation order) match a scalar reference implementation bit for bit.
   The CoreGraphics path is compared against CoreGraphics itself drawing the same parts with the settings of 4.14.5.
 - **Several objects:** a primary and a secondary subtitle object drawn together give one canvas holding both, the second painted over the first, with the union bounding box; a single object gives exactly the single-object result; an unchanged pair is not re-rendered; a change to either re-renders.
+- **Brightness:** at 100 every pixel equals an output that was never given a value; at a lower value every colour byte follows the formula of 4.14.5 with alpha unchanged, for libass, BGRA and scaled CoreGraphics objects, in the canvas and in the snapshot; a new value with unchanged objects renders again from scratch, so 100, 60, 100 ends at the original pixels and the canvas on screen is never written; an unchanged value renders nothing.
+  While paused on a cue a new value requests one redraw, with no flush; with no cue present it requests none.
 - **Blend once:** composite the same decoded image twice with the same cue, then with a different cue, then with compositing off.
   The second sample equals the first, the third shows only the new cue, the fourth shows the original picture, for an 8-bit and a 10-bit biplanar source, and every sample's attachments equal the decoder buffer's after 4.5 and 4.4.
 
@@ -4289,7 +4314,7 @@ Everything they protected is restated as behaviour in 9.3, and section 9.4 adds 
    Closed: both have been removed.
    Removing `scripts/tests/compressed-audio-recovery-tests.py` and `.github/workflows/mpv-audio-driver.yml` needs the dirty side or blurbery (10.4).
 2. **Linking the pipeline's builds.**
-   Closed with release `0.1.0`: the app pins a release of `blurbery/lucid-engine`, now `0.4.1`, which serves every framework the pipeline builds (8.7, 13.5), and the install script has been retired (8.7, 8.8).
+   Closed with release `0.1.0`: the app pins a release of `blurbery/lucid-engine`, now `0.5.0`, which serves every framework the pipeline builds (8.7, 13.5), and the install script has been retired (8.7, 8.8).
    Vivid's mpv `0002` already links (`546e11f`), and the pipeline checks linkability on every slice (`ad498b4`, 8.5).
 3. **libass threading.**
    The libass series restores today's cost on static events (13.4), but rendering stays on one thread.
@@ -4898,7 +4923,7 @@ Device check 46 decides.
   They are static frameworks, so the identifiers do not reach the app.
 - **Package.**
   `blurbery/lucid-engine`, a Swift package of binary targets that serves the pipeline's frameworks.
-  Vivid's app pins its release `0.4.1`.
+  Vivid's app pins its release `0.5.0`.
 
 ### 13.6 Names
 

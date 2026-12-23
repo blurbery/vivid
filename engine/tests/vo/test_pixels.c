@@ -478,9 +478,47 @@ static void test_upload_kernels(void)
     }
 }
 
+// Every colour value at every percentage, alpha untouched, nothing written
+// outside the rectangle, and a rectangle past the canvas clamped to it.
+static void test_dim(void)
+{
+    CASE("dim-every-value");
+    enum { W = 256, H = 3, PAD = 8 };
+    uint8_t px[H * (W * 4 + PAD)];
+    const ptrdiff_t stride = W * 4 + PAD;
+    struct avf_bgra canvas = { px, stride, W, H };
+    int bad = 0;
+    for (int pct = 0; pct <= 100; pct++) {
+        for (size_t i = 0; i < sizeof(px); i++)
+            px[i] = (uint8_t)(i % stride / 4 + i % 4 * 85);
+        uint8_t before[sizeof(px)];
+        memcpy(before, px, sizeof(px));
+        // The middle row only, without its first and last pixel on odd runs.
+        struct avf_irect r = { pct & 1, 1, pct & 1 ? W - 1 : W + 50, 2 };
+        avf_dim_bgra(&canvas, r, pct);
+        for (size_t i = 0; i < sizeof(px); i++) {
+            int y = (int)(i / stride), x = (int)(i % stride / 4);
+            bool inside = y == 1 && x >= r.x0 && x < (r.x1 < W ? r.x1 : W) && i % 4 != 3;
+            int want = inside ? (before[i] * pct + 50) / 100 : before[i];
+            bad += px[i] != want;
+        }
+    }
+    CHECK(bad == 0, "%d bytes differ from (c * percent + 50) / 100", bad);
+
+    CASE("dim-clamps-the-rectangle");
+    memset(px, 200, sizeof(px));
+    avf_dim_bgra(&canvas, (struct avf_irect){ 5, 2, 5, 3 }, 50);
+    avf_dim_bgra(&canvas, (struct avf_irect){ W, H, 0, 0 }, 50);
+    avf_dim_bgra(&canvas, (struct avf_irect){ -9, -9, W + 9, 1 }, 50);
+    for (size_t i = 0; i < sizeof(px); i++)
+        bad += px[i] != (i < W * 4 && i % 4 != 3 ? 100 : 200);
+    CHECK(bad == 0, "%d bytes wrong", bad);
+}
+
 void avf_test_pixels(void)
 {
     test_direct_blends();
+    test_dim();
     test_yuv();
     test_upload_kernels();
 }

@@ -1,0 +1,273 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: blurbery <271863866+blurbery@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 00:00:00 +0000
+Subject: [PATCH] vo_avfoundation: subtitle brightness
+
+Subtitles are an SDR layer over the picture, so their white can glare over
+HDR video. --avfoundation-sub-brightness (0 to 100 percent, 100 by default)
+darkens everything the output draws: text, ASS and bitmap subtitles.
+
+The finished premultiplied canvas is dimmed once, inside its bounding box,
+after every object is blended: each colour byte c becomes
+(c * percent + 50) / 100. Alpha never changes, so no more of the picture
+shows through. The CoreGraphics snapshot for the Core Image composite is
+dimmed the same way. At 100 the pass does not run and every pixel is as
+before.
+
+The option can change at run time. A new value forgets the recorded
+objects, so the next frame draws them again from scratch and an already
+dimmed canvas is never dimmed twice. If a subtitle is present the output
+also asks mpv for a redraw, so a paused picture can show the change.
+Nothing is flushed. In media presentation the redrawn sample has the time of
+the one on screen, and the display layer may ignore it, as it may any other
+subtitle change made while paused; host presentation shows it.
+
+Applies to mpv v0.41.0 with Vivid's earlier patches.
+
+Copyright (C) 2026 blurbery
+SPDX-License-Identifier: LGPL-2.1-or-later
+
+Licence: this patch is part of Vivid's Lucid Engine patch series for mpv.
+Like the files it modifies, it is free software; you can redistribute it
+and/or modify it under the terms of the GNU Lesser General Public License
+as published by the Free Software Foundation; either version 2.1 of the
+License, or (at your option) any later version (LGPL-2.1-or-later).
+---
+diff --git a/video/out/avfoundation/pixels.c b/video/out/avfoundation/pixels.c
+--- a/video/out/avfoundation/pixels.c
++++ b/video/out/avfoundation/pixels.c
+@@ -545,6 +545,50 @@
+                (size_t)4 * (r.x1 - r.x0));
+ }
+ 
++#if AVF_NEON
++// (c * pct + 50) / 100 for sixteen bytes. With v = c * pct + 50, at most 25550,
++// v / 100 is (v / 4) / 25, and (v / 4) * 20972 >> 19 is exact over that range
++// (the host tests check every colour value at every percentage).
++static inline uint8x16_t dim16(uint8x16_t c, uint8x8_t pct)
++{
++    const uint16x8_t half = vdupq_n_u16(50);
++    int16x8_t lo = vreinterpretq_s16_u16(
++        vshrq_n_u16(vmlal_u8(half, vget_low_u8(c), pct), 2));
++    int16x8_t hi = vreinterpretq_s16_u16(
++        vshrq_n_u16(vmlal_u8(half, vget_high_u8(c), pct), 2));
++    lo = vshrq_n_s16(vqdmulhq_n_s16(lo, 20972), 4);
++    hi = vshrq_n_s16(vqdmulhq_n_s16(hi, 20972), 4);
++    return vcombine_u8(vqmovun_s16(lo), vqmovun_s16(hi));
++}
++#endif
++
++void avf_dim_bgra(const struct avf_bgra *dst, struct avf_irect r, int percent)
++{
++    r = avf_irect_intersect(r, (struct avf_irect){ 0, 0, dst->w, dst->h });
++    if (avf_irect_empty(r))
++        return;
++    const uint32_t pct = (uint32_t)clampi(percent, 0, 100);
++    const int n = r.x1 - r.x0;
++    for (int y = r.y0; y < r.y1; y++) {
++        uint8_t *d = dst->data + (ptrdiff_t)y * dst->stride + 4 * (ptrdiff_t)r.x0;
++        int x = 0;
++#if AVF_NEON
++        const uint8x8_t vpct = vdup_n_u8((uint8_t)pct);
++        for (; x + 16 <= n; x += 16) {
++            uint8x16x4_t px = vld4q_u8(d + 4 * x);
++            px.val[0] = dim16(px.val[0], vpct);
++            px.val[1] = dim16(px.val[1], vpct);
++            px.val[2] = dim16(px.val[2], vpct);
++            vst4q_u8(d + 4 * x, px);
++        }
++#endif
++        for (; x < n; x++) {
++            for (int c = 0; c < 3; c++)
++                d[4 * x + c] = (uint8_t)((d[4 * x + c] * pct + 50) / 100);
++        }
++    }
++}
++
+ // ---- YUV composite ----------------------------------------------------------
+ 
+ bool avf_blend_rect(struct avf_irect box, struct avf_irect src,
+diff --git a/video/out/avfoundation/pixels.h b/video/out/avfoundation/pixels.h
+--- a/video/out/avfoundation/pixels.h
++++ b/video/out/avfoundation/pixels.h
+@@ -117,6 +117,12 @@
+ // Clears a rectangle (clamped to the canvas) to transparent.
+ void avf_clear_bgra(const struct avf_bgra *dst, struct avf_irect r);
+ 
++// Darkens a rectangle (clamped to the canvas) to percent (0 to 100): each of a
++// pixel's first three bytes becomes (c * percent + 50) / 100. The fourth,
++// alpha, keeps its value, so a premultiplied colour never exceeds it. Works on
++// BGRA and RGBA alike.
++void avf_dim_bgra(const struct avf_bgra *dst, struct avf_irect r, int percent);
++
+ // ---- YUV composite ------------------------------------------------------------
+ 
+ enum avf_matrix {
+diff --git a/video/out/avfoundation/subtitles.c b/video/out/avfoundation/subtitles.c
+--- a/video/out/avfoundation/subtitles.c
++++ b/video/out/avfoundation/subtitles.c
+@@ -57,6 +57,7 @@
+     struct avf_irect bbox;
+     bool present;
+     bool pending;
++    int brightness;             // percent
+ 
+     struct tracked_object objects[MAX_OSD_PARTS];
+     int num_objects;
+@@ -81,6 +82,7 @@
+         return NULL;
+     s->log = log;
+     s->pool.name = "subtitle";
++    s->brightness = 100;
+     s->perf.margin_min_ns = INT64_MAX;
+     return s;
+ }
+@@ -119,6 +121,15 @@
+     s->num_objects = 0;
+ }
+ 
++bool avf_subs_set_brightness(struct avf_subs *s, int percent)
++{
++    if (percent == s->brightness)
++        return false;
++    s->brightness = percent;
++    avf_subs_reset_tracking(s);
++    return s->present;
++}
++
+ void avf_subs_clear(struct avf_subs *s)
+ {
+     release_cached(s);
+@@ -273,6 +284,22 @@
+         box->y1 = y1;
+ }
+ 
++// The union of every drawn part, with each edge then clamped to the canvas on
++// its own. Starting from the empty form (w, h, 0, 0), no part leaves it empty.
++static struct avf_irect objects_box(const struct sub_bitmap_list *list, int w, int h)
++{
++    struct avf_irect box = avf_irect_empty_box(w, h);
++    for (int n = 0; n < list->num_items; n++) {
++        const struct sub_bitmaps *imgs = list->items[n];
++        for (int i = 0; i < imgs->num_parts; i++) {
++            const struct sub_bitmap *p = &imgs->parts[i];
++            if (part_drawable(p))
++                box_add_part(&box, p);
++        }
++    }
++    return avf_irect_clamp_edges(box, w, h);
++}
++
+ // Draws one object's parts with CoreGraphics. The context is y-up, so each
+ // part goes to (x, canvas height - y - dh). The part's own dw and dh are used
+ // as they are: 0 draws nothing, and CoreGraphics normalises negative sizes.
+@@ -389,23 +416,17 @@
+         CGColorSpaceRelease(rgb);
+ 
+     int64_t t2 = avf_subs_now();
+-    // The union of every drawn part, with each edge then clamped to the
+-    // canvas on its own. Starting from the empty form (w, h, 0, 0), no part
+-    // leaves it empty.
+-    struct avf_irect box = avf_irect_empty_box(canvas.w, canvas.h);
+-    for (int n = 0; n < list->num_items; n++) {
+-        const struct sub_bitmaps *imgs = list->items[n];
+-        for (int i = 0; i < imgs->num_parts; i++) {
+-            const struct sub_bitmap *p = &imgs->parts[i];
+-            if (part_drawable(p))
+-                box_add_part(&box, p);
+-        }
+-    }
+-    box = avf_irect_clamp_edges(box, canvas.w, canvas.h);
++    struct avf_irect box = objects_box(list, canvas.w, canvas.h);
+     if (entry)
+         entry->rect = box;
+     int64_t t3 = avf_subs_now();
+ 
++    // Once, over the finished canvas: every object is already blended.
++    if (s->brightness != 100) {
++        avf_dim_bgra(&canvas, box, s->brightness);
++        blend_ns += avf_subs_now() - t3;
++    }
++
+     CVPixelBufferUnlockBaseAddress(buf, 0);
+     s->perf.clear_ns += t1 - t0;
+     s->perf.blend_ns += blend_ns;
+@@ -432,6 +453,17 @@
+         CGContextClearRect(ctx, CGRectMake(0, 0, cw, ch));
+         for (int n = 0; n < list->num_items; n++)
+             cg_draw_object(ctx, rgb, list->items[n], ch);
++        if (s->brightness != 100) {
++            // The bitmap's rows run from the top, like the canvas.
++            struct avf_bgra pixels = {
++                .data = CGBitmapContextGetData(ctx),
++                .stride = CGBitmapContextGetBytesPerRow(ctx),
++                .w = cw,
++                .h = ch,
++            };
++            if (pixels.data)
++                avf_dim_bgra(&pixels, objects_box(list, cw, ch), s->brightness);
++        }
+         img = CGBitmapContextCreateImage(ctx);
+         CGContextRelease(ctx);
+         s->perf.cg_ns += avf_subs_now() - a;
+diff --git a/video/out/avfoundation/subtitles.h b/video/out/avfoundation/subtitles.h
+--- a/video/out/avfoundation/subtitles.h
++++ b/video/out/avfoundation/subtitles.h
+@@ -60,6 +60,13 @@
+ struct avf_subs *avf_subs_create(struct mp_log *log);
+ void avf_subs_destroy(struct avf_subs *s);
+ 
++// The brightness of everything drawn, in percent (0 to 100; 100 at creation,
++// which leaves every pixel as it was drawn). A new value forgets the recorded
++// objects, so the next frame draws them again from scratch; the cached canvas
++// is never changed. Returns whether a subtitle drawn at another value may be
++// on screen, so that a paused picture needs a redraw.
++bool avf_subs_set_brightness(struct avf_subs *s, int percent);
++
+ // Draws the frame's objects (the list osd_render() returned, in mpv's order)
+ // unless they are unchanged since the last render. composite selects the
+ // Picture in Picture mode, which also needs the CoreGraphics snapshot.
+diff --git a/video/out/vo_avfoundation.m b/video/out/vo_avfoundation.m
+--- a/video/out/vo_avfoundation.m
++++ b/video/out/vo_avfoundation.m
+@@ -76,6 +76,7 @@
+     bool pip_composite_osd;
+     int queue_lead_ms;
+     int presentation;
++    int sub_brightness;     // percent
+ };
+ 
+ #define OPT_BASE_STRUCT struct avf_opts
+@@ -87,11 +88,13 @@
+         {"queue-lead-ms", OPT_INT(queue_lead_ms), M_RANGE(0, 1000)},
+         {"presentation", OPT_CHOICE(presentation,
+             {"media", AVF_PRESENT_MEDIA}, {"host", AVF_PRESENT_HOST})},
++        {"sub-brightness", OPT_INT(sub_brightness), M_RANGE(0, 100)},
+         {0}
+     },
+     .size = sizeof(struct avf_opts),
+     .defaults = &(const struct avf_opts){
+         .queue_lead_ms = 128,
++        .sub_brightness = 100,
+ #if TARGET_OS_TV
+         .presentation = AVF_PRESENT_HOST,
+ #else
+@@ -326,6 +329,10 @@
+         p->queue_lead_ms = p->opts->queue_lead_ms;
+         vo_set_queue_params(vo, p->queue_lead_ms * 1000000LL, 1);
+     }
++    // Playing, the next frame carries the new brightness. Paused, mpv draws
++    // the frame again when asked, which host presentation always shows.
++    if (avf_subs_set_brightness(p->subs, p->opts->sub_brightness))
++        vo->want_redraw = true;
+     if (p->opts->pip_composite_osd != p->composite) {
+         p->composite = p->opts->pip_composite_osd;
+         MP_VERBOSE(vo, "Picture in Picture subtitle compositing %s.\n",
+@@ -749,6 +756,7 @@
+         MP_ERR(vo, "Out of memory.\n");
+         goto fail;
+     }
++    avf_subs_set_brightness(p->subs, p->opts->sub_brightness);
+ 
+     p->timebase = avf_timebase_create();
+     if (!p->timebase) {

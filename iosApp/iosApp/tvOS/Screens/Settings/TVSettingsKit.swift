@@ -248,8 +248,6 @@ final class TVSettingsPaneModel {
     /// live preview of the style being edited, in place of the row's own.
     struct Override: Equatable {
         var picture: TVSettingsPanePictureKind
-        /// The picture alone, without the focused row's words.
-        var hidesWords: Bool
     }
 
     /// The Settings pages on screen that keep the pane beside their list,
@@ -478,32 +476,29 @@ struct TVSettingsContextPane: View {
                 // The words fade over each other in a space of their own, so
                 // a longer or shorter description never moves the picture.
                 ZStack(alignment: .top) {
-                    if model.activeOverride?.hidesWords != true {
-                        VStack(spacing: 0) {
-                            content.title
-                                .font(.system(size: 38, weight: .semibold))
-                                .foregroundStyle(TVSettingsPalette.ink)
+                    VStack(spacing: 0) {
+                        content.title
+                            .font(.system(size: 38, weight: .semibold))
+                            .foregroundStyle(TVSettingsPalette.ink)
+                            .multilineTextAlignment(.center)
+                            .padding(.top, 30)
+                        if let detail = content.detail {
+                            detail
+                                .font(.system(size: 29))
+                                .foregroundStyle(TVSettingsPalette.ink.opacity(0.72))
                                 .multilineTextAlignment(.center)
-                                .padding(.top, 30)
-                            if let detail = content.detail {
-                                detail
-                                    .font(.system(size: 29))
-                                    .foregroundStyle(TVSettingsPalette.ink.opacity(0.72))
-                                    .multilineTextAlignment(.center)
-                                    .lineLimit(6)
-                                    .frame(maxWidth: 560)
-                                    .padding(.top, 10)
-                            }
+                                .lineLimit(6)
+                                .frame(maxWidth: 560)
+                                .padding(.top, 10)
                         }
-                        .id(content.key)
-                        .transition(.opacity)
                     }
+                    .id(content.key)
+                    .transition(.opacity)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: model.content)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: model.activeOverride?.hidesWords)
         // The picture stands at one height whatever the words under it: where
         // centring put it beside a two-line description. Six lines still fit.
         .padding(.top, Self.pictureTop)

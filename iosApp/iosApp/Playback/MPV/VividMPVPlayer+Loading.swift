@@ -93,6 +93,7 @@ extension VividMPVPlayer {
         delegateProxy = proxy
         instance.delegate = proxy
         core = instance
+        engineSubtitleBrightness = "100"
         onCoreBuilt()
         guard instance.initialize(in: window, hostView: surface) else {
             throw failure(PlaybackErrorInfo(kind: .softwarePipelineFailed, message: "Lucid could not initialise."))

@@ -195,6 +195,9 @@ struct PersonDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 48) {
                 header(person)
+                    // Full width, so Up from any filter reaches the biography.
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .focusSection()
                     .padding(.horizontal, 80)
                     .padding(.top, 48)
                 VStack(alignment: .leading, spacing: 28) {
@@ -205,6 +208,8 @@ struct PersonDetailView: View {
             }
             .padding(.bottom, 72)
         }
+        // Owns its side insets itself, like the library page.
+        .ignoresSafeArea(edges: .horizontal)
         .vividPageBackground()
         .fullScreenCover(isPresented: $showsFullBiography) {
             TVFullSynopsis(overview: Self.biography(of: person) ?? "", title: String(localized: "Biography"))
@@ -253,6 +258,10 @@ struct PersonDetailView: View {
         VStack(alignment: .leading, spacing: 20) {
             filmographyTitleRow
             filterBar
+                // Full width, so Down from the biography and Up from any
+                // poster stop here rather than passing the short row.
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .focusSection()
         }
     }
 

@@ -341,10 +341,27 @@ final class PlayerSettings {
     var subtitleSystemAppearance: SubtitleAppearance = SystemCaptionAppearance.current()
     var subtitleSystemSelectionPreferences = SystemCaptionSelectionPreferences.current()
 
+    /// How bright subtitles are over SDR, HDR and Dolby Vision video, as
+    /// percentages. They suit this device's screen, so they're kept
+    /// apart from the appearance and apply to the default and system styles too.
+    var subtitleSDRBrightness: Int = 100 {
+        didSet { store(subtitleSDRBrightness, Keys.subtitleSDRBrightness) }
+    }
+    var subtitleHDRBrightness: Int = 100 {
+        didSet { store(subtitleHDRBrightness, Keys.subtitleHDRBrightness) }
+    }
+    var subtitleDolbyVisionBrightness: Int = 100 {
+        didSet { store(subtitleDolbyVisionBrightness, Keys.subtitleDolbyVisionBrightness) }
+    }
+
     /// The appearance the player draws with.
     var effectiveSubtitleAppearance: SubtitleAppearance {
-        if subtitleMatchesSystemAppearance { return subtitleSystemAppearance }
-        return subtitleUsesDeviceAppearanceOverride ? subtitleAppearance : .default
+        var appearance = subtitleMatchesSystemAppearance ? subtitleSystemAppearance
+            : subtitleUsesDeviceAppearanceOverride ? subtitleAppearance : .default
+        appearance.sdrBrightness = subtitleSDRBrightness
+        appearance.hdrBrightness = subtitleHDRBrightness
+        appearance.dolbyVisionBrightness = subtitleDolbyVisionBrightness
+        return appearance
     }
 
     var subtitleSyncMs: Int = 0 {
@@ -382,6 +399,9 @@ final class PlayerSettings {
             Keys.subtitleAppearance: SubtitleAppearance.default.jsonString,
             Keys.subtitleUsesDeviceAppearanceOverride: false,
             Keys.subtitleMatchesSystemAppearance: false,
+            Keys.subtitleSDRBrightness: 100,
+            Keys.subtitleHDRBrightness: 100,
+            Keys.subtitleDolbyVisionBrightness: 100,
             Keys.subtitleSyncMs: 0,
             Keys.replaySubtitlesOnSkipBack: true,
             Keys.playbackSpeed: 1.0,
@@ -540,6 +560,9 @@ final class PlayerSettings {
         themeMusicEnabled = true
         themeMusicVolumePercent = Self.defaultThemeMusicVolumePercent
         subtitleMatchesSystemAppearance = false
+        subtitleSDRBrightness = 100
+        subtitleHDRBrightness = 100
+        subtitleDolbyVisionBrightness = 100
         SiloDirectFeature.reset()
         writeResetValues(scopeID: activeScope())
         loadSavedSettings()
@@ -622,6 +645,9 @@ final class PlayerSettings {
         subtitleUsesDeviceAppearanceOverride = savedBool(Keys.subtitleUsesDeviceAppearanceOverride, default: false)
         subtitleMatchesSystemAppearance = savedBool(Keys.subtitleMatchesSystemAppearance, default: false)
         subtitleAppearance = SubtitleAppearance.decode(from: savedString(Keys.subtitleAppearance))
+        subtitleSDRBrightness = SubtitleAppearance.brightnessLevel(savedInt(Keys.subtitleSDRBrightness, default: 100))
+        subtitleHDRBrightness = SubtitleAppearance.brightnessLevel(savedInt(Keys.subtitleHDRBrightness, default: 100))
+        subtitleDolbyVisionBrightness = SubtitleAppearance.brightnessLevel(savedInt(Keys.subtitleDolbyVisionBrightness, default: 100))
         loadedScopeID = activeScope()
     }
 
@@ -755,6 +781,9 @@ final class PlayerSettings {
         static let subtitleAppearance = "player.subtitleAppearance"
         static let subtitleUsesDeviceAppearanceOverride = "player.subtitleUsesDeviceAppearanceOverride"
         static let subtitleMatchesSystemAppearance = "player.subtitleMatchesSystemAppearance"
+        static let subtitleSDRBrightness = "player.subtitleSDRBrightness"
+        static let subtitleHDRBrightness = "player.subtitleHDRBrightness"
+        static let subtitleDolbyVisionBrightness = "player.subtitleDolbyVisionBrightness"
         static let subtitleSyncMs = "player.subtitleSyncMs"
         static let replaySubtitlesOnSkipBack = "player.replaySubtitlesOnSkipBack"
         static let playbackSpeed = "player.playbackSpeed"

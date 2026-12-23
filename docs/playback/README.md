@@ -481,7 +481,7 @@ Settings shows Automatic buffering and omits the unused lossless-audio toggle.
 AC-3 and E-AC-3 use compressed output at normal speed; other formats use decoded PCM.
 Receiver output requires device verification.
 Settings > Playback > Audio holds Audio Language, Volume Boost (125%, 150%, 175% or 200% of the standard level) and Enhanced Dialogue, which lowers music and effects so voices stand out.
-It also holds Night Mode, which turns loud sounds down and quiet sounds up, but only when the linked engine has a compressor; Lucid Engine 0.4.1, which the app pins, has one, so the switch is shown; with 0.2.0 and earlier it is not.
+It also holds Night Mode, which turns loud sounds down and quiet sounds up, but only when the linked engine has a compressor; Lucid Engine 0.5.0, which the app pins, has one, so the switch is shown; with 0.2.0 and earlier it is not.
 While any of these enhancements is on, AC-3 and E-AC-3 are decoded at every speed, so Dolby Atmos plays as surround sound; see [Volume Boost and Enhanced Dialogue](../cores/player-engine.md#volume-boost-and-enhanced-dialogue).
 Changes apply straight away, including to a video that is playing.
 Audio Delay, from −2000 to +2000 ms in 50 ms steps, is set only in the player and saved like the other playback settings; see [Audio Delay](../cores/player-engine.md#audio-delay).
@@ -692,6 +692,11 @@ Before anything is picked, the detail page's Subtitles control shows what playba
 The control shows for every file, including one without subtitles, where it reads "Auto: Off" (or "Off") and still offers OpenSubtitles search.
 On every device, Show Forced Subtitles is greyed out while Behaviour is Off.
 With Use Device Settings on, the subtitle style comes from Accessibility, including the caption font chosen there (Apple's default system caption font uses Vivid's sans-serif), and the Apple TV player's Appearance dialog keeps its style rows greyed out until Use Device Settings is turned off.
+SDR, HDR and Dolby Vision Brightness (Settings → Subtitles → Appearance, all 100% by default) dim subtitles for screens where their white glares beside a dark picture.
+HDR covers HDR10, HDR10+ and HLG, and a Dolby Vision file uses the Dolby Vision level even on a screen that shows it as HDR10.
+They darken the colours without making the text see-through, and are saved per profile on the device.
+They apply to every subtitle Vivid draws, including image-based ones (PGS and VobSub) and styled ASS, which otherwise keep their own look.
+Subtitles a server has burnt into a transcoded picture are part of the video, so they don't change.
 Choosing an embedded track, a server subtitle file or Off, in the player or on the detail page before playing, applies to that viewing, including next episodes that play on, and leaves the Subtitles settings unchanged.
 An OpenSubtitles file stays with its own title.
 With Show Subtitles on Skip Back on in Settings → Subtitles (the default), skipping back up to a minute while subtitles are off shows them until two seconds after playback is back where the skip started, then turns them off again.

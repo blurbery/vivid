@@ -1,3 +1,4 @@
+import Libmpv
 import XCTest
 #if os(tvOS)
 @testable import VividTV
@@ -240,9 +241,10 @@ final class LucidSubtitleStyleTests: XCTestCase {
             "sub-outline-size": "0", "sub-shadow-offset": "3.33",
             "sub-align-y": "bottom", "sub-margin-y": "60", "sub-margin-x": "73",
             "sub-pos": "99.86", "secondary-sub-pos": "90.04",
-            "sub-scale-with-window": "no", "sub-use-margins": "no"
+            "sub-scale-with-window": "no", "sub-use-margins": "no",
+            "avfoundation-sub-brightness": "100"
         ]) { _, golden in golden })
-        XCTAssertEqual(options.count, 18)
+        XCTAssertEqual(options.count, 19)
     }
 
     /// The overlay puts text 8% in from the edge, 27% up for Lower Third, and
@@ -374,6 +376,66 @@ final class LucidSubtitleStyleTests: XCTestCase {
         XCTAssertEqual(options["sub-back-color"], "#6C000000")
         appearance.backgroundStyle = .box
         XCTAssertEqual(self.options(appearance)["sub-back-color"], "#BF000000")
+    }
+
+    /// The engine dims what it draws by the brightness for the video's range,
+    /// so the colours stay undimmed: dimming both would dim text twice.
+    func testBrightnessFollowsTheVideoRange() {
+        var appearance = SubtitleAppearance.default
+        appearance.backgroundColor = "#112233"
+        appearance.captionWindowColor = "#ffffff"
+        appearance.captionWindowOpacity = 50
+        var raised = SubtitleAppearance.default
+        raised.backgroundStyle = .none
+        raised.systemTextEdgeStyle = .raised
+        for original in [appearance, raised] {
+            let undimmed = options(original)
+            XCTAssertEqual(undimmed["avfoundation-sub-brightness"], "100")
+            var dimmed = original
+            dimmed.sdrBrightness = 80
+            dimmed.hdrBrightness = 60
+            dimmed.dolbyVisionBrightness = 40
+            for (range, percent) in [(SubtitleVideoRange.sdr, "80"), (.hdr, "60"), (.dolbyVision, "40")] {
+                XCTAssertEqual(LucidSubtitleStyle.options(dimmed, face: face, range: range),
+                               undimmed.merging(["avfoundation-sub-brightness": percent]) { _, new in new })
+            }
+            XCTAssertFalse(dimmed.jsonString.contains("Brightness"))
+        }
+    }
+
+    /// The overlay draws external text files itself, so its own colours dim,
+    /// and the picture never shows through the text or the box.
+    func testOverlayColoursDimWithTheVideoRange() {
+        var appearance = SubtitleAppearance.default
+        appearance.backgroundColor = "#ffffff"
+        appearance.textOutlineColor = "#ffffff"
+        appearance.captionWindowColor = "#ffffff"
+        appearance.sdrBrightness = 80
+        appearance.hdrBrightness = 60
+        appearance.dolbyVisionBrightness = 40
+        let full = VividSubtitleRenderStyle(appearance: .default)
+        for (range, level) in [(SubtitleVideoRange.sdr, 0.8), (.hdr, 0.6), (.dolbyVision, 0.4)] {
+            let style = VividSubtitleRenderStyle(appearance: appearance, range: range)
+            let grey = VividSubtitleRenderStyle.RGB(red: level, green: level, blue: level)
+            for colour in [style.foreground, style.boxColor, style.outlineColor, style.raisedEdgeColor, style.windowColor] {
+                XCTAssertEqual(colour, grey)
+            }
+            XCTAssertEqual(style.foregroundOpacity, full.foregroundOpacity)
+            XCTAssertEqual(style.boxOpacity, full.boxOpacity)
+        }
+    }
+
+    /// The app ignores a refused write, so an engine without the brightness
+    /// option would leave the settings doing nothing.
+    func testTheLinkedEngineTakesEveryStyleOption() throws {
+        let mpv = try XCTUnwrap(mpv_create())
+        defer { mpv_terminate_destroy(mpv) }
+        for (name, value) in options(.default) {
+            XCTAssertEqual(mpv_set_option_string(mpv, name, value), 0, "\(name)=\(value)")
+        }
+        for level in SubtitleAppearance.brightnessLevels {
+            XCTAssertEqual(mpv_set_option_string(mpv, LucidSubtitleStyle.brightnessOption, String(level)), 0, "\(level)")
+        }
     }
 
     /// On a small picture the overlay's point minimums take over, so libass

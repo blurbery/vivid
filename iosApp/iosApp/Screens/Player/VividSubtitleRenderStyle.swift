@@ -26,6 +26,10 @@ struct VividSubtitleRenderStyle: Equatable {
             self.blue = blue
         }
 
+        func dimmed(to level: Double) -> RGB {
+            RGB(red: red * level, green: green * level, blue: blue * level)
+        }
+
         static let black = RGB(red: 0, green: 0, blue: 0)
         static let white = RGB(red: 1, green: 1, blue: 1)
     }
@@ -53,6 +57,7 @@ struct VividSubtitleRenderStyle: Equatable {
     let drawsOutline: Bool
     let outlineColor: RGB
     let drawsRaisedEdge: Bool
+    let raisedEdgeColor: RGB
     let drawsDepressedEdge: Bool
     let drawsDropShadow: Bool
     let windowColor: RGB
@@ -60,9 +65,18 @@ struct VividSubtitleRenderStyle: Equatable {
     let windowCornerRadiusAt1080Lines: Double
     let position: Position
     let contentOverrides: SystemCaptionContentOverrides
+    /// How much of each colour's brightness is kept: the viewer's
+    /// choice for the kind of video playing.
+    let brightness: Double
 
-    init(appearance: SubtitleAppearance) {
+    /// Subtitles are drawn as standard-range content over the video, so their
+    /// white can glare beside a dark picture, HDR most of all. The viewer's
+    /// brightness for the video's range dims every colour drawn; opacity is
+    /// unchanged, so the picture never shows through the text.
+    init(appearance: SubtitleAppearance, range: SubtitleVideoRange = .sdr) {
         let appearance = appearance.sanitized()
+        let brightness = Self.fraction(appearance.brightness(for: range))
+        self.brightness = brightness
         fontSizeAt1080Lines = appearance.systemRelativeFontScale.map {
             SubtitleAppearance.default.fontSize.pointSize * $0
         } ?? appearance.fontSize.pointSize
@@ -76,13 +90,14 @@ struct VividSubtitleRenderStyle: Equatable {
         default:
             fontFamily = .custom(appearance.fontFamily.assFontName)
         }
-        foreground = RGB(hex: appearance.fontColor, fallback: .white)
+        foreground = RGB(hex: appearance.fontColor, fallback: .white).dimmed(to: brightness)
         foregroundOpacity = Self.fraction(appearance.fontOpacity)
         drawsBox = appearance.backgroundStyle == .box && appearance.backgroundOpacity > 0
-        boxColor = RGB(hex: appearance.backgroundColor, fallback: .black)
+        boxColor = RGB(hex: appearance.backgroundColor, fallback: .black).dimmed(to: brightness)
         boxOpacity = Self.fraction(appearance.backgroundOpacity)
-        outlineColor = RGB(hex: appearance.textOutlineColor, fallback: .black)
-        windowColor = RGB(hex: appearance.captionWindowColor, fallback: .black)
+        outlineColor = RGB(hex: appearance.textOutlineColor, fallback: .black).dimmed(to: brightness)
+        raisedEdgeColor = RGB.white.dimmed(to: brightness)
+        windowColor = RGB(hex: appearance.captionWindowColor, fallback: .black).dimmed(to: brightness)
         windowOpacity = Self.fraction(appearance.captionWindowOpacity)
         windowCornerRadiusAt1080Lines = appearance.captionWindowCornerRadius
         contentOverrides = appearance.systemContentOverrides

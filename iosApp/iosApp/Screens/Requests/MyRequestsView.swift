@@ -15,7 +15,7 @@ struct MyRequestsView: View {
 
     #if os(tvOS)
     /// Kept here so a reload keeps the last measured width.
-    @State private var gridWidth: CGFloat = 1600
+    @State private var gridWidth: CGFloat = 1760
     #else
     /// The title whose request page this list has pushed.
     @State private var opened: OpenedTitle?
@@ -101,6 +101,9 @@ struct MyRequestsView: View {
             #if os(iOS)
             .duoRefreshLayout()
             .onDuo { $0.duoHeaderScrollContent(spacing: 8) }
+            #else
+            // Owns its side insets itself, like the library page.
+            .ignoresSafeArea(edges: .horizontal)
             #endif
         } else if let error = model.error {
             centredOnScreen(ErrorView(state: error, onRetry: { Task { await model.load() } }))
