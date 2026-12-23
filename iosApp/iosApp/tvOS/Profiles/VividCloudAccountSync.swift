@@ -303,19 +303,23 @@ final class VividCloudAccountSync {
                 // iCloud's copy is current, unless this device has a newer
                 // PIN, server name or list of the server's addresses (for
                 // example after an older build synced the profile without
-                // one). Then only those go up, dated now so other devices
-                // take them.
+                // one). Then only those go up.
                 let hasNewerAddresses = Self.hasNewerAddresses(envelope.server, than: existing.server)
-                let hasNewerPIN = !VividCloudFieldDates.takesCloudValue(
-                    cloud: existing.pinUpdatedAt, local: envelope.pinUpdatedAt, cloudProfileIsNewer: true)
-                let hasNewerName = !VividCloudFieldDates.takesCloudValue(
-                    cloud: existing.serverNameUpdatedAt, local: envelope.serverNameUpdatedAt, cloudProfileIsNewer: true)
+                let hasNewerPIN = !VividCloudFieldChange.takesCloudValue(
+                    cloud: existing.pinChange, local: envelope.pinChange, cloudProfileIsNewer: true)
+                let hasNewerName = !VividCloudFieldChange.takesCloudValue(
+                    cloud: existing.serverNameChange, local: envelope.serverNameChange, cloudProfileIsNewer: true)
                 guard hasNewerAddresses || hasNewerPIN || hasNewerName else { continue }
                 var updated = existing
                 if hasNewerAddresses { updated.server = ServerEntry.merging(envelope.server, over: existing.server) }
                 if hasNewerPIN { updated.takePIN(from: envelope) }
                 if hasNewerName { updated.takeServerName(from: envelope) }
-                updated.updatedAt = max(Date(), existing.updatedAt.addingTimeInterval(0.001))
+                // Just newer than the copy it changes, so a device holding
+                // that copy takes it, but one with a newer change of its own,
+                // such as a sign-out, keeps that. An address list still counts
+                // as changed now.
+                let next = existing.updatedAt.addingTimeInterval(0.001)
+                updated.updatedAt = hasNewerAddresses ? max(Date(), next) : next
                 vault.accounts[identity] = updated
                 continue
             }
@@ -323,13 +327,18 @@ final class VividCloudAccountSync {
                 // A newer profile doesn't carry an older address list, PIN or
                 // server name over a newer one.
                 envelope.server = ServerEntry.merging(envelope.server, over: existing.server)
-                if VividCloudFieldDates.takesCloudValue(
-                    cloud: existing.pinUpdatedAt, local: envelope.pinUpdatedAt, cloudProfileIsNewer: false) {
+                if VividCloudFieldChange.takesCloudValue(
+                    cloud: existing.pinChange, local: envelope.pinChange, cloudProfileIsNewer: false) {
                     envelope.takePIN(from: existing)
+                } else {
+                    envelope.pinChange = envelope.pinChange?.replacing(existing.pinChange ?? .inherited(existing.updatedAt))
                 }
-                if VividCloudFieldDates.takesCloudValue(
-                    cloud: existing.serverNameUpdatedAt, local: envelope.serverNameUpdatedAt, cloudProfileIsNewer: false) {
+                if VividCloudFieldChange.takesCloudValue(
+                    cloud: existing.serverNameChange, local: envelope.serverNameChange, cloudProfileIsNewer: false) {
                     envelope.takeServerName(from: existing)
+                } else {
+                    envelope.serverNameChange = envelope.serverNameChange?
+                        .replacing(existing.serverNameChange ?? .inherited(existing.updatedAt))
                 }
             }
             vault.accounts[identity] = envelope

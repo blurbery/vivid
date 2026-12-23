@@ -884,6 +884,97 @@ final class TVSavedAccountStoreTests: XCTestCase {
         XCTAssertTrue(tv.store.hasPIN(tv.id))
     }
 
+    /// Sending only a PIN must not make the rest of iCloud's copy newer than
+    /// a change another device hasn't sent yet.
+    func testSendingANewerPINLeavesALaterSignOutElsewhereInPlace() async throws {
+        let server = Self.siloServerID()
+        let phone = try makeDevice(server), tv = try makeDevice(server), tablet = try makeDevice(server)
+        var vault = VividCloudAccountVault()
+        XCTAssertTrue(phone.store.setPIN("4821", accountID: phone.id))
+        try await pause()
+        try capture(tv, session: Self.session("renewed"))
+        try await sync(tv, &vault)
+        try await pause()
+        var signedOut = try XCTUnwrap(tablet.store.activeAccount)
+        signedOut.requiresLogin = true
+        XCTAssertTrue(tablet.store.saveCapture(signedOut, session: Self.session("shared"), isSignIn: false))
+        try await pause()
+
+        try await sync(phone, &vault)
+        for device in [tablet, phone, tv] { try await sync(device, &vault) }
+
+        for device in [phone, tv, tablet] {
+            XCTAssertEqual(device.store.accounts.first?.requiresLogin, true, "the sign-out was the last change")
+            XCTAssertTrue(device.store.hasPIN(device.id))
+        }
+        let settled = try XCTUnwrap(vault.accounts.values.first?.updatedAt)
+        for device in [phone, tv, tablet, phone] { try await sync(device, &vault) }
+        XCTAssertEqual(vault.accounts.values.first?.updatedAt, settled, "nobody keeps sending it again")
+    }
+
+    /// Before the update, only the whole profile had a date, so a stale copy
+    /// dated later isn't a later PIN edit.
+    func testAProfileRedatedBeforeTheUpdateIsNotAPINOrNameEdit() async throws {
+        for (current, stale) in [("pin-record", nil), (nil, "pin-record")] as [(String?, String?)] {
+            let server = Self.siloServerID()
+            let phone = try makeDevice(server, pinRecord: current)
+            let tv = try makeDevice(server, changedAt: Self.seededAt.addingTimeInterval(60), pinRecord: stale)
+            var vault = VividCloudAccountVault()
+            try capture(phone, session: Self.session("renewed"))
+            for device in [phone, tv, phone] { try await sync(device, &vault) }
+
+            for device in [phone, tv] {
+                XCTAssertEqual(device.store.hasPIN(device.id), current != nil)
+                XCTAssertEqual(device.store.activeAccount.flatMap { device.store.savedSession(for: $0) }?.accessToken,
+                               "access-renewed")
+            }
+            XCTAssertEqual(vault.accounts.values.first?.pinRecord, current)
+        }
+    }
+
+    /// A PIN removed with an older build just before it updated is later than
+    /// an edit recorded elsewhere earlier.
+    func testAPINChangedBeforeTheUpdateIsNotLostToAnEarlierEdit() async throws {
+        let server = Self.siloServerID()
+        let phone = try makeDevice(server)
+        var vault = VividCloudAccountVault()
+        XCTAssertTrue(phone.store.setPIN("4821", accountID: phone.id))
+        try await sync(phone, &vault)
+        try await pause()
+        let tv = try makeDevice(server, changedAt: Date())
+
+        try await sync(tv, &vault)
+        try await sync(phone, &vault)
+
+        XCTAssertFalse(tv.store.hasPIN(tv.id))
+        XCTAssertFalse(phone.store.hasPIN(phone.id))
+    }
+
+    /// An older build removes the PIN, and a device that took its copy, or a
+    /// new install, sends the profile again. The device that set the PIN was
+    /// away and still has its recorded edit.
+    func testAStaleEditDoesNotReturnOverAnOlderBuildsChange() async throws {
+        for isNewInstall in [false, true] {
+            let server = Self.siloServerID()
+            let phone = try makeDevice(server), tv = try makeDevice(server)
+            var vault = VividCloudAccountVault()
+            XCTAssertTrue(phone.store.setPIN("4821", accountID: phone.id))
+            for device in [phone, tv] { try await sync(device, &vault) }
+            try await pause()
+            let copy = copyFromAnotherDevice(of: try XCTUnwrap(phone.store.activeAccount))
+            vault = Self.vault([Self.envelope(copy, session: Self.session("shared"), changedAt: Date())])
+            try await pause()
+
+            let sender = isNewInstall ? try makeDevice(server, isNew: true) : tv
+            if !isNewInstall { try await sync(tv, &vault) }
+            try capture(sender, session: Self.session("renewed"))
+            for device in [sender, phone, sender] { try await sync(device, &vault) }
+
+            XCTAssertFalse(phone.store.hasPIN(phone.id), "new install: \(isNewInstall)")
+            XCTAssertFalse(sender.store.hasPIN(sender.id), "new install: \(isNewInstall)")
+        }
+    }
+
     func testASignOutOnAnotherDeviceSurvivesARoutineCaptureHere() async throws {
         let (_, tv) = try makeTwoDevices()
         let viewer = try XCTUnwrap(tv.store.activeAccount)
@@ -1805,20 +1896,35 @@ final class TVSavedAccountStoreTests: XCTestCase {
         let id: String
     }
 
+    /// A device signed in to the shared saved profile, as an earlier launch
+    /// or build left it, or, for a new install, without it until its first
+    /// capture.
+    private func makeDevice(_ server: String, changedAt: Date = seededAt, pinRecord: String? = nil, isNew: Bool = false,
+                            faults: KeychainFaults? = nil) throws -> Device {
+        let rig = try makeRig(faults: faults)
+        let viewer = account("viewer", serverID: server, pinEnabled: pinRecord == nil ? nil : true)
+        if !isNew {
+            try seed([viewer], activeID: viewer.id, changeDates: [viewer.id: changedAt], in: rig)
+            try saveSession(Self.session("shared"), for: viewer, in: rig)
+            if let pinRecord { XCTAssertTrue(rig.keychain.set(pinRecord, for: Self.pinAccount(viewer.id))) }
+        }
+        rig.fakes.isLoggedIn = true
+        rig.fakes.servers[server] = Self.entry(server)
+        let store = makeStore(rig)
+        if isNew { XCTAssertTrue(store.saveCapture(viewer, session: Self.session("shared"), isSignIn: false)) }
+        return Device(store: store, id: viewer.id)
+    }
+
     /// Two devices signed in to the same saved profile, last changed at the
     /// same time.
     private func makeTwoDevices(tvFaults: KeychainFaults? = nil) throws -> (phone: Device, tv: Device) {
         let server = Self.siloServerID()
-        func device(_ faults: KeychainFaults? = nil) throws -> Device {
-            let rig = try makeRig(faults: faults)
-            let viewer = account("viewer", serverID: server)
-            try seed([viewer], activeID: viewer.id, in: rig)
-            try saveSession(Self.session("shared"), for: viewer, in: rig)
-            rig.fakes.isLoggedIn = true
-            rig.fakes.servers[server] = Self.entry(server)
-            return Device(store: makeStore(rig), id: viewer.id)
-        }
-        return (try device(), try device(tvFaults))
+        return (try makeDevice(server), try makeDevice(server, faults: tvFaults))
+    }
+
+    /// Lets the clock move on, so changes made in turn have dates in order.
+    private func pause() async throws {
+        try await Task.sleep(for: .milliseconds(5))
     }
 
     /// A routine capture of the device's live session.

@@ -921,8 +921,11 @@ Removing the app does not delete the private CloudKit vault or accounts from the
 
 Between two copies of a saved profile, the one changed most recently wins.
 Saving the live session counts as a change only when the profile or its stored session differs, or after a new sign-in, so opening Vivid or Settings on another device doesn't make an unchanged copy look newer.
-The Vivid PIN, including its removal, and the server name each carry their own change date, so a device with a newer session but an older PIN or name can't undo a change made elsewhere.
+The Vivid PIN, including its removal, and the server name each carry the date they were last edited, so a device with a newer session but an older PIN or name can't undo a change made elsewhere.
 A copy from an older Vivid build has neither date, so there the most recently changed copy still wins as a whole, PIN and server name included.
+A PIN or name saved by an older build has no known edit, only the date its profile last changed.
+An edit made after that date wins over it, and otherwise the most recently changed copy wins.
+Sending only a newer PIN or name to iCloud leaves the rest of the profile no newer than it was, so a change waiting on another device, such as a sign-out, still counts as later.
 Vivid keeps these dates in the app's defaults on each device and beside the profile in iCloud.
 
 When a sync leaves the saved profiles, their order, modification dates and active profile unchanged, Vivid skips rewriting them and notifying Top Shelf or widgets.
