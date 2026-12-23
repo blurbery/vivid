@@ -38,7 +38,7 @@ Genre is single-select on every provider: choosing another genre replaces the pr
 A filter saved earlier with several genres still loads, and collapses to the next genre chosen.
 A filter saved with the removed Rating sort (or any sort Vivid no longer offers) loads sorted by Title A-Z.
 On Silo, the Filter menu also offers Resolution, Audio Language and Subtitle Language when the library has values for them.
-The two language filters list languages by name in the app's language, sorted by that name, and chosen filters and saved Home rows show the same name.
+Those two and Original Language list languages by name in the app's language, sorted by that name, and chosen filters and saved Home rows show the same name.
 Vivid still sends Silo the original code, because Silo matches it exactly.
 When a library has two codes for one language, such as `en` and `eng`, both stay in the menu and the less usual one keeps its code after the name.
 A value that isn't a known language code shows as it is.

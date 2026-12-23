@@ -276,7 +276,7 @@ struct CatalogFilterState: Equatable, Codable, Hashable {
         value == dolbyVisionValue ? "Dolby Vision" : "HDR"
     }
 
-    /// An audio or subtitle language by the name playback settings give it, or
+    /// An audio, subtitle or original language by the name playback settings give it, or
     /// the value as it is when it has none. Silo matches the exact code, so a
     /// second spelling of a language (`eng` beside `en`) stays a separate
     /// choice and keeps its code after the name.
@@ -312,7 +312,7 @@ struct CatalogFilterState: Equatable, Codable, Hashable {
             return dynamicRangeLabel(value)
         case .watchStatus:
             return WatchStatus(rawValue: value)?.label ?? value
-        case .audioLanguage, .subtitleLanguage:
+        case .audioLanguage, .subtitleLanguage, .originalLanguage:
             return languageLabel(value)
         default:
             return value

@@ -134,15 +134,22 @@ final class SiloLibraryFiltersTests: XCTestCase {
 
     func testOtherFiltersKeepTheServersText() async throws {
         let facets = CatalogFacets(filters: try await filters(from: "{\(Self.libraryFacets)}"))
-        for facet in [CatalogFacet.genre, .contentRating, .originalLanguage] {
+        for facet in [CatalogFacet.genre, .contentRating] {
             let options = facets.optionPairs(for: facet, hasProfile: true)
             XCTAssertFalse(options.isEmpty)
             XCTAssertEqual(options.map(\.label), options.map(\.value))
         }
-        XCTAssertEqual(values(of: .originalLanguage, in: facets), ["ja", "en"])
+    }
+
+    func testOriginalLanguageShowsNamesToo() async throws {
+        let facets = CatalogFacets(filters: try await filters(from: "{\(Self.libraryFacets)}"))
+        let options = facets.optionPairs(for: .originalLanguage, hasProfile: true)
+        XCTAssertEqual(Set(options.map(\.value)), ["ja", "en"])
+        for option in options { XCTAssertEqual(option.label, PlaybackLanguageOption.label(forCode: option.value)) }
         var state = CatalogFilterState.none
         state.toggle(.originalLanguage, value: "ja")
-        XCTAssertEqual(state.activeChips.map(\.label), ["ja"])
+        XCTAssertEqual(state.activeChips.map(\.label), [PlaybackLanguageOption.label(forCode: "ja")])
+        XCTAssertEqual(state.activeChips.map(\.value), ["ja"])
     }
 
     // MARK: Helpers

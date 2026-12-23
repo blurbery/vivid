@@ -64,7 +64,7 @@ struct CatalogFacets {
         case .resolution: return Self.pairs(resolutions)
         case .audioLanguage: return Self.languagePairs(audioLanguages)
         case .subtitleLanguage: return Self.languagePairs(subtitleLanguages)
-        case .originalLanguage: return Self.pairs(originalLanguages)
+        case .originalLanguage: return Self.languagePairs(originalLanguages)
         }
     }
 
@@ -72,7 +72,7 @@ struct CatalogFacets {
         values.map { ($0, $0) }
     }
 
-    /// Track languages by name, sorted by it. The value stays the server's
+    /// Languages by name, sorted by it. The value stays the server's
     /// own code. Two codes that would still read the same both show theirs.
     private static func languagePairs(_ codes: [String]) -> [(value: String, label: String)] {
         let named = pairs(codes).map { (value: $0.value, label: CatalogFilterState.languageLabel($0.value)) }
