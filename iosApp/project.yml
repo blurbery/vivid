@@ -154,6 +154,8 @@ targets:
       - path: Tests/HomeRowPageTests.swift
       - path: Tests/StudioLibraryDatabaseTests.swift
       - path: Tests/ProviderWatchlistSyncTests.swift
+      # Emby and Jellyfin watchlists too long for one address.
+      - path: Tests/LongWatchlistTests.swift
       - path: Tests/LibraryPlaylistsTests.swift
       - path: Tests/TraktClientTests.swift
       # A Silo server's own tracker sync and its whole watchlist.

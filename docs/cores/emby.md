@@ -348,6 +348,7 @@ Native routes and original-file byte ranges were checked against Emby 4.9.5.0.
 A 1 Mbps streamed episode download was checked end to end against a live Emby 4.9 server from the iOS simulator with the app in the background; the conversion fallback's job creation, progress, transfer and cleanup still require verification with an account that can only use sync transcoding.
 
 The watchlist is Vivid's own, stored on the device per server and user, and syncs between the person's iPhone, iPad and Apple TV through the private iCloud vault (see [Emby and Jellyfin watchlists](../server-connections.md#emby-and-jellyfin-watchlists)).
+Watchlists too long for one address are read in batches (see [Long watchlists](../server-connections.md#long-watchlists)).
 Vivid syncs watchlist changes directly with MDBList, Simkl or Trakt when connected.
 It uses the full list without the extra checks for hidden entries on Silo.
 Vivid sends completed or explicitly marked watches after Emby confirms the write.

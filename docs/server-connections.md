@@ -1097,6 +1097,27 @@ A list that changed after the profile was removed is kept and sent instead, judg
 `ProviderWatchlistSyncTests` cover the merge, the limits, undated lists, profile removal and the MDBList and Simkl rules above, on iPhone and Apple TV.
 This hasn't been checked between two physical devices on one Apple Account.
 
+#### Long watchlists
+
+Vivid reads a watchlist from Emby or Jellyfin by sending its item IDs in the address of an item query.
+[LongIDListRequest](../iosApp/iosApp/Networking/LongIDListRequest.swift) sends a list that fits in one request line of 8,192 bytes as it is.
+That is Kestrel's and nginx's default limit, and about 240 Jellyfin IDs or 1,000 Emby ones, depending on the filters and any base path.
+A longer list, or one a proxy refuses with 414, is read in batches of about 4,096 bytes, at most three at a time, each with the same filters.
+Vivid then removes repeats, sorts the titles and pages them on the device, so the pages and the total match what one request would give.
+If any batch fails, or returns fewer titles than it counted, the whole read fails, because tracker sync takes a missing title as removed.
+
+Titles with the same sort value stay in the order the server sent them.
+Vivid compares sort names the way that best matches the order inside the batches: exactly, ignoring case, or by number and without accents.
+Jellyfin compares them exactly; Emby doesn't document its rule.
+The same check decides whether a title without a release date sorts by its year, as it does from Jellyfin 10.11.
+Emby's items don't include the dates of a series' newest episode, so a batched Emby watchlist reports Date Last Episode Released and Date Last Episode Added as unsupported instead of showing a wrong order.
+Jellyfin lists copies of one title as one when they share a request, so copies saved separately can both appear when they fall in different batches.
+
+Later pages reuse the merged list for up to a minute, only for the same sign-in, address, filters, sort and watchlist.
+The first page always reads the server again.
+`LongWatchlistTests` compare both servers' batched pages with one full list, on iPhone and Apple TV, using a simulated server.
+This hasn't been checked against a live server or proxy.
+
 The implementation lives in <a href="../iosApp/iosApp/tvOS/Profiles/TVSavedAccountStore.swift">TVSavedAccountStore</a> and <a href="../iosApp/iosApp/tvOS/Profiles/TVSavedAccountViews.swift">TVSavedAccountViews</a>.
 On mobile, the account cards are in `PhoneProfileCards.swift` and the editor is in `PhoneAccountEditor.swift`, using the same store.
 `TVSavedAccountStoreTests` cover the store's saving and loading, PINs, the launch and return rules, Silo household members, two devices changing one profile and the iCloud import, deletion and restore rules, with storage and services of the test's own.

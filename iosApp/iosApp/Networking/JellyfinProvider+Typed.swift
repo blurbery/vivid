@@ -63,7 +63,7 @@ extension JellyfinAdapter: MediaServerClient {
         var defaults = ["UserId": userID, "Fields": Self.fields, "EnableUserData": "true"]
         if path == nil { defaults["Recursive"] = "true" }
         let merged = defaults.merging(query) { _, new in new }
-        let page = try Self.decodeDTO(await connection.data("GET", path ?? "/Items", query: merged), as: JellyfinItemsPageDTO.self)
+        let page = try Self.decodeDTO(await itemsData(path, query: merged), as: JellyfinItemsPageDTO.self)
         let watchlist = Set(watchlistIDs)
         let items = try page.items.map { try mapped($0, watchlist: watchlist, includeEditions: false) }
         return (items, page.totalRecordCount, Int(merged["StartIndex"] ?? "0") ?? 0)

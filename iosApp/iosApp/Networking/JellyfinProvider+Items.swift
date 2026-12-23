@@ -8,11 +8,13 @@ import Foundation
 struct JellyfinAdapter {
     let connection: JellyfinConnection
     let resumeListings: JellyfinResumeListings
+    let longLists: LongIDListings
 
     init(connection: JellyfinConnection) {
         self.connection = connection
         // Only a captured sign-in can share entries across adapter instances.
         resumeListings = connection.identity == nil ? JellyfinResumeListings() : .shared
+        longLists = connection.identity == nil ? LongIDListings() : .shared
     }
 
     var userID: String { connection.userID! }
@@ -433,13 +435,44 @@ struct JellyfinAdapter {
         try await connection.object("GET", "/Items/\(JellyfinConnection.id(id))", query: ["Fields": fields, "EnableUserData": "true"])
     }
 
+    /// The reply for a page of items. A list of IDs too long for one address,
+    /// as a long watchlist's is, is read in batches (``LongIDListRequest``).
+    func itemsData(_ path: String?, query: [String: String]) async throws -> Data {
+        let itemsPath = "/Items"
+        guard path == nil, query["Ids"] != nil else { return try await connection.data("GET", path ?? itemsPath, query: query) }
+        let connection = connection
+        let request = LongIDListRequest(
+            query: query, identity: connection.identity, sortFields: Self.longListSorts,
+            unsupportedSort: JellyfinError.unsupportedFeature, invalidResponse: JellyfinError.invalidResponse,
+            url: { try JellyfinConnection.url(serverURL: connection.serverURL, path: itemsPath, query: $0) },
+            fetch: { try await connection.data("GET", itemsPath, query: $0) }
+        )
+        let data = try await request.page(listings: longLists)
+        try await connection.validate()
+        return data
+    }
+
+    /// Jellyfin's sorts and the item values they read.
+    private static let longListSorts: [String: LongIDListRequest.SortField] = [
+        "SortName": .init(property: "SortName", kind: .name, field: "SortName"),
+        "ProductionYear": .init(property: "ProductionYear", kind: .number),
+        "PremiereDate": .init(property: "PremiereDate", kind: .date),
+        "DateCreated": .init(property: "DateCreated", kind: .date, field: "DateCreated"),
+        "CommunityRating": .init(property: "CommunityRating", kind: .number),
+        "Runtime": .init(property: "RunTimeTicks", kind: .number),
+        "DateLastContentAdded": .init(property: "DateLastMediaAdded", kind: .date, field: "DateLastMediaAdded", seriesOnly: true),
+    ]
+
     /// A page of items as a catalogue response. Without a `path` it searches
     /// the user's whole library.
     func items(_ path: String? = nil, query: [String: String] = [:]) async throws -> [String: Any] {
         var defaults = ["UserId": userID, "Fields": Self.fields, "EnableUserData": "true"]
         if path == nil { defaults["Recursive"] = "true" }
         let merged = defaults.merging(query) { _, new in new }
-        let raw = try await connection.object("GET", path ?? "/Items", query: merged)
+        let data = try await itemsData(path, query: merged)
+        guard let raw = try data.isEmpty ? [:] : JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw JellyfinError.invalidResponse
+        }
         let converted = try convert(raw["Items"] as? [[String: Any]] ?? [])
         let total = raw["TotalRecordCount"] as? Int ?? converted.count
         let start = Int(merged["StartIndex"] ?? "0") ?? 0
