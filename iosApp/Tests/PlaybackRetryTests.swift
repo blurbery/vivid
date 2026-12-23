@@ -106,7 +106,49 @@ final class PlaybackRetryTests: XCTestCase {
         XCTAssertFalse(retry.request.startFromBeginning, "Retry doesn't repeat a Play from Beginning")
     }
 
+    // MARK: After a failed recovery
+
+    /// The renewal has already disposed the engine when it fails, so without
+    /// the Retry screen the viewer is left with a black player and a Play
+    /// button that does nothing.
+    func testAFailedSessionRenewalEndsAtRetryInPlace() async throws {
+        let model = try PlayerPolishFixture.make(in: self, position: 1_200).model
+        let recorder = try XCTUnwrap(model.testRecorder)
+        model.hasStartedPlayback = true
+        recorder.syncRenewalProgress = {}
+        recorder.prepareFreshPlayback = { _ in throw ServerDown() }
+        XCTAssertTrue(model.attemptStaleSessionRenewal(reason: "server_address_changed", observedPosition: 1_200))
+        await model.staleSessionRecoveryTask?.value
+        await model.freshLoadTask?.value
+        try assertEndedAtRetry(model, recorder, resumingAt: 1_200)
+    }
+
+    #if os(iOS)
+    func testAFailedReturnFromAirPlayEndsAtRetryInPlace() async throws {
+        let model = try PlayerPolishFixture.make(in: self, position: 600).model
+        let recorder = try XCTUnwrap(model.testRecorder)
+        model.hasStartedPlayback = true
+        recorder.prepareFreshPlayback = { _ in throw ServerDown() }
+        model.handleVividControllerEvent(.airPlayHandOff(.resumeLucid(at: 1_500)))
+        await model.freshLoadTask?.value
+        try assertEndedAtRetry(model, recorder, resumingAt: 1_500)
+    }
+    #endif
+
     // MARK: Helpers
+
+    private func assertEndedAtRetry(
+        _ model: PlayerViewModel, _ recorder: PlayerTestRecorder, resumingAt position: Double,
+        file: StaticString = #filePath, line: UInt = #line
+    ) throws {
+        XCTAssertNil(model.activeVividLoadEpoch, "nothing is left to play", file: file, line: line)
+        XCTAssertFalse(model.isLoading, file: file, line: line)
+        let failures = recorder.entries.filter { if case .terminalError = $0 { true } else { false } }
+        XCTAssertEqual(failures.count, 1, file: file, line: line)
+        let retry = try retried(model, file: file, line: line)
+        XCTAssertEqual(retry.position, position, file: file, line: line)
+        XCTAssertFalse(retry.request.startFromBeginning, file: file, line: line)
+    }
 
     /// A player whose session starts all fail, with an episode part-way
     /// through that the loads under test replace.

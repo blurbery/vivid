@@ -100,7 +100,7 @@ Theme music's use of the same session is described in [the player engine guide](
 - Renew or replan through the current session bridge and load-spec path.
   Cancellation is not a playback failure; rate limiting must not trigger an immediate retry loop.
   A retryable audio session refusal (for example while a new output route settles after an HDMI, eARC, soundbar or headphone switch) is retried briefly on the same load; a permanent refusal (bad parameters, a missing entitlement or an incompatible category) fails at once.
-  Either way the failure goes through that load's existing failure handling (the Retry screen, or the Next Up surface for autoplay and recovery loads) and, like rate limiting, never steps the V3 route down to a remux or transcode.
+  Either way the failure goes through that load's existing failure handling (the Next Up surface for autoplay loads, or the Retry screen for any other, recovery included) and, like rate limiting, never steps the V3 route down to a remux or transcode.
 - Preserve pause intent, resume position, seek completion and exactly-once end/episode-handover work across recovery.
 
 The following episode, the On Deck items and the series or movie's logo and background that Next Up loads are fetched once the current item shows its first picture, not while its stream is opening.
@@ -124,6 +124,8 @@ A Play made with the seek, including Keep Watching, still applies to the target.
 Fresh and provisional loads keep ownership of their failures.
 Premature EOF during a load is retained until that owner settles, scoped to the same episode and discarded on a new seek or load.
 A rejected recovery presents the existing Retry surface.
+So does one that fails or passes its time limit: a session renewal, or the load that takes a title back from AirPlay.
+By then the old engine has gone, so Retry is the way back, and it resumes where playback was.
 Offline failures retain their existing Retry behaviour.
 Retry on a title that has played resumes where it stopped.
 Before its first picture, Retry repeats the original request: its own resume position, a start from the beginning, or no position at all, so the place saved on the server or with the download applies.

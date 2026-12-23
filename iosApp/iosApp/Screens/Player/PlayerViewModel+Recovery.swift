@@ -26,10 +26,10 @@ import OSLog
 ///    has the session.
 ///
 /// A failure nothing can recover ends on the Retry screen through
-/// `finalizeTerminalPlaybackError`; a recovery load that fails shows a notice
-/// instead. A replan Silo answers with a session it ended for good (its
-/// paused timeout or an administrator) isn't recovered at all: the player
-/// leaves through `leaveServerEndedSession` (in `+SessionEnd`).
+/// `finalizeTerminalPlaybackError`, a failed recovery load included. A replan
+/// Silo answers with a session it ended for good (its paused timeout or an
+/// administrator) isn't recovered at all: the player leaves through
+/// `leaveServerEndedSession` (in `+SessionEnd`).
 extension PlayerViewModel {
     // MARK: Entry point
 

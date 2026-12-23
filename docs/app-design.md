@@ -1205,7 +1205,8 @@ Cancelled playback, and network failures while the device is offline or the serv
 When a Silo start the viewer chose, or a later re-plan, ends with a terminal failure, the playback failure records that failure's reason code.
 The code comes from Silo when it refuses the plan, such as `routing_policy_unsatisfied` or `route_capacity_unavailable`, or from Vivid when it rejects the plan, such as `invalid_replan` for an incompatible plan or `attempt_limit_reached`.
 Other re-plan endings, such as a replacement plan the player can't run or a re-plan with no active Silo attempt, use the message-based reason.
-A refused autoplay or recovery load records no playback failure: it shows the Next Up error or a notice instead.
+A refused autoplay load records no playback failure: it shows the Next Up error instead.
+A recovery load that fails ends at Retry and records one.
 Vivid only accepts a code of at most 32 lowercase letters, digits and underscores that starts with a letter, which limits it to a short token; it checks the shape, not what the code says.
 A code named like a message-based reason (`timeout`, `not_found`, `auth`, `cancelled`, `decode`, `remux`, `network` or `playback_error`) is ignored, so a server can't trigger their special handling, such as `cancelled` never being reported.
 Other playback failures record a reason read from the error message, such as `timeout` or `decode`, or `playback_error` when none fits.

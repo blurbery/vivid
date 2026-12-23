@@ -746,8 +746,8 @@ extension PlayerViewModel {
     /// Shows a failed load according to what started it. A viewer's own pick
     /// gets the full-screen Retry. Autoplay goes back to the Next Up postroll
     /// with `nextUpStartError`, so the viewer can choose something else or go
-    /// back. Recovery shows a notice unless a reset killed the receiver,
-    /// in which case only Retry can bring playback back.
+    /// back. A failed recovery ends at Retry too: its load has already
+    /// disposed the old engine, so there's nothing left to play.
     private func handleBeginFreshLoadFailure(error: Error, origin: LoadOrigin) {
         isNextUpTransitioning = false
         let message: String = {
@@ -768,7 +768,7 @@ extension PlayerViewModel {
         }
 
         switch origin {
-        case .userInitiated, .resetReceiver:
+        case .userInitiated, .recovery, .resetReceiver:
             finalizeTerminalPlaybackError(message, terminalReason: (error as? PlaybackV3TerminalFailure)?.reason)
         case .autoplay:
             Self.logger.warning(
@@ -795,17 +795,6 @@ extension PlayerViewModel {
                 tone: .warning,
                 duration: 6
             )
-        case .recovery:
-            Self.logger.warning(
-                "[CMP] beginFreshLoad recovered from playback recovery failure: \(MediaLogRedactor.sanitize(message), privacy: .public)"
-            )
-            stopAfterRecoverableLoadFailure()
-            showNotice(
-                title: String(localized: "Playback recovery failed"),
-                message: PlaybackFailureText.localized(message),
-                tone: .warning,
-                duration: 6
-            )
         }
     }
 
@@ -817,10 +806,10 @@ extension PlayerViewModel {
 
     /// Ends the current item at the Retry screen and writes the "playback
     /// ended in failure" breadcrumb. A failed autoplay load goes back to
-    /// Next Up and a failed recovery load shows a notice instead; neither
-    /// comes through here. `terminalReason` is the reason code of a Silo
-    /// start or re-plan that ended for good, from the server or from Vivid,
-    /// recorded in place of one guessed from the message.
+    /// Next Up instead and doesn't come through here. `terminalReason` is the
+    /// reason code of a Silo start or re-plan that ended for good, from the
+    /// server or from Vivid, recorded in place of one guessed from the
+    /// message.
     func finalizeTerminalPlaybackError(_ message: String, terminalReason: String? = nil) {
         if skipFailedCinemaIntro(message) { return }
         finishQueuedStart(started: false)
