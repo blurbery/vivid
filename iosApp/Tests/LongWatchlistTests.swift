@@ -169,6 +169,21 @@ final class LongWatchlistTests: XCTestCase {
         }
     }
 
+    /// A filter can leave only titles without the value a list is sorted by.
+    func testAListWhoseTitlesAllLackAReleaseDateStillLoads() async throws {
+        for fallback in [true, false] {
+            let server = LongWatchlistServer(count: 1_800, yearFillsReleaseDate: fallback)
+            let client = client(.jellyfin, server: server)
+            let undated = Set(server.titles.filter { $0.premiere == nil }.map(\.id))
+            save(server.ids.filter(undated.contains), client)
+            let read = try await readAll(client.route, ["sort": "release_date", "order": "asc"])
+            XCTAssertEqual(Set(read.ids), undated)
+            if fallback {
+                XCTAssertEqual(read.ids, server.reference(sort: "release_date", descending: false) { undated.contains($0.id) })
+            }
+        }
+    }
+
     func testFiltersAndTotalsApplyAcrossBatches() async throws {
         for provider in Provider.allCases {
             let server = LongWatchlistServer(count: 400, ignoresCase: provider == .emby)

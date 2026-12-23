@@ -18,8 +18,6 @@ struct LongIDListRequest: Sendable {
         let kind: Kind
         /// The `Fields` name that makes the server send it, when it needs one.
         var field: String? = nil
-        /// Set when only a series has the value.
-        var seriesOnly = false
     }
 
     let query: [String: String]
@@ -187,8 +185,6 @@ struct LongIDListRequest: Sendable {
     /// server ranks equal stay in the order it gave them, batch by batch.
     private func merge(_ replies: [Data], sort: [SortField]?) throws -> [Data] {
         var seen = Set<String>()
-        var hasSortedTitles = false
-        var hasSortValue = false
         let batches = try replies.map { reply -> [Row] in
             guard !reply.isEmpty,
                   let page = try JSONSerialization.jsonObject(with: reply) as? [String: Any],
@@ -199,10 +195,6 @@ struct LongIDListRequest: Sendable {
             return try items.compactMap { item in
                 guard let id = item["Id"] as? String else { throw invalidResponse }
                 guard seen.insert(id).inserted else { return nil }
-                if let first = sort?.first, !first.seriesOnly || item["Type"] as? String == "Series" {
-                    hasSortedTitles = true
-                    if let raw = item[first.property], !(raw is NSNull) { hasSortValue = true }
-                }
                 return Row(
                     data: try JSONSerialization.data(withJSONObject: item),
                     values: (sort ?? []).map { Self.value(item[$0.property], kind: $0.kind) },
@@ -211,8 +203,6 @@ struct LongIDListRequest: Sendable {
             }
         }
         guard let sort else { return batches.joined().shuffled().map(\.data) }
-        // The server left the value out of every title, so there's no order to give.
-        if hasSortedTitles, !hasSortValue { throw unsupportedSort }
 
         let descending = query["SortOrder"] == "Descending"
         func order(_ lhs: Row, _ rhs: Row, _ rules: Rules) -> Int {

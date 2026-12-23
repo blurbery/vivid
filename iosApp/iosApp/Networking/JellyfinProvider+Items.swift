@@ -460,7 +460,7 @@ struct JellyfinAdapter {
         "DateCreated": .init(property: "DateCreated", kind: .date, field: "DateCreated"),
         "CommunityRating": .init(property: "CommunityRating", kind: .number),
         "Runtime": .init(property: "RunTimeTicks", kind: .number),
-        "DateLastContentAdded": .init(property: "DateLastMediaAdded", kind: .date, field: "DateLastMediaAdded", seriesOnly: true),
+        "DateLastContentAdded": .init(property: "DateLastMediaAdded", kind: .date, field: "DateLastMediaAdded"),
     ]
 
     /// A page of items as a catalogue response. Without a `path` it searches

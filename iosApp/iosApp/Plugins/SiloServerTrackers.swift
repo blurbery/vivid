@@ -389,15 +389,29 @@ final class TrackerSyncWakeup {
 /// Tracker sync has to compare against the whole list, or a hidden title reads
 /// as missing and is added again on every pass, or is taken off the tracker as
 /// if it had been removed. So the titles in `alsoCheck` that the listing
-/// doesn't show are asked about one at a time. Other servers' lists aren't
-/// filtered, so they come back as listed.
+/// doesn't show are asked about one at a time.
+///
+/// Emby and Jellyfin only say what the titles on Vivid's own list are. One
+/// can be missing from what was read because the list changed between pages or
+/// the server left it out, so Vivid's list decides whether it was removed.
 @MainActor
 enum SyncWatchlistEntries {
     static func complete(listed: Set<String>, alsoCheck candidates: some Sequence<String>,
                          auth: CapturedOrdinaryRequestAuth, identity: HTTPRequestIdentity,
-                         http: HTTPClient = .shared,
+                         http: HTTPClient = .shared, tokenStore: TokenStore = .shared,
+                         defaults: UserDefaults = .standard,
                          validate: () async throws -> Void) async throws -> Set<String> {
-        guard MediaServerProvider.forServerID(auth.account.serverId) == .silo else { return listed }
+        let provider = MediaServerProvider.forServerID(auth.account.serverId)
+        guard provider == .silo else {
+            // Without the user there's no list to check, so nothing may count
+            // as removed.
+            guard let prefix = ProviderWatchlistStore.storagePrefix(
+                provider: provider, serverID: auth.account.serverId,
+                userID: await tokenStore.nativeUserID(expected: auth.account) ?? ""
+            ) else { throw CancellationError() }
+            try await validate()
+            return listed.union(Set(candidates).intersection(ProviderWatchlistStore.ids(prefix: prefix, defaults: defaults)))
+        }
         var entries = listed
         for id in Set(candidates).subtracting(listed).sorted() {
             try await validate()

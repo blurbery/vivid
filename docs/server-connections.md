@@ -1240,7 +1240,8 @@ That listing leaves out fully watched series and titles the profile can't see, e
 For MDBList, Simkl and Trakt, `SyncWatchlistEntries.complete` checks each missing title that the previous sync confirmed or the current sync just added.
 It uses `GET /api/v1/watchlist/{id}` (`GET /api/v2/watchlist/{id}` on v2), where only a 404 counts as missing.
 This keeps Vivid from adding a hidden title on every pass or treating it as a removal and taking it off the tracker.
-Emby and Jellyfin use Vivid's unfiltered watchlists and skip these extra reads.
+On Emby and Jellyfin the watchlist is Vivid's own, so a confirmed title missing from the read counts as removed only once it's off that saved list.
+A title skipped because the list changed between pages, or that the server left out, is never taken off a tracker.
 
 For MDBList, Connect validates the API key and shows Connected without waiting for watchlist work.
 Vivid doesn't scan the media server or MDBList for past watches.
