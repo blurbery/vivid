@@ -137,9 +137,54 @@ typealias PlaybackErrorKind = PlaybackErrorInfo.Kind
 /// show them through here, in the app's language. Vivid's technical failures
 /// (engine, protocol and route details) are shown in plain words that say
 /// what the person can do, and the original message stays in logs and
-/// diagnostics. Any other message, the server's own or a system error's
-/// description, shows as it is.
+/// diagnostics. Any other message, such as the server's own, shows as it is.
+/// An error that isn't one of Vivid's playback failures goes through
+/// `describe` first, so the system's text is never shown.
 enum PlaybackFailureText {
+    /// A failed load or replan in two forms: `message`, which recovery and
+    /// the diagnostics token read, and `shown`, what the viewer sees instead.
+    /// `shown` is nil for Vivid's own playback failures, whose message goes
+    /// through `localized` where it's shown.
+    static func describe(_ error: Error) -> (message: String, shown: String?) {
+        if case PlayerViewModel.BeginFreshLoadError.startSessionTimeout = error {
+            return ("The server didn't respond in time.", nil)
+        }
+        let described = (error as? LocalizedError)?.errorDescription ?? ""
+        let message = described.isEmpty ? String(describing: error) : described
+        // A request that got no reply. Its own text can name the server, so
+        // `message` keeps only what the diagnostics token needs.
+        var unanswered = error as? URLError
+        if case HTTPError.network(let underlying) = error { unanswered = underlying as? URLError ?? URLError(.unknown) }
+        if let unanswered {
+            let reason = switch unanswered.code {
+            case .timedOut: "The network request timed out."
+            case .cancelled: "The network request was cancelled."
+            default: "The network request failed (\(unanswered.errorCode))."
+            }
+            return (reason, ErrorState(error).message)
+        }
+        switch error {
+        case HTTPError.http(let status, _):
+            // Silo says why it refused, a stream limit for one.
+            if status != 401, let reason = (error as? HTTPError)?.serverMessage, !namesAnAddress(reason) {
+                return (message, reason)
+            }
+            return (message, ErrorState(error).message)
+        case is HTTPError, APIError.httpError:
+            return (message, ErrorState(error).message)
+        case is APIError:
+            return (message, couldNotPlay)
+        default:
+            return (message, described.isEmpty ? couldNotPlay : nil)
+        }
+    }
+
+    /// A server passing on its own network error can name an address in it.
+    private static func namesAnAddress(_ text: String) -> Bool {
+        MediaLogRedactor.sanitize(text, maxLength: .max) != text
+            || text.range(of: #"\d{1,3}(\.\d{1,3}){3}|[A-Za-z0-9\]]:\d{2,5}\b"#, options: .regularExpression) != nil
+    }
+
     static func localized(_ message: String) -> String {
         if let exact = exact(message) { return exact }
         for template in templates where template.matches(message) {

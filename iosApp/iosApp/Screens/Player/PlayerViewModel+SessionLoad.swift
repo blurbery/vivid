@@ -705,7 +705,11 @@ extension PlayerViewModel {
             } onCancel: {
                 startTask.cancel()
             }
-        } catch is CancellationError {
+        } catch {
+            // A request cut short by the time limit can also report it as its
+            // own error: Emby and Jellyfin's transports throw a cancelled
+            // `URLError`.
+            guard startTask.isCancelled || error is CancellationError else { throw error }
             if Task.isCancelled { throw CancellationError() }
             throw BeginFreshLoadError.startSessionTimeout
         }
@@ -750,26 +754,22 @@ extension PlayerViewModel {
     /// disposed the old engine, so there's nothing left to play.
     private func handleBeginFreshLoadFailure(error: Error, origin: LoadOrigin) {
         isNextUpTransitioning = false
-        let message: String = {
-            if case BeginFreshLoadError.startSessionTimeout = error {
-                return "The server didn't respond in time."
-            }
-            if let localized = (error as? LocalizedError)?.errorDescription, !localized.isEmpty {
-                return localized
-            }
-            return String(describing: error)
-        }()
+        let (message, shown) = PlaybackFailureText.describe(error)
         if skipFailedCinemaIntro(message) { return }
         // A queue entry stays in place until playback starts. Retry the
         // same edition and picks rather than falling through to the series.
         if pendingQueueEntry != nil {
-            finalizeTerminalPlaybackError(message, terminalReason: (error as? PlaybackV3TerminalFailure)?.reason)
+            finalizeTerminalPlaybackError(
+                message, terminalReason: (error as? PlaybackV3TerminalFailure)?.reason, shown: shown
+            )
             return
         }
 
         switch origin {
         case .userInitiated, .recovery, .resetReceiver:
-            finalizeTerminalPlaybackError(message, terminalReason: (error as? PlaybackV3TerminalFailure)?.reason)
+            finalizeTerminalPlaybackError(
+                message, terminalReason: (error as? PlaybackV3TerminalFailure)?.reason, shown: shown
+            )
         case .autoplay:
             Self.logger.warning(
                 "[CMP] beginFreshLoad recovered from autoplay failure: \(MediaLogRedactor.sanitize(message), privacy: .public)"
@@ -781,7 +781,7 @@ extension PlayerViewModel {
             // Drop the candidate episode so the panel shows its Finished state
             // with the start error, unless a shuffle offers the one after it.
             cancelNextUpFlow()
-            nextUpStartError = message
+            nextUpStartError = shown ?? message
             // A shuffle offers the episode after the one that failed, so one
             // unplayable episode doesn't end it. Autoplay stays off.
             nextUpEpisode = shuffleSuccessor(of: lastLoadRequest?.contentId)
@@ -791,7 +791,7 @@ extension PlayerViewModel {
             nextUpScreenVideoEnded = true
             showNotice(
                 title: String(localized: "Couldn't start the next episode"),
-                message: PlaybackFailureText.localized(message),
+                message: shown ?? PlaybackFailureText.localized(message),
                 tone: .warning,
                 duration: 6
             )
@@ -809,8 +809,9 @@ extension PlayerViewModel {
     /// Next Up instead and doesn't come through here. `terminalReason` is the
     /// reason code of a Silo start or re-plan that ended for good, from the
     /// server or from Vivid, recorded in place of one guessed from the
-    /// message.
-    func finalizeTerminalPlaybackError(_ message: String, terminalReason: String? = nil) {
+    /// message. `shown` is what the panel says when that isn't `message`
+    /// itself (`PlaybackFailureText.describe`).
+    func finalizeTerminalPlaybackError(_ message: String, terminalReason: String? = nil, shown: String? = nil) {
         if skipFailedCinemaIntro(message) { return }
         finishQueuedStart(started: false)
         #if DEBUG
@@ -850,7 +851,7 @@ extension PlayerViewModel {
         disposeVividPlayback()
         activePlaybackSessionId = nil
         activePreparedProtocolV3 = nil
-        error = message
+        error = shown ?? message
         isLoading = false
         isPlaying = false
     }

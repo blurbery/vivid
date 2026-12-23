@@ -8,7 +8,7 @@ import XCTest
 @testable import Vivid
 #endif
 
-/// Where Retry resumes. A title that failed before its first picture repeats
+/// Where Retry resumes, and what the failure panel says. A title that failed before its first picture repeats
 /// the request it was started with, never the player's clock, which can be
 /// zero or the previous title's. One that has played resumes where it was.
 ///
@@ -134,6 +134,68 @@ final class PlaybackRetryTests: XCTestCase {
         try assertEndedAtRetry(model, recorder, resumingAt: 1_500)
     }
     #endif
+
+    // MARK: What the panel says
+
+    /// Emby and Jellyfin's transports throw the system's error, whose text
+    /// carries the server's address.
+    func testAnUnreachableServerNeverShowsTheSystemsErrorOrItsAddress() async throws {
+        let address = "https://media.example.invalid:8920/Items/1"
+        let error = URLError(.cannotConnectToHost, userInfo: [
+            "NSErrorFailingURLStringKey": address, NSURLErrorFailingURLErrorKey: try XCTUnwrap(URL(string: address)),
+        ])
+        let model = try playerWithAnotherTitleOnTheClock()
+        let recorder = try XCTUnwrap(model.testRecorder)
+        recorder.prepareFreshPlayback = { _ in throw error }
+        await load(request(), in: model, resumingAt: nil)
+        XCTAssertEqual(model.error, ErrorState(error).message)
+        XCTAssertFalse(try XCTUnwrap(model.error).contains("example.invalid"))
+        XCTAssertTrue(recorder.entries.contains(.terminalError("The network request failed (-1004).")),
+                      "what diagnostics read names no address either")
+
+        // Next Up's notice reads the same.
+        model.debugFreshLoadInterceptor = nil
+        model.beginFreshLoad(request: request(), progressPosition: nil, origin: .autoplay)
+        await model.freshLoadTask?.value
+        XCTAssertEqual(model.nextUpStartError, ErrorState(error).message)
+    }
+
+    func testFailuresThatAreNotPlaybackFailuresReadAsErrorState() {
+        let errors: [Error] = [
+            URLError(.timedOut), HTTPError.network(underlying: URLError(.cannotFindHost)),
+            HTTPError.http(statusCode: 503, body: nil), HTTPError.invalidURL("https://media.example.invalid"),
+            HTTPError.http(statusCode: 401, body: #"{"message":"token expired"}"#),
+            HTTPError.http(statusCode: 502, body: #"{"message":"dial tcp 192.0.2.7:8096: connection refused"}"#),
+            HTTPError.http(statusCode: 502, body: #"{"message":"Get https://media.example.invalid/x failed"}"#),
+            APIError.httpError(statusCode: 404),
+        ]
+        for error in errors {
+            XCTAssertEqual(PlaybackFailureText.describe(error).shown, ErrorState(error).message, "\(error)")
+        }
+        // Errors with no wording of their own never show their description.
+        for error in [ServerDown(), VividLoadSpec.ValidationError.invalidStreamURL("https://media.example.invalid/a"),
+                      CancellationError()] as [Error] {
+            XCTAssertEqual(PlaybackFailureText.describe(error).shown,
+                           PlaybackFailureText.localized("Playback recovery exhausted the protocol V3 route ladder."))
+        }
+    }
+
+    func testVividsAndTheServersOwnReasonsAreKept() {
+        let limit = HTTPError.http(statusCode: 429, body: #"{"message":"You're already playing too many videos."}"#)
+        XCTAssertEqual(PlaybackFailureText.describe(limit).shown, "You're already playing too many videos.")
+
+        let refused = PlaybackV3TerminalFailure(reason: "profile_required",
+                                                message: "Select a profile before starting playback.", retryable: false)
+        let failure = PlaybackErrorInfo(kind: .softwarePipelineFailed, message: "Lucid playback failed (-13).")
+        for error in [refused, failure, OfflinePlaybackBuilder.LoadError.mediaMissing] as [any LocalizedError] {
+            let text = PlaybackFailureText.describe(error)
+            XCTAssertEqual(text.message, error.errorDescription)
+            XCTAssertNil(text.shown)
+        }
+        let timeout = PlaybackFailureText.describe(PlayerViewModel.BeginFreshLoadError.startSessionTimeout)
+        XCTAssertEqual(timeout.message, "The server didn't respond in time.")
+        XCTAssertNil(timeout.shown)
+    }
 
     // MARK: Helpers
 

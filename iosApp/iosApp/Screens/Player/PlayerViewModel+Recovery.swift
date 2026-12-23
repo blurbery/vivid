@@ -975,9 +975,9 @@ extension PlayerViewModel {
                     nextRoute = (position, failureFallback.classification, failureFallback.message)
                     return
                 }
+                let (failureMessage, shown) = PlaybackFailureText.describe(error)
                 self.finalizeTerminalPlaybackError(
-                    error.localizedDescription,
-                    terminalReason: (error as? PlaybackV3TerminalFailure)?.reason
+                    failureMessage, terminalReason: (error as? PlaybackV3TerminalFailure)?.reason, shown: shown
                 )
             }
         }
