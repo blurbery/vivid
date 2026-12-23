@@ -619,7 +619,7 @@ extension PlayerViewModel {
                 // count where it is until playback is asked for again. Once
                 // the video has ended nothing is playing, so it runs on.
                 guard self.nextUpScreenVideoEnded
-                    || self.vividPlaybackController.shouldPlayWhenReady else { continue }
+                    || self.vividPlaybackController.isPlaybackWanted else { continue }
                 remaining -= 1
                 self.nextUpCountdownSeconds = remaining
             }

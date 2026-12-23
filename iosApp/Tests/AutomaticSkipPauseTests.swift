@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Additional permission: LICENSE-APPLE-EXCEPTION at the repository root.
+import AVFoundation
 import Foundation
 import XCTest
 #if os(tvOS)
@@ -8,7 +9,8 @@ import XCTest
 @testable import Vivid
 #endif
 
-/// An ordinary pause, a scrub or a hold to seek puts off the automatic skips,
+/// An ordinary pause (at the player, an AirPlay receiver or by leaving the
+/// app), a scrub or a hold to seek puts off the automatic skips,
 /// and a pause over the credits keeps Next Up's count where it is. Playback
 /// holds (a call, lost headphones) are covered by `NextUpHoldTests`.
 ///
@@ -110,6 +112,77 @@ final class AutomaticSkipPauseTests: XCTestCase {
         )
         model.cancelNextUpAutoPlay()
     }
+
+    #if os(iOS)
+    /// The receiver's own remote pauses and plays without changing the play
+    /// intent.
+    func testPausingAtTheAirPlayReceiverKeepsTheCountUntilItPlays() async throws {
+        let model = try playerCountingDownOverCredits()
+        let controller = model.vividPlaybackController
+        controller.debugCommitAirPlayReceiver(at: 3_400)
+        controller.debugSetAirPlayReceiverStatus(.playing)
+        try await assertCountWaits(
+            model, "receiver",
+            pause: { controller.debugSetAirPlayReceiverStatus(.paused) },
+            play: { controller.debugSetAirPlayReceiverStatus(.playing) }
+        )
+        XCTAssertTrue(controller.shouldPlayWhenReady)
+        model.cancelNextUpAutoPlay()
+    }
+
+    func testAReceiverStartingOrBufferingDoesNotStopTheCount() async throws {
+        let model = try playerCountingDownOverCredits()
+        let controller = model.vividPlaybackController
+        controller.debugCommitAirPlayReceiver(at: 3_400)
+        // Not started yet: the receiver has no player to be paused.
+        XCTAssertTrue(controller.isPaused)
+        XCTAssertTrue(controller.isPlaybackWanted)
+        try await wait("the count to carry on while the receiver starts") {
+            (model.nextUpCountdownSeconds ?? .max) < PlayerViewModel.nextUpCountdownDefaultSeconds
+        }
+
+        controller.debugSetAirPlayReceiverStatus(.waitingToPlayAtSpecifiedRate)
+        let buffering = try XCTUnwrap(model.nextUpCountdownSeconds)
+        try await wait("the count to carry on while it buffers") {
+            (model.nextUpCountdownSeconds ?? .max) < buffering
+        }
+        model.cancelNextUpAutoPlay()
+    }
+
+    func testPausingAtTheAirPlayReceiverStopsTheIntroCountdown() async throws {
+        let model = try playerCountingDownToSkipIntro()
+        let controller = model.vividPlaybackController
+        controller.debugCommitAirPlayReceiver(at: 90)
+        controller.debugSetAirPlayReceiverStatus(.paused)
+        try await wait("the countdown to stop") { model.pendingAutoSkipIntroKey == nil }
+        XCTAssertNil(model.autoSkippedIntroKey)
+
+        controller.debugSetAirPlayReceiverStatus(.playing)
+        model.autoSkipIntroIfNeeded(at: 90)
+        XCTAssertNotNil(model.pendingAutoSkipIntroKey)
+        model.cancelIntroAutoSkip()
+    }
+
+    func testLeavingTheAppWithBackgroundPlaybackOffKeepsTheCountUntilPlay() async throws {
+        let model = try playerCountingDownOverCredits()
+        let controller = model.vividPlaybackController
+        controller.engine.backgroundPlaybackEnabled = false
+        controller.engine.debugMarkSessionReady()
+        try await assertCountWaits(
+            model, "left the app", pause: { controller.engine.pauseForBackground() }, play: { controller.play() }
+        )
+        model.cancelNextUpAutoPlay()
+    }
+
+    func testLeavingTheAppKeepsThePlayIntentOfALoadStillOpening() throws {
+        let controller = try fixture(position: 1_200).model.vividPlaybackController
+        controller.engine.backgroundPlaybackEnabled = false
+        XCTAssertFalse(controller.engine.isSessionReady)
+        controller.engine.pauseForBackground()
+        XCTAssertTrue(controller.shouldPlayWhenReady)
+        XCTAssertFalse(controller.engine.debugWantsPlay)
+    }
+    #endif
 
     func testBufferingDoesNotStopTheCreditsCount() async throws {
         let model = try playerCountingDownOverCredits()

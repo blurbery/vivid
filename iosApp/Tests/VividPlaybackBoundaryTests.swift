@@ -104,6 +104,42 @@ final class VividPlaybackBoundaryTests: XCTestCase {
         XCTAssertTrue(controller.engine.backgroundPlaybackEnabled)
     }
 
+    /// The pause on leaving the app is the player's own, so the play intent
+    /// follows it, coming back starts nothing and the first Play plays.
+    func testLeavingTheAppWithBackgroundPlaybackOffPausesUntilPlay() async throws {
+        let file = try embeddedMediaFixture(durationSeconds: 30)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let (controller, settings) = try backgroundPlaybackController()
+        settings.setBackgroundPlaybackEnabled(false)
+        let window = playbackWindow(for: controller.engine)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        controller.setMuted(true)
+        defer { controller.stop() }
+        func waitFor(_ state: PlaybackState) async throws {
+            let deadline = Date().addingTimeInterval(5)
+            while controller.engine.state != state && Date() < deadline {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            XCTAssertEqual(controller.engine.state, state)
+        }
+        let spec = try VividLoadSpec(offlineURL: file, startPosition: 0, audioOnly: true)
+        let epoch = controller.beginLoad(spec)
+        try await controller.finishLoad(epoch)
+        controller.applyPlayIntentAfterLoad()
+        try await waitFor(.playing)
+
+        // What the core calls first as its scene enters the background.
+        XCTAssertTrue(controller.engine.debugEnterBackground())
+        try await waitFor(.paused)
+        XCTAssertFalse(controller.shouldPlayWhenReady)
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(controller.engine.state, .paused)
+
+        controller.play()
+        XCTAssertTrue(controller.shouldPlayWhenReady)
+        try await waitFor(.playing)
+    }
+
     func testLucidRejectsInPlaceCredentialUpdateWithoutChangingPausedSession() async throws {
         try await assertCredentialUpdatePreservesSession(paused: true)
     }

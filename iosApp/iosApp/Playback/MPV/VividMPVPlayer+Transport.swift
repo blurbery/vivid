@@ -20,6 +20,21 @@ extension VividMPVPlayer {
         updatePhase()
     }
 
+    #if os(iOS)
+    /// The app left with Background Playback off. Once the title has opened
+    /// this is a pause like the Picture in Picture window's, so the
+    /// controller's play intent follows it. A load still opening keeps the
+    /// intent it was started with, which it applies when it finishes.
+    func pauseForBackground() {
+        guard pausesWhenBackgrounded else { return }
+        if isSessionReady {
+            windowTransportRequested(playing: false)
+        } else {
+            pause()
+        }
+    }
+    #endif
+
     func setRate(_ rate: Float) {
         PlaybackSessionRecorder.shared.settling()
         guard rate.isFinite, rate > 0 else { return }

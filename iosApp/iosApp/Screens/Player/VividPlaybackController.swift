@@ -656,6 +656,17 @@ final class VividPlaybackController {
         return engine.state != .playing
     }
 
+    /// Whether playback is wanted now, for a count or skip that a pause puts
+    /// off. This is the play intent, as buffering isn't a pause, except once
+    /// an AirPlay receiver has started the title: its own remote pauses and
+    /// plays without changing the intent, so the receiver answers.
+    var isPlaybackWanted: Bool {
+        #if os(iOS)
+        if handOffEngaged, let playing = airPlayVideo.receiverIsPlaying { return playing }
+        #endif
+        return shouldPlayWhenReady
+    }
+
     /// Whether a seek is still landing, on whichever player has the title.
     var isSeeking: Bool {
         #if os(iOS)
@@ -1571,6 +1582,10 @@ final class VividPlaybackController {
     #if DEBUG
     func debugAirPlayVideoSignal(_ signal: AirPlayVideoHandOff.Signal) {
         airPlayVideoSignal(signal)
+    }
+
+    func debugSetAirPlayReceiverStatus(_ status: AVPlayer.TimeControlStatus?) {
+        airPlayVideo.debugReceiverStatus = status
     }
     #endif
 

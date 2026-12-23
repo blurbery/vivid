@@ -206,10 +206,9 @@ extension PlayerViewModel {
 
     /// True while the viewer has paused, or is scrubbing, choosing a time or
     /// holding to seek. An automatic skip would then move a paused picture or
-    /// drop the time being chosen, so it is put off as during a hold. This
-    /// reads the play intent, as buffering isn't a pause.
+    /// drop the time being chosen, so it is put off as during a hold.
     private var viewerDefersAutomaticSkips: Bool {
-        !vividPlaybackController.shouldPlayWhenReady || isScrubbing || isHoldSeeking
+        !vividPlaybackController.isPlaybackWanted || isScrubbing || isHoldSeeking
     }
 
     /// Starts the intro (or recap) countdown on entering its range, and
