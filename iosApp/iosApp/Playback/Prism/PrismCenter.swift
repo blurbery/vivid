@@ -619,6 +619,9 @@ final class PrismCenter {
         lockWaitTask = nil
         pendingJoin = nil
         invitationWaits = false
+        #if DEBUG
+        debugHasSession = false
+        #endif
         startAttempt = UUID()
         titleRetriesLeft = Self.titleRetryLimit
         sessionGeneration += 1
@@ -746,26 +749,40 @@ final class PrismCenter {
     #endif
 
     #if DEBUG
-    /// For XCTest: an invitation starts or stops waiting for the library
-    /// while `player` is open.
-    func debugInvitationWaits(_ waits: Bool, player: PlayerViewModel?) {
+    /// For XCTest: a session is joining while `player` is open, as an
+    /// invitation waiting for the library or as the player's own. No player
+    /// ends it.
+    func debugJoining(waitsForLibrary: Bool, player: PlayerViewModel?) {
         self.player = player
-        phase = waits ? .joining : .idle
-        invitationWaits = waits
+        phase = player == nil ? .idle : .joining
+        invitationWaits = waitsForLibrary
+        debugHasSession = player != nil
     }
+    @ObservationIgnored private var debugHasSession = false
     #endif
 
-    /// Closing the player leaves the session. An invitation waiting for a
-    /// profile to be chosen isn't that player's, so on iPhone and iPad it goes
-    /// on waiting.
+    private var hasSession: Bool {
+        #if DEBUG
+        if debugHasSession { return true }
+        #endif
+        return session != nil
+    }
+
+    /// An invitation waiting for a profile to be chosen isn't the open
+    /// player's, so on iPhone and iPad it goes on waiting whatever that player
+    /// does.
+    private var sessionIsThePlayers: Bool {
+        #if os(iOS)
+        !invitationWaits
+        #else
+        true
+        #endif
+    }
+
+    /// Closing the player leaves its session.
     func playerClosed(_ player: PlayerViewModel) {
         guard player === self.player else { return }
-        #if os(iOS)
-        let keepsInvitation = invitationWaits
-        #else
-        let keepsInvitation = false
-        #endif
-        if !keepsInvitation, session != nil || phase != .idle {
+        if sessionIsThePlayers, session != nil || phase != .idle {
             endSession(leaving: true)
         }
         self.player = nil
@@ -775,7 +792,7 @@ final class PrismCenter {
     /// the episode): it leaves the session, so the group's next action or
     /// episode can't start it playing again. Everyone else watches on.
     func sleepTimerStopped(_ player: PlayerViewModel) {
-        guard player === self.player, session != nil else { return }
+        guard player === self.player, sessionIsThePlayers, hasSession else { return }
         endSession(leaving: true)
     }
 

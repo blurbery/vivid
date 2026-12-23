@@ -259,6 +259,66 @@ final class ReturnWithVideoTests: XCTestCase {
         assertLocked(true, asked)
     }
 
+    /// Next Up had opened over the credits before Vivid came back.
+    func testComingBackTakesAnOpenPromptAwayAndPlaysOn() throws {
+        for pin in [false, true] {
+            let scene = try makeScene(pin: pin, position: PlayerPolishFixture.duration - 60, due: false)
+            let player = scene.player
+            player.beginNextUpPostroll(videoEnded: false, source: .credits)
+            XCTAssertTrue(player.showNextUpScreen)
+            XCTAssertNotNil(player.nextUpCountdownTask)
+
+            noteAway(scene.store, minutes: 16)
+            scene.open.cameToForeground()
+
+            assertLocked(false, scene)
+            XCTAssertEqual(player.showNextUpScreen, !pin)
+            XCTAssertEqual(player.nextUpCountdownTask == nil, pin, "no count is left to start the next episode")
+            XCTAssertEqual(player.nextUpCountdownSeconds == nil, pin)
+            XCTAssertTrue(scene.starts.isEmpty)
+
+            guard pin else { continue }
+            player.currentTime = PlayerPolishFixture.duration
+            player.handleEndOfFile()
+            assertLocked(true, scene)
+            XCTAssertTrue(scene.starts.isEmpty)
+        }
+
+        let ended = try makeScene(pin: true, position: PlayerPolishFixture.duration, due: false)
+        ended.player.handleEndOfFile()
+        XCTAssertTrue(ended.player.showNextUpScreen)
+        noteAway(ended.store, minutes: 16)
+        ended.open.cameToForeground()
+        assertLocked(true, ended)
+    }
+
+    /// A PIN can be read from the Keychain, so time ticks don't ask for it.
+    func testTimeTicksDoNotAskForThePIN() throws {
+        let scene = try makeScene(pin: true)
+        var asked = 0
+        let store = scene.store
+        let open = OpenPlayer(accounts: { asked += 1; return store })
+        open.arrived(scene.player)
+        scene.player.openPlayer = open
+
+        asked = 0
+        for tick in 0..<5 { scene.player.updateNextUpPresentation(for: 1_200 + Double(tick)) }
+        XCTAssertEqual(asked, 0, "no prompt is near")
+
+        let nearEnd = PlayerPolishFixture.duration - 5
+        scene.player.currentTime = nearEnd
+        scene.player.updateNextUpPresentation(for: nearEnd)
+        let once = asked
+        XCTAssertGreaterThan(once, 0)
+        for tick in 1..<4 { scene.player.updateNextUpPresentation(for: nearEnd + Double(tick)) }
+        XCTAssertEqual(asked, once, "the prompt stays away without asking again")
+        XCTAssertFalse(scene.player.showNextUpScreen)
+        assertLocked(false, scene)
+
+        scene.player.playNextEpisodeNow()
+        assertLocked(true, scene)
+    }
+
     func testNothingLocksWhenNothingIsDue() throws {
         let scene = try makeScene(pin: true, due: false)
         XCTAssertFalse(scene.player.locksInsteadOfAnotherTitle())
@@ -328,6 +388,29 @@ final class ReturnWithVideoTests: XCTestCase {
         XCTAssertTrue(player.isStillPlaying, "a scrub")
     }
 
+    /// The engine's own transitions: a seek that lands before the cache has
+    /// filled leaves its state at seeking.
+    func testASeekLandingWhileBufferingIsStillPlaying() throws {
+        let player = try makePlayingModel()
+        let engine = player.vividEngine
+        engine.debugReceiveEvent("file-loaded")
+        engine.play()
+        engine.debugReceiveEvent("playback-restart")
+        XCTAssertTrue(player.isStillPlaying)
+
+        engine.debugReceiveProperty("seeking", value: true)
+        XCTAssertTrue(player.isStillPlaying)
+        engine.debugReceiveProperty("paused-for-cache", value: true)
+        engine.debugReceiveProperty("seeking", value: false)
+        XCTAssertEqual(engine.state, .seeking)
+        XCTAssertFalse(engine.isSeeking)
+        XCTAssertTrue(player.isStillPlaying)
+
+        // Paused while it still buffers.
+        engine.debugReceiveProperty("pause", value: true)
+        XCTAssertFalse(player.isStillPlaying)
+    }
+
     func testAnythingInDoubtIsNotStillPlaying() throws {
         let doubts: [(String, @MainActor (PlayerViewModel) -> Void)] = [
             ("paused by the viewer", { $0.vividPlaybackController.pause() }),
@@ -337,7 +420,7 @@ final class ReturnWithVideoTests: XCTestCase {
             ("being replaced", { $0.freshLoadOwnsFailureHandling = true }),
             ("ended", { $0.hasReachedEndOfFile = true }),
             ("failed", { $0.error = "failed" }),
-            ("Next Up showing", { $0.showNextUpScreen = true }),
+            ("Next Up after the end", { $0.nextUpScreenVideoEnded = true }),
             ("held", { _ in VividPlaybackHold.shared.holdUntilPlay() }),
         ]
         defer { VividPlaybackHold.shared.resetForTesting() }
@@ -353,11 +436,27 @@ final class ReturnWithVideoTests: XCTestCase {
 
     func testAWaitingInvitationOutlivesThePlayer() throws {
         let center = PrismCenter.shared
-        let player = try PlayerPolishFixture.make(in: self).model
-        defer { center.debugInvitationWaits(false, player: nil) }
-        center.debugInvitationWaits(true, player: player)
-        center.playerClosed(player)
-        XCTAssertEqual(center.phase, .joining, "it waits for a profile to be chosen")
+        defer { center.debugJoining(waitsForLibrary: false, player: nil) }
+        for waits in [false, true] {
+            let player = try PlayerPolishFixture.make(in: self).model
+            center.debugJoining(waitsForLibrary: waits, player: player)
+            center.playerClosed(player)
+            XCTAssertEqual(center.phase, waits ? .joining : .idle, "it waits for a profile to be chosen")
+        }
+    }
+
+    /// End of Episode tells Prism before the lock ends the session.
+    func testAWaitingInvitationOutlivesTheSleepTimer() throws {
+        let center = PrismCenter.shared
+        defer { center.debugJoining(waitsForLibrary: false, player: nil) }
+        for waits in [false, true] {
+            let scene = try makeScene(pin: true, position: PlayerPolishFixture.duration)
+            scene.player.setSleepTimer(.endOfEpisode)
+            center.debugJoining(waitsForLibrary: waits, player: scene.player)
+            scene.player.handleEndOfFile()
+            assertLocked(true, scene)
+            XCTAssertEqual(center.phase, waits ? .joining : .idle)
+        }
     }
 
     // MARK: Links

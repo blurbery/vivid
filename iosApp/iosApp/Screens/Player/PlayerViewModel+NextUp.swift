@@ -416,11 +416,6 @@ extension PlayerViewModel {
               protocolV3ReplanTask == nil,
               let epoch = activeVividLoadEpoch,
               startedVividLoadEpoch == epoch else { return }
-        #if os(iOS)
-        // A title a PIN let carry on plays to its end, which locks. Asking
-        // for Next Up before then locks at once.
-        if openPlayer.pinGuards(self) { return }
-        #endif
         if showNextUpScreen {
             updateNextUpCountdownForActivePlayback(at: movieTime)
             return
@@ -433,7 +428,7 @@ extension PlayerViewModel {
                 // Past the marker's end (it may stop a few seconds short of
                 // the file's), the prompt before the end takes over.
                 if movieTime < credits.end {
-                    beginNextUpPostroll(videoEnded: false, source: .credits)
+                    openNextUpByItself(source: .credits)
                     return
                 }
             } else {
@@ -453,8 +448,37 @@ extension PlayerViewModel {
             return
         }
         guard !nextUpPromptDismissed else { return }
-        beginNextUpPostroll(videoEnded: false, source: .automatic)
+        openNextUpByItself(source: .automatic)
     }
+
+    /// Opens Next Up before the end with nobody asking for it. A title a PIN
+    /// let carry on plays to its end instead, which locks; asking for Next Up
+    /// before then locks at once. Asked only here, not on every time tick,
+    /// because the answer can come from the Keychain.
+    private func openNextUpByItself(source: NextUpPresentationSource) {
+        #if os(iOS)
+        if openPlayer.pinGuards(self) {
+            keepNextUpAwayUntilTheEnd()
+            return
+        }
+        #endif
+        beginNextUpPostroll(videoEnded: false, source: source)
+    }
+
+    #if os(iOS)
+    /// Takes away a prompt open before the end, with its countdown, and keeps
+    /// it away as Keep Watching does. Playback isn't touched.
+    func keepNextUpAwayUntilTheEnd() {
+        guard !nextUpScreenVideoEnded else { return }
+        nextUpPromptDismissed = true
+        if let credits = creditsNextUpRange, currentTime >= credits.start {
+            nextUpCreditsDismissed = true
+        }
+        guard showNextUpScreen else { return }
+        cancelNextUpAutoPlay()
+        showNextUpScreen = false
+    }
+    #endif
 
     /// The credits that open Next Up when playback reaches them: those of an
     /// episode with another one after it, running to the end of the file.

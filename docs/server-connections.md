@@ -274,14 +274,14 @@ On iPhone and iPad, including iPhone Duo, a return after fifteen minutes that wo
 | Still playing (Background Playback, AirPlay or Picture in Picture) | Carries on | Carries on |
 | Paused | Stays open | Who's watching shows straight away |
 | Rebuffering, or a seek landing, in a video that was playing | Stays open | Carries on |
-| Still opening, being replaced, on Next Up, ended, failed, or held for a call or lost headphones | Stays open | Who's watching shows straight away |
+| Still opening, being replaced, ended, failed, or held for a call or lost headphones | Stays open | Who's watching shows straight away |
 
 Who's watching is still due, and shows the moment the player closes, before any other page.
 It also shows when that player is replaced by another one.
 Without a PIN that is all it does: the player keeps its queue, Next Up and everything else until it closes.
 With a PIN only the title that was playing carries on.
 When it ends or fails, or a call, Siri, an alarm or lost headphones stop it, its progress is saved, the player closes and Who's watching shows.
-Next Up doesn't open by itself before the end, so the episode isn't cut short.
+Next Up doesn't open by itself before the end, so the episode isn't cut short, and a prompt that was already open closes with its countdown on the way back.
 The same happens in place of anything else that would show or start another title: asking for Next Up, More > Queue, a queued title or a Prism group's next one.
 Popovers and sheets left open over the player close on the way back.
 A PIN that arrives from iCloud while Who's watching is due judges the open video again by the table above.

@@ -93,7 +93,7 @@ final class OpenPlayer {
         let video = player ?? window()
         switch accounts().enteredForeground(video: returningVideo) {
         case .unchanged: break
-        case .carriesOn: if accounts().activeProfileMayHavePIN { panelCloses &+= 1 }
+        case .carriesOn: if let video, accounts().activeProfileMayHavePIN { leaveOnlyTheTitle(in: video) }
         case .refused: video?.cleanup()
         }
     }
@@ -136,7 +136,14 @@ final class OpenPlayer {
     /// iCloud can bring a PIN while the video is open, and it's judged again.
     func heldVideoPINChanged(from old: Bool?, to new: Bool?) {
         guard old == false, new == true, let video = heldVideo else { return }
-        if video.isStillPlaying { panelCloses &+= 1 } else { lock(video) }
+        if video.isStillPlaying { leaveOnlyTheTitle(in: video) } else { lock(video) }
+    }
+
+    /// Closes what was open over a title a PIN lets carry on: popovers,
+    /// sheets, and a Next Up prompt with its countdown.
+    private func leaveOnlyTheTitle(in model: PlayerViewModel) {
+        panelCloses &+= 1
+        Self.withoutAnimation { model.keepNextUpAwayUntilTheEnd() }
     }
 
     /// The held video failed or reached its end.
@@ -181,18 +188,23 @@ final class OpenPlayer {
 extension PlayerViewModel {
     /// Playing for a PIN: the load that started is the one open, with play
     /// asked for and nothing holding, ending, failing or replacing it. A
-    /// rebuffer or a seek landing is still playing. Anything in doubt isn't.
+    /// rebuffer or a seek landing is still playing, and so is an episode with
+    /// Next Up open over it before its end. Anything in doubt isn't.
     var isStillPlaying: Bool {
         let controller = vividPlaybackController!
         guard !isDisposed, isVividLoadEstablished, startedVividLoadEpoch == activeVividLoadEpoch,
               !freshLoadOwnsFailureHandling, protocolV3ReplanTask == nil, !mediaServicesRebuildPending,
-              !hasReachedEndOfFile, error == nil, !showNextUpScreen, !isNextUpTransitioning,
+              !hasReachedEndOfFile, error == nil, !nextUpScreenVideoEnded, !isNextUpTransitioning,
               !VividPlaybackHold.shared.isHeld else { return false }
         // An AirPlay receiver's own remote plays and pauses without changing
         // the intent. Leaving with Background Playback off can pause the
         // engine alone, so the intent isn't enough either.
         return (controller.isAirPlayHandOffEngaged || controller.shouldPlayWhenReady)
-            && (!controller.isPaused || controller.isSeeking)
+            && (!controller.isPaused || controller.isSeeking
+                // A seek that lands while buffering leaves the engine's state
+                // at seeking. Its phase says rebuffering only for an opened
+                // file asked to play.
+                || controller.engine.playbackPhase == .rebuffering)
     }
 }
 
