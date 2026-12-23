@@ -22,7 +22,8 @@ extension DownloadScreens {
         let version = chosenFileId == nil ? versions.first : versions.first { $0.fileId == chosenFileId }
         guard let audio, let version,
               let language = StreamedTranscodeDownload.audioLanguage(of: version, seriesID: seriesId, audio: audio),
-              SubtitleDisplayOrder.canonicalLanguageKey(language) != nil,
+              // The codes for an uncoded language, several or none.
+              let key = SubtitleDisplayOrder.canonicalLanguageKey(language), !["mis", "mul", "zxx"].contains(key),
               let name = DetailPlaybackFormatting.languageLabel(language, inAppLanguage: true) else { return prepared }
         return "\(name) · \(prepared)"
     }

@@ -9,8 +9,9 @@ final class DownloadLanguageNameTests: XCTestCase {
 
     private let prepared = String(localized: "Prepared by the server")
 
-    private func audio(_ index: Int, _ language: String?, title: String? = nil, isDefault: Bool = false) -> [String: Any] {
-        var stream: [String: Any] = ["Type": "Audio", "Index": index, "Codec": "aac", "IsDefault": isDefault]
+    private func audio(_ index: Int?, _ language: String?, title: String? = nil, isDefault: Bool = false) -> [String: Any] {
+        var stream: [String: Any] = ["Type": "Audio", "Codec": "aac", "IsDefault": isDefault]
+        stream["Index"] = index
         stream["Language"] = language
         stream["Title"] = title
         return stream
@@ -68,13 +69,23 @@ final class DownloadLanguageNameTests: XCTestCase {
 
     func testAnUnknownLanguageKeepsTheOldText() throws {
         try check([audio(1, nil, isDefault: true)], defaultAudio: 1, Preference(settings: "en"), shows: nil, registers: nil)
-        try check([audio(1, "und", isDefault: true)], defaultAudio: 1, Preference(settings: "en"), shows: nil, registers: "und")
+        for code in ["und", "mis", "mul", "zxx", "MUL"] {
+            try check([audio(1, code, isDefault: true)], defaultAudio: 1, Preference(settings: "en"), shows: nil, registers: code, code)
+        }
         try check([], defaultAudio: nil, Preference(settings: "en"), shows: nil, registers: nil)
+    }
+
+    /// A track without a stream index can't be asked for, so the download
+    /// takes the server's default and the row mustn't promise the other.
+    func testATrackTheServerCannotBeAskedForIsNotPromised() throws {
+        let streams = [audio(1, "jpn", isDefault: true), audio(nil, "eng")]
+        try check(streams, defaultAudio: 1, Preference(settings: "en"), shows: "ja", registers: "jpn")
+        try check(streams, defaultAudio: nil, Preference(settings: "en"), shows: nil, registers: "jpn", "No default to ask for")
     }
 
     func testAServerThatChoosesTheTrackKeepsTheOldText() throws {
         let versions = try JSONDecoder().decode([FileVersion].self, from: Data(
-            #"[{"fileId":1,"audioTracks":[{"language":"eng"}]},{"fileId":2,"audioTracks":[{"language":"jpn"}]}]"#.utf8
+            #"[{"fileId":1,"audioTracks":[{"index":0,"language":"eng"}]},{"fileId":2,"audioTracks":[{"index":0,"language":"jpn"}]}]"#.utf8
         ))
         func text(_ chosen: Int?, _ audio: Preference?) -> String {
             DownloadScreens.smallerDownloadAudio(versions: versions, chosenFileId: chosen, seriesId: nil, audio: audio)

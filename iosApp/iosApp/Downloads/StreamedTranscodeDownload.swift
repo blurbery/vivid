@@ -126,8 +126,14 @@ enum StreamedTranscodeDownload {
         }]
         manifest["seriesId"] = seriesID
         manifest["selectedAudioTrackIndex"] = version.effectiveAudioTrackIndex
-        // Places in the list stand in for the server's stream indexes.
-        var source: [String: Any] = ["MediaStreams": tracks.indices.map { ["Type": "Audio", "Index": $0] as [String: Any] }]
+        // A track's place in the list stands in for the server's stream
+        // index. A track the server gave no index has no place, so it can't
+        // be asked for here either.
+        var source: [String: Any] = ["MediaStreams": tracks.map { track -> [String: Any] in
+            var stream: [String: Any] = ["Type": "Audio"]
+            stream["Index"] = track.index
+            return stream
+        }]
         source["DefaultAudioStreamIndex"] = version.effectiveAudioTrackIndex
         let selected = audioTrack(manifest: manifest, source: source, audio: audio)
         guard selected.streamIndex != nil else { return nil }
