@@ -696,11 +696,16 @@ enum TraktWatchlistPolicy {
 }
 
 /// Guards against a watchlist reply missing most of what was there. It's more
-/// likely a bad answer than a mass removal, so it's read again.
+/// likely a bad answer than a mass removal, so it's read again. Movies and
+/// shows are read separately, so each is judged alone.
 enum TraktRemovalCheck {
     static func isSuspicious(expected: Set<String>, present: Set<String>) -> Bool {
-        let gone = expected.subtracting(present)
-        return (present.isEmpty && !gone.isEmpty) || gone.count > max(5, expected.count / 4)
+        [TraktKind.movie, .show].contains { kind in
+            let expected = expected.filter { $0.hasPrefix(kind.rawValue + ":") }
+            let gone = expected.subtracting(present)
+            let isEmpty = !present.contains { $0.hasPrefix(kind.rawValue + ":") }
+            return (isEmpty && !gone.isEmpty) || gone.count > max(5, expected.count / 4)
+        }
     }
 }
 

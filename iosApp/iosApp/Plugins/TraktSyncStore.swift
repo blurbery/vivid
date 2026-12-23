@@ -757,7 +757,8 @@ final class TraktSyncStore {
         var items = try await read()
         // A reply missing most of the watchlist is more likely a bad answer
         // than a mass removal, and trusting it would take those titles off
-        // Vivid's watchlist too. It's read once more before it's believed.
+        // Vivid's watchlist too. It's read once more, and only a title missing
+        // from both replies counts as gone.
         // Without the cache, which the system can clear, the baseline knows
         // which titles were there. One Vivid took off itself isn't expected.
         let expected = saved.map { Set($0.items.keys) } ?? Set(state.watchlist.values.compactMap { entry in
@@ -766,7 +767,7 @@ final class TraktSyncStore {
         })
         var unsettled = false
         if TraktRemovalCheck.isSuspicious(expected: expected, present: Set(items.keys)) {
-            items = try await read()
+            items.merge(try await read()) { _, again in again }
             unsettled = TraktRemovalCheck.isSuspicious(expected: expected, present: Set(items.keys))
         }
         storeCache(WatchlistCache(accountID: state.accountID, activities: current, items: items,
@@ -931,6 +932,8 @@ final class TraktSyncStore {
         var localWrites: [(String, Bool, WatchlistEntry)] = []
         var mutations = 0
         var localRemovals = 0
+        var removalsWait = false
+        var goneFromBoth: [String: WatchlistEntry] = [:]
         let keyCounts = Dictionary(remoteKeys.values.map { ($0, 1) }, uniquingKeysWith: +)
         var unmapped = Set<String>()
         for (index, entry) in targets.sorted(by: { $0.key < $1.key }).enumerated() {
@@ -982,7 +985,11 @@ final class TraktSyncStore {
             }
             if action != .none {
                 // A limited batch bounds the effect of any one sync.
-                guard mutations < 32, action != .removeLocal || localRemovals < 10 else { moreWatchlistWork = true; continue }
+                guard mutations < 32, action != .removeLocal || localRemovals < 10 else {
+                    moreWatchlistWork = true
+                    if action == .removeLocal { removalsWait = true }
+                    continue
+                }
                 mutations += 1
             }
             var ids = found.ids
@@ -990,7 +997,11 @@ final class TraktSyncStore {
             var updated = WatchlistEntry(kind: found.kind, ids: ids, local: isLocal, remote: remote != nil)
             switch action {
             case .none:
-                state.watchlist[id] = updated
+                if previous?.local == true, previous?.remote == true, !isLocal, remote == nil {
+                    goneFromBoth[id] = updated
+                } else {
+                    state.watchlist[id] = updated
+                }
             case .addRemote:
                 updated.sent = true
                 remoteAdds.append((id, TraktListItem(kind: found.kind, ids: ids), updated))
@@ -1009,6 +1020,10 @@ final class TraktSyncStore {
                 localWrites.append((id, false, updated))
             }
         }
+        // While the rest of a big drop waits, Trakt's list may still turn out
+        // wrong. A title also taken off in Vivid keeps its baseline until
+        // then, so a list that comes back has it removed rather than restored.
+        if !removalsWait { state.watchlist.merge(goneFromBoth) { _, updated in updated } }
         try save()
 
         // Trakt writes, one batch each. `remote` in each baseline is what

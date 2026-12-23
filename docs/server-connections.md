@@ -1194,8 +1194,9 @@ That watchlist also syncs between the person's devices through iCloud, so each w
 Missing, ambiguous or conflicting matches remain untouched and are retried later.
 An unavailable server item does not remove its MDBList entry.
 Completed writes are read back before advancing the local sync baseline.
-A watchlist reply that's empty, or missing more than a quarter of the titles the saved baseline has on MDBList (and more than five), is read once more before it's believed.
+A watchlist reply with no movies or no series, or missing more than a quarter of either that the saved baseline has on MDBList (and more than five), is read once more, and only a title missing from both replies counts as gone.
 Each pass changes at most 32 titles and removes at most 10 from the server watchlist, so a wrong reply can only take a few and a genuine clear arrives over several passes.
+While removals wait for a later pass, a title also taken off in Vivid keeps its baseline, so if the list comes back it's removed from MDBList rather than restored.
 In-app watchlist edits request another foreground check; Sync now runs a manual check.
 Watchlist changes never call watched-state or playback APIs.
 
@@ -1231,10 +1232,12 @@ If Keychain refuses deletion during account removal, Vivid stops using the token
 Simkl sync follows Simkl's activity-gated pattern.
 Each check reads `/sync/activities` first and stops there when nothing has moved.
 The first check reads the whole library (`/sync/all-items/movies`, `shows` and `anime`, splitting by status if Simkl says it's too large); later ones read only the types whose status timestamps moved, with `date_from` set to the saved snapshot, and compare `extended=simkl_ids_only` lists only when `removed_from_list` moved.
-A list that's empty, or missing more than a quarter of that type's cached titles (and more than five), isn't trusted: Vivid reads that type again in full instead.
+A list that's empty, or missing more than a quarter of that type's cached titles (and more than five), isn't trusted: Vivid reads that type again in full, and only a title missing from both replies counts as gone.
 The library and its snapshot are kept together in Caches; if the system clears them, the next check reads the library again.
-That read is compared with the titles the saved baseline has on Plan to Watch, and is made even when Simkl sends no activity timestamp if there are any; one missing that many of them is made once more before it's believed.
+That read is compared with the titles the saved baseline has on Plan to Watch, and is made even when Simkl sends no activity timestamp if there are any; one missing that many of a type is made once more, again keeping a title found in either.
+The baseline remembers each title's Simkl type for this; one saved before that counts anime with shows, or with movies for an anime film.
 When a second read still shows such a drop, the next check reads the library again before making the rest of the removals.
+While removals wait for a later check, a title also taken off in Vivid keeps its baseline, so if the list comes back it's removed from Simkl rather than restored.
 Checks run on launch and foreground (at most every 15 minutes), about 90 seconds after a completed watch or watchlist edit, about hourly while the app stays open, and from Sync now (at most once a minute).
 After a failed check only Sync now runs until its backoff ends: 5 minutes after a per-second limit or write lock, otherwise 5 minutes doubling with each failure in a row up to 2 hours.
 The backoff still holds when Vivid is opened again.
@@ -1305,8 +1308,9 @@ It also stays if Vivid can't read its seasons or a season has no progress counts
 Emby and Jellyfin count a started episode as unplayed, so Vivid leaves the counts for a non-empty season unknown until at least one episode is watched.
 A 420 on an addition turns the whole batch down, so nothing is recorded: additions wait a day (Sync now ends the wait), the status says the Trakt watchlist is full, and they're sent again once the day is up; titles waiting on the hold don't count as changes, so checks meanwhile stay quick.
 A refresh that finds a newer pair saved by an earlier session for the same profile uses it instead of renewing again, and one Trakt refuses because that pair was renewed meanwhile picks up the saved one.
-A watchlist reply that's empty, or missing more than a quarter of the cached titles (and more than five), is read once more before it's believed; if the system has cleared the cache, it's compared with the titles the saved baseline has on Trakt.
+A watchlist reply with no movies or no shows, or missing more than a quarter of the cached ones (and more than five), is read once more, and only a title missing from both replies counts as gone; if the system has cleared the cache, it's compared with the titles the saved baseline has on Trakt.
 When the second read still shows such a drop, the next check reads the watchlist again before making the rest of the removals.
+While removals wait for a later check, a title also taken off in Vivid keeps its baseline, so if the list comes back it's removed from Trakt rather than restored.
 A 502, 504 or 520 to 524 reply to `/sync/history` can come after Trakt recorded the plays, so it's treated like a lost reply: unconfirmed, not sent again.
 Each pass changes at most 32 titles and removes at most 10 from the server watchlist.
 Server writes are read back before the baseline moves, and the baseline's Trakt side only changes from watchlist reads.

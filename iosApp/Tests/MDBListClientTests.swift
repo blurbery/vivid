@@ -272,6 +272,8 @@ final class MDBListClientTests: XCTestCase {
         XCTAssertTrue(MDBListRemovalCheck.isSuspicious(confirmed: Array(forty.prefix(1)), remote: []))
         XCTAssertTrue(MDBListRemovalCheck.isSuspicious(confirmed: forty, remote: Array(forty.prefix(29))))
         XCTAssertFalse(MDBListRemovalCheck.isSuspicious(confirmed: forty, remote: Array(forty.prefix(30))))
+        let shows = try (1...30).map { try XCTUnwrap(MDBListWatchlistItem(type: "show", title: "", tmdb: String($0), imdb: nil)) }
+        XCTAssertTrue(MDBListRemovalCheck.isSuspicious(confirmed: shows + forty.prefix(10), remote: shows), "Each type is judged alone")
         XCTAssertFalse(MDBListRemovalCheck.isSuspicious(confirmed: [], remote: []), "Nothing confirmed, nothing missing")
         // One shared ID is enough for a title to count as still listed.
         let imdbOnly = try (1...40).map { try XCTUnwrap(MDBListWatchlistItem(type: "movie", title: "", tmdb: nil, imdb: "tt\($0)")) }

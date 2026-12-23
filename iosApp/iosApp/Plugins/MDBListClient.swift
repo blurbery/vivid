@@ -348,12 +348,15 @@ enum MDBListWatchlistPolicy {
 
 /// Guards against a watchlist reply missing most of what the last sync
 /// confirmed. It's more likely a bad answer than a mass removal, so it's
-/// read again.
+/// read again. Movies and shows are read separately, so each is judged alone.
 enum MDBListRemovalCheck {
     static func isSuspicious(confirmed: [MDBListWatchlistItem], remote: [MDBListWatchlistItem]) -> Bool {
-        let present = Set(remote.flatMap(\.keys))
-        let gone = confirmed.filter { $0.keys.isDisjoint(with: present) }.count
-        return (remote.isEmpty && gone > 0) || gone > max(5, confirmed.count / 4)
+        ["movie", "show"].contains { type in
+            let expected = confirmed.filter { $0.type == type }
+            let present = Set(remote.filter { $0.type == type }.flatMap(\.keys))
+            let gone = expected.filter { $0.keys.isDisjoint(with: present) }.count
+            return (present.isEmpty && gone > 0) || gone > max(5, expected.count / 4)
+        }
     }
 }
 

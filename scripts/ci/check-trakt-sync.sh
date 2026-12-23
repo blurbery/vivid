@@ -38,16 +38,24 @@ import Foundation
 struct SeasonUserData: Codable { var played: Bool; var watchedCount: Int?; var unplayedCount: Int?; var inProgressCount: Int? }
 struct SeasonsResponse: Codable { struct Season: Codable { var userData: SeasonUserData? }; var seasons: [Season] }
 
-/// Trakt's activities and its watchlist, whose replies can come back empty.
+/// Trakt's activities and its watchlist, movies up to 10 and shows after, whose replies can come back empty.
 final class FakeTrakt: @unchecked Sendable {
     static let shared = FakeTrakt()
     let lock = NSLock()
-    var movies = Set<Int>()
+    var listed = Set<Int>()
     var stamp = 0
-    var emptyReplies = 0
+    /// Whether each of the next replies for a type comes back empty.
+    var lost: [String: [Bool]] = [:]
     var requests: [String] = []
 
-    func set(_ numbers: some Sequence<Int>) { lock.withLock { movies = Set(numbers); stamp += 1 } }
+    func set(_ numbers: some Sequence<Int>) { lock.withLock { listed = Set(numbers); stamp += 1 } }
+
+    private func rows(_ type: String, _ kind: String, _ numbers: Set<Int>) -> Any {
+        if lost[type]?.isEmpty == false, lost[type]!.removeFirst() { return [Any]() }
+        return numbers.sorted().map { number -> [String: Any] in
+            ["type": kind, kind: ["title": "Title \(number)", "ids": ["trakt": number, "tmdb": 1000 + number]]]
+        }
+    }
 
     func handle(_ request: URLRequest, body: Data?) -> Any {
         let path = request.url!.path
@@ -56,16 +64,13 @@ final class FakeTrakt: @unchecked Sendable {
         case "/sync/last_activities":
             return ["all": "stamp-\(stamp)", "movies": ["watchlisted_at": "stamp-\(stamp)"]]
         case "/sync/watchlist/movies":
-            if emptyReplies > 0 { emptyReplies -= 1; return [Any]() }
-            return movies.sorted().map { number -> [String: Any] in
-                ["type": "movie", "movie": ["title": "Title \(number)", "ids": ["trakt": number, "tmdb": 1000 + number]]]
-            }
+            return rows("movies", "movie", listed.filter { $0 <= 10 })
         case "/sync/watchlist/shows":
-            return [Any]()
+            return rows("shows", "show", listed.filter { $0 > 10 })
         case "/sync/watchlist/remove":
             let json = body.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
-            let gone = (json?["movies"] as? [[String: Any]] ?? []).compactMap { ($0["ids"] as? [String: Any])?["trakt"] as? Int }
-            movies.subtract(gone)
+            let gone = ["movies", "shows"].flatMap { json?[$0] as? [[String: Any]] ?? [] }.compactMap { ($0["ids"] as? [String: Any])?["trakt"] as? Int }
+            listed.subtract(gone)
             stamp += 1
             return ["deleted": ["movies": gone.count, "shows": 0], "not_found": ["movies": [Any](), "shows": [Any]()]]
         default:
@@ -135,7 +140,7 @@ final class FakeTraktProtocol: URLProtocol, @unchecked Sendable {
         check(TraktTokenVault().write(tokens, scope: scope), "signed in")
         let all = Set((1...40).map { "w-\($0)" })
         for number in 1...40 {
-            server.items["w-\(number)"] = ItemDetail(contentId: "w-\(number)", type: "movie", title: "Title \(number)",
+            server.items["w-\(number)"] = ItemDetail(contentId: "w-\(number)", type: number > 10 ? "series" : "movie", title: "Title \(number)",
                                                      tmdbId: String(1000 + number), userData: UserData(played: false))
         }
         func state() throws -> TraktSyncStore.Checkpoint {
@@ -151,7 +156,7 @@ final class FakeTraktProtocol: URLProtocol, @unchecked Sendable {
             let store = TraktSyncStore(client: client)
             await store.sync()
         }
-        func planned() -> Int { fake.lock.withLock { fake.movies.count } }
+        func planned() -> Int { fake.lock.withLock { fake.listed.count } }
         func reads() -> Int { fake.lock.withLock { fake.requests.filter { $0 == "GET /sync/watchlist/movies" }.count } }
         /// Both lists hold all forty, and a sync has confirmed it.
         func matched(_ cached: Bool) async throws {
@@ -166,24 +171,45 @@ final class FakeTraktProtocol: URLProtocol, @unchecked Sendable {
         }
 
         for cached in [true, false] {
-            func lose(_ replies: Int) async throws {
+            func lose(_ replies: [Bool], types: [String] = ["movies", "shows"]) async throws {
                 if !cached { clearCache() }
-                fake.lock.withLock { fake.emptyReplies = replies; fake.stamp += 1 }
+                fake.lock.withLock { for type in types { fake.lost[type] = replies }; fake.stamp += 1 }
                 try await pass()
-                fake.lock.withLock { fake.emptyReplies = 0 }
+                fake.lock.withLock { fake.lost = [:] }
             }
             print(cached ? "\nWith the saved watchlist" : "\nWith the saved watchlist cleared")
             try await matched(cached)
-            try await lose(1)
+            try await lose([true])
             check(Set(server.watchlist) == all && planned() == 40, "one empty answer takes nothing off (\(server.watchlist.count) left)")
-            try await lose(2)
+            try await lose([true, true])
             check(server.watchlist.count == 30, "two of them take ten at most (\(server.watchlist.count) left)")
             try await pass()
             check(Set(server.watchlist) == all && planned() == 40, "the next check reads again and puts them back (\(server.watchlist.count))")
             server.watchlist.removeAll { $0 == "w-3" }
-            try await lose(1)
+            try await lose([true])
             for _ in 0..<2 { try await pass() }
             check(Set(server.watchlist) == all.subtracting(["w-3"]) && planned() == 39, "a title taken off in Vivid meanwhile stays off, and leaves Trakt")
+
+            try await matched(cached)
+            server.watchlist.removeAll { ["w-1", "w-9"].contains($0) }
+            try await lose([true, true])
+            for _ in 0..<3 { try await pass() }
+            check(Set(server.watchlist) == all.subtracting(["w-1", "w-9"]) && planned() == 38,
+                  "two taken off in Vivid during a whole check of empty answers stay off, and leave Trakt")
+
+            try await matched(cached)
+            let kept = Set((1...20).map { "w-\($0)" })
+            fake.set(1...20)
+            try await lose([false, true])
+            check(Set(server.watchlist).isSuperset(of: kept), "half the list goes and a second answer is empty: titles in either answer stay")
+            for _ in 0..<2 { try await pass() }
+            check(Set(server.watchlist) == kept && planned() == 20, "and the genuine removals still arrive (\(server.watchlist.count) left)")
+
+            for type in ["movies", "shows"] {
+                try await matched(cached)
+                try await lose([true], types: [type])
+                check(Set(server.watchlist) == all && planned() == 40, "only \(type) missing is noticed beside the rest (\(server.watchlist.count) left)")
+            }
 
             try await matched(cached)
             fake.set([])

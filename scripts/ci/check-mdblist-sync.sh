@@ -91,7 +91,7 @@ struct CatalogResponse: Codable { var items: [BrowseItem] = []; var hasMore: Boo
 @MainActor final class HTTPClient {
     static let shared = HTTPClient()
     var paths: [String] = []; var played = true
-    /// The server watchlist: "w-7" is a movie called "Title 7".
+    /// The server watchlist: "w-7" is "Title 7", a movie up to 10 and a series after.
     var watchlist = Set<String>()
     struct Response { let data: Data }
     func requestData(method: String, path: String, query: [String:String] = [:], requestIdentity: HTTPRequestIdentity) async throws -> Response {
@@ -114,6 +114,7 @@ struct CatalogResponse: Codable { var items: [BrowseItem] = []; var hasMore: Boo
         if path.hasSuffix("next") { detail.tmdbId = "456" }
         if let number = path.components(separatedBy: "/w-").last.flatMap(Int.init) {
             detail.title = "Title \(number)"; detail.tmdbId = String(1000 + number)
+            if number > 10 { detail.type = "series" }
         }
         return Response(data: try JSONEncoder().encode(detail))
     }
@@ -125,12 +126,12 @@ enum CacheKey { static let watchlist = "watchlist" }
     static var fail = false; static var quota = false; static var validations = 0
     static var afterAdd: (() -> Void)?
     func validate(key: String) async throws -> Int { Self.validations += 1; if Self.quota { throw MDBListFailure.quota }; return 1 }
-    /// MDBList's watchlist, and how many of the next reads lose it.
-    static var remote: [MDBListWatchlistItem] = []; static var emptyReads = 0; static var reads = 0
+    /// MDBList's watchlist, and the types each of the next reads loses.
+    static var remote: [MDBListWatchlistItem] = []; static var lost: [Set<String>] = []; static var reads = 0
     func watchlist(key: String) async throws -> [MDBListWatchlistItem] {
         Self.reads += 1
-        if Self.emptyReads > 0 { Self.emptyReads -= 1; return [] }
-        return Self.remote
+        let missing = Self.lost.isEmpty ? [] : Self.lost.removeFirst()
+        return Self.remote.filter { !missing.contains($0.type) }
     }
     func setWatchlist(_ item: MDBListWatchlistItem, present: Bool, key: String) async throws {
         Self.remote.removeAll { $0.matches(item) }
@@ -243,7 +244,7 @@ enum CacheKey { static let watchlist = "watchlist" }
         let watchlistKey = "vivid.mdblist.watchlist.v1." + scope
         let all = Set((1...40).map { "w-\($0)" })
         func titles(_ numbers: [Int]) -> [MDBListWatchlistItem] {
-            numbers.map { MDBListWatchlistItem(type: "movie", title: "Title \($0)", tmdb: String(1000 + $0), imdb: nil)! }
+            numbers.map { MDBListWatchlistItem(type: $0 > 10 ? "show" : "movie", title: "Title \($0)", tmdb: String(1000 + $0), imdb: nil)! }
         }
         func pass() async { await MDBListSyncStore().sync(force: true) }
         func matched() async throws {
@@ -256,22 +257,42 @@ enum CacheKey { static let watchlist = "watchlist" }
                                                     from: UserDefaults.standard.data(forKey: watchlistKey)!)
             precondition(baseline.count == 40 && baseline.values.allSatisfy { $0.local && $0.remote })
         }
+        let everything: Set<String> = ["movie", "show"]
         try await matched()
-        MDBListClient.emptyReads = 1
+        MDBListClient.lost = [everything]
         await pass()
         precondition(HTTPClient.shared.watchlist == all && MDBListClient.remote.count == 40, "One empty reply takes nothing off either list")
-        MDBListClient.emptyReads = 2
+        MDBListClient.lost = [everything, everything]
         await pass()
         precondition(HTTPClient.shared.watchlist.count == 30 && MDBListClient.remote.count == 40, "Two empty replies take ten titles at most")
         for _ in 0..<2 { await pass() }
         precondition(HTTPClient.shared.watchlist == all && MDBListClient.remote.count == 40, "The full list brings them back")
         // A title taken off in Vivid during an empty reply still goes from MDBList.
         HTTPClient.shared.watchlist.remove("w-3")
-        MDBListClient.emptyReads = 1
+        MDBListClient.lost = [everything]
         await pass()
         for _ in 0..<2 { await pass() }
         precondition(HTTPClient.shared.watchlist == all.subtracting(["w-3"]) && MDBListClient.remote.count == 39,
                      "A deliberate removal isn't undone")
+        try await matched()
+        HTTPClient.shared.watchlist.subtract(["w-1", "w-9"])
+        MDBListClient.lost = [everything, everything]
+        for _ in 0..<3 { await pass() }
+        precondition(HTTPClient.shared.watchlist == all.subtracting(["w-1", "w-9"]) && MDBListClient.remote.count == 38,
+                     "Nor is one made while two replies were empty")
+        // Half the list really goes, and the second read loses the rest.
+        try await matched()
+        let kept = Set((1...20).map { "w-\($0)" })
+        MDBListClient.remote = titles(Array(1...20))
+        MDBListClient.lost = [[], everything]
+        await pass()
+        precondition(HTTPClient.shared.watchlist.isSuperset(of: kept), "A title in either reply stays")
+        for _ in 0..<2 { await pass() }
+        precondition(HTTPClient.shared.watchlist == kept && MDBListClient.remote.count == 20, "and the genuine removals still arrive")
+        try await matched()
+        MDBListClient.lost = [["movie"]]
+        await pass()
+        precondition(HTTPClient.shared.watchlist == all && MDBListClient.remote.count == 40, "Ten movies missing beside thirty shows are read again")
         try await matched()
         MDBListClient.remote = []
         var left: [Int] = []

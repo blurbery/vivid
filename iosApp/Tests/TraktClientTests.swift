@@ -493,6 +493,9 @@ final class TraktClientTests: XCTestCase {
         XCTAssertTrue(TraktRemovalCheck.isSuspicious(expected: forty, present: Set((1...29).map { "movie:\($0)" })))
         XCTAssertFalse(TraktRemovalCheck.isSuspicious(expected: forty, present: Set((1...30).map { "movie:\($0)" })))
         XCTAssertFalse(TraktRemovalCheck.isSuspicious(expected: forty, present: forty))
+        let shows = Set((1...30).map { "show:\($0)" })
+        XCTAssertTrue(TraktRemovalCheck.isSuspicious(expected: shows.union((1...10).map { "movie:\($0)" }), present: shows),
+                      "Each type is judged alone")
         XCTAssertFalse(TraktRemovalCheck.isSuspicious(expected: [], present: []), "Nothing confirmed, nothing missing")
     }
 
