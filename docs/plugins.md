@@ -319,7 +319,6 @@ Here's how Vivid syncs Simkl itself on iPhone, iPad and Apple TV.
 - It never moves a title Simkl already has as Watching, Completed, On Hold or Dropped back to Plan to Watch, and never removes a title you've watched any of.
 - Ratings, rewatches, live "now watching" scrobbling and custom lists aren't synced.
 - Disconnecting keeps your history and lists on Simkl.
-  Finished movies and episodes Vivid hasn't sent yet are dropped.
 - Deleting the saved profile removes Vivid's own sign-in from this device.
   If Keychain can't delete it straight away, Vivid stops using it and tries again at the next launch or sync.
   If you add the profile again and sign in before then, Vivid keeps the new sign-in.
@@ -432,7 +431,6 @@ Here's how Vivid syncs Trakt itself on iPhone, iPad and Apple TV.
 - Marking something unwatched doesn't remove it from Trakt.
 - Ratings, rewatches, live "now watching" scrobbling, check-ins, collections and custom lists aren't synced.
 - Disconnecting keeps your history and watchlist on Trakt.
-  Finished movies and episodes Vivid hasn't sent yet are dropped.
 - Deleting the saved profile removes Vivid's own sign-in from this device.
   If Keychain can't delete it straight away, Vivid stops using it and tries again at the next launch or sync.
   If you add the profile again and sign in before then, Vivid keeps the new sign-in.

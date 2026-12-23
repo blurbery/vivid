@@ -511,8 +511,11 @@ final class TraktSyncStore {
             signInMessage = nil
             return
         }
+        let wasEnded = waitsForSignIn
         try endLocalSignIn(scope: scope)
-        // Watches still waiting were for the connection the person just ended.
+        // Watches that waited for an ended sign-in go with it. A working
+        // connection's unsent ones stay for the same account, as before.
+        guard wasEnded else { return }
         state.signInEnded = nil
         state.pendingCompletions = [:]
         try save()

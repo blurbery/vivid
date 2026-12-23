@@ -695,7 +695,7 @@ final class FakeSimklProtocol: URLProtocol, @unchecked Sendable {
         try await store.disconnect()
         connect()
         await syncAfterOpening()
-        check(sent(7) == 0, "and Disconnect drops that too")
+        check(sent(7) == 1, "and after Disconnect and the same account again, it's sent once")
 
         print("\nThe Silo server takes over")
         store = await end()
