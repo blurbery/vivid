@@ -61,18 +61,7 @@ struct MobileDetailPage: View {
             .onReceive(NotificationCenter.default.publisher(for: .playbackProgressDidCommit)) { notification in
                 guard let event = notification.object as? PlaybackProgressCommittedEvent,
                       event.contentIds.contains(contentId) else { return }
-                let completed = event.completedContentIds
-                let closedTurn = model.watchedWriteTurn
-                model.applyCompletedPlayback(contentIds: completed)
-                Task {
-                    await session.moveOn(afterFinishing: completed, played: event.contentIds)
-                    await session.reload(contentId: contentId, coalescesMetadataRequests: false)
-                    // Some servers briefly return the old episode list. An
-                    // episode marked unwatched meanwhile stays that way.
-                    model.applyCompletedPlayback(
-                        contentIds: model.completionsStillStanding(completed, since: closedTurn))
-                    session.movieAudioIndex = nil
-                }
+                Task { await session.playbackDidCommit(event, contentId: contentId) }
             }
             .alert(
                 "Downloaded on This Device",

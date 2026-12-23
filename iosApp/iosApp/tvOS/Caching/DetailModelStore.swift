@@ -111,7 +111,7 @@ final class ItemDetailCache {
     /// has sent reads it again only for a watched change made on another
     /// page: a favourite or watchlist change isn't in it, and the page that
     /// made a watched change shows it already. A season shown from a cache is
-    /// still read, keeping the newest watched change.
+    /// still read, keeping the watched change that asked for it.
     func markStaleFamily(contentId: String, editedOn editor: ItemDetailViewModel? = nil, changesWatched: Bool = true) {
         editRevision &+= 1
         func refresh(_ id: String) {
@@ -122,9 +122,9 @@ final class ItemDetailCache {
                 held = [number]
             }
             let unread = model.isEpisodePageConfirmed ? [] : held
-            let editsSince = model.watchedWriteTurn - 1
+            let savedAt = changesWatched ? model.watchedSavedAt : nil
             Task { @MainActor in
-                await model.refreshPlayedSeasons(seriesId: id, seasonNumbers: unread, editsSince: editsSince)
+                await model.refreshPlayedSeasons(seriesId: id, seasonNumbers: unread, keepingFrom: savedAt)
                 await model.reloadKeepingSeason(contentId: id, freshSeasons: held)
             }
         }

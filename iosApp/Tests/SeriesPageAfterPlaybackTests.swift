@@ -89,34 +89,69 @@ final class SeriesPageAfterPlaybackTests: XCTestCase {
         XCTAssertEqual(model.episodesBySeason[2], model.episodes)
         XCTAssertEqual(position(of: 2, in: model), 0)
 
-        // The server's answer replaces it, and a watched episode is left alone.
+        // The server's answer replaces it.
         await server.set("episodes:\(id):2", episodes(season: 2, count: 2, position: 2_090))
         await model.refreshPlayedSeasons(seriesId: id, seasonNumbers: [2])
         XCTAssertEqual(position(of: 1, in: model), 2_090)
-        model.applyCompletedPlayback(contentIds: [episodeID(2, 1)])
-        model.playbackDidClose(positions: [episodeID(2, 1): 2_100])
-        XCTAssertEqual(position(of: 1, in: model), 0)
     }
 
-    func testAnEpisodeMarkedUnwatchedAfterItFinishedStaysUnwatched() async throws {
+    func testAnUnfinishedRewatchMovesThePositionAndStaysWatched() async throws {
+        let server = await makeServer()
+        await server.set("episodes:\(id):2", episodes(season: 2, count: 2, position: 600, played: [1]))
+        let model = await openSecondSeason(ItemDetailViewModel(requests: server.requests))
+
+        model.playbackDidClose(positions: [episodeID(2, 1): 2_100])
+        XCTAssertEqual(position(of: 1, in: model), 2_100)
+        XCTAssertEqual(model.episodes.first?.userData?.played, true)
+    }
+
+    func testARefreshFromAnEarlierPlaybackCannotReplaceALaterOne() async throws {
+        let server = await makeServer()
+        let model = await openSecondSeason(ItemDetailViewModel(requests: server.requests))
+        let (key, series) = ("episodes:\(id):2", id)
+        await server.hold(key)
+
+        // Closed at 10 minutes, resumed at once and closed at 35.
+        model.playbackDidClose(positions: [episodeID(2, 1): 600])
+        let first = Task { await model.refreshPlayedSeasons(seriesId: series, seasonNumbers: [2]) }
+        await server.waitForRequests(key, count: 2)
+        model.playbackDidClose(positions: [episodeID(2, 1): 2_100])
+        let second = Task { await model.refreshPlayedSeasons(seriesId: series, seasonNumbers: [2]) }
+        await server.waitForRequests(key, count: 3)
+
+        await server.answer(key, request: 2, episodes(season: 2, count: 2, position: 2_100))
+        _ = await second.value
+        await server.answer(key, request: 1, episodes(season: 2, count: 2, position: 600))
+        _ = await first.value
+
+        XCTAssertEqual(position(of: 1, in: model), 2_100)
+        let cached = ResponseCache.shared.get(CacheKey.itemEpisodes(seriesId: id, seasonNumber: 2), as: EpisodesResponse.self)
+        XCTAssertEqual(cached?.episodes.first?.userData?.positionSeconds, 2_100)
+    }
+
+    func testAnOldWatchedChangeIsNotReappliedByAFavourite() async throws {
         let server = await makeServer()
         var requests = server.requests
         requests.setWatched = { _, _ in }
-        let model = await openSecondSeason(ItemDetailViewModel(requests: requests))
-        let (finished, other) = (episodeID(2, 1), episodeID(2, 2))
-        // Marked unwatched before it was played: finishing it still counts.
-        _ = await model.setEpisodeWatched(contentId: other, played: false)
-        model.playbackDidClose(positions: [:])
-        _ = await model.setEpisodeWatched(contentId: finished, played: false)
+        let live = requests
+        let cache = ItemDetailCache { ItemDetailViewModel(requests: live) }
+        let model = await openSecondSeason(cache.viewModel(for: id))
+        let episode = episodeID(2, 2)
 
-        XCTAssertEqual(model.completionsStillStanding([finished, other], since: model.playbackClosedTurn), [other])
-        // A server that hasn't caught up can't undo it either.
-        await server.set("episodes:\(id):2", episodes(season: 2, count: 2, played: [1]))
-        await model.refreshPlayedSeasons(seriesId: id, seasonNumbers: [2])
-        XCTAssertEqual(model.episodes.first?.userData?.played, false)
+        // Marked unwatched, then finished, then its kept season is shown again.
+        _ = await model.setEpisodeWatched(contentId: episode, played: false)
+        model.applyCompletedPlayback(contentIds: [episode])
+        await server.set("episodes:\(id):2", episodes(season: 2, count: 2, position: 600, played: [2]))
+        let season = try XCTUnwrap(model.selectedSeason)
+        await model.selectSeason(season)
+        cache.markStaleFamily(contentId: id, editedOn: model, changesWatched: false)
+        await server.waitForRequests("episodes:\(id):2", count: 2)
+        try await Task.sleep(for: .milliseconds(200))
+
+        XCTAssertEqual(model.episodes.last?.userData?.played, true)
     }
 
-    func testAReadOvertakenByAWatchedChangeIsAskedForAgain() async throws {
+    func testAReadOvertakenByAWatchedChangeKeepsItAndTakesTheRest() async throws {
         let server = await makeServer()
         var requests = server.requests
         requests.setWatched = { _, _ in }
@@ -129,13 +164,10 @@ final class SeriesPageAfterPlaybackTests: XCTestCase {
         let saved = await model.setEpisodeWatched(contentId: episodeID(2, 2), played: true)
         XCTAssertTrue(saved)
         await server.answer(key, request: 1, episodes(season: 2, count: 2, position: 2_100))
-        await server.waitForRequests(key, count: 3)
-        XCTAssertEqual(model.episodes.last?.userData?.played, true, "the older answer can't undo the change")
-
-        await server.answer(key, request: 2, episodes(season: 2, count: 2, position: 2_100, played: [2]))
         let refreshed = await refresh.value
+
         XCTAssertEqual(refreshed, [2])
-        XCTAssertEqual(model.episodes.last?.userData?.played, true)
+        XCTAssertEqual(model.episodes.last?.userData?.played, true, "the older answer can't undo the change")
         XCTAssertEqual(position(of: 1, in: model), 2_100)
     }
 
@@ -151,11 +183,13 @@ final class SeriesPageAfterPlaybackTests: XCTestCase {
         await server.waitForRequests("write", count: 1)
         await server.set("episodes:\(id):2", episodes(season: 2, count: 2, position: 2_100))
         let refreshed = await model.refreshPlayedSeasons(seriesId: id, seasonNumbers: [2])
-        XCTAssertEqual(refreshed, [], "the write reads it when it ends")
+        XCTAssertEqual(refreshed, [2])
+        XCTAssertEqual(model.episodes.last?.userData?.played, true, "the change is still being sent")
         await server.fail("write", request: 0, with: URLError(.badServerResponse))
 
         let saved = await write.value
         XCTAssertFalse(saved)
+        XCTAssertEqual(model.episodes.last?.userData?.played, false)
         XCTAssertEqual(position(of: 1, in: model), 2_100, "the rollback doesn't bring the old position back")
     }
 
@@ -267,6 +301,28 @@ final class SeriesPageAfterPlaybackTests: XCTestCase {
 
         XCTAssertEqual(session.model.selectedSeason?.seasonNumber, 2)
         XCTAssertEqual(session.playbackEpisode(isSeries: true)?.contentId, episodeID(2, 2))
+    }
+
+    func testAnEpisodeMarkedUnwatchedBeforeTheProgressEventStaysUnwatched() async throws {
+        let server = await makeServer(secondSeasonCount: 4)
+        var requests = server.requests
+        requests.setWatched = { _, _ in }
+        let session = MobileDetailSession(model: await openSecondSeason(ItemDetailViewModel(requests: requests)))
+        let (finished, other) = (episodeID(2, 3), episodeID(2, 2))
+        // Marked unwatched before it was played, so finishing it still counts.
+        _ = await session.model.setEpisodeWatched(contentId: other, played: false)
+        session.chooseEpisode(finished, seasonNumber: 2)
+        play(in: session)
+
+        // Both finished, autoplay went on to episode 4, and the player closed.
+        let finishedAt = ContinuousClock.now
+        _ = await session.model.setEpisodeWatched(contentId: finished, played: false)
+        let event = PlaybackProgressCommittedEvent(
+            contentIds: [id, "\(id)-S2", finished, other], completions: [finished: finishedAt, other: finishedAt])
+        await session.playbackDidCommit(event, contentId: id)
+
+        XCTAssertEqual(session.model.episodes.map { $0.userData?.played }, [false, true, false, false])
+        XCTAssertEqual(session.selectedEpisodeId, finished, "Play stays on it")
     }
 
     func testEqualEpisodeNumbersFollowAutoplaysOrder() async throws {

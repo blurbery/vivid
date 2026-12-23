@@ -803,8 +803,9 @@ Play on a series or season page opens the file the page shows, such as the one a
 After playback, the series Play button skips episodes with an empty file list.
 The series page also stays on the season it was showing and reads each season that played again, so Resume starts from the new saved position.
 An unfinished episode shows the position the player closed at straight away, until the server's answer replaces it.
-A watched change made during that read is kept, and the season is read again.
-An episode marked unwatched after its player closed isn't marked watched again by the refresh.
+A read never replaces a change made on the page after it started, or a later read.
+An episode marked unwatched after it finished isn't marked watched again by the refresh.
+An unfinished rewatch moves the position and leaves the episode watched.
 It accepts a listed file even before the air date and checks the date only when the server omits the file list.
 On series and season pages, Resume, the progress bar and Start Over use the same position as playback, past 30 seconds and with more than five seconds left when the duration is known.
 Continue Watching carries the exact season and episode into the detail route.

@@ -100,7 +100,7 @@ extension PlayerView {
 
     #if os(tvOS)
     @MainActor
-    private static func refreshScreensAfterPlayback(played: Set<String>, finished: Set<String>) async {
+    private static func refreshScreensAfterPlayback(played: Set<String>, finished: [String: ContinuousClock.Instant]) async {
         // A Home request may have begun as the cover went away. Retire it
         // before asking for the Continue Watching row the finished write
         // produced.
@@ -109,7 +109,7 @@ extension PlayerView {
         NotificationCenter.default.post(name: .homeSectionsShouldRefresh, object: nil)
 
         let reloaded = await ItemDetailCache.shared.refreshAfterPlayback(contentIds: played)
-        let event = TVPlaybackStateRefreshEvent(refreshedContentIds: reloaded, completedContentIds: finished)
+        let event = TVPlaybackStateRefreshEvent(refreshedContentIds: reloaded, completions: finished)
         NotificationCenter.default.post(name: .tvPlaybackStateDidRefresh, object: event)
     }
     #endif

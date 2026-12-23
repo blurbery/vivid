@@ -125,6 +125,19 @@ final class MobileDetailSession {
         await model.loadDetail(contentId: contentId)
     }
 
+    /// Playback on this page saved its progress. Finished episodes are marked
+    /// and Play moves on, except from one the viewer has changed since it
+    /// finished, which can be well before this arrives.
+    func playbackDidCommit(_ event: PlaybackProgressCommittedEvent, contentId: String) async {
+        let completed = model.completionsStillStanding(event.completions)
+        model.applyCompletedPlayback(contentIds: completed)
+        await moveOn(afterFinishing: completed, played: event.contentIds)
+        await reload(contentId: contentId, coalescesMetadataRequests: false)
+        // Some servers briefly return the old episode list.
+        model.applyCompletedPlayback(contentIds: model.completionsStillStanding(event.completions))
+        movieAudioIndex = nil
+    }
+
     /// Reloads the open page after playback. It stays on the season the
     /// viewer chose, even while it reloads, or that Play moved on to.
     func reload(contentId: String, coalescesMetadataRequests: Bool = true) async {

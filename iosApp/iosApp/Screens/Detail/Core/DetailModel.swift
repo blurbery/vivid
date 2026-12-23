@@ -195,9 +195,21 @@ class ItemDetailViewModel {
     /// started loading earlier can't undo one. Favourite and watchlist
     /// changes don't touch either.
     @ObservationIgnored var watchedWriteTurn = 0
-    /// The last watched change made here to each episode, and its turn, so
-    /// playback that ended before the change can't undo it.
-    @ObservationIgnored var watchedEdits: [String: (turn: Int, played: Bool)] = [:]
+    /// A watched change or closing position this page put on an episode.
+    struct LocalChange {
+        /// Nil while a watched change is still being sent.
+        var savedAt: ContinuousClock.Instant?
+        let marksWatched: Bool
+    }
+
+    /// Each episode's last local change. It wins over reads that started
+    /// before it was saved and over playback that finished before it, and
+    /// over nothing newer.
+    @ObservationIgnored var localChanges: [String: LocalChange] = [:]
+    /// When the last watched change was saved.
+    @ObservationIgnored var watchedSavedAt: ContinuousClock.Instant?
+    /// When the read behind each season's page started.
+    @ObservationIgnored var pageReadStarts: [Int: ContinuousClock.Instant] = [:]
     /// A refused write must not mask newer catalogue data.
     @ObservationIgnored var successfulWatchedTurn = 0
     /// Like `successfulWatchedTurn`, but only for writes that covered the
@@ -218,10 +230,6 @@ class ItemDetailViewModel {
     @ObservationIgnored var episodeFavoriteEdits: [String: Int] = [:]
     @ObservationIgnored var favoriteRefreshTurn = 0
     @ObservationIgnored var favoriteRefresh: Task<Void, Never>?
-    /// Seasons played while a watched write was out. They're read once it ends.
-    @ObservationIgnored var seasonsAwaitingWrite: Set<Int> = []
-    /// `watchedWriteTurn` when a player last closed.
-    @ObservationIgnored var playbackClosedTurn = 0
     #endif
     /// Detail requests, including watched writes.
     let requests: ItemDetailRequests

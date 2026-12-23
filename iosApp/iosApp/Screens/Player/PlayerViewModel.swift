@@ -902,8 +902,9 @@ class PlayerViewModel {
     /// Items that crossed the completion point used by the final progress
     /// report. The Apple TV detail page reads this only after that report
     /// has finished, so it can move to the next unwatched episode without
-    /// racing old catalogue data.
-    var completedContentIdsNeedingDetailAdvance: Set<String> = []
+    /// racing old catalogue data. Each has the time it was reached, so a
+    /// change the viewer made to the episode afterwards wins.
+    var completedContentIdsNeedingDetailAdvance: [String: ContinuousClock.Instant] = [:]
     #if os(tvOS)
     /// Where each item that played was left, for the Apple TV detail pages.
     @ObservationIgnored var playedPositions: [String: Double] = [:]
@@ -1231,7 +1232,7 @@ class PlayerViewModel {
         recordCurrentPlaybackMutation(markedCompleted: completedPlaybackContentId != nil, pendingSender: pendingSender)
         #if os(tvOS)
         ItemDetailCache.shared.playbackDidClose(
-            positions: playedPositions.filter { !completedContentIdsNeedingDetailAdvance.contains($0.key) })
+            positions: playedPositions.filter { completedContentIdsNeedingDetailAdvance[$0.key] == nil })
         #endif
         let pendingNaturalEndProgressTask = naturalEndProgressTask
         naturalEndProgressTask = nil
@@ -1339,7 +1340,7 @@ class PlayerViewModel {
         let finalProgressEligible = progressIsEligible || (pendingDecision != nil && hasStartedPlayback)
         let finalCompletedContentId = completedPlaybackContentId
         let playbackMutationContentIds = contentIdsNeedingDetailRefresh
-        let completedPlaybackContentIds = completedContentIdsNeedingDetailAdvance
+        let completions = completedContentIdsNeedingDetailAdvance
         #if os(iOS) || os(tvOS)
         let refreshHome = refreshHomeAfterPlaybackWrite
         #endif
@@ -1373,7 +1374,7 @@ class PlayerViewModel {
                         name: .playbackProgressDidCommit,
                         object: PlaybackProgressCommittedEvent(
                             contentIds: playbackMutationContentIds,
-                            completedContentIds: completedPlaybackContentIds
+                            completions: completions
                         )
                     )
                 }
@@ -1388,15 +1389,16 @@ class PlayerViewModel {
                 #if os(iOS) || os(tvOS)
                 if progressResult != .success {
                     refreshHome?()
+                    let confirmed = PlaybackProgressCommitPolicy.confirmedCompletedContentIds(
+                        Set(completions.keys),
+                        initialResult: progressResult,
+                        stopResult: stopProgressResult
+                    )
                     NotificationCenter.default.post(
                         name: .playbackProgressDidCommit,
                         object: PlaybackProgressCommittedEvent(
                             contentIds: playbackMutationContentIds,
-                            completedContentIds: PlaybackProgressCommitPolicy.confirmedCompletedContentIds(
-                                completedPlaybackContentIds,
-                                initialResult: progressResult,
-                                stopResult: stopProgressResult
-                            )
+                            completions: completions.filter { confirmed.contains($0.key) }
                         )
                     )
                 }

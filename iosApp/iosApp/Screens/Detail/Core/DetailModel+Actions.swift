@@ -104,8 +104,6 @@ extension ItemDetailViewModel {
 
         let snapshotDetailId = detail?.contentId
         let snapshotUserData = detail?.userData
-        let snapshotEpisodes = episodes
-        let snapshotPages = episodesBySeason
         let snapshotSeasons = seasons
         let snapshotSelectedSeason = selectedSeason
         let snapshotIsWatched = isWatched
@@ -128,10 +126,12 @@ extension ItemDetailViewModel {
         let markEpisodes: ([EpisodeListItem]) -> [EpisodeListItem] = { list in
             list.map { isInScope($0) ? Self.markedEpisode($0, played: played) : $0 }
         }
-        let snapshotEdits = watchedEdits
-        for episode in episodesBySeason.values.joined() where isInScope(episode) {
-            watchedEdits[episode.contentId] = (watchedWriteTurn, played)
+        var before: [String: (episode: EpisodeListItem, change: LocalChange?)] = [:]
+        for episode in Array(episodesBySeason.values.joined()) + episodes
+        where isInScope(episode) && before[episode.contentId] == nil {
+            before[episode.contentId] = (episode, localChanges[episode.contentId])
         }
+        for id in before.keys { localChanges[id] = LocalChange(savedAt: nil, marksWatched: played) }
         episodes = markEpisodes(episodes)
         episodesBySeason = episodesBySeason.mapValues(markEpisodes)
 
@@ -184,18 +184,32 @@ extension ItemDetailViewModel {
             try await requests.setWatched(change, played)
             successfulWatchedTurn = watchedWriteTurn
             if coversLeaf { successfulLeafWatchedTurn = watchedWriteTurn }
+            let savedAt = ContinuousClock.now
+            watchedSavedAt = savedAt
+            for id in before.keys where localChanges[id]?.savedAt == nil { localChanges[id]?.savedAt = savedAt }
             dropStaleCacheEntries(contentId: target, seriesId: seriesIdInUse, seasonNumber: targetSeasonNumber,
                                   changesWatched: true)
             refreshHome()
             succeeded = true
         } catch {
-            watchedEdits = snapshotEdits
+            // Only what this write changed goes back, so pages read meanwhile
+            // and a player that closed meanwhile keep their newer state.
+            let undone = before.filter { localChanges[$0.key]?.savedAt == nil }
+            for (id, old) in undone { localChanges[id] = old.change }
+            let restore: ([EpisodeListItem]) -> [EpisodeListItem] = { list in
+                list.map { episode in
+                    guard let old = undone[episode.contentId] else { return episode }
+                    var restored = episode
+                    restored.userData = old.episode.userData
+                    return restored
+                }
+            }
             if detail?.contentId == snapshotDetailId {
                 if selectedSeason?.contentId == snapshotSelectedSeason?.contentId {
-                    episodes = snapshotEpisodes
                     selectedSeason = snapshotSelectedSeason
                 }
-                episodesBySeason = snapshotPages
+                episodes = restore(episodes)
+                episodesBySeason = episodesBySeason.mapValues(restore)
                 seasons = snapshotSeasons
                 isWatched = snapshotIsWatched
                 // Only a write that changed the shown item restores it; a
@@ -234,13 +248,6 @@ extension ItemDetailViewModel {
             // out and get the page from before the write.
             await loadEpisodes(seriesId: seriesId, seasonNumber: waitingSeasonNumber, fallbackSeasonNumber: nil, pooled: false)
         }
-        #if os(tvOS)
-        if !seasonsAwaitingWrite.isEmpty, detail?.contentId == snapshotDetailId, let seriesId = seriesIdInUse {
-            let played = seasonsAwaitingWrite
-            seasonsAwaitingWrite = []
-            await refreshPlayedSeasons(seriesId: seriesId, seasonNumbers: played)
-        }
-        #endif
         return succeeded
     }
 
@@ -274,24 +281,29 @@ extension ItemDetailViewModel {
         if updatedPages != episodesBySeason { episodesBySeason = updatedPages }
     }
 
-    /// The finished episodes the viewer hasn't marked unwatched since `turn`.
-    func completionsStillStanding(_ contentIds: Set<String>, since turn: Int) -> Set<String> {
-        contentIds.filter { id in
-            guard let edit = watchedEdits[id] else { return true }
-            return edit.played || edit.turn <= turn
-        }
+    /// The finished episodes with no newer change here, other than being
+    /// marked watched. Each comes with the time it finished.
+    func completionsStillStanding(_ completions: [String: ContinuousClock.Instant]) -> Set<String> {
+        Set(completions.filter { id, finishedAt in
+            guard let change = localChanges[id], !change.marksWatched else { return true }
+            return change.savedAt.map { $0 <= finishedAt } ?? false
+        }.keys)
     }
 
     #if os(tvOS)
     /// Shows where the player got to as it closes, before the server is asked,
     /// so Resume pressed straight away doesn't start from the old position.
-    /// Watched episodes are left alone. The server's page replaces this.
+    /// An episode already watched stays watched, as in a rewatch. A read that
+    /// starts later replaces this.
     func playbackDidClose(positions: [String: Double]) {
-        playbackClosedTurn = watchedWriteTurn
         guard !positions.isEmpty else { return }
+        let closedAt = ContinuousClock.now
+        for episode in episodesBySeason.values.joined() where positions[episode.contentId] != nil {
+            localChanges[episode.contentId] = LocalChange(savedAt: closedAt, marksWatched: false)
+        }
         let place: ([EpisodeListItem]) -> [EpisodeListItem] = { list in
             list.map { episode in
-                guard let position = positions[episode.contentId], episode.userData?.played != true else { return episode }
+                guard let position = positions[episode.contentId] else { return episode }
                 var placed = episode
                 var userData = episode.userData ?? LeafItemUserData(played: false)
                 userData.positionSeconds = position
@@ -304,16 +316,6 @@ extension ItemDetailViewModel {
         if placedEpisodes != episodes { episodes = placedEpisodes }
         let placedPages = episodesBySeason.mapValues(place)
         if placedPages != episodesBySeason { episodesBySeason = placedPages }
-    }
-
-    /// A page the server just sent, with the watched changes made after
-    /// `turn`, which a slow server may not include yet.
-    func keepingWatchedEdits(in page: [EpisodeListItem], since turn: Int) -> [EpisodeListItem] {
-        page.map { episode in
-            guard let edit = watchedEdits[episode.contentId], edit.turn > turn,
-                  (episode.userData?.played ?? false) != edit.played else { return episode }
-            return Self.markedEpisode(episode, played: edit.played)
-        }
     }
     #endif
 

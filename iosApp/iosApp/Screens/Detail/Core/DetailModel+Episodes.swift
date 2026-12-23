@@ -96,12 +96,11 @@ extension ItemDetailViewModel {
             }
         }
 
+        let startedAt = ContinuousClock.now
         do {
             let response = try await requestEpisodes(seriesId: seriesId, seasonNumber: seasonNumber, pooled: pooled)
             guard turn == episodeTurn else { return }
-            ResponseCache.shared.set(response, for: CacheKey.itemEpisodes(seriesId: seriesId, seasonNumber: seasonNumber))
-            let page = Self.sortedEpisodes(response.episodes)
-            episodesBySeason[seasonNumber] = page
+            let page = keepPage(response, seriesId: seriesId, seasonNumber: seasonNumber, startedAt: startedAt)
             #if os(tvOS)
             isFresh = true
             #endif
@@ -131,6 +130,32 @@ extension ItemDetailViewModel {
             scheduleEpisodeFavoriteRefresh(page: episodesBySeason[seasonNumber] ?? episodes, isFresh: isFresh, turn: turn)
         }
         #endif
+    }
+
+    /// Keeps a season the server sent, here and in the response cache, and
+    /// returns the page to show. A read publishes only over what is older
+    /// than its start: once a later read has landed it changes nothing, and
+    /// an episode changed here since it started keeps its own state.
+    /// `keepingFrom` moves that point back, for a read that follows a watched
+    /// change so closely that the server may not include it yet.
+    func keepPage(_ answer: EpisodesResponse, seriesId: String, seasonNumber: Int, startedAt: ContinuousClock.Instant,
+                  keepingFrom: ContinuousClock.Instant? = nil) -> [EpisodeListItem] {
+        let kept = episodesBySeason[seasonNumber]
+        if let landed = pageReadStarts[seasonNumber], landed > startedAt, let kept { return kept }
+        pageReadStarts[seasonNumber] = startedAt
+        var response = answer
+        response.episodes = answer.episodes.map { episode in
+            guard let change = localChanges[episode.contentId],
+                  change.savedAt.map({ $0 >= keepingFrom ?? startedAt }) ?? true,
+                  let own = kept?.first(where: { $0.contentId == episode.contentId }) else { return episode }
+            var merged = episode
+            merged.userData = own.userData
+            return merged
+        }
+        ResponseCache.shared.set(response, for: CacheKey.itemEpisodes(seriesId: seriesId, seasonNumber: seasonNumber))
+        let page = Self.sortedEpisodes(response.episodes)
+        if kept != page { episodesBySeason[seasonNumber] = page }
+        return page
     }
 
     /// A season's episodes may be shown when no season is selected or that
@@ -184,46 +209,30 @@ extension ItemDetailViewModel {
 
     #if os(tvOS)
     /// Reads seasons that were just played again, in place: the season on
-    /// screen and the Play target stay, and only the rows change. A read that
-    /// a watched change overtakes is thrown away and asked for again, since
-    /// it may not include the change. Watched changes made after turn
-    /// `editsSince` (by default since the player closed) win over the answer.
-    /// Returns the seasons that are now fresh.
+    /// screen and the Play target stay, and only the rows change. Returns the
+    /// seasons that are now fresh. `keepingFrom` is as in `keepPage`.
     @discardableResult
-    func refreshPlayedSeasons(seriesId: String, seasonNumbers: Set<Int>, editsSince: Int? = nil) async -> Set<Int> {
-        let editsSince = editsSince ?? playbackClosedTurn
+    func refreshPlayedSeasons(seriesId: String, seasonNumbers: Set<Int>,
+                              keepingFrom: ContinuousClock.Instant? = nil) async -> Set<Int> {
         let scope = VividCacheScope.current
         var refreshed: Set<Int> = []
         for number in seasonNumbers.sorted() {
-            while true {
-                guard !isWatchedWritePending else {
-                    // The write reads them when it ends; a refused one would
-                    // otherwise put the old rows back.
-                    seasonsAwaitingWrite.insert(number)
-                    break
-                }
-                let writeTurn = watchedWriteTurn
-                let answer = try? await requestEpisodes(seriesId: seriesId, seasonNumber: number, pooled: false)
-                guard !Task.isCancelled, scope == VividCacheScope.current else { return refreshed }
-                guard var response = answer else { break }
-                guard watchedWriteTurn == writeTurn else { continue }
-                response.episodes = keepingWatchedEdits(in: response.episodes, since: editsSince)
-                ResponseCache.shared.set(response, for: CacheKey.itemEpisodes(seriesId: seriesId, seasonNumber: number))
-                let page = Self.sortedEpisodes(response.episodes)
-                if episodesBySeason[number] != page { episodesBySeason[number] = page }
-                if selectedSeason?.seasonNumber == number {
-                    if episodes != page { episodes = page }
-                    shownSeasonNumber = number
-                    isEpisodePageConfirmed = true
-                    if isLoadingEpisodes {
-                        // Retires the slower request the empty rail waits for.
-                        episodeTurn += 1
-                        isLoadingEpisodes = false
-                        scheduleEpisodeFavoriteRefresh(page: page, isFresh: true, turn: episodeTurn)
-                    }
-                }
-                refreshed.insert(number)
-                break
+            let startedAt = ContinuousClock.now
+            let answer = try? await requestEpisodes(seriesId: seriesId, seasonNumber: number, pooled: false)
+            guard !Task.isCancelled, scope == VividCacheScope.current else { return refreshed }
+            guard let response = answer else { continue }
+            let page = keepPage(response, seriesId: seriesId, seasonNumber: number, startedAt: startedAt,
+                                keepingFrom: keepingFrom)
+            refreshed.insert(number)
+            guard selectedSeason?.seasonNumber == number else { continue }
+            if episodes != page { episodes = page }
+            shownSeasonNumber = number
+            isEpisodePageConfirmed = true
+            if isLoadingEpisodes {
+                // Retires the slower request the empty rail waits for.
+                episodeTurn += 1
+                isLoadingEpisodes = false
+                scheduleEpisodeFavoriteRefresh(page: page, isFresh: true, turn: episodeTurn)
             }
         }
         return refreshed
@@ -271,14 +280,11 @@ extension ItemDetailViewModel {
         if let page = episodesBySeason[seasonNumber] { return page }
         guard let seriesId = seriesIdInUse else { return nil }
         let scope = VividCacheScope.current
-        let writeTurn = watchedWriteTurn
+        let (startedAt, writeTurn) = (ContinuousClock.now, watchedWriteTurn)
         guard let response = try? await requestEpisodes(seriesId: seriesId, seasonNumber: seasonNumber, pooled: false),
               !Task.isCancelled, scope == VividCacheScope.current, seriesIdInUse == seriesId,
               watchedWriteTurn == writeTurn else { return nil }
-        ResponseCache.shared.set(response, for: CacheKey.itemEpisodes(seriesId: seriesId, seasonNumber: seasonNumber))
-        let page = Self.sortedEpisodes(response.episodes)
-        episodesBySeason[seasonNumber] = page
-        return page
+        return keepPage(response, seriesId: seriesId, seasonNumber: seasonNumber, startedAt: startedAt)
     }
     #endif
 
@@ -345,6 +351,7 @@ extension ItemDetailViewModel {
                 && episodeTurn == turn
         }
 
+        let startedAt = ContinuousClock.now
         async let pageAnswer = structureEpisodes(contentId: contentId, seasonNumber: requested, injected: fetchEpisodes)
         let reads = requests
         async let listAnswer = Self.structureSeasons(contentId: contentId,
@@ -382,9 +389,7 @@ extension ItemDetailViewModel {
         let page = await pageAnswer
         guard isCurrent() else { return false }
         if let page {
-            ResponseCache.shared.set(page, for: CacheKey.itemEpisodes(seriesId: contentId, seasonNumber: requested))
-            let sorted = Self.sortedEpisodes(page.episodes)
-            if episodesBySeason[requested] != sorted { episodesBySeason[requested] = sorted }
+            let sorted = keepPage(page, seriesId: contentId, seasonNumber: requested, startedAt: startedAt)
             if episodes != sorted { episodes = sorted }
             shownSeasonNumber = requested
             isEpisodePageConfirmed = true

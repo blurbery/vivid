@@ -4,7 +4,8 @@ import Foundation
 /// refresh without waiting for the rest of the session to wind down.
 struct PlaybackProgressCommittedEvent {
     let contentIds: Set<String>
-    let completedContentIds: Set<String>
+    /// The items that finished, with when each one did.
+    let completions: [String: ContinuousClock.Instant]
 }
 
 extension Notification.Name {
@@ -16,7 +17,8 @@ extension Notification.Name {
 /// memory for the items that played has reloaded.
 struct TVPlaybackStateRefreshEvent {
     let refreshedContentIds: Set<String>
-    let completedContentIds: Set<String>
+    /// The items that finished, with when each one did.
+    let completions: [String: ContinuousClock.Instant]
 }
 
 extension Notification.Name {
