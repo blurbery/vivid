@@ -1527,6 +1527,7 @@ Emby continues through its separate adapter.
 Native v2 playback uses the server's installation identity and sequenced progress contract.
 Silo saves nothing from a progress report numbered lower than the last one it accepted for that session, so each session's count carries over when requests move to another of the server's addresses, and is dropped when the account, profile or server changes or on sign-out.
 A report cancelled by such a move isn't sent again: the next one carries the current position under the next number, so an older position can't replace a newer seek.
+The installation identity is read again after the move, and after Silo answers that it changed, so a server that no longer has the session says so and Vivid starts a new one.
 Its session-scoped stream references are retained, while account credentials remain request headers.
 An AirPlay video receiver can't send headers, so on iPhone and iPad Vivid starts a separate native v2 playback attempt for it without header-authenticated media and hands it a URL carrying the `st` reference, never the account token; Jellyfin and Emby receiver URLs carry the account's access token instead (see [AirPlay video](playback/architecture.md#airplay-video)).
 Vivid asks for proxy media origins (`authorized_media_origins_v1`) on its own playback starts when the server advertises them, on native v2 as on v1, except for an AirPlay receiver attempt and on a server whose proxy already failed on this device (see below).

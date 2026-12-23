@@ -17,8 +17,9 @@ extension HTTPClient {
     ///
     /// `keepingSiloPlaybackSessions` is only for a move to another address of
     /// the same server, with the same account and profile: a stream reopened
-    /// there keeps its session, whose progress must go on counting up. Every
-    /// other caller may be changing the identity, so the counts go.
+    /// there keeps its session, whose progress must go on counting up. The
+    /// installation is still read again at the new address. Every other
+    /// caller may be changing the identity, so the counts go.
     func cancelInFlightRequests(keepingSiloPlaybackSessions: Bool = false) async {
         requestDispatchRevision &+= 1
         let previous = cancellationTail?.task
@@ -140,7 +141,11 @@ extension HTTPClient {
     private func performCancellationPass(keepingSiloPlaybackSessions: Bool) async {
         siloCatalogWindows.removeAll()
         siloPlaybackInstallations.removeAll()
-        if !keepingSiloPlaybackSessions { siloPlaybackSessions.removeAll() }
+        if keepingSiloPlaybackSessions {
+            for id in siloPlaybackSessions.keys { siloPlaybackSessions[id]?.installation = nil }
+        } else {
+            siloPlaybackSessions.removeAll()
+        }
         if let cancellationPassBarrier { await cancellationPassBarrier() }
         inFlightRefreshes.values.forEach { $0.task.cancel() }
         inFlightRefreshes.removeAll()

@@ -70,6 +70,59 @@ final class SiloProgressAddressChangeTests: XCTestCase {
         XCTAssertEqual(server.position, 500)
     }
 
+    /// The new address keeps the server's ID but is another installation,
+    /// without the session. Whichever request is first after the move gets
+    /// the missing-session answer that starts a new session, not a 409.
+    func testAnotherInstallationAfterTheMoveReportsTheSessionMissing() async throws {
+        for first in ["progress", "replan", "stop"] {
+            let (http, tokens) = await makeClient()
+            try await report(10, to: http)
+            SequencedSiloStub.changeInstallation(keepsSession: false)
+            await move(http, tokens, to: away)
+            do {
+                switch first {
+                case "progress": try await report(20, to: http)
+                case "replan": try await http.postVoid("/api/v1/playback/\(sessionID)/replan", body: ["position_seconds": 20.0] as [String: Double])
+                default: try await http.delete("/api/v1/playback/\(sessionID)")
+                }
+                XCTFail("The new installation doesn't have the session: \(first)")
+            } catch {
+                XCTAssertTrue(PlaybackSessionBridge.isPlaybackSessionMissing(error), "\(first): \(error)")
+            }
+            XCTAssertEqual(SequencedSiloStub.server.installations,
+                           [SequencedSiloStub.installation, SequencedSiloStub.otherInstallation], first)
+        }
+    }
+
+    /// A 409 costs one report. The next reads the installation again and
+    /// carries on counting, and another session is left alone.
+    func testARefusedInstallationIsReadAgainForThatSessionOnly() async throws {
+        let (http, _) = await makeClient()
+        await http.seedSiloSession("other-session", sequence: 4)
+        try await report(10, to: http)
+        try await report(20, to: http)
+        SequencedSiloStub.changeInstallation(keepsSession: true)
+
+        do {
+            try await report(30, to: http)
+            XCTFail("The old installation must be refused")
+        } catch HTTPError.http(let status, _) {
+            XCTAssertEqual(status, 409)
+        }
+        // Refused once and not resent.
+        XCTAssertEqual(SequencedSiloStub.server.installations.count, 3)
+        let other = await http.installation(ofSiloSession: "other-session")
+        XCTAssertEqual(other, SequencedSiloStub.installation)
+
+        try await report(500, to: http)
+        let server = SequencedSiloStub.server
+        XCTAssertEqual(server.installations.last, SequencedSiloStub.otherInstallation)
+        XCTAssertEqual(server.reports.map(\.sequence), [1, 2, 4])
+        XCTAssertEqual(server.position, 500)
+        let otherCount = await http.sequence(ofSiloSession: "other-session")
+        XCTAssertEqual(otherCount, 4)
+    }
+
     /// Every identity change uses the plain cancellation pass.
     func testAnIdentityChangeDropsTheCount() async throws {
         let (http, tokens) = await makeClient()
@@ -195,6 +248,8 @@ final class SiloProgressAddressChangeTests: XCTestCase {
 private extension HTTPClient {
     func sequence(ofSiloSession id: String) -> Int? { siloPlaybackSessions[id]?.sequence }
 
+    func installation(ofSiloSession id: String) -> String? { siloPlaybackSessions[id]?.installation }
+
     func seedSiloSession(_ id: String, sequence: Int) {
         siloPlaybackSessions[id] = (SequencedSiloStub.installation, sequence)
     }
@@ -205,6 +260,7 @@ private extension HTTPClient {
 /// lower one is still answered with a 200.
 private final class SequencedSiloStub: URLProtocol {
     static let installation = "7c1f0f0e-3b57-4a7c-8f43-2f7b0d8a9e55"
+    static let otherInstallation = "b8a4d6c2-91e7-4f0b-a5d3-6e2c7f1b0a94"
 
     struct Report {
         let host: String
@@ -215,7 +271,10 @@ private final class SequencedSiloStub: URLProtocol {
     struct Server {
         /// Every report that reached the server, in order, saved or not.
         var reports: [Report] = []
+        /// The installation each playback write named, refused or not.
         var installations: [String] = []
+        var installation = SequencedSiloStub.installation
+        var hasSession = true
         var stops = 0
         var lastSequence = 0
         var position: Double?
@@ -238,6 +297,13 @@ private final class SequencedSiloStub: URLProtocol {
 
     static func reset() { state.withLock { $0 = Server() } }
 
+    static func changeInstallation(keepsSession: Bool) {
+        state.withLock {
+            $0.installation = otherInstallation
+            $0.hasSession = keepsSession
+        }
+    }
+
     /// The next report gets no answer until `deliverHeldReport`.
     static func holdNextReport() { state.withLock { $0.holdsNext = true } }
 
@@ -257,15 +323,22 @@ private final class SequencedSiloStub: URLProtocol {
         let path = request.url?.path ?? ""
         if path.hasSuffix("/api/v2/system/info") { return answer(200, #"{"api_major":2}"#) }
         if path.hasSuffix("/api/v2/playback/capabilities") {
-            return answer(200, #"{"installation_id":"\#(Self.installation)","state":"available","allowed":true}"#)
+            return answer(200, #"{"installation_id":"\#(Self.server.installation)","state":"available","allowed":true}"#)
         }
         let body = (try? JSONSerialization.jsonObject(with: Self.body(of: request))) as? [String: Any] ?? [:]
         let installation = body["installation_id"] as? String ?? ""
+        let (current, hasSession) = Self.state.withLock {
+            $0.installations.append(installation)
+            return ($0.installation, $0.hasSession)
+        }
+        guard installation == current else {
+            return answer(409, #"{"type":"https://siloserver.org/docs/api/v2/problems/installation_changed","status":409}"#)
+        }
+        guard hasSession else {
+            return answer(404, #"{"type":"https://siloserver.org/docs/api/v2/problems/not_found","status":404,"detail":"Playback session not found"}"#)
+        }
         if request.httpMethod == "DELETE" {
-            Self.state.withLock {
-                $0.installations.append(installation)
-                $0.stops += 1
-            }
+            Self.state.withLock { $0.stops += 1 }
             return answer(200, #"{"outcome":"stopped"}"#)
         }
         guard path.hasSuffix("/progress"), let sequence = body["sequence"] as? Int, let position = body["position"] as? Double else {
@@ -273,7 +346,6 @@ private final class SequencedSiloStub: URLProtocol {
         }
         let report = Report(host: request.url?.host ?? "", sequence: sequence, position: position)
         let outcome = Self.state.withLock { server -> String? in
-            server.installations.append(installation)
             if server.holdsNext {
                 server.holdsNext = false
                 server.held = report
