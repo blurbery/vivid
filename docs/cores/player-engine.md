@@ -421,7 +421,7 @@ Everything else waits during a hold:
   Play/Pause during a selection or a hold-to-seek session is the viewer's own Play, so it ends the hold and plays from the chosen time.
 - The sleep timer is separate: it pauses and cancels autoplay as before, and never ends a hold.
 
-None of this is sent to a Prism group; see [Keeping in step](../playback/README.md#keeping-in-step).
+Holding and waiting aren't sent to a Prism group, though a chosen time played with Play/Pause sends it the seek and at most one Play; see [Keeping in step](../playback/README.md#keeping-in-step).
 While the group is playing, its Play and position aren't applied to a held device on the same title, and drift correction leaves the device alone.
 The group's Play is checked against the hold again as it is carried out, and a Play refused for a hold is never sent to the group.
 The group's new title, a renewal and any reload a seek causes open paused on a held device, and the hold stays.
