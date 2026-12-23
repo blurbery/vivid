@@ -21,6 +21,8 @@ struct PlayerView: View {
     /// and transcodes start at the same place.
     let startFromBeginning: Bool
     let resumePositionOverride: Double?
+    /// A Home card's position, for an item fetched without progress.
+    let cardPosition: Double?
     let prefersLastUsedVersion: Bool
     let movieLimit: MoviePlaybackLimit?
     /// Set to play a finished download offline. Loading then goes through
@@ -70,6 +72,7 @@ struct PlayerView: View {
         preferredSubtitleTrackIndex: Int? = nil,
         startFromBeginning: Bool = false,
         resumePositionOverride: Double? = nil,
+        cardPosition: Double? = nil,
         prefersLastUsedVersion: Bool = false,
         movieLimit: MoviePlaybackLimit? = nil,
         offlineDownloadId: String? = nil,
@@ -88,6 +91,7 @@ struct PlayerView: View {
         self.preferredSubtitleTrackIndex = preferredSubtitleTrackIndex
         self.startFromBeginning = startFromBeginning
         self.resumePositionOverride = resumePositionOverride
+        self.cardPosition = cardPosition
         self.prefersLastUsedVersion = prefersLastUsedVersion
         self.movieLimit = movieLimit
         self.offlineDownloadId = offlineDownloadId
@@ -117,6 +121,7 @@ struct PlayerView: View {
             orientation.setDuoTabletop(tabletop != nil)
         }
         .mobilePlayerKeyboardShortcuts(player, onClose: closePlayer)
+        .modifier(MobilePlayerVoiceOver(viewModel: player, onClose: closePlayer))
         #endif
         #if os(tvOS)
         // The remote's Play/Pause button always works, and on Next Up it
@@ -199,6 +204,7 @@ struct PlayerView: View {
                 PlaybackFailurePanel(error: error, onRetry: player.retry, onBack: closePlayer)
             } else {
                 #if os(iOS)
+                MobilePlayerVoiceOverSurface(viewModel: player, isHalfFolded: duoTabletop != nil)
                 // Next Up has its own X beside Play Now. This one only covers
                 // the wait for the next episode's first picture, when neither
                 // Next Up nor the controls are on screen.

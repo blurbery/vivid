@@ -207,9 +207,14 @@ struct TVSeriesDetailPage: View {
                 Task { _ = await actions.setEpisodeWatched(target.contentId, !played) }
             }
         }
-        if let season = viewModel.selectedSeason {
-            TVDetailMoreMenuRows.seasonWatched(isWatched: season.userData?.played ?? false) {
-                Task { await viewModel.toggleSelectedSeasonWatched() }
+        if let season = TVDetailPlaybackRules.watchedMenuSeason(
+            playTarget: playTarget, seasons: viewModel.seasons, selected: viewModel.selectedSeason
+        ) {
+            // The season and its new state are fixed here, so a reload while
+            // the menu is open can't aim the press at another season.
+            let played = season.userData?.played ?? false
+            TVDetailMoreMenuRows.seasonWatched(isWatched: played) {
+                Task { _ = await viewModel.setSeasonWatched(contentId: season.contentId, played: !played) }
             }
         }
         TVDetailMoreMenuRows.seriesWatched(isWatched: viewModel.isWatched, action: actions.toggleWatched)

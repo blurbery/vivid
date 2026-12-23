@@ -53,6 +53,9 @@ enum PlayerPresentationRestoration {
     /// nothing else keeps it alive.
     private static var staged: StagedAdoption?
 
+    /// The presentation the latest restore wrote.
+    private(set) static var reopenedID: UUID?
+
     static func recordPresentation(_ payload: AppRouter.PlayerPresentation, from router: AppRouter) {
         presenter = router
         fallbackPresenter = router.appRouter ?? router
@@ -79,15 +82,26 @@ enum PlayerPresentationRestoration {
     /// Shows the full-screen player again for a view model AVKit is
     /// restoring. `false` means there's nowhere to show it, and the caller
     /// must end the session rather than let it play with no screen.
-    static func reopen(_ viewModel: PlayerViewModel) -> Bool {
-        guard let router = liveRouter, let payload = recordedPayload else {
+    ///
+    /// While Who's watching shows, only a video allowed to carry on past it
+    /// comes back, over it and through the app's own router: the page the
+    /// player was opened from is gone or going.
+    static func reopen(_ viewModel: PlayerViewModel, accounts: TVSavedAccountStore? = nil) -> Bool {
+        let accounts = accounts ?? TVSavedAccountStore.shared
+        let isOverSelector = accounts.showsSelector
+        if isOverSelector, !accounts.selectorKeepsVideo {
+            log.info("PiP restore refused behind the profile selector")
+            return false
+        }
+        guard let router = isOverSelector ? fallbackPresenter : liveRouter, let payload = recordedPayload else {
             log.error("No player presentation owner available for a PiP restore")
             return false
         }
         // The player closed for PiP cleared the router's slot, so anything in
         // it now is a newer Play that hasn't bound yet. It wins: taking its
         // slot would answer AVKit for the old title and drop the new one.
-        guard router.presentedPlayer == nil else {
+        // Its own payload can still be there while its cover goes with the shell.
+        guard router.presentedPlayer == nil || (isOverSelector && router.presentedPlayer?.id == payload.id) else {
             log.info("PiP restore found a newer player request; ending the PiP session")
             return false
         }
@@ -101,7 +115,8 @@ enum PlayerPresentationRestoration {
         )
         // The detail the player came from may have closed during PiP. Return
         // above whatever detail is showing now, never a sheet that's gone.
-        presentation.detailPresentationID = router.presentedItemDetail?.id
+        presentation.detailPresentationID = isOverSelector ? nil : router.presentedItemDetail?.id
+        reopenedID = presentation.id
         // No slide up. AVKit holds its window until the cover reports it's on
         // screen and only then flies the video back into it, so an animated
         // presentation would run first and the window's flight after it. An
@@ -156,6 +171,7 @@ extension AppRouter.PlayerPresentation {
             subtitleTrackIndex: subtitleTrackIndex,
             startFromBeginning: startFromBeginning,
             resumePosition: resumePosition,
+            cardPosition: cardPosition,
             prefersLastUsedVersion: prefersLastUsedVersion,
             movieLimit: movieLimit,
             returnToContentId: returnToContentId,

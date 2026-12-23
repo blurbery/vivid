@@ -349,6 +349,9 @@ extension PlayerViewModel {
             incomingHandoff?.clock = HandoffPlaybackClock(startedAt: ProcessInfo.processInfo.systemUptime)
         }
         hasStartedPlayback = true
+        // From here the title has a real position, so an old Home card's
+        // must not come back with a later reload.
+        if lastLoadRequest?.cardPosition != nil { lastLoadRequest?.cardPosition = nil }
         // The Song panel's wait message ends here.
         songIdentification.loadDidStart()
         // Preview sheets are asked for only now, so they never share the
@@ -398,7 +401,13 @@ extension PlayerViewModel {
             "[CMP-SUB] file loaded engine=VividEngine route=\(self.activeRouteLabel, privacy: .public) tracks=\(self.subtitleTracks.count, privacy: .public)"
         )
         hideControlsTask?.cancel()
-        setControlsVisible(false, cause: .fileLoaded)
+        #if os(iOS)
+        // Controls shown with VoiceOver while the title opened stay up.
+        let keepsControls = showControls && voiceOverHoldsControls && isVoiceOverRunning()
+        #else
+        let keepsControls = false
+        #endif
+        if !keepsControls { setControlsVisible(false, cause: .fileLoaded) }
         nowPlaying.update(
             title: title,
             duration: duration,

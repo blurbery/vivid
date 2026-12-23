@@ -14,14 +14,20 @@ extension HTTPClient {
     /// the pass finishes. The registry calls this before retargeting
     /// `TokenStore`, so an old server's answer can't land in the new server's
     /// slot. Passes queue behind each other, and the caller waits for its own.
-    func cancelInFlightRequests() async {
+    ///
+    /// `keepingSiloPlaybackSessions` is only for a move to another address of
+    /// the same server, with the same account and profile: a stream reopened
+    /// there keeps its session, whose progress must go on counting up. The
+    /// installation is still read again at the new address. Every other
+    /// caller may be changing the identity, so the counts go.
+    func cancelInFlightRequests(keepingSiloPlaybackSessions: Bool = false) async {
         requestDispatchRevision &+= 1
         let previous = cancellationTail?.task
         let flightID = UUID()
         let task = Task { [weak self] in
             await previous?.value
             guard let self else { return }
-            await self.performCancellationPass()
+            await self.performCancellationPass(keepingSiloPlaybackSessions: keepingSiloPlaybackSessions)
         }
         cancellationTail = CancellationFlight(id: flightID, task: task)
         await task.value
@@ -132,10 +138,14 @@ extension HTTPClient {
         for waiter in waiters { waiter.continuation.resume(returning: true) }
     }
 
-    private func performCancellationPass() async {
+    private func performCancellationPass(keepingSiloPlaybackSessions: Bool) async {
         siloCatalogWindows.removeAll()
         siloPlaybackInstallations.removeAll()
-        siloPlaybackSessions.removeAll()
+        if keepingSiloPlaybackSessions {
+            for id in siloPlaybackSessions.keys { siloPlaybackSessions[id]?.installation = nil }
+        } else {
+            siloPlaybackSessions.removeAll()
+        }
         if let cancellationPassBarrier { await cancellationPassBarrier() }
         inFlightRefreshes.values.forEach { $0.task.cancel() }
         inFlightRefreshes.removeAll()

@@ -801,6 +801,11 @@ The season page can show those choices from the episode's cached playback respon
 
 Play on a series or season page opens the file the page shows, such as the one a part-watched episode was last played on.
 After playback, the series Play button skips episodes with an empty file list.
+The series page also stays on the season it was showing and reads each season that played again, so Resume starts from the new saved position.
+An unfinished episode shows the position the player closed at straight away, until the server's answer replaces it.
+A read never replaces a change made on the page after it started, or a later read.
+An episode marked unwatched after it finished isn't marked watched again by the refresh.
+An unfinished rewatch moves the position and leaves the episode watched.
 It accepts a listed file even before the air date and checks the date only when the server omits the file list.
 On series and season pages, Resume, the progress bar and Start Over use the same position as playback, past 30 seconds and with more than five seconds left when the duration is known.
 Continue Watching carries the exact season and episode into the detail route.
@@ -913,6 +918,8 @@ Their text is sized for the couch too: cast names are 24 points with 21-point ro
 
 The season selector's menu ends with Mark Season Watched or Unwatched for the shown season.
 The series More menu has Shuffle after Start Over, and orders watched actions as Episode, Season, then Series, targeting the Play/Resume episode.
+Its season action changes that episode's season even while another season is selected; with no Play target it changes the selected season.
+Saving a favourite, watchlist or watched change reloads the page without changing its season.
 The main series Play button retains its initial resume/next episode while browsing other episodes or seasons; explicitly playing a card and playback completion can update that target.
 Profile arrangement suppresses the large native button highlight and uses a ring around the selected avatar.
 The owner confirmed these refinements on the device.

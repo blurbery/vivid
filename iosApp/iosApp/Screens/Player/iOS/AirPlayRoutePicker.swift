@@ -13,13 +13,17 @@ import SwiftUI
 /// controls up the way an open popover does.
 struct AirPlayRoutePicker: UIViewRepresentable {
     let onPresentingRoutes: (Bool) -> Void
+    /// VoiceOver's escape gesture on the button; returns whether it was
+    /// used. SwiftUI's own escape action doesn't reach a UIKit view.
+    let onEscape: () -> Bool
 
     func makeCoordinator() -> RouteSheetTracker {
         RouteSheetTracker(report: onPresentingRoutes)
     }
 
-    func makeUIView(context: Context) -> AVRoutePickerView {
-        let button = AVRoutePickerView()
+    func makeUIView(context: Context) -> RouteButton {
+        let button = RouteButton()
+        button.onEscape = onEscape
         button.tintColor = .white
         button.activeTintColor = .white
         button.prioritizesVideoDevices = true
@@ -29,17 +33,26 @@ struct AirPlayRoutePicker: UIViewRepresentable {
         return button
     }
 
-    func updateUIView(_ uiView: AVRoutePickerView, context: Context) {
+    func updateUIView(_ uiView: RouteButton, context: Context) {
         // Each new view value brings its own closure; keep the tracker on the
         // latest one.
         context.coordinator.report = onPresentingRoutes
+        uiView.onEscape = onEscape
     }
 
-    static func dismantleUIView(_ uiView: AVRoutePickerView, coordinator: RouteSheetTracker) {
+    static func dismantleUIView(_ uiView: RouteButton, coordinator: RouteSheetTracker) {
         uiView.delegate = nil
         // The sheet's "did end" never comes if the button is removed while
         // it's open, so let go of the controls here.
         coordinator.sheetClosed()
+    }
+
+    final class RouteButton: AVRoutePickerView {
+        var onEscape: (() -> Bool)?
+
+        override func accessibilityPerformEscape() -> Bool {
+            onEscape?() ?? false
+        }
     }
 
     /// Reports the route sheet opening and closing once each. SwiftUI owns

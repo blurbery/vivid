@@ -108,6 +108,8 @@ extension PlayerViewModel: PrismPlaybackTarget {
             request = last.resumingInPlace()
             request.preferredAudioTrackIndex = resolvedAudioTrackIndexForResume()
         }
+        // The group's position is the start now.
+        request.startIntent = nil
         beginFreshLoad(
             request: request,
             progressPosition: currentTime,
@@ -163,6 +165,7 @@ extension PlayerViewModel: PrismPlaybackTarget {
         )
         request.movieLimit = featureLimit
         if sameItem {
+            request.cardPosition = lastLoadRequest?.cardPosition
             // Another version of the same title keeps this viewing's quality
             // and cap, and an automatic subtitle stays automatic, as a
             // quality change does.

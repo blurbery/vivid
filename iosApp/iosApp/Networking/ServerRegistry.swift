@@ -957,7 +957,8 @@ final class ServerRegistry {
     /// Uses `address`, one of the server's own, for it from now on. For the
     /// active server the change happens inside an identity transition, so a
     /// request started on one address never finishes against the other;
-    /// caches stay, because it's the same server. False when the address
+    /// caches and Silo's playback progress counts stay, because it's the
+    /// same server, account and profile. False when the address
     /// isn't the server's, the server stopped being active meanwhile or the
     /// transition couldn't be taken.
     ///
@@ -985,7 +986,7 @@ final class ServerRegistry {
             await HTTPClient.shared.endIdentityTransition(lease)
             return false
         }
-        await HTTPClient.shared.cancelInFlightRequests()
+        await HTTPClient.shared.cancelInFlightRequests(keepingSiloPlaybackSessions: true)
         // And again after cancelling: another device may have removed the
         // address, or another check moved requests, meanwhile.
         guard id == activeServerId, savedAddress(match, forServerID: id) == match, stillExpected() else {

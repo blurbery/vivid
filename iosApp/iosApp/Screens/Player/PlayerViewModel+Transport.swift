@@ -25,12 +25,16 @@ extension PlayerViewModel {
             }
         }
         Self.logger.info("Retrying playback for contentId=\(last.contentId, privacy: .public)")
-        // A load that never opened is repeated as it was. Once the item has
-        // played, it resumes where it stopped (a Play from Beginning would
-        // ignore `currentTime`) with the audio that was playing, which may be
-        // a track switched to since.
+        // An item that never played starts again as the viewer asked, whatever
+        // Silo's plan or a recovery made of the load since: until then,
+        // `currentTime` can be zero or the outgoing item's. Once it has, it resumes where it stopped (a
+        // Play from Beginning would ignore `currentTime`) with the audio that
+        // was playing, which may be a track switched to since.
+        let resumesInPlace = hasStartedPlayback && !retryingQueueStart
+        let intent = last.startIntent ?? .init(startFromBeginning: last.startFromBeginning)
         var request = last
-        if hasStartedPlayback && !retryingQueueStart {
+        request.startFromBeginning = intent.startFromBeginning
+        if resumesInPlace {
             request = last.resumingInPlace()
             request.preferredAudioTrackIndex = resolvedAudioTrackIndexForResume()
             request.audioRestoredFromPlayback = request.preferredAudioTrackIndex != nil
@@ -38,15 +42,16 @@ extension PlayerViewModel {
         beginFreshLoad(
             request: request,
             progressPosition: currentTime,
-            // A failed queue lookup can leave the outgoing item's clock
-            // on screen. The queued item has its own resume position.
-            resumePositionOverride: retryingQueueStart ? nil : currentTime,
-            allowNearEndResume: !retryingQueueStart,
+            resumePositionOverride: resumesInPlace ? currentTime : intent.resumePosition,
+            allowNearEndResume: resumesInPlace || intent.allowsNearEndResume,
             startOrigin: .viewer(VividPlaybackHold.shared.viewerStamp())
         )
     }
 
     func togglePlayPause(revealedBy cause: PlayerControlsCause = .control) {
+        #if os(tvOS)
+        if playFromChosenTime() { return }
+        #endif
         // The engine's pause callback is the only writer of `isPlaying`, so
         // the controls can't drift from the real state on an error path.
         if isPlaying {

@@ -56423,7 +56423,7 @@
       }
     },
     "Playback recovery failed" : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {

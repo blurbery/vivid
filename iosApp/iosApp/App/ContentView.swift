@@ -49,9 +49,7 @@ struct ContentView: View {
                 model.episodeAlertsSessionChanged()
                 model.openPendingDeepLink()
             }
-            .onChange(of: TVSavedAccountStore.shared.showsSelector) { _, shown in
-                if shown { AvailabilityNotifications.shared.pause() }
-            }
+            .modifier(PendingSelectionModifier())
             .onChange(of: RequestAlertScanner.sourceID) { _, _ in
                 guard router.authState == .authenticated, !RequestAlertScanner.sourcePending,
                       EpisodeAirNotifications.shared.requestsEnabled else { return }
@@ -245,6 +243,7 @@ struct ContentView: View {
             }
         } else if isPastSetup, TVSavedAccountStore.shared.showsSelector {
             PhoneSavedProfilesScreen()
+                .modifier(PlayerOverSelectorModifier(router: router))
         } else {
             switch router.authState {
             case .loading:
@@ -263,6 +262,9 @@ struct ContentView: View {
             case .authenticated:
                 MainTabView(router: router)
                     .modifier(ProfileSwitchDestinationOpener(router: router))
+                    // Under the player Who's watching waits for. The shell
+                    // stays, because it presents that player.
+                    .opacity(TVSavedAccountStore.shared.selectorWaitsForVideo ? 0 : 1)
             }
         }
     }

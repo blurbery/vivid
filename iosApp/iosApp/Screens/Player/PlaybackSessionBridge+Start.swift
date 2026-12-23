@@ -230,7 +230,8 @@ extension PlaybackSessionBridge {
         )
         let startAt = resolvedStartPosition(
             request, storedPosition: detail.userData?.positionSeconds,
-            storedDuration: detail.userData?.durationSeconds, selectedDuration: version.duration
+            storedDuration: detail.userData?.durationSeconds, selectedDuration: version.duration,
+            carriesProgress: metadata.carriesProgress
         )
         // Not for a preparation, which names neither the item nor its file.
         if attempt != nil {
@@ -435,14 +436,20 @@ extension PlaybackSessionBridge {
     /// hints, a resume point in the last five seconds starts again from 0,
     /// unless `allowNearEndResume` is set, in which case a point at or past
     /// the end is moved just inside it.
+    ///
+    /// A Home card's position counts only when the item came without
+    /// progress. Home can be older than the server, whose answer also covers
+    /// a finished title or one put back to the start.
     func resolvedStartPosition(
-        _ request: StartRequest, storedPosition: Double?, storedDuration: Double?, selectedDuration: Double?
+        _ request: StartRequest, storedPosition: Double?, storedDuration: Double?, selectedDuration: Double?,
+        carriesProgress: Bool = true
     ) -> Double? {
         // resolveStart already validated the exact edition and its duration.
         // The stored duration may describe a different, shorter cut.
         if let transfer = request.handoff { return transfer.position }
         if request.startFromBeginning { return 0 }
         guard let wanted = Self.usableResumePosition(request.resumePosition)
+            ?? (carriesProgress ? nil : Self.usableResumePosition(request.cardPosition))
             ?? Self.usableResumePosition(storedPosition) else { return nil }
         let hints = [storedDuration, selectedDuration]
         guard let length = hints.compactMap({ $0 }).filter({ $0.isFinite && $0 > 0 }).min() else {

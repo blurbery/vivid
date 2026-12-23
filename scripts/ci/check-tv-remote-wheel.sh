@@ -1,7 +1,7 @@
 #!/bin/bash
 # Checks the Siri Remote timeline maths the Apple TV scrubber uses: the swipe
-# deadzone and distance, the Left and Right steps and the hold-to-seek rate
-# ladder. The script keeps its old name, but circular "wheel" seeking was
+# deadzone and distance, the Left and Right steps, counting each click once and
+# the hold-to-seek rate ladder. The script keeps its old name, but circular "wheel" seeking was
 # removed so it wouldn't compete with horizontal swipes (see
 # docs/playback/README.md); swipes are what it tests now.
 set -euo pipefail
@@ -58,6 +58,76 @@ precondition(TVTimelineScrubMath.fraction(of: 900, duration: 0) == 0, "No durati
 precondition(TVTimelineScrubMath.fraction(of: 4000, duration: 3600) == 1, "Progress stops at the end")
 precondition(TVTimelineScrubMath.fraction(of: -5, duration: 3600) == 0, "Progress stops at the start")
 
+// Clicks: what the remote does and what the timeline hears, in order, and how
+// far the preview moves in all. `down` can be heard later than it happened.
+enum Remote {
+    case down(Int, Double), up(Int, Double), cancel(Int), hold
+    case tap(Int, Double), move(Int, Double)
+}
+func clicks(_ events: [Remote]) -> Double {
+    var filter = TVArrowClickFilter()
+    var moved = 0.0
+    func hear(_ report: TVArrowClickFilter.Report, _ sign: Int, _ time: Double) {
+        guard filter.counts(report, sign: sign, at: 100 + time) else { return }
+        moved += sign < 0 ? -TVTimelineScrubMath.backwardStep : TVTimelineScrubMath.forwardStep
+    }
+    for event in events {
+        switch event {
+        case .down(let sign, let time):
+            if filter.pressBegan(sign: sign, at: 100 + time) {
+                moved += sign < 0 ? -TVTimelineScrubMath.backwardStep : TVTimelineScrubMath.forwardStep
+            }
+        case .up(let sign, let time): filter.pressEnded(sign: sign, at: 100 + time)
+        case .cancel(let sign): filter.pressCancelled(sign: sign)
+        case .hold: filter = TVArrowClickFilter()
+        case .tap(let sign, let time): hear(.tap, sign, time)
+        case .move(let sign, let time): hear(.move, sign, time)
+        }
+    }
+    return moved
+}
+// One press, 0.1 s long, by how it is heard.
+func both(_ s: Int, _ t: Double) -> [Remote] { [.down(s, t), .move(s, t), .up(s, t + 0.1), .tap(s, t + 0.1)] }
+func tapOnly(_ s: Int, _ t: Double) -> [Remote] { [.down(s, t), .up(s, t + 0.1), .tap(s, t + 0.1)] }
+func moveOnly(_ s: Int, _ t: Double) -> [Remote] { [.down(s, t), .move(s, t), .up(s, t + 0.1)] }
+func moveLast(_ s: Int, _ t: Double) -> [Remote] { tapOnly(s, t) + [.move(s, t + 0.11)] }
+
+for click in [both, tapOnly, moveOnly, moveLast] {
+    precondition(clicks(click(1, 0)) == 30, "One Right click moves 30 seconds, not 60")
+    precondition(clicks(click(-1, 0)) == -10, "One Left click moves 10 seconds, not 20")
+}
+// Every order of delivery, for three quick clicks each way.
+let ways = [both, tapOnly, moveOnly, moveLast]
+for a in ways { for b in ways { for c in ways {
+    precondition(clicks(a(1, 0) + b(1, 0.15) + c(1, 0.3)) == 90, "Three quick clicks count three times, however each is heard")
+    precondition(clicks(a(1, 0) + b(-1, 0.15) + c(1, 0.3)) == 50, "Right, Left, Right counts three times, however each is heard")
+} } }
+precondition(clicks(moveOnly(1, 0) + tapOnly(1, 0.25)) == 60, "Two clicks 250 ms apart through different handlers both count")
+// Delayed reports.
+precondition(clicks([.down(1, 0), .move(1, 0), .up(1, 0.5), .tap(1, 0.5)]) == 30, "Reports 500 ms apart are still one click")
+precondition(clicks(tapOnly(1, 0) + [.move(1, 0.6)]) == 30, "A move 500 ms after release doesn't count again")
+precondition(clicks([.move(1, 0.001), .down(1, 0), .up(1, 0.1), .tap(1, 0.1)]) == 30, "A move heard just before its own press is still one click")
+// A press whose move is heard before its button, after a click heard as a tap.
+for ending in [[Remote.up(1, 0.3)], [.up(1, 0.3), .tap(1, 0.3)], [.move(1, 0.22), .up(1, 0.3), .tap(1, 0.3)]] {
+    precondition(clicks(tapOnly(1, 0) + [.move(1, 0.201), .down(1, 0.2)] + ending) == 60, "A move heard before its button still counts after a tap")
+}
+precondition(clicks(tapOnly(1, 0) + [.move(1, 0.15), .down(1, 0.2), .up(1, 0.3), .tap(1, 0.3)]) == 60, "A late move from before the button went down isn't reclaimed")
+precondition(clicks(tapOnly(1, 0) + [.down(1, 0.2), .move(1, 0.21), .up(1, 0.3), .tap(1, 0.3)]) == 60, "A late move during the next click doesn't swallow it")
+precondition(clicks(tapOnly(1, 0) + [.down(1, 0.2), .move(1, 0.21), .move(1, 0.22), .up(1, 0.3), .tap(1, 0.3)]) == 60, "Nor does it add to it")
+precondition(clicks(tapOnly(1, 0) + tapOnly(1, 0.15) + [.move(1, 0.4), .move(1, 0.41)]) == 60, "Two late moves for two clicks add nothing")
+precondition(clicks(tapOnly(1, 0) + [.down(1, 0.2), .up(1, 0.3), .move(1, 0.35)]) == 60, "A click heard only by a late move still counts")
+precondition(clicks(tapOnly(1, 0) + [.down(-1, 0.2), .move(1, 0.21), .up(-1, 0.3), .tap(-1, 0.3)]) == 20, "A late Right move during a Left click counts for neither")
+// No press behind the move, as from a swipe.
+precondition(clicks((0..<6).map { .move(1, Double($0) * 0.08) }) == 180, "Moves with no press all count")
+precondition(clicks([.move(1, 0)] + tapOnly(1, 0.05)) == 60, "A click after a move that came before its press counts too")
+precondition(clicks(tapOnly(1, 0) + [.move(1, 0.8)]) == 60, "A move long after a click is its own")
+precondition(clicks(both(1, 0) + [.move(1, 0.2)]) == 60, "A click that has had its move doesn't claim another")
+// Holds, cancelled presses and lost releases.
+precondition(clicks([.down(1, 0), .move(1, 0), .hold, .up(1, 1)] + tapOnly(1, 1.1)) == 60, "A hold keeps its first step, and the next click counts")
+precondition(clicks([.down(1, 0), .hold, .up(1, 1), .move(1, 1.1)]) == 30, "A hold leaves nothing to swallow a later move")
+precondition(clicks([.down(1, 0), .move(1, 0), .cancel(1)] + tapOnly(1, 0.1)) == 60, "A cancelled press leaves the next click alone")
+precondition(clicks([.down(1, 0), .move(1, 0)] + tapOnly(1, 0.3)) == 60, "A press whose release was lost leaves the next click alone")
+
 // Hold to seek
 precondition(TVTimelineScrubMath.autoSeekBaseStep == 2, "Each 100 ms tick seeks 2 seconds times the rate")
 precondition(TVTimelineScrubMath.autoSeekRate(from: 1, delta: 1) == 2, "Right speeds up a forward seek")
@@ -113,7 +183,7 @@ for rate in -40...40 {
         precondition(TVTimelineScrubMath.autoSeekRate(from: rate, delta: delta) == previousRate(rate, delta), "Rate ladder changed")
     }
 }
-print("Remote timeline checks passed: swipe deadzone and distance, clamping, steps, the rate ladder, and agreement with the previous maths.")
+print("Remote timeline checks passed: swipe deadzone and distance, clamping, steps, clicks counted once, the rate ladder, and agreement with the previous maths.")
 SWIFT
 } > "$wheel_tmp/check.swift"
 xcrun swiftc "$wheel_tmp/check.swift" -o "$wheel_tmp/check"

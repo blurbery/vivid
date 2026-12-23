@@ -243,6 +243,10 @@ final class VividPlaybackController {
     /// and muted, the transport drives the receiver's player, and the
     /// engine's playback signals are held back.
     private let airPlayVideo = AirPlayVideoHandOff()
+    /// The load that leaving the app paused while a receiver was still being
+    /// tried. Its play intent is only the receiver's, so it goes if the try
+    /// ends without one.
+    private var loadPausedDuringReceiverTry: LoadEpoch?
     private var handOffPolicy = AirPlayHandOffPolicy()
     private var handOffEngaged = false
     // Keep the policy until the viewer leaves the end screen, but ignore
@@ -474,6 +478,7 @@ final class VividPlaybackController {
         if case .viewer = playOrigin { viewerPlayCount &+= 1 }
         endHold(by: cause)
         #if os(iOS)
+        loadPausedDuringReceiverTry = nil
         if handOffEngaged {
             _ = startTransportIntent()
             // A receiver a hold paused asks for the session back too.
@@ -562,6 +567,9 @@ final class VividPlaybackController {
 
     func pause() {
         playOrigin = nil
+        #if os(iOS)
+        loadPausedDuringReceiverTry = nil
+        #endif
         _ = startTransportIntent()
         #if os(iOS)
         if handOffEngaged {
@@ -654,6 +662,18 @@ final class VividPlaybackController {
         if handOffEngaged { return airPlayVideo.isPaused }
         #endif
         return engine.state != .playing
+    }
+
+    /// Whether playback is wanted now, for a count or skip that a pause puts
+    /// off. This is the play intent, as buffering isn't a pause, except once
+    /// an AirPlay receiver has started the title: its own remote pauses and
+    /// plays without changing the intent, so the receiver answers.
+    var isPlaybackWanted: Bool {
+        #if os(iOS)
+        if handOffEngaged, let playing = airPlayVideo.receiverIsPlaying { return playing }
+        if isPausedDuringReceiverTry { return false }
+        #endif
+        return shouldPlayWhenReady
     }
 
     /// Whether a seek is still landing, on whichever player has the title.
@@ -1128,8 +1148,22 @@ final class VividPlaybackController {
     /// the play intent follows them, a Play still waiting can't win over the
     /// window's Pause, and the window's Play ends a hold, asks for the audio
     /// session and plays at the speed last asked for.
+    ///
+    /// Leaving the app with Background Playback off pauses through here too.
+    /// While an AirPlay receiver is still being tried, that pause is only
+    /// Lucid's: the receiver starts playing, as the viewer asked. There's no
+    /// Picture in Picture window then, so its Pause can't be mistaken for it.
     private func windowTransportRequested(playing: Bool) {
-        if playing { play(endingHoldBy: "window_play") } else { pause() }
+        if playing {
+            play(endingHoldBy: "window_play")
+        } else if airPlayHandOffOwnsOutputRoute, !isAirPlayHandOffEngaged, !engine.pictureInPictureActive {
+            #if os(iOS)
+            loadPausedDuringReceiverTry = activeLoadEpoch
+            #endif
+            engine.pause()
+        } else {
+            pause()
+        }
     }
 
     #if os(iOS) || os(tvOS)
@@ -1458,11 +1492,26 @@ final class VividPlaybackController {
 
     @discardableResult
     private func handleHandOff(_ event: AirPlayHandOffPolicy.Event) -> [AirPlayHandOffPolicy.Effect] {
+        // The receiver has the title now, so the pause is over.
+        if case .playbackStarted = event { loadPausedDuringReceiverTry = nil }
         let effects = handOffPolicy.handle(event)
         guard !effects.isEmpty else { return effects }
         for effect in effects { applyHandOff(effect) }
         updateExternalPlaybackStatus()
+        if !handOffEngaged, !handOffPolicy.ownsOutputRoute, isPausedDuringReceiverTry { pause() }
         return effects
+    }
+
+    private var isPausedDuringReceiverTry: Bool {
+        loadPausedDuringReceiverTry != nil && loadPausedDuringReceiverTry == activeLoadEpoch
+    }
+
+    /// No receiver took the title, so Lucid takes it back paused, as leaving
+    /// the app left it.
+    private func keepPauseFromReceiverTry() {
+        guard isPausedDuringReceiverTry else { return }
+        loadPausedDuringReceiverTry = nil
+        playOrigin = nil
     }
 
     private func applyHandOff(_ effect: AirPlayHandOffPolicy.Effect) {
@@ -1497,12 +1546,14 @@ final class VividPlaybackController {
                 handleHandOff(.restartRequested(position: position))
             }
         case .resumeLucid(let position):
+            keepPauseFromReceiverTry()
             onControllerEvent?(.airPlayHandOff(.resumeLucid(at: position)))
         case .resumeLucidInPlace:
             // Lucid never lost its session: it plays on where it paused, as
             // the viewer last asked, unless a hold is in place. Paused, the
             // engine's own state goes out again, since its pause was held
             // back while engaged.
+            keepPauseFromReceiverTry()
             if shouldPlayWhenReady, play(origin: .automatic) {
                 // Playing on.
             } else {
@@ -1569,8 +1620,27 @@ final class VividPlaybackController {
     }
 
     #if DEBUG
+    /// A receiver route is being tried and nothing has been handed over yet.
+    func debugTryAirPlayReceiver() {
+        _ = handOffPolicy.handle(.airPlayRouteAppeared(route: "test"))
+    }
+
+    func debugEndAirPlayReceiverTry() { handleHandOff(.probeTimedOut) }
+
+    /// The stream was ready and Lucid gave way, then the server refused it.
+    func debugRefuseAirPlayReceiverStream(at position: Double) {
+        _ = handOffPolicy.handle(.probeExternalActive)
+        _ = handOffPolicy.handle(.streamReady(request: 1, position: position))
+        engageHandOff()
+        handleHandOff(.commitFinished(request: 1, result: .refused))
+    }
+
     func debugAirPlayVideoSignal(_ signal: AirPlayVideoHandOff.Signal) {
         airPlayVideoSignal(signal)
+    }
+
+    func debugSetAirPlayReceiverStatus(_ status: AVPlayer.TimeControlStatus?) {
+        airPlayVideo.debugReceiverStatus = status
     }
     #endif
 

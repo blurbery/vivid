@@ -211,6 +211,9 @@ final class PictureInPictureCoordinator {
         }
     }
 
+    /// The player whose video is in the window, or about to be.
+    var engagedOwner: AnyObject? { isEngaged ? owner : nil }
+
     func ownsEngagedSession(_ owner: AnyObject) -> Bool {
         self.owner === owner && isEngaged
     }

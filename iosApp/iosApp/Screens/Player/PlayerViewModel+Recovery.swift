@@ -26,15 +26,15 @@ import OSLog
 ///    has the session.
 ///
 /// A failure nothing can recover ends on the Retry screen through
-/// `finalizeTerminalPlaybackError`; a recovery load that fails shows a notice
-/// instead. A replan Silo answers with a session it ended for good (its
-/// paused timeout or an administrator) isn't recovered at all: the player
-/// leaves through `leaveServerEndedSession` (in `+SessionEnd`).
+/// `finalizeTerminalPlaybackError`, a failed recovery load included. A replan
+/// Silo answers with a session it ended for good (its paused timeout or an
+/// administrator) isn't recovered at all: the player leaves through
+/// `leaveServerEndedSession` (in `+SessionEnd`).
 extension PlayerViewModel {
     // MARK: Entry point
 
     func handlePlaybackError(_ message: String, failure: PlaybackErrorInfo? = nil) {
-        let redacted = MediaLogRedactor.sanitize(message)
+        let redacted = PlaybackFailureText.logText(message)
         Self.logger.error("Player error: \(redacted, privacy: .public)")
         if hasReachedEndOfFile {
             Self.logger.info("Ignoring playback error after EOF: \(redacted, privacy: .public)")
@@ -957,7 +957,7 @@ extension PlayerViewModel {
                     self.pendingProtocolV3SeekReanchorPosition = target
                 }
                 guard !Task.isCancelled, !self.isDisposed else { return }
-                Self.logger.error("Protocol V3 replan failed: \(MediaLogRedactor.sanitize(error), privacy: .public)")
+                Self.logger.error("Protocol V3 replan failed: \(PlaybackFailureText.logReason(error), privacy: .public)")
                 if let end = PlaybackSessionBridge.playbackSessionEnd(error) {
                     // Silo ended the session for good: no fallback route and
                     // no new session, whatever this replan was for.
@@ -975,9 +975,9 @@ extension PlayerViewModel {
                     nextRoute = (position, failureFallback.classification, failureFallback.message)
                     return
                 }
+                let (failureMessage, shown) = PlaybackFailureText.describe(error)
                 self.finalizeTerminalPlaybackError(
-                    error.localizedDescription,
-                    terminalReason: (error as? PlaybackV3TerminalFailure)?.reason
+                    failureMessage, terminalReason: (error as? PlaybackV3TerminalFailure)?.reason, shown: shown
                 )
             }
         }
@@ -1166,11 +1166,14 @@ extension PlayerViewModel {
 
         @MainActor
         func apply(to player: PlayerViewModel) {
+            let startIntent = player.lastLoadRequest?.startIntent
             player.activePlaybackSessionId = sessionID
             player.currentWatchDetail = detail
             player.currentSelectedVersion = version
             player.activePreparedProtocolV3 = plan
             player.lastLoadRequest = request
+            // The title may have started while the replan ran.
+            if player.hasStartedPlayback { player.lastLoadRequest?.cardPosition = nil }
             player.pendingAudioFfIndex = audioIndex
             player.pendingSubtitleFfIndex = subtitleIndex
             player.pendingSidecarSubtitleTrackId = sidecarTrack
@@ -1183,6 +1186,8 @@ extension PlayerViewModel {
             player.resolvedServerUrl = serverURL
             player.prefsForCurrentItem = prefs
             player.prefsResolvedForCurrentItem = prefsResolved
+            // A seek made while the replan ran is still the viewer's choice.
+            player.lastLoadRequest?.startIntent = startIntent
         }
     }
 

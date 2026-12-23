@@ -18,7 +18,8 @@ final class VividVideoNowPlayingCoordinator {
     struct Handlers {
         var play: () -> Void
         var pause: () -> Void
-        var isPaused: () -> Bool
+        /// The one Play/Pause button.
+        var toggle: () -> Void
         /// The position in source-media time, not the transport's own clock.
         var currentTime: () -> Double
         /// Takes a target in source-media time.
@@ -233,11 +234,7 @@ final class VividVideoNowPlayingCoordinator {
 
         centre.togglePlayPauseCommand.isEnabled = true
         addLoadedTarget(on: centre.togglePlayPauseCommand) { handlers, _ in
-            if handlers.isPaused() {
-                handlers.play()
-            } else {
-                handlers.pause()
-            }
+            handlers.toggle()
         }
 
         centre.skipForwardCommand.preferredIntervals = offeredSkip

@@ -28,7 +28,7 @@ final class AppRootModel {
     @ObservationIgnored var availabilityTap: Task<Void, Never>?
     @ObservationIgnored var resolveAvailability: @MainActor (URL) async -> String? = { await AvailabilityNotifications.shared.resolve($0) }
     @ObservationIgnored var returnLocked = { ProfileLaunchPreferences.shared.requiresSelectionAfterBackground() }
-    @ObservationIgnored var selectingAccount = { TVSavedAccountStore.shared.showsSelector }
+    @ObservationIgnored var selectingAccount = { OpenPlayer.shared.linksWait }
     @ObservationIgnored var selectedAccount = { TVSavedAccountStore.shared.activeAccount?.id }
     #endif
     /// The player settings this model reloads once the server or profile

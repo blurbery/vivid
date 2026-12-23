@@ -265,6 +265,12 @@ extension PlayerViewModel {
         seekOriginTime = currentTime
         seekTargetTime = clampedTarget
         currentTime = clampedTarget
+        if !hasStartedPlayback,
+           activeVividLoadEpoch != nil || protocolV3ReplanTask != nil || freshLoadTask != nil {
+            // The latest choice wins, over a Play from Beginning too: should
+            // the item fail before its first picture, Retry opens here.
+            lastLoadRequest?.startIntent = .init(resumePosition: clampedTarget, allowsNearEndResume: true)
+        }
         scrubPreviewTime = clampedTarget
         isScrubbing = false
         scrubPreviewProvider.endInteraction()
@@ -410,13 +416,16 @@ extension PlayerViewModel {
         scrubResumeOrigin = .automaticLoad(holdGeneration: holdGeneration ?? VividPlaybackHold.shared.generation)
         isScrubbing = true
         scrubPreviewTime = max(0, min(fraction, 1)) * duration
+        scrubPreviewHasMoved = false
         scrubPreviewProvider.begin(atSourceTime: scrubPreviewTime)
         hideControlsTask?.cancel()
     }
 
     func updateScrub(fraction: Double) {
         guard !hasReachedEndOfFile, duration > 0 else { return }
-        scrubPreviewTime = max(0, min(fraction, 1)) * duration
+        let target = max(0, min(fraction, 1)) * duration
+        if target != scrubPreviewTime { scrubPreviewHasMoved = true }
+        scrubPreviewTime = target
         scrubPreviewProvider.request(atSourceTime: scrubPreviewTime)
     }
 
@@ -480,4 +489,69 @@ extension PlayerViewModel {
         scrubPreviewTime = currentTime
         scrubPreviewProvider.endInteraction()
     }
+
+    #if os(tvOS)
+    /// Play/Pause while the viewer is choosing a time, on the timeline or in
+    /// a hold-to-seek session: lands on that time as Select does, and always
+    /// plays from there. Returns false when no time is being chosen, so the
+    /// press does what it usually does. Skip presses still being gathered
+    /// aren't a chosen time, and Next Up has its own Play/Pause.
+    ///
+    /// Unlike the resume after Select, this is the viewer's Play, stamped
+    /// now, so it ends a playback hold. A Prism group gets the seek, then one
+    /// Play, or no Play when the film was still playing under the scrub.
+    func playFromChosenTime() -> Bool {
+        guard !showNextUpScreen, isHoldSeeking || isTimelineScrubbing else { return false }
+        noteChosenTimePlayed()
+        // The item ended mid-selection, so there's nothing to seek, as with
+        // Select. A hold-to-seek session can still go back from the end.
+        guard isHoldSeeking || !hasReachedEndOfFile else {
+            cancelScrub()
+            return false
+        }
+        let seeks = isHoldSeeking || scrubPreviewHasMoved
+        let target = scrubPreviewTime
+        tearDownHoldSeek()
+        guard !DeviceHandoff.shared.blocksSenderSeek(self) else {
+            cancelScrub()
+            scheduleHideControls()
+            return true
+        }
+        Self.logger.info(
+            "[CMP-SEEK] play from chosen time target=\(target, privacy: .public) current=\(self.currentTime, privacy: .public) seeks=\(seeks, privacy: .public)"
+        )
+        let alreadyPlaying = isPlaying && vividPlaybackController.shouldPlayWhenReady
+        let start: PlaybackStartOrigin? = alreadyPlaying
+            ? nil : .viewer(VividPlaybackHold.shared.viewerStamp())
+        // Ends the hold at the press, so a seek that reloads opens playing.
+        if let start { VividPlaybackHold.shared.acceptViewerStart(start) }
+
+        var reloadsPlayback = false
+        if seeks {
+            if let start, mediaServicesRebuildPending {
+                vividPlaybackController.playAfterMediaServicesRebuild(origin: start)
+            }
+            reloadsPlayback = commitSeek(to: target, source: "chosenTimePlay", scrubResume: start)
+            // Seeking can give up a handoff still arriving, which retires
+            // this player: it mustn't play on from the old place.
+            if handoffRetired {
+                cancelScrub()
+                return true
+            }
+        } else {
+            // As with Select, a time that never moved isn't seeked to.
+            cancelScrub()
+        }
+        if let start {
+            if reloadsPlayback {
+                vividPlaybackController.playWhenSeekReloads(origin: start)
+            } else {
+                vividPlaybackController.play(origin: start)
+            }
+            prismNote(.play)
+        }
+        scheduleHideControls()
+        return true
+    }
+    #endif
 }

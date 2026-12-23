@@ -291,7 +291,7 @@ extension PlayerViewModel {
         return nil
     }
 
-    private static func ordered(_ episodes: [EpisodeListItem]) -> [EpisodeListItem] {
+    static func ordered(_ episodes: [EpisodeListItem]) -> [EpisodeListItem] {
         episodes.sorted { lhs, rhs in
             if number(lhs) != number(rhs) { return number(lhs) < number(rhs) }
             return lhs.contentId < rhs.contentId
@@ -428,7 +428,7 @@ extension PlayerViewModel {
                 // Past the marker's end (it may stop a few seconds short of
                 // the file's), the prompt before the end takes over.
                 if movieTime < credits.end {
-                    beginNextUpPostroll(videoEnded: false, source: .credits)
+                    openNextUpByItself(source: .credits)
                     return
                 }
             } else {
@@ -448,8 +448,37 @@ extension PlayerViewModel {
             return
         }
         guard !nextUpPromptDismissed else { return }
-        beginNextUpPostroll(videoEnded: false, source: .automatic)
+        openNextUpByItself(source: .automatic)
     }
+
+    /// Opens Next Up before the end with nobody asking for it. A title a PIN
+    /// let carry on plays to its end instead, which locks; asking for Next Up
+    /// before then locks at once. Asked only here, not on every time tick,
+    /// because the answer can come from the Keychain.
+    private func openNextUpByItself(source: NextUpPresentationSource) {
+        #if os(iOS)
+        if openPlayer.pinGuards(self) {
+            keepNextUpAwayUntilTheEnd()
+            return
+        }
+        #endif
+        beginNextUpPostroll(videoEnded: false, source: source)
+    }
+
+    #if os(iOS)
+    /// Takes away a prompt open before the end, with its countdown, and keeps
+    /// it away as Keep Watching does. Playback isn't touched.
+    func keepNextUpAwayUntilTheEnd() {
+        guard !nextUpScreenVideoEnded else { return }
+        nextUpPromptDismissed = true
+        if let credits = creditsNextUpRange, currentTime >= credits.start {
+            nextUpCreditsDismissed = true
+        }
+        guard showNextUpScreen else { return }
+        cancelNextUpAutoPlay()
+        showNextUpScreen = false
+    }
+    #endif
 
     /// The credits that open Next Up when playback reaches them: those of an
     /// episode with another one after it, running to the end of the file.
@@ -520,6 +549,7 @@ extension PlayerViewModel {
         // The next download went since the first picture: before the end
         // there's nothing left to show, so the episode plays on.
         if offlinePlaybackContext != nil, !videoEnded, !showNextUpScreen, !canShowNextUpScreen { return }
+        if locksInsteadOfAnotherTitle() { return }
         #if DEBUG
         testRecorder?.record(.postroll(videoEnded: videoEnded))
         #endif
@@ -551,6 +581,17 @@ extension PlayerViewModel {
         startNextUpCountdownIfNeeded()
     }
 
+    /// Asked before the player shows or starts another title. On iPhone and
+    /// iPad, a PIN that let only this title carry on after time away ends the
+    /// session here instead (see `OpenPlayer`). Never on Apple TV.
+    func locksInsteadOfAnotherTitle() -> Bool {
+        #if os(iOS)
+        openPlayer.locksInsteadOfAnotherTitle(in: self)
+        #else
+        false
+        #endif
+    }
+
     // MARK: - Countdown
 
     /// True during a playback hold (a call, Siri, an alarm, lost
@@ -569,7 +610,8 @@ extension PlayerViewModel {
     }
 
     /// Before the end the countdown follows the time left in the episode.
-    /// After it, a ten-second countdown runs. None runs while the sleep timer
+    /// After it, or over credits that opened Next Up, a ten-second countdown
+    /// runs, waiting while the credits are paused. None runs while the sleep timer
     /// is waiting for the end of the episode, during a playback hold, or when
     /// an episode in between is missing.
     func startNextUpCountdownIfNeeded() {
@@ -614,6 +656,11 @@ extension PlayerViewModel {
                     self.cancelNextUpCountdown()
                     return
                 }
+                // Over the credits, a pause from any control keeps the
+                // count where it is until playback is asked for again. Once
+                // the video has ended nothing is playing, so it runs on.
+                guard self.nextUpScreenVideoEnded
+                    || self.vividPlaybackController.isPlaybackWanted else { continue }
                 remaining -= 1
                 self.nextUpCountdownSeconds = remaining
             }

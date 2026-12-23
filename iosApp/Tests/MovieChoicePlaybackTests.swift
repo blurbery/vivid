@@ -75,6 +75,17 @@ final class MovieChoicePlaybackTests: XCTestCase {
     #if os(iOS)
     func testPiPRestoreBelongsOnlyToItsOwnPresentation() throws {
         let router = AppRouter()
+        // The app's own store can be on Who's watching, which refuses a
+        // restore, when the simulator is signed in.
+        let suite = "movie-choice-playback-tests.\(UUID().uuidString)"
+        let emptyDefaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { UserDefaults().removePersistentDomain(forName: suite) }
+        let accounts = TVSavedAccountStore(
+            defaults: SharedDefaults(suite: emptyDefaults, standard: emptyDefaults),
+            keychain: SharedKeychain(service: suite, accessGroup: nil, usesUserIndependentKeychain: false,
+                                     allowsAppLocalFallback: false)
+        )
+        XCTAssertFalse(accounts.showsSelector)
         let player = try PlayerPolishFixture.make(in: self).model
         let id = PlayerPolishFixture.contentId
         let limit = MoviePlaybackLimit(contentId: id, fileId: 42, minutes: 90)
@@ -87,7 +98,7 @@ final class MovieChoicePlaybackTests: XCTestCase {
         let original = try XCTUnwrap(router.presentedPlayer)
         PlayerPresentationRestoration.recordPresentation(original, from: router)
         router.dismissPlayerPresentation(id: original.id)
-        XCTAssertTrue(PlayerPresentationRestoration.reopen(player))
+        XCTAssertTrue(PlayerPresentationRestoration.reopen(player, accounts: accounts))
         let staged = try XCTUnwrap(router.presentedPlayer)
         router.presentPlayer(contentId: id, fileId: 42, movieLimit: limit)
         let replacement = try XCTUnwrap(router.presentedPlayer)
@@ -99,7 +110,7 @@ final class MovieChoicePlaybackTests: XCTestCase {
         defer { PlayerPresentationRestoration.discardAdoption(for: active) }
         PlayerPresentationRestoration.recordPresentation(replacement, from: router)
         router.dismissPlayerPresentation(id: replacement.id)
-        XCTAssertTrue(PlayerPresentationRestoration.reopen(active))
+        XCTAssertTrue(PlayerPresentationRestoration.reopen(active, accounts: accounts))
         let restored = try XCTUnwrap(router.presentedPlayer)
         XCTAssertEqual(restored.movieLimit, limit)
         XCTAssertEqual(restored.fileId, 42)

@@ -113,8 +113,9 @@ extension PlayerViewModel {
             enabled: settings.cinemaIntrosEnabled,
             provider: cinemaIntroSource.provider(),
             isDownload: request.offlineDownloadId != nil,
-            // A Play from Beginning ignores any resume override.
-            resumePositionOverride: request.startFromBeginning ? nil : resumePositionOverride,
+            // A Play from Beginning ignores any resume override. A Home card
+            // showing progress still skips the lookup.
+            resumePositionOverride: request.startFromBeginning ? nil : resumePositionOverride ?? request.cardPosition,
             isShuffle: shuffleQueue != nil,
             prismActive: PrismCenter.shared.coordinator != nil || PrismCenter.shared.phase != .idle,
             airPlayActive: airPlayActive
@@ -224,9 +225,7 @@ extension PlayerViewModel {
             nextOrigin = .automaticLoad(holdGeneration: generation)
         }
         let position = completionProgressPositionForCurrentItem()
-        // The intro's position is nothing the next item played. Left in
-        // place, a Retry of a movie whose first load failed would start the
-        // movie that far in.
+        // The intro's position is nothing the next item played.
         currentTime = 0
         duration = 0
         queue.index += 1
@@ -255,7 +254,7 @@ extension PlayerViewModel {
     /// Returns false when the item that failed isn't an intro.
     func skipFailedCinemaIntro(_ message: String) -> Bool {
         guard isPlayingCinemaIntro, cinemaIntroQueue != nil else { return false }
-        Self.logger.warning("Cinema intro failed; playing the movie: \(MediaLogRedactor.sanitize(message), privacy: .public)")
+        Self.logger.warning("Cinema intro failed; playing the movie: \(PlaybackFailureText.logText(message), privacy: .public)")
         leaveCinemaIntro(all: true, startOrigin: .automatic)
         return true
     }

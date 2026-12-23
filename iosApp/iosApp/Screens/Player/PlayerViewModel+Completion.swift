@@ -77,9 +77,13 @@ extension PlayerViewModel {
         let currentContentId = currentWatchDetail?.contentId ?? lastLoadRequest?.contentId
         if let currentContentId, !currentContentId.isEmpty {
             contentIdsNeedingDetailRefresh.insert(currentContentId)
-            if markedCompleted || completedPlaybackContentId != nil {
-                completedContentIdsNeedingDetailAdvance.insert(currentContentId)
+            if markedCompleted || completedPlaybackContentId != nil,
+               completedContentIdsNeedingDetailAdvance[currentContentId] == nil {
+                completedContentIdsNeedingDetailAdvance[currentContentId] = ContinuousClock.now
             }
+            #if os(tvOS)
+            if progressIsEligible { playedPositions[currentContentId] = completionProgressPositionForCurrentItem() }
+            #endif
         }
 
         guard let detail = currentWatchDetail,

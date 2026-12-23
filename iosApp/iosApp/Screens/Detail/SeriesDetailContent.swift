@@ -15,6 +15,7 @@ struct MobileSeriesPage: View {
     /// the tap, which the start is judged by when the episode arrives.
     private struct PendingPlay: Equatable {
         let seasonNumber: Int?
+        let chosenEpisodeId: String?
         let pressedAt: ViewerStartStamp
     }
 
@@ -94,6 +95,10 @@ struct MobileSeriesPage: View {
             pendingPlay = nil
             // A play meant for another season is dropped.
             if let season = pending.seasonNumber, episode.seasonNumber != season { return }
+            guard MobileDetailSession.answersPress(
+                chosenAtPress: pending.chosenEpisodeId, chosenNow: session.selectedEpisodeId,
+                arrived: episode.contentId
+            ) else { return }
             playOrAskToResume(episode, pressedAt: pending.pressedAt)
         }
         .onChange(of: session.waitingForEpisodes) { _, isLoading in
@@ -334,6 +339,7 @@ struct MobileSeriesPage: View {
         pendingPlay = nil
         // Shuffle was pressed now; gathering the episodes can take a while.
         let start = VividPlaybackHold.shared.waitingStart()
+        let offer = session.currentOffer(isShuffle: true)
         let series = detail
         let task = Task { @MainActor in
             defer { if !Task.isCancelled { shuffleTask = nil } }
@@ -352,7 +358,8 @@ struct MobileSeriesPage: View {
                 MobilePlayRequest(contentId: first.contentId, fileId: nil, audioTrackIndex: nil,
                                   startFromBeginning: true, resumePosition: nil),
                 router: router,
-                viewerStart: pressedAt
+                viewerStart: pressedAt,
+                offer: offer
             )
         }
         shuffleTask = (task, start)
@@ -364,7 +371,8 @@ struct MobileSeriesPage: View {
         guard let episode = nextUpEpisode else {
             guard session.waitingForEpisodes else { return }
             let pressedAt = VividPlaybackHold.shared.waitingStart()
-            pendingPlay = PendingPlay(seasonNumber: model.selectedSeason?.seasonNumber, pressedAt: pressedAt)
+            pendingPlay = PendingPlay(seasonNumber: model.selectedSeason?.seasonNumber,
+                                      chosenEpisodeId: session.selectedEpisodeId, pressedAt: pressedAt)
             return
         }
         playOrAskToResume(episode, pressedAt: VividPlaybackHold.shared.viewerStamp())
@@ -453,7 +461,7 @@ struct MobileSeriesPage: View {
 
     private func chooseSeason(_ season: Season) {
         pendingPlay = nil
-        session.selectedEpisodeId = nil
+        session.chooseEpisode(nil, seasonNumber: season.seasonNumber)
         Task { await model.selectSeason(season) }
     }
 
@@ -461,7 +469,7 @@ struct MobileSeriesPage: View {
         pendingPlay = nil
         // A plain assignment: no animation wraps it, and the card border's
         // own ease-out still runs.
-        session.selectedEpisodeId = episode.contentId
+        session.chooseEpisode(episode.contentId, seasonNumber: episode.seasonNumber)
     }
 
     private var mediaInformation: some View {

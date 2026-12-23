@@ -98,7 +98,7 @@ struct SectionRow: View {
     static func play(_ item: SectionItem, in section: ResolvedSection, router: AppRouter) {
         router.presentPlayer(
             contentId: item.contentId,
-            resumePosition: item.positionSeconds,
+            cardPosition: item.positionSeconds,
             prefersLastUsedVersion: section.isContinueWatchingSection,
             posterURL: item.posterUrl,
             backdropURL: item.backdropUrl,

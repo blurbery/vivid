@@ -67,6 +67,10 @@ struct TVSideArrowObserver: UIViewRepresentable {
     var isActive: Bool
     var onArrowTap: (TVPressCaptureView.ArrowDirection) -> Void = { _ in }
     var onArrowHoldBegin: (TVPressCaptureView.ArrowDirection) -> Void = { _ in }
+    /// The arrow went down, with the button's own time.
+    var onArrowPressBegan: (TVPressCaptureView.ArrowDirection, TimeInterval) -> Void = { _, _ in }
+    /// The arrow came up, or its press was cancelled (true).
+    var onArrowPressEnded: (TVPressCaptureView.ArrowDirection, Bool) -> Void = { _, _ in }
 
     func makeUIView(context: Context) -> TVSideArrowObserverView {
         let observer = TVSideArrowObserverView()
@@ -352,6 +356,56 @@ final class TVPassiveArrowPressRecognizer: UILongPressGestureRecognizer {
     }
 }
 
+/// Follows Left and Right from press-down to release and never recognises, so
+/// it takes no part in gesture arbitration. It reads the presses as they are
+/// delivered, which is before any recogniser's action (a tap's, say) is sent.
+final class TVArrowPressLifecycleRecognizer: UIGestureRecognizer {
+    var onBegan: (TVPressCaptureView.ArrowDirection, TimeInterval) -> Void = { _, _ in }
+    var onEnded: (TVPressCaptureView.ArrowDirection, Bool) -> Void = { _, _ in }
+    private var down: Set<TVPressCaptureView.ArrowDirection> = []
+
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent) {
+        for press in presses {
+            guard let arrow = TVPressCaptureView.ArrowDirection(press: press.type) else { continue }
+            down.insert(arrow)
+            onBegan(arrow, press.timestamp)
+        }
+    }
+
+    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent) {
+        lift(presses, cancelled: false)
+    }
+
+    override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent) {
+        lift(presses, cancelled: true)
+    }
+
+    /// Anything still down here lost its release.
+    override func reset() {
+        let lost = down
+        down.removeAll()
+        lost.forEach { onEnded($0, true) }
+        super.reset()
+    }
+
+    override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool {
+        false
+    }
+
+    override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool {
+        false
+    }
+
+    private func lift(_ presses: Set<UIPress>, cancelled: Bool) {
+        for press in presses {
+            guard let arrow = TVPressCaptureView.ArrowDirection(press: press.type),
+                  down.remove(arrow) != nil else { continue }
+            onEnded(arrow, cancelled)
+        }
+        if down.isEmpty { state = .failed }
+    }
+}
+
 final class TVSwipeObserverView: TVWindowRemoteObserverView {
     var settings = TVSwipeObserver(isActive: false)
     override var isActive: Bool { settings.isActive }
@@ -420,6 +474,19 @@ final class TVSideArrowObserverView: TVWindowRemoteObserverView {
             arrows[ObjectIdentifier(hold)] = arrow
             built.append(contentsOf: [tap, hold])
         }
+        let lifecycle = TVArrowPressLifecycleRecognizer(target: nil, action: nil)
+        lifecycle.allowedPressTypes = [UIPress.PressType.leftArrow, .rightArrow].map { NSNumber(value: $0.rawValue) }
+        lifecycle.allowedTouchTypes = []
+        lifecycle.reportAlongside(self)
+        lifecycle.onBegan = { [weak self] arrow, time in
+            guard let self, self.isActive else { return }
+            self.settings.onArrowPressBegan(arrow, time)
+        }
+        // Always passed on, so an arrow is never left down.
+        lifecycle.onEnded = { [weak self] arrow, cancelled in
+            self?.settings.onArrowPressEnded(arrow, cancelled)
+        }
+        built.append(lifecycle)
         return built
     }
 

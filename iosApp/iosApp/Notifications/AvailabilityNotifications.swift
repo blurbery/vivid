@@ -55,7 +55,7 @@ final class AvailabilityNotifications {
         var defaults = UserDefaults.standard
         var currentScope: @MainActor () -> EpisodeAirScope? = { EpisodeAirNotifications.activeScope() }
         var account: @MainActor (EpisodeAirScope) -> String? = { (scope: EpisodeAirScope) in VividCacheScope.accountID(for: scope.serverID) }
-        var locked: @MainActor () -> Bool = { TVSavedAccountStore.shared.showsSelector || ProfileLaunchPreferences.shared.requiresSelectionAfterBackground() }
+        var locked: @MainActor () -> Bool = { TVSavedAccountStore.shared.selectionIsPending || ProfileLaunchPreferences.shared.requiresSelectionAfterBackground() }
         var source: @MainActor () -> String? = { RequestAlertScanner.sourceID }
         var pending: @MainActor () -> Bool = { RequestAlertScanner.sourcePending }
         var authorised: @MainActor () async -> Bool = {

@@ -26,6 +26,7 @@ extension PlayerViewModel {
         preferredSubtitleTrackIndex: Int? = nil,
         startFromBeginning: Bool,
         resumePositionOverride: Double? = nil,
+        cardPosition: Double? = nil,
         prefersLastUsedVersion: Bool = false,
         movieLimit: MoviePlaybackLimit? = nil,
         offlineDownloadId: String? = nil
@@ -63,6 +64,7 @@ extension PlayerViewModel {
         )
         request.prefersLastUsedVersion = prefersLastUsedVersion
         request.movieLimit = movieLimit
+        request.cardPosition = cardPosition
         attachPlaybackQueue(to: contentId, offline: offlineDownloadId != nil, presentationID: presentationID)
         // The presentation retains its origin even after a profile change
         // or a SharePlay join invalidates the reservation.
@@ -130,6 +132,7 @@ extension PlayerViewModel {
         resetSource: OpenedSource? = nil
     ) {
         guard !isDisposed, !handoffRetired else { return }
+        if let lastLoadRequest, lastLoadRequest.contentId != request.contentId, locksInsteadOfAnotherTitle() { return }
         #if DEBUG
         testRecorder?.freshResumePosition = resumePositionOverride
         if debugFreshLoadInterceptor?(request, startOrigin) == true { return }
@@ -242,7 +245,12 @@ extension PlayerViewModel {
         let resetSecondary = resetRecovery ? selectedSecondarySubtitleId : nil
         resetRebuildInFlight = resetRecovery
         if !resetRecovery { resetRouteCheckPending = false }
-        lastLoadRequest = request
+        var kept = request
+        kept.startIntent = request.startIntent ?? .init(
+            startFromBeginning: request.startFromBeginning, resumePosition: resumePositionOverride,
+            allowsNearEndResume: allowNearEndResume
+        )
+        lastLoadRequest = kept
         offlinePlaybackContext = nil
         // The download about to open is held from now, not once it's
         // prepared, so monitoring can't delete it in between. A load that
@@ -478,7 +486,7 @@ extension PlayerViewModel {
                     if loadFailure.shouldAdvanceRoute,
                        await self.sessionBridge.promotePendingProtocolV3TransitionForRecovery(uncommittedPrepared) {
                         Self.logger.warning(
-                            "Initial Protocol V3 route failed to open; requesting next route: \(MediaLogRedactor.sanitize(error), privacy: .public)"
+                            "Initial Protocol V3 route failed to open; requesting next route: \(PlaybackFailureText.logReason(error), privacy: .public)"
                         )
                         if self.attemptProtocolV3Replan(
                             position: self.currentTime,
@@ -515,7 +523,7 @@ extension PlayerViewModel {
                 )
                 // A replacement made while stopping owns its own failure and reservation.
                 guard isCurrentLoad() else { return }
-                Self.logger.error("Load failed: \(MediaLogRedactor.sanitize(error), privacy: .public)")
+                Self.logger.error("Load failed: \(PlaybackFailureText.logReason(error), privacy: .public)")
                 if let burnedInLoad,
                    self.fallBackFromFailedServerBurnIn(burnedInLoad, error: error, request: request, origin: origin,
                                                        startOrigin: self.vividPlaybackController.resolvedStart(start)) {
@@ -702,7 +710,11 @@ extension PlayerViewModel {
             } onCancel: {
                 startTask.cancel()
             }
-        } catch is CancellationError {
+        } catch {
+            // A request cut short by the time limit can also report it as its
+            // own error: Emby and Jellyfin's transports throw a cancelled
+            // `URLError`.
+            guard startTask.isCancelled || error is CancellationError else { throw error }
             if Task.isCancelled { throw CancellationError() }
             throw BeginFreshLoadError.startSessionTimeout
         }
@@ -729,6 +741,7 @@ extension PlayerViewModel {
             initialSubtitlePreferences: nil,
             startFromBeginning: request.startFromBeginning,
             resumePosition: resumePosition,
+            cardPosition: request.cardPosition,
             allowNearEndResume: allowNearEndResume,
             prefersLastUsedVersion: request.prefersLastUsedVersion,
             movieLimit: request.movieLimit,
@@ -743,33 +756,29 @@ extension PlayerViewModel {
     /// Shows a failed load according to what started it. A viewer's own pick
     /// gets the full-screen Retry. Autoplay goes back to the Next Up postroll
     /// with `nextUpStartError`, so the viewer can choose something else or go
-    /// back. Recovery shows a notice unless a reset killed the receiver,
-    /// in which case only Retry can bring playback back.
+    /// back. A failed recovery ends at Retry too: its load has already
+    /// disposed the old engine, so there's nothing left to play.
     private func handleBeginFreshLoadFailure(error: Error, origin: LoadOrigin) {
         isNextUpTransitioning = false
-        let message: String = {
-            if case BeginFreshLoadError.startSessionTimeout = error {
-                return "The server didn't respond in time."
-            }
-            if let localized = (error as? LocalizedError)?.errorDescription, !localized.isEmpty {
-                return localized
-            }
-            return String(describing: error)
-        }()
+        let (message, shown) = PlaybackFailureText.describe(error)
         if skipFailedCinemaIntro(message) { return }
         // A queue entry stays in place until playback starts. Retry the
         // same edition and picks rather than falling through to the series.
         if pendingQueueEntry != nil {
-            finalizeTerminalPlaybackError(message, terminalReason: (error as? PlaybackV3TerminalFailure)?.reason)
+            finalizeTerminalPlaybackError(
+                message, terminalReason: (error as? PlaybackV3TerminalFailure)?.reason, shown: shown
+            )
             return
         }
 
         switch origin {
-        case .userInitiated, .resetReceiver:
-            finalizeTerminalPlaybackError(message, terminalReason: (error as? PlaybackV3TerminalFailure)?.reason)
+        case .userInitiated, .recovery, .resetReceiver:
+            finalizeTerminalPlaybackError(
+                message, terminalReason: (error as? PlaybackV3TerminalFailure)?.reason, shown: shown
+            )
         case .autoplay:
             Self.logger.warning(
-                "[CMP] beginFreshLoad recovered from autoplay failure: \(MediaLogRedactor.sanitize(message), privacy: .public)"
+                "[CMP] beginFreshLoad recovered from autoplay failure: \(PlaybackFailureText.logReason(error), privacy: .public)"
             )
             // Only the engine dispose and the loading and playing flags are
             // shared with the Retry screen's teardown, and there's no
@@ -778,7 +787,7 @@ extension PlayerViewModel {
             // Drop the candidate episode so the panel shows its Finished state
             // with the start error, unless a shuffle offers the one after it.
             cancelNextUpFlow()
-            nextUpStartError = message
+            nextUpStartError = shown ?? message
             // A shuffle offers the episode after the one that failed, so one
             // unplayable episode doesn't end it. Autoplay stays off.
             nextUpEpisode = shuffleSuccessor(of: lastLoadRequest?.contentId)
@@ -788,18 +797,7 @@ extension PlayerViewModel {
             nextUpScreenVideoEnded = true
             showNotice(
                 title: String(localized: "Couldn't start the next episode"),
-                message: PlaybackFailureText.localized(message),
-                tone: .warning,
-                duration: 6
-            )
-        case .recovery:
-            Self.logger.warning(
-                "[CMP] beginFreshLoad recovered from playback recovery failure: \(MediaLogRedactor.sanitize(message), privacy: .public)"
-            )
-            stopAfterRecoverableLoadFailure()
-            showNotice(
-                title: String(localized: "Playback recovery failed"),
-                message: PlaybackFailureText.localized(message),
+                message: shown ?? PlaybackFailureText.localized(message),
                 tone: .warning,
                 duration: 6
             )
@@ -814,11 +812,12 @@ extension PlayerViewModel {
 
     /// Ends the current item at the Retry screen and writes the "playback
     /// ended in failure" breadcrumb. A failed autoplay load goes back to
-    /// Next Up and a failed recovery load shows a notice instead; neither
-    /// comes through here. `terminalReason` is the reason code of a Silo
-    /// start or re-plan that ended for good, from the server or from Vivid,
-    /// recorded in place of one guessed from the message.
-    func finalizeTerminalPlaybackError(_ message: String, terminalReason: String? = nil) {
+    /// Next Up instead and doesn't come through here. `terminalReason` is the
+    /// reason code of a Silo start or re-plan that ended for good, from the
+    /// server or from Vivid, recorded in place of one guessed from the
+    /// message. `shown` is what the panel says when that isn't `message`
+    /// itself (`PlaybackFailureText.describe`).
+    func finalizeTerminalPlaybackError(_ message: String, terminalReason: String? = nil, shown: String? = nil) {
         if skipFailedCinemaIntro(message) { return }
         finishQueuedStart(started: false)
         #if DEBUG
@@ -858,7 +857,7 @@ extension PlayerViewModel {
         disposeVividPlayback()
         activePlaybackSessionId = nil
         activePreparedProtocolV3 = nil
-        error = message
+        error = shown ?? message
         isLoading = false
         isPlaying = false
     }
