@@ -683,6 +683,7 @@ On Apple TV 4K (3rd generation) with tvOS 27, resuming a 4K Dolby Vision MKV ove
 Quality preferences remain device/profile-local.
 Vivid sends the selected resolution and bitrate limits to the server, then loads the returned original or transcoded stream through Lucid.
 Quality changes preserve position and track choices through the existing session boundary.
+On Emby and Jellyfin a quality change can open another version of the title, where audio and subtitles are [matched by language](../playback/README.md) instead of by track number.
 Offline playback uses the downloaded file.
 See [quality and playback settings](../playback/README.md) for the bounded buffering-fallback modes.
 
