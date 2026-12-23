@@ -80,6 +80,7 @@ struct DownloadActionButton: View {
                     selectedVersionFileId: selectedVersionFileId,
                     lastVersionFileId: lastVersionFileId,
                     isEpisode: isEpisode,
+                    seriesId: seriesId,
                     onStart: startDownload
                 )
             }
