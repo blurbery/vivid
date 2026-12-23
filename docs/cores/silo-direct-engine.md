@@ -47,7 +47,7 @@ The Swift package serves it as the separate, dynamic `SiloDirect` product, and t
 - The Go runtime cannot be unloaded.
   Never call `dlclose` on it.
 
-The package's `docs/components.md` gives the steps: add the `SiloDirect` product without linking or embedding it (in XcodeGen, `link: false` and `embed: false`), copy `VDC.framework` into the app's `Frameworks` folder in a build script without its `Headers` and `Modules`, sign it with the app's identity, and load it with `dlopen`.
+The package's [components page](https://github.com/blurbery/lucid-engine/blob/main/docs/components.md#silo-direct-engine-silodirect) gives the steps: add the `SiloDirect` product without linking or embedding it (in XcodeGen, `link: false` and `embed: false`), copy `VDC.framework` into the app's `Frameworks` folder in a build script without its `Headers` and `Modules`, sign it with the app's identity, and load it with `dlopen`.
 A test app built this way linked no VDC symbol, and the image was absent from the process until `dlopen` ([results](lucid-engine-build.md#silo-direct-engine-results)).
 
 ## Rules for the caller
