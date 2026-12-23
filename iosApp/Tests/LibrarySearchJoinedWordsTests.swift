@@ -1,5 +1,9 @@
 import XCTest
+#if os(tvOS)
+@testable import VividTV
+#else
 @testable import Vivid
+#endif
 
 /// A word of a query can run on past a title's punctuation, as `its` for
 /// It's, wherever the other words are, but never past a space.
