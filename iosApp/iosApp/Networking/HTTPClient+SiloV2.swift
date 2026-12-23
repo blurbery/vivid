@@ -100,7 +100,11 @@ extension HTTPClient {
             capability.httpMethod = "GET"
             capability.httpBody = nil
             capability.url = URL(string: authority.absoluteString.replacingOccurrences(of: "/system/info", with: "/playback/capabilities"))
+            let revision = requestDispatchRevision
             let (capabilityData, capabilityResponse) = try await transport(capability)
+            // A move to another address can end while the answer is handed
+            // back. It cleared the installations, so this one isn't kept.
+            guard revision == requestDispatchRevision else { throw HTTPError.requestIdentityChanged }
             guard (200..<300).contains(capabilityResponse.statusCode) else { return (capabilityData, capabilityResponse) }
             installation = (try JSONSerialization.jsonObject(with: capabilityData) as? [String: Any])?["installation_id"] as? String
             siloPlaybackInstallations[authority] = installation
