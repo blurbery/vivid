@@ -496,6 +496,47 @@ final class PlayerSettingsTests: XCTestCase {
         XCTAssertFalse(restored.subtitleMatchesSystemAppearance)
     }
 
+    /// The levels suit the screen, so every style carries them, and Reset
+    /// Playback Settings puts them back.
+    func testSubtitleBrightnessAppliesToEveryStyleAndResets() async throws {
+        let harness = try PlayerSettingsHarness()
+        let settings = harness.settings
+        settings.subtitleSDRBrightness = 80
+        settings.subtitleHDRBrightness = 60
+        settings.subtitleDolbyVisionBrightness = 40
+        func levels(_ settings: PlayerSettings) -> [Int] {
+            let appearance = settings.effectiveSubtitleAppearance
+            return [appearance.sdrBrightness, appearance.hdrBrightness, appearance.dolbyVisionBrightness]
+        }
+        XCTAssertEqual(levels(settings), [80, 60, 40], "Default")
+        await settings.setSubtitleAppearance(.default)
+        XCTAssertEqual(levels(settings), [80, 60, 40], "Custom")
+        settings.setSubtitleMatchesSystemAppearance(true)
+        XCTAssertEqual(levels(settings), [80, 60, 40], "Device")
+        XCTAssertEqual(levels(PlayerSettings(defaults: harness.defaults)), [80, 60, 40], "Reloaded")
+
+        await settings.resetAllDeviceSettings()
+        XCTAssertEqual(levels(settings), [100, 100, 100])
+        XCTAssertEqual(levels(PlayerSettings(defaults: harness.defaults)), [100, 100, 100])
+        XCTAssertEqual([.min, 0, 37, 62, 150].map(SubtitleAppearance.brightnessLevel), [40, 40, 40, 60, 100])
+    }
+
+    /// No player view is mounted here, as in Picture in Picture.
+    func testSubtitleBrightnessReachesARunningPlayerWithoutItsView() async throws {
+        let settings = PlayerSettings.shared
+        let saved = settings.subtitleHDRBrightness
+        defer { settings.subtitleHDRBrightness = saved }
+        let model = PlayerViewModel()
+        for level in [saved == 60 ? 70 : 60, 50] {
+            XCTAssertNotEqual(model.vividEngine.debugAppliedSettings.appearance?.hdrBrightness, level)
+            settings.subtitleHDRBrightness = level
+            for _ in 0..<100 where model.vividEngine.debugAppliedSettings.appearance?.hdrBrightness != level {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            XCTAssertEqual(model.vividEngine.debugAppliedSettings.appearance?.hdrBrightness, level)
+        }
+    }
+
     func testBufferTargetsMatchTheSettingsLabels() {
         XCTAssertNil(BufferAheadMode.automatic.forwardBufferSegments)
         XCTAssertEqual(BufferAheadMode.automatic.label, "Automatic")

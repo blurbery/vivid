@@ -19,6 +19,22 @@ extension PlayerViewModel {
         )
     }
 
+    /// Keeps running playback on the saved subtitle style when Settings >
+    /// Subtitles changes it while Picture in Picture plays: the player's view,
+    /// which applies changes otherwise, is off screen then.
+    func observeSubtitleAppearance() {
+        withObservationTracking {
+            _ = settings.effectiveSubtitleAppearance
+        } onChange: { [weak self] in
+            // Called before the new value is stored, and only once.
+            Task { @MainActor [weak self] in
+                guard let self, !isDisposed else { return }
+                applySubtitleAppearanceToPlayer()
+                observeSubtitleAppearance()
+            }
+        }
+    }
+
     @MainActor
     func refreshSettingsFromServer() async {
         await settings.reloadForCurrentProfile()

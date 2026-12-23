@@ -593,7 +593,10 @@ enum SettingsSearchIndex {
                 Row(String(localized: "Style"), background),
                 Row(String(localized: "Opacity"), background),
                 Row(String(localized: "\(colour) · \(background)"), "color subtitle"),
-                Row(String(localized: "Position"), "subtitle")
+                Row(String(localized: "Position"), "subtitle"),
+                Row(String(localized: "SDR Brightness"), "subtitle oled dim white"),
+                Row(String(localized: "HDR Brightness"), "subtitle oled dim white"),
+                Row(String(localized: "Dolby Vision Brightness"), "subtitle oled dim white dv")
             ]
         case .downloads:
             var rows = [Row(String(localized: "Download over Wi-Fi Only"), "wifi cellular mobile data")]

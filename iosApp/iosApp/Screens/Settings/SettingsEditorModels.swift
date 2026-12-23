@@ -146,6 +146,21 @@ final class SettingsViewModel {
         set { settings.showForcedSubtitles = newValue }
     }
 
+    var subtitleSDRBrightness: Int {
+        get { settings.subtitleSDRBrightness }
+        set { settings.subtitleSDRBrightness = newValue }
+    }
+
+    var subtitleHDRBrightness: Int {
+        get { settings.subtitleHDRBrightness }
+        set { settings.subtitleHDRBrightness = newValue }
+    }
+
+    var subtitleDolbyVisionBrightness: Int {
+        get { settings.subtitleDolbyVisionBrightness }
+        set { settings.subtitleDolbyVisionBrightness = newValue }
+    }
+
     var replaysSubtitlesOnSkipBack: Bool {
         get { settings.replaySubtitlesOnSkipBack }
         set { settings.replaySubtitlesOnSkipBack = newValue }
@@ -368,6 +383,21 @@ final class TVSettingsViewModel {
     var showsForcedSubtitles: Bool {
         get { settings.showForcedSubtitles }
         set { settings.showForcedSubtitles = newValue }
+    }
+
+    var subtitleSDRBrightness: Int {
+        get { settings.subtitleSDRBrightness }
+        set { settings.subtitleSDRBrightness = newValue }
+    }
+
+    var subtitleHDRBrightness: Int {
+        get { settings.subtitleHDRBrightness }
+        set { settings.subtitleHDRBrightness = newValue }
+    }
+
+    var subtitleDolbyVisionBrightness: Int {
+        get { settings.subtitleDolbyVisionBrightness }
+        set { settings.subtitleDolbyVisionBrightness = newValue }
     }
 
     var replaysSubtitlesOnSkipBack: Bool {

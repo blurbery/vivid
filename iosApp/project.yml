@@ -9,7 +9,7 @@ packages:
   # Its README and NOTICE list what the release contains.
   LucidEngine:
     url: https://github.com/blurbery/lucid-engine
-    revision: 6b5a1066e6cf88dd43a6f793235bd7da7e293e3a
+    revision: b60b0671c77d016b941d6b2733c0a45968c01af3
 
 targets:
   VividTV:

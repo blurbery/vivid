@@ -39,13 +39,13 @@ static struct avf_opts make_opts(bool host, bool composite)
 
 // Creates a VO the way mpv does (preinit, then reconfig). Returns preinit's
 // result; on success the VO is ready for frames.
-static int open_vo(struct harness_vo *h, bool host, bool composite)
+static int open_vo_with(struct harness_vo *h, struct avf_opts opts)
 {
     memset(h, 0, sizeof(*h));
     stubs_reset();
     fake_layers_reset();
     ev_reset();
-    h->initial = make_opts(host, composite);
+    h->initial = opts;
     stubs.initial_opts = &h->initial;
     h->vo.driver = &video_out_avfoundation;
     h->vo.priv = calloc(1, video_out_avfoundation.priv_size);
@@ -60,6 +60,11 @@ static int open_vo(struct harness_vo *h, bool host, bool composite)
     h->vo.params = &h->params;
     video_out_avfoundation.reconfig(&h->vo, &h->params);
     return r;
+}
+
+static int open_vo(struct harness_vo *h, bool host, bool composite)
+{
+    return open_vo_with(h, make_opts(host, composite));
 }
 
 static void close_vo(struct harness_vo *h)
@@ -653,6 +658,151 @@ static void test_composite_switch(void)
     free_image(&a);
 }
 
+// ---- subtitle brightness -------------------------------------------------------
+
+// Writes the option and lets the output see it, as the wakeup does.
+static void write_brightness(struct harness_vo *h, int percent)
+{
+    ((struct avf_opts *)stubs.pending_opts)->sub_brightness = percent;
+    stubs.options_changed = true;
+    request(h, VOCTRL_CHECK_EVENTS);
+}
+
+// Whether the newest subtitle sample shows make_cue()'s opaque white box with
+// this colour value, alpha 255, and nothing around it.
+static bool sub_sample_is(int value)
+{
+    if (!fake_layers.last_sub)
+        return false;
+    CVPixelBufferRef b = CMSampleBufferGetImageBuffer(fake_layers.last_sub);
+    CVPixelBufferLockBaseAddress(b, kCVPixelBufferLock_ReadOnly);
+    const uint8_t *base = CVPixelBufferGetBaseAddress(b);
+    size_t stride = CVPixelBufferGetBytesPerRow(b);
+    bool ok = true;
+    for (int y = 0; y < 60; y++) {
+        for (int x = 0; x < 100; x++) {
+            const uint8_t *px = base + y * stride + 4 * x;
+            bool in = x >= 20 && x < 84 && y >= 30 && y < 46;
+            for (int c = 0; c < 4; c++)
+                ok &= px[c] == (!in ? 0 : c == 3 ? 255 : value);
+        }
+    }
+    CVPixelBufferUnlockBaseAddress(b, kCVPixelBufferLock_ReadOnly);
+    return ok;
+}
+
+static void test_brightness(void)
+{
+    struct harness_vo h;
+    struct test_image a;
+    struct cue cue;
+    make_image(&a, 9.0, false);
+    make_cue(&cue, 6);
+
+    CASE("brightness-option");
+    const struct m_option *opt = NULL;
+    for (const struct m_option *o = avf_conf.opts; o->name; o++) {
+        if (!strcmp(o->name, "sub-brightness"))
+            opt = o;
+    }
+    CHECK(opt && opt->type == &m_option_type_int && opt->min == 0 && opt->max == 100,
+          "sub-brightness is not an integer from 0 to 100");
+    CHECK(((const struct avf_opts *)avf_conf.defaults)->sub_brightness == 100, "default");
+
+    // Set before the output exists, and again on the next output: right from
+    // the first cue.
+    for (int host = 0; host < 2; host++) {
+        CASE("brightness-from-the-first-cue");
+        struct avf_opts o = make_opts(host, false);
+        o.sub_brightness = 60;
+        CHECK(open_vo_with(&h, o) == 0, "creation failed");
+        stubs.osd_list = &cue.list;
+        show(&h, &a.img, mp_time_ns() + 30 * MS, false);
+        CHECK(sub_sample_is(153) && !h.vo.want_redraw, "first cue not at 60%%");
+        close_vo(&h);
+    }
+
+    // Paused on a cue: the write asks mpv for a redraw, which puts the new
+    // sample over the old one at the frame's own time, with no flush.
+    for (int host = 0; host < 2; host++) {
+        CASE(host ? "brightness-while-paused-host" : "brightness-while-paused-media");
+        CHECK(open_vo(&h, host, false) == 0, "creation failed");
+        stubs.osd_list = &cue.list;
+        write_brightness(&h, 80);
+        CHECK(!h.vo.want_redraw, "redraw asked for before the first frame");
+        write_brightness(&h, 100);
+        show(&h, &a.img, mp_time_ns() + 30 * MS, false);
+        CHECK(sub_sample_is(255), "not full brightness at 100");
+        request(&h, VOCTRL_PAUSE);
+        ev_reset();
+        write_brightness(&h, 60);
+        CHECK(h.vo.want_redraw, "no redraw requested while a cue shows");
+        CHECK(ev_count() == 0, "the write itself touched a layer");
+        h.vo.want_redraw = false;       // taken by mpv, which redraws
+        request(&h, VOCTRL_REDRAW);
+        show(&h, &a.img, 0, true);
+        CHECK(ev_tally("enqueue_subtitles") == 1 && ev_tally("enqueue_host") == 1 &&
+              ev_tally("flush_") == 0 && ev_tally("recover") == 0, "redraw steps");
+        CHECK(host || ev_find("enqueue_subtitles pts=9000000000", 0) >= 0, "sample time");
+        CHECK(sub_sample_is(153), "the paused cue is not at 60%%");
+        // No loop: the redraw, later wakeups and an equal value ask for none.
+        request(&h, VOCTRL_CHECK_EVENTS);
+        write_brightness(&h, 60);
+        CHECK(!h.vo.want_redraw, "another redraw requested");
+
+        // Playing: the next frame carries a new value by itself.
+        request(&h, VOCTRL_RESUME);
+        write_brightness(&h, 40);
+        show(&h, &a.img, mp_time_ns() + 30 * MS, false);
+        CHECK(sub_sample_is(102), "the next frame's cue is not at 40%%");
+        h.vo.want_redraw = false;
+
+        // The cue has ended: nothing comes back.
+        stubs.osd_list = NULL;
+        show(&h, &a.img, mp_time_ns() + 30 * MS, false);
+        ev_reset();
+        write_brightness(&h, 90);
+        CHECK(!h.vo.want_redraw, "redraw requested after the cue ended");
+        show(&h, &a.img, mp_time_ns() + 30 * MS, false);
+        CHECK(ev_tally("enqueue_subtitles") == 0, "a sample for an ended cue");
+        close_vo(&h);
+    }
+
+    // Compositing: a paused redraw blends the dimmed cue over the decoded
+    // picture, not over the brighter one, and 100 restores the first result.
+    CASE("brightness-while-paused-composite");
+    fill_pattern(a.buf);
+    CHECK(open_vo(&h, false, true) == 0, "creation failed");
+    stubs.osd_list = &cue.list;
+    show(&h, &a.img, mp_time_ns() + 30 * MS, false);
+    uint8_t *full = buffer_bytes(a.buf);
+    request(&h, VOCTRL_PAUSE);
+    write_brightness(&h, 60);
+    CHECK(h.vo.want_redraw, "no redraw requested while compositing");
+    h.vo.want_redraw = false;
+    show(&h, &a.img, 0, true);
+    uint8_t *dimmed = buffer_bytes(a.buf);
+    // White at 60%: 16 + 219 * 0.6 = 147.4 where it was 235.
+    CHECK(full[35 * 320 + 40] == 235 && dimmed[35 * 320 + 40] == 147, "luma %d, then %d",
+          full[35 * 320 + 40], dimmed[35 * 320 + 40]);
+    write_brightness(&h, 100);
+    show(&h, &a.img, 0, true);
+    CHECK(buffer_is(a.buf, full), "100 did not restore the first composite");
+    close_vo(&h);
+    struct avf_opts o = make_opts(false, true);
+    o.sub_brightness = 60;
+    CHECK(open_vo_with(&h, o) == 0, "creation failed");
+    stubs.osd_list = &cue.list;
+    fill_pattern(a.buf);
+    show(&h, &a.img, mp_time_ns() + 30 * MS, false);
+    CHECK(buffer_is(a.buf, dimmed), "a new output's composite differs from the changed one");
+    close_vo(&h);
+    free(full);
+    free(dimmed);
+    stubs.osd_list = NULL;
+    free_image(&a);
+}
+
 // ---- pacing summary -------------------------------------------------------------
 
 // Ends the summary window at once, so the next flip decides about the line.
@@ -746,6 +896,7 @@ void avf_test_centre(void)
         test_reset_and_pause();
         test_geometry_and_options();
         test_composite_switch();
+        test_brightness();
         test_pacing_summary();
     }
 }

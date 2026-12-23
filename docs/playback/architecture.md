@@ -919,6 +919,9 @@ Neither old audits nor this guide establish current format support or certify a 
 
 Lucid applies general subtitle appearance and delay preferences to its native plain-text renderer and to downloaded subtitle overlays, with the renderer's options worked out from the overlay's drawing so both look the same.
 Authored ASS and bitmap subtitle styles stay intact.
+Both renderers draw standard-range content over the video, so each dims what it draws by the SDR, HDR or Dolby Vision Brightness that matches the engine's output format.
+The overlay scales the colours in `VividSubtitleRenderStyle`.
+The engine is sent undimmed colours and the percentage in `avfoundation-sub-brightness`, which darkens everything it draws once, ASS and image-based subtitles included, and is sent again when that format changes.
 Automatic audio selection uses English when the requested language is unavailable, then the file default if English is also absent.
 A reload of the same item (quality change, session renewal, Silo replan or Retry) asks for the audio that's playing: the engine's track when its list lines up with the file's, otherwise the track the load asked for, since a transcode's single track is its ordinal 0 and not the file's first.
 On a packaged Silo plan the Audio menu lists the file's catalogue tracks instead of the engine's single track, so the reload asks for the ticked row's catalogue ordinal: the plan's track, or the one just picked.

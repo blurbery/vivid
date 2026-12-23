@@ -492,6 +492,13 @@ struct TVLoginPreparationView: View {
             .overlay(alignment: .bottom) {
                 if !preparation.ready {
                     ProgressView().padding(.bottom, progressBottomInset)
+                        // The Duo's screens are short enough for the dots to
+                        // land on the text, so measure from the screen's edge
+                        // and centre them under the logo.
+                        .onDuo {
+                            $0.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                                .ignoresSafeArea()
+                        }
                 }
             }
         }
