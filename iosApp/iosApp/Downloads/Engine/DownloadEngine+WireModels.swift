@@ -314,6 +314,9 @@ struct OfflineManifest: Codable, Hashable, Sendable {
         let external: Bool?
         let fetchUrl: String
         let fileSize: Int64?
+        /// The track's title in the file, on Emby and Jellyfin. Nil in
+        /// downloads saved before it was kept.
+        var embeddedTitle: String? = nil
     }
 
     struct StableIdentity: Codable, Hashable, Sendable {

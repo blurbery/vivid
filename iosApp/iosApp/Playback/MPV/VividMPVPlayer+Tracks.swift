@@ -33,7 +33,8 @@ extension VividMPVPlayer {
                              codec: drawnByLucid ? "ass" : "", language: track.language,
                              isDefault: track.isDefault, isForced: track.isForced,
                              isHearingImpaired: track.isHearingImpaired,
-                             isExternal: true, isNativelyRenderedSubtitle: drawnByLucid)
+                             isExternal: true, isNativelyRenderedSubtitle: drawnByLucid,
+                             embeddedTitle: track.embeddedTitle)
         }
         videoTrack = rawTracks.first { $0["type"] as? String == "video" } ?? [:]
         sourceDVProfile = (videoTrack["dolby-vision-profile"] as? Int64).flatMap { $0 > 0 ? Int($0) : nil }

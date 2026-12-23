@@ -170,7 +170,7 @@ enum OfflinePlaybackBuilder {
                 index: id, language: item.entry.language, codec: item.ext,
                 label: item.entry.title ?? String(localized: "External"), source: "external",
                 forced: item.entry.forced, default: item.entry.isDefault, hearingImpaired: item.entry.hearingImpaired,
-                url: url.absoluteString
+                url: url.absoluteString, embeddedTitle: item.entry.embeddedTitle
             ))
         }
         return sidecars

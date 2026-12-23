@@ -697,7 +697,9 @@ A track counts as forced when the file flags it as forced, when the server marks
 With Show Forced Subtitles off, a forced track is never picked automatically, even when it's the language's only track.
 A track named only for its signs and songs, such as Signs & Songs or English Signs, isn't forced, but Vivid picks a track with the dialogue ahead of it when the two match your settings equally well.
 Language order, an exact region and the SDH preference still come first.
-A name that adds them to the dialogue, such as Dialogue + Signs or Full + Karaoke, counts as a full track.
+A name that adds them to the dialogue, such as Dialogue + Signs, Full + Karaoke or English (Signs & Songs included), counts as a full track.
+On Emby and Jellyfin the file's own name for the track decides this, even when the server's name leaves it out, including on a transcode and in a smaller download.
+A smaller download saved by 1.36.0 or earlier has only the server's name.
 A signs track with no such alternative is still picked, and the file's default flag doesn't decide between two full tracks in a chosen language.
 Always plays the full track in the chosen language.
 Off means no subtitles, forced ones included, except during a skip-back replay (described below).

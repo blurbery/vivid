@@ -274,7 +274,16 @@ struct SubtitleAutoResolver {
     /// Signs") that isn't forced. It still counts as readable subtitles, so
     /// it's chosen when there's nothing else, but it has no dialogue.
     static func isSignsOnly(_ track: PlayerTrack) -> Bool {
-        !isForced(track) && titleIndicatesSignsOnly(track.title, language: track.lang)
+        !isForced(track) && titleIndicatesSignsOnly(ownTitle(of: track), language: track.lang)
+    }
+
+    /// The file's own title, which a server's display title can leave out.
+    private static func ownTitle(of track: PlayerTrack) -> String? {
+        usableText(track.embeddedTitle) ?? track.title
+    }
+
+    private static func usableText(_ text: String?) -> String? {
+        text?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false ? text : nil
     }
 
     /// Whether a title is a clear signs or songs label. A title that adds
@@ -297,12 +306,13 @@ struct SubtitleAutoResolver {
     /// Count as signs or songs beside one of the words above, never alone.
     private static let signCompanionWords: Set<Substring> = ["karaoke", "lyrics", "titles"]
     private static let fullTrackWords: Set<Substring> = [
-        "full", "all", "everything", "with", "without", "w", "no", "non", "not", "incl", "including",
+        "full", "all", "everything", "with", "without", "w", "no", "non", "not",
     ]
-    private static let fullTrackPrefixes = ["dialog", "diálog", "complet"]
+    private static let fullTrackPrefixes = ["dialog", "diálog", "complet", "incl", "contain"]
     /// Words that add nothing to a label of signs or songs alone.
     private static let plainLabelWords: Set<Substring> = [
         "only", "track", "sub", "subs", "subtitle", "subtitles", "default", "external",
+        "sdh", "cc", "hi", "hearing", "impaired", "closed", "caption", "captions",
         "ass", "ssa", "srt", "subrip", "vtt", "webvtt", "pgs", "pgssub", "sup", "vobsub", "dvdsub",
     ]
 
@@ -342,7 +352,7 @@ struct SubtitleAutoResolver {
     private static func hasDialogue(_ track: PlayerTrack, insteadOf pick: PlayerTrack) -> Bool {
         isSignsOnly(pick) && !isForced(track) && !isSignsOnly(track)
             && isAccessible(track) == isAccessible(pick)
-            && track.title?.localizedCaseInsensitiveContains("commentary") != true
+            && ![track.title, track.embeddedTitle].contains { $0?.localizedCaseInsensitiveContains("commentary") == true }
     }
 
     /// `pick`, or when it holds only signs and songs, the first track with
@@ -391,8 +401,13 @@ struct SubtitleAutoResolver {
     /// the pick was a signs track itself.
     private static func bestSignatureMatch(_ signature: SubtitleTrackSignature,
                                            in tracks: [PlayerTrack]) -> PlayerTrack? {
-        var best: (track: PlayerTrack, score: Int)?
-        let pickedSigns = signature.forced || titleIndicatesSignsOnly(signature.label, language: signature.language)
+        var best: (track: PlayerTrack, score: Int, titleRank: Int)?
+        let pickedSigns = signature.forced
+            || signature.signsOnly ?? titleIndicatesSignsOnly(signature.label, language: signature.language)
+        // Older versions saved a subtitle file as not hearing impaired even
+        // when it was, so there a file with the very same title keeps the
+        // point, and wins a tie: one whose flag agrees first.
+        let flagMayBeWrong = signature.signsOnly == nil && signature.source == "external" && !signature.hearingImpaired
         for track in tracks {
             var score = 0
             var strongSignal = false
@@ -405,7 +420,12 @@ struct SubtitleAutoResolver {
                 strongSignal = true
             }
             if signature.forced == isForced(track) { score += 1 }
-            if signature.hearingImpaired == track.isHearingImpaired { score += 1 }
+            var titleRank = 0
+            if flagMayBeWrong, track.isExternal, let label = signature.label, let title = usableText(track.title),
+               title.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare(label) == .orderedSame {
+                titleRank = track.isHearingImpaired ? 1 : 2
+            }
+            if signature.hearingImpaired == track.isHearingImpaired || titleRank > 0 { score += 1 }
             if let codec = signature.codec, let trackCodec = track.codec,
                codec.caseInsensitiveCompare(trackCodec) == .orderedSame {
                 score += 1
@@ -416,11 +436,14 @@ struct SubtitleAutoResolver {
                 strongSignal = true
             }
             guard strongSignal else { continue }
-            if score > (best?.score ?? 0) {
-                best = (track, score)
-            } else if let current = best, score == current.score, !pickedSigns,
-                      hasDialogue(track, insteadOf: current.track), sameLanguage(track.lang, current.track.lang) {
-                best = (track, score)
+            guard let current = best, score <= current.score else {
+                best = (track, score, titleRank)
+                continue
+            }
+            guard score == current.score, titleRank >= current.titleRank else { continue }
+            if titleRank > current.titleRank || (!pickedSigns && hasDialogue(track, insteadOf: current.track)
+                                                && sameLanguage(track.lang, current.track.lang)) {
+                best = (track, score, titleRank)
             }
         }
         return best?.track

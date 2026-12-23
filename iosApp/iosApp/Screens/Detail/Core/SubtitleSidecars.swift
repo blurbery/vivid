@@ -22,11 +22,12 @@ enum SubtitleTrackCandidates {
                 sourceId = nil
             }
             let playerTrack = PlayerTrack(
-                trackId: trackId, kind: .sub, title: title(of: track),
+                trackId: trackId, kind: .sub, title: track.title ?? track.embeddedTitle,
                 lang: track.language, codec: track.codec, audioChannelCount: nil, bitrate: nil,
                 isDefault: track.isDefault == true, isForced: track.forced == true,
                 isHearingImpaired: track.hearingImpaired == true, isExternal: isExternal,
-                isSelected: false, ffIndex: isExternal ? nil : track.selectionIndex, srcId: sourceId)
+                isSelected: false, ffIndex: isExternal ? nil : track.selectionIndex, srcId: sourceId,
+                embeddedTitle: track.embeddedTitle)
             result.append((ordinal: ordinal, track: playerTrack))
         }
         return result
@@ -34,17 +35,6 @@ enum SubtitleTrackCandidates {
 
     static func playerTracks(from tracks: [SubtitleTrack]) -> [PlayerTrack] {
         indexedPlayerTracks(from: tracks).map(\.track)
-    }
-
-    /// The server's title, or the file's own when only that one says the
-    /// track holds signs and songs, as when a server's title is just the
-    /// language and format. The engine reads the file's, so the preview
-    /// chooses as the player does.
-    private static func title(of track: SubtitleTrack) -> String? {
-        if track.external != true, SubtitleAutoResolver.titleIndicatesSignsOnly(track.embeddedTitle, language: track.language) {
-            return track.embeddedTitle
-        }
-        return track.title ?? track.embeddedTitle
     }
 }
 
@@ -126,7 +116,8 @@ enum ServerSubtitleSidecars {
     /// reads like the engine's row for the same stream when the file plays
     /// directly: not external, with the stream's codec and flags, in the
     /// sidecar ID space by combined index.
-    static func siloEmbeddedSidecarRow(_ item: PlaybackV3SubtitleInventoryItem, streamIndex: Int?) -> PlayerTrack {
+    static func siloEmbeddedSidecarRow(_ item: PlaybackV3SubtitleInventoryItem, streamIndex: Int?,
+                                       embeddedTitle: String? = nil) -> PlayerTrack {
         // Silo labels an untitled stream with its language, which the row
         // already shows.
         var title = item.label?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -141,7 +132,8 @@ enum ServerSubtitleSidecars {
             trackId: SubtitleTrackIdSpace.makeSidecarTrackId(urlIndex: item.combinedIndex), kind: .sub,
             title: title, lang: item.language, codec: item.codec, audioChannelCount: nil, bitrate: nil,
             isDefault: item.default, isForced: item.forced, isHearingImpaired: item.hearingImpaired,
-            isExternal: false, isSelected: false, ffIndex: nil, srcId: item.combinedIndex)
+            isExternal: false, isSelected: false, ffIndex: nil, srcId: item.combinedIndex,
+            embeddedTitle: embeddedTitle)
     }
 
     /// The stored subtitle a player sidecar URL serves, if it names one.

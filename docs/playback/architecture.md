@@ -430,6 +430,8 @@ Primary and secondary selection, delay and styling remain scoped to the active p
 A primary pick of an embedded track or server subtitle file, or Off, made in the player also carries to the next episodes that play on from that viewing, matched by language and kind of track (forced, CC/SDH, title).
 A forced pick carries as forced only, so an episode without a forced track in that language plays without subtitles rather than the full track.
 An external file keeps its default, forced and hearing-impaired flags once the engine holds it, so the picker, the automatic pick and a carried pick read the same flags before and after it's fetched.
+Choices saved by 1.36.0 or earlier recorded every such file as not hearing impaired, so for those a file with exactly the saved title isn't marked down for its flag.
+A server's display title and the file's own title travel separately (`PlayerTrack.embeddedTitle`): the display title is shown, matched and read for forced and SDH words, and the file's own only tells signs and songs from dialogue.
 So does such a choice made on the detail page before playing, since playback applies it the same way.
 Neither changes the Subtitles settings.
 For a fresh start without a manual choice, Vivid checks the saved profile and series for a remembered audio language and primary subtitle preference before using Settings.

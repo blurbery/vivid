@@ -516,6 +516,7 @@ actor EmbyDownloads {
             subtitle["hearingImpaired"] = stream["IsHearingImpaired"]
             subtitle["index"] = index
             subtitle["title"] = stream["DisplayTitle"]
+            subtitle["embeddedTitle"] = stream["Title"]
             subtitle["isDefault"] = stream["IsDefault"]
             return subtitle
         }

@@ -11,10 +11,11 @@ import XCTest
 /// matches and the file's default behave as they did.
 final class FullDialogueSubtitleTests: XCTestCase {
     private func track(_ id: Int64, _ title: String?, lang: String? = "eng", forced: Bool = false, sdh: Bool = false,
-                       isDefault: Bool = false, codec: String = "ass") -> PlayerTrack {
+                       isDefault: Bool = false, codec: String = "ass", external: Bool = false,
+                       embeddedTitle: String? = nil) -> PlayerTrack {
         PlayerTrack(trackId: id, kind: .sub, title: title, lang: lang, codec: codec, audioChannelCount: nil,
                     bitrate: nil, isDefault: isDefault, isForced: forced, isHearingImpaired: sdh,
-                    isExternal: false, isSelected: false, ffIndex: Int(id), srcId: nil)
+                    isExternal: external, isSelected: false, ffIndex: Int(id), srcId: nil, embeddedTitle: embeddedTitle)
     }
 
     private func pick(_ tracks: [PlayerTrack], language: String? = "en", mode: SubtitleMode = .auto,
@@ -109,6 +110,14 @@ final class FullDialogueSubtitleTests: XCTestCase {
         XCTAssertEqual(always([track(1, "Signs & Songs"), track(2, "Dialogue", lang: "fra")]), 1)
     }
 
+    func testInclusionWordingAndSDHSuffixes() {
+        XCTAssertEqual(pick([track(1, "English (Signs & Songs included)"), track(2, "English")]), 1)
+        assertPick(2, [track(1, "Signs Only (SDH)"), track(2, "Dialogue (SDH)")]) { self.pick($0) }
+        assertPick(2, [track(1, "Signs Only (SDH)", sdh: true), track(2, "Dialogue (SDH)", sdh: true)]) {
+            self.pick($0, accessibility: true)
+        }
+    }
+
     // MARK: - Carried picks
 
     private func carried(_ label: String?, language: String? = "eng", forced: Bool = false) -> SubtitleTrackSignature {
@@ -142,17 +151,66 @@ final class FullDialogueSubtitleTests: XCTestCase {
                             signature: carried("English")), 1)
     }
 
+    /// 1.36.0 saved every subtitle file as not hearing impaired. Its "English"
+    /// file, really SDH, still finds the file of that name in either order.
+    func testAChoiceSavedBy1_36FindsItsSDHFileByName() throws {
+        let saved = try JSONDecoder().decode(SubtitleTrackSignature.self, from: Data(
+            #"{"source":"external","language":"eng","codec":"","label":"English","forced":false,"hearingImpaired":false}"#.utf8))
+        func file(_ id: Int64, _ title: String, sdh: Bool = false) -> PlayerTrack {
+            track(id, title, sdh: sdh, codec: "", external: true)
+        }
+        for other in ["English (Signs & Songs)", "English Commentary"] {
+            assertPick(1, [file(1, "English", sdh: true), file(2, other)], other) {
+                self.pick($0, mode: .always, signature: saved)
+            }
+        }
+        // Two files of the same name: the one whose flag agrees, as before.
+        assertPick(2, [file(1, "English", sdh: true), file(2, "English")]) {
+            self.pick($0, mode: .always, signature: saved)
+        }
+        // A choice saved now knows better, so its flag counts.
+        let current = SubtitleTrackSignature(source: "external", language: "eng", codec: "", label: "English", signsOnly: false)
+        assertPick(2, [file(1, "English", sdh: true), file(2, "English (US)")]) {
+            self.pick($0, mode: .always, signature: current)
+        }
+        let decoded = try JSONDecoder().decode(SubtitleTrackSignature.self, from: JSONEncoder().encode(current))
+        XCTAssertEqual(decoded, current)
+    }
+
+    // MARK: - The file's own title
+
+    /// A server's display title can leave the file's title out. That one says
+    /// only what the track holds: the display title still says whether it's
+    /// forced, and still matches a remembered pick.
+    func testTheFilesOwnTitleOnlyTellsSignsFromDialogue() {
+        assertPick(2, [track(1, "English (ASS)", embeddedTitle: "Signs & Songs"), track(2, "English (ASS)")]) { self.pick($0) }
+        let forced = track(1, "English Forced", embeddedTitle: "Signs & Songs")
+        XCTAssertNil(pick([forced], showForced: false))
+        XCTAssertEqual(pick([forced], showForced: true, audio: "eng"), 1)
+        assertPick(1, [track(1, "Signs & Songs - English - ASS", embeddedTitle: "Signs & Songs"),
+                       track(2, "Full - English - ASS", embeddedTitle: "Full")]) {
+            self.pick($0, mode: .always, signature: self.carried("Signs & Songs - English - ASS"))
+        }
+        // Signs picked under a display title that hides it: list order, not
+        // the dialogue instead.
+        let hidden = SubtitleTrackSignature(source: "embedded", language: "eng", codec: "ass", label: "English (ASS)", signsOnly: true)
+        XCTAssertEqual(pick([track(1, "English (ASS)", embeddedTitle: "Signs"), track(2, "English (ASS)")],
+                            mode: .always, signature: hidden), 1)
+    }
+
     // MARK: - Labels
 
     func testOnlyClearSignsLabelsCount() {
         for title in ["Signs", "SIGNS & SONGS", "Signs/Songs", "Signs + Songs", "Signs and Songs", "Signs n Songs",
                       "Song/Sign", "Songs", "Signs Only", "Signs & Songs [Group]", "English - Signs & Songs",
-                      "Signs - English - Default - ASS", "ENG Signs", "Signs & Karaoke", "Signs subtitles"] {
+                      "Signs - English - Default - ASS", "ENG Signs", "Signs & Karaoke", "Signs subtitles",
+                      "Signs Only (SDH)", "Signs (CC)", "Signs & Songs (SDH)"] {
             XCTAssertTrue(SubtitleAutoResolver.titleIndicatesSignsOnly(title, language: "eng"), title)
         }
         for title in ["Dialogue + Signs", "Full + Karaoke", "Full (Signs & Songs)", "Signs, Songs & Dialogue",
                       "Subtitles & Signs", "English + Signs & Songs", "English with Signs & Songs", "Complete Signs/Songs",
-                      "No Signs", "Non-Signs", "Karaoke", "Lyrics", "Song of the Sea", "Signs.2002.1080p.BluRay",
+                      "English (Signs & Songs included)", "Includes Signs & Songs", "English incl. Signs/Songs",
+                      "Contains Signs & Songs", "No Signs", "Non-Signs", "Karaoke", "Lyrics", "Song of the Sea", "Signs.2002.1080p.BluRay",
                       "Designs", "English", "ASS", "", nil] as [String?] {
             XCTAssertFalse(SubtitleAutoResolver.titleIndicatesSignsOnly(title, language: "eng"), title ?? "nil")
         }

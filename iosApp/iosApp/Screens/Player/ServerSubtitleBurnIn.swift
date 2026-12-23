@@ -162,7 +162,8 @@ enum ServerSubtitleBurnIn {
                 isExternal: track.external == true,
                 isSelected: false,
                 ffIndex: nil,
-                srcId: index
+                srcId: index,
+                embeddedTitle: track.embeddedTitle
             )
         }
     }

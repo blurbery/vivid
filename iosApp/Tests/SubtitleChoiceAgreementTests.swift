@@ -180,6 +180,23 @@ final class SubtitleChoiceAgreementTests: XCTestCase {
         }
     }
 
+    /// The display title still decides forced and still matches a remembered
+    /// pick; the file's own title doesn't replace it.
+    func testThePreviewMatchesByTheDisplayTitle() throws {
+        let forced = try version(#"{"index":2,"codec":"ass","language":"eng","title":"English Forced","embedded_title":"Signs & Songs"}"#)
+        XCTAssertNil(DetailPlaybackFormatting.automaticSubtitle(version: forced, context: .init(
+            preferredLanguage: "en", mode: "always", signature: nil, audioLanguage: "jpn", showForced: false)))
+        let file = try version("""
+            {"index":2,"codec":"ass","language":"eng","title":"Full - English - ASS","embedded_title":"Full"},
+            {"index":3,"codec":"ass","language":"eng","title":"Signs & Songs - English - ASS","embedded_title":"Signs & Songs"}
+            """)
+        let remembered = SubtitleTrackSignature(source: "embedded", language: "eng", codec: "ass",
+                                                label: "Signs & Songs - English - ASS")
+        let preview = DetailPlaybackFormatting.automaticSubtitle(version: file, context: .init(
+            preferredLanguage: "eng", mode: "always", signature: remembered, audioLanguage: "jpn"))
+        XCTAssertEqual(preview?.track.index, 3)
+    }
+
     func testThePreviewKeepsALoneSignsTrack() throws {
         let file = try version(#"{"index":2,"codec":"ass","language":"eng","title":"English (ASS)","embedded_title":"Signs"}"#)
         let preview = DetailPlaybackFormatting.automaticSubtitle(version: file, context: .init(
