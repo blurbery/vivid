@@ -59,6 +59,10 @@ final class ProfilePINCheckTests: XCTestCase {
             let check = try makeCheck([active], active: active, live: (Self.silo, "member"), lists: [Self.silo: list], in: rig)
             XCTAssertEqual(check.hasPIN(serverID: Self.silo, profileID: "member"), expected)
         }
+        // Another saved profile without a PIN already holds it.
+        let member = account("member", serverID: Self.silo)
+        let both = try makeCheck([locked, member], active: locked, live: (Self.silo, "member"), lists: [Self.silo: list], in: rig)
+        XCTAssertEqual(both.hasPIN(serverID: Self.silo, profileID: "member"), true)
     }
 
     func testASiloProfilePINCountsFromAnyCopy() throws {

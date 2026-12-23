@@ -256,7 +256,7 @@ Silo answers `409` for a download it can't serve at that moment, which may be re
 Vivid doesn't rely on the reason, as a background transfer's reply carries only its status and older servers give none.
 It reads the download's row instead, waits while the row is `preparing`, and shows a failure when it is `revoked`, `failed` or gone.
 For any other state it sends `POST /api/v2/downloads/{id}/prepare`, which makes a cleaned-up file again under the same download and changes nothing when the file is still there, then fetches the file again.
-A server without that request answers `404`, and Vivid only fetches the file again.
+A server without that request answers `404` or `405`, and Vivid only fetches the file again.
 Each refusal uses one of the download's four retries, so a server that keeps refusing ends in a failed download with Retry.
 A download counts as on the device only while it has its file, and a revoked one that has its file stays playable.
 Downloads an earlier version marked revoked without a file reopen as failed and never start by themselves, so an update can't begin a batch of transfers on mobile data.

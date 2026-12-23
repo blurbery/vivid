@@ -645,7 +645,11 @@ final class SimklSyncStore {
                     // Only a title missing from both replies counts as gone.
                     for simkl in cached where !present.contains(simkl) { items.removeValue(forKey: simkl) }
                     for item in full { items[item.simkl] = item }
-                    if SimklRemovalCheck.removals(cached: cached, present: present.union(full.map(\.simkl))) == nil { unsettled = true }
+                    let read = Set(full.map(\.simkl))
+                    // The ID list says a title is still there, but not whether
+                    // it has been watched since, so what's kept of it may be old.
+                    if SimklRemovalCheck.removals(cached: cached, present: present.union(read)) == nil
+                        || cached.contains(where: { present.contains($0) && !read.contains($0) }) { unsettled = true }
                 }
             }
         }
@@ -847,6 +851,12 @@ final class SimklSyncStore {
             if previous == nil, !isLocal, remote?.isPlanToWatch == true, removedElsewhere.contains(id) { continue }
             let action = SimklWatchlistPolicy.action(local: isLocal, remote: remote, mapped: simkl != nil,
                 previousLocal: previous?.local, previousRemote: previous?.remote)
+            // Taking a title off Simkl deletes its watch history too, so it
+            // waits for a check that read the library properly.
+            if action == .removeRemote, cache?.unsettled == true {
+                moreWatchlistWork = true
+                continue
+            }
             if action != .none {
                 // A limited batch bounds the effect of any one sync.
                 guard mutations < 32, action != .removeLocal || localRemovals < 10 else {

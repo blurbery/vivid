@@ -283,7 +283,10 @@ jobs:
           bash scripts/ci/check-introdb-client.sh
           bash scripts/ci/check-mdblist-sync.sh
           bash scripts/ci/check-simkl-sync.sh
-          bash scripts/ci/check-trakt-sync.sh
+      # A baseline can be older than this script.
+      - name: Verify Trakt watchlist sync
+        if: ${{ matrix.action == 'test' && !inputs.baseline_ref }}
+        run: bash scripts/ci/check-trakt-sync.sh
       - name: Prepare iOS simulator
         if: matrix.action == 'test'
         timeout-minutes: 10

@@ -195,6 +195,8 @@ final class FakeSimkl: @unchecked Sendable {
     /// Replies for the next ID lookups, before they work again.
     var lookupFailures: [Int] = []
     var failedActivities = 0
+    /// Titles a full read leaves out by mistake, though the ID list has them.
+    var omitted: Set<Int> = []
 
     var requests: [String] = []
     var lastHistoryBody: [String: Any] = [:]
@@ -362,8 +364,9 @@ final class FakeSimkl: @unchecked Sendable {
             let ids: [[String: Any]] = rows.map { row in [key: ["ids": ["simkl": row.key]]] }
             return [type: ids]
         }
-        guard !rows.isEmpty else { return [String: Any]() }
-        return [type: rows.map { simkl, entry -> [String: Any] in
+        let full = rows.filter { !omitted.contains($0.key) }
+        guard !full.isEmpty else { return [String: Any]() }
+        return [type: full.map { simkl, entry -> [String: Any] in
             let title = titles[simkl]!
             var row: [String: Any] = ["status": entry.status, "watched_episodes_count": entry.watched,
                                       "last_watched_at": entry.lastWatched ?? NSNull(),
@@ -922,6 +925,22 @@ final class FakeSimklProtocol: URLProtocol, @unchecked Sendable {
             try await pass()
             check(since() == ["GET /sync/activities"], "then an idle check is one request again: \(since())")
         }
+
+        step("\n18b. A title taken off in Vivid was watched elsewhere, and a full read leaves it out")
+        try await matched()
+        server.watchlist.removeAll { $0 == "w-1" }
+        fake.lock.withLock {
+            for number in 2...10 { fake.deletedElsewhere(1000 + number) }
+            // Watched after Vivid asked what had changed, so nothing says so yet.
+            fake.library[1001]?.status = "completed"
+            fake.library[1001]?.lastWatched = "2026-12-01T09:00:00Z"
+            fake.omitted = [1001]
+        }
+        try await pass()
+        check(fake.lock.withLock { fake.removals.isEmpty }, "nothing is taken off Simkl on what the last check knew")
+        fake.lock.withLock { fake.omitted = [] }
+        for _ in 0..<2 { try await pass() }
+        check(fake.lock.withLock { fake.removals.isEmpty && fake.library[1001]?.lastWatched != nil }, "and its watch history stays once it's read again")
 
         step("\n19. Three titles are taken off Plan to Watch")
         for cached in [true, false] {

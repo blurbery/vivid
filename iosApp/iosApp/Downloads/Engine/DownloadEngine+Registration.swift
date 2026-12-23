@@ -363,9 +363,8 @@ extension DownloadManager {
             record.container = nil
             record.stableIdentity = nil
             record.bytesDownloaded = 0
-            record.localStatus = Self.initialStatus(row.status)
+            record.startOver(as: Self.initialStatus(row.status))
             record.downloadedAt = nil
-            record.lastError = nil
             record.retryCount = 0
             record.taskIdentifier = nil
         }

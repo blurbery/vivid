@@ -54,6 +54,9 @@ struct ServerListView: View {
                 store.showsSelector = true
                 return
             }
+            // The profile being left keeps its latest session, as in any other
+            // switch, so coming back through its PIN doesn't restore an older one.
+            await store.captureCurrent(refreshMetadata: false)
             guard await ServerRegistry.shared.switchTo(serverId: entry.id, resolveDestinationProfile: true) else { return }
             await MainActor.run {
                 TVSavedAccountStore.shared.noteChosenServer()

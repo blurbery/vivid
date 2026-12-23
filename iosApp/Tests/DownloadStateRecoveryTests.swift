@@ -68,6 +68,21 @@ final class DownloadStateRecoveryTests: XCTestCase {
 
     // MARK: Rows saved by earlier versions
 
+    func testANewerRevisionLeavesAReopenedDownloadWaitingForRetry() throws {
+        var reopened = try XCTUnwrap(reloaded([record("old", status: .revoked, media: nil)]).records["old"])
+        reopened.startOver(as: .queued)
+        reopened.follow(serverStatus: "ready")
+        XCTAssertEqual(reopened.localStatus, .failed, "It never starts by itself")
+        reopened.follow(serverStatus: "preparing")
+        XCTAssertEqual(reopened.localStatus, .preparing)
+
+        var ordinary = record("new", status: .failed, media: nil)
+        ordinary.lastError = "http_409"
+        ordinary.startOver(as: .queued)
+        XCTAssertEqual(ordinary.localStatus, .queued)
+        XCTAssertNil(ordinary.lastError)
+    }
+
     func testASavedRevocationWithNoFileReopensAsFailed() throws {
         let kept = record("kept", status: .revoked)
         let state = try reloaded([kept, record("empty", status: .revoked, media: nil)])

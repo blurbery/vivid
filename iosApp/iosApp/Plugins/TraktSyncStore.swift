@@ -971,6 +971,7 @@ final class TraktSyncStore {
                     // Unknown for now: the baseline stays, so the next check
                     // sees the removal again.
                     moreWatchlistWork = true
+                    removalsWait = true
                     continue
                 }
             } else if action == .removeLocal, found.kind == .show {
