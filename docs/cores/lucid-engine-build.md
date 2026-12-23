@@ -918,7 +918,7 @@ The app bundle's file list otherwise matched a build against release `0.1.0`.
   None of these has been done; streaming from a real Silo server over the direct path has been checked on the iPhone and Apple TV simulators ([Silo](silo.md#what-is-and-isnt-verified)).
 
 - The device checks of the patch specification (9.5, with the checks that 12.7 and 13.7 add to it) for Vivid's own engine patches: the audio output (mpv `0010` to `0016`), the video output (mpv `0020` to `0026`) and the decoder work (FFmpeg `0010` to `0012`, mpv `0040`).
-  The patches pass the host tests and ship in release `0.4.0`.
+  The patches pass the host tests and ship in release `0.4.0`, apart from mpv `0026`, which ships in `0.5.0`.
 - mpv `0017` ships in `0.4.0` and passes 243 of the 255 host vectors, including all 140 from `0.3.0`.
   Its device checks are 76 to 88 (engine 14.2): a whole film on iPhone, interruptions, route loss, slow route changes, HDMI changes, a parked clock on a route that is not changing, AirPlay unchanged, background and Picture in Picture (telling a latched system pause, where the watch does nothing, from an unlatched park, where it asks for rate 1), the end of a title, the interruption notification on iOS and tvOS 27, a clock that jumps, whether a time-jumped notification follows the watch's own rate-1 request, and a route change followed by ordinary playback.
   The fallback after engagement needs positive evidence from a player the sink has seen play since the last event (every clock that can be read still for a stall time after the request, and a player that does not report playing), and a tail parked at the end of a stream gets one request and is never reloaded or read for mpv.
