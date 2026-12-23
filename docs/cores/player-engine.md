@@ -212,7 +212,7 @@ Measured on a Mac with mpv 0.41.0 (Lucid's mpv version) and Homebrew's FFmpeg 9.
 `volume-gain` raised the level by exactly the four values above.
 Switching between stereo, 5.1 and mono tracks during playback and seeking kept the filter running, with no "Disabling filter" error, and the filter added roughly 0.2% of one Mac core on 96 kHz 7.1.
 
-The limiter and compressor stages were first measured on a Mac with Homebrew's FFmpeg 9.1, before any Lucid Engine had the two filters; `LucidAudioEnhancementTests` now measures them through Lucid's FFmpeg 8.0.1 as well (below).
+The limiter and compressor stages were first measured on a Mac with Homebrew's FFmpeg 9.1, before any Lucid Engine had the two filters; `LucidAudioEnhancementTests` now measures them through Lucid's FFmpeg 8.0.4 as well (below).
 The measurement used the exact stage strings Vivid builds and 3 kHz sines on every channel, in mono, stereo, 5.1(side) and 7.1.
 The results were identical on all four layouts, and each kept its channel count.
 - A full-scale sine boosted to 200% peaked at −0.45 dBFS, the limiter's ceiling, instead of 6 dB over full scale.
@@ -714,6 +714,7 @@ Vivid's [engine pipeline](../../engine) built the package at `d1a708aa` in run 5
 It built mpv 0.41.0, FFmpeg 8.0.4, libass 0.17.5, dav1d, libdovi and their supporting libraries from upstream source with Vivid's patches.
 The one prebuilt part is the Rust standard library inside libdovi, from the Rust project's pinned `rust-std` archives.
 mpv and FFmpeg are LGPL-2.1-or-later as built.
+FreeType is 2.14.3.
 The versions of the remaining media libraries are those of release [`0.1.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.1.0) (`53ebeac793f251df987a8d80b997e7fe8064d1b7`, built at `fcb6782` in run 38458337996).
 Release [`0.2.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.2.0) (`ea151e923d70afd25b72785e4191c562d6b6430b`, built at `29b96e7` in run 48240217850) changed only `Libmpv` among the media zips.
 Release [`0.3.0`](https://github.com/blurbery/lucid-engine/releases/tag/v0.3.0) (`79a6bd597d0f7b25b1ce0c910070430bed59ff20`, built at `54c023b` in run 49038915059) added the [limiter and compressor](#filters-the-engine-has) to FFmpeg and changed only the seven FFmpeg zips.

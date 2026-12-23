@@ -85,7 +85,7 @@ Upstream behaviour that this document does not mention must stay exactly as upst
 | `docs/playback/player-bridge-spec.md` | The bridge side of the same contract (sections 6.3, 6.18, 6.19, 7.1 to 7.6, 8). Where the two differ, this document wins for engine behaviour; 11.3 and the bridge editor's correction list cover the differences. |
 | Vivid's engine build pipeline | Everything under `engine/` (`lucid.py`, `pins.ini`, `config/`, `patches/` with its series files and patches, `tests/`), `.github/workflows/lucid-engine.yml`, `docs/cores/lucid-engine-build.md` and `docs/cores/lucid-engine-libs-build-facts.md` (the audited facts for the eleven libraries of 8.3). Both guides link to the build facts document, and some pipeline comments (in `engine/pins.ini`, for example) cite its sections: do not follow those links or look up those citations. |
 | Pristine upstream mpv at `v0.41.0`, and upstream mpv history | |
-| Pristine upstream FFmpeg at `n8.0.1`, libass `0.17.5` and dav1d `1.5.3`; upstream libass commit `057a5334` and pull request #951 at `f96a521`; the upstream sources of the eleven libraries of 8.3 at their pinned versions | Any file. |
+| Pristine upstream FFmpeg at `n8.0.4` (and `n8.0.1`, for comparison with releases up to `0.5.0`), libass `0.17.5` and dav1d `1.5.3`; upstream libass commit `057a5334` and pull request #951 at `f96a521`; the upstream sources of the eleven libraries of 8.3 at their pinned versions | Any file. |
 | libdovi 3.3.2 source and its public C header | MIT. |
 | Apple developer documentation and SDK headers | AVFoundation, AVFAudio, CoreMedia, CoreVideo, CoreImage, CoreGraphics, QuartzCore, Metal, IOSurface, VideoToolbox, UIKit, Security. |
 | Vivid's app source, tests and documentation | Except the files listed below. |
@@ -2525,7 +2525,7 @@ The final releases of both layers happen on main (12.3).
 | --- | --- |
 | `preinit`, `reconfig`, `control`, `draw_frame`, `flip_page`, `uninit` | mpv's VO thread |
 | Synchronous main hops | Creation: setting `controlTimebase`, the geometry read, subtitle layer creation, registering each kind of observer. Every geometry read: reconfiguration, option or `panscan` changes, a consumed resize, a composite-mode change, and the first `flip_page` with an image after creation and after any subtitle-layer sync (4.14.3). Every recovery: status reads and both non-removing flushes. Teardown: removing both kinds of observer, clearing `controlTimebase`, removing the subtitle layer. |
-| Asynchronous main hops | The subtitle layer frame copy (4.14.2); the subtitle-layer flush with removal queued at reset and reconfiguration; the final release of both layers at teardown (12.3). |
+| Asynchronous main hops | The subtitle layer frame copy (4.14.2); the subtitle-layer flush with removal queued at reconfiguration; the final release of both layers at teardown (12.3). |
 | Directly on the VO thread | Every enqueue to both layers; readiness polls; the reset and teardown flushes; the subtitle-layer flushes with removal for a consumed resize and a composite-mode change; every timebase time, rate and anchor change; all pixel work and Core Image renders. |
 | Key-value observer callback | The thread that changed the layer (main in Vivid); only sets an atomic flag and calls `vo_wakeup`. |
 | App-state notification blocks | The main operation queue; only set a flag (and, on becoming active, an atomic flag plus `vo_wakeup`). |

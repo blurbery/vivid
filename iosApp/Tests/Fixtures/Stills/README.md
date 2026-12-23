@@ -58,5 +58,5 @@ ffmpeg -f lavfi -i "testsrc2=size=160x90:rate=24:duration=1,drawbox=w=40:h=40:t=
 
 The `filter_units` step drops the encoder's own information message from the H.264 files.
 The files were made with the Homebrew build of FFmpeg 9.0.2, which includes libx264 and libx265.
-That is only the tool that wrote the fixtures: the app reads them with the FFmpeg 8.0.1 in its engine package.
+That is only the tool that wrote the fixtures: the app reads them with the FFmpeg 8.0.4 in its engine package.
 A different encoder version gives different bytes, so the keyframe sizes the tests expect are read from the files, not written into the tests.
