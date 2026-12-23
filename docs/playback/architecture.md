@@ -125,6 +125,10 @@ Fresh and provisional loads keep ownership of their failures.
 Premature EOF during a load is retained until that owner settles, scoped to the same episode and discarded on a new seek or load.
 A rejected recovery presents the existing Retry surface.
 Offline failures retain their existing Retry behaviour.
+Retry on a title that has played resumes where it stopped.
+Before its first picture, Retry repeats the original request: its own resume position, a start from the beginning, or no position at all, so the place saved on the server or with the download applies.
+A seek made while the title was still opening replaces that position.
+Retry never uses the player's clock then, because it can read zero or still belong to the previous title.
 An Emby, Jellyfin or other stream opened straight from a URL that ends early is opened again first, as described under [Dropped connections](#dropped-connections).
 
 Focused handler tests cover these boundaries with instrumented recovery calls.

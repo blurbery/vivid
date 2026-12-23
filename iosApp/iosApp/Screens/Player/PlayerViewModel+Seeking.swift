@@ -265,6 +265,12 @@ extension PlayerViewModel {
         seekOriginTime = currentTime
         seekTargetTime = clampedTarget
         currentTime = clampedTarget
+        if !hasStartedPlayback, activeVividLoadEpoch != nil {
+            // Should this load fail before its first picture, Retry opens at
+            // the seek's target.
+            lastLoadRequest?.resumePosition = clampedTarget
+            lastLoadRequest?.allowsNearEndResume = true
+        }
         scrubPreviewTime = clampedTarget
         isScrubbing = false
         scrubPreviewProvider.endInteraction()

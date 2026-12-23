@@ -242,7 +242,10 @@ extension PlayerViewModel {
         let resetSecondary = resetRecovery ? selectedSecondarySubtitleId : nil
         resetRebuildInFlight = resetRecovery
         if !resetRecovery { resetRouteCheckPending = false }
-        lastLoadRequest = request
+        var kept = request
+        kept.resumePosition = resumePositionOverride
+        kept.allowsNearEndResume = allowNearEndResume
+        lastLoadRequest = kept
         offlinePlaybackContext = nil
         // The download about to open is held from now, not once it's
         // prepared, so monitoring can't delete it in between. A load that

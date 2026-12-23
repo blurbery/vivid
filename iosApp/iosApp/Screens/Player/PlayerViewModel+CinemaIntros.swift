@@ -224,9 +224,7 @@ extension PlayerViewModel {
             nextOrigin = .automaticLoad(holdGeneration: generation)
         }
         let position = completionProgressPositionForCurrentItem()
-        // The intro's position is nothing the next item played. Left in
-        // place, a Retry of a movie whose first load failed would start the
-        // movie that far in.
+        // The intro's position is nothing the next item played.
         currentTime = 0
         duration = 0
         queue.index += 1

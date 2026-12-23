@@ -25,12 +25,14 @@ extension PlayerViewModel {
             }
         }
         Self.logger.info("Retrying playback for contentId=\(last.contentId, privacy: .public)")
-        // A load that never opened is repeated as it was. Once the item has
-        // played, it resumes where it stopped (a Play from Beginning would
-        // ignore `currentTime`) with the audio that was playing, which may be
-        // a track switched to since.
+        // A load that never opened is repeated as it was, resume position
+        // included: until the item has played, `currentTime` can be zero or
+        // the outgoing item's. Once it has, it resumes where it stopped (a
+        // Play from Beginning would ignore `currentTime`) with the audio that
+        // was playing, which may be a track switched to since.
+        let resumesInPlace = hasStartedPlayback && !retryingQueueStart
         var request = last
-        if hasStartedPlayback && !retryingQueueStart {
+        if resumesInPlace {
             request = last.resumingInPlace()
             request.preferredAudioTrackIndex = resolvedAudioTrackIndexForResume()
             request.audioRestoredFromPlayback = request.preferredAudioTrackIndex != nil
@@ -38,10 +40,8 @@ extension PlayerViewModel {
         beginFreshLoad(
             request: request,
             progressPosition: currentTime,
-            // A failed queue lookup can leave the outgoing item's clock
-            // on screen. The queued item has its own resume position.
-            resumePositionOverride: retryingQueueStart ? nil : currentTime,
-            allowNearEndResume: !retryingQueueStart,
+            resumePositionOverride: resumesInPlace ? currentTime : last.resumePosition,
+            allowNearEndResume: resumesInPlace || last.allowsNearEndResume,
             startOrigin: .viewer(VividPlaybackHold.shared.viewerStamp())
         )
     }

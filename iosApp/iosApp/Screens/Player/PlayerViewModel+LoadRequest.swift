@@ -43,6 +43,12 @@ extension PlayerViewModel {
         /// page. An older download's saved details can't confirm it, so it's
         /// kept for the engine to check once it opens the file.
         var audioRestoredFromPlayback = false
+        /// Where this load was asked to resume, set by `beginFreshLoad`. Nil
+        /// leaves it to the place saved on the server or with the download.
+        /// Until the item has played, a Retry asks for this again.
+        var resumePosition: Double? = nil
+        /// Whether `resumePosition` counts even right at the end of the item.
+        var allowsNearEndResume = false
 
         /// The same request, resuming at the reload's own position. A Play
         /// from Beginning ignores any resume override, so a retry or seek
