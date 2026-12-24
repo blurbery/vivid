@@ -99,6 +99,27 @@ final class DownloadMissingFileTests: XCTestCase {
         XCTAssertEqual(DownloadManager.restartStatus("completed", hasMedia: after.records["gone"]?.mediaFilename != nil), .queued)
     }
 
+    /// Retry skips every subtitle that has a saved name.
+    func testSubtitleFilesGoneWithTheVideoAreFetchedAgain() throws {
+        let names = ["/first": "subtitle-0.srt", "/second": "subtitle-1.srt"]
+        try save("here")
+        try save("gone")
+        try FileManager.default.removeItem(at: video("gone"))
+        try Data([1]).write(to: video("gone").deletingLastPathComponent().appendingPathComponent("subtitle-0.srt"))
+        let records = ["here", "gone", "folder-gone"].map { id -> DownloadRecord in
+            var saved = record(id)
+            saved.subtitleFilenames = names
+            saved.subtitlesChecked = true
+            return saved
+        }
+
+        let after = scan(state(records)).records
+        XCTAssertEqual(after["gone"]?.subtitleFilenames, ["/first": "subtitle-0.srt"], "the one still there is kept")
+        XCTAssertEqual(after["folder-gone"]?.subtitleFilenames, [:])
+        XCTAssertNil(after["gone"]?.subtitlesChecked, "a fetch that fails is tried again later")
+        XCTAssertEqual(after["here"], records[0], "a download with its video is left alone")
+    }
+
     // MARK: Only out of reach
 
     func testAVideoThatCantBeOpenedIsNotMissing() throws {

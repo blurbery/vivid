@@ -159,6 +159,7 @@ struct DownloadRecord: Codable, Identifiable, Hashable, Sendable {
     /// fetches it again. The rest of the record and its other files stay.
     mutating func mediaWentMissing() {
         mediaFilename = nil
+        subtitlesChecked = nil
         bytesDownloaded = 0
         localStatus = .failed
         lastError = Self.missingMedia
@@ -411,7 +412,12 @@ struct DownloadStoreFile: Codable, Sendable {
         let gone = stillMissing(current)
         guard !gone.isEmpty else { return nil }
         var state = self
-        for id in gone.keys { state.records[id]?.mediaWentMissing() }
+        for id in gone.keys {
+            state.records[id]?.mediaWentMissing()
+            // Retry fetches only the subtitle files without a saved name.
+            let subtitles = records[id]?.subtitleFilenames ?? [:]
+            state.records[id]?.subtitleFilenames = subtitles.filter { stillMissing([id: $0.value]).isEmpty }
+        }
         return state
     }
 
