@@ -70,9 +70,12 @@ struct MobileTimelineDrag: ViewModifier {
                         viewModel.dragTimeline(to: min(max(value.location.x / width, 0), 1))
                     }
                     .onEnded { value in
+                        let scrubbed = hasOpenScrub
                         hasOpenScrub = false
                         endHold()
                         if viewModel.isTimelineScrubbing || touch.startsScrub(value) {
+                            // A quick flick can be long enough only here.
+                            if !scrubbed { viewModel.dragTimeline(to: min(max(value.location.x / width, 0), 1)) }
                             viewModel.endScrub()
                         } else {
                             // A tap that just missed the bar or a button
