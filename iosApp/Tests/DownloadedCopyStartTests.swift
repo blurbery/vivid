@@ -506,7 +506,10 @@ final class DownloadedCopyStartTests: XCTestCase {
         XCTAssertEqual(copies.lastWatchedVersion(id)?.fileId, 50, "a failed start's own pick gives way")
         // What a profile switch drops, for this title only.
         XCTAssertTrue(CacheKey.perProfilePrefixes.contains { CacheKey.itemStartedVersion(id).hasPrefix($0) })
+        // A watchlist sync refreshes the server's metadata, not this.
         ResponseCache.shared.removeAll(withPrefix: "item:" + id)
+        XCTAssertEqual(copies.lastWatchedVersion(id)?.fileId, 50)
+        ResponseCache.shared.remove(CacheKey.itemStartedVersion(id))
         XCTAssertNil(copies.lastWatchedVersion(id))
     }
 
