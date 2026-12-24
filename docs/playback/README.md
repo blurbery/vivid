@@ -501,6 +501,7 @@ On Apple TV HD, Emby and Jellyfin still transcode a version beyond the device's 
 
 When a title has more than one edition (cut), Vivid settles the edition first, and quality only picks the version inside it.
 A title opens on the edition you picked for it before, then the one a part-watched or finished title was last played on, then Standard, then Theatrical, then the server's first.
+On a series or season page, the episode list says which edition was last played when it names one, because Play resumes from the list's position and the episode's own details can be older.
 Picking a file in the Version menu picks its edition, for that film or, on an episode, for the whole series: episodes that don't have it use the rest of the order.
 Choosing an edition in the iPhone and narrow iPad tiles does the same and puts Version back on Auto, so no file is pinned.
 A page stays on an edition chosen there even with the server away and only another edition downloaded.

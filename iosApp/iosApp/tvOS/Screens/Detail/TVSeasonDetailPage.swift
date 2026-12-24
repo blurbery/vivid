@@ -73,7 +73,10 @@ struct TVSeasonDetailPage: View {
     /// The file Play starts: the pick, else the entry page's choice for the
     /// next-up episode, so the selectors and summary describe what plays.
     private var currentVersion: FileVersion? {
-        TVDetailPlaybackRules.effectiveVersion(of: nextUp.detail, filePick: picks.fileId)
+        TVDetailPlaybackRules.effectiveVersion(
+            of: nextUp.detail, filePick: picks.fileId,
+            listed: nextUp.detail?.contentId == nextUpEpisode?.contentId ? nextUpEpisode?.userData : nil
+        )
     }
 
     /// The position Play resumes `episode` from, when it belongs to the cut

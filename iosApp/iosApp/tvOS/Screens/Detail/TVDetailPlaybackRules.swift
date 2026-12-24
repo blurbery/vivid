@@ -15,11 +15,13 @@ enum TVDetailPlaybackRules {
         return position
     }
 
-    /// The version a detail would play for a file pick.
-    static func effectiveVersion(of detail: ItemDetail?, filePick: Int?,
+    /// The version a detail would play for a file pick. `listed` is the
+    /// episode's progress in a series or season page's list.
+    static func effectiveVersion(of detail: ItemDetail?, filePick: Int?, listed: LeafItemUserData? = nil,
                                  memory: EditionMemory = .shared) -> FileVersion? {
         guard let detail else { return nil }
-        return memory.state(of: detail)
+        return memory.state(contentId: detail.contentId, seriesId: detail.type == "episode" ? detail.seriesId : nil,
+                            versions: detail.versions ?? [], userData: detail.userData, listed: listed)
             .version(picked: filePick, preferredQualityId: PlayerSettings.shared.preferredQuality)
     }
 

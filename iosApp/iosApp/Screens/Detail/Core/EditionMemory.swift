@@ -91,6 +91,20 @@ final class EditionMemory {
                                             userData: userData)
     }
 
+    /// The cuts of the episode a series or season page plays. `listed` is its
+    /// progress in the page's episode list, which is where Play resumes from
+    /// and is read again sooner than the episode's own details. So when it
+    /// names the cut last played, it also says which one to open on. Emby's
+    /// and Jellyfin's name none, and the details' own progress stands.
+    func state(contentId: String, seriesId: String?, versions: [FileVersion], userData: LeafItemUserData?,
+               listed: LeafItemUserData?) -> EditionState {
+        if let listed {
+            let state = self.state(contentId: contentId, seriesId: seriesId, versions: versions, userData: listed)
+            if state.lastPlayed != nil { return state }
+        }
+        return state(contentId: contentId, seriesId: seriesId, versions: versions, userData: userData)
+    }
+
     /// The active profile's last place in a title.
     func place(contentId: String) -> EditionState.Place? {
         choices(for: activeProfile()).titles[contentId]?.places.last

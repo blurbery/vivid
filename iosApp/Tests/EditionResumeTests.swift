@@ -612,6 +612,62 @@ final class EditionResumeTests: XCTestCase {
         XCTAssertEqual(page.resumePosition(episode), 3_600)
     }
 
+    /// Theatrical was watched on another device. The episode list says so,
+    /// while the episode's own details are still the ones from before, on
+    /// their way or after a failed read.
+    func testTheListsNewerProgressChoosesTheNextEpisodesCut() throws {
+        func listed(_ lastFile: String) throws -> [EpisodeListItem] {
+            [try JSONDecoder().decode(EpisodeListItem.self, from: Data(
+                #"{"contentId":"e1","seasonNumber":1,"episodeNumber":1,"userData":{"positionSeconds":3600,"durationSeconds":7200\#(lastFile)}}"#.utf8))]
+        }
+        func played(_ page: MobileDetailSession) -> AppRouter.PlayerPresentation? {
+            let router = AppRouter()
+            page.playEpisode("e1", fromBeginning: false, isSeries: false, router: router)
+            return router.presentedPlayer
+        }
+        let memory = try store()
+        let page = session(memory)
+        page.model.episodes = try listed(#","lastFileId":2"#)
+        let old = try watch("e1", type: "episode", position: 600, lastFile: 1)
+        let new = try watch("e1", type: "episode", lastFile: 2)
+        for (detail, isLoading) in [(old, true), (old, false), (new, false)] {
+            page.nextUpDetail = detail
+            page.isLoadingNextUp = isLoading
+            XCTAssertEqual(page.effectiveNextUpVersion?.fileId, 2)
+            XCTAssertEqual(page.resumePosition(page.model.episodes.first), 3_600)
+            let start = try XCTUnwrap(played(page))
+            XCTAssertEqual(start.edition, "theatrical")
+            XCTAssertEqual(start.resumePosition, 3_600)
+            XCTAssertFalse(start.startFromBeginning)
+        }
+
+        // With the server away, the cut that has a copy.
+        let away = session(memory, isReachable: false, records: [copy(file: 1, edition: "extended", of: "e1")])
+        away.model.episodes = page.model.episodes
+        away.nextUpDetail = old
+        XCTAssertEqual(away.effectiveNextUpVersion?.fileId, 1)
+
+        // A pick is still a pick, here and as the series' cut on a new page.
+        page.nextUpDetail = old
+        page.chooseNextUpVersion(1)
+        let reopened = session(memory)
+        reopened.model.episodes = page.model.episodes
+        reopened.nextUpDetail = old
+        for page in [page, reopened] {
+            XCTAssertEqual(page.effectiveNextUpVersion?.fileId, 1)
+            XCTAssertEqual(played(page)?.startFromBeginning, true)
+            XCTAssertNil(played(page)?.resumePosition)
+        }
+
+        // Emby's and Jellyfin's lists name no file, so the details choose.
+        let kept = try store()
+        kept.keep(Place(edition: "extended", position: 3_600), contentId: "e1")
+        let emby = session(kept)
+        emby.model.episodes = try listed("")
+        emby.nextUpDetail = try watch("e1", type: "episode", position: nil)
+        XCTAssertEqual(emby.effectiveNextUpVersion?.fileId, 2)
+    }
+
     /// With the server away the page opens on the cut that's on the device.
     func testAwayFromTheServerThePageOpensOnTheDownloadedCut() throws {
         let film = try item("film", lastFile: 2)

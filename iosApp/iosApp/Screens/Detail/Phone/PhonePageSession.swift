@@ -238,7 +238,7 @@ final class MobileDetailSession {
 
     var effectiveNextUpVersion: FileVersion? {
         guard let nextUpDetail else { return nil }
-        return editions(of: nextUpDetail)
+        return nextUpEditions(of: nextUpDetail)
             .version(picked: nextUpVersionId, preferredQualityId: PlayerSettings.shared.preferredQuality)
     }
 
@@ -247,8 +247,14 @@ final class MobileDetailSession {
         opening(editionMemory.state(of: detail), contentId: detail.contentId)
     }
 
-    private func editions(of detail: WatchDetail) -> EditionState {
-        opening(editionMemory.state(of: detail), contentId: detail.contentId)
+    /// The same for the next episode, whose progress in the list is the newer.
+    private func nextUpEditions(of detail: WatchDetail) -> EditionState {
+        let listed = model.episodes.first { $0.contentId == detail.contentId }?.userData
+        let state = editionMemory.state(
+            contentId: detail.contentId, seriesId: detail.type == "episode" ? detail.seriesId : nil,
+            versions: detail.versions, userData: detail.userData, listed: listed
+        )
+        return opening(state, contentId: detail.contentId)
     }
 
     /// With the server away the page opens on a cut that has a copy on the
