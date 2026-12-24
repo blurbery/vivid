@@ -205,6 +205,9 @@ final class MoreSeasonsLookupTests: XCTestCase {
         _ = await lookup.check(tmdbId: 7, now: start)
         let later = start.addingTimeInterval(MoreSeasonsLookup.lifetime)
         XCTAssertNil(lookup.recentAnswer(tmdbId: 7, now: later))
+        // An open page asks again exactly then.
+        XCTAssertEqual(lookup.timeLeft(tmdbId: 7, now: start.addingTimeInterval(60)), MoreSeasonsLookup.lifetime - 60)
+        XCTAssertEqual(lookup.timeLeft(tmdbId: 7, now: later), 0)
         backend.answer = .failure(URLError(.timedOut))
         let failed = await lookup.check(tmdbId: 7, now: later)
         XCTAssertNil(failed)

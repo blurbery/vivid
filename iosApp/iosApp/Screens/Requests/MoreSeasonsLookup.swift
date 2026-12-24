@@ -35,6 +35,12 @@ final class MoreSeasonsLookup {
         return answer.offers
     }
 
+    /// Seconds until the series' answer is too old to use.
+    func timeLeft(tmdbId: Int, now: Date = Date()) -> TimeInterval {
+        guard let answer = answers[tmdbId] else { return 0 }
+        return max(0, Self.lifetime - abs(now.timeIntervalSince(answer.date)))
+    }
+
     /// A recent answer, or a new one. Nil when the request fails, or the
     /// account, the source or the series' requests changed while it ran.
     func check(tmdbId: Int, now: Date = Date()) async -> Bool? {
@@ -70,7 +76,8 @@ final class MoreSeasonsLookup {
 
 extension View {
     /// Keeps `offers` up to date for a series page: one low-priority request
-    /// after the page's episodes have loaded, cancelled with the page.
+    /// after the page's episodes have loaded, and another each time a yes gets
+    /// too old, cancelled with the page.
     func checksForMoreSeasons(tmdbId: Int?, isPageLoaded: Bool, offers: Binding<Bool>) -> some View {
         modifier(MoreSeasonsCheck(tmdbId: tmdbId, isPageLoaded: isPageLoaded, offers: offers))
     }
@@ -101,11 +108,17 @@ private struct MoreSeasonsCheck: ViewModifier {
                 guard hasLoaded, let tmdbId else { return }
                 let lookup = MoreSeasonsLookup.shared
                 offers = lookup.recentAnswer(tmdbId: tmdbId) ?? false
-                let answer = await lookup.check(tmdbId: tmdbId)
-                guard !Task.isCancelled else { return }
-                // Without an answer the item stays hidden, unless the
-                // request page left a newer one meanwhile.
-                offers = answer ?? lookup.recentAnswer(tmdbId: tmdbId) ?? false
+                // While the page stays open a yes is asked about again once
+                // it's too old, and stays up until the new answer.
+                repeat {
+                    let answer = await lookup.check(tmdbId: tmdbId)
+                    guard !Task.isCancelled else { return }
+                    // Without an answer the item is hidden, unless the
+                    // request page left a newer one meanwhile.
+                    offers = answer ?? lookup.recentAnswer(tmdbId: tmdbId) ?? false
+                    guard offers else { return }
+                    try? await Task.sleep(for: .seconds(lookup.timeLeft(tmdbId: tmdbId)))
+                } while !Task.isCancelled
             }
     }
 }

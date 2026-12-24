@@ -1531,7 +1531,7 @@ Silo takes one active request per series, so while one is open the page shows it
 The page shows an accepted request at once, and keeps its seasons from being asked for again until Silo or Seerr sends fresh detail, even if the reload after it fails.
 Once the library has the requested seasons, or the request is declined, cancelled or fails, the page shows Request Series again if a season can still be requested, and otherwise In your library.
 `MoreSeasonsLookup` finds this out with one request for the series' detail, after the page's episodes have loaded and only if the series has a TMDb ID.
-The answer is kept in memory for five minutes for that account, profile and request source, replaced whenever the series' request page loads, and dropped when a request for the series is made or cancelled; once it's older than that, or if asking again fails, the item is hidden and nothing else is shown.
+The answer is kept in memory for five minutes for that account, profile and request source, replaced whenever the series' request page loads, and dropped when a request for the series is made or cancelled; a page left open asks again then, keeping the item until the new answer, and if that fails the item is hidden and nothing else is shown.
 `SiloRequestsCodingTests` decode the status, search, detail and created-request replies and check the request body, and `MoreSeasonsLookupTests` cover the shared rule, the seasons a request names and when the lookup asks again.
 
 ### My Requests
