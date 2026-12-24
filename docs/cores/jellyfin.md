@@ -342,6 +342,10 @@ Updates still depend on the Jellyfin server completing its library scan and retu
 [See All](../server-connections.md#see-all-on-home) opens a Latest row's parent library in date added order, newest first.
 It pages separate Continue Watching and Next Up rows through `/UserItems/Resume` and `/Shows/NextUp` with `StartIndex` and `Limit`.
 Both keep Home's video filter and fields, and Next Up keeps `EnableResumable=false`.
+See All asks for the total, which tells it whether more titles follow.
+Home's own Continue Watching and Next Up rows, the Calendar and Top Shelf never read it, so they send `EnableTotalRecordCount=false`.
+Jellyfin 10.11 finds each started series' next episode in turn and stops at the limit, but looks up every one when the total is wanted (`TVSeriesManager.GetResult`, read in its 10.11.6 source); the titles it returns are the same.
+Home's time to load hasn't been measured with and without it.
 The combined Continue Watching row pages Continue Watching to its end, then Next Up from its start, skipping titles already shown.
 
 Home supports a Jellyfin-specific option to combine Continue Watching and Next Up.
