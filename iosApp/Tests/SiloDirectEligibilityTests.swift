@@ -422,6 +422,7 @@ final class SiloDirectEligibilityTests: XCTestCase {
         for (raw, scrubbed) in [
             ("192.0.2.1.fe80::1%en0", "[ip].[ip6]"), ("192.0.2.1:198.51.100.7:443: write", "[ip]:[ip]: write"),
             ("2001:db8::1:54321: write", "[ip6]: write"),
+            ("fe80::1%en0:443: refused", "[ip6]: refused"),
             // Cut short by the engine's own limit.
             ("peers: 192.0.2.1:443 198.51...", "peers: [ip] [ip]..."), ("peers: 198.51.100....", "peers: [ip]..."),
             ("peers: 2001:db...", "peers: [ip]..."), ("peer:198.51...", "peer:[ip]..."), ("udp6:2001:db...", "udp6:[ip]..."),

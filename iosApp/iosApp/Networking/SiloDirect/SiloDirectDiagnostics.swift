@@ -45,7 +45,7 @@ enum SiloDirectRedactor {
         // five groups. It may follow a word and a colon (`peer:2001:db8::1`)
         // or have more text after one (`2001:db8::1:443: refused`).
         Rule("(?<![0-9a-z])" + notInsideIPv4 + "(?=[0-9a-f:]*::|(?:[0-9a-f]{1,4}:){4})(?:[0-9a-f]{0,4}:){2,}"
-             + "(?:(?:\\d{1,3}\\.){3}\\d{1,3}(?!\\d)|[0-9a-f]{0,4}(?![0-9a-z]))(?:%[0-9a-z._-]+)?(?::\\d{5}(?!\\d))?", "[ip6]"),
+             + "(?:(?:\\d{1,3}\\.){3}\\d{1,3}(?!\\d)|[0-9a-f]{0,4}(?![0-9a-z]))(?:%[0-9a-z._-]+(?::\\d{1,5}(?!\\d))?)?(?::\\d{5}(?!\\d))?", "[ip6]"),
         // Shorter runs of groups, which may be a cut-off address.
         Rule("(?<![0-9a-z:])" + notInsideIPv4 + notClockTime + "(?:[0-9a-f]{0,4}:){2,}[0-9a-f]{0,4}(?![0-9a-z:]|\\.\\d)",
              "[ip6]"),
