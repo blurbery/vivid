@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Additional permission: LICENSE-APPLE-EXCEPTION at the repository root.
 #if os(tvOS)
-import Foundation
+import UIKit
 import XCTest
 @testable import VividTV
 
@@ -100,6 +100,58 @@ final class TVPausedSwipeTests: XCTestCase {
     func testNoMovementDoesNotStart() {
         XCTAssertFalse(TVPausedSwipeRule.isClearSwipe([]))
         XCTAssertFalse(TVPausedSwipeRule.isClearSwipe([Sample(x: 900, y: 0, time: 1)]))
+    }
+
+    // MARK: Following the finger
+
+    /// A pan the test moves by hand.
+    private final class FakePan: UIPanGestureRecognizer {
+        var stage = UIGestureRecognizer.State.possible
+        var x: CGFloat = 0
+        override var state: UIGestureRecognizer.State {
+            get { stage }
+            set { stage = newValue }
+        }
+        override func translation(in view: UIView?) -> CGPoint { CGPoint(x: x, y: 0) }
+    }
+
+    /// What the observer reports for a drag through these stages.
+    @MainActor
+    private func reports(_ stages: [(UIGestureRecognizer.State, CGFloat)]) -> [String] {
+        var heard: [String] = []
+        let observer = TVPausedSwipeObserverView()
+        observer.settings = TVPausedSwipeObserver(
+            isActive: true, isFollowing: true,
+            onSwipe: { heard.append("swipe"); return true },
+            onSwipeMoved: { heard.append("moved \(Int($0))") },
+            onSwipeEnded: { heard.append("ended") }
+        )
+        let pan = FakePan()
+        for (stage, x) in stages {
+            pan.stage = stage
+            pan.x = x
+            observer.panned(pan)
+        }
+        return heard
+    }
+
+    @MainActor
+    func testASwipeLongEnoughOnlyAsTheFingerLiftsStarts() {
+        XCTAssertEqual(reports([(.began, 0), (.changed, 200), (.ended, 420)]), ["swipe", "ended"])
+    }
+
+    @MainActor
+    func testACancelledDragNeitherStartsNorMoves() {
+        XCTAssertEqual(reports([(.began, 0), (.changed, 200), (.cancelled, 420)]), [])
+        XCTAssertEqual(reports([(.began, 0), (.changed, 320), (.cancelled, 600)]), ["swipe", "ended"])
+    }
+
+    @MainActor
+    func testTheSwipeThatStartsGoesOnToMove() {
+        XCTAssertEqual(
+            reports([(.began, 0), (.changed, 320), (.changed, 400), (.ended, 450)]),
+            ["swipe", "moved 80", "moved 50", "ended"]
+        )
     }
 }
 #endif

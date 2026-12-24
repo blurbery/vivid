@@ -112,7 +112,7 @@ final class TVPausedSwipeObserverView: TVWindowRemoteObserverView {
         return [pan]
     }
 
-    @objc private func panned(_ pan: UIPanGestureRecognizer) {
+    @objc func panned(_ pan: UIPanGestureRecognizer) {
         let translation = pan.translation(in: hostWindow)
         switch pan.state {
         case .began:
@@ -120,15 +120,20 @@ final class TVPausedSwipeObserverView: TVWindowRemoteObserverView {
             follow(to: translation)
         case .changed:
             follow(to: translation)
-        case .ended, .cancelled, .failed:
-            if case .started = drag {
-                follow(to: translation)
-                settings.onSwipeEnded()
-            }
-            drag = .ignored
+        case .ended:
+            // A quick swipe may only be long enough as the finger lifts.
+            follow(to: translation)
+            finish()
+        case .cancelled, .failed:
+            finish()
         default:
             break
         }
+    }
+
+    private func finish() {
+        if case .started = drag { settings.onSwipeEnded() }
+        drag = .ignored
     }
 
     private func follow(to translation: CGPoint) {
