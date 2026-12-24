@@ -194,6 +194,33 @@ final class PageLoadRetryTests: XCTestCase {
         XCTAssertEqual(requests, [2, 1], "nothing is asked for twice")
     }
 
+    func testAListThatRecoversKeepsTheRetryUntilItsEpisodesAnswer() async throws {
+        let seasonId = id + "-season-1"
+        for page in [id, seasonId] {
+            let server = await makeServer()
+            await server.set("detail:\(seasonId)", #"""
+            {"contentId":"\#(seasonId)","type":"season","title":"Season 1","seriesId":"\#(id)","seasonNumber":1}
+            """#)
+            await server.fail("seasons:\(id)", with: URLError(.timedOut))
+            await server.fail("episodes:\(id):1", with: URLError(.cancelled))
+            let model = ItemDetailViewModel(requests: server.requests)
+            await model.loadDetail(contentId: page)
+            XCTAssertTrue(model.couldNotLoadEpisodes, page)
+
+            await server.set("seasons:\(id)", seasons())
+            await model.retryEpisodes()
+            XCTAssertFalse(model.seasonListFailed, page)
+            XCTAssertEqual(model.selectedSeason?.seasonNumber, 1, page)
+            XCTAssertTrue(model.couldNotLoadEpisodes, "the episodes haven't answered yet: \(page)")
+
+            await server.set("episodes:\(id):1", episodes(season: 1))
+            await model.retryEpisodes()
+            XCTAssertEqual(model.episodes.map(\.episodeNumber), [1, 2], page)
+            XCTAssertFalse(model.couldNotLoadEpisodes, page)
+            ResponseCache.shared.removeAll(withPrefix: "item:" + Self.idPrefix)
+        }
+    }
+
     func testARetriedListOpensOnTheContinueWatchingSeason() async throws {
         let server = await makeServer()
         await server.fail("seasons:\(id)", with: URLError(.timedOut))

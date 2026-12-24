@@ -229,6 +229,7 @@ extension ItemDetailViewModel {
         // A season or episode page always asks for its own season.
         if let number = selectedSeason?.seasonNumber ?? detail?.seasonNumber,
            failedSeasonNumber == number || detail?.type != "series" {
+            if failedSeasonNumber != number { failedSeasonNumber = number }
             await loadEpisodes(seriesId: seriesId, seasonNumber: number, fallbackSeasonNumber: nil, pooled: false)
             // It can be missing its season list too.
             guard detail?.type != "series", seasonListFailed, initialSeasonList == nil else { return }
@@ -464,13 +465,17 @@ extension ItemDetailViewModel {
             return
         }
         guard watchedWriteTurn == writeTurn else { return }
-        if seasonListFailed { seasonListFailed = false }
+        let isRecovering = seasonListFailed
+        if isRecovering { seasonListFailed = false }
         ResponseCache.shared.set(response, for: CacheKey.itemSeasons(seriesId))
         seasons = response.seasons.sortedForDisplay()
         guard autoSelect, episodeTurn == selectionTurn, let initial = preferredInitialSeason(seasons: seasons) else { return }
         #if os(iOS)
         initialResumeSeasonNumber = nil
         #endif
+        // The page still has no answer until this season's episodes arrive,
+        // so a cancelled read leaves the retry.
+        if isRecovering { failedSeasonNumber = initial.seasonNumber }
         await selectSeason(initial, forceRefresh: true, coalescesMetadataRequest: pooled)
     }
 
@@ -515,7 +520,6 @@ extension ItemDetailViewModel {
         let list = await listAnswer
         guard isCurrent() else { return false }
         if let list {
-            if seasonListFailed { seasonListFailed = false }
             ResponseCache.shared.set(list, for: CacheKey.itemSeasons(contentId))
             let ordered = list.seasons.sortedForDisplay()
             if ordered != seasons { seasons = ordered }
@@ -545,6 +549,7 @@ extension ItemDetailViewModel {
         let page = await pageAnswer
         guard isCurrent() else { return false }
         if let page {
+            if list != nil, seasonListFailed { seasonListFailed = false }
             let sorted = keepPage(page, seriesId: contentId, seasonNumber: requested, startedAt: startedAt)
             if episodes != sorted { episodes = sorted }
             shownSeasonNumber = requested
