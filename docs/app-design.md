@@ -120,6 +120,7 @@ On iPhone, the Duo and narrow iPad windows, the row under Play holds Favourite, 
 The circles have no captions, as in the iPad hero (blurbery's decision, 24 December 2026); VoiceOver still reads each action's name, state and hint.
 The row is 14 points apart, centred and always on one line: in a narrow window the gaps close, to 4 points at the least, and the circles keep their size.
 On movie and episode pages More opens the playback queue controls, with Start Over first when there's something to resume.
+An episode that can be resumed but not queued, such as one played before its listed air date, has only Start Over there.
 Series and season pages show the same More only while it has something in it, such as Start Over.
 When a series still has seasons to request, its page's More offers Request More Seasons, which opens the request page; More goes when it has nothing in it.
 When fewer actions are available, the centred row leaves no empty slot.

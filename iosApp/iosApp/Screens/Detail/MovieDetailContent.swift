@@ -260,12 +260,18 @@ struct MobileMoviePage: View {
         }
     }
 
+    /// An episode with progress before its listed air date can be resumed
+    /// but not queued, so More then holds only Start Over.
+    private var showsMore: Bool { canQueue || resumePosition != nil }
+
     @ViewBuilder
     private var queueMenu: some View {
-        if canQueue {
+        if showsMore {
             MobileNamedMenu(caption: "More") {
                 MobileStartOverMenuButton(action: startOverAction)
-                MobileQueueActions(makeEntry: queueEntry)
+                if canQueue {
+                    MobileQueueActions(makeEntry: queueEntry)
+                }
             }
             .mobileMovesToMore()
         }
