@@ -221,6 +221,7 @@ struct SharedKeychain {
     let usesUserIndependentKeychain: Bool
     let allowsAppLocalFallback: Bool
     private let addItem: (([String: Any]) -> OSStatus)?
+    private let moveItem: (([String: Any], [String: Any]) -> OSStatus)?
     private let readAttributes: (([String: Any]) -> (OSStatus, [String: Any]?))?
     private let readItem: (([String: Any]) -> (OSStatus, Data?))?
     private let removeItem: (([String: Any]) -> OSStatus)?
@@ -233,6 +234,7 @@ struct SharedKeychain {
         usesUserIndependentKeychain: Bool = SharedStorage.usesUserIndependentKeychain,
         allowsAppLocalFallback: Bool = SharedStorage.allowsAppLocalFallback,
         addItem: (([String: Any]) -> OSStatus)? = nil,
+        moveItem: (([String: Any], [String: Any]) -> OSStatus)? = nil,
         readAttributes: (([String: Any]) -> (OSStatus, [String: Any]?))? = nil,
         readItem: (([String: Any]) -> (OSStatus, Data?))? = nil,
         removeItem: (([String: Any]) -> OSStatus)? = nil,
@@ -244,6 +246,7 @@ struct SharedKeychain {
         self.usesUserIndependentKeychain = usesUserIndependentKeychain
         self.allowsAppLocalFallback = allowsAppLocalFallback
         self.addItem = addItem
+        self.moveItem = moveItem
         self.readAttributes = readAttributes
         self.readItem = readItem
         self.removeItem = removeItem
@@ -258,6 +261,7 @@ struct SharedKeychain {
             usesUserIndependentKeychain: usesUserIndependentKeychain,
             allowsAppLocalFallback: allowsAppLocalFallback,
             addItem: addItem,
+            moveItem: moveItem,
             readAttributes: readAttributes,
             readItem: readItem,
             removeItem: removeItem,
@@ -386,22 +390,40 @@ struct SharedKeychain {
             let (status, value, oldGroup) = readOlderCopy(account, group: group)
             if status == errSecItemNotFound { continue }
             guard status == errSecSuccess, let value else { throw KeychainReadFailure(status: status) }
-            // Another process finished the move first. Writing the value back
-            // could undo a change it has made since.
-            if oldGroup == accessGroup { return value }
-            let moved = try addMoved(value, for: account)
-            // Only the old copy may go, by the group it is really in. A delete
-            // without a group would also remove the copy just written. An old
-            // copy left behind is never read while the new one exists, and
-            // `delete` removes both.
-            if moved.isSaved, let oldGroup { _ = deleteItem(account, group: oldGroup) }
-            return moved.value
+            // Already moved, or in a group Vivid can't name: nothing to write.
+            guard let oldGroup, oldGroup != accessGroup else { return value }
+            // One step, so an item another process deletes meanwhile can't be
+            // written back, nor a newer one replaced.
+            let moved = moveToOwnGroup(account, from: oldGroup)
+            guard [errSecSuccess, errSecItemNotFound, errSecDuplicateItem].contains(moved) else {
+                storageLog.error("Keychain move of \(account, privacy: .public) failed: \(moved, privacy: .public)")
+                return value
+            }
+            // The shared group has the answer now, whichever process moved,
+            // replaced or deleted the item.
+            let (currentStatus, current) = read(account, group: accessGroup)
+            if currentStatus == errSecItemNotFound { return nil }
+            guard currentStatus == errSecSuccess else { throw KeychainReadFailure(status: currentStatus) }
+            return current
         }
         return nil
     }
 
-    /// Saves a value from an older place without ever replacing one: another
-    /// process may have saved a newer one since. Returns the value to use and
+    private func moveToOwnGroup(_ account: String, from group: String) -> OSStatus {
+        guard let accessGroup else { return errSecParam }
+        let query = itemQuery(account, group: group)
+        let changes: [String: Any] = [
+            kSecAttrAccessGroup as String: accessGroup,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock,
+        ]
+        if let moveItem { return moveItem(query, changes) }
+        return SecItemUpdate(query as CFDictionary, changes as CFDictionary)
+    }
+
+    #if os(tvOS)
+    /// Saves a value from the current user's Keychain in the device-wide one,
+    /// which an update can't do, without ever replacing one: another process
+    /// may have saved a newer one since. Returns the value to use and
     /// whether the item's own place now holds it.
     private func addMoved(_ value: String, for account: String) throws -> (value: String?, isSaved: Bool) {
         var item = itemQuery(account, group: accessGroup)
@@ -419,6 +441,8 @@ struct SharedKeychain {
         }
         return (value, status == errSecSuccess)
     }
+    #endif
+
 
     private func baseQuery(group: String?) -> [String: Any] {
         var query: [String: Any] = [
