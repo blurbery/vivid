@@ -167,6 +167,10 @@ Accepted wording comes back into the catalogs with [`translate/apply.mjs`](trans
 - **Playback failure messages** stay English where they're made, because their wording drives route fallback, diagnostics and reports to the server.
   `PlaybackFailureText` translates them where they're shown, and shows Vivid's technical failures (engine, protocol and route details) as plain messages that say what to do next.
   Diagnostics keep a short reason, and logs keep a message only when it names no address, otherwise its status or error code.
+- **Settings search terms** are the extra words in `SettingsSearchIndex`, one catalog string of words per row or group of rows, with a comment that starts "Settings search terms".
+  Translate them as what people would type, not word for word, and keep every English word in each translation.
+  Add whole compounds such as "Untertitelgröße" or "字幕大小", because search looks for what was typed inside the row's name and terms.
+  Product names stay plain strings.
 - **Not translated:** logs, diagnostics reports sent to Vivid, identifiers, product names, and legal text (the copyright line, the TMDB attribution, Trakt's notice, the line in Acknowledgements saying Vivid isn't made, endorsed or supported by Silo, Emby or Jellyfin, licences and the privacy policy).
 
 ## Adding a language

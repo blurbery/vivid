@@ -11889,6 +11889,90 @@
         }
       }
     },
+    "audio track sound dubbed original version" : {
+      "comment" : "Settings search terms for the audio language. Words people would type, not a sentence. Keep the English aliases too.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "audio track sound dubbed original version Tonspur Ton Synchronisation synchronisiert Originalton"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "audio track sound dubbed original version pista de audio sonido doblaje doblado versión original"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "audio track sound dubbed original version piste audio son doublage doublé version originale VF VOSTFR"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "audio track sound dubbed original version 音声 音声言語 音声トラック 吹き替え 吹替 原語"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "audio track sound dubbed original version audiospoor geluid nasynchronisatie nagesynchroniseerd originele versie"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "audio track sound dubbed original version 音轨 声音 语音 配音 原声 国语"
+          }
+        }
+      }
+    },
+    "automatic downloads new series" : {
+      "comment" : "Settings search terms for how many new episodes of a series to download. Words people would type, not a sentence. Keep the English aliases too.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "automatic downloads new series automatische Downloads automatisch laden Serien neue Folgen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "automatic downloads new series descargas automáticas series nuevas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "automatic downloads new series téléchargements automatiques nouvelles séries"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "automatic downloads new series 自動ダウンロード シリーズ 話数"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "automatic downloads new series automatisch downloaden nieuwe series"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "automatic downloads new series 自动下载 剧集 电视剧 集数"
+          }
+        }
+      }
+    },
     "autoplay auto play" : {
       "comment" : "Settings search terms for playing the next episode automatically. Keep the English aliases too.",
       "localizations" : {
@@ -20061,6 +20145,90 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "预缓冲"
+          }
+        }
+      }
+    },
+    "background color" : {
+      "comment" : "Settings search terms for the colour behind subtitle text. Words people would type, not a sentence. Keep the English aliases too.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "background color Hintergrundfarbe Untertitelhintergrund"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "background color color de fondo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "background color couleur de fond"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "background color 背景色 背景の色 字幕の背景 カラー"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "background color achtergrondkleur"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "background color 背景色 背景颜色 字幕背景 底色"
+          }
+        }
+      }
+    },
+    "box outline shadow" : {
+      "comment" : "Settings search terms for the style behind subtitle text. Words people would type, not a sentence. Keep the English aliases too.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "box outline shadow Kasten Kontur Umriss Schatten Rahmen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "box outline shadow caja recuadro contorno borde sombra"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "box outline shadow fond cadre contour ombre"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "box outline shadow ボックス 輪郭 縁取り 影"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "box outline shadow vak kader omlijning rand schaduw"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "box outline shadow 底框 描边 边框 阴影 投影"
           }
         }
       }
@@ -112273,6 +112441,132 @@
         }
       }
     },
+    "accessibility captions" : {
+      "comment" : "Settings search terms for following the device's own subtitle settings. Words people would type, not a sentence. Keep the English aliases too.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "accessibility captions Bedienungshilfen Untertitel"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "accessibility captions accesibilidad subtítulos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "accessibility captions accessibilité sous-titres"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "accessibility captions アクセシビリティ 字幕"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "accessibility captions toegankelijkheid ondertitels ondertiteling"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "accessibility captions 辅助功能 无障碍 字幕"
+          }
+        }
+      }
+    },
+    "acknowledgments credits thanks" : {
+      "comment" : "Settings search terms for the acknowledgements. Words people would type, not a sentence. Keep the English aliases too.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "acknowledgments credits thanks Dank Mitwirkende"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "acknowledgments credits thanks créditos gracias"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "acknowledgments credits thanks crédits merci"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "acknowledgments credits thanks クレジット 感謝"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "acknowledgments credits thanks bedankt met dank aan"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "acknowledgments credits thanks 鸣谢 感谢"
+          }
+        }
+      }
+    },
+    "add remove switch server" : {
+      "comment" : "Settings search terms for adding, removing or switching servers. Words people would type, not a sentence. Keep the English aliases too.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "add remove switch server hinzufügen entfernen wechseln"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "add remove switch server añadir agregar eliminar cambiar de servidor"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "add remove switch server ajouter supprimer changer de serveur"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "add remove switch server サーバーを追加 サーバーを削除 サーバーを切り替え"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "add remove switch server toevoegen verwijderen wisselen"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "add remove switch server 添加服务器 删除服务器 移除 切换服务器"
+          }
+        }
+      }
+    },
     "all watched" : {
       "comment" : "Lowercase note after a downloaded series' episode count",
       "extractionState" : "manual",
@@ -112311,6 +112605,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已全部观看"
+          }
+        }
+      }
+    },
+    "app language" : {
+      "comment" : "Settings search terms for the app's language. Words people would type, not a sentence. Keep the English aliases too.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "app language App-Sprache Anzeigesprache"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "app language idioma de la app traducción"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "app language langue de l’app traduction"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "app language アプリの言語 表示言語 翻訳"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "app language app-taal weergavetaal vertaling"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "app language 应用语言 界面语言 翻译"
           }
         }
       }
@@ -112395,6 +112731,174 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "算术错误"
+          }
+        }
+      }
+    },
+    "calendar upcoming air dates" : {
+      "comment" : "Settings search terms for notifications when new episodes air. Words people would type, not a sentence. Keep the English aliases too.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "calendar upcoming air dates Kalender demnächst Ausstrahlung Erscheinungstermin"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "calendar upcoming air dates calendario próximamente fecha de emisión estreno"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "calendar upcoming air dates calendrier à venir date de diffusion sortie"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "calendar upcoming air dates カレンダー 近日公開 放送日 配信日"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "calendar upcoming air dates kalender agenda binnenkort uitzenddatum"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "calendar upcoming air dates 日历 即将播出 播出日期 更新 追剧"
+          }
+        }
+      }
+    },
+    "captions behaviour behavior always automatic turn on off" : {
+      "comment" : "Settings search terms for when subtitles show. Words people would type, not a sentence. Keep the English aliases too.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "captions behaviour behavior always automatic turn on off Verhalten immer automatisch einschalten ausschalten"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "captions behaviour behavior always automatic turn on off comportamiento siempre automático activar desactivar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "captions behaviour behavior always automatic turn on off comportement toujours automatique activer désactiver"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "captions behaviour behavior always automatic turn on off 動作 常に 自動 字幕オン 字幕オフ"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "captions behaviour behavior always automatic turn on off ondertitels gedrag altijd automatisch inschakelen uitschakelen"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "captions behaviour behavior always automatic turn on off 行为 始终 自动 开启字幕 关闭字幕"
+          }
+        }
+      }
+    },
+    "clean up cleanup automatic delete" : {
+      "comment" : "Settings search terms for removing or keeping watched downloads. Words people would type, not a sentence. Keep the English aliases too.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "clean up cleanup automatic delete aufräumen bereinigen automatisch löschen entfernen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "clean up cleanup automatic delete limpieza limpiar borrar automáticamente eliminación automática"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "clean up cleanup automatic delete nettoyage nettoyer suppression automatique effacer"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "clean up cleanup automatic delete クリーンアップ 整理 自動削除 自動で削除"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "clean up cleanup automatic delete opruimen opschonen automatisch verwijderen wissen"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "clean up cleanup automatic delete 清理 自动删除 自动清理"
+          }
+        }
+      }
+    },
+    "clear crash logs" : {
+      "comment" : "Settings search terms for deleting the crash reports kept on the device. Words people would type, not a sentence. Keep the English aliases too.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "clear crash logs Absturz Abstürze Absturzberichte Protokolle"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "clear crash logs cierres inesperados registros borrar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "clear crash logs plantages plantage journaux effacer"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "clear crash logs クラッシュ ログ 消去"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "clear crash logs vastlopers crashrapporten logboeken wissen"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "clear crash logs 崩溃 闪退 日志 清除"
           }
         }
       }
@@ -112517,6 +113021,48 @@
         }
       }
     },
+    "delete clear free space" : {
+      "comment" : "Settings search terms for removing every download. Words people would type, not a sentence. Keep the English aliases too.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "delete clear free space löschen Speicherplatz freigeben"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "delete clear free space borrar vaciar liberar espacio"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "delete clear free space effacer vider libérer de l’espace"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "delete clear free space 消去 空き容量を増やす"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "delete clear free space wissen ruimte vrijmaken"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "delete clear free space 删除下载 删除所有下载 清空 释放空间"
+          }
+        }
+      }
+    },
     "desktop-like" : {
       "comment" : "Inserted into “sync with other %@ devices”",
       "extractionState" : "stale",
@@ -112549,6 +113095,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "类桌面"
+          }
+        }
+      }
+    },
+    "disk space full gb" : {
+      "comment" : "Settings search terms for limiting how much space downloads use. Words people would type, not a sentence. Keep the English aliases too.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "disk space full gb Speicherplatz Speicher voll"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "disk space full gb espacio en disco memoria lleno"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "disk space full gb espace disque mémoire plein Go"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "disk space full gb 空き容量 保存容量 いっぱい"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "disk space full gb opslagruimte schijfruimte vol"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "disk space full gb 空间 容量 磁盘 内存 已满"
           }
         }
       }
@@ -112720,6 +113308,90 @@
         }
       }
     },
+    "font color" : {
+      "comment" : "Settings search terms for subtitle text colour. Words people would type, not a sentence. Keep the English aliases too.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "font color Schriftfarbe Textfarbe Untertitelfarbe"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "font color letra fuente color del texto"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "font color police couleur du texte"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "font color 文字色 文字の色 字幕の色 フォント カラー"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "font color letterkleur tekstkleur lettertype"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "font color 字体颜色 文字颜色 字幕颜色"
+          }
+        }
+      }
+    },
+    "font size bigger smaller" : {
+      "comment" : "Settings search terms for subtitle text size. Words people would type, not a sentence. Keep the English aliases too.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "font size bigger smaller Schriftgröße Untertitelgröße größer kleiner"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "font size bigger smaller letra fuente tamaño del texto más grande pequeño"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "font size bigger smaller police taille du texte caractères plus grand petit"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "font size bigger smaller 文字サイズ 文字の大きさ 字幕サイズ 字幕の大きさ フォント 大きく 小さく"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "font size bigger smaller lettergrootte tekstgrootte lettertype groter kleiner"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "font size bigger smaller 字体 字号 文字大小 字幕大小 放大 缩小"
+          }
+        }
+      }
+    },
     "forced" : {
       "comment" : "Lowercase track attribute in a dot-separated label",
       "extractionState" : "stale",
@@ -112841,6 +113513,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "发生了 %lld 次"
+          }
+        }
+      }
+    },
+    "home screen discovery featured banner hero" : {
+      "comment" : "Settings search terms for the large rotating banner at the top of Home. Words people would type, not a sentence. Keep the English aliases too.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "home screen discovery featured banner hero Startbildschirm Startseite Entdecken Empfehlungen Banner"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "home screen discovery featured banner hero pantalla de inicio descubrir destacado recomendaciones banner"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "home screen discovery featured banner hero écran d’accueil découverte sélection bannière mise en avant"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "home screen discovery featured banner hero ホーム画面 おすすめ 注目 特集 バナー"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "home screen discovery featured banner hero beginscherm startscherm ontdekken uitgelicht aanbevolen banner"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "home screen discovery featured banner hero 首页 主屏幕 推荐 精选 横幅 轮播"
           }
         }
       }
@@ -113209,6 +113923,132 @@
         }
       }
     },
+    "licenses legal" : {
+      "comment" : "Settings search terms for the open source licences. Words people would type, not a sentence. Keep the English aliases too.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "licenses legal Lizenz rechtliche Hinweise Open Source"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "licenses legal aviso legal software libre"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "licenses legal mentions légales logiciel libre"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "licenses legal オープンソース 法的情報 著作権"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "licenses legal licentie open source juridisch"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "licenses legal 许可 授权 开放源代码 法律"
+          }
+        }
+      }
+    },
+    "loud quiet dynamic range compression" : {
+      "comment" : "Settings search terms for Night Mode, which evens out loud and quiet sounds. Words people would type, not a sentence. Keep the English aliases too.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "loud quiet dynamic range compression laut leise Dynamikumfang Dynamikkompression"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "loud quiet dynamic range compression ruido alto bajo rango dinámico compresión noche"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "loud quiet dynamic range compression fort faible bruit plage dynamique compression nocturne"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "loud quiet dynamic range compression 夜間モード 深夜 大きな音 小さな音 ダイナミックレンジ 圧縮"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "loud quiet dynamic range compression hard zacht dynamisch bereik compressie"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "loud quiet dynamic range compression 夜晚 深夜 动态范围 压缩 音量"
+          }
+        }
+      }
+    },
+    "louder sound volume amplifier" : {
+      "comment" : "Settings search terms for Volume Boost and its level. Words people would type, not a sentence. Keep the English aliases too.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "louder sound volume amplifier lauter Ton Lautstärke verstärken"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "louder sound volume amplifier más alto fuerte sonido volumen amplificar subir"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "louder sound volume amplifier plus fort son volume amplifier augmenter"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "louder sound volume amplifier 音を大きく 大音量 音量 増幅"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "louder sound volume amplifier harder luider geluid volume versterken"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "louder sound volume amplifier 更大声 声音 音量 放大 增大音量"
+          }
+        }
+      }
+    },
     "mediaInfo.videoProfile" : {
       "comment" : "Video codec profile, e.g. Main 10, in the media information panel",
       "extractionState" : "manual",
@@ -113298,6 +114138,48 @@
         }
       }
     },
+    "metadata clear storage" : {
+      "comment" : "Settings search terms for clearing what Home has saved on the device. Words people would type, not a sentence. Keep the English aliases too.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "metadata clear storage Metadaten leeren löschen Zwischenspeicher Speicher"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "metadata clear storage metadatos borrar vaciar limpiar almacenamiento"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "metadata clear storage métadonnées vider effacer stockage"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "metadata clear storage メタデータ 消去 キャッシュを削除 キャッシュクリア ストレージ"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "metadata clear storage metadata wissen leegmaken opslag"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "metadata clear storage 元数据 清除缓存 清理缓存 清空缓存 存储"
+          }
+        }
+      }
+    },
     "mono" : {
       "comment" : "Audio channel layout",
       "extractionState" : "manual",
@@ -113336,6 +114218,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "单声道"
+          }
+        }
+      }
+    },
+    "oled dim white" : {
+      "comment" : "Settings search terms for subtitle brightness. Words people would type, not a sentence. Keep the English aliases too.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "oled dim white dunkler abdunkeln dimmen weiß grell"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "oled dim white oscurecer atenuar blanco deslumbrante"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "oled dim white assombrir blanc éblouissant"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "oled dim white 字幕の明るさ 暗く 白 まぶしい 輝度"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "oled dim white dimmen donkerder wit fel"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "oled dim white 字幕亮度 变暗 调暗 白色 刺眼"
           }
         }
       }
@@ -113381,6 +114305,132 @@
         }
       }
     },
+    "personal data privacy" : {
+      "comment" : "Settings search terms for the privacy policy. Words people would type, not a sentence. Keep the English aliases too.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "personal data privacy Datenschutzerklärung personenbezogene Daten Privatsphäre"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "personal data privacy datos personales protección de datos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "personal data privacy vie privée données personnelles"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "personal data privacy 個人情報 データ"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "personal data privacy persoonsgegevens persoonlijke gegevens"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "personal data privacy 隐私权 个人信息 个人数据"
+          }
+        }
+      }
+    },
+    "picture in picture pip lock screen" : {
+      "comment" : "Settings search terms for playing on in the background. Words people would type, not a sentence. Keep the English aliases too.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "picture in picture pip lock screen Bild-in-Bild Bild in Bild Sperrbildschirm"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "picture in picture pip lock screen imagen dentro de imagen pantalla bloqueada"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "picture in picture pip lock screen image dans l’image écran verrouillé arrière plan"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "picture in picture pip lock screen ピクチャ・イン・ピクチャ ピクチャインピクチャ ロック画面"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "picture in picture pip lock screen beeld-in-beeld beeld in beeld toegangsscherm vergrendelscherm"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "picture in picture pip lock screen 画中画 小窗 锁屏 锁定屏幕"
+          }
+        }
+      }
+    },
+    "placement height top bottom" : {
+      "comment" : "Settings search terms for where subtitles sit on the screen. Words people would type, not a sentence. Keep the English aliases too.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "placement height top bottom Platzierung Höhe oben unten verschieben"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "placement height top bottom ubicación altura arriba abajo mover"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "placement height top bottom emplacement hauteur haut bas déplacer"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "placement height top bottom 配置 高さ 上 下 移動 字幕の位置"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "placement height top bottom plaatsing hoogte boven onder verplaatsen"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "placement height top bottom 高度 顶部 底部 移动 字幕位置"
+          }
+        }
+      }
+    },
     "playing %@ s" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -113422,6 +114472,90 @@
         }
       }
     },
+    "poster text titles" : {
+      "comment" : "Settings search terms for the captions under posters. Words people would type, not a sentence. Keep the English aliases too.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "poster text titles Posterbeschriftung Beschriftung Filmtitel Namen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "poster text titles pósteres carteles texto títulos nombres"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "poster text titles affiches texte titres noms"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "poster text titles ポスター 文字 タイトル"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "poster text titles posters tekst titels namen"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "poster text titles 海报 文字 标题 片名"
+          }
+        }
+      }
+    },
+    "push notifications reminders" : {
+      "comment" : "Settings search terms for new episode and request notifications. Words people would type, not a sentence. Keep the English aliases too.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "push notifications reminders Benachrichtigungen Push-Mitteilungen Erinnerungen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "push notifications reminders notificaciones avisos alertas recordatorios"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "push notifications reminders alertes notifications rappels"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "push notifications reminders 通知 プッシュ通知 お知らせ リマインダー"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "push notifications reminders notificaties pushmeldingen herinneringen"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "push notifications reminders 通知 推送 提醒"
+          }
+        }
+      }
+    },
     "rebuffering %lld s" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -113459,6 +114593,90 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "重新缓冲 %lld 秒"
+          }
+        }
+      }
+    },
+    "rename name" : {
+      "comment" : "Settings search terms for renaming the server. Words people would type, not a sentence. Keep the English aliases too.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "rename name umbenennen Servername ändern"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "rename name renombrar cambiar nombre"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "rename name renommer nom"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "rename name サーバー名 サーバーの名前を変更"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "rename name hernoemen servernaam wijzigen"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "rename name 重命名 改名 服务器名称"
+          }
+        }
+      }
+    },
+    "report a problem bug feedback" : {
+      "comment" : "Settings search terms for sending a report of the last playback. Words people would type, not a sentence. Keep the English aliases too.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "report a problem bug feedback Problem melden Fehler Feedback"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "report a problem bug feedback informar de un problema notificar error fallo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "report a problem bug feedback signaler un problème bogue erreur"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "report a problem bug feedback 問題を報告 不具合 バグ フィードバック"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "report a problem bug feedback probleem melden fout"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "report a problem bug feedback 报告问题 反馈 故障 错误 卡顿"
           }
         }
       }
@@ -113547,6 +114765,132 @@
         }
       }
     },
+    "resolution bitrate 4k 1080p transcoding data usage" : {
+      "comment" : "Settings search terms for streaming quality. Words people would type, not a sentence. Keep the English aliases too.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "resolution bitrate 4k 1080p transcoding data usage Auflösung Bitrate Datenrate Transkodierung Transcodierung Datenverbrauch Datenvolumen Videoqualität Bildqualität"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "resolution bitrate 4k 1080p transcoding data usage resolución tasa de bits transcodificación consumo de datos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "resolution bitrate 4k 1080p transcoding data usage résolution définition débit transcodage consommation de données"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "resolution bitrate 4k 1080p transcoding data usage 解像度 ビットレート トランスコード データ使用量 データ通信量 ギガ ビデオ品質"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "resolution bitrate 4k 1080p transcoding data usage resolutie bitsnelheid transcoderen transcodering dataverbruik datagebruik videokwaliteit beeldkwaliteit"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "resolution bitrate 4k 1080p transcoding data usage 分辨率 清晰度 码率 比特率 转码 流量 视频质量 视频画质"
+          }
+        }
+      }
+    },
+    "restore defaults" : {
+      "comment" : "Settings search terms for resetting the playback settings. Words people would type, not a sentence. Keep the English aliases too.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "restore defaults Standard wiederherstellen Standardeinstellungen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "restore defaults restaurar valores predeterminados por defecto"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "restore defaults rétablir restaurer par défaut"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "restore defaults 初期化 初期設定に戻す デフォルト"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "restore defaults herstellen standaardinstellingen resetten"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "restore defaults 恢复默认设置 还原 重设"
+          }
+        }
+      }
+    },
+    "rewind replay" : {
+      "comment" : "Settings search terms for showing subtitles after skipping back. Words people would type, not a sentence. Keep the English aliases too.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "rewind replay zurückspulen wiederholen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "rewind replay rebobinar retroceder repetir"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "rewind replay rembobiner reculer revenir"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "rewind replay 巻き戻し 早戻し 聞き逃し"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "rewind replay terugspoelen opnieuw"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "rewind replay 倒退 快退 回退 重看"
+          }
+        }
+      }
+    },
     "route.original" : {
       "comment" : "Playback route: the original file, played as it is",
       "extractionState" : "manual",
@@ -113591,6 +114935,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "原始文件"
+          }
+        }
+      }
+    },
+    "rows order reorder hide" : {
+      "comment" : "Settings search terms for ordering and hiding Home rows. Words people would type, not a sentence. Keep the English aliases too.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "rows order reorder hide Reihen Zeilen Reihenfolge sortieren anordnen ausblenden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "rows order reorder hide filas orden ordenar reordenar ocultar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "rows order reorder hide rangées lignes ordre réorganiser masquer"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "rows order reorder hide 並べ替え 順番 順序 非表示"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "rows order reorder hide rijen volgorde ordenen sorteren verbergen"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "rows order reorder hide 首页 行 排序 顺序 隐藏"
           }
         }
       }
@@ -113775,6 +115161,90 @@
         }
       }
     },
+    "sign in login account password" : {
+      "comment" : "Settings search terms for signing in to the request service. Words people would type, not a sentence. Keep the English aliases too.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "sign in login account password anmelden einloggen Konto Benutzername Passwort"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "sign in login account password iniciar sesión cuenta usuario contraseña"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "sign in login account password se connecter identifiants compte mot de passe"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "sign in login account password サインイン ログイン アカウント パスワード"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "sign in login account password inloggen aanmelden gebruikersnaam wachtwoord"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "sign in login account password 登录 账号 账户 密码"
+          }
+        }
+      }
+    },
+    "sign out logout" : {
+      "comment" : "Settings search terms for signing out of the request service. Words people would type, not a sentence. Keep the English aliases too.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "sign out logout abmelden ausloggen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "sign out logout cerrar sesión"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "sign out logout se déconnecter déconnexion"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "sign out logout サインアウト ログアウト"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "sign out logout uitloggen afmelden"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "sign out logout 退出登录 登出"
+          }
+        }
+      }
+    },
     "similar" : {
       "comment" : "Inserted into “sync with other %@ devices”",
       "extractionState" : "stale",
@@ -113807,6 +115277,90 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "同类"
+          }
+        }
+      }
+    },
+    "skip markers timestamps opening ending" : {
+      "comment" : "Settings search terms for looking up when intros and credits start and end. Words people would type, not a sentence. Keep the English aliases too.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "skip markers timestamps opening ending Vorspann Marken Markierungen Zeitstempel"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "skip markers timestamps opening ending saltar marcadores marcas de tiempo cabecera"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "skip markers timestamps opening ending passer sauter marqueurs minutage début fin"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "skip markers timestamps opening ending 飛ばす マーカー タイムスタンプ オープニング エンディング"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "skip markers timestamps opening ending openingstune begintune markeringen tijdstempels"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "skip markers timestamps opening ending 片头曲 片尾曲 标记 时间戳"
+          }
+        }
+      }
+    },
+    "spotlight system search" : {
+      "comment" : "Settings search terms for showing the library in the iPhone or iPad's own search. Words people would type, not a sentence. Keep the English aliases too.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "spotlight system search Systemsuche suchen Bibliothek"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "spotlight system search buscar búsqueda del sistema"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "spotlight system search recherche système rechercher médiathèque"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "spotlight system search 検索 システム検索 スポットライト"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "spotlight system search zoeken systeemzoekfunctie mediatheek"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "spotlight system search 搜索 系统搜索 聚焦 媒体库"
           }
         }
       }
@@ -113942,6 +115496,132 @@
         }
       }
     },
+    "subtitle language" : {
+      "comment" : "Settings search terms for the subtitle language and its backup. Words people would type, not a sentence. Keep the English aliases too.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "subtitle language Untertitelsprache"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "subtitle language idioma de los subtítulos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "subtitle language langue des sous-titres"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "subtitle language 字幕の言語 字幕言語"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "subtitle language ondertiteltaal ondertitelingstaal"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "subtitle language 字幕语言"
+          }
+        }
+      }
+    },
+    "subtitles captions" : {
+      "comment" : "Settings search terms for any subtitle setting whose own name doesn't say subtitles. Words people would type, not a sentence. Keep the English aliases too.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "subtitles captions Untertitel"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "subtitles captions subtítulos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "subtitles captions sous-titres sous titres"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "subtitles captions 字幕 サブタイトル"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "subtitles captions ondertiteling ondertitels"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "subtitles captions 字幕"
+          }
+        }
+      }
+    },
+    "support help email feedback" : {
+      "comment" : "Settings search terms for contacting Vivid. Words people would type, not a sentence. Keep the English aliases too.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "support help email feedback Hilfe E-Mail Kundendienst Rückmeldung"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "support help email feedback ayuda soporte correo sugerencias"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "support help email feedback aide assistance e-mail"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "support help email feedback サポート ヘルプ メール 問い合わせ"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "support help email feedback hulp ondersteuning e-mail helpdesk"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "support help email feedback 支持 帮助 邮件 邮箱 客服 反馈"
+          }
+        }
+      }
+    },
     "system signal" : {
       "comment" : "Crash cause in “Crashed: %@”",
       "extractionState" : "manual",
@@ -114064,6 +115744,174 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "类平板电脑"
+          }
+        }
+      }
+    },
+    "tabs customize menu reorder hide calendar downloads" : {
+      "comment" : "Settings search terms for choosing and ordering the tabs in the tab bar. Words people would type, not a sentence. Keep the English aliases too.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "tabs customize menu reorder hide calendar downloads Tabs Menü Registerkarten Reihenfolge sortieren ausblenden Kalender"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "tabs customize menu reorder hide calendar downloads pestañas menú ordenar orden ocultar calendario descargas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "tabs customize menu reorder hide calendar downloads onglets menu ordre réorganiser masquer calendrier téléchargements"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "tabs customize menu reorder hide calendar downloads タブ メニュー 並べ替え 非表示 カレンダー ダウンロード"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "tabs customize menu reorder hide calendar downloads tabbladen menu volgorde ordenen verbergen kalender agenda"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "tabs customize menu reorder hide calendar downloads 标签页 菜单 底部导航栏 自定义标签栏 排序 隐藏 日历 下载"
+          }
+        }
+      }
+    },
+    "timing countdown next episode" : {
+      "comment" : "Settings search terms for when the Next Up card appears. Words people would type, not a sentence. Keep the English aliases too.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "timing countdown next episode Zeitpunkt Countdown nächste Folge"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "timing countdown next episode tiempo cuenta atrás siguiente episodio"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "timing countdown next episode délai compte à rebours épisode suivant"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "timing countdown next episode タイミング カウントダウン 次のエピソード 秒数"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "timing countdown next episode tijdstip aftellen volgende aflevering"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "timing countdown next episode 时间 倒计时 下一集"
+          }
+        }
+      }
+    },
+    "trailers pre-rolls prerolls" : {
+      "comment" : "Settings search terms for the server's trailers before a film. Words people would type, not a sentence. Keep the English aliases too.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "trailers pre-rolls prerolls Trailer Vorschau Kinovorschau Vorprogramm"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "trailers pre-rolls prerolls tráilers tráileres avances"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "trailers pre-rolls prerolls bandes-annonces bande annonce avant-programme"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "trailers pre-rolls prerolls 予告編 トレーラー 本編前"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "trailers pre-rolls prerolls voorfilmpjes voorprogramma"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "trailers pre-rolls prerolls 预告片 片前 映前"
+          }
+        }
+      }
+    },
+    "transparency transparent" : {
+      "comment" : "Settings search terms for the opacity of the subtitle background. Words people would type, not a sentence. Keep the English aliases too.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "transparency transparent Transparenz durchsichtig"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "transparency transparent transparencia transparente"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "transparency transparent transparence fond"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "transparency transparent 透明度 半透明 透過"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "transparency transparent transparantie doorzichtig ondoorzichtigheid"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "transparency transparent 透明度 半透明"
           }
         }
       }
@@ -114193,6 +116041,90 @@
         }
       }
     },
+    "url network ip address local remote" : {
+      "comment" : "Settings search terms for the server's addresses. Words people would type, not a sentence. Keep the English aliases too.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "url network ip address local remote Netzwerk IP-Adresse lokal extern Fernzugriff Serveradresse"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "url network ip address local remote red dirección IP remoto acceso remoto"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "url network ip address local remote réseau adresse IP local distant accès à distance"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "url network ip address local remote サーバーアドレス ネットワーク IPアドレス ローカル リモート"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "url network ip address local remote netwerk IP-adres lokaal extern op afstand serveradres"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "url network ip address local remote 服务器地址 网络 网址 IP 本地 远程 内网 外网"
+          }
+        }
+      }
+    },
+    "voices speech dialog clarity" : {
+      "comment" : "Settings search terms for making voices easier to hear. Words people would type, not a sentence. Keep the English aliases too.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "voices speech dialog clarity Stimmen Dialoge deutlicher verständlich"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "voices speech dialog clarity voces habla diálogos claridad"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "voices speech dialog clarity voix paroles dialogue clarté"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "voices speech dialog clarity 声 セリフ 台詞 会話 聞き取りやすく"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "voices speech dialog clarity stemmen spraak dialogen verstaanbaarheid"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "voices speech dialog clarity 人声 对话 台词 清晰"
+          }
+        }
+      }
+    },
     "waited %lld s to load" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -114272,6 +116204,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已观看"
+          }
+        }
+      }
+    },
+    "watchlist watch history sync" : {
+      "comment" : "Settings search terms for the services that sync watch history and watchlists. Words people would type, not a sentence. Keep the English aliases too.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "watchlist watch history sync Merkliste Verlauf Synchronisierung synchronisieren"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "watchlist watch history sync mi lista historial sincronización sincronizar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "watchlist watch history sync ma liste à regarder historique synchronisation synchroniser"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "watchlist watch history sync ウォッチリスト 視聴履歴 同期"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "watchlist watch history sync kijklijst kijkgeschiedenis synchroniseren"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "watchlist watch history sync 待播清单 片单 想看 观看历史 观看记录 同步"
           }
         }
       }
@@ -114356,6 +116330,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "打开时"
+          }
+        }
+      }
+    },
+    "wifi cellular mobile data 4g 5g" : {
+      "comment" : "Settings search terms for downloading over Wi-Fi only. Words people would type, not a sentence. Keep the English aliases too.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "wifi cellular mobile data 4g 5g Wi-Fi WLAN Mobilfunk Mobilfunkdaten mobile Daten mobiles Internet LTE"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "wifi cellular mobile data 4g 5g Wi-Fi datos móviles celulares red móvil"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "wifi cellular mobile data 4g 5g Wi-Fi données mobiles cellulaires réseau mobile"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "wifi cellular mobile data 4g 5g Wi-Fi ワイファイ モバイルデータ通信 モバイル通信 携帯回線 ギガ"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "wifi cellular mobile data 4g 5g Wi-Fi mobiele data mobiel netwerk mobiel internet"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "wifi cellular mobile data 4g 5g Wi-Fi WLAN 蜂窝网络 蜂窝数据 移动数据 手机流量"
           }
         }
       }
