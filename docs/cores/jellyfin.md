@@ -52,6 +52,7 @@ The signed-in account's requests report whether they got a reply to Vivid's [con
 For a server with [extra addresses](../server-connections.md#extra-server-addresses), an account request to the address in use that gets no reply has Vivid ask that address again and move to another that answers as the same server; the check reads `/System/Info/Public` without following redirects.
 Jellyfin answers 401 when the user can't see the library or collection a listing asks for (`ItemsController.GetItems`, read in its 10.11.6 source).
 Vivid shows "No access" for that and keeps the sign-in: a 401 ends the session only once Jellyfin has [confirmed it](../server-connections.md#refused-requests-on-emby-and-jellyfin).
+One that can't be confirmed reads as a server that can't be reached, but never lets a downloaded copy play in its place.
 
 ### Quick Connect
 
@@ -176,6 +177,7 @@ The item the player opens asks for `Trickplay` in `Fields`, and when Jellyfin (1
 The narrowest set at least 480 pixels wide is used, otherwise the widest.
 Trickplay sheets have not been verified against a live Jellyfin server.
 The player also offers text subtitle files Jellyfin keeps beside the media, and its text streams while transcoding, fetched with the account's request headers and without following redirects.
+Each row is named by Jellyfin's `DisplayTitle`, and also carries the stream's own `Title`, which only tells Vivid's automatic pick whether a track holds just signs and songs; a smaller download saves both.
 On a transcode the file's PGS, VobSub and DVB tracks are listed too, and Jellyfin draws the chosen one into the video: choosing one, or Auto choosing one, reloads playback at the same point with Jellyfin burning it in, and choosing anything else reloads without it.
 Vivid plays that burn-in only when the transcode URL confirms it (`SubtitleMethod=Encode` for that stream).
 If Jellyfin answers without confirming it, or the burned-in stream itself won't open, playback carries on without subtitles, a notice says so and that track isn't offered again until another title plays.
@@ -350,8 +352,10 @@ More Like This uses Jellyfin’s similar-items endpoint on iOS and tvOS.
 
 Downloads respect the account's download permission.
 For a movie or single episode on Auto at Original quality, Vivid requests the media source shown in Download Options, even when Jellyfin lists another source first.
+The download keeps the edition Jellyfin names for that source, which [Downloaded copies when the server is away](../playback/architecture.md#downloaded-copies-when-the-server-is-away) uses.
 An account that may also transcode playback (`EnableVideoPlaybackTranscoding`) can download movies, episodes, seasons and whole series at 20, 10, 5, 2 or 1 Mbps: Vivid saves the server's playback transcode of `/Videos/{Id}/stream.mp4` (H.264 with its video bitrate capped to the chosen preset, stereo AAC on top, in MP4, up to 4K at 20 Mbps, 1080p at 10 and 5 Mbps, 720p at 2 Mbps and 480p at 1 Mbps, with embedded text subtitles saved as separate files) through the background session, so it keeps downloading with the app closed.
 The smaller file holds one audio track, in the series' remembered language or Settings > Playback > Audio Language, as [the playback architecture](../playback/architecture.md) describes.
+Download Options names that language from the title's details, which keep the server's own default audio track and leave a track without a number when the server gave it none.
 Progress uses a size estimate when the runtime gives a valid byte count, then the actual size when the file finishes.
 In a season or series download each episode's record names the series as its content ID, as Silo's do, with the episode kept as its episode ID; a single episode download keeps the episode as its content ID.
 An interrupted transfer resumes only if Apple's downloader has usable resume data, which a server can't normally offer for a transcode it's still producing, so it usually starts again.

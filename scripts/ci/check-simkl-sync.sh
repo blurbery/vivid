@@ -2,7 +2,8 @@
 # Runs Vivid's real Simkl client and sync store against a simulated Simkl and
 # a simulated media server: sign-in, the first sync, completed watches, the
 # watchlist rules, wrong and genuine watchlist drops, token renewal, the daily limit and disconnecting. A second
-# process runs what happens to watches finished after a sign-in ends. Nothing reaches the network.
+# process runs what happens to watches finished after a sign-in ends, and to
+# answers that arrive after a profile switch. Nothing reaches the network.
 set -euo pipefail
 repo_root="$(cd "$(dirname "$0")/../.." && pwd)"
 test_dir="$(mktemp -d /private/tmp/vivid-simkl-check.XXXXXX)"
@@ -131,6 +132,8 @@ enum CacheKey { static let watchlist = "watchlist" }
     /// The title whose details are being waited for, and answered 404 once
     /// released.
     var heldItem: String?
+    /// The same for a series' seasons.
+    var heldSeasons: String?
     var isHoldingItem = false
     var watchlist: [String] = []
     /// On the watchlist but left out of its listing, as Silo leaves out a
@@ -156,6 +159,11 @@ enum CacheKey { static let watchlist = "watchlist" }
         if method == "GET", let heldItem, path == "/api/v1/catalog/items/" + heldItem {
             isHoldingItem = true
             while self.heldItem != nil { try? await Task.sleep(for: .milliseconds(5)) }
+            throw HTTPError.http(statusCode: 404, body: "")
+        }
+        if method == "GET", let heldSeasons, path == "/api/v1/catalog/series/" + heldSeasons + "/seasons" {
+            isHoldingItem = true
+            while self.heldSeasons != nil { try? await Task.sleep(for: .milliseconds(5)) }
             throw HTTPError.http(statusCode: 404, body: "")
         }
         if method == "GET", path.hasPrefix("/api/v1/catalog/items/") {
@@ -205,6 +213,9 @@ final class FakeSimkl: @unchecked Sendable {
     /// Turns the next batch of watches down, but only once released.
     var holdsHistory = false
     var isHoldingHistory = false
+    /// Fails the next ID lookup, but only once released.
+    var holdsLookup = false
+    var isHoldingLookup = false
     /// Every watch received, with its time.
     var plays: [String] = []
     var polls = 0
@@ -519,6 +530,16 @@ final class FakeSimklProtocol: URLProtocol, @unchecked Sendable {
             }
             return
         }
+        if request.url?.path == "/redirect", fake.lock.withLock({ fake.holdsLookup }) {
+            fake.lock.withLock { fake.isHoldingLookup = true }
+            Thread.detachNewThread { [self] in
+                while fake.lock.withLock({ fake.holdsLookup }) { usleep(5_000) }
+                client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 500, httpVersion: "HTTP/1.1",
+                    headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+                client?.urlProtocolDidFinishLoading(self)
+            }
+            return
+        }
         // Holding each request briefly shows any that overlap.
         fake.lock.withLock { fake.inFlight += 1; fake.mostInFlight = max(fake.mostInFlight, fake.inFlight) }
         usleep(20_000)
@@ -780,6 +801,123 @@ final class FakeSimklProtocol: URLProtocol, @unchecked Sendable {
     }
 }
 
+/// The viewer switches profile while the last answer a sync needs is still on
+/// its way. That answer is about the first profile, so it changes nothing for
+/// the second one, and both keep every watch that waits.
+@MainActor struct ProfileSwitchCheck {
+    let name: String
+    let checkpointKey: String
+    let accountID: Any
+    let open: () -> any TrackerStore
+    /// Saves a working sign-in for a scope.
+    let connect: (_ scope: String) -> Void
+    /// How many watches and watchlist changes the service has received.
+    let received: () -> Int
+    /// Removes the first profile's saved library or watchlist.
+    let clearCache: () -> Void
+
+    private func checkpoint(attempts: Int) -> [String: Any] {
+        func waiting(_ day: Int) -> [String: Any] { ["watchedAt": "2026-12-0\(day)T08:00:00Z", "attempts": attempts] }
+        return ["accountID": accountID, "watchlist": [String: Any](), "exported": [String: Any](), "unmatched": [String: Any](),
+                "skipped": [Any](), "unmapped": [Any](), "watchlistWorkPending": false, "failures": 0,
+                "pendingCompletions": ["t-1": waiting(1), "e-1": waiting(2)]]
+    }
+    private func saved(_ key: String) -> [String: Any] {
+        UserDefaults.standard.data(forKey: key)
+            .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+    }
+    private func save(_ state: [String: Any], _ key: String) {
+        UserDefaults.standard.set(try! JSONSerialization.data(withJSONObject: state), forKey: key)
+    }
+    private func become(_ profile: String) {
+        VividCloudPreferences.matchingActiveAccount?.profile?.id = profile
+        TokenStore.shared.auth.profileId = profile
+    }
+
+    /// `waiting` is what the first profile's queue holds, and `baseline` its
+    /// watchlist as last confirmed.
+    func during(_ what: String, waiting: [String], baseline: [String: Any] = [:], watchlist: [String] = [],
+                isHeld: () -> Bool, release: () -> Void) async {
+        print("\nAnother profile takes over while \(what)")
+        let server = HTTPClient.shared
+        let otherKey = checkpointKey + "-other"
+        server.isHoldingItem = false
+        server.watchlist = watchlist
+        clearCache()
+        connect(VividCloudPreferences.testScope)
+        connect(VividCloudPreferences.testScope + "-other")
+        var first = checkpoint(attempts: 0)
+        first["pendingCompletions"] = (first["pendingCompletions"] as! [String: Any]).filter { waiting.contains($0.key) }
+        first["watchlist"] = baseline
+        save(first, checkpointKey)
+        // One more failed try would drop these.
+        let other = checkpoint(attempts: 4)
+        save(other, otherKey)
+        let before = received()
+
+        let store = open()
+        let sync = Task { await store.sync(force: true) }
+        check(await waitUntil(20, isHeld), "the answer is on its way")
+        become("other")
+        store.reload()
+        check(store.isConnected, "the other profile has its own sign-in")
+        release()
+        await sync.value
+        // Saves whatever the late answer left in memory, too.
+        await store.completedWatch(contentID: "t-9", expected: TokenStore.shared.auth)
+        var after = saved(otherKey)
+        var queue = after["pendingCompletions"] as? [String: Any] ?? [:]
+        check(queue.removeValue(forKey: "t-9") != nil, "which still takes a finished film")
+        check(NSDictionary(dictionary: queue).isEqual(to: other["pendingCompletions"] as! [String: Any]),
+              "and its waiting watches aren't touched (\(queue.keys.sorted()))")
+        after["pendingCompletions"] = other["pendingCompletions"]
+        check(NSDictionary(dictionary: after).isEqual(to: other), "nor is anything else it saved")
+        check(received() == before, "\(name) is sent nothing (\(received() - before))")
+        become("profile")
+        store.reload()
+        check(NSDictionary(dictionary: saved(checkpointKey)["pendingCompletions"] as? [String: Any] ?? [:])
+            .isEqual(to: first["pendingCompletions"] as! [String: Any]), "the first profile's watches still wait, with no try used up")
+        SharedKeychain.values = [:]
+        UserDefaults.standard.removeObject(forKey: checkpointKey)
+        UserDefaults.standard.removeObject(forKey: otherKey)
+        server.watchlist = []
+    }
+
+    func run() async {
+        let server = HTTPClient.shared
+        server.items["t-1"] = ItemDetail(contentId: "t-1", type: "movie", title: "Title 1", tmdbId: "1001", userData: UserData(played: true))
+        server.items["t-2"] = ItemDetail(contentId: "t-2", type: "movie", title: "Title 2", tmdbId: "1002", userData: UserData(played: true))
+        server.items["e-1"] = ItemDetail(contentId: "e-1", type: "episode", title: "Episode 1", seriesId: "s-1",
+                                         seasonNumber: 1, episodeNumber: 1, userData: UserData(played: true))
+        for (what, id, waiting) in [("a finished film is looked up", "t-1", "t-1"), ("a finished episode's series is", "s-1", "e-1")] {
+            server.heldItem = id
+            await during(what, waiting: [waiting], isHeld: { server.isHoldingItem }, release: { server.heldItem = nil })
+        }
+        server.heldItem = "t-2"
+        await during("the last watchlist title is looked up", waiting: ["t-1"], watchlist: ["t-1", "t-2"],
+                     isHeld: { server.isHoldingItem }, release: { server.heldItem = nil })
+    }
+}
+
+/// Stops a sync while it waits for the media server, by leaving Vivid or by
+/// switching profile, before the answer arrives.
+@MainActor func interrupt(_ store: any TrackerStore, bySwitchingProfile switches: Bool, release: () -> Void) async {
+    HTTPClient.shared.isHoldingItem = false
+    let sync = Task { await store.sync(force: false) }
+    check(await waitUntil(20) { HTTPClient.shared.isHoldingItem }, "the answer is on its way")
+    if switches {
+        VividCloudPreferences.matchingActiveAccount?.profile?.id = "other"
+        TokenStore.shared.auth.profileId = "other"
+        store.reload()
+    } else {
+        sync.cancel()
+    }
+    release()
+    await sync.value
+    VividCloudPreferences.matchingActiveAccount?.profile?.id = "profile"
+    TokenStore.shared.auth.profileId = "profile"
+}
+
 @MainActor var failures = 0
 @MainActor func check(_ ok: Bool, _ what: String) {
     if !ok { failures += 1 }
@@ -883,6 +1021,24 @@ extension SimklSyncStore: TrackerStore {}
         _ = await waitUntil(20) { !store.isSyncing }
         check(fake.lock.withLock { fake.plays }.isEmpty, "the first account's film isn't sent to it")
         SimklSyncStore.forget(scope: scope)
+
+        let profiles = ProfileSwitchCheck(
+            name: "Simkl", checkpointKey: checkpointKey, accountID: 4242,
+            open: { SimklSyncStore(client: client) },
+            connect: { scope in
+                let tokens = SimklTokens(accessToken: fake.lock.withLock { fake.accessToken }, refreshToken: fake.refreshToken,
+                                         expiresAt: Date().addingTimeInterval(604_800), scope: "media:read media:write")
+                check(SimklSyncStore.writeTokens(tokens, key: "vivid.simkl.tokens.v1." + scope, SharedKeychain(audience: .currentUser)), "signed in")
+            },
+            received: { fake.lock.withLock { fake.plays.count + fake.watches.count + fake.planAdds.count + fake.removals.count } },
+            clearCache: { if let cacheFile { try? FileManager.default.removeItem(at: cacheFile) } })
+        fake.lock.withLock { fake.library = [:] }
+        await profiles.run()
+        fake.lock.withLock { fake.library = [:]; fake.holdsLookup = true }
+        await profiles.during("Simkl looks up the last watchlist title, and fails", waiting: ["t-1"], watchlist: ["t-1"],
+                              isHeld: { fake.lock.withLock { fake.isHoldingLookup } },
+                              release: { fake.lock.withLock { fake.holdsLookup = false } })
+
         let problems = fake.lock.withLock { fake.problems }
         check(problems.isEmpty, "nothing Simkl asks apps not to do: \(problems.joined(separator: "; "))")
     }
@@ -1317,6 +1473,17 @@ extension SimklSyncStore: TrackerStore {}
             try await pass()
             check(Set(server.watchlist) == all.subtracting(["w-1", "w-2", "w-3"]), "leaves Vivid at the next check")
             check(since().filter { $0 == "GET /sync/all-items/movies" }.count == (cached ? 0 : 1), "without a second read")
+        }
+
+        step("\n20. A title is taken off Plan to Watch, and the check that sees it is stopped at the last title")
+        for switches in [false, true] {
+            try await matched()
+            fake.lock.withLock { fake.deletedElsewhere(1001) }
+            server.heldItem = "w-9"
+            await interrupt(try relaunch(fresh), bySwitchingProfile: switches) { server.heldItem = nil }
+            try await pass()
+            check(Set(server.watchlist) == all.subtracting(["w-1"]),
+                  "it leaves Vivid at the next check after \(switches ? "a profile switch" : "leaving Vivid") (\(server.watchlist.count) left)")
         }
 
         print("\nAcross the whole run")

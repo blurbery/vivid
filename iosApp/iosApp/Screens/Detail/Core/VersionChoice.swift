@@ -158,6 +158,14 @@ enum PlaybackEditions {
         }
     }
 
+    /// The ID of the edition a download's saved details name, or nil when
+    /// they name none.
+    static func savedEdition(key: String?, label: String?) -> String? {
+        [key, label].lazy
+            .map { ($0 ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+            .first { !$0.isEmpty }
+    }
+
     /// The edition key, else the English edition label, so untagged files
     /// group under "standard" in every language.
     private static func groupingKey(_ version: FileVersion) -> String {

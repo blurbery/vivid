@@ -75,7 +75,7 @@ jobs:
           while IFS= read -r -d '' file; do
             case "$file" in
               package.json|package-lock.json|release.config.mjs|scripts/release/*|\
-              diagnostics-relay/*|tmdb-relay/*|scripts/ci/check-pr.py|\
+              diagnostics-relay/*|tmdb-relay/*|translate/*|scripts/ci/check-pr.py|\
               scripts/tests/check-pr-tests.py|scripts/ci/check-docs.py|\
               scripts/tests/check-docs-tests.py|scripts/ci/check-action-pins.py|\
               scripts/tests/check-action-pins-tests.py|.github/PULL_REQUEST_TEMPLATE.md|\
@@ -136,7 +136,7 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Check version rules and release notes
         run: npm run test:release
-      - name: Check the diagnostics and TMDb relays
+      - name: Check the diagnostics and TMDb relays and the translation site
         run: npm run test:relay
       - name: Check the PR, docs, action pin, translation and Silo upstream checkers and round preparation
         run: |

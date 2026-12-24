@@ -1162,6 +1162,9 @@ struct SubtitleUrl: Codable, Identifiable, Hashable {
     let hearingImpaired: Bool?
     let fontBundleUrl: String?
     let url: String
+    /// The media file's own title for the track, when `label` is a server's
+    /// display title (Emby and Jellyfin).
+    let embeddedTitle: String?
     var id: Int { index }
 
     init(
@@ -1174,7 +1177,8 @@ struct SubtitleUrl: Codable, Identifiable, Hashable {
         `default`: Bool? = nil,
         hearingImpaired: Bool? = nil,
         fontBundleUrl: String? = nil,
-        url: String
+        url: String,
+        embeddedTitle: String? = nil
     ) {
         self.index = index
         self.language = language
@@ -1186,6 +1190,7 @@ struct SubtitleUrl: Codable, Identifiable, Hashable {
         self.hearingImpaired = hearingImpaired
         self.fontBundleUrl = fontBundleUrl
         self.url = url
+        self.embeddedTitle = embeddedTitle
     }
 }
 

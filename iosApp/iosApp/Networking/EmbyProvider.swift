@@ -275,7 +275,7 @@ struct EmbyConnection: Sendable {
         switch verdict {
         case .accepted: return HTTPError.http(statusCode: 403, body: nil)
         case .restricted: return EmbyError.accountRestricted
-        case .expired, .unconfirmed, .superseded, nil: return URLError(.cannotConnectToHost)
+        case .expired, .unconfirmed, .superseded, nil: return URLError.unconfirmedRefusal
         }
     }
 

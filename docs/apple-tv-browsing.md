@@ -41,6 +41,9 @@ Keep looking continues a search that paused after a batch, and Start Over repeat
 
 - The spotlight contains at most ten unique items, drawn in turn from up to three selected Home rows.
   New selections start with the first three populated rows.
+  While every selected row is empty, missing or not loaded, the first three populated rows fill in, but they are never saved or synced as the choice, so the selected rows return with their items.
+  A selected row that still has items is never joined by others, and turning every row off still hides the spotlight.
+  A row that is gone for good stays in Settings as Unavailable Home row until it's removed there.
   Configure these separately from row visibility in Settings → Home → Spotlight.
 - The spotlight uses separate rounded cards and shows one at a time: the cards either side rest just off screen and only come into view while the carousel slides.
   Each slide is a native focus target in a horizontal scroll view, with a fixed decorative gradient outline around its picture and no focus enlargement or colour glow.
@@ -59,6 +62,7 @@ Keep looking continues a search that paused after a batch, and Start Over repeat
   It cross-fades over 0.8 seconds when the slide changes (at once with Reduce Motion).
   It hides when a slide is pressed and returns as Back starts, fading in over 0.3 seconds while the picture shrinks back into the card; with Reduce Motion, or for a slide with no logo to fly, there is no flight and it stays put.
   Nothing of the spotlight shows until the current card's picture and logo are ready: the card, its text, the blurred artwork and the shading then fade in together over 0.4 seconds, and the countdown pill waits for them, so Home never opens on a block of the slide's colour.
+  A picture or logo that fails its first try counts as ready, so the slide shows its colour or title instead; after a passing failure Vivid tries again, and one that arrives later fades in over the same 0.4 seconds (the picture appears at once with Reduce Motion).
   The same holds when focus moves to a card that isn't ready yet: the blurred artwork, shading and pill wait with it.
   Home's rows start below the first screen, and Home rests on either the spotlight or the rows, never in between: Down from the spotlight is one focus-driven scroll that carries the spotlight off and puts the first row under the tab bar, and Up from the first row returns to the top.
   Leaving the spotlight is a focus pull, as with a film camera: the picture is held still while the rows rise over it, goes out of focus, and only then fades into the page.
@@ -344,6 +348,7 @@ Each Home load also saves up to 40 small poster copies for Who's watching, from 
 `TVHomeMetadataCache` stores versioned snapshots in the Apple TV cache directory, isolated by server and viewing profile.
 A snapshot saved in another language isn't used, because it holds row titles Vivid named itself.
 Cached rows, libraries and spotlight details hydrate the existing response cache before network refresh.
+A hidden row that feeds the spotlight is rebuilt from its saved slides on Silo, Emby and Jellyfin, for the spotlight only.
 Artwork uses the local `VividImagePipeline` cache with bounded prefetching.
 These are disposable caches: tvOS may reclaim them, and clearing them does not remove server media or watched history.
 
@@ -697,7 +702,9 @@ It turns over to the next poster when the season changes (a plain swap under Red
 It doesn't turn when the next season shows the same picture, such as two seasons that both fall back to the series poster.
 The header's height is fixed at 270 points, so the selector and the episode row never move with the synopsis length, and the next shelf's heading starts below the screen's bottom edge.
 A season with no synopsis of its own shows the series synopsis in its place.
-With Hide Episode Spoilers on, numbered seasons after the one the viewer is up to show the series synopsis instead of their own.
+With Hide Episode Spoilers on, numbered seasons after the one the viewer is up to show the series synopsis instead of their own, including ones already watched during a rewatch.
+A viewer who has watched every available episode is up to the last season they started or, on Silo, the season of the next [upcoming episode](cores/silo.md#upcoming-episodes-in-a-season) when that is later.
+Seasons after it are held back too, including one with no episodes yet and one whose progress Vivid doesn't know until its episodes load.
 Specials are never held back and always show their own synopsis when they have one.
 The approved baseline before this layout is tagged `checkpoint/tvos-approved-detail-flow` (`a8ab50c`).
 When focus first enters the shelf from the hero, the selector shows the Play target's season and the episode row opens on that episode.

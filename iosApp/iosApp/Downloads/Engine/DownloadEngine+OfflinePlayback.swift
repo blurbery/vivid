@@ -59,7 +59,8 @@ enum OfflinePlaybackBuilder {
     @MainActor
     static func loadPreparedPlayback(downloadId: String, startFromBeginning: Bool, resumePositionOverride: Double?,
                                      keepsOverride: Bool = false,
-                                     preferredAudioTrackIndex: Int? = nil, viewingAudioLanguage: String? = nil, seriesProfileID: String? = nil,
+                                     preferredAudioTrackIndex: Int? = nil, viewingAudioLanguage: String? = nil,
+                                     viewingAudioSource: String? = nil, seriesProfileID: String? = nil,
                                      audioLanguage: String? = nil) async throws -> OfflinePreparedPlayback {
         let manager = DownloadManager.shared
         guard let record = manager.record(withId: downloadId), record.isPlayableOffline else { throw LoadError.recordMissing }
@@ -79,7 +80,9 @@ enum OfflinePlaybackBuilder {
         return loadPreparedPlayback(
             record: record, manifest: manifest, mediaURL: mediaURL, sidecars: savedSidecars, resumePosition: position,
             preferredAudioTrackIndex: preferredAudioTrackIndex,
-            viewingAudioLanguage: viewingAudioLanguage ?? manifest.seriesId.flatMap {
+            viewingAudioLanguage: VividInitialAudioPreference.carriedLanguage(
+                viewingAudioLanguage, from: viewingAudioSource, contentId: leafId, seriesId: manifest.seriesId
+            ) ?? manifest.seriesId.flatMap {
                 SeriesTrackPreferences.shared.choices(for: seriesProfileID)[$0]?.audio
             },
             audioLanguage: audioLanguage,
@@ -93,12 +96,12 @@ enum OfflinePlaybackBuilder {
                                      sidecars: [SubtitleUrl], resumePosition: Double?, preferredAudioTrackIndex: Int?,
                                      viewingAudioLanguage: String?, audioLanguage: String?, posterFileURL: URL? = nil) -> OfflinePreparedPlayback {
         let leafId = record.leafMediaItemId
-        // The server already merged the embedded and display titles, and the
-        // engine assigns stream ids itself.
+        // Silo already merged the embedded and display titles; Emby and
+        // Jellyfin registrations keep both. The engine assigns stream ids.
         let audioTracks = manifest.audioTracks?.map { entry in
             AudioTrack(index: nil, codec: entry.codec, channels: entry.channels, channelLayout: entry.layout,
                        bitrate: entry.bitrate, sampleRate: entry.sampleRate, language: entry.language,
-                       title: entry.title, embeddedTitle: nil, isDefault: entry.isDefault)
+                       title: entry.title, embeddedTitle: entry.embeddedTitle, isDefault: entry.isDefault)
         }
         // The engine probes the file for video, subtitle and chapter tracks.
         let version = FileVersion(
@@ -170,7 +173,7 @@ enum OfflinePlaybackBuilder {
                 index: id, language: item.entry.language, codec: item.ext,
                 label: item.entry.title ?? String(localized: "External"), source: "external",
                 forced: item.entry.forced, default: item.entry.isDefault, hearingImpaired: item.entry.hearingImpaired,
-                url: url.absoluteString
+                url: url.absoluteString, embeddedTitle: item.entry.embeddedTitle
             ))
         }
         return sidecars

@@ -98,7 +98,8 @@ enum ReplaySubtitles {
             ))
             if case .select(let track) = pick { return track }
         }
-        return fullDialogue.first { usableLanguage($0.lang) == nil }
+        let untagged = fullDialogue.filter { usableLanguage($0.lang) == nil }
+        return untagged.first.map { SubtitleAutoResolver.preferringDialogue(over: $0, in: untagged) { _ in true } }
     }
 
     /// The trimmed language, or nil when it's blank or names no language.

@@ -16,6 +16,25 @@ English is the source language and the fallback: anything without a translation 
 > The French, German, Spanish, Japanese, Simplified Chinese and Dutch translations were made with AI assistance and haven't been reviewed by native speakers yet.
 > Corrections are welcome.
 
+## Supported languages
+
+<table width="100%">
+  <thead>
+    <tr><th align="left">Language</th><th align="left" width="10000">Shown in Settings as</th><th align="left">Translation</th></tr>
+  </thead>
+  <tbody>
+    <tr><td nowrap><strong>English</strong></td><td>English</td><td nowrap>Original language</td></tr>
+    <tr><td nowrap><strong>French</strong></td><td>Français</td><td nowrap>AI draft</td></tr>
+    <tr><td nowrap><strong>German</strong></td><td>Deutsch</td><td nowrap>AI draft</td></tr>
+    <tr><td nowrap><strong>Spanish</strong></td><td>Español</td><td nowrap>AI draft</td></tr>
+    <tr><td nowrap><strong>Japanese</strong></td><td>日本語</td><td nowrap>AI draft</td></tr>
+    <tr><td nowrap><strong>Simplified Chinese</strong></td><td>简体中文</td><td nowrap>AI draft</td></tr>
+  </tbody>
+</table>
+
+All of them work on iPhone, iPad and Apple TV.
+**[Help translate Vivid](https://translate.vividapp.co)** to fix wording that sounds wrong, or to request a language that isn't here.
+
 ## How the language is chosen
 
 <table width="100%">
@@ -122,6 +141,11 @@ The per-string checks skip stale entries, because the code no longer uses them, 
 
 The check can't see a string written in Swift that was never synced into a catalog, so run the sync script first.
 
+## Fixes from other people
+
+People suggest better wording on the [translation site](translation-site.md), and blurbery accepts or declines each one there.
+Accepted wording comes back into the catalogs with [`translate/apply.mjs`](translation-site.md#bringing-accepted-wording-into-the-app), which changes only that text.
+
 ## Writing translatable code
 
 - **SwiftUI literals** passed to `Text`, `Button`, `Label` and similar are translatable already.
@@ -152,6 +176,7 @@ The check can't see a string written in Swift that was never synced into a catal
    [The translation check](#the-translation-check) reads the new case and fails until every string has that language.
 3. Run the sync script so the catalogs match both apps.
 4. Check iPhone, iPad and Apple TV in that language, including long strings in buttons, tab bars and Apple TV menus.
+5. Add the language to Vivid's Crowdin project and deploy the [translation site](translation-site.md), so people can suggest fixes.
 
 Right-to-left languages such as Arabic and Hebrew mirror the layout.
 Treat adding one as a design change and get blurbery's approval first.

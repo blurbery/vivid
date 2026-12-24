@@ -30,6 +30,10 @@ final class TVHomeMetadataCache {
         var rows: [Row] = []
         var spotlight: [TVHomeSpotlightSlide] = []
         var spotlightUpdatedAt: Date?
+        /// The Spotlight choice the slides were made for. They can come from
+        /// other rows while the chosen ones have nothing to show. Optional,
+        /// so snapshots saved before it existed still load.
+        var spotlightChoice: [String]?
         var details: [String: ItemDetail] = [:]
         var libraries: LibrariesResponse?
         /// Optional, so snapshots saved before it existed still load.
@@ -207,19 +211,9 @@ final class TVHomeMetadataCache {
         let responses = ResponseCache.shared
         if responses.get(CacheKey.homeSections, as: SectionsResponse.self) == nil,
            !snapshot.rows.isEmpty || snapshot.spotlightUpdatedAt != nil {
-            var sections = snapshot.rows.map(\.section)
-            // Silo's spotlight can come from rows Home hides. Rebuild those
-            // rows from their slides, so the spotlight paints too.
-            if !MediaServerProvider.active.usesNativeUser {
-                for slide in snapshot.spotlight where !sections.contains(where: { $0.id == slide.rowID }) {
-                    sections.append(ResolvedSection(
-                        id: slide.rowID, sectionType: "spotlight", title: slide.rowTitle,
-                        featured: false, itemLimit: 20, totalCount: nil,
-                        isCustom: nil, customized: nil,
-                        items: snapshot.spotlight.filter { $0.rowID == slide.rowID }.map(\.item)
-                    ))
-                }
-            }
+            let home = HomeSectionPreferences.shared
+            home.refresh()
+            let sections = Self.rebuildingHiddenRows(from: snapshot.spotlight, into: snapshot.rows.map(\.section), home: home)
             responses.set(SectionsResponse(sections: sections), for: CacheKey.homeSections)
         }
         if let libraries = snapshot.libraries,
@@ -231,6 +225,31 @@ final class TVHomeMetadataCache {
             responses.set(detail, for: CacheKey.itemDetail(id))
         }
         #endif
+    }
+
+    /// The spotlight can come from rows Home hides, which aren't in the
+    /// snapshot. This rebuilds those rows from their slides, so the spotlight
+    /// paints too. They stay hidden on Home.
+    static func rebuildingHiddenRows(from slides: [TVHomeSpotlightSlide], into rows: [ResolvedSection],
+                                     home: HomeSectionPreferences) -> [ResolvedSection] {
+        var sections = rows
+        // Hiding the combined row leaves its Next Up half in the snapshot. Give
+        // back only the Continue Watching half: merging the two again makes
+        // one row, with the slides in their saved order.
+        let combinedID = home.arrangedSections(rows, includingHidden: true)
+            .first { $0.mergedFrom != nil && $0.mergedFrom?.resume == nil }?.id
+        let nextUp = Set(rows.filter { $0.sectionType == "next_up" }.flatMap(\.items).map(\.contentId))
+        var present = Set(rows.map(\.id))
+        for slide in slides where !home.isVisible(slide.rowID) && present.insert(slide.rowID).inserted {
+            let isCombined = slide.rowID == combinedID
+            sections.append(ResolvedSection(
+                id: slide.rowID, sectionType: isCombined ? "continue_watching" : TVHomeSpotlightPreferences.rebuiltRowType,
+                title: slide.rowTitle, featured: false, itemLimit: 20, totalCount: nil,
+                isCustom: nil, customized: nil,
+                items: slides.filter { $0.rowID == slide.rowID && !(isCombined && nextUp.contains($0.id)) }.map(\.item)
+            ))
+        }
+        return sections
     }
 
     // MARK: Updates
@@ -267,6 +286,7 @@ final class TVHomeMetadataCache {
         TVPosterWallStore.capture(rows, scope: loadedScope)
         let slides = spotlight.slides(from: limited.sections)
         if snapshot.rows.map(\.section) == rows, snapshot.spotlight == slides,
+           snapshot.spotlightChoice == spotlight.selectedRowIDs,
            snapshot.spotlightUpdatedAt != nil, storageError == nil {
             // Failed or evicted artwork and missing details stay retryable
             // without rewriting an unchanged snapshot on every refresh.
@@ -276,6 +296,7 @@ final class TVHomeMetadataCache {
         }
         snapshot.rows = rows.map { Row(section: $0, updatedAt: now) }
         snapshot.spotlight = slides
+        snapshot.spotlightChoice = spotlight.selectedRowIDs
         snapshot.spotlightUpdatedAt = now
         #if os(iOS)
         let slideIDs = spotlightDetailIDs
@@ -306,8 +327,8 @@ final class TVHomeMetadataCache {
         save()
     }
 
-    /// Drops rows the person has hidden and slides from rows the spotlight
-    /// no longer uses.
+    /// Drops rows the person has hidden and, once the Spotlight choice has
+    /// changed, slides from rows it no longer uses.
     func reconcilePreferences() {
         guard loadedScope != nil else { return }
         let home = HomeSectionPreferences.shared
@@ -316,7 +337,7 @@ final class TVHomeMetadataCache {
         spotlight.refresh()
         let previousArtwork = artworkURLs(in: snapshot)
         snapshot.rows.removeAll { !home.isVisible($0.section.id) }
-        if let ids = spotlight.selectedRowIDs {
+        if let ids = spotlight.selectedRowIDs, ids != snapshot.spotlightChoice {
             snapshot.spotlight.removeAll { !ids.contains($0.rowID) }
         }
         let slideIDs = spotlightDetailIDs

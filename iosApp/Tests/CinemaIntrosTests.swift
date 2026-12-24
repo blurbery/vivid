@@ -379,9 +379,13 @@ final class CinemaIntrosTests: XCTestCase {
                 return plan
             }
         )
+        let retained = TeardownBox(model)
         addTeardownBlock { @MainActor in
-            model.cleanup()
-            await model.waitForCleanupCompletion()
+            if let model = retained.object {
+                model.cleanup()
+                await model.waitForCleanupCompletion()
+            }
+            retained.object = nil
             settings.cinemaIntrosEnabled = saved
         }
         return (model, asked)

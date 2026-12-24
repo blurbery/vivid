@@ -9,6 +9,7 @@ struct TVHomeRowPage: View {
     @State private var loaded = false
     @State private var visible = false
     @State private var editRevision = ItemDetailCache.shared.editRevision
+    @State private var refreshesOnReturn = false
     @State private var selectedID: String?
     @State private var restoreFocus: (id: String, index: Int)?
     @State private var nearEndCount: Int?
@@ -48,7 +49,14 @@ struct TVHomeRowPage: View {
             .vividNavigationTitleDisplayMode(.large)
             .onAppear {
                 visible = true
-                refreshAfterEdit(ItemDetailCache.shared.editRevision)
+                if refreshesOnReturn {
+                    // Covers any edit made there too.
+                    refreshesOnReturn = false
+                    editRevision = ItemDetailCache.shared.editRevision
+                    refreshGrid(anchor: selectedID ?? focusedID)
+                } else {
+                    refreshAfterEdit(ItemDetailCache.shared.editRevision)
+                }
             }
             .onDisappear { visible = false }
             .onReceive(ItemDetailCache.shared.$editRevision) { revision in
@@ -62,15 +70,20 @@ struct TVHomeRowPage: View {
                 // Playback finishes, advances or moves titles in these rows.
                 // Detail edits are tracked separately from playback.
                 guard loaded, isPlaybackRow else { return }
-                Task { await model.refresh() }
+                // Under a detail page the list waits, so Back can land on the
+                // card that opened it before the server's list moves it.
+                if visible { refreshGrid(anchor: focusedID ?? selectedID) } else { refreshesOnReturn = true }
             }
             .onChange(of: model.replacements) {
                 // Only a list the server replaced drops the titles hidden here,
                 // and paging starts over, so the next page end must fire again.
-                removed = []
+                // With another refresh already running, this list may predate
+                // the change that asked for it, so both wait for that one.
+                let replacesAgain = model.isReplacing
+                if !replacesAgain { removed = [] }
                 if nearEndCount != model.items.count { nearEndCount = nil }
                 if let anchor = restoreFocus {
-                    restoreFocus = nil
+                    if !replacesAgain { restoreFocus = nil }
                     let cards = model.items
                     // Leave focus alone when its card is still here: the
                     // viewer may have moved on while the list reloaded.
@@ -156,7 +169,10 @@ struct TVHomeRowPage: View {
                         let id = SectionRow.destination(for: item, in: section)
                         router.navigate(to: .itemDetail(destinationContentId: id, sectionItem: item))
                     },
-                    play: { SectionRow.play(item, in: section, router: router) },
+                    play: {
+                        selectedID = item.id
+                        SectionRow.play(item, in: section, router: router)
+                    },
                     remove: section.isContinueWatchingSection ? { Task { await update(item, played: nil) } } : nil,
                     watched: { played in await update(item, played: played) }
                 )

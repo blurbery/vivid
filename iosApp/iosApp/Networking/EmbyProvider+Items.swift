@@ -250,7 +250,10 @@ struct EmbyAdapter {
             "duration": Self.seconds(raw["RunTimeTicks"]),
             // Audio tracks are numbered in order; subtitle and video tracks
             // keep Emby's stream index.
-            "audioTracks": audios.enumerated().map { ordinal, stream in track(stream, index: ordinal) },
+            "audioTracks": audios.enumerated().map { ordinal, stream in
+                // No number for a stream the server can't be asked for.
+                track(stream, index: stream["Index"] is Int ? ordinal : nil)
+            },
             "subtitleTracks": subtitles.map { track($0, index: $0["Index"] as? Int ?? -1) },
             "videoTracks": videos.map { stream in
                 track(stream, index: stream["Index"] as? Int ?? 0).merging(Self.dynamicRange(stream)) { current, _ in current }
@@ -382,8 +385,9 @@ struct EmbyAdapter {
         "SampleRate": "sampleRate", "BitRate": "bitrate", "Width": "width", "Height": "height",
     ]
 
-    func track(_ raw: [String: Any], index: Int) -> [String: Any] {
-        var value: [String: Any] = ["index": index]
+    func track(_ raw: [String: Any], index: Int?) -> [String: Any] {
+        var value: [String: Any] = [:]
+        value["index"] = index
         for (source, target) in Self.copiedTrackFields { value[target] = raw[source] }
         return value
     }

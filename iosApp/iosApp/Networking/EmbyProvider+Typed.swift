@@ -236,7 +236,10 @@ extension EmbyAdapter: MediaServerClient {
             // Audio tracks are numbered in order; subtitle and video tracks
             // keep Emby's stream index.
             videoTracks: videos.map(videoTrack),
-            audioTracks: audios.enumerated().map { ordinal, stream in audioTrack(stream, index: ordinal) },
+            audioTracks: audios.enumerated().map { ordinal, stream in
+                // No number for a stream the server can't be asked for.
+                audioTrack(stream, index: stream.index == nil ? nil : ordinal)
+            },
             subtitleTracks: subtitles.map(subtitleTrack),
             chapters: chapters.enumerated().map { index, chapter in
                 VersionChapter(
@@ -266,7 +269,7 @@ extension EmbyAdapter: MediaServerClient {
         )
     }
 
-    private func audioTrack(_ stream: EmbyMediaStreamDTO, index: Int) -> AudioTrack {
+    private func audioTrack(_ stream: EmbyMediaStreamDTO, index: Int?) -> AudioTrack {
         AudioTrack(
             index: index, codec: stream.codec, channels: stream.channels, channelLayout: stream.channelLayout,
             bitrate: stream.bitRate, sampleRate: stream.sampleRate, language: stream.language,

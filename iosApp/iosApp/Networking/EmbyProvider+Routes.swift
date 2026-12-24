@@ -430,7 +430,7 @@ extension EmbyAdapter {
 
     /// An item with the subtitle and audio choices that apply to it: the
     /// title's (or series') own choice first, then the account's playback
-    /// settings. An audio language picks the first track in that language.
+    /// settings. Each version keeps the server's own default audio track.
     func watch(_ raw: [String: Any], preferences: [String: Any], subtitle: [String: Any] = [:], audio: [String: Any] = [:]) throws -> [String: Any] {
         var value = try item(raw)
         value["nativePlaybackAllowed"] = WatchDetail.permitsNativePlayback(raw)
@@ -447,8 +447,7 @@ extension EmbyAdapter {
             var result = version
             let tracks = version["audioTracks"] as? [[String: Any]] ?? []
             if let language, !language.isEmpty, language != "original",
-               let selected = tracks.firstIndex(where: { normalised($0["language"] as? String ?? "") == normalised(language) }) {
-                result["effectiveAudioTrackIndex"] = selected
+               tracks.contains(where: { normalised($0["language"] as? String ?? "") == normalised(language) }) {
                 result["effectiveAudioLanguage"] = language
             }
             return result

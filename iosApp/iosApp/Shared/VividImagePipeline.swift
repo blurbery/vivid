@@ -84,6 +84,10 @@ struct VividImageRequest: Hashable, Sendable {
         return copy
     }
 
+    /// This request at its server's address in use now, which can have
+    /// changed since the request was built.
+    var atAddressInUse: Self { replacingURL(Self.rebasedURL(url)) }
+
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.url == rhs.url
             && lhs.cacheScope == rhs.cacheScope
@@ -1969,6 +1973,59 @@ final class VividImagePrefetcher: @unchecked Sendable {
     }
 }
 
+// MARK: - Recovery for on-screen artwork
+
+extension VividImagePipeline {
+    /// `image(for:)` with retries, for artwork on screen. `onFirstFailure`
+    /// runs once, as soon as a first try fails, so a view with something else
+    /// to show can settle on that before a later try brings the image.
+    ///
+    /// `makeRequest` runs again for each try, so a retry goes to the server's
+    /// address in use by then. An image is only returned while the request it
+    /// came from is still the one to make: after a move to another address it
+    /// is asked for there, and after a change of account not at all.
+    /// `trustsFirstTry` leaves that check out until something has failed.
+    @MainActor
+    func recoveredImage(
+        for makeRequest: @MainActor () -> VividImageRequest,
+        trustsFirstTry: Bool = false,
+        onFirstFailure: @MainActor () -> Void = {}
+    ) async throws -> UIImage {
+        let scope = makeRequest().cacheScope
+        var hasFailed = false
+        return try await VividImageRetry.recover {
+            while true {
+                do {
+                    let request = makeRequest()
+                    guard request.cacheScope == scope else { throw CancellationError() }
+                    let image = try await self.image(for: request)
+                    if trustsFirstTry, !hasFailed { return image }
+                    let current = makeRequest()
+                    guard current.cacheScope == scope else { throw CancellationError() }
+                    if current == request { return image }
+                } catch {
+                    if !hasFailed, !Task.isCancelled {
+                        hasFailed = true
+                        onFirstFailure()
+                    }
+                    throw error
+                }
+            }
+        }
+    }
+}
+
+extension View {
+    /// Runs `action` when artwork that failed for a passing reason is worth
+    /// asking for again: the app came back to the front, or the connection
+    /// returned. Both can follow one outage, so `action` must clear the
+    /// failure it acts on.
+    func onArtworkRetrySignal(_ action: @escaping () -> Void) -> some View {
+        onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in action() }
+            .onReceive(NotificationCenter.default.publisher(for: .vividConnectionReturned)) { _ in action() }
+    }
+}
+
 // MARK: - Lazy image view
 
 struct VividImageState {
@@ -1987,6 +2044,9 @@ struct VividLazyImage<Content: View>: View {
     /// Keep the bitmap across size changes and renewed signatures while
     /// the new request loads, or if it fails.
     var keepsImageAcrossSizes = false
+    /// The request to make for `request` at the time of each try. The view
+    /// doesn't observe the server's address, so a move redraws nothing.
+    var currentRequest: @MainActor (VividImageRequest) -> VividImageRequest = { $0.atAddressInUse }
     @ViewBuilder let content: (VividImageState) -> Content
 
     private struct LoadedImage {
@@ -2045,11 +2105,11 @@ struct VividLazyImage<Content: View>: View {
                 }
                 do {
                     let image = try await withTaskCancellationHandler {
-                        // Explicitly main-actor isolated, as it was by
-                        // inference, so it can be sent to `recover`.
-                        try await VividImageRetry.recover { @MainActor @Sendable in
-                            try await VividImagePipeline.shared.image(for: request)
-                        }
+                        // Kept under the view's own request, whichever
+                        // address it came from.
+                        try await VividImagePipeline.shared.recoveredImage(
+                            for: { currentRequest(request) }, trustsFirstTry: retryGeneration == 0
+                        )
                     } onCancel: {
                         diagnostics.count("lazy.taskCancelled")
                     }
@@ -2065,9 +2125,26 @@ struct VividLazyImage<Content: View>: View {
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
                 // A shown error has used up its retries. Try again when the app
                 // comes back, as the connection may have changed.
-                if failure != nil, isLoadingEnabled { retryGeneration &+= 1 }
+                if failure != nil, isLoadingEnabled { retry() }
             }
-            .onDisappear { diagnostics.count("lazy.disappear") }
+            .onReceive(NotificationCenter.default.publisher(for: .vividConnectionReturned)) { _ in
+                // The same while the app stays open, for an error an outage
+                // can cause. A load still going has retries of its own.
+                if let failure, isLoadingEnabled, VividImageRetry.isRecoverable(failure) { retry() }
+            }
+            .onDisappear {
+                diagnostics.count("lazy.disappear")
+                // Out of sight there is nothing to retry: the load starts
+                // again by itself when the view is back.
+                if failure != nil { failure = nil }
+            }
+    }
+
+    /// Clears the error now, not when the new load starts, so a foreground
+    /// and a reconnect that arrive together start only one.
+    private func retry() {
+        failure = nil
+        retryGeneration &+= 1
     }
 
     /// The bitmap held for the same artwork, if this view keeps one.

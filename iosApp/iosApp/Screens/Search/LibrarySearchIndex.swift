@@ -28,7 +28,9 @@ struct LibrarySearchIndex: Sendable {
         /// The query is somewhere in the title, as `iderman` in Spider-Man.
         case contains
         /// Each word of a query of two or more starts a word of the title, in
-        /// any order, as `potter goblet`. Words of 5 or more allow typos.
+        /// any order, as `potter goblet`. A query word can run on past the
+        /// title's punctuation but not its spaces, as `its sunny` for It's
+        /// Always Sunny. Words of 5 or more allow typos.
         case allWords
         /// The query starts a word of the title, give or take a typo or two.
         case typo
@@ -65,6 +67,9 @@ struct LibrarySearchIndex: Sendable {
     private let text: [UInt32]
     /// Where each form's words start, as offsets into that form.
     private let wordStarts: [Int]
+    /// Where the unspaced run each word is in ends, at the same index as
+    /// `wordStarts` and as offsets into that form.
+    private let runEnds: [Int]
     /// The item types, indexed by `IndexedTitle.type`.
     private let types: [String]
 
@@ -91,6 +96,7 @@ struct LibrarySearchIndex: Sendable {
         var forms: [Form] = []
         var text: [UInt32] = []
         var wordStarts: [Int] = []
+        var runEnds: [Int] = []
         var types: [String] = []
         var typeIndex: [String: Int] = [:]
         titles.reserveCapacity(kept.count)
@@ -114,6 +120,7 @@ struct LibrarySearchIndex: Sendable {
                 ))
                 text += words.scalars
                 wordStarts += words.starts
+                runEnds += words.runEnds
             }
             titles.append(IndexedTitle(
                 type: type, year: item.year ?? .max, titleOrder: titleOrder[index], forms: firstForm..<forms.count
@@ -126,6 +133,7 @@ struct LibrarySearchIndex: Sendable {
         self.forms = forms
         self.text = text
         self.wordStarts = wordStarts
+        self.runEnds = runEnds
         self.types = types
     }
 
@@ -142,11 +150,13 @@ struct LibrarySearchIndex: Sendable {
         var hits: [Hit] = []
         text.withUnsafeBufferPointer { text in
             wordStarts.withUnsafeBufferPointer { wordStarts in
-                let matcher = Matcher(query: queryWords, text: text, wordStarts: wordStarts)
-                defer { matcher.release() }
-                for (index, title) in titles.enumerated() where allowedTypes[title.type] {
-                    guard let score = matcher.bestScore(of: title.forms, in: forms) else { continue }
-                    hits.append(Hit(title: index, score: score, year: title.year, titleOrder: title.titleOrder))
+                runEnds.withUnsafeBufferPointer { runEnds in
+                    let matcher = Matcher(query: queryWords, text: text, wordStarts: wordStarts, runEnds: runEnds)
+                    defer { matcher.release() }
+                    for (index, title) in titles.enumerated() where allowedTypes[title.type] {
+                        guard let score = matcher.bestScore(of: title.forms, in: forms) else { continue }
+                        hits.append(Hit(title: index, score: score, year: title.year, titleOrder: title.titleOrder))
+                    }
                 }
             }
         }
@@ -177,7 +187,8 @@ private extension LibrarySearchIndex {
     struct Form: Sendable {
         /// The form's scalar values, in `text`.
         let text: Range<Int>
-        /// Where the form's words start, in `wordStarts`.
+        /// Where the form's words start, in `wordStarts`, and their runs end,
+        /// in `runEnds`.
         let wordStarts: Range<Int>
         /// `letterBit(_:)` of every scalar in the form, so a typo can be ruled
         /// out without lining the query up against it.
@@ -189,6 +200,15 @@ private extension LibrarySearchIndex {
     struct Words {
         var scalars: [UInt32] = []
         var starts: [Int] = []
+        /// For each word, the offset where its run ends: the words after it
+        /// with only punctuation between them, so "It's" is one run of two
+        /// words, and a space ends the run.
+        var runEnds: [Int] = []
+
+        /// Ends the run the last words are in.
+        mutating func endRun() {
+            while runEnds.count < starts.count { runEnds.append(scalars.count) }
+        }
     }
 
     /// How well one form of a title matches, compared best first.
@@ -226,6 +246,7 @@ private extension LibrarySearchIndex {
 
 private extension LibrarySearchIndex {
     static let alphanumerics = CharacterSet.alphanumerics
+    static let spaces = CharacterSet.whitespacesAndNewlines
     /// "and", for an "&".
     static let and: [UInt32] = [0x61, 0x6E, 0x64]
 
@@ -246,7 +267,7 @@ private extension LibrarySearchIndex {
     }
 
     /// The runs of letters and digits in `folded`, joined, with where each
-    /// starts. "&" is a word of its own, "and", or else a gap.
+    /// starts and its run ends. "&" is a word of its own, "and", or else a gap.
     static func words(in folded: String, ampersandAsAnd: Bool) -> Words {
         var words = Words()
         var inWord = false
@@ -261,8 +282,10 @@ private extension LibrarySearchIndex {
                 inWord = true
             } else {
                 inWord = false
+                if spaces.contains(scalar) { words.endRun() }
             }
         }
+        words.endRun()
         return words
     }
 
@@ -303,6 +326,7 @@ private extension LibrarySearchIndex {
     struct Matcher {
         let text: UnsafeBufferPointer<UInt32>
         let wordStarts: UnsafeBufferPointer<Int>
+        let runEnds: UnsafeBufferPointer<Int>
         let query: UnsafeBufferPointer<UInt32>
         let queryWordStarts: UnsafeBufferPointer<Int>
         /// `letterBit(_:)` of each query scalar.
@@ -314,9 +338,13 @@ private extension LibrarySearchIndex {
         /// A single start at 0, for a typo within one title word.
         let firstOnly: UnsafeBufferPointer<Int>
 
-        init(query: Words, text: UnsafeBufferPointer<UInt32>, wordStarts: UnsafeBufferPointer<Int>) {
+        init(
+            query: Words, text: UnsafeBufferPointer<UInt32>,
+            wordStarts: UnsafeBufferPointer<Int>, runEnds: UnsafeBufferPointer<Int>
+        ) {
             self.text = text
             self.wordStarts = wordStarts
+            self.runEnds = runEnds
             self.query = Self.copy(query.scalars)
             self.queryWordStarts = Self.copy(query.starts)
             self.queryLetters = Self.copy(query.scalars.map(LibrarySearchIndex.letterBit))
@@ -382,17 +410,18 @@ private extension LibrarySearchIndex {
         }
 
         /// All words: each query word starts a word of the form, exactly or,
-        /// for words of 5 or more, within their own allowance. Exact starts
+        /// for words of 5 or more, within their own allowance. An exact start
+        /// can run on past punctuation, and a typo stays in one word. Exact starts
         /// are checked for every word first, since they're cheap and rule most
         /// titles out. Each word takes the first title word it starts exactly,
         /// or else the first it starts with a typo, and the position is the
         /// earliest of those.
         func allWords(in form: Form) -> Score? {
-            let title = formText(form), starts = formStarts(form)
+            let title = formText(form), starts = formStarts(form), ends = formRunEnds(form)
             var position = Int.max
             for word in 0..<queryWordStarts.count {
                 let range = queryWord(word)
-                if let start = LibrarySearchIndex.firstWord(startingWith: queryScalars(range), in: title, starts: starts) {
+                if let start = LibrarySearchIndex.firstWord(startingWith: queryScalars(range), in: title, starts: starts, runEnds: ends) {
                     position = min(position, start)
                 } else if LibrarySearchIndex.typoAllowance(forLength: range.count) == 0 {
                     return nil
@@ -403,7 +432,7 @@ private extension LibrarySearchIndex {
             for wordIndex in 0..<queryWordStarts.count {
                 let range = queryWord(wordIndex)
                 let word = queryScalars(range)
-                guard LibrarySearchIndex.firstWord(startingWith: word, in: title, starts: starts) == nil else { continue }
+                guard LibrarySearchIndex.firstWord(startingWith: word, in: title, starts: starts, runEnds: ends) == nil else { continue }
                 let allowance = LibrarySearchIndex.typoAllowance(forLength: range.count)
                 guard missingLetters(range, from: form.letters) <= allowance else { return nil }
                 var found: Int?
@@ -449,6 +478,10 @@ private extension LibrarySearchIndex {
             UnsafeBufferPointer(rebasing: wordStarts[form.wordStarts])
         }
 
+        private func formRunEnds(_ form: Form) -> UnsafeBufferPointer<Int> {
+            UnsafeBufferPointer(rebasing: runEnds[form.wordStarts])
+        }
+
         /// The query scalars of its `index`th word.
         private func queryWord(_ index: Int) -> Range<Int> {
             let end = index + 1 < queryWordStarts.count ? queryWordStarts[index + 1] : query.count
@@ -472,16 +505,23 @@ private extension LibrarySearchIndex {
         return true
     }
 
-    /// The offset of the first word of `text` that starts with `pattern`.
+    /// The offset of the first word of `text` that starts with `pattern`, or
+    /// else the first where `pattern` runs on into the words joined to it by
+    /// punctuation, never past a space. One word comes first, so a title whose
+    /// words match exactly without running on keeps its place in the results.
     static func firstWord(
-        startingWith pattern: UnsafeBufferPointer<UInt32>, in text: UnsafeBufferPointer<UInt32>, starts: UnsafeBufferPointer<Int>
+        startingWith pattern: UnsafeBufferPointer<UInt32>, in text: UnsafeBufferPointer<UInt32>,
+        starts: UnsafeBufferPointer<Int>, runEnds: UnsafeBufferPointer<Int>
     ) -> Int? {
+        var firstRunningOn: Int?
         for index in 0..<starts.count {
             let start = starts[index]
+            guard runEnds[index] - start >= pattern.count, holds(pattern, in: text, at: start) else { continue }
             let end = index + 1 < starts.count ? starts[index + 1] : text.count
-            if end - start >= pattern.count, holds(pattern, in: text, at: start) { return start }
+            if end - start >= pattern.count { return start }
+            if firstRunningOn == nil { firstRunningOn = start }
         }
-        return nil
+        return firstRunningOn
     }
 
     /// The fewest edits (insert, delete, substitute or swap two neighbours)

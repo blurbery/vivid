@@ -24,6 +24,10 @@ struct SubtitleTrackSignature: Codable, Hashable {
     let label: String?
     let forced: Bool
     let hearingImpaired: Bool
+    /// Whether the track held only signs and songs. Nil in a choice saved by
+    /// 1.36.0 or earlier, which also saved every subtitle file as not
+    /// hearing impaired, whatever it was.
+    let signsOnly: Bool?
 
     init(
         source: String? = nil,
@@ -31,7 +35,8 @@ struct SubtitleTrackSignature: Codable, Hashable {
         codec: String? = nil,
         label: String? = nil,
         forced: Bool = false,
-        hearingImpaired: Bool = false
+        hearingImpaired: Bool = false,
+        signsOnly: Bool? = nil
     ) {
         self.source = source
         self.language = language
@@ -39,6 +44,7 @@ struct SubtitleTrackSignature: Codable, Hashable {
         self.label = label
         self.forced = forced
         self.hearingImpaired = hearingImpaired
+        self.signsOnly = signsOnly
     }
 
     init(from decoder: Decoder) throws {
@@ -49,6 +55,7 @@ struct SubtitleTrackSignature: Codable, Hashable {
         label = try container.decodeIfPresent(String.self, forKey: .label)
         forced = try container.decodeIfPresent(Bool.self, forKey: .forced) ?? false
         hearingImpaired = try container.decodeIfPresent(Bool.self, forKey: .hearingImpaired) ?? false
+        signsOnly = try container.decodeIfPresent(Bool.self, forKey: .signsOnly)
     }
 }
 

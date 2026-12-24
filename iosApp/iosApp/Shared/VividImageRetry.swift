@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// An artwork response outside 200 to 299.
 struct VividImageHTTPError: Error {
@@ -16,6 +17,28 @@ extension Notification.Name {
     /// object, on the thread that downloaded it. Lists that keep signed links,
     /// which expire, can read theirs again.
     static let vividArtworkLinkRejected = Notification.Name("vivid.artwork.linkRejected")
+
+    /// Posted on the main thread by `VividConnectionReturn.announce()`. A
+    /// notification, not observed state, so the many artwork views on a page
+    /// can act on it without any of them being redrawn.
+    static let vividConnectionReturned = Notification.Name("vivid.connection.returned")
+}
+
+/// The end of an outage, as artwork hears of it. The app's `ConnectionMonitor`
+/// announces it; it's kept here because Top Shelf compiles the artwork code
+/// without the monitor, and never announces one.
+enum VividConnectionReturn {
+    private static let announced = OSAllocatedUnfairLock(initialState: 0)
+
+    /// How many outages have ended, for code that needs to know whether one
+    /// did during a request.
+    static var count: Int { announced.withLock { $0 } }
+
+    @MainActor
+    static func announce() {
+        announced.withLock { $0 &+= 1 }
+        NotificationCenter.default.post(name: .vividConnectionReturned, object: nil)
+    }
 }
 
 /// Retry rules for artwork. `load` gives a dropped connection one more try;
@@ -49,16 +72,31 @@ enum VividImageRetry {
 
     /// At most four calls, waiting longer before each retry. Only recoverable
     /// failures are retried.
-    static func recover<Value>(operation: () async throws -> Value) async throws -> Value {
+    ///
+    /// The retries start again if the connection came back while the last call
+    /// was failing: a view only answers `vividConnectionReturned` once it shows
+    /// an error, so it would have missed that one. Runs on the caller's actor,
+    /// so a view records the error before it can miss another.
+    static func recover<Value>(
+        isolation: isolated (any Actor)? = #isolation,
+        reconnects: () -> Int = { VividConnectionReturn.count },
+        delays: [Duration] = recoveryDelays,
+        operation: () async throws -> Value
+    ) async throws -> Value {
         var retries = 0
         while true {
             try Task.checkCancellation()
+            let reconnectsBefore = reconnects()
             do {
                 return try await operation()
             } catch {
                 try Task.checkCancellation()
-                guard retries < recoveryDelays.count, isRecoverable(error) else { throw error }
-                try await Task.sleep(for: recoveryDelays[retries])
+                guard isRecoverable(error) else { throw error }
+                if retries == delays.count {
+                    guard reconnects() != reconnectsBefore else { throw error }
+                    retries = 0
+                }
+                try await Task.sleep(for: delays[retries])
                 retries += 1
             }
         }

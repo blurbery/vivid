@@ -18,9 +18,9 @@ struct TVSeriesEpisodeShelf: View {
     /// Shown for a season that has no synopsis of its own, or whose
     /// synopsis is held back as a spoiler.
     let seriesOverview: String?
-    /// With spoilers hidden, the season the viewer is up to: later seasons
-    /// show the series synopsis instead of their own. Nil shows them all.
-    let spoilerSeasonNumber: Int?
+    /// With spoilers hidden, the seasons the viewer hasn't reached, which
+    /// show the series synopsis instead of their own.
+    let futureSeasonIDs: Set<String>
     /// The episode Play targets, marked as current.
     let currentEpisodeId: String?
     /// Where focus lands when it comes down from the hero.
@@ -134,7 +134,7 @@ struct TVSeriesEpisodeShelf: View {
             if let season {
                 TVSeasonSummary(
                     season: season,
-                    showsSynopsis: showsSynopsis(for: season),
+                    showsSynopsis: !futureSeasonIDs.contains(season.contentId),
                     seriesOverview: seriesOverview,
                     maxWidth: Self.synopsisWidth
                 )
@@ -145,14 +145,6 @@ struct TVSeriesEpisodeShelf: View {
         .overlay(alignment: .bottomTrailing) {
             TVSeasonPosterCard(season: season, seriesPosterUrl: seriesPosterUrl)
         }
-    }
-
-    /// Specials are never held back, whatever number the server gives
-    /// them, as in `EpisodeSpoilerPolicy`.
-    private func showsSynopsis(for season: Season) -> Bool {
-        guard let spoilerSeasonNumber else { return true }
-        if season.isSpecials == true || season.seasonNumber == 0 { return true }
-        return season.seasonNumber <= spoilerSeasonNumber
     }
 
     // MARK: Season selector
