@@ -40,6 +40,10 @@ struct SimklTokens: Codable, Equatable, Sendable {
     let refreshToken: String
     let expiresAt: Date
     let scope: String
+    /// Whose sign-in this is, so it's never used with another account's
+    /// checkpoint. Nil in one saved before this was kept, which goes with
+    /// the checkpoint beside it.
+    var accountID: Int?
 
     var canWrite: Bool { scope.split(separator: " ").contains("media:write") }
 }

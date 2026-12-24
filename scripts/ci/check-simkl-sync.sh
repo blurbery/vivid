@@ -812,6 +812,60 @@ final class FakeSimklProtocol: URLProtocol, @unchecked Sendable {
         connect()
         await syncAfterOpening()
         check(plays().contains("Title 9 at 2026-12-02T08:00:00Z") && sent(3) == 0, "and its own waiting film still goes")
+
+        print("\nThe power goes just after another account signs in")
+        forget()
+        accept(true)
+        connect()
+        saved = checkpoint()
+        store = open()
+        await finish(5, store)
+        check(queue.count == 1, "the first account's film waits")
+        let lastWritten = saved
+        try await store.disconnect()
+        accept(false)
+        await signIn(store)
+        // About to expire, so the next check renews it.
+        let tokenKey = checkpointKey.replacingOccurrences(of: ".state.", with: ".tokens.")
+        var tokens = try JSONSerialization.jsonObject(with: Data(SharedKeychain.values[tokenKey]!.utf8)) as! [String: Any]
+        let access = tokens["accessToken"] as? String
+        tokens["expiresAt"] = 0
+        SharedKeychain.values[tokenKey] = String(decoding: try JSONSerialization.data(withJSONObject: tokens), as: UTF8.self)
+        await syncAfterOpening()
+        check(SharedKeychain.values[tokenKey]?.contains("\"\(access!)\"") == false, "the other account's sign-in is renewed")
+        // Keychain has it, but settings go back to what was last on disk.
+        saved = lastWritten
+        store = await syncAfterOpening()
+        check(store.isConnected, "opens with the other account's sign-in")
+        check(sent(5) == 0, "which isn't sent the first account's film")
+        check(!(saved["accountID"] as! NSObject).isEqual(accountID), "or matched with the first account's lists")
+        await finish(3, store)
+        await syncAfterOpening()
+        check(sent(3) == 1 && sent(5) == 0, "and its own films are sent")
+
+        print("\nFilms saved without an account")
+        forget()
+        accept(true)
+        connect()
+        var unnamed = checkpoint()
+        unnamed["accountID"] = accountID is String ? "" as Any : 0 as Any
+        unnamed["pendingCompletions"] = ["t-8": ["watchedAt": "2026-12-03T08:00:00Z", "attempts": 0]]
+        saved = unnamed
+        await syncAfterOpening()
+        check(sent(8) == 1, "someone already signed in still has theirs sent")
+        forget()
+        unnamed["pendingCompletions"] = ["t-7": ["watchedAt": "2026-12-04T08:00:00Z", "attempts": 0]]
+        saved = unnamed
+        let already = sent(7)
+        store = open()
+        store.reload()
+        await signIn(store)
+        store = await syncAfterOpening()
+        check(sent(7) == already && queue["t-7"] == "2026-12-04T08:00:00Z", "a new sign-in isn't sent them, and they aren't deleted")
+        await finish(7, store)
+        await syncAfterOpening()
+        check(sent(7) == already + 1 && !plays().contains("Title 7 at 2026-12-04T08:00:00Z"), "watching one again sends that watch")
+        forget()
     }
 }
 
