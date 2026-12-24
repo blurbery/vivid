@@ -1246,9 +1246,17 @@ class PlayerViewModel {
         #if os(tvOS)
         guard isReadyToCompareOutput() else { return }
         #endif
-        defer { resetRouteCheckPending = false }
-        guard !isDisposed, !handoffRetired, !hasReachedEndOfFile, error == nil else { return }
+        guard !isDisposed, !handoffRetired, !hasReachedEndOfFile, error == nil else {
+            resetRouteCheckPending = false
+            return
+        }
         audioOutputRouteDidChange()
+        #if os(tvOS)
+        // There was no output to compare yet. The replan for one that comes
+        // still has to know it follows a reset.
+        if outputRouteCheckPending { return }
+        #endif
+        resetRouteCheckPending = false
     }
 
     #if os(tvOS)
@@ -1262,7 +1270,8 @@ class PlayerViewModel {
         guard outputRouteNetworkTask == nil else { return false }
         outputRouteNetworkTask = Task { @MainActor [weak self] in
             // Asleep again: coming back to the screen compares the output.
-            while !Task.isCancelled, let self, !self.isDisposed, self.isAppActive(),
+            // So does the end of the next load, if this one has gone.
+            while !Task.isCancelled, let self, !self.isDisposed, self.activePreparedProtocolV3 != nil, self.isAppActive(),
                   !self.directStreamNetworkIsAvailable() {
                 try? await Task.sleep(nanoseconds: 250_000_000)
             }
