@@ -264,7 +264,7 @@ class PlayerViewModel {
     @ObservationIgnored var heatReading: @MainActor () -> PlaybackHeatReading = { .current }
     /// Whether the network counts as mobile data: cellular, or a Personal
     /// Hotspot, which uses another device's. Tests replace it.
-    @ObservationIgnored var isOnMobileData: @MainActor () -> Bool = { ConnectionMonitor.shared.isOnExpensiveNetwork }
+    @ObservationIgnored var isOnMobileData: @MainActor () -> Bool = { ConnectionMonitor.shared.isOnMobileData }
     /// The transcode a hot device asked for, kept so it's asked once per
     /// item and doesn't become the next episode's quality (see
     /// `respondToDeviceHeat`).

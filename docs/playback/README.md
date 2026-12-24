@@ -577,7 +577,8 @@ Home rows, search, the player and Top Shelf are unchanged.
 
 Settings > Playback > Mobile Data on iPhone and iPad picks the quality for titles started on mobile data.
 It offers Same as Wi-Fi, which is the default and follows Quality, and Quality's five choices.
-A Personal Hotspot counts as mobile data, as it does for Download over Wi-Fi Only, because it uses another device's allowance.
+Every cellular connection counts, including 5G with Allow More Data on 5G turned on, which [iOS otherwise treats like Wi-Fi](https://developer.apple.com/videos/play/wwdc2021/10103/).
+So does a Personal Hotspot, because it uses another device's allowance.
 The choice stands in for the saved quality and bitrate ceiling in the request each server already gets, so it works the same on Silo, Emby and Jellyfin and also picks between a title's versions.
 Vivid doesn't use Silo's `metered` field, which Silo ignores.
 
