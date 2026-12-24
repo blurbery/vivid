@@ -71,6 +71,9 @@ struct DownloadedCopies: Sendable {
     var rememberVersion: @MainActor @Sendable (_ contentId: String, WantedVersion, _ replacing: Bool) -> Void
     /// The copy was watched since, and the server doesn't know yet.
     var hasUnsentViewing: @MainActor @Sendable (_ contentId: String) -> Bool
+    /// The server hasn't taken the position of that viewing. False once it
+    /// has, even while the viewing's watched mark still waits.
+    var hasUnsentPosition: @MainActor @Sendable (_ contentId: String) -> Bool = { _ in false }
 
     /// The playable copy of exactly this movie or episode, belonging to the
     /// server and profile in use, with its files still on the device. A
@@ -126,12 +129,15 @@ struct DownloadedCopies: Sendable {
 
     /// Where a title page's own Play starts the copy. Nil leaves it to the
     /// position saved with the download, as above. The page's position counts
-    /// unless a viewing the server hasn't heard of got as far. Unlike a Home
-    /// card's it has no date, so the further one is taken as the newer.
+    /// unless a viewing whose position the server lacks got as far. Unlike a
+    /// Home card's it has no date, so the further one is taken as the newer. A
+    /// viewing from before this copy was asked for was of an earlier one,
+    /// perhaps of another edition.
     @MainActor
-    func titlePageResumePosition(of contentId: String, page: Double?) -> Double? {
-        guard let page, hasUnsentViewing(contentId), let saved = savedProgress(contentId),
-              saved.position >= page else { return page }
+    func titlePageResumePosition(of copy: DownloadRecord, page: Double?) -> Double? {
+        let contentId = copy.leafMediaItemId
+        guard let page, hasUnsentPosition(contentId), let saved = savedProgress(contentId),
+              saved.updatedAt >= copy.registeredAt, saved.position >= page else { return page }
         return nil
     }
 
@@ -171,7 +177,8 @@ struct DownloadedCopies: Sendable {
         },
         hasUnsentViewing: { contentId in
             DownloadManager.shared.file.progressQueue.contains { $0.mediaItemId == contentId }
-        }
+        },
+        hasUnsentPosition: { DownloadManager.shared.file.hasUnsentPosition(for: $0) }
     )
 }
 

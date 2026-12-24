@@ -21,12 +21,13 @@ final class DownloadResumePositionTests: XCTestCase {
 
     private let duration = 6_000.0
 
-    private func copies(isReachable: Bool, saved: Double?, isUnsent: Bool) -> DownloadedCopies {
+    private func copies(isReachable: Bool, saved: Double?, isUnsent: Bool, state: DownloadStoreFile? = nil,
+                        registeredAt: Date = Date(timeIntervalSince1970: 0)) -> DownloadedCopies {
         let scope = DownloadScope(serverId: "server", profileId: "profile")
         let record = DownloadRecord(
             id: "copy", contentId: "film", episodeId: nil, mediaFileId: 42, format: "original", serverStatus: "ready",
             localStatus: .completed, fileSize: 100, bytesDownloaded: 100, mediaFilename: "media.mp4",
-            manifestFilename: "manifest.json", type: "movie", registeredAt: Date(timeIntervalSince1970: 0)
+            manifestFilename: "manifest.json", type: "movie", registeredAt: registeredAt
         )
         let progress = saved.map {
             SavedProgress(position: $0, duration: duration, completed: false, updatedAt: Date(timeIntervalSince1970: 1_000))
@@ -35,18 +36,22 @@ final class DownloadResumePositionTests: XCTestCase {
             isServerReachable: { isReachable }, isServerStillAway: { !isReachable }, activeScope: { scope },
             loadedScope: { scope }, load: {}, isLocked: { false }, records: { [record] }, hasFiles: { _ in true },
             savedProgress: { $0 == "film" ? progress : nil }, lastWatchedVersion: { _ in nil },
-            rememberVersion: { _, _, _ in }, hasUnsentViewing: { isUnsent && $0 == "film" }
+            rememberVersion: { _, _, _ in },
+            hasUnsentViewing: { id in state?.progressQueue.contains { $0.mediaItemId == id } ?? (isUnsent && id == "film") },
+            hasUnsentPosition: { state?.hasUnsentPosition(for: $0) ?? (isUnsent && $0 == "film") }
         )
     }
 
     /// `syncsWhileAsking` sends the offline viewing between Play and the
     /// answer to the page's question.
     private func play(page: Double, saved: Double?, isUnsent: Bool, isReachable: Bool, fromBeginning: Bool = false,
-                      syncsWhileAsking: Bool = false) throws -> Start {
+                      syncsWhileAsking: Bool = false, state: DownloadStoreFile? = nil,
+                      registeredAt: Date = Date(timeIntervalSince1970: 0)) throws -> Start {
         let json = #"{"contentId":"film","type":"movie","title":"Film","userData":{"played":false,"isInProgress":true,"positionSeconds":\#(page),"durationSeconds":\#(duration)}}"#
         let detail = try JSONDecoder().decode(ItemDetail.self, from: Data(json.utf8))
         let session = MobileDetailSession(model: ItemDetailViewModel())
-        session.copies = copies(isReachable: isReachable, saved: saved, isUnsent: isUnsent)
+        session.copies = copies(isReachable: isReachable, saved: saved, isUnsent: isUnsent, state: state,
+                                registeredAt: registeredAt)
         let router = AppRouter()
         session.playMovie(contentId: "film", detail: detail, fromBeginning: fromBeginning, router: router)
         if isReachable {
@@ -87,6 +92,36 @@ final class DownloadResumePositionTests: XCTestCase {
         for isReachable in [false, true] {
             XCTAssertEqual(try play(page: 1_200, saved: 2_700, isUnsent: false, isReachable: isReachable).position, 1_200)
             XCTAssertEqual(try play(page: 1_200, saved: nil, isUnsent: false, isReachable: isReachable).position, 1_200)
+        }
+    }
+
+    /// The film was finished offline and the server took the position, but not
+    /// the watched mark. Then it was watched again on another device.
+    func testAnAcknowledgedPositionGivesWayWhileItsWatchedMarkWaits() throws {
+        var state = DownloadStoreFile.empty
+        state.recordOfflineProgress(mediaItemId: "film", position: 5_700, duration: duration, completed: true)
+        for isReachable in [false, true] {
+            XCTAssertEqual(try play(page: 1_200, saved: 5_700, isUnsent: true, isReachable: isReachable, state: state).position, 5_700)
+        }
+
+        state.progressQueue = DownloadEngine.ProgressRules.queueAfterFlush(
+            state.progressQueue, sent: state.progressQueue,
+            results: ["film": SyncProgressResult(mediaItemId: "film", status: "ok", error: nil)],
+            watchedFailed: ["film"], completed: ["film"], retryLimit: 4
+        )
+        XCTAssertEqual(state.progressQueue.map(\.positionSent), [true], "still queued for its watched mark")
+        for isReachable in [false, true] {
+            XCTAssertEqual(try play(page: 1_200, saved: 5_700, isUnsent: true, isReachable: isReachable, state: state).position, 1_200)
+        }
+    }
+
+    /// Progress is kept by title, so an earlier copy's can outlive it.
+    func testAnEarlierCopysViewingIsNotThisOnes() throws {
+        let later = Date(timeIntervalSince1970: 2_000)
+        for isReachable in [false, true] {
+            XCTAssertEqual(
+                try play(page: 1_200, saved: 2_700, isUnsent: true, isReachable: isReachable, registeredAt: later).position, 1_200
+            )
         }
     }
 

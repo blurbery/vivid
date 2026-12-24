@@ -533,7 +533,7 @@ final class MobileDetailSession {
     private func play(_ request: MobilePlayRequest, router: AppRouter, viewerStart: ViewerStartStamp? = nil) {
         let isReachable = copies.isServerReachable()
         if let record = copies.titlePageCopy(of: request.contentId) {
-            let resumePosition = copies.titlePageResumePosition(of: record.leafMediaItemId, page: request.resumePosition)
+            let resumePosition = copies.titlePageResumePosition(of: record, page: request.resumePosition)
             if !isReachable {
                 refreshesWhenPlayerCloses = true
                 seriesStart = nil

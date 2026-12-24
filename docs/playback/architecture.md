@@ -789,8 +789,9 @@ A server still marked unreachable just after it came back plays the copy; the re
 
 A copy started this way resumes from the position saved with the download, which includes offline viewings not sent yet.
 A Home card's position is used only when nothing is saved or the card's progress is newer.
-A title page's own Play, and its Play Downloaded, start from the page's position, unless an offline viewing not sent yet got at least as far.
-The page's position has no date, so while a viewing is waiting to sync, the further of the two is used: a title started again offline and left before that point still resumes at the page's position.
+A title page's own Play, and its Play Downloaded, start from the page's position, unless an offline viewing whose position the server hasn't taken yet got at least as far.
+A viewing from before that copy was registered doesn't count, and neither does one with only its watched mark left to send.
+The page's position has no date, so while a position is waiting to sync, the further of the two is used: a title started again offline and left before that point still resumes at the page's position.
 Prism, device handoff, the playback queue, Choose for me and Stream from Server never move to a copy.
 `DownloadedCopyStartTests` and `DownloadResumePositionTests` cover these rules with stand-in state; no live server or device has been tested.
 
