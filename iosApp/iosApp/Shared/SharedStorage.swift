@@ -222,6 +222,7 @@ struct SharedKeychain {
     let allowsAppLocalFallback: Bool
     private let readItem: (([String: Any]) -> (OSStatus, Data?))?
     private let removeItem: (([String: Any]) -> OSStatus)?
+    private let writeItem: (([String: Any]) -> OSStatus)?
 
     init(
         service: String = SharedStorage.keychainService,
@@ -230,7 +231,8 @@ struct SharedKeychain {
         usesUserIndependentKeychain: Bool = SharedStorage.usesUserIndependentKeychain,
         allowsAppLocalFallback: Bool = SharedStorage.allowsAppLocalFallback,
         readItem: (([String: Any]) -> (OSStatus, Data?))? = nil,
-        removeItem: (([String: Any]) -> OSStatus)? = nil
+        removeItem: (([String: Any]) -> OSStatus)? = nil,
+        writeItem: (([String: Any]) -> OSStatus)? = nil
     ) {
         self.service = service
         self.accessGroup = accessGroup
@@ -239,6 +241,7 @@ struct SharedKeychain {
         self.allowsAppLocalFallback = allowsAppLocalFallback
         self.readItem = readItem
         self.removeItem = removeItem
+        self.writeItem = writeItem
     }
 
     func withAudience(_ audience: KeychainAudience) -> SharedKeychain {
@@ -249,7 +252,8 @@ struct SharedKeychain {
             usesUserIndependentKeychain: usesUserIndependentKeychain,
             allowsAppLocalFallback: allowsAppLocalFallback,
             readItem: readItem,
-            removeItem: removeItem
+            removeItem: removeItem,
+            writeItem: writeItem
         )
     }
 
@@ -286,6 +290,17 @@ struct SharedKeychain {
 
     /// Nil only when the item doesn't exist. Every other failure throws.
     func getChecked(_ account: String) throws -> String? {
+        var searched = Set<String>()
+        return try getChecked(account, searched: &searched)
+    }
+
+    /// The same read, for work that asks for one item several times.
+    /// `searched` names the items whose older places were all searched and
+    /// held nothing, so that work doesn't search them again. The item's own
+    /// place is always read, and a failed search is never recorded. Start
+    /// with an empty set each time, so an item that turns up in an older
+    /// place later is still found.
+    func getChecked(_ account: String, searched: inout Set<String>) throws -> String? {
         let (status, value) = read(account, group: accessGroup)
         if status == errSecSuccess { return value }
         if fallbackApplies(to: status) {
@@ -299,7 +314,10 @@ struct SharedKeychain {
             }
         }
         guard status == errSecItemNotFound else { throw KeychainReadFailure(status: status) }
-        return try migrateFromLegacyLocation(account)
+        guard !searched.contains(account) else { return nil }
+        let migrated = try migrateFromLegacyLocation(account)
+        if migrated == nil { searched.insert(account) }
+        return migrated
     }
 
     @discardableResult
@@ -446,6 +464,7 @@ struct SharedKeychain {
         if let retirement {
             attributes[kSecAttrGeneric as String] = Data(("vivid.replacement." + retirement).utf8)
         }
+        if let writeItem { return writeItem(query.merging(attributes) { _, new in new }) }
         let status = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
         guard status == errSecItemNotFound else { return status }
         return SecItemAdd(query.merging(attributes) { _, new in new } as CFDictionary, nil)

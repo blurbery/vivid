@@ -352,6 +352,8 @@ targets:
       - path: Tests/MetadataRequestPoolTests.swift
       - path: Tests/HomeSeriesBackdropsTests.swift
       - path: Tests/TVSavedAccountStoreTests.swift
+      # Keychain reads in one iCloud sync, and what they must still notice.
+      - path: Tests/CloudSyncKeychainReadTests.swift
       - path: Tests/AppRootFirstRouteTests.swift
       # Silo's direct connections: requests, eligibility and the connection.
       - path: Tests/SiloDirectRequestTests.swift

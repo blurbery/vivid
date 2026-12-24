@@ -1043,6 +1043,9 @@ When a profile is deleted, Vivid removes it from the winning order without chang
 Vivid records connections and disconnections for Seerr, MDBList and OpenSubtitles in the vault.
 It also removes its own MDBList key from the vault when it finds that Silo has connected MDBList for the same profile.
 A connection Keychain can't return is never taken as a disconnect, and connecting or disconnecting does nothing when the current value can't be read first.
+Within one sync, a plugin credential that isn't in Vivid's shared Keychain group is looked for in the places older versions used only until one complete search finds nothing.
+Every later read in that sync still checks the shared group, so a connection saved part way through is seen, and a search that fails is made again.
+The next sync searches the older places again.
 If Keychain accepts a Seerr login but refuses both the sync record and the attempt to undo the save, Vivid marks that login for deletion.
 It keeps the rejected login out of both Seerr and iCloud, and can restore the previous connection from the sync record.
 A saved profile is left out of a sync's upload while its session or PIN can't be read, its session can't be decoded, or it counts as signed in or PIN-protected with nothing stored, so iCloud keeps its copy and other devices keep their session and PIN.
@@ -1166,6 +1169,7 @@ This hasn't been checked against a live server or proxy.
 The implementation lives in <a href="../iosApp/iosApp/tvOS/Profiles/TVSavedAccountStore.swift">TVSavedAccountStore</a> and <a href="../iosApp/iosApp/tvOS/Profiles/TVSavedAccountViews.swift">TVSavedAccountViews</a>.
 On mobile, the account cards are in `PhoneProfileCards.swift` and the editor is in `PhoneAccountEditor.swift`, using the same store.
 `TVSavedAccountStoreTests` cover the store's saving and loading, PINs, the launch and return rules, Silo household members, two devices changing one profile and the iCloud import, deletion and restore rules, with storage and services of the test's own.
+`CloudSyncKeychainReadTests` count the Keychain reads one sync makes for a profile, and check that new, unreadable and older items are still handled.
 Servers remains a separate Settings category for registered connections.
 Mobile Sign Out is in the account editor, not Servers.
 Saved Emby sessions additionally preserve the native user ID; the Emby adapter implements its API translation.
