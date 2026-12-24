@@ -628,7 +628,7 @@ The copy belongs to one picture address in one profile's scope, so a changed pic
 Opening the profile brings a new link and the current picture.
 A signed-out profile doesn't use its last copy this way, and deleting a saved profile deletes it with the rest of its artwork.
 The disk cache drops the entries written longest ago once a scope is full, so Vivid writes a profile picture in use again when its copy is over a day old, at most once each time the app runs.
-The copy is still ordinary cached artwork: if the system clears Vivid's caches, or one run saves more than the scope holds, the emoji or initial shows until the profile is opened again.
+The copy is still ordinary cached artwork: if the system clears Vivid's caches, or one run saves more than the scope holds, the emoji or initial shows until Vivid can download the picture again, which takes opening the profile for a new link if the saved one has expired.
 Older Home snapshots without account ownership are not reused; this does not remove saved sessions.
 
 Account transitions save already-verified outgoing account metadata without waiting for a server refresh.

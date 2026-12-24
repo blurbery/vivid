@@ -508,7 +508,8 @@ final class VividImageCache: @unchecked Sendable {
     private var downloadsStarted = 0
     /// The profile pictures `renewSigned` has written again in this run.
     private var renewed = Set<NSString>()
-    /// The profile pictures `discardRemovedPicture` has seen in this run.
+    /// The profile pictures `discardRemovedPicture` has seen in this run and
+    /// that haven't been stored again since.
     private var removedPictures = Set<NSString>()
     /// Bumped whenever memory is cleared, so a decode that started before the
     /// clear can't put its image back.
@@ -867,6 +868,7 @@ final class VividImageCache: @unchecked Sendable {
         }
         guard !isSuperseded(token) else { return nil }
         downloads[token.key]?.answered = token.order
+        removedPictures.remove(token.key)
         return write(data, headers: headers, at: storageURL, scope: scope)
     }
 
@@ -889,6 +891,10 @@ final class VividImageCache: @unchecked Sendable {
         let key = Self.confirmationKey(request.storageURL, scope: request.cacheScope)
         writeLock.lock()
         let isFirst = removedPictures.insert(key).inserted
+        // The removal takes its turn among the downloads, so an answer still
+        // on its way to an earlier request isn't stored.
+        downloadsStarted &+= 1
+        downloads[key]?.answered = downloadsStarted
         writeLock.unlock()
         if isFirst || copy != nil { removeAll(caches: .memory) }
     }

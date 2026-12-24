@@ -223,6 +223,30 @@ final class LastProfilePictureTests: XCTestCase {
         XCTAssertNotNil(pipeline.cache[poster])
     }
 
+    func testAnAnswerFromBeforeTheRemovalIsNotStored() async throws {
+        let link = request(expiresAfter: 72)
+        let cache = makePipeline().cache
+        let headers = ["Cache-Control": "public, max-age=3600"]
+        func store(_ token: VividImageCache.WriteToken) -> String? {
+            cache.storeSigned(Data("picture".utf8), headers: headers, at: link.storageURL, scope: scope, unlessRemovedSince: token)
+        }
+        func begin() -> VividImageCache.WriteToken { cache.beginSignedDownload(at: link.storageURL, scope: scope) }
+        let earlier = begin()
+        defer { cache.endSignedDownload(earlier) }
+        cache.discardRemovedPicture(nil, for: link)
+        XCTAssertNil(store(earlier))
+        XCTAssertFalse(cache.containsData(for: link))
+
+        // A picture put back on the server is stored, and removing it again
+        // clears memory even when the disk has lost its copy.
+        let later = begin()
+        defer { cache.endSignedDownload(later) }
+        XCTAssertNotNil(store(later))
+        cache[link] = VividImageContainer(UIImage())
+        cache.discardRemovedPicture(nil, for: link)
+        XCTAssertNil(cache[link])
+    }
+
     func testAGoodLinkTheServerForbidsShowsNothing() async throws {
         let link = request(expiresAfter: 24)
         let pipeline = makePipeline()
