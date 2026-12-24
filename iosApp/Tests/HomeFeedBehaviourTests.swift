@@ -617,9 +617,13 @@ final class HomeFeedBehaviourTests: XCTestCase {
         defer { ResponseCache.shared.remove(CacheKey.homeSections) }
         let model = HomeViewModel(dismissContinueWatching: { _, _ in }, fetchHomeSections: { throw StubFailure() })
         await model.dismissContinueWatchingItem(target)
-        XCTAssertEqual(model.sections.map { $0.items.map(\.contentId) }, [["other"], [], ["two"]])
-        XCTAssertEqual(model.sections.map(\.totalCount), [1, 0, 1])
-        XCTAssertEqual(cachedItemIDs(), [["other"], [], ["two"]])
+        // Which servers hide the whole show is the app's rule for its active
+        // server, and this simulator may be signed in to any of them.
+        if MediaServerProvider.active == .silo { XCTAssertTrue(target.dismissesShow) }
+        let nextUp = target.dismissesShow ? [] : ["two", "show"]
+        XCTAssertEqual(model.sections.map { $0.items.map(\.contentId) }, [["other"], nextUp, ["two"]])
+        XCTAssertEqual(model.sections.map(\.totalCount), [1, nextUp.count, 1])
+        XCTAssertEqual(cachedItemIDs(), [["other"], nextUp, ["two"]])
     }
 
     @MainActor

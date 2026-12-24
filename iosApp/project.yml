@@ -171,6 +171,12 @@ targets:
       - path: Tests/KeepListAfterFailedRefreshTests.swift
       # Outside an Emby account's allowed hours the same page clears.
       - path: Tests/EmbyHoursClearListsTests.swift
+      # What Apple TV shares of signing in, household profiles and early ends.
+      - path: Tests/LoginPreparationFailureTests.swift
+      - path: Tests/SiloHouseholdProfileTests.swift
+      - path: Tests/PrematureEndRecoveryGateTests.swift
+      # The wait for the app's window scene that the scene tests share.
+      - path: Tests/TestWindowScene.swift
       - path: Tests/TraktClientTests.swift
       # A Silo server's own tracker sync and its whole watchlist.
       - path: Tests/SiloServerTrackersTests.swift

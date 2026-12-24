@@ -806,9 +806,10 @@ final class VividPlayerCoreTests: XCTestCase {
         XCTAssertTrue(core.actions.isEmpty)
     }
 
-    func testCoreFollowsOnlyItsOwnSceneWhenItHasOne() throws {
+    func testCoreFollowsOnlyItsOwnSceneWhenItHasOne() async throws {
+        _ = try await TestWindowScene.connected()
         let (window, host) = makeHost(attachToScene: true)
-        try XCTSkipIf(window.windowScene == nil, "The test host has no window scene to attach to.")
+        XCTAssertNotNil(window.windowScene)
         let core = StubCore()
         var hookCalls = 0
         core.onEnterBackground = { hookCalls += 1 }

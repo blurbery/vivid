@@ -296,6 +296,10 @@ final class SiloDirectEligibilityTests: XCTestCase {
     /// The committed project embeds the framework, so the unit-test host
     /// carries it: carrying it must load nothing. The Go runtime starts only
     /// when an eligible Silo server is about to be used, never at launch.
+    ///
+    /// The host is the app itself. On a simulator signed in to a Silo server
+    /// that offers direct connections it may open the engine during the run,
+    /// as it should, so then the test checks what that server had said.
     func testEmbeddedFrameworkIsCarriedButNotLoaded() throws {
         try XCTSkipUnless(SiloDirectEngineLoader.isEmbedded, "This build doesn't embed the framework")
         XCTAssertTrue(SiloDirectEngineProvider.bundled.isAvailable())
@@ -308,12 +312,51 @@ final class SiloDirectEligibilityTests: XCTestCase {
         // stand-in server, so this holds only in a run without one.
         let smokeConfig = ProcessInfo.processInfo.environment["VIVID_VDC_SMOKE_CONFIG"] ?? ""
         try XCTSkipUnless(smokeConfig.isEmpty, "The engine smoke tests may have loaded the engine in this run")
-        XCTAssertFalse(SiloDirectEngineLoader.hasAttemptedLoad, "nothing in the tests or at launch opens the engine")
-        XCTAssertNil(SiloDirectEngineLoader.loadDurationMs)
+        // Read in the reverse of the order that opening the engine sets them,
+        // so one the app opens meanwhile can't look like one nobody opened.
+        let duration = SiloDirectEngineLoader.loadDurationMs
         let loaded = (0..<_dyld_image_count()).contains { index in
             _dyld_get_image_name(index).map { String(cString: $0).hasSuffix("/VDC.framework/VDC") } ?? false
         }
-        XCTAssertFalse(loaded, "the app doesn't link the engine, so its image isn't in the process")
+        guard SiloDirectEngineLoader.hasAttemptedLoad else {
+            XCTAssertNil(duration)
+            XCTAssertFalse(loaded, "the app doesn't link the engine, so its image isn't in the process")
+            return
+        }
+        // The app's connection goes to "starting" once a server has said yes,
+        // and only then opens the engine.
+        var history: [String] = []
+        if case .array(let lines)? = SiloDirectDiagnostics.shared.snapshot()?["history"] {
+            history = lines.compactMap { if case .string(let line) = $0 { line } else { nil } }
+        }
+        XCTAssertTrue(history.contains { $0.hasSuffix(">starting") },
+                      "only a server that offers direct connections opens the engine: \(history)")
+    }
+
+    /// Nothing opens the engine as the app launches, whichever server the
+    /// simulator is signed in to: none of the app's load commands names it.
+    func testTheAppDoesNotLinkTheEngine() {
+        let app = "/" + Bundle.main.bundleURL.lastPathComponent + "/"
+        let commands: Set<UInt32> = [
+            UInt32(LC_LOAD_DYLIB), UInt32(LC_LOAD_WEAK_DYLIB), UInt32(LC_REEXPORT_DYLIB),
+            UInt32(LC_LAZY_LOAD_DYLIB), UInt32(LC_LOAD_UPWARD_DYLIB),
+        ]
+        var linked: [String] = []
+        for index in 0..<_dyld_image_count() {
+            guard let name = _dyld_get_image_name(index).map({ String(cString: $0) }), name.contains(app),
+                  !name.hasSuffix("/VDC.framework/VDC"), let header = _dyld_get_image_header(index) else { continue }
+            var command = UnsafeRawPointer(header).advanced(by: MemoryLayout<mach_header_64>.size)
+            for _ in 0..<header.pointee.ncmds {
+                let load = command.load(as: load_command.self)
+                if commands.contains(load.cmd) {
+                    let offset = Int(command.load(as: dylib_command.self).dylib.name.offset)
+                    linked.append(String(cString: command.advanced(by: offset).assumingMemoryBound(to: CChar.self)))
+                }
+                command = command.advanced(by: Int(load.cmdsize))
+            }
+        }
+        XCTAssertTrue(linked.contains { $0.contains("UIKit") }, "the app's own load commands were read")
+        XCTAssertEqual(linked.filter { $0.contains("VDC") }, [])
     }
 
     func testAppBuiltWithoutTheFrameworkHasNoEngineAndNeverLoadsOne() throws {

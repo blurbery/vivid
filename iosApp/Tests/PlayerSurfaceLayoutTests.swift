@@ -59,6 +59,7 @@ final class PlayerSurfaceLayoutTests: XCTestCase {
     }
 
     func testSuccessorTransitionUsesFullSizeSurfaceWithoutReplacingOrResumingPlayer() async throws {
+        _ = try await TestWindowScene.connected()
         let engine = try VividEngine()
         let presentation = Presentation()
         let window = makeWindow(Harness(presentation: presentation, engine: engine, reduceMotion: false))
@@ -370,6 +371,7 @@ final class PlayerSurfaceLayoutTests: XCTestCase {
     }
 
     func testTwentyPreviewCyclesKeepOneActualVividView() async throws {
+        _ = try await TestWindowScene.connected()
         let engine = try VividEngine()
         let presentation = Presentation()
         let window = makeWindow(Harness(presentation: presentation, engine: engine))
@@ -411,6 +413,7 @@ final class PlayerSurfaceLayoutTests: XCTestCase {
     }
 
     func testStructuralBranchChangeRetainsTheEngineOwnedSurface() async throws {
+        _ = try await TestWindowScene.connected()
         let engine = try VividEngine()
         let presentation = Presentation()
         let window = makeWindow(Harness(presentation: presentation, engine: engine, legacy: true))
@@ -423,6 +426,7 @@ final class PlayerSurfaceLayoutTests: XCTestCase {
     }
 
     func testPlayingPreviewRetainsVividSessionAndLayerThroughRotationAndNextEpisode() async throws {
+        _ = try await TestWindowScene.connected()
         let engine = try VividEngine()
         engine.volume = 0
         let presentation = Presentation()

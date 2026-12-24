@@ -764,13 +764,13 @@ final class MediaServicesResetTests: XCTestCase {
         model.directStreamNetworkIsAvailable = { online }
         let server = ReplanServer()
         try await install(server, in: model)
-        server.answer = { count in
+        server.answer = { [weak model] count in
             if count == 1 {
                 active = false
                 online = false
                 throw HTTPError.network(underlying: URLError(.timedOut))
             }
-            await model.sessionBridge.removeResendSession()
+            await model?.sessionBridge.removeResendSession()
             throw HTTPError.http(
                 statusCode: 410, body: #"{"error":"playback_session_ended","message":"Playback ended."}"#)
         }
@@ -830,8 +830,8 @@ final class MediaServicesResetTests: XCTestCase {
         model.directStreamNetworkIsAvailable = { true }
         let server = ReplanServer()
         try await install(server, in: model)
-        server.answer = { _ in
-            await model.sessionBridge.removeResendSession()
+        server.answer = { [weak model] _ in
+            await model?.sessionBridge.removeResendSession()
             throw HTTPError.network(underlying: URLError(.timedOut))
         }
         XCTAssertTrue(model.attemptProtocolV3Replan(position: 10, classification: "audio_track_changed", message: "test"))
@@ -2634,6 +2634,12 @@ final class MediaServicesResetTests: XCTestCase {
         try await wait(playing ? "the title plays" : "the title is paused") {
             controller.engine.state == (playing ? .playing : .paused)
         }
+        // The engine is paused as soon as the file is open, and its first
+        // frame comes after that. The player clears `hasReachedEndOfFile` for
+        // it, so a test that ends the title waits until it has been handled.
+        try await wait("the player has taken the first frame") {
+            model.startedVividLoadEpoch != nil && model.startedVividLoadEpoch == model.activeVividLoadEpoch
+        }
         return Player(model: model, controller: controller, recorder: try XCTUnwrap(model.testRecorder), file: file)
     }
 
@@ -2714,6 +2720,10 @@ final class MediaServicesResetTests: XCTestCase {
         try await controller.finishLoad(epoch)
         controller.pause()
         try await wait("the plan is open and paused") { controller.engine.state == .paused }
+        // The first frame comes after that. The player hasn't been given this
+        // load yet, so it must be over before it is: arriving later, it would
+        // clear `hasReachedEndOfFile` and let the clock move `currentTime`.
+        try await wait("the first frame is ready") { controller.engine.hasFirstFrameReadyForDisplay }
         if canSeekAnywhere, hlsOffset == nil {
             _ = await controller.seek(toSourceTime: 10)
         }

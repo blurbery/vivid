@@ -102,7 +102,7 @@ final class SiloDirectConnectionTests: XCTestCase {
         let connection = harness.makeConnection()
         let player = ObjectIdentifier(self)
         await connection.intent()
-        connection.playerOpened(player)
+        await connection.openPlayerOnSilo(player)
         await settle()
         connection.sceneEnteredBackground()
         await settle()
@@ -506,7 +506,7 @@ final class SiloDirectConnectionTests: XCTestCase {
     func testRenewalWaitsOutA503AndGivesUpWhenTheLeaseLapses() async {
         let connection = harness.makeConnection()
         // Something is playing, so the idle limit doesn't end this first.
-        connection.playerOpened(ObjectIdentifier(self))
+        await connection.openPlayerOnSilo(ObjectIdentifier(self))
         guard await eventually(5, { await connection.state == .ready }) else { return }
         guard await eventually(5, { self.harness.clock.pendingSleeps.contains(300) }) else { return }
 
@@ -545,7 +545,7 @@ final class SiloDirectConnectionTests: XCTestCase {
     /// enrolls again at once.
     func testRefusedTicketEnrollsAgainOncePerRejection() async {
         let connection = harness.makeConnection()
-        connection.playerOpened(ObjectIdentifier(self))
+        await connection.openPlayerOnSilo(ObjectIdentifier(self))
         guard await eventually(5, { await connection.state == .ready }) else { return }
         guard await eventually(5, { self.harness.clock.pendingSleeps.contains(5) }) else { return }
 
@@ -634,7 +634,7 @@ final class SiloDirectConnectionTests: XCTestCase {
     /// The first time costs nothing; a second soon after counts.
     func testAClosedGatewayRestartsTheEngine() async throws {
         let connection = harness.makeConnection()
-        connection.playerOpened(ObjectIdentifier(self))
+        await connection.openPlayerOnSilo(ObjectIdentifier(self))
         guard await eventually(5, { await connection.state == .ready }) else { return }
         let first = try XCTUnwrap(connection.readyGateway(for: harness.context))
         guard await eventually(5, { self.harness.clock.pendingSleeps.contains(5) }) else { return }
@@ -892,7 +892,7 @@ final class SiloDirectConnectionTests: XCTestCase {
     func testADirectPlanThatKeepsPlayingClearsEarlierFailures() async throws {
         let connection = harness.makeConnection()
         let player = ObjectIdentifier(self)
-        connection.playerOpened(player)
+        await connection.openPlayerOnSilo(player)
         guard await eventually(5, { await connection.state == .ready }) else { return }
         var gateway = try XCTUnwrap(connection.readyGateway(for: harness.context))
 
@@ -1100,7 +1100,7 @@ final class SiloDirectConnectionTests: XCTestCase {
 
         // Something is playing (background audio or picture in picture).
         let player = ObjectIdentifier(self)
-        connection.playerOpened(player)
+        await connection.openPlayerOnSilo(player)
         await settle()
         connection.sceneEnteredBackground()
         await settle()
@@ -1133,7 +1133,7 @@ final class SiloDirectConnectionTests: XCTestCase {
     func testBecomingActiveWithoutABackgroundTouchesNothing() async throws {
         let connection = harness.makeConnection()
         let player = ObjectIdentifier(self)
-        connection.playerOpened(player)
+        await connection.openPlayerOnSilo(player)
         guard await eventually(5, { await connection.state == .ready }) else { return }
         let gateway = try XCTUnwrap(connection.readyGateway(for: harness.context))
         let calls = harness.server.capabilityCalls
@@ -1155,7 +1155,7 @@ final class SiloDirectConnectionTests: XCTestCase {
     /// The capability is read again, as the contract asks.
     func testReturningFromABackgroundThatKeptPlayingDoesNotRebind() async throws {
         let connection = harness.makeConnection()
-        connection.playerOpened(ObjectIdentifier(self))
+        await connection.openPlayerOnSilo(ObjectIdentifier(self))
         guard await eventually(5, { await connection.state == .ready }) else { return }
         let gateway = try XCTUnwrap(connection.readyGateway(for: harness.context))
         let calls = harness.server.capabilityCalls
@@ -1179,7 +1179,7 @@ final class SiloDirectConnectionTests: XCTestCase {
     /// the capability is read.
     func testReturningFromSuspensionRenewsALapsedLeaseThenRebinds() async throws {
         let connection = harness.makeConnection()
-        connection.playerOpened(ObjectIdentifier(self))
+        await connection.openPlayerOnSilo(ObjectIdentifier(self))
         guard await eventually(5, { await connection.state == .ready }) else { return }
         let gateway = try XCTUnwrap(connection.readyGateway(for: harness.context))
         let session = harness.engine.sessions[0]
@@ -1215,7 +1215,7 @@ final class SiloDirectConnectionTests: XCTestCase {
     /// as soon as the app is back, not at the next poll.
     func testReturningToAClosedGatewayRestartsAtOnce() async throws {
         let connection = harness.makeConnection()
-        connection.playerOpened(ObjectIdentifier(self))
+        await connection.openPlayerOnSilo(ObjectIdentifier(self))
         guard await eventually(5, { await connection.state == .ready }) else { return }
         let gateway = try XCTUnwrap(connection.readyGateway(for: harness.context))
         let session = harness.engine.sessions[0]
@@ -1245,7 +1245,7 @@ final class SiloDirectConnectionTests: XCTestCase {
     /// engine.
     func testAnOverdueRenewalAndTheReturnShareOneRequest() async throws {
         let connection = harness.makeConnection()
-        connection.playerOpened(ObjectIdentifier(self))
+        await connection.openPlayerOnSilo(ObjectIdentifier(self))
         guard await eventually(5, { await connection.state == .ready }) else { return }
         let gateway = try XCTUnwrap(connection.readyGateway(for: harness.context))
         let session = harness.engine.sessions[0]
@@ -1299,7 +1299,7 @@ final class SiloDirectConnectionTests: XCTestCase {
     /// isn't believed, the gateway is withheld, and the return rebinds.
     func testAPollThatRunsBeforeTheReturnStillLeadsToARebind() async throws {
         let connection = harness.makeConnection()
-        connection.playerOpened(ObjectIdentifier(self))
+        await connection.openPlayerOnSilo(ObjectIdentifier(self))
         guard await eventually(5, { await connection.state == .ready }) else { return }
         let gateway = try XCTUnwrap(connection.readyGateway(for: harness.context))
         let session = harness.engine.sessions[0]
@@ -1339,7 +1339,7 @@ final class SiloDirectConnectionTests: XCTestCase {
     /// nothing.
     func testAPathThatSurvivedASuspensionIsNotReboundLater() async throws {
         let connection = harness.makeConnection()
-        connection.playerOpened(ObjectIdentifier(self))
+        await connection.openPlayerOnSilo(ObjectIdentifier(self))
         guard await eventually(5, { await connection.state == .ready }) else { return }
         let gateway = try XCTUnwrap(connection.readyGateway(for: harness.context))
         let session = harness.engine.sessions[0]
@@ -1364,7 +1364,7 @@ final class SiloDirectConnectionTests: XCTestCase {
     /// working path alone.
     func testASlowRequestInTheBackgroundIsNotASuspension() async throws {
         let connection = harness.makeConnection()
-        connection.playerOpened(ObjectIdentifier(self))
+        await connection.openPlayerOnSilo(ObjectIdentifier(self))
         guard await eventually(5, { await connection.state == .ready }) else { return }
         let gateway = try XCTUnwrap(connection.readyGateway(for: harness.context))
         let session = harness.engine.sessions[0]
@@ -1405,7 +1405,7 @@ final class SiloDirectConnectionTests: XCTestCase {
     func testReturningDuringASlowStartLeavesTheProbesAlone() async throws {
         harness.engine.holdsReady = true
         let connection = harness.makeConnection()
-        connection.playerOpened(ObjectIdentifier(self))
+        await connection.openPlayerOnSilo(ObjectIdentifier(self))
         guard await eventually(5, { self.harness.engine.sessions.first?.isWaitingForReady == true }) else { return }
         let session = harness.engine.sessions[0]
         let calls = harness.server.capabilityCalls
@@ -1432,7 +1432,7 @@ final class SiloDirectConnectionTests: XCTestCase {
     func testAStartTheProcessSleptThroughIsNotCounted() async throws {
         harness.engine.holdsReady = true
         let connection = harness.makeConnection()
-        connection.playerOpened(ObjectIdentifier(self))
+        await connection.openPlayerOnSilo(ObjectIdentifier(self))
         guard await eventually(5, { self.harness.engine.sessions.first?.isWaitingForReady == true }) else { return }
         let session = harness.engine.sessions[0]
         connection.sceneEnteredBackground()
@@ -1463,7 +1463,7 @@ final class SiloDirectConnectionTests: XCTestCase {
     /// there and then, not dropped until the engine reports the next one.
     func testARefusedTicketReadOnTheWayBackIsAnswered() async throws {
         let connection = harness.makeConnection()
-        connection.playerOpened(ObjectIdentifier(self))
+        await connection.openPlayerOnSilo(ObjectIdentifier(self))
         guard await eventually(5, { await connection.state == .ready }) else { return }
         let session = harness.engine.sessions[0]
         harness.server.capabilityReplies = [Harness.reply(304)]
@@ -1489,7 +1489,7 @@ final class SiloDirectConnectionTests: XCTestCase {
     /// once.
     func testEventsReadTwiceAtOnceAreRecordedOnce() async throws {
         let connection = harness.makeConnection()
-        connection.playerOpened(ObjectIdentifier(self))
+        await connection.openPlayerOnSilo(ObjectIdentifier(self))
         guard await eventually(5, { await connection.state == .ready }) else { return }
         let session = harness.engine.sessions[0]
         harness.server.capabilityReplies = [Harness.reply(304)]
@@ -1617,7 +1617,7 @@ final class SiloDirectConnectionTests: XCTestCase {
         // Read once: a stop that follows a poll doesn't write them twice.
         harness = Harness()
         let second = harness.makeConnection()
-        second.playerOpened(ObjectIdentifier(self))
+        await second.openPlayerOnSilo(ObjectIdentifier(self))
         guard await eventually(5, { await second.state == .ready }) else { return }
         guard await eventually(5, { self.harness.clock.pendingSleeps.contains(5) }) else { return }
         harness.engine.sessions[0].emit("path_change")
@@ -1741,7 +1741,7 @@ final class SiloDirectConnectionTests: XCTestCase {
     /// direct connections wait ten minutes, with a reason of their own.
     func testATicketThatKeepsBeingRefusedStopsBeingRenewed() async throws {
         let connection = harness.makeConnection()
-        connection.playerOpened(ObjectIdentifier(self))
+        await connection.openPlayerOnSilo(ObjectIdentifier(self))
         guard await eventually(5, { await connection.state == .ready }) else { return }
         let session = harness.engine.sessions[0]
         session.reportedStatus = SiloDirectEngineStatus(ready: false, path: "none")
@@ -1784,7 +1784,7 @@ final class SiloDirectConnectionTests: XCTestCase {
     /// three new enrollments in ten minutes, then a wait.
     func testRefusalsWithADirectPathBetweenAreStillCounted() async throws {
         let connection = harness.makeConnection()
-        connection.playerOpened(ObjectIdentifier(self))
+        await connection.openPlayerOnSilo(ObjectIdentifier(self))
         guard await eventually(5, { await connection.state == .ready }) else { return }
         let session = harness.engine.sessions[0]
         harness.server.enrollReplies = [harness.enrolled("ticket-again", lease: 60_000)]
@@ -1811,7 +1811,7 @@ final class SiloDirectConnectionTests: XCTestCase {
     /// they stay under three in ten minutes.
     func testOccasionalRefusalsAreAlwaysAnswered() async throws {
         let connection = harness.makeConnection()
-        connection.playerOpened(ObjectIdentifier(self))
+        await connection.openPlayerOnSilo(ObjectIdentifier(self))
         guard await eventually(5, { await connection.state == .ready }) else { return }
         let session = harness.engine.sessions[0]
         harness.server.enrollReplies = [harness.enrolled("ticket-again", lease: 60_000)]
@@ -2023,7 +2023,7 @@ final class SiloDirectConnectionTests: XCTestCase {
     func testTenIdleMinutesStopTheEngineButNotWhilePlaying() async {
         let connection = harness.makeConnection()
         let player = ObjectIdentifier(self)
-        connection.playerOpened(player)
+        await connection.openPlayerOnSilo(player)
         guard await eventually(5, { await connection.state == .ready }) else { return }
 
         harness.server.enrollReplies = [harness.enrolled("ticket-2", lease: 1_200, from: 300)]
@@ -2250,7 +2250,7 @@ final class SiloDirectConnectionTests: XCTestCase {
     func testARunningEngineFollowsTheCapabilityDocument() async throws {
         harness.server.capabilityReplies = [Harness.reply(200, Harness.capabilityJSON(), headers: ["ETag": "\"v1\""])]
         let connection = harness.makeConnection()
-        connection.playerOpened(ObjectIdentifier(self))
+        await connection.openPlayerOnSilo(ObjectIdentifier(self))
         guard await eventually(5, { await connection.state == .ready }) else { return }
         let gateway = try XCTUnwrap(connection.readyGateway(for: harness.context))
         XCTAssertEqual(harness.server.capabilityCalls, 1)
@@ -2309,7 +2309,7 @@ final class SiloDirectConnectionTests: XCTestCase {
         for (reply, reason) in cases {
             let harness = Harness()
             let connection = harness.makeConnection()
-            connection.playerOpened(ObjectIdentifier(self))
+            await connection.openPlayerOnSilo(ObjectIdentifier(self))
             guard await eventually(5, { await connection.state == .ready }) else { return }
             harness.server.capabilityReplies = [reply]
             guard await eventually(5, { harness.clock.pendingSleeps.contains(5) }) else { return }
@@ -2329,7 +2329,7 @@ final class SiloDirectConnectionTests: XCTestCase {
     func testChangedAdviceRestartsAnIdleEngineOnly() async {
         let connection = harness.makeConnection()
         let player = ObjectIdentifier(self)
-        connection.playerOpened(player)
+        await connection.openPlayerOnSilo(player)
         guard await eventually(5, { await connection.state == .ready }) else { return }
         harness.server.capabilityReplies = [Harness.reply(200, Harness.capabilityJSON(["receive_window_mib": 8]))]
         await returnFromBackground(connection)
@@ -2466,7 +2466,7 @@ final class SiloDirectConnectionTests: XCTestCase {
                 await settle()
                 await connection.intent()
                 let player = ObjectIdentifier(self)
-                connection.playerOpened(player)
+                await connection.openPlayerOnSilo(player)
                 connection.playerClosed(player)
                 await settle()
             }
@@ -2768,6 +2768,23 @@ final class SiloDirectConnectionTests: XCTestCase {
     /// Lets queued tasks run when there is no state to wait for.
     private func settle() async {
         try? await Task.sleep(for: .milliseconds(60))
+    }
+}
+
+private extension SiloDirectConnection {
+    /// `playerOpened` as the app calls it with a Silo server active. That hook
+    /// asks the app's own server list which server is active, not the
+    /// environment, so on a simulator signed in to Emby or Jellyfin it would
+    /// do nothing. It also passes for a connection already in use, so this
+    /// says so for the length of the call. Nothing else changes `active`
+    /// meanwhile: every other write is on this actor.
+    func openPlayerOnSilo(_ player: ObjectIdentifier) {
+        let wasActive = active.withLock { active in
+            defer { active = true }
+            return active
+        }
+        playerOpened(player)
+        active.withLock { $0 = wasActive }
     }
 }
 
