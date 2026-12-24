@@ -301,6 +301,8 @@ targets:
       - path: Tests/PlaybackEndSeekTests.swift
       # Play/Pause and arrow clicks on the Siri Remote while choosing a time.
       - path: Tests/TVChosenTimePlayTests.swift
+      # What counts as a swipe that starts choosing a time while paused.
+      - path: Tests/TVPausedSwipeTests.swift
       - path: Tests/PlayerStreamBadgesTests.swift
       # Emby and Jellyfin PlaybackInfo device limits, including Apple TV HD.
       - path: Tests/ServerDeviceProfileTests.swift

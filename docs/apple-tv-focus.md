@@ -392,6 +392,9 @@ Remote Play/Pause remains available without a separate on-screen transport clust
 While a time is being chosen, on the timeline or in a hold-to-seek session, Play/Pause lands on that time, closes the selection as Select does and plays, whether the press arrives through `onPlayPauseCommand` or as the Now Playing toggle or play command.
 It is the viewer's own Play, so it ends a playback hold.
 A separate Now Playing pause command only pauses.
+While paused with nothing selected, a clear sideways swipe on the focused timeline starts the same time selection as Select (`TVPausedSwipeRule`), and `TVPausedSwipeObserver` follows that finger until it lifts.
+It leaves focus alone: the timeline keeps it, and an upward swipe still enters the shortcut row.
+The Left and Right move commands that swipe sends don't also step the selection.
 During a selection one click of Left or Right can reach the timeline as a window press, a move command or both.
 `TVArrowPressLifecycleRecognizer` follows the physical press without recognising anything, and `TVArrowClickFilter` counts each press once, whichever report comes first.
 A move command with no press behind it, as a swipe sends, counts on its own.
@@ -761,4 +764,4 @@ Spotlight crop preparation now runs serially on a bounded Core Graphics thumbnai
 A physical Apple TV check confirmed Silo → Emby → Silo artwork loading and playback on both providers with this crop change.
 
 Window recognisers dedicated to remote buttons also set `allowedTouchTypes = []`, so a Menu or arrow observer cannot cancel a focused button’s clickpad touch.
-The scrubber pan bridge accepts indirect touches but no button presses.
+The scrubber pan bridges accept indirect touches but no button presses.

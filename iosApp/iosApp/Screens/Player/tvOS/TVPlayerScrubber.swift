@@ -165,6 +165,9 @@ struct TVArrowClickFilter {
 /// The Apple TV timeline: a thin progress line that grows a puck while it has
 /// focus.
 ///
+/// While paused, a clear sideways swipe opens the same time selection as
+/// Select and moves it; `TVPausedSwipeRule` decides what is clear.
+///
 /// With focus and nothing selected, Left and Right skip back 10 or forward 30
 /// seconds through `PlayerViewModel`, which folds quick repeats into one
 /// seek. Select pauses and starts a time selection. While selecting, the
@@ -210,6 +213,8 @@ struct TVPlayerScrubber: View {
     /// out with no movement resumes the paused pipeline where it was.
     @State private var selectionMoved = false
     @State private var arrowClicks = TVArrowClickFilter()
+    /// A thumb sliding on a click of Left or Right isn't a swipe.
+    @State private var isSideArrowDown = false
 
     private enum Metrics {
         static let restingLine: CGFloat = 5
@@ -298,6 +303,13 @@ struct TVPlayerScrubber: View {
                             swipeDeadzone = TVTimelinePanTracker()
                         },
                         onSwipeMoved: swipeMoved,
+                        onSwipeEnded: { isSwiping = false }
+                    )
+                    TVPausedSwipeObserver(
+                        isActive: isFocused && !isSelecting && !viewModel.isPlaying && !isSideArrowDown,
+                        isFollowing: isSelecting && !isHoldSeeking,
+                        onSwipe: startSelectionFromPausedSwipe,
+                        onSwipeMoved: pausedSwipeMoved,
                         onSwipeEnded: { isSwiping = false }
                     )
                 }
@@ -511,6 +523,7 @@ struct TVPlayerScrubber: View {
 
     private func sideArrowWentDown(_ arrow: TVPressCaptureView.ArrowDirection, at time: TimeInterval) {
         guard let sign = Self.sideSign(of: arrow) else { return }
+        isSideArrowDown = true
         if arrowClicks.pressBegan(sign: sign, at: time), isSelecting {
             movePreview(by: Self.selectionStep(sign: sign))
         }
@@ -518,6 +531,7 @@ struct TVPlayerScrubber: View {
 
     private func sideArrowCameUp(_ arrow: TVPressCaptureView.ArrowDirection, cancelled: Bool) {
         guard let sign = Self.sideSign(of: arrow) else { return }
+        isSideArrowDown = false
         if cancelled {
             arrowClicks.pressCancelled(sign: sign)
         } else {
@@ -558,16 +572,20 @@ struct TVPlayerScrubber: View {
         onSelectPressed()
         guard isSelecting || viewModel.isScrubbing else {
             guard hasKnownLength else { return }
-            resumesAfterSelection = viewModel.isPlaying
-            viewModel.pauseForTimelineSelection()
-            viewModel.beginScrub(fraction: viewModel.currentTime / viewModel.duration)
-            isSelecting = true
+            startSelection(resumesAfterwards: viewModel.isPlaying)
             return
         }
         let resume = isSelecting && resumesAfterSelection
         let seek = !isSelecting || selectionMoved
         finishSelecting()
         viewModel.endScrub(resumePlayback: resume, shouldSeek: seek)
+    }
+
+    private func startSelection(resumesAfterwards: Bool) {
+        resumesAfterSelection = resumesAfterwards
+        viewModel.pauseForTimelineSelection()
+        viewModel.beginScrub(fraction: viewModel.currentTime / viewModel.duration)
+        isSelecting = true
     }
 
     private func focusLeftDuringScrub() {
@@ -593,6 +611,29 @@ struct TVPlayerScrubber: View {
         stopHoldSeek()
         isSelecting = false
         resumesAfterSelection = false
+    }
+
+    // MARK: - Swiping while paused
+
+    /// A clear sideways swipe on the paused timeline. Finishing it plays, as
+    /// it does when Select is what paused. A film that's only buffering, or a
+    /// skip still being gathered, isn't paused with nothing going on.
+    private func startSelectionFromPausedSwipe() -> Bool {
+        guard isFocused, !isSelecting, !isHoldSeeking, !viewModel.isScrubbing, hasKnownLength,
+              !viewModel.isPlaying, !viewModel.vividPlaybackController.shouldPlayWhenReady,
+              !viewModel.isLoading, !viewModel.hasReachedEndOfFile else { return false }
+        // Before the selection opens, so the Left and Right move commands the
+        // same swipe sends don't also step it.
+        isSwiping = true
+        startSelection(resumesAfterwards: true)
+        return true
+    }
+
+    /// The rest of the swipe that opened the selection. The preview starts
+    /// from the paused frame, so the distance it took to open isn't added.
+    private func pausedSwipeMoved(_ deltaX: CGFloat) {
+        guard isSelecting, !isHoldSeeking, hasKnownLength else { return }
+        movePreview(by: TVTimelineScrubMath.panSeconds(forTranslation: deltaX, duration: viewModel.duration))
     }
 
     // MARK: - Hold to seek

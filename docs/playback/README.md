@@ -649,6 +649,8 @@ The playhead is a horizontal oval with a thicker centre.
 Next-up artwork is a background layer constrained to the viewport so it cannot push Play Now or the countdown below the screen.
 
 Select the timeline and swipe left or right to preview the target time.
+While the film is paused, a clear sideways swipe on the focused timeline does the same without Select, and the rest of that swipe moves the target; Select or Play/Pause then plays from there, and Back leaves the film paused where it was.
+Only a fairly straight, mostly horizontal swipe across about a third of the clickpad within a second counts, so a resting thumb, a swipe up, a click or a circle on the ring doesn't start one, and nothing changes while the film plays.
 When the server has seek-bar previews for the file (Silo, Jellyfin and Emby), a still of the target appears above the playhead, and in the hold-to-seek panel.
 Without server previews, Vivid makes the still itself from the file's own keyframes when the file is played as stored; transcodes and a few other cases show the target time only, as does a hot device or one in Low Power Mode.
 Repeated swipes move farther through the item; Select confirms and Back cancels.
