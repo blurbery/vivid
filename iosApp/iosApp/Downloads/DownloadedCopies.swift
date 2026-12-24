@@ -133,13 +133,16 @@ struct DownloadedCopies: Sendable {
     /// Home card's it has no date, so the further one is taken as the newer. A
     /// viewing from before this copy was asked for or replaced was of an
     /// earlier one, perhaps of another edition, and one in the last seconds
-    /// would start the title over.
+    /// of this copy, or past its end, would start the title over.
     @MainActor
     func titlePageResumePosition(of copy: DownloadRecord, page: Double?) -> Double? {
         let contentId = copy.leafMediaItemId
         guard let page, hasUnsentPosition(contentId), let saved = savedProgress(contentId),
               saved.updatedAt >= copy.replacedAt ?? copy.registeredAt,
-              let resumable = LeafItemUserData.resumePosition(saved.position, duration: saved.duration),
+              // The player goes by the copy's own length. The viewing can
+              // have been of a longer cut.
+              let resumable = LeafItemUserData.resumePosition(
+                saved.position, duration: copy.duration.flatMap { $0 > 0 ? $0 : nil } ?? saved.duration),
               resumable >= page else { return page }
         return nil
     }

@@ -22,12 +22,14 @@ final class DownloadResumePositionTests: XCTestCase {
     private let duration = 6_000.0
 
     private func copies(isReachable: Bool, saved: Double?, isUnsent: Bool, state: DownloadStoreFile? = nil,
-                        registeredAt: Date = Date(timeIntervalSince1970: 0), replacedAt: Date? = nil) -> DownloadedCopies {
+                        registeredAt: Date = Date(timeIntervalSince1970: 0), replacedAt: Date? = nil,
+                        copyDuration: Double? = nil) -> DownloadedCopies {
         let scope = DownloadScope(serverId: "server", profileId: "profile")
         let record = DownloadRecord(
             id: "copy", contentId: "film", episodeId: nil, mediaFileId: 42, format: "original", serverStatus: "ready",
             localStatus: .completed, fileSize: 100, bytesDownloaded: 100, mediaFilename: "media.mp4",
-            manifestFilename: "manifest.json", type: "movie", registeredAt: registeredAt,
+            manifestFilename: "manifest.json", type: "movie", duration: copyDuration,
+            registeredAt: registeredAt,
             replacedAt: replacedAt
         )
         let progress = saved.map {
@@ -47,12 +49,13 @@ final class DownloadResumePositionTests: XCTestCase {
     /// answer to the page's question.
     private func play(page: Double, saved: Double?, isUnsent: Bool, isReachable: Bool, fromBeginning: Bool = false,
                       syncsWhileAsking: Bool = false, state: DownloadStoreFile? = nil,
-                      registeredAt: Date = Date(timeIntervalSince1970: 0), replacedAt: Date? = nil) throws -> Start {
+                      registeredAt: Date = Date(timeIntervalSince1970: 0), replacedAt: Date? = nil,
+                      copyDuration: Double? = nil) throws -> Start {
         let json = #"{"contentId":"film","type":"movie","title":"Film","userData":{"played":false,"isInProgress":true,"positionSeconds":\#(page),"durationSeconds":\#(duration)}}"#
         let detail = try JSONDecoder().decode(ItemDetail.self, from: Data(json.utf8))
         let session = MobileDetailSession(model: ItemDetailViewModel())
         session.copies = copies(isReachable: isReachable, saved: saved, isUnsent: isUnsent, state: state,
-                                registeredAt: registeredAt, replacedAt: replacedAt)
+                                registeredAt: registeredAt, replacedAt: replacedAt, copyDuration: copyDuration)
         let router = AppRouter()
         session.playMovie(contentId: "film", detail: detail, fromBeginning: fromBeginning, router: router)
         if isReachable {
@@ -68,7 +71,7 @@ final class DownloadResumePositionTests: XCTestCase {
             SavedProgress(position: $0, duration: duration, completed: false, updatedAt: Date(timeIntervalSince1970: 1_000))
         }
         return Start(player: player, position: OfflinePlaybackBuilder.startPosition(
-            saved: progress, manifestDuration: duration, startFromBeginning: player.startFromBeginning,
+            saved: progress, manifestDuration: copyDuration ?? duration, startFromBeginning: player.startFromBeginning,
             override: player.resumePosition, keepsOverride: false
         ))
     }
@@ -154,6 +157,27 @@ final class DownloadResumePositionTests: XCTestCase {
             XCTAssertEqual(try play(page: 1_200, saved: 5_998, isUnsent: true, isReachable: isReachable).position, 1_200)
             XCTAssertEqual(try play(page: 1_200, saved: 5_994, isUnsent: true, isReachable: isReachable).position, 5_994)
         }
+    }
+
+    /// The offline viewing was of a longer cut, or the player measured the
+    /// file as a little longer than the manifest says.
+    func testAPlacePastThisCopysEndDoesNotRestartTheTitle() throws {
+        for isReachable in [false, true] {
+            XCTAssertEqual(
+                try play(page: 1_200, saved: 5_700, isUnsent: true, isReachable: isReachable, copyDuration: 5_400).position, 1_200)
+            XCTAssertEqual(
+                try play(page: 1_200, saved: 5_990, isUnsent: true, isReachable: isReachable, copyDuration: 5_993).position, 1_200)
+            XCTAssertEqual(
+                try play(page: 1_200, saved: 5_100, isUnsent: true, isReachable: isReachable, copyDuration: 5_400).position, 5_100)
+        }
+    }
+
+    /// Records from before the length was kept, and manifests without one.
+    func testTheCopysLengthIsSavedAndOptional() throws {
+        var record = try XCTUnwrap(copies(isReachable: true, saved: nil, isUnsent: false).records().first)
+        XCTAssertNil(try JSONDecoder().decode(DownloadRecord.self, from: JSONEncoder().encode(record)).duration)
+        record.duration = 5_400
+        XCTAssertEqual(try JSONDecoder().decode(DownloadRecord.self, from: JSONEncoder().encode(record)), record)
     }
 
     func testStartOverStillStartsOver() throws {

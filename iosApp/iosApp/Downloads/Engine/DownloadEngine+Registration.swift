@@ -363,6 +363,7 @@ extension DownloadManager {
             record.container = nil
             record.stableIdentity = nil
             record.edition = nil
+            record.duration = nil
             record.bytesDownloaded = 0
             record.startOver(as: Self.initialStatus(row.status))
             record.replacedAt = Date()

@@ -288,7 +288,7 @@ final class DownloadManager {
         releaseHeldEvents()
         if installedHere {
             refreshStorageUsage()
-            await fillMissingEpisodeDetails()
+            await fillMissingDetails()
         }
         return true
     }

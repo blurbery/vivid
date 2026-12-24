@@ -156,6 +156,7 @@ extension DownloadManager {
         record.container = manifest.container
         record.stableIdentity = manifest.stableIdentity
         record.edition = PlaybackEditions.savedEdition(key: manifest.editionKey, label: manifest.editionRaw)
+        record.duration = manifest.durationSeconds ?? 0
         if let revision = manifest.revision { record.revision = revision }
         if let seriesId = manifest.seriesId { record.seriesId = seriesId }
         if record.subtitle == nil {

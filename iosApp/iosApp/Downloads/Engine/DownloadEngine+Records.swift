@@ -115,6 +115,9 @@ struct DownloadRecord: Codable, Identifiable, Hashable, Sendable {
     /// The edition the saved manifest names, as `PlaybackEditions` groups it.
     /// Nil when it names none.
     var edition: String? = nil
+    /// The copy's own length in seconds, from the saved manifest, or 0 when
+    /// that gives none. Nil until the manifest has been read for it.
+    var duration: Double? = nil
     var registeredAt: Date
     /// When the server last replaced the file under this download. Nil when it
     /// never has, or did before this was saved.
