@@ -321,11 +321,12 @@ struct TVMainTabView: View {
                 .modifier(TVSpotlightZoomTransition(sourceID: seed?.zoomSourceID, namespace: spotlightZoomSpace))
         case .personDetail(let personId):
             PersonDetailView(personId: personId)
-        case .player(let contentId, let startFromBeginning, let resumePosition, let prefersLastUsedVersion):
+        case .player(let contentId, let startFromBeginning, let resumePosition, let prefersLastUsedVersion, let edition):
             PlayerView(
                 contentId: contentId,
                 startFromBeginning: startFromBeginning,
                 resumePositionOverride: resumePosition,
+                edition: edition,
                 prefersLastUsedVersion: prefersLastUsedVersion,
                 viewerStart: router.viewerStart(forPlayerRoute: route)
             )
@@ -371,6 +372,7 @@ struct TVMainTabView: View {
             startFromBeginning: presentation.startFromBeginning,
             resumePositionOverride: presentation.resumePosition,
             cardPosition: presentation.cardPosition,
+            edition: presentation.edition,
             prefersLastUsedVersion: presentation.prefersLastUsedVersion,
             movieLimit: presentation.movieLimit,
             viewerStart: presentation.viewerStart,

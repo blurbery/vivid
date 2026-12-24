@@ -155,6 +155,16 @@ No production server deployment or configuration change is required for these cl
 Other server cores map their own APIs into Vivid’s inputs.
 Credentials, caches and session identities stay scoped to the selected server and account.
 
+Progress on Silo names the file last played and that file's edition (`last_file_id` and `last_edition_key` on the watch and catalogue item responses), which decide the edition a title opens on.
+`effective_version_edition_key` on the same responses only repeats `last_edition_key`, and Silo stores no edition for a series, so Vivid doesn't read it.
+Silo saves a session's position when it stops, which is where it was asked to start if nothing was reported, so a session that never reported a position, was refused or may not report ends at zero, which Silo never saves.
+A v2 server takes that zero as the stop's own final sample, in one request.
+A v1 server's stop takes no sample, so the zero goes first and the session is only stopped once the server has it.
+Known limit: if a v1 server gets neither the zero nor its one retry, Vivid leaves the session to expire, and the server can then save where it started or was last moved to.
+Stopping it instead would save that for certain.
+A session a replan moved to another edition's file is closed the same way, whatever else is wrong with the answer.
+This was read from Silo's source and hasn't been checked against a live server.
+
 ## Shared player boundary
 
 Vivid owns the controls, focus, seeking, loading UI, resume/next-episode presentation and track-selection experience.

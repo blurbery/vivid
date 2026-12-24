@@ -79,12 +79,10 @@ struct TVSeriesDetailPage: View {
     private var playbackInputs: PlaybackInputs {
         let matching = matchingDetail
         let versions = Self.versions(matching: matching, target: playTarget)
-        let current = DetailVersionSelection.displayVersion(
-            versions: versions,
-            selectedFileId: picks.fileId,
-            lastFileId: matching?.userData?.resumeFileId,
-            preferredQualityId: PlayerSettings.shared.preferredQuality
-        )
+        let current = EditionMemory.shared.state(
+            contentId: playTarget?.contentId ?? "", seriesId: detail.contentId,
+            versions: versions, userData: matching?.userData
+        ).version(picked: picks.fileId, preferredQualityId: PlayerSettings.shared.preferredQuality)
         return PlaybackInputs(matching: matching, versions: versions, current: current)
     }
 
@@ -102,8 +100,15 @@ struct TVSeriesDetailPage: View {
         return []
     }
 
+    /// The position Play resumes `episode` from, when it belongs to the cut
+    /// shown.
     private func resumePosition(_ episode: EpisodeListItem) -> Double? {
-        TVDetailPlaybackRules.resumePosition(episode.userData?.positionSeconds, duration: episode.userData?.durationSeconds)
+        let inputs = playbackInputs
+        guard episode.contentId != playTarget?.contentId || !TVDetailPlaybackRules.startsOver(
+            inputs.current, contentId: episode.contentId, seriesId: detail.contentId, versions: inputs.versions,
+            userData: episode.userData ?? inputs.matching?.userData
+        ) else { return nil }
+        return TVDetailPlaybackRules.resumePosition(episode.userData?.positionSeconds, duration: episode.userData?.durationSeconds)
     }
 
     private var playAction: TVDetailPlayAction {

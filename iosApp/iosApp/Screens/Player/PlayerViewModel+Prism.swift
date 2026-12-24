@@ -170,6 +170,7 @@ extension PlayerViewModel: PrismPlaybackTarget {
             // The tracks above are the playing file's, not the one asked for.
             request.trackSourceFileId = lastLoadRequest?.trackSourceFileId ?? lastLoadRequest?.preferredFileId
             request.cardPosition = lastLoadRequest?.cardPosition
+            request.edition = lastLoadRequest?.edition
             // Another version of the same title keeps this viewing's quality
             // and cap, and an automatic subtitle stays automatic, as a
             // quality change does.

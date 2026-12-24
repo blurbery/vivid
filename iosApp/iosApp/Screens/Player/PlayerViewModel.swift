@@ -844,7 +844,26 @@ class PlayerViewModel {
     /// Auto's inputs for the current item, applied once the engine lists its
     /// embedded tracks and cleared when the next load starts.
     var prefsForCurrentItem: PrefsSnapshot?
-    var seriesProfileID: String?
+    var seriesProfileID: String? {
+        didSet { editionOwner = editionMemory.owner(seriesProfileID) }
+    }
+    /// The saved profile a start is for. Tests replace it.
+    @ObservationIgnored var viewingProfile: @MainActor () -> String? = { TVSavedAccountStore.shared.activeID }
+    /// The cuts `seriesProfileID` picked. Tests replace it.
+    @ObservationIgnored var editionMemory = EditionMemory.shared
+    /// The cut playing, for a title with more than one. Nil without a saved
+    /// profile to keep its place for.
+    @ObservationIgnored var editionPlay: EditionMemory.Play?
+    @ObservationIgnored var editionOwner: EditionMemory.Owner?
+    /// How many seconds of this cut have been watched in this viewing.
+    @ObservationIgnored var cutWatched: Double = 0
+    /// The saved position belonged to another cut when this viewing began.
+    /// Only a position that would replace it is reported, from start to end:
+    /// see `mayReplaceSavedPlace(at:)`.
+    @ObservationIgnored var holdsOtherCutPlace = false
+    /// Whether a viewing that began that way has come far enough to be the
+    /// version last streamed.
+    @ObservationIgnored var heldCutHasPlayed = false
     /// The saved series subtitle choice read when the current item started.
     var seriesSubtitlePrefsForCurrentItem: PrefsSnapshot?
     struct PrefsSnapshot: Codable {
@@ -916,9 +935,13 @@ class PlayerViewModel {
     /// Beginning start of zero.
     @ObservationIgnored var hasStartedPlayback = false
     var completedPlaybackContentId: String?
-    /// A cinema intro is never eligible: nothing about it is reported.
-    var progressIsEligible: Bool {
-        !suppressHandoffProgress && !isPlayingCinemaIntro && (hasStartedPlayback || completedPlaybackContentId != nil)
+    var progressIsEligible: Bool { progressIsEligible(at: currentTime) }
+    /// Whether `position` may be reported. A cinema intro is never eligible:
+    /// nothing about it is reported. Nor is a position that would only cost
+    /// another cut its saved one.
+    func progressIsEligible(at position: Double) -> Bool {
+        !suppressHandoffProgress && !isPlayingCinemaIntro
+            && ((hasStartedPlayback && mayReplaceSavedPlace(at: position)) || completedPlaybackContentId != nil)
     }
     var lastLoadRequest: LoadRequest?
     static let nextUpCountdownDefaultSeconds = 10
@@ -1375,13 +1398,15 @@ class PlayerViewModel {
         // The real position is reported. Watched state is sent separately
         // after progress and Stop, with the same rule as offline playback.
         let finalPosition = senderPosition ?? completionProgressPositionForCurrentItem()
-        let finalProgressEligible = progressIsEligible || (pendingDecision != nil && hasStartedPlayback)
+        let finalProgressEligible = progressIsEligible(at: finalPosition)
+            || (pendingDecision != nil && hasStartedPlayback && mayReplaceSavedPlace(at: finalPosition))
         let finalCompletedContentId = completedPlaybackContentId
         let playbackMutationContentIds = contentIdsNeedingDetailRefresh
         let completions = completedContentIdsNeedingDetailAdvance
         #if os(iOS) || os(tvOS)
         let refreshHome = refreshHomeAfterPlaybackWrite
         #endif
+        let finalPlay = editionPlay
         let scrubPreviewShutdown = disposeVividPlayback()
 
         cleanupCompletionTask = Task {
@@ -1405,6 +1430,9 @@ class PlayerViewModel {
                     eligible: finalProgressEligible,
                     completedContentId: finalCompletedContentId
                 )
+                if progressResult == .success, let finalPlay {
+                    editionMemory.notePlace(finalPosition, for: finalPlay, isFinished: finalCompletedContentId != nil)
+                }
                 #if os(iOS) || os(tvOS)
                 if progressResult == .success {
                     refreshHome?()
@@ -1424,6 +1452,11 @@ class PlayerViewModel {
                     completedContentId: finalCompletedContentId,
                     finalProgressAlreadyReported: progressResult == .success
                 )
+                // The final report can be lost and Stop still arrive, with
+                // the same position.
+                if progressResult != .success, finalProgressEligible, stopProgressResult == .success, let finalPlay {
+                    editionMemory.notePlace(finalPosition, for: finalPlay, isFinished: finalCompletedContentId != nil)
+                }
                 #if os(iOS) || os(tvOS)
                 if progressResult != .success {
                     refreshHome?()

@@ -19,6 +19,27 @@ struct WantedVersion {
         if let saved = record.edition { return saved == edition.id }
         return PlaybackEditions.editions(from: versions).count == 1
     }
+
+    /// Whether a title page's Play may use a copy. Any copy will do for a
+    /// title with one cut. With more, only one of the cut picked there; a
+    /// copy whose cut can't be told waits until the server is away.
+    func permitsOnPage(_ record: DownloadRecord, isServerReachable: Bool) -> Bool {
+        guard PlaybackEditions.editions(from: versions).count > 1 else { return true }
+        if record.edition == nil, !versions.contains(where: { $0.fileId == record.mediaFileId }) { return !isServerReachable }
+        return allows(record)
+    }
+}
+
+extension EditionState {
+    /// The version to carry on with: the one last played, unless the saved
+    /// position is known to be another cut's.
+    var resumeVersion: WantedVersion? {
+        let holder = positionEdition.flatMap { files(in: $0).first?.fileId }
+        guard let holder, edition(of: resumeFileId) != positionEdition else {
+            return resumeFileId.map { WantedVersion(fileId: $0, versions: versions) }
+        }
+        return WantedVersion(fileId: holder, versions: versions)
+    }
 }
 
 /// Lets a start from Home or a play link use the downloaded copy when the
@@ -102,15 +123,16 @@ struct DownloadedCopies: Sendable {
         isLocked() ? nil : copy(of: contentId, wanted: hasUnsentViewing(contentId) ? nil : lastWatchedVersion(contentId))
     }
 
-    /// The copy a title page's own Play uses, whichever edition is picked
-    /// there: the title's first record that can play. One that is failed,
-    /// waiting or downloading again, or whose files are gone, never hides
-    /// another copy.
+    /// The copy a title page's own Play uses: the title's first record that
+    /// can play, of the edition picked there. One that is failed, waiting or
+    /// downloading again, or whose files are gone, never hides another copy.
     @MainActor
-    func titlePageCopy(of contentId: String) -> DownloadRecord? {
+    func titlePageCopy(of contentId: String, wanted: WantedVersion? = nil) -> DownloadRecord? {
         guard let scope = loadedScope(), scope == activeScope() else { return nil }
+        let isReachable = isServerReachable()
         return records().first { record in
             (record.contentId == contentId || record.episodeId == contentId)
+                && wanted?.permitsOnPage(record, isServerReachable: isReachable) != false
                 && record.isPlayableOffline && hasFiles(record)
         }
     }
@@ -171,14 +193,11 @@ struct DownloadedCopies: Sendable {
             let cache = ResponseCache.shared
             if let started = cache.get(CacheKey.itemStartedVersion(contentId), as: WantedVersion.self) { return started }
             if let detail = cache.get(CacheKey.itemWatchDetail(contentId), as: WatchDetail.self),
-               let fileId = detail.userData?.resumeFileId {
-                return WantedVersion(fileId: fileId, versions: detail.versions)
+               let version = EditionMemory.shared.state(of: detail).resumeVersion {
+                return version
             }
-            if let detail = cache.get(CacheKey.itemDetail(contentId), as: ItemDetail.self),
-               let fileId = detail.userData?.resumeFileId {
-                return WantedVersion(fileId: fileId, versions: detail.versions ?? [])
-            }
-            return nil
+            return cache.get(CacheKey.itemDetail(contentId), as: ItemDetail.self)
+                .flatMap { EditionMemory.shared.state(of: $0).resumeVersion }
         },
         rememberVersion: { contentId, version, replacing in
             let (cache, key) = (ResponseCache.shared, CacheKey.itemStartedVersion(contentId))
@@ -291,8 +310,10 @@ extension PlayerViewModel {
 
     /// Keeps the version a stream was prepared with, for a later start while
     /// the server is away. A quality change that moves to another file
-    /// prepares or replans again, so it counts too.
+    /// prepares or replans again, so it counts too. A cut barely started
+    /// while another holds the title's position doesn't, until it has played.
     func rememberStreamedVersion(_ prepared: PreparedPlayback) {
+        guard !holdsOtherCutPlace || heldCutHasPlayed else { return }
         downloadedCopies.rememberVersion(
             prepared.watchDetail.contentId,
             WantedVersion(fileId: prepared.selectedVersion.fileId, versions: prepared.watchDetail.versions), true

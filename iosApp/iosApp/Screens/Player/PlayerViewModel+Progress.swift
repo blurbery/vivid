@@ -28,13 +28,15 @@ extension PlayerViewModel {
                 }
                 guard !self.suppressHandoffProgress else { continue }
                 let reportedSessionId = self.activePlaybackSessionId
+                let (position, play) = (self.currentTime, self.editionPlay)
                 let result = await self.sessionBridge.reportProgress(
-                    position: self.currentTime,
+                    position: position,
                     isPaused: !self.isPlaying,
-                    eligible: self.progressIsEligible,
+                    eligible: self.progressIsEligible(at: position),
                     completedContentId: self.completedPlaybackContentId,
                     skipsConfirmedCompletion: true
                 )
+                if result == .success, let play { self.editionMemory.notePlace(position, for: play) }
                 if result == .missingSession {
                     _ = self.attemptStaleSessionRenewal(reason: "progress", observedPosition: self.currentTime)
                 } else if case .sessionEnded(let end) = result {
@@ -66,13 +68,14 @@ extension PlayerViewModel {
         let position = currentTime
         guard position.isFinite, position >= 0 else { return }
         let isPaused = !isPlaying
-        let eligible = progressIsEligible
+        let eligible = progressIsEligible(at: position)
         let completedContentId = completedPlaybackContentId
         Self.logger.debug("Flushing playback progress (\(reason, privacy: .public))")
-        Task { [sessionBridge] in
-            _ = await sessionBridge.reportProgress(
+        Task { [sessionBridge, editionMemory, editionPlay] in
+            let result = await sessionBridge.reportProgress(
                 position: position, isPaused: isPaused, eligible: eligible, completedContentId: completedContentId
             )
+            if result == .success, let editionPlay { editionMemory.notePlace(position, for: editionPlay) }
         }
     }
 
@@ -80,16 +83,18 @@ extension PlayerViewModel {
     /// lets the final writes (natural end, closing the player) save the end
     /// state rather than the last tick, and `markCompleted` marks it watched
     /// on a natural end even when the file's duration never resolved.
-    /// Nothing is saved before the item's first picture unless it's watched.
+    /// Nothing is saved before the item's first picture unless it's watched,
+    /// nor a position that would only cost another cut its own.
     func recordOfflineProgress(
         context: OfflinePlaybackContext,
         position: Double? = nil,
         markCompleted: Bool = false
     ) {
         let watched = markCompleted || completedPlaybackContentId != nil
-        guard hasStartedPlayback || watched else { return }
         let position = position ?? currentTime
+        guard (hasStartedPlayback && mayReplaceSavedPlace(at: position)) || watched else { return }
         guard position.isFinite, position >= 0 else { return }
+        if let editionPlay { editionMemory.notePlace(position, for: editionPlay, isFinished: watched) }
         let duration = duration.isFinite && duration > 0 ? duration : 0
         #if DEBUG
         if let testRecorder {

@@ -87,7 +87,7 @@ extension PlaybackSessionBridge {
             diagnostics: diagnostics
         )
         do {
-            try await VividAPI.shared.reportPlaybackRouteEventV3(routeEvent)
+            try await playbackAPI.reportPlaybackRouteEventV3(routeEvent)
         } catch {
             logger.warning("Protocol V3 route event \(routeEvent.event, privacy: .public) failed: \(MediaLogRedactor.sanitize(error), privacy: .public)")
         }

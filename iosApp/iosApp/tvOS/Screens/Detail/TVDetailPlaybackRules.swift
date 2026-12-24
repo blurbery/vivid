@@ -16,14 +16,27 @@ enum TVDetailPlaybackRules {
     }
 
     /// The version a detail would play for a file pick.
-    static func effectiveVersion(of detail: ItemDetail?, filePick: Int?) -> FileVersion? {
+    static func effectiveVersion(of detail: ItemDetail?, filePick: Int?,
+                                 memory: EditionMemory = .shared) -> FileVersion? {
         guard let detail else { return nil }
-        return DetailVersionSelection.displayVersion(
-            versions: detail.versions ?? [],
-            selectedFileId: filePick,
-            lastFileId: detail.userData?.resumeFileId,
-            preferredQualityId: PlayerSettings.shared.preferredQuality
-        )
+        return memory.state(of: detail)
+            .version(picked: filePick, preferredQualityId: PlayerSettings.shared.preferredQuality)
+    }
+
+    /// Whether the saved position in `userData` was made on another cut than
+    /// `shown`, so Play starts it at its beginning. On series and season
+    /// pages `userData` is the episode list's, which is the newer.
+    static func startsOver(_ shown: FileVersion?, contentId: String, seriesId: String?, versions: [FileVersion]?,
+                           userData: LeafItemUserData?, memory: EditionMemory = .shared) -> Bool {
+        !memory.state(contentId: contentId, seriesId: seriesId, versions: versions ?? [], userData: userData)
+            .holdsPosition(shown?.fileId)
+    }
+
+    /// Keeps the cut of a file picked on `detail`'s selectors.
+    static func rememberEdition(of filePick: Int?, on detail: ItemDetail?, memory: EditionMemory = .shared) {
+        guard let detail else { return }
+        memory.pick(filePick, contentId: detail.contentId, seriesId: detail.type == "episode" ? detail.seriesId : nil,
+                    in: memory.state(of: detail))
     }
 
     /// The file Play asks for on a series or season page: the picked one,

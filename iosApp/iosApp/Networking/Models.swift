@@ -1043,6 +1043,9 @@ struct LeafItemUserData: Codable, Hashable {
     let lastResolution: String?
     let lastHdr: Bool?
     let lastCodecVideo: String?
+    /// Silo only: the grouping key of the edition last played. Empty for an
+    /// unnamed one, when Silo sends that at all.
+    var lastEditionKey: String? = nil
 
     /// The file to carry on with: the last one played, while the title is
     /// part-watched. A finished or unstarted title has none, so it starts
@@ -1073,6 +1076,7 @@ struct LeafItemUserData: Codable, Hashable {
         lastResolution = try c.decodeIfPresent(String.self, forKey: .lastResolution)
         lastHdr = try c.decodeIfPresent(Bool.self, forKey: .lastHdr)
         lastCodecVideo = try c.decodeIfPresent(String.self, forKey: .lastCodecVideo)
+        lastEditionKey = try c.decodeIfPresent(String.self, forKey: .lastEditionKey)
     }
 }
 

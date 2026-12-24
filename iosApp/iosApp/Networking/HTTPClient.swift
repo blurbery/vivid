@@ -396,6 +396,10 @@ actor HTTPClient {
         _ = try await sendRaw(method: "DELETE", path: path, query: query, body: Optional<String>.none, expectedAuth: expectedAuth)
     }
 
+    func delete(_ path: String, body: any Encodable) async throws {
+        _ = try await sendRaw(method: "DELETE", path: path, query: [:], body: body)
+    }
+
     func patch<T: Decodable>(
         _ path: String,
         body: (any Encodable)? = nil,

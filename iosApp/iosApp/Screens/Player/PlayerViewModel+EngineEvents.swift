@@ -147,6 +147,7 @@ extension PlayerViewModel {
             playing: isAdvancing,
             rate: prismEffectivePlaybackSpeed
         )
+        countCutPlay(until: movieTime)
         currentTime = movieTime
         observeHandoffPlayback()
         updatePlaybackCompletion(at: movieTime)

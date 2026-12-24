@@ -214,6 +214,13 @@ actor PlaybackSessionBridge {
     // MARK: - Emby and Jellyfin sessions
 
     var embyPlayback: EmbyPlayback?
+    /// Where a Silo session's reports, replans and stops go. Tests give it a
+    /// stand-in server.
+    var playbackAPI = VividAPI.shared
+    /// The Silo sessions that have reported a position of their own. Any
+    /// other ends without one: Silo would save where it was asked to start,
+    /// or where a replan put it.
+    var positionedSiloSessions: Set<String> = []
     /// The plan of the Silo AirPlay receiver attempt, while one is live.
     var airPlayReceiverPlanId: String?
     #if os(iOS)

@@ -27,6 +27,7 @@ extension PlayerViewModel {
         startFromBeginning: Bool,
         resumePositionOverride: Double? = nil,
         cardPosition: Double? = nil,
+        edition: String? = nil,
         prefersLastUsedVersion: Bool = false,
         movieLimit: MoviePlaybackLimit? = nil,
         offlineDownloadId: String? = nil,
@@ -41,7 +42,7 @@ extension PlayerViewModel {
             // A transfer the viewer accepted ends a hold now, before its
             // title is announced to a Prism group.
             VividPlaybackHold.shared.acceptViewerStart(startOrigin)
-            seriesProfileID = TVSavedAccountStore.shared.activeID
+            seriesProfileID = viewingProfile()
             clearSubtitleDelay()
             viewingAudioSeedOrdinal = transfer.audioTrackIndex
             let request = LoadRequest(
@@ -67,6 +68,7 @@ extension PlayerViewModel {
         request.prefersLastUsedVersion = prefersLastUsedVersion
         request.movieLimit = movieLimit
         request.cardPosition = cardPosition
+        request.edition = edition
         request.downloadStandIn = downloadStandIn
         attachPlaybackQueue(to: contentId, offline: offlineDownloadId != nil, presentationID: presentationID)
         // The presentation retains its origin even after a profile change
@@ -82,7 +84,8 @@ extension PlayerViewModel {
         // A shuffle staged for this episode starts here; any other start
         // ends one.
         shuffleQueue = EpisodeShuffleHandoff.shared.take(for: contentId)
-        seriesProfileID = TVSavedAccountStore.shared.activeID
+        seriesProfileID = viewingProfile()
+        if let shuffleQueue { request.edition = seriesEdition(shuffleQueue.seriesId) }
         viewingSubtitlePrefs = nil
         clearSubtitleDelay()
         viewingAudioLanguage = nil
@@ -219,9 +222,10 @@ extension PlayerViewModel {
         if request.cinemaIntro == nil { cinemaIntroQueue = nil }
         // Handoff can suppress the final report even after the item played.
         let refreshOutgoingItem = !isPlayingCinemaIntro && (hasStartedPlayback || completedPlaybackContentId != nil)
-        let priorProgressEligible = progressIsEligible
+        let priorProgressEligible = progressIsEligible(at: progressPosition ?? currentTime)
         let skipPriorProgress = suppressHandoffProgress
         let priorCompletedContentId = skipPriorProgress ? nil : completedPlaybackContentId
+        let priorPlay = editionPlay
         let isNewItem = lastLoadRequest?.contentId != request.contentId
             || (pendingQueueEntry != nil && request.startFromBeginning && request.cinemaIntro == nil)
         reloadsEpisode = !isNewItem && currentItemIsEpisode
@@ -347,17 +351,22 @@ extension PlayerViewModel {
 
             await pendingNaturalEndProgressTask?.value
             if let progressPosition, progressPosition.isFinite, progressPosition >= 0 {
+                var written = PlaybackProgressReportResult.deferred
                 if stopsCurrentSession {
-                    await self.sessionBridge.stopSession(
+                    written = await self.sessionBridge.stopSession(
                         position: progressPosition, isPaused: true,
                         eligible: priorProgressEligible, completedContentId: priorCompletedContentId,
                         finalProgressAlreadyReported: skipPriorProgress
                     )
                 } else if !skipPriorProgress {
-                    await self.sessionBridge.reportProgress(
+                    written = await self.sessionBridge.reportProgress(
                         position: progressPosition, isPaused: true,
                         eligible: priorProgressEligible, completedContentId: priorCompletedContentId
                     )
+                }
+                if written == .success, priorProgressEligible, let priorPlay {
+                    self.editionMemory.notePlace(progressPosition, for: priorPlay,
+                                                 isFinished: priorCompletedContentId != nil)
                 }
                 #if os(iOS) || os(tvOS)
                 if refreshOutgoingItem { self.refreshHomeAfterPlaybackWrite?() }
@@ -522,12 +531,17 @@ extension PlayerViewModel {
                     await self.sessionBridge.rollbackPendingProtocolV3Transition(uncommittedPrepared)
                 }
                 guard !Task.isCancelled, !self.isDisposed else { return }
-                await self.sessionBridge.stopSession(
+                let (stoppedAt, stoppedPlay) = (self.currentTime, self.progressIsEligible ? self.editionPlay : nil)
+                let isFinished = self.completedPlaybackContentId != nil
+                let stopped = await self.sessionBridge.stopSession(
                     position: self.currentTime, isPaused: true,
                     eligible: self.progressIsEligible,
                     completedContentId: self.suppressHandoffProgress ? nil : self.completedPlaybackContentId,
                     finalProgressAlreadyReported: self.suppressHandoffProgress
                 )
+                if stopped == .success, let stoppedPlay {
+                    self.editionMemory.notePlace(stoppedAt, for: stoppedPlay, isFinished: isFinished)
+                }
                 // A replacement made while stopping owns its own failure and reservation.
                 guard isCurrentLoad() else { return }
                 Self.logger.error("Load failed: \(PlaybackFailureText.logReason(error), privacy: .public)")
@@ -592,12 +606,18 @@ extension PlayerViewModel {
         }
         // A download starts no server session, so none is traced for it.
         PlaybackTrialTrace.sessionResolved(milliseconds: nil, prepared: "")
+        // The position it would resume from can be another cut's.
+        let copy = DownloadManager.shared.record(withId: downloadId)
+        let startsOver = !allowNearEndResume && copyStartsOver(
+            copy, from: resumePositionOverride
+                ?? copy.flatMap { DownloadManager.shared.savedProgress(for: $0.leafMediaItemId)?.position }
+        )
         // Prepared entirely from the stored record and manifest. It has to
         // work in airplane mode, so nothing here (or anything later while
         // `offlinePlaybackContext` is set) may need the server.
         let offline = try await OfflinePlaybackBuilder.loadPreparedPlayback(
             downloadId: downloadId,
-            startFromBeginning: request.startFromBeginning,
+            startFromBeginning: request.startFromBeginning || startsOver,
             resumePositionOverride: resumePositionOverride,
             // Retry and other in-place reloads pass where playback was.
             keepsOverride: allowNearEndResume,
@@ -635,6 +655,7 @@ extension PlayerViewModel {
         _ prepared: PreparedPlayback, request: LoadRequest, start: VividPlaybackController.PendingStart
     ) {
         let session = prepared.session
+        followEdition(of: prepared, request: request)
         if request.offlineDownloadId == nil, request.cinemaIntro == nil { rememberStreamedVersion(prepared) }
         activePlaybackSessionId = session.sessionId
         autoSkippedIntroKey = nil
@@ -667,6 +688,11 @@ extension PlayerViewModel {
         currentWatchDetail = prepared.watchDetail
         carrySubtitleDelay(to: prepared.watchDetail)
         currentSelectedVersion = prepared.selectedVersion
+        let opened = PlaybackEditions.editionId(of: prepared.selectedVersion, in: prepared.watchDetail.versions)
+        // The server could only play another cut. A Retry of it mustn't use
+        // the position this start had for the one asked for.
+        if let asked = request.edition, let opened, asked != opened { lastLoadRequest?.startIntent = nil }
+        lastLoadRequest?.edition = opened
         activePreparedProtocolV3 = prepared.protocolV3
         // A Prism group never shares an intro: a session that arrives during
         // one loads the group's title over it.
@@ -747,9 +773,13 @@ extension PlayerViewModel {
         resumePosition: Double?,
         allowNearEndResume: Bool
     ) -> PlaybackSessionBridge.StartRequest {
-        PlaybackSessionBridge.StartRequest(
+        let editions = editionMemory.choices(for: seriesProfileID)
+        return PlaybackSessionBridge.StartRequest(
             contentId: request.contentId,
             preferredFileId: request.preferredFileId,
+            edition: request.edition,
+            rememberedEdition: editions.titles[request.contentId],
+            seriesEditions: editions.series,
             preferredAudioTrackIndex: request.preferredAudioTrackIndex,
             trackSourceFileId: request.trackSourceFileId,
             viewingAudioLanguage: viewingAudioLanguage,
@@ -927,7 +957,7 @@ extension PlayerViewModel {
             guard let self, !Task.isCancelled, !self.isDisposed else { return }
             // Silo ignores position 0 in session reports; a forced overwrite
             // would store it and clear the saved resume point.
-            if self.activePlaybackSessionId == sessionID, self.progressIsEligible, resumePosition > 0 {
+            if self.activePlaybackSessionId == sessionID, self.progressIsEligible(at: resumePosition), resumePosition > 0 {
                 await self.syncRenewalProgress(contentId: contentId, position: resumePosition, duration: durationHint)
             }
             // A cancelled task no longer owns the handle. Release it before

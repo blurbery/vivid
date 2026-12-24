@@ -20,7 +20,7 @@ struct MobileMoviePage: View {
     private var model: ItemDetailViewModel { session.model }
     private var isEpisode: Bool { detail.type == "episode" }
     private var effectiveVersion: FileVersion? { session.effectiveMovieVersion(detail) }
-    private var resumePosition: Double? { MobileDetailSession.displayResumePosition(detail.userData) }
+    private var resumePosition: Double? { session.resumePosition(detail) }
 
     private struct ScoreKey: Equatable {
         let contentId: String
@@ -148,7 +148,8 @@ struct MobileMoviePage: View {
             chosenVersionId: session.movieVersionId,
             chosenAudioIndex: session.movieSelection(detail).audio,
             onChooseVersion: { session.chooseMovieVersion($0, detail: detail) },
-            onChooseAudio: { session.chooseMovieAudio($0, detail: detail) }
+            onChooseAudio: { session.chooseMovieAudio($0, detail: detail) },
+            onChooseEdition: { session.chooseMovieEdition($0, detail: detail) }
         )
     }
 
@@ -316,7 +317,8 @@ struct MobileMoviePage: View {
             episodeNumber: detail.episodeNumber, preferredFileId: fileId,
             audioTrackIndex: fileId == nil ? nil : pick.audio,
             subtitleChoice: choice, downloadedSubtitle: download,
-            editionName: fileId == nil ? nil : version.map { PlaybackEditions.displayLabel(for: $0) }
+            editionName: fileId == nil ? nil : version.map { PlaybackEditions.displayLabel(for: $0) },
+            edition: PlaybackEditions.editionId(of: version, in: detail.versions ?? [])
         )
     }
 

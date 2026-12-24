@@ -246,10 +246,10 @@ enum MobileDetailControls {
         )
     }
 
-    static func resumeProgress(for episode: EpisodeListItem?) -> ResumePresentation? {
+    static func resumeProgress(for episode: EpisodeListItem?, position: Double?) -> ResumePresentation? {
         guard let episode else { return nil }
         return ResumePresentation(
-            position: MobileDetailSession.displayResumePosition(episode.userData),
+            position: position,
             duration: episode.userData?.durationSeconds,
             episodeLabel: episodeCode(season: episode.seasonNumber, episode: episode.episodeNumber)
         )

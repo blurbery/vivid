@@ -122,11 +122,12 @@ extension PlaybackSessionBridge {
         }
 
         var finalWrite: PlaybackProgressReportResult = finalProgressAlreadyReported ? .success : .transientFailure
-        if !finalProgressAlreadyReported, position.isFinite, position >= 0 {
-            let report = ProgressReport(position: reportsPosition ? position : 0, isPaused: isPaused)
+        if reportsPosition, !finalProgressAlreadyReported, position.isFinite, position >= 0 {
             do {
-                try await VividAPI.shared.reportPlaybackProgress(sessionId: sid, report: report)
-                finalWrite = reportsPosition ? .success : .deferred
+                try await playbackAPI.reportPlaybackProgress(
+                    sessionId: sid, report: ProgressReport(position: position, isPaused: isPaused))
+                if position > 0 { positionedSiloSessions.insert(sid) }
+                finalWrite = .success
             } catch {
                 finalWrite = Self.isPlaybackSessionMissing(error) ? .missingSession : .transientFailure
                 logger.warning(
@@ -135,9 +136,15 @@ extension PlaybackSessionBridge {
             }
         }
 
+        // One that may not report ends without a position, in the same request:
+        // a report of its own could be lost and the stop still arrive.
+        let withoutPosition = !reportsPosition || !positionedSiloSessions.contains(sid)
+        positionedSiloSessions.remove(sid)
         do {
-            try await VividAPI.shared.stopPlayback(sessionId: sid)
+            try await playbackAPI.stopPlayback(sessionId: sid, withoutPosition: withoutPosition)
+            if !reportsPosition, !finalProgressAlreadyReported { finalWrite = .deferred }
         } catch {
+            if !reportsPosition, Self.isPlaybackSessionMissing(error) { finalWrite = .missingSession }
             // Best effort. The server ends idle sessions on its own, but a
             // missed DELETE holds the slot for longer, so it's logged.
             logger.error(

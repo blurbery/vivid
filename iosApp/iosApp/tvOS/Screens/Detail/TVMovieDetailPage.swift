@@ -50,12 +50,7 @@ struct TVMovieDetailPage: View {
     private var versions: [FileVersion] { detail.versions ?? [] }
 
     private var currentVersion: FileVersion? {
-        DetailVersionSelection.displayVersion(
-            versions: versions,
-            selectedFileId: viewModel.preferredVersionFileId,
-            lastFileId: detail.userData?.resumeFileId,
-            preferredQualityId: PlayerSettings.shared.preferredQuality
-        )
+        TVDetailPlaybackRules.effectiveVersion(of: detail, filePick: viewModel.preferredVersionFileId)
     }
 
     /// The shown version's runtime when the title's cuts differ in length.
@@ -85,9 +80,13 @@ struct TVMovieDetailPage: View {
     }
 
     /// The saved position behind Play's title, its progress label and
-    /// whether it offers Start Over. Play itself resumes from
-    /// `TVDetailPlaybackRules.resumePosition`.
+    /// whether it offers Start Over, when it belongs to the cut shown. Play
+    /// itself resumes from `TVDetailPlaybackRules.resumePosition`.
     private var resumePosition: Double? {
+        guard !TVDetailPlaybackRules.startsOver(
+            currentVersion, contentId: detail.contentId, seriesId: detail.type == "episode" ? detail.seriesId : nil,
+            versions: versions, userData: detail.userData
+        ) else { return nil }
         guard let position = detail.userData?.positionSeconds, position > 30 else { return nil }
         if let duration = detail.userData?.durationSeconds, duration > 0, position >= duration - 5 { return nil }
         return position

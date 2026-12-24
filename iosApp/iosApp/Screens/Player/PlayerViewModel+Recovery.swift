@@ -442,7 +442,7 @@ extension PlayerViewModel {
     /// zero-position request must wait until this player owns reporting.
     func recoveryReportPosition(_ position: Double) -> Double? {
         guard !suppressHandoffProgress else { return nil }
-        return progressIsEligible && position.isFinite ? max(0, position) : 0
+        return progressIsEligible(at: position) && position.isFinite ? max(0, position) : 0
     }
 
     /// The body of a same-route reload, run inside its task. Throws
@@ -996,9 +996,9 @@ extension PlayerViewModel {
         case .playing, .paused, .seeking, .loading: break
         }
         return activePlaybackSessionId == refusal.sessionID && plan.plan.sessionId == refusal.sessionID &&
-            plan.plan.effectiveMediaFileId == refusal.limit.fileId &&
+            (refusal.limit.map { plan.plan.effectiveMediaFileId == $0.fileId } ?? true) &&
             plan.playbackAttemptId == refusal.stamp.playback && plan.planAttemptId == refusal.stamp.plan &&
-            plan.planAttemptKey == refusal.stamp.key && refusal.limit.allows(contentId: detail.contentId, version: version) &&
+            plan.planAttemptKey == refusal.stamp.key && refusal.limit?.allows(contentId: detail.contentId, version: version) != false &&
             activeVividLoadEpoch == epoch && startedVividLoadEpoch == epoch &&
             vividPlaybackController.activeLoadEpoch == epoch && error == nil &&
             !hasReachedEndOfFile && pendingUnexpectedEndEpoch == nil

@@ -81,7 +81,7 @@ struct MobileSeasonPage: View {
 
     private var playTitle: String {
         guard let episode = nextUpEpisode else { return String(localized: "Play") }
-        if MobileDetailSession.displayResumePosition(episode.userData) != nil {
+        if session.resumePosition(episode) != nil {
             return String(localized: "Resume E\(String(episode.episodeNumber))")
         }
         return String(localized: "Play E\(String(episode.episodeNumber))")
@@ -95,7 +95,7 @@ struct MobileSeasonPage: View {
                     title: playTitle,
                     action: playTapped,
                     fullWidth: true,
-                    resumeProgress: MobileDetailControls.resumeProgress(for: nextUpEpisode),
+                    resumeProgress: MobileDetailControls.resumeProgress(for: nextUpEpisode, position: session.resumePosition(nextUpEpisode)),
                     startOver: startOverAction,
                     queueEntry: session.queueAction(for: nextUpEpisode, in: detail)
                 )
@@ -126,7 +126,8 @@ struct MobileSeasonPage: View {
                 chosenVersionId: session.nextUpVersionId,
                 chosenAudioIndex: session.episodeSelection(nextUpEpisode, isSeries: false)?.audio,
                 onChooseVersion: { session.chooseNextUpVersion($0) },
-                onChooseAudio: { session.chooseNextUpAudio($0) }
+                onChooseAudio: { session.chooseNextUpAudio($0) },
+                onChooseEdition: { session.chooseNextUpEdition($0) }
             )
         }
     }
@@ -189,7 +190,7 @@ struct MobileSeasonPage: View {
     /// Start Over in Play's long-press menu and in More, when the next
     /// episode is part-way.
     private var startOverAction: (() -> Void)? {
-        guard let episode = nextUpEpisode, MobileDetailSession.displayResumePosition(episode.userData) != nil else { return nil }
+        guard let episode = nextUpEpisode, session.resumePosition(episode) != nil else { return nil }
         return { play(episode, fromBeginning: true) }
     }
 

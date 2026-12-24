@@ -780,10 +780,15 @@ Do not widen an advertised capability based only on a package upgrade or a succe
 [DownloadedCopies](../../iosApp/iosApp/Downloads/DownloadedCopies.swift) decides, for iPhone and iPad, whether a downloaded copy can play in place of a stream.
 A title page's Play and its error panel, Home's Play, the Resume widget, Siri and `vivid://play` links all use it.
 A copy counts only when it is finished, its video and manifest are still on the device, its movie or episode ID is exactly the one asked for, and it belongs to the server and profile in use.
-A title page's own Play uses its copy whichever edition is picked there, as it always has, and asks first while the server answers.
-The starts that move to a copy by themselves, from Home, the widget, Siri and links, never play another edition than the one that would stream: the version last streamed since Vivid opened, or that a failed start had already chosen, else the one a part-watched title was last played on, when Vivid has read the title's details.
+A title page's own Play uses its copy only when it's of the edition picked there, and asks first while the server answers; otherwise it streams the picked edition.
+A copy whose edition can't be told is used only while the server is away.
+With the server away the page opens on an edition that has a copy, keeping the usual one when it does.
+A copy starts from the beginning when the position it would resume from was made on another edition.
+An offline viewing still waiting to sync resumes at its own place when its edition is picked, whether the page then plays the copy or streams.
+The starts that move to a copy by themselves, from Home, the widget, Siri and links, never play another edition than the one that would stream: the version last streamed since Vivid opened, or that a failed start had already chosen, else the edition holding the saved position, else the one a part-watched title was last played on, when Vivid has read the title's details.
+An edition closed before its own position is reported, while another held the position, doesn't count as streamed.
 An offline viewing of the copy still waiting to sync comes before all of these, so the copy plays.
-Known limit: after a relaunch the edition last streamed isn't known on Emby and Jellyfin, which don't name it, so the copy plays as for any other title.
+Known limit: Emby and Jellyfin don't name the edition last streamed, so after a relaunch it's known only when the title's details have been read and Vivid on this device last reported its position; otherwise the copy plays as for any other title.
 A downloaded file the server no longer lists goes by the edition saved with the download.
 Without one it plays only when the title has a single edition, as the server may have replaced the file.
 Emby and Jellyfin downloads save their edition from this version on; Silo's download manifest names none.

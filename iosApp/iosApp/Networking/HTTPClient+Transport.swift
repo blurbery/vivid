@@ -47,7 +47,12 @@ extension HTTPClient {
             throw HTTPError.network(underlying: error)
         }
         try ensureRequestDispatchAllowed(expectedRevision: dispatchRevision)
-        guard usesV2 else { return try await transport(request) }
+        guard usesV2 else {
+            if request.httpMethod == "DELETE", request.httpBody != nil, legacyPath.hasPrefix("/api/v1/playback/") {
+                return try await performV1Stop(request, transport: transport)
+            }
+            return try await transport(request)
+        }
         return try await performSiloV2(
             original: request, url: url, legacyPath: legacyPath, timeout: timeout,
             dispatchRevision: dispatchRevision, reportReachability: reportReachability, transport: transport

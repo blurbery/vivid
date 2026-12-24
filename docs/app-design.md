@@ -688,6 +688,7 @@ Every mobile download sheet works the same way on Silo, Emby and Jellyfin: Choos
 Download Options for a movie or a single episode (on an episode page, Download → Download This Episode) has Choose Version on its own page with the edition, version and included media, and a Quality menu with the size per hour.
 With Version on Auto and Quality on Original, Emby and Jellyfin download the file shown in the preview and use its size for the storage warning.
 On Silo, Auto leaves the file choice to the server.
+For a title with more than one edition, Version starts on the file the page shows instead of Auto, so the copy is of the edition Play offers.
 For a smaller copy, the Audio row under Included Media names the language Vivid asks an Emby or Jellyfin server for, such as "English · Prepared by the server", using [the choice the download itself makes](playback/architecture.md#downloads-and-external-playback).
 It reads just "Prepared by the server" on Silo and for Emby's conversion jobs, where the server chooses the track, and when the file doesn't say the track's language.
 The series download sheet and Choose Episodes have the same two controls.
@@ -900,7 +901,20 @@ This does not establish complete converted-download or offline-playback coverage
 
 Series details expose Episode, Season and Series watched actions in that order. iOS uses the Watched menu; tvOS places them in the three-dot More menu.
 
-When a title has more than one edition (Theatrical, Extended, Director's Cut and so on), the Version menu lists the files under each edition (under the overview on iPhone and narrow iPad, beside Play on full-width iPad, in More on Apple TV), and the hero adds the shown edition to its facts, after the runtime.
+When a title has more than one edition (Theatrical, Extended, Director's Cut and so on), the hero adds the shown edition to its facts, after the runtime, and the playback selectors let you choose one.
+On iPhone, the iPhone Duo and narrow iPad windows, the selector tiles under the overview name the edition.
+Where the row gives each of four tiles at least 100 points, as both of the Duo's screens do, Edition is a tile of its own in front of Version, Audio and Subtitles, with the same icon-over-value layout.
+That least width grows by half as much as the text does, so with larger text the Duo's outer screen changes to the shared tile while its inner screen keeps four.
+Elsewhere, as on other iPhones, the first tile holds both: the edition's name in bold where the other tiles have their icon, over the version's short label.
+Its menu lists the editions, each with its running time and a tick on the current one, then Version as a submenu.
+Either way Version lists Auto and only the chosen edition's files, and choosing an edition plays the file Auto picks inside it.
+An edition's name stays on one line, up to 15% smaller if that makes it fit; a longer one takes two lines, up to a quarter smaller, and only then is cut short.
+The three or four tiles always share one height, so a two-line name makes the whole row taller.
+The full name is always in the menu and is what VoiceOver reads.
+A title with one edition keeps the Version, Audio and Subtitles tiles as they were.
+On a full-width iPad the Version circle beside Play lists the files under each edition, and on Apple TV the Version menu in More does.
+The page opens on the edition picked before, then the one in progress, then Standard, then Theatrical, then the server's first; see [playback](playback/README.md) for the full order.
+Play, its progress and Start Over follow the edition shown: they offer Resume only on the edition the saved position was made on, or on every edition when that isn't known.
 Series and season pages show the next-up episode's edition.
 Compact series pages put it after the year and season count.
 Season pages put it before the episode count and genres on iPhone, narrow iPad and Apple TV.

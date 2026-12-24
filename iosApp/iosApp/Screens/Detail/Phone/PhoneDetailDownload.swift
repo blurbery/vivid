@@ -47,13 +47,13 @@ struct MobileDetailDownloadControl: View {
                 episodes: model.episodes,
                 episodesBySeason: model.episodesBySeason,
                 episodeVersions: detail.versions ?? [],
-                selectedVersionFileId: session.movieVersionId
+                selectedVersionFileId: session.downloadVersionId(detail)
             )
         case "movie", "episode":
             DownloadActionButton(
                 detail: detail,
                 versions: detail.versions ?? [],
-                selectedVersionFileId: session.movieVersionId,
+                selectedVersionFileId: session.downloadVersionId(detail),
                 showOptions: $showsOptions
             )
         default:

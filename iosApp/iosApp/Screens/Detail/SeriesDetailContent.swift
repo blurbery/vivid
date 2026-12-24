@@ -173,7 +173,8 @@ struct MobileSeriesPage: View {
                     chosenVersionId: session.nextUpVersionId,
                     chosenAudioIndex: session.episodeSelection(nextUpEpisode, isSeries: true)?.audio,
                     onChooseVersion: { session.chooseNextUpVersion($0) },
-                    onChooseAudio: { session.chooseNextUpAudio($0) }
+                    onChooseAudio: { session.chooseNextUpAudio($0) },
+                    onChooseEdition: { session.chooseNextUpEdition($0) }
                 )
                 .opacity(isLoading ? 0 : 1)
                 .allowsHitTesting(!isLoading)
@@ -191,7 +192,7 @@ struct MobileSeriesPage: View {
         guard let episode = nextUpEpisode else { return String(localized: "Play") }
         let season = String(episode.seasonNumber)
         let number = String(episode.episodeNumber)
-        if MobileDetailSession.displayResumePosition(episode.userData) != nil {
+        if session.resumePosition(episode) != nil {
             return String(localized: "Resume S\(season)·E\(number)")
         }
         return String(localized: "Play S\(season)·E\(number)")
@@ -205,7 +206,7 @@ struct MobileSeriesPage: View {
                     title: playTitle,
                     action: playTapped,
                     fullWidth: true,
-                    resumeProgress: MobileDetailControls.resumeProgress(for: nextUpEpisode),
+                    resumeProgress: MobileDetailControls.resumeProgress(for: nextUpEpisode, position: session.resumePosition(nextUpEpisode)),
                     startOver: startOverAction,
                     shuffle: shuffleSeries,
                     queueEntry: session.queueAction(for: nextUpEpisode, in: detail)
@@ -321,7 +322,7 @@ struct MobileSeriesPage: View {
     /// Start Over in Play's long-press menu and in More, when the next
     /// episode is part-way.
     private var startOverAction: (() -> Void)? {
-        guard let episode = nextUpEpisode, MobileDetailSession.displayResumePosition(episode.userData) != nil else { return nil }
+        guard let episode = nextUpEpisode, session.resumePosition(episode) != nil else { return nil }
         return { play(episode, fromBeginning: true) }
     }
 

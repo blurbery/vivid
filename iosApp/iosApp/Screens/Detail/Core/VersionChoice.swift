@@ -158,6 +158,13 @@ enum PlaybackEditions {
         }
     }
 
+    /// The ID of a version's cut, for a start or a queued title to keep.
+    /// Nil when the title has only one.
+    static func editionId(of version: FileVersion?, in versions: [FileVersion]) -> String? {
+        guard editions(from: versions).count > 1 else { return nil }
+        return edition(owning: version?.fileId, in: versions)?.id
+    }
+
     /// The ID of the edition a download's saved details name, or nil when
     /// they name none.
     static func savedEdition(key: String?, label: String?) -> String? {
