@@ -670,6 +670,8 @@ extension TVItemDetailView {
     /// A list read again can name another cut, so another file is shown.
     /// Track picks made on the one before go with it.
     private func nextUpListedDidChange(from previous: LeafItemUserData?) {
+        // Details without files say nothing about a pick from the watch cache.
+        guard nextUp.detail?.versions?.isEmpty == false else { return }
         reconcileNextUpPicks(previousFile: TVDetailPlaybackRules.effectiveVersion(
             of: nextUp.detail, filePick: viewModel.preferredNextUpFileId, listed: previous
         )?.fileId)
