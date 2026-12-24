@@ -267,6 +267,20 @@ struct HomeView: View {
         !shownRows.isEmpty || !slides.isEmpty
     }
 
+    /// Home has its answer and nothing to show, so nothing on it can take
+    /// focus. Never true while rows are still on their way, or a normal
+    /// launch would land on the top bar instead of on Home.
+    private var isSettledEmpty: Bool {
+        // Checked first, so a Home with rows doesn't observe the rest.
+        guard !showsContent else { return false }
+        return tvEmptyHomeIsSettled(
+            hasAnswer: model.hasSettled,
+            isLoading: model.isLoading,
+            hasError: model.error != nil,
+            awaitsSavedRows: layout.awaitsSmartRows
+        )
+    }
+
     private var content: some View {
         TVHomeDiscoveryFeed(
             sections: trialRows,
@@ -293,6 +307,12 @@ struct HomeView: View {
     private var platformBody: some View {
         stateView
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background {
+                Color.clear
+                    .allowsHitTesting(false)
+                    .preference(key: TVHomeTopMenuAvailabilityKey.self, value: isSettledEmpty)
+                    .preference(key: TVHomeIsEmptyKey.self, value: isSettledEmpty)
+            }
             .onDisappear {
                 isOnScreen = false
                 if hiddenSince == nil { hiddenSince = Date() }

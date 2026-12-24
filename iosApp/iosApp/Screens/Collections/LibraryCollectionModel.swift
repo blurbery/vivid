@@ -19,6 +19,8 @@ extension LibraryCollectionDetailView {
         private(set) var isLoading = false
         private(set) var error: ErrorState?
         private(set) var hasMore = true
+        /// A later page failed, so Apple TV's grid waits for Try Again.
+        private(set) var loadMoreFailed = false
         /// Only set when the server's total is exact.
         private(set) var total: Int?
 
@@ -127,6 +129,7 @@ extension LibraryCollectionDetailView {
                 while true {
                     let page = try await fetchPage(shown.source, nextOffset, Self.pageSize, snapshot)
                     guard current == generation, shown.account == account() else { return }
+                    loadMoreFailed = false
                     let fresh = LibraryCollectionDetailView.withoutRepeats(page.items, after: items)
                     items += fresh
                     total = page.totalExact == false ? nil : page.total
@@ -142,6 +145,7 @@ extension LibraryCollectionDetailView {
             } catch {
                 guard current == generation else { return }
                 requestFailed(error, source: shown.source, owner: shown.account)
+                if !items.isEmpty, !ItemDetailViewModel.isCancellation(error) { loadMoreFailed = true }
             }
         }
 
@@ -168,9 +172,11 @@ extension LibraryCollectionDetailView {
             hasMore = page.hasMore ?? false
             nextOffset = page.items.count
             snapshot = page.snapshot
+            loadMoreFailed = false
         }
 
         private func clear() {
+            loadMoreFailed = false
             items = []
             total = nil
             hasMore = true

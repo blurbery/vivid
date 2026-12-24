@@ -218,6 +218,7 @@ struct JellyfinConnection: Sendable {
         components.queryItems = query.isEmpty
             ? nil
             : query.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) }
+        components.escapePlusSigns()
         guard let url = components.url else { throw JellyfinError.invalidURL }
         return url
     }
@@ -456,7 +457,7 @@ struct JellyfinConnection: Sendable {
               let path = ServerAssetPath.relative(url, base: base),
               let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
         else { throw JellyfinError.invalidURL }
-        let query = Dictionary((components.queryItems ?? []).map { ($0.name, $0.value ?? "") }) { _, last in last }
+        let query = Dictionary((components.serverQueryItems ?? []).map { ($0.name, $0.value ?? "") }) { _, last in last }
         return try await data("GET", path, query: query)
     }
 

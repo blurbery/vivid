@@ -101,7 +101,7 @@ final class MobilePlayerControlParityTests: XCTestCase {
         XCTAssertEqual(SubtitleDelayText.label(-300), "-300 ms")
     }
 
-    func testSteppingTheDelaySavesTheNormalSubtitleDelay() throws {
+    func testSteppingTheDelayMovesTheNormalSubtitleDelay() throws {
         let model = try PlayerPolishFixture.make(in: self).model
         model.settings.setSubtitleSyncMs(0)
         XCTAssertEqual(model.subtitleDelayMs, 0)

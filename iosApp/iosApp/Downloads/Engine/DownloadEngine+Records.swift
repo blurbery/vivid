@@ -115,7 +115,13 @@ struct DownloadRecord: Codable, Identifiable, Hashable, Sendable {
     /// The edition the saved manifest names, as `PlaybackEditions` groups it.
     /// Nil when it names none.
     var edition: String? = nil
+    /// The copy's own length in seconds, from the saved manifest, or 0 when
+    /// that gives none. Nil until the manifest has been read for it.
+    var duration: Double? = nil
     var registeredAt: Date
+    /// When the server last replaced the file under this download. Nil when it
+    /// never has, or did before this was saved.
+    var replacedAt: Date? = nil
     var downloadedAt: Date? = nil
     /// A token, an `HTTP <status>` text or an error description. Never sent.
     var lastError: String? = nil
@@ -152,7 +158,20 @@ struct DownloadRecord: Codable, Identifiable, Hashable, Sendable {
         retryCount = 0
     }
 
-    /// Follows the server's row, apart from a failed one. A reopened download
+    /// The `lastError` of a finished download whose video is gone.
+    static let missingMedia = "media_missing"
+
+    /// The video is gone from the device, so the download failed and Retry
+    /// fetches it again. The rest of the record and its other files stay.
+    mutating func mediaWentMissing() {
+        mediaFilename = nil
+        subtitlesChecked = nil
+        bytesDownloaded = 0
+        localStatus = .failed
+        lastError = Self.missingMedia
+    }
+
+    /// Follows the server's row. A reopened download
     /// never starts by itself: it shows what the server says, and waits for
     /// Retry once the file is ready.
     mutating func follow(serverStatus status: String) {
@@ -171,17 +190,22 @@ struct DownloadRecord: Codable, Identifiable, Hashable, Sendable {
             // or is refused and the server is asked why. Failing it now would
             // offer Retry beside it.
             if localStatus == .completed || (taskIdentifier == nil && (localStatus.isActive || reopened)) { markRevoked() }
+        case "failed":
+            // One whose video is gone keeps that reason until Retry.
+            guard localStatus != .completed, lastError != Self.missingMedia else { return }
+            localStatus = .failed
+            lastError = "server_failed"
         default:
             break
         }
     }
 
-    /// The server has a newer revision. A reopened download still waits for
-    /// Retry.
+    /// The server has a newer revision. A reopened download, or one whose
+    /// video is gone, still waits for Retry.
     mutating func startOver(as status: LocalDownloadStatus) {
-        let waits = lastError == Self.uncheckedConflict
+        let waits = lastError == Self.uncheckedConflict || lastError == Self.missingMedia
         localStatus = waits ? .failed : status
-        lastError = waits ? Self.uncheckedConflict : nil
+        if !waits { lastError = nil }
     }
 
     /// The system no longer has this download's transfer.
@@ -382,6 +406,30 @@ struct DownloadStoreFile: Codable, Sendable {
         record.lastError = nil
         records[id] = record
         return true
+    }
+
+    /// Every finished download's video, by download id.
+    var savedVideos: [String: String] {
+        records.filter(\.value.isPlayableOffline).compactMapValues(\.mediaFilename)
+    }
+
+    /// The state with these videos' downloads failed, or nil when nothing
+    /// changes. Each must still be the record's video and still be gone.
+    func markingMissingMedia(_ videos: [String: String],
+                             stillMissing: ([String: String]) -> [String: String]) -> DownloadStoreFile? {
+        let saved = savedVideos
+        let current = videos.filter { saved[$0.key] == $0.value }
+        guard !current.isEmpty else { return nil }
+        let gone = stillMissing(current)
+        guard !gone.isEmpty else { return nil }
+        var state = self
+        for id in gone.keys {
+            state.records[id]?.mediaWentMissing()
+            // Retry fetches only the subtitle files without a saved name.
+            let subtitles = records[id]?.subtitleFilenames ?? [:]
+            state.records[id]?.subtitleFilenames = subtitles.filter { stillMissing([id: $0.value]).isEmpty }
+        }
+        return state
     }
 
     enum CodingKeys: String, CodingKey {

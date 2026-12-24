@@ -10,6 +10,7 @@ struct AsyncImageView: View {
     var onImageLoaded: (() -> Void)? = nil
     var cacheScope: String? = nil
     var softening: Float? = nil
+    var keepsLastCopy = false
 
     var body: some View {
         CachedAsyncImage(
@@ -20,7 +21,8 @@ struct AsyncImageView: View {
             placeholderStyle: placeholderStyle,
             onImageLoaded: onImageLoaded,
             cacheScope: cacheScope,
-            softening: softening
+            softening: softening,
+            keepsLastCopy: keepsLastCopy
         )
     }
 }

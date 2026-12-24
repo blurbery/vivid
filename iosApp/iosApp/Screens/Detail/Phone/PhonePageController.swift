@@ -168,7 +168,16 @@ struct MobileDetailPage: View {
             leadingSystemName: control?.systemName,
             leadingAccessibilityLabel: control?.label,
             onLeadingTap: control?.action ?? {}
-        )
+        ) {
+            // Only once the page has its details. The close or back control
+            // keeps its place either way.
+            if let detail = session.model.detail, MobileDetailDownloadControl.offers(type: detail.type) {
+                MobileDetailDownloadControl(detail: detail, session: session)
+                    // The page's tint, which the download sheets take from
+                    // the control that opens them.
+                    .tint(.white)
+            }
+        }
     }
 
     /// Close on the cover's first page, Back on pages pushed inside it.
@@ -244,11 +253,6 @@ enum MobileDetailControls {
             duration: episode.userData?.durationSeconds,
             episodeLabel: episodeCode(season: episode.seasonNumber, episode: episode.episodeNumber)
         )
-    }
-
-    /// The stopped-at time for the resume alert.
-    static func stoppedAt(_ position: Double?) -> String {
-        position.map(PlayerTimeFormatter.formatHMS) ?? "0:00"
     }
 }
 

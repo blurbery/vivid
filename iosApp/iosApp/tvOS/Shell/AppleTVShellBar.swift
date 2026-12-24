@@ -288,8 +288,8 @@ extension TVMainTabView {
     /// Search, the root tabs and the profile avatar in a notch hanging from
     /// the top edge. Off focus it closes to Search, the selected tab and
     /// the avatar; with focus the other tabs come back as symbols. It only
-    /// takes focus when the shell hands it over, or while Home's
-    /// spotlight leaves it reachable.
+    /// takes focus when the shell hands it over, or while Home leaves it
+    /// reachable, from its spotlight or because it has nothing to show.
     struct TopBar: View {
         let roots: [Root]
         let profile: UserProfile?

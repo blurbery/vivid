@@ -573,7 +573,7 @@ extension PlayerViewModel {
         // count, as `startNextUpCountdownIfNeeded` leaves it.
         if videoEnded, wasShowingBeforeEnd, settings.autoPlayNextEpisode,
            nextUpEpisode != nil, !missingEpisodeStopsNextUpAutoplay,
-           !nextUpAutoplayCancelled, !sleepTimer.stopsAtEndOfItem,
+           !nextUpAutoplayCancelled, !sleepTimerStopsAtEndOfItem,
            !playbackHoldDefersNextUpAutoplay {
             playNextEpisode(startOrigin: .automatic)
             return
@@ -620,7 +620,7 @@ extension PlayerViewModel {
         guard showNextUpScreen,
               !isNextUpTransitioning,
               settings.autoPlayNextEpisode,
-              !sleepTimer.stopsAtEndOfItem,
+              !sleepTimerStopsAtEndOfItem,
               nextUpEpisode != nil,
               !missingEpisodeStopsNextUpAutoplay,
               !nextUpAutoplayCancelled else {
@@ -682,7 +682,7 @@ extension PlayerViewModel {
               !nextUpScreenVideoEnded,
               nextUpPresentationSource != .credits,
               settings.autoPlayNextEpisode,
-              !sleepTimer.stopsAtEndOfItem,
+              !sleepTimerStopsAtEndOfItem,
               nextUpEpisode != nil,
               !missingEpisodeStopsNextUpAutoplay,
               !nextUpAutoplayCancelled,
@@ -821,9 +821,23 @@ extension PlayerViewModel {
 
     /// The viewer's Play Now (the Next Up button, or Play/Pause on the Siri
     /// Remote while Next Up shows). An explicit action, stamped here as it
-    /// happens, so it plays on through a playback hold and ends it.
+    /// happens, so it plays on through a playback hold and ends it. After a
+    /// failed start, with nothing else to offer, it is Try Again.
     func playNextEpisodeNow() {
+        if canTryNextEpisodeAgain {
+            retry()
+            return
+        }
         playNextEpisode(startOrigin: .viewer(VividPlaybackHold.shared.viewerStamp()))
+    }
+
+    /// The next episode failed to start and Next Up has no other to offer (a
+    /// shuffle offers the one after it). That episode is already the last
+    /// load, and never played, so `retry()` repeats it as it was asked for:
+    /// from its own saved place, not the clock of the episode before it.
+    var canTryNextEpisodeAgain: Bool {
+        showNextUpScreen && !isNextUpTransitioning && nextUpStartError != nil
+            && nextUpEpisode == nil && lastLoadRequest != nil && loadScope == playbackQueue.scopeID
     }
 
     /// Leaves the current item for the one Next Up shows. `startOrigin` is
@@ -879,7 +893,9 @@ extension PlayerViewModel {
         }
         // End of Episode was about the episode being left. Autoplay can't
         // get here while it's on, so this is the viewer pressing Play Now.
-        sleepTimer.itemEnded()
+        // An episode count goes down here unless the episode's own end
+        // already did it.
+        sleepTimerItemEnded()
         // The viewer's Play Now that does load the next title ends a hold
         // now, so the title is announced to a Prism group as playing.
         VividPlaybackHold.shared.acceptViewerStart(startOrigin)

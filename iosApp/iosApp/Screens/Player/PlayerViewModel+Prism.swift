@@ -179,6 +179,10 @@ extension PlayerViewModel: PrismPlaybackTarget {
         }
         if !sameItem {
             applyArtworkURLHints(posterURL: nil, backdropURL: nil)
+            // The group moving on finishes one of the sleep timer's episodes.
+            // On its last one the group's move leaves the timer alone, as it
+            // does End of Episode.
+            if sleepTimer.remainingEpisodes > 1 { sleepTimerItemEnded() }
         }
         beginFreshLoad(
             request: request,

@@ -12,6 +12,8 @@ struct TVSeriesEpisodeShelf: View {
     let seasons: [Season]
     /// Loaded episode pages by season number, spoilers already covered.
     let pages: [Int: [EpisodeListItem]]
+    /// The season whose episodes couldn't be read.
+    let failedSeasonNumber: Int?
     let selectedSeason: Season?
     /// Stands in for a season that has no poster of its own.
     let seriesPosterUrl: String?
@@ -28,6 +30,10 @@ struct TVSeriesEpisodeShelf: View {
     let isActionRowFocused: Bool
     let favoriteStates: [String: Bool]
     let onSelectSeason: (Season) -> Void
+    /// Set when the season list couldn't be read, to ask for it again.
+    let onRetrySeasons: (() -> Void)?
+    /// Try Again or Load Season has taken focus.
+    let onRetryFocused: () -> Void
     let onPlayEpisode: (String) -> Void
     let onSetWatched: (String, Bool) async -> Bool
     let onSetFavorite: (String, Bool) async -> Bool
@@ -48,6 +54,7 @@ struct TVSeriesEpisodeShelf: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var selectorFocused: Bool
+    @FocusState private var retryFocused: Bool
     @FocusState private var focusedEpisodeId: String?
 
     @State private var browseSeasonId: String?
@@ -60,6 +67,9 @@ struct TVSeriesEpisodeShelf: View {
     @State private var pendingSeasonJump: Int?
     @State private var pendingEpisodeJump: String?
     @State private var isSeeded = false
+    /// Set by a failure and kept until a season is picked, so the row
+    /// doesn't move under the episodes that take the message's place.
+    @State private var hidesUnfetchedSeasons = false
     @State private var dwellTask: Task<Void, Never>?
     /// The season stepped to on the selector, shown before it loads.
     @State private var stepSeasonId: String?
@@ -74,6 +84,19 @@ struct TVSeriesEpisodeShelf: View {
     private var targetSeason: Season? {
         guard let playTarget else { return nil }
         return seasons.first { $0.seasonNumber == playTarget.seasonNumber }
+    }
+
+    /// The failed season, while it has no episodes to show.
+    private var failedSeason: Int? {
+        failedSeasonNumber.flatMap { pages[$0] == nil ? $0 : nil }
+    }
+
+    /// Whether a season without episodes has a place in the row: the failed
+    /// one, or with no failure showing, one that hasn't been fetched yet.
+    /// The selector reaches the others.
+    private func hasLoadSlot(_ season: Season) -> Bool {
+        season.seasonNumber == failedSeason || (failedSeason == nil && !hidesUnfetchedSeasons)
+            || focusedEpisodeId == Self.loadFocusID(season)
     }
 
     private var shownEpisodeIds: [String] {
@@ -99,10 +122,19 @@ struct TVSeriesEpisodeShelf: View {
                 prepareEntry(proxy)
             }
             .onChange(of: seasons.map(\.contentId)) { _, _ in
+                if retryFocused { leaveRetry() }
                 prepareEntry(proxy)
+            }
+            .onChange(of: retryFocused) { _, focused in
+                if focused { onRetryFocused() } else { leaveRetry() }
             }
             .onChange(of: shownEpisodeIds, initial: true) { _, _ in
                 episodesChanged(proxy)
+            }
+            .onChange(of: failedSeason, initial: true) { _, failed in
+                guard failed != nil else { return }
+                hidesUnfetchedSeasons = true
+                jumpWhenReady(proxy)
             }
             .onChange(of: selectorFocused) { _, focused in
                 selectorFocusChanged(focused, proxy: proxy)
@@ -219,7 +251,21 @@ struct TVSeriesEpisodeShelf: View {
             } message: {
                 Text("Please try again.")
             }
+        } else if let onRetrySeasons {
+            // Stays while the list loads, so focus stays with it.
+            VStack(alignment: .leading, spacing: 20) {
+                TVEpisodesFailedMessage()
+                Button("Try Again", action: onRetrySeasons)
+                    .focused($retryFocused)
+            }
         }
+    }
+
+    /// The selector takes Try Again's place once the seasons arrive, and its
+    /// focus with it.
+    private func leaveRetry() {
+        guard !seasons.isEmpty else { return }
+        selectorFocused = true
     }
 
     /// A season name as wide as any with the same number of digits, so
@@ -319,15 +365,8 @@ struct TVSeriesEpisodeShelf: View {
                             )
                             .id(episode.contentId)
                         }
-                    } else {
-                        Button {
-                            pendingSeasonJump = season.seasonNumber
-                            onSelectSeason(season)
-                        } label: {
-                            Text("Load Season \(String(season.seasonNumber))")
-                        }
-                        .focused($focusedEpisodeId, equals: Self.loadFocusID(season))
-                        .frame(width: 400, height: 225)
+                    } else if hasLoadSlot(season) {
+                        loadSlot(season)
                     }
                 }
             }
@@ -349,6 +388,25 @@ struct TVSeriesEpisodeShelf: View {
             guard let seasonId, !isActionRowFocused, !isEnteringFromHero, !selectorFocused else { return }
             scrollSeasonId = seasonId
         }
+    }
+
+    /// Load Season for a season not fetched yet, or the message and Try
+    /// Again for one that failed. It is one button either way, so focus stays
+    /// on it when a load fails, and it fills one card's slot.
+    private func loadSlot(_ season: Season) -> some View {
+        let hasFailed = season.seasonNumber == failedSeason
+        return VStack(alignment: .leading, spacing: 20) {
+            if hasFailed { TVEpisodesFailedMessage() }
+            Button {
+                pendingSeasonJump = season.seasonNumber
+                onSelectSeason(season)
+            } label: {
+                hasFailed ? Text("Try Again") : Text("Load Season \(String(season.seasonNumber))")
+            }
+            .focused($focusedEpisodeId, equals: Self.loadFocusID(season))
+        }
+        .frame(width: 400, height: 225, alignment: hasFailed ? .topLeading : .center)
+        .id(Self.loadFocusID(season))
     }
 
     private func episode(_ id: String) -> EpisodeListItem? {
@@ -373,6 +431,7 @@ struct TVSeriesEpisodeShelf: View {
     }
 
     private func episodesChanged(_ proxy: ScrollViewProxy) {
+        leaveLoadButton(focusedEpisodeId)
         if isEnteringFromHero, playTarget != nil {
             prepareEntry(proxy)
             return
@@ -390,9 +449,18 @@ struct TVSeriesEpisodeShelf: View {
         jumpWhenReady(proxy)
     }
 
-    /// Scrolls to a pending season (and episode) once its page is loaded.
+    /// Scrolls to a pending season (and episode) once its page is loaded, or
+    /// to its message when it failed.
     private func jumpWhenReady(_ proxy: ScrollViewProxy) {
-        guard let seasonNumber = pendingSeasonJump, let page = pages[seasonNumber] else { return }
+        guard let seasonNumber = pendingSeasonJump else { return }
+        guard let page = pages[seasonNumber] else {
+            if seasonNumber == failedSeason, let season = seasons.first(where: { $0.seasonNumber == seasonNumber }) {
+                withAnimation(reduceMotion ? nil : .default) {
+                    proxy.scrollTo(Self.loadFocusID(season), anchor: .leading)
+                }
+            }
+            return
+        }
         let targetId: String
         if let episodeId = pendingEpisodeJump {
             guard page.contains(where: { $0.contentId == episodeId }) else { return }
@@ -413,6 +481,7 @@ struct TVSeriesEpisodeShelf: View {
 
     private func selectPill(_ season: Season, proxy: ScrollViewProxy) {
         isEnteringFromHero = false
+        hidesUnfetchedSeasons = false
         browseSeasonId = season.contentId
         pendingEpisodeJump = nil
         pendingSeasonJump = season.seasonNumber
@@ -424,18 +493,38 @@ struct TVSeriesEpisodeShelf: View {
 
     // MARK: Episode focus and scroll season
 
-    /// What the row's focus state holds while a season's Load button has
-    /// focus, so the shown season follows it like an episode.
+    /// What the row's focus state holds while a season's Load Season or Try
+    /// Again has focus, so the shown season follows it like an episode.
     private static func loadFocusID(_ season: Season) -> String {
         "load-season:\(season.contentId)"
     }
 
+    /// The season's first episode takes its Load button's place once it has
+    /// loaded, and its focus with it. An empty season has none, so the season
+    /// selector takes it.
+    private func leaveLoadButton(_ focusId: String?) {
+        guard let focusId, let season = seasons.first(where: { Self.loadFocusID($0) == focusId }),
+              let page = pages[season.seasonNumber] else { return }
+        if let first = page.first {
+            focusedEpisodeId = first.contentId
+        } else {
+            selectorFocused = true
+        }
+    }
+
     private func episodeFocusChanged(from oldId: String?, to newId: String?) {
-        guard let newId else { return }
+        guard let newId else {
+            leaveLoadButton(oldId)
+            return
+        }
         if let unloaded = seasons.first(where: { Self.loadFocusID($0) == newId }) {
             // A season that hasn't loaded: show it without selecting it,
             // which is what pressing the button does. Focus has arrived in
             // the row, so entry from the hero is over, as for an episode.
+            onRetryFocused()
+            // The row stays put under the button, so its first episode
+            // arrives where focus is.
+            isSeeded = true
             isEnteringFromHero = false
             pendingSeasonJump = nil
             pendingEpisodeJump = nil
@@ -481,6 +570,7 @@ struct TVSeriesEpisodeShelf: View {
                     focusedCentre = (season, CGFloat(slot + index) * Self.slotWidth + Self.cardCentre)
                 }
             } else {
+                guard hasLoadSlot(season) else { continue }
                 count = 1
                 if (focusedEpisodeId ?? lastFocusedEpisodeId) == Self.loadFocusID(season) {
                     focusedCentre = (season, CGFloat(slot) * Self.slotWidth + Self.cardCentre)

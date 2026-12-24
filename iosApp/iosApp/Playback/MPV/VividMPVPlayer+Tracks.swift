@@ -169,9 +169,11 @@ extension VividMPVPlayer {
                 if let pendingNativeFile { try? FileManager.default.removeItem(at: pendingNativeFile) }
             }
             do {
-                let text = try await VividSubtitleLoader.text(of: track)
+                // Read and parsed off the main actor. The load may have ended,
+                // or the file been removed, by the time this is back on it.
+                let (text, document) = try await VividSubtitleLoader.contents(of: track)
                 guard let self, generation == token, !Task.isCancelled else { return }
-                switch VividSubtitleLoader.document(text, track: track) {
+                switch document {
                 case .cues(let cues):
                     externalCues[id] = VividSubtitleCueCursor(cues)
                     #if os(iOS)
@@ -401,6 +403,10 @@ extension VividMPVPlayer {
     func debugReceiveEvent(_ name: String, data: [String: Any]? = nil) {
         event(name, data: data, token: generation)
     }
+
+    /// The load of an external subtitle file, so a test can wait for one it
+    /// has stopped or removed to finish.
+    func debugSubtitleLoad(id: Int) -> Task<Void, Never>? { subtitleTasks[id] }
 
     /// Attaches a managed stream source to the current load, as opening one
     /// through the managed reader does, without opening a source.

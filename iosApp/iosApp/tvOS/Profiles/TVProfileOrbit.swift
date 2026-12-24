@@ -170,7 +170,10 @@ struct TVProfileOrbit: View {
 
     private func loadGlowColours() async {
         let centre = selectedPlace.map { [$0] } ?? []
-        for place in centre + places where glowColours[place.glowKey] == nil {
+        // The centre first, and only once: a picture that can't load has no
+        // colour, so a second place would ask for it again.
+        let others = places.filter { $0.id != centre.first?.id }
+        for place in centre + others where glowColours[place.glowKey] == nil {
             if let colour = await TVProfileGlow.colour(for: place) { glowColours[place.glowKey] = colour }
             if Task.isCancelled { return }
         }
@@ -670,8 +673,12 @@ struct TVProfileOrbitPlace: Identifiable, Equatable {
     }
 
     /// Tells the glow's colours apart: a new picture, from its image URL or
-    /// an image stored as the avatar, takes a new colour.
-    var glowKey: String { [id, avatarURL ?? "", profile?.avatarEmoji ?? ""].joined(separator: "|") }
+    /// an image stored as the avatar, takes a new colour. So does signing
+    /// out, after which the picture's last copy is no longer used.
+    var glowKey: String {
+        [id, avatarURL ?? "", profile?.avatarEmoji ?? "", account?.requiresLogin == true ? "signed-out" : ""]
+            .joined(separator: "|")
+    }
 
     /// A steady colour of the profile's own, for the glow of a profile
     /// whose picture gives none, from 0 to 1.
@@ -940,7 +947,8 @@ private struct TVProfileOrbitAvatar: View {
                 imageUrl: place.avatarURL, name: account.displayName, size: size,
                 cacheScope: place.profile.map {
                     VividCacheScope.key(serverID: account.serverID, accountID: account.userID, profileID: String($0.id))
-                }
+                },
+                keepsLastPicture: !account.requiresLogin
             )
         } else {
             Image(systemName: "plus")
@@ -970,8 +978,10 @@ enum TVProfileGlow {
         let scope = place.profile.map {
             VividCacheScope.key(serverID: account.serverID, accountID: account.userID, profileID: String($0.id))
         } ?? VividCacheScope.artwork
-        guard let data = try? await VividImagePipeline.shared.data(for: VividImageRequest(url: url, cacheScope: scope))
-        else { return nil }
+        var request = VividImageRequest(url: url, cacheScope: scope)
+        // As the avatar asks, so the glow matches the picture shown.
+        request.keepsLastCopy = !account.requiresLogin
+        guard let data = try? await VividImagePipeline.shared.data(for: request) else { return nil }
         return await Task.detached(priority: .utility) { () -> Color? in
             guard let source = CGImageSourceCreateWithData(data as CFData, nil),
                   let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, [

@@ -55,6 +55,7 @@ In the queue sheet and the player’s Info panel, each title owns one menu with 
 The remote moves focus between titles, and selecting a command changes the order.
 
 Next Up has four focus targets: Play Now, the round X, the auto-play toggle and the mini player.
+When the next episode failed to start, Try Again takes Play Now's place as the same target, so it has focus when the screen appears; there is no auto-play toggle below it then.
 The mini player sits above and to the right of the actions, outside the focus engine's straight-line search, so the action row sends Up to it and it sends Down or Left back to the row.
 With a next episode, the row also sends Down to the auto-play toggle and the toggle sends Up back to the row.
 Those are the only moves the screen intercepts.
@@ -227,6 +228,11 @@ Library's sub-tabs and grid sit past that mark: moving focus from the library ro
 The Left and Right hand-offs between the tabs and the utilities wait for the same quarter second, on purpose: they do nothing until the bar has settled.
 Once settled, movement within the bar remains native.
 Moving across the top menu only changes focus; Down returns to the currently selected page.
+Home with nothing to show (no rows with titles, or every row and Spotlight hidden) has nothing to focus, so once it has settled the top menu takes focus on the Home tab and stays reachable.
+Settled means the server has answered, or a refresh failed and left the rows already there, and no shown saved library row is still waiting for its first results.
+While Home is loading the menu stays closed, so a normal launch lands on Home's content, and a load that fails gives focus to Try Again.
+Rows that arrive while the viewer is in the menu leave focus there; Down then enters them.
+Menu, Left and Right work as they do whenever the top menu has focus on Home.
 A centre click on a different tab closes the bar around it and opens that page 0.19 seconds later (at once with Reduce Motion); moving focus, pressing Menu, the bar losing focus, or a page or the player opening from elsewhere (such as a Siri search) in that gap drops the choice, so it never overrides Search, Settings or Home (see [Apple TV Browsing](apple-tv-browsing.md)).
 Cache readiness alone cannot advance the carousel during initial placement.
 The rotation countdown resets when the slide changes, and when a slide is pressed, so it gets its full six seconds once Home is back; temporary off-screen or scrolling pauses retain elapsed time.
@@ -350,6 +356,7 @@ If a later library page fails to load, Try Again appears in a full-width focus s
 Down from the last row reaches the button.
 Selecting Try Again returns focus to the last loaded poster as the spinner replaces the button.
 If the request fails again, the button returns without taking focus.
+Watchlist, Favourites, collections and playlists use the same button in the same way.
 Library keeps one Filter selection and one A–Z selection per sub-tab.
 Its Filter menu is a native menu in the sub-tab row, left of A–Z: on Watchlist, Favourites and Silo Collections.
 Emby and Jellyfin Collections and Playlists have no Filter, so A–Z stands alone there; the sub-tab row is one focus section either way, so leaving a pill out changes no focus path.
@@ -383,7 +390,9 @@ The owner confirmed the initial profile focus and theme selection behaviour on A
 The playback timeline and Info/subtitle shortcuts share one directional boundary.
 Up from an idle timeline enters the shortcut row; Down returns to the timeline.
 Closing a panel restores its shortcut.
-An active scrub keeps ownership until committed or cancelled.
+Pausing with Select also starts a time selection.
+Until its preview has moved, Up leaves the selection without seeking, keeps the film paused and enters the shortcut row; a mostly vertical swipe doesn't count as moving it.
+Once the preview has moved, or while a hold is moving it, the scrub keeps ownership until committed or cancelled.
 Select during playback records the hold generation before pausing and requesting timeline focus.
 If a [playback hold](cores/player-engine.md#interruptions-and-lost-headphones) begins before the viewer commits, the player stays paused even if the interruption has ended.
 Moving the playhead still commits the seek.
@@ -392,6 +401,9 @@ Remote Play/Pause remains available without a separate on-screen transport clust
 While a time is being chosen, on the timeline or in a hold-to-seek session, Play/Pause lands on that time, closes the selection as Select does and plays, whether the press arrives through `onPlayPauseCommand` or as the Now Playing toggle or play command.
 It is the viewer's own Play, so it ends a playback hold.
 A separate Now Playing pause command only pauses.
+While paused with nothing selected, a clear sideways swipe on the focused timeline starts the same time selection as Select (`TVPausedSwipeRule`), and `TVPausedSwipeObserver` follows that finger until it lifts.
+It leaves focus alone: the timeline keeps it, and an upward swipe still enters the shortcut row.
+The Left and Right move commands that swipe sends don't also step the selection.
 During a selection one click of Left or Right can reach the timeline as a window press, a move command or both.
 `TVArrowPressLifecycleRecognizer` follows the physical press without recognising anything, and `TVArrowClickFilter` counts each press once, whichever report comes first.
 A move command with no press behind it, as a swipe sends, counts on its own.
@@ -443,6 +455,13 @@ Explicit season selection or episode browsing releases this entry preference; re
 Keep the selector’s Left and Right stepping and its dwell, its season menu, the scrolling geometry and playback selection.
 A step that returns to the season already being browsed must not reselect it, or the row loses its place.
 An explicitly requested episode waits for its card instead of falling back to the first episode while loading.
+
+Load Season, and the Try Again that takes its place when a season fails, are one button, which keeps focus while its season loads, then hands it to the season's first episode, which takes its place in the row; an empty season hands it to the season selector.
+When the season list fails, Try Again stands in the selector's place, keeps focus while the list loads and hands it to the selector.
+Focus only moves if it was still on the button when the episodes or seasons arrived.
+The separate season and episode pages' Try Again hands focus to the rail's first card in the same way; an empty season has none, so tvOS chooses where focus goes.
+Once any of these buttons has had focus, Play no longer claims focus when its episode arrives, so the page stays on the shelf.
+The owner checked these hand-overs on the Apple TV simulator, before a failed season's button changed from Load Season to Try Again under a message.
 
 Settings has one profile panel above four category groups.
 The same white highlight marks the focused row in each group.
@@ -761,4 +780,4 @@ Spotlight crop preparation now runs serially on a bounded Core Graphics thumbnai
 A physical Apple TV check confirmed Silo → Emby → Silo artwork loading and playback on both providers with this crop change.
 
 Window recognisers dedicated to remote buttons also set `allowedTouchTypes = []`, so a Menu or arrow observer cannot cancel a focused button’s clickpad touch.
-The scrubber pan bridge accepts indirect touches but no button presses.
+The scrubber pan bridges accept indirect touches but no button presses.

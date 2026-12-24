@@ -48,6 +48,20 @@ extension HTTPClient {
         return parsed.percentEncodedPath
     }
 
+    /// `request` with any `+` left in its query escaped. Silo's v2 adaptation
+    /// and paging rebuild the query, which would undo it, so it's done as the
+    /// request leaves.
+    static func escapingPlusSigns(in request: URLRequest) -> URLRequest {
+        guard let url = request.url,
+              var components = URLComponents(url: url, resolvingAgainstBaseURL: true),
+              components.percentEncodedQuery?.contains("+") == true else { return request }
+        components.escapePlusSigns()
+        guard let escaped = components.url else { return request }
+        var request = request
+        request.url = escaped
+        return request
+    }
+
     static func apply(_ headers: [String: String], to request: inout URLRequest) {
         for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
     }
@@ -134,6 +148,23 @@ extension HTTPClient {
 
     func shouldAttemptRefresh(path: String) -> Bool {
         !Self.isAuthEndpoint(path)
+    }
+}
+
+extension URLComponents {
+    /// Servers read a bare `+` in a query as a space, and `queryItems` leaves
+    /// one as it is. Only for a query Vivid built, where a `+` is always the
+    /// character itself: a space is already `%20`.
+    mutating func escapePlusSigns() {
+        percentEncodedQuery = percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+    }
+
+    /// `queryItems` for an address a server sent, reading a bare `+` as the
+    /// space the server meant, so building the query again keeps its meaning.
+    var serverQueryItems: [URLQueryItem]? {
+        var components = self
+        components.percentEncodedQuery = percentEncodedQuery?.replacingOccurrences(of: "+", with: "%20")
+        return components.queryItems
     }
 }
 

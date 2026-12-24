@@ -33,12 +33,8 @@ extension DownloadManager {
                 if record.localStatus == .completed, row.status == "ready" || row.status == "downloading" {
                     completions.append((id, record.revision, record.downloadedAt))
                 }
-                if row.status == "failed", record.localStatus != .completed {
-                    record.localStatus = .failed
-                    record.lastError = "server_failed"
-                    if before.localStatus != .failed {
-                        report(record, stage: .conversion, status: nil, urlErrorCode: nil, error: "server_failed")
-                    }
+                if row.status == "failed", record.localStatus == .failed, before.localStatus != .failed {
+                    report(record, stage: .conversion, status: nil, urlErrorCode: nil, error: "server_failed")
                 }
             } else if record.localStatus.isActive {
                 // Its transfer and files are left as they are.

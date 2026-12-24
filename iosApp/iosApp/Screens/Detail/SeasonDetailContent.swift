@@ -12,7 +12,6 @@ struct MobileSeasonPage: View {
     /// Play was tapped before the next episode was known: when it was
     /// tapped, which the start is judged by when the episode arrives.
     @State private var pendingPlay: ViewerStartStamp?
-    @State private var showsResumeAlert = false
     @Environment(AppRouter.self) private var router
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
@@ -43,25 +42,13 @@ struct MobileSeasonPage: View {
         }
         .ignoresSafeArea(edges: .top)
         .detailScrollDismissal()
-        .vividResumePlaybackAlert(
-            isPresented: $showsResumeAlert,
-            stoppedAt: MobileDetailControls.stoppedAt(
-                MobileDetailSession.displayResumePosition(nextUpEpisode?.userData)
-            ),
-            onResume: {
-                if let episode = nextUpEpisode { play(episode, fromBeginning: false) }
-            },
-            onRestart: {
-                if let episode = nextUpEpisode { play(episode, fromBeginning: true) }
-            }
-        )
         .task(id: session.playbackEpisode(isSeries: false)?.contentId) {
             await session.refreshNextUp(isSeries: false)
         }
         .onChange(of: nextUpEpisode?.contentId) { _, id in
             guard let pressedAt = pendingPlay, id != nil, let episode = nextUpEpisode else { return }
             pendingPlay = nil
-            playOrAskToResume(episode, pressedAt: pressedAt)
+            play(episode, fromBeginning: false, viewerStart: pressedAt)
         }
         .onChange(of: session.waitingForEpisodes) { _, waiting in
             if !waiting, nextUpEpisode == nil { pendingPlay = nil }
@@ -118,7 +105,7 @@ struct MobileSeasonPage: View {
                     nextUpSelectors
                 }
             } actions: {
-                PhoneLabeledActionRow {
+                PhoneLabeledActionRow(showsCaptions: false) {
                     actionRow
                 }
             }
@@ -169,15 +156,9 @@ struct MobileSeasonPage: View {
             seasonWatchedButtons
         }
         .mobileMovesToMore()
-        SeriesDownloadMenuButton(
-            detail: detail,
-            seasons: model.seasons,
-            selectedSeason: shownSeason,
-            episodes: model.episodes,
-            episodesBySeason: model.episodesBySeason,
-            style: .labeled
-        )
+        MobilePageMoreButton(startOver: startOverAction)
         MobileMoreMenu {
+            MobileStartOverMenuButton(action: startOverAction)
             if let makeEntry = session.queueAction(for: nextUpEpisode, in: detail) {
                 MobileQueueActions(makeEntry: makeEntry)
             }
@@ -205,7 +186,8 @@ struct MobileSeasonPage: View {
         }
     }
 
-    /// Start Over in Play's long-press menu, when the next episode is part-way.
+    /// Start Over in Play's long-press menu and in More, when the next
+    /// episode is part-way.
     private var startOverAction: (() -> Void)? {
         guard let episode = nextUpEpisode, MobileDetailSession.displayResumePosition(episode.userData) != nil else { return nil }
         return { play(episode, fromBeginning: true) }
@@ -218,20 +200,12 @@ struct MobileSeasonPage: View {
             pendingPlay = pressedAt
             return
         }
-        playOrAskToResume(episode, pressedAt: VividPlaybackHold.shared.viewerStamp())
+        play(episode, fromBeginning: false)
     }
 
-    /// `pressedAt` is the Play press that led here. Resume or Start Over in
-    /// the alert is a press of its own.
-    private func playOrAskToResume(_ episode: EpisodeListItem, pressedAt: ViewerStartStamp) {
-        if MobileDetailSession.displayResumePosition(episode.userData) != nil {
-            showsResumeAlert = true
-        } else {
-            play(episode, fromBeginning: false, viewerStart: pressedAt)
-        }
-    }
-
-    /// `viewerStart` nil is a press happening now.
+    /// Resumes from the saved position when there is one, unless
+    /// `fromBeginning`. `viewerStart` is the Play press that had to wait for
+    /// the episode, and nil is a press happening now.
     private func play(_ episode: EpisodeListItem, fromBeginning: Bool, viewerStart: ViewerStartStamp? = nil) {
         session.playEpisode(
             episode.contentId,
@@ -283,7 +257,8 @@ struct MobileSeasonPage: View {
                 onSelectEpisode: { episode in
                     navigation.openItem(episode.contentId)
                 },
-                allowsSeasonPaging: false
+                allowsSeasonPaging: false,
+                onRetry: model.couldNotLoadEpisodes ? { Task { await model.retryEpisodes() } } : nil
             )
         }
     }

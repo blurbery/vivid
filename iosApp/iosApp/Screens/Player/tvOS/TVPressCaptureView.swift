@@ -105,13 +105,13 @@ struct TVLightTouchObserver: UIViewRepresentable {
     }
 }
 
-/// Continuous sideways drags on the clickpad for scrubbing, which SwiftUI
-/// only reports as separate move commands.
+/// Continuous drags on the clickpad for scrubbing, which SwiftUI only reports
+/// as separate move commands.
 struct TVSwipeObserver: UIViewRepresentable {
     var isActive: Bool
     var onSwipeBegan: () -> Void = {}
-    /// Sideways movement in points since the last report.
-    var onSwipeMoved: (CGFloat) -> Void = { _ in }
+    /// Movement in points since the last report.
+    var onSwipeMoved: (CGPoint) -> Void = { _ in }
     var onSwipeEnded: () -> Void = {}
 
     func makeUIView(context: Context) -> TVSwipeObserverView {
@@ -411,7 +411,7 @@ final class TVSwipeObserverView: TVWindowRemoteObserverView {
     override var isActive: Bool { settings.isActive }
 
     /// The pan's translation at the last report.
-    private var reportedX: CGFloat = 0
+    private var reported: CGPoint = .zero
 
     override func buildRecognizers() -> [UIGestureRecognizer] {
         let pan = UIPanGestureRecognizer(target: self, action: #selector(panUpdated(_:)))
@@ -421,19 +421,17 @@ final class TVSwipeObserverView: TVWindowRemoteObserverView {
     }
 
     @objc private func panUpdated(_ pan: UIPanGestureRecognizer) {
-        let x = pan.translation(in: hostWindow).x
+        let translation = pan.translation(in: hostWindow)
         switch pan.state {
         case .began where isActive:
-            reportedX = x
+            reported = .zero
             settings.onSwipeBegan()
-            settings.onSwipeMoved(x)
+            reportMovement(to: translation)
         case .changed where isActive:
-            let movement = x - reportedX
-            reportedX = x
-            settings.onSwipeMoved(movement)
+            reportMovement(to: translation)
         case .ended:
             if isActive {
-                settings.onSwipeMoved(x - reportedX)
+                reportMovement(to: translation)
             }
             // The end is reported even if scrubbing stopped mid-drag, so
             // SwiftUI never thinks a drag is still going.
@@ -443,6 +441,12 @@ final class TVSwipeObserverView: TVWindowRemoteObserverView {
         default:
             break
         }
+    }
+
+    private func reportMovement(to translation: CGPoint) {
+        let movement = CGPoint(x: translation.x - reported.x, y: translation.y - reported.y)
+        reported = translation
+        settings.onSwipeMoved(movement)
     }
 }
 

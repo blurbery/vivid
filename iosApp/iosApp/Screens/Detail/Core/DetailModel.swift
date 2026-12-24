@@ -166,6 +166,14 @@ class ItemDetailViewModel {
     /// kept or cached page shows, and after a read that failed, so an episode
     /// missing from the page may still exist.
     var isEpisodePageConfirmed = false
+    /// The last read of the season list failed.
+    var seasonListFailed = false
+    /// The season that last failed with no episodes kept to show, whether or
+    /// not it's still selected, until it answers or another season fails.
+    var failedSeasonNumber: Int?
+    /// The episode turn a retry of the season list started in, until it
+    /// answers. Choosing a season meanwhile starts a new turn.
+    var seasonListRetryTurn: Int?
     var isFavorite = false
     var inWatchlist = false
     var isWatched = false

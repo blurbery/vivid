@@ -402,6 +402,13 @@ struct TVHomeTopMenuAvailabilityKey: PreferenceKey {
     static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
 }
 
+/// True while Home has settled with nothing to show, so the top bar is the
+/// only place focus can be.
+struct TVHomeIsEmptyKey: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
+}
+
 private struct TVHomeTopMenuBoundary: View {
     let focus: TVHomeFocusOwnership
     let hasSpotlight: Bool

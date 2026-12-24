@@ -47,6 +47,10 @@ struct VividImageRequest: Hashable, Sendable {
     /// Crops transparent margins at decode, so a logo's visible edge sits
     /// where the layout puts the image.
     var trimsTransparentEdges = false
+    /// For profile pictures only: a signed link that has expired, or whose
+    /// server can't be reached, gives the last copy saved under it. All
+    /// other artwork needs the server's word before a stale copy is used.
+    var keepsLastCopy = false
 
     /// Moves a link saved on another of the server's addresses onto the one
     /// in use, so it still loads and shares a cache entry with links made
@@ -81,6 +85,7 @@ struct VividImageRequest: Hashable, Sendable {
         copy.thumbnail = thumbnail
         copy.softening = softening
         copy.trimsTransparentEdges = trimsTransparentEdges
+        copy.keepsLastCopy = keepsLastCopy
         return copy
     }
 
@@ -94,6 +99,7 @@ struct VividImageRequest: Hashable, Sendable {
             && lhs.thumbnail == rhs.thumbnail
             && lhs.softening == rhs.softening
             && lhs.trimsTransparentEdges == rhs.trimsTransparentEdges
+            && lhs.keepsLastCopy == rhs.keepsLastCopy
     }
 
     func hash(into hasher: inout Hasher) {
@@ -102,6 +108,7 @@ struct VividImageRequest: Hashable, Sendable {
         hasher.combine(thumbnail)
         hasher.combine(softening)
         hasher.combine(trimsTransparentEdges)
+        hasher.combine(keepsLastCopy)
     }
 
     /// Another size or, on iPhone and iPad, another signature can stand
@@ -125,7 +132,7 @@ struct VividImageRequest: Hashable, Sendable {
     /// decodes again from the bytes on disk.
     var key: NSString {
         let size = "\(thumbnail?.width ?? 0)x\(thumbnail?.height ?? 0)"
-        return "\(cacheScope)|\(url.absoluteString)|\(size)|\(thumbnail?.fill ?? false)|\(softening ?? 0)|\(trimsTransparentEdges ? "trim" : "")" as NSString
+        return "\(cacheScope)|\(url.absoluteString)|\(size)|\(thumbnail?.fill ?? false)|\(softening ?? 0)|\(trimsTransparentEdges ? "trim" : "")\(keepsLastCopy ? "|last" : "")" as NSString
     }
 
     /// Where this artwork's bytes are kept on disk: the link itself, or a
@@ -276,6 +283,9 @@ enum VividArtworkFreshness {
     /// remembered in memory, so confirming artwork never rewrites it every
     /// few hours.
     static let rewrittenLifetime: TimeInterval = 24 * 60 * 60
+    /// How old a profile picture's entry is before `renewSigned` writes it
+    /// again.
+    static let renewalAge: TimeInterval = 24 * 60 * 60
     /// When the entry was stored, by this device's clock, in Unix seconds.
     /// The pipeline adds it, as a server's `Date` can't be compared with it.
     static let storedAtHeader = "X-Vivid-Stored-At"
@@ -479,7 +489,7 @@ final class VividImageCache: @unchecked Sendable {
 
     private let memory = NSCache<NSString, VividImageContainer>()
     private let diskCapacity: Int
-    private let now: @Sendable () -> Date
+    fileprivate let now: @Sendable () -> Date
     private let responseLock = NSLock()
     private var responseCaches: [String: URLCache] = [:]
     /// What the server last confirmed about signed entries whose lifetime is
@@ -496,6 +506,11 @@ final class VividImageCache: @unchecked Sendable {
     /// never outgrows the downloads in flight.
     private var downloads: [NSString: Downloads] = [:]
     private var downloadsStarted = 0
+    /// The profile pictures `renewSigned` has written again in this run.
+    private var renewed = Set<NSString>()
+    /// The profile pictures `discardRemovedPicture` has seen in this run and
+    /// that haven't been stored again since.
+    private var removedPictures = Set<NSString>()
     /// Bumped whenever memory is cleared, so a decode that started before the
     /// clear can't put its image back.
     private let generationLock = NSLock()
@@ -853,6 +868,7 @@ final class VividImageCache: @unchecked Sendable {
         }
         guard !isSuperseded(token) else { return nil }
         downloads[token.key]?.answered = token.order
+        removedPictures.remove(token.key)
         return write(data, headers: headers, at: storageURL, scope: scope)
     }
 
@@ -863,6 +879,51 @@ final class VividImageCache: @unchecked Sendable {
         defer { writeLock.unlock() }
         guard currentCopy(at: url, scope: request.cacheScope) == copy else { return }
         discard(url, scope: request.cacheScope)
+    }
+
+    /// The server no longer has a profile picture: its `copy` on disk goes,
+    /// then what is decoded. That can be at any size and under an older
+    /// signature, so all of memory is cleared, as for any other removal, which
+    /// also keeps out a decode already under way. A picture still refused
+    /// later has nothing left to clear.
+    func discardRemovedPicture(_ copy: String?, for request: VividImageRequest) {
+        if let copy { discardUndecodableCopy(copy, for: request) }
+        let key = Self.confirmationKey(request.storageURL, scope: request.cacheScope)
+        writeLock.lock()
+        let isFirst = removedPictures.insert(key).inserted
+        // The removal takes its turn among the downloads, so an answer still
+        // on its way to an earlier request isn't stored.
+        downloadsStarted &+= 1
+        downloads[key]?.answered = downloadsStarted
+        writeLock.unlock()
+        if isFirst || copy != nil { removeAll(caches: .memory) }
+    }
+
+    /// Writes a profile picture's entry again as it is, at most once a run.
+    /// `URLCache` drops the entries written longest ago once a scope is full,
+    /// however often they are read, so a profile's own posters would push
+    /// out its picture. The entry keeps its age, so the server is asked
+    /// about it no later than before. Nothing is written if the picture was
+    /// removed after `token` was taken.
+    func renewSigned(_ copy: String, for request: VividImageRequest, unlessRemovedSince token: WriteToken) {
+        let storageURL = request.storageURL
+        let key = Self.confirmationKey(storageURL, scope: request.cacheScope)
+        writeLock.lock()
+        defer { writeLock.unlock() }
+        guard !renewed.contains(key), isCurrent(token, scope: request.cacheScope),
+              let stored = current(at: storageURL, scope: request.cacheScope),
+              let response = stored.response as? HTTPURLResponse,
+              response.value(forHTTPHeaderField: VividArtworkFreshness.copyHeader) == copy,
+              let stamp = response.value(forHTTPHeaderField: VividArtworkFreshness.storedAtHeader).flatMap({ TimeInterval($0) }),
+              now().timeIntervalSince1970 - stamp >= VividArtworkFreshness.renewalAge
+        else { return }
+        var headers = VividArtworkFreshness.headers(
+            VividArtworkFreshness.keptHeaders + [VividArtworkFreshness.storedAtHeader, VividArtworkFreshness.copyHeader], of: response)
+        headers[VividArtworkFreshness.revisionHeader] = UUID().uuidString
+        guard let kept = HTTPURLResponse(url: storageURL, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: headers)
+        else { return }
+        renewed.insert(key)
+        apply(CachedURLResponse(response: kept, data: stored.data), at: storageURL, scope: request.cacheScope)
     }
 
     /// The server answered "not modified" for `entry`. Its bytes stay as they
@@ -1147,6 +1208,55 @@ final class VividImagePipeline: @unchecked Sendable {
     }
 
     private func imageData(for request: VividImageRequest, imagePriority: VividImagePriority? = nil) async throws -> VividImageDataFlights.Answer {
+        guard request.keepsLastCopy, request.storageURL != request.url else {
+            return try await checkedData(for: request, imagePriority: imagePriority)
+        }
+        return try await lastingData(for: request, imagePriority: imagePriority)
+    }
+
+    /// `checkedData` for a `keepsLastCopy` request. A saved profile keeps the
+    /// picture link from when it was last open, and the link expires long
+    /// before the profile is opened again. The storage link leaves out only
+    /// the signature, so the copy under it is the picture the link names; a
+    /// changed picture has a link, and so an entry, of its own.
+    ///
+    /// Outside the shared download, so a strict request that shares it never
+    /// gets the last copy.
+    private func lastingData(for request: VividImageRequest, imagePriority: VividImagePriority?) async throws -> VividImageDataFlights.Answer {
+        try Task.checkCancellation()
+        let token = cache.beginSignedDownload(at: request.storageURL, scope: request.cacheScope)
+        defer { cache.endSignedDownload(token) }
+        /// Every copy shown is kept from eviction, wherever it came from.
+        func renewed(_ answer: VividImageDataFlights.Answer) -> VividImageDataFlights.Answer {
+            if let copy = answer.copy { cache.renewSigned(copy, for: request, unlessRemovedSince: token) }
+            return answer
+        }
+        func lastCopy() -> VividImageDataFlights.Answer? {
+            cache.signedEntry(at: request.storageURL, scope: request.cacheScope).map { .init(data: $0.data, copy: $0.copy) }
+        }
+        let expiry = SiloAPICompatibility.artworkExpiry(request.url.absoluteString)
+        func hasExpired() -> Bool { expiry.map { $0 <= cache.now() } ?? false }
+        let saved = lastCopy()
+        // The server can only refuse an expired link, so it isn't asked.
+        if let saved, hasExpired() { return renewed(saved) }
+        do {
+            return renewed(try await checkedData(for: request, imagePriority: imagePriority))
+        } catch let error as VividImageHTTPError
+            where VividImageHTTPError.rejectedLinkStatuses.contains(error.statusCode) && !hasExpired() {
+            // The link is still good, so a missing picture has been removed
+            // from the server, and its copies go too. A 403 may be about
+            // something else: the copy stays, unused.
+            if error.statusCode != 403 { cache.discardRemovedPicture(saved?.copy, for: request) }
+            throw error
+        } catch where error is VividImageHTTPError || (error as? URLError).map({ $0.code != .cancelled }) == true {
+            // Expired on the way, or no answer about the picture at all.
+            try Task.checkCancellation()
+            guard let last = lastCopy() else { throw error }
+            return renewed(last)
+        }
+    }
+
+    private func checkedData(for request: VividImageRequest, imagePriority: VividImagePriority?) async throws -> VividImageDataFlights.Answer {
         try Task.checkCancellation()
         if request.url.isFileURL {
             return .init(data: try Data(contentsOf: request.url, options: .mappedIfSafe))
@@ -1942,6 +2052,13 @@ final class VividImagePrefetcher: @unchecked Sendable {
         }
         for item in running { item.task.cancel() }
     }
+
+    #if DEBUG
+    /// The requests waiting their turn and those started, for tests.
+    var debugRequests: (waiting: [VividImageRequest], running: [VividImageRequest]) {
+        locked { (pending, Array(active.keys)) }
+    }
+    #endif
 
     /// Call with the lock held.
     private func launchPending() {

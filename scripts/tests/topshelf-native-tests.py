@@ -106,6 +106,7 @@ final class Requests: @unchecked Sendable {
                     assert(request.value(forHTTPHeaderField:"Authorization")?.hasPrefix("MediaBrowser ") == true)
                     assert(request.value(forHTTPHeaderField:"X-Emby-Token") == nil)
                     if url.path.hasSuffix("/NextUp") { assert(q.first { $0.name == "EnableResumable" }?.value == "false") }
+                    assert(q.first { $0.name == "EnableTotalRecordCount" }?.value == "false")
                 }
                 return (200,["Items":[episode]])
             }

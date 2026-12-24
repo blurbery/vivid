@@ -95,11 +95,16 @@ enum VividCloudPreferencePolicy {
         /// The defaults keys this capture could read.
         let keys: Set<String>
         let filterEdits: [String: Int]
+        /// Credentials this sync has already looked for in every older
+        /// Keychain place (see `SharedKeychain.getChecked(_:searched:)`).
+        let searched: Set<String>
 
         init(entries: [String: VividCloudPreference], keys: Set<String>, baseline: Capture? = nil,
+             searched: Set<String> = [],
              editCount: (String) -> Int = CalendarTrendingFilterStore.editCount(forKey:)) {
             self.entries = entries
             self.keys = keys
+            self.searched = searched
             filterEdits = Dictionary(uniqueKeysWithValues: keys.filter(CalendarTrendingFilterStore.isDefaultsKey).map {
                 // Keep the first count through fetches and conflict retries,
                 // while taking fresh entries and including new profiles.
@@ -709,6 +714,11 @@ final class VividCloudPreferences {
         return keys
     }
     private func credentialKeys(accounts: [TVSavedAccount]) -> Set<String> {
+        var searched = Set<String>()
+        return credentialKeys(accounts: accounts, searched: &searched)
+    }
+
+    private func credentialKeys(accounts: [TVSavedAccount], searched: inout Set<String>) -> Set<String> {
         var result = Set<String>()
         for account in accounts {
             guard let profile = account.profile?.id else { continue }
@@ -724,8 +734,8 @@ final class VividCloudPreferences {
                 let raw = [account.serverID, context, profile].joined(separator: "\u{0}")
                 return "vivid.seerr." + SHA256.hash(data: Data(raw.utf8)).map { String(format: "%02x", $0) }.joined()
             }
-            migrateCredential(tmdb, aliases: tmdbAliases)
-            migrateCredential(seerr, aliases: seerrAliases)
+            migrateCredential(tmdb, aliases: tmdbAliases, searched: &searched)
+            migrateCredential(seerr, aliases: seerrAliases, searched: &searched)
             let pluginScope = Self.pluginScope(server: account.serverID, user: account.userID, profile: profile)
             result.formUnion([tmdb, seerr, "vivid.mdblist.key.v1." + pluginScope,
                               "vivid.opensubtitles.key.v1." + pluginScope])
@@ -852,7 +862,14 @@ final class VividCloudPreferences {
         }
     }
 
-    private func migrateCredential(_ key: String, aliases: [String]) {
+    /// `PendingCredentialDeletions.usable`, without searching the older
+    /// places again for an item this sync has already looked for there.
+    private func usableCredential(_ key: String, searched: inout Set<String>) -> String? {
+        let value = try? keychain.getChecked(key, searched: &searched)
+        return PendingCredentialDeletions(keychain: keychain).blocks(key, value: value) ? nil : value
+    }
+
+    private func migrateCredential(_ key: String, aliases: [String], searched: inout Set<String>) {
         if let saved = entries["keychain|" + key], saved.value == nil {
             for alias in aliases { _ = keychain.delete(alias) }
             return
@@ -860,10 +877,10 @@ final class VividCloudPreferences {
         // A key that can't be read right now is not a missing one: copying
         // an older alias over it, or deleting the aliases, waits for a read.
         var current: String?
-        do { current = try keychain.getChecked(key) } catch { return }
+        do { current = try keychain.getChecked(key, searched: &searched) } catch { return }
         if current == nil {
             for alias in aliases {
-                if let value = keychain.get(alias), keychain.set(value, for: key) { current = value; break }
+                if let value = try? keychain.getChecked(alias, searched: &searched), keychain.set(value, for: key) { current = value; break }
             }
         }
         if current != nil {
@@ -986,10 +1003,12 @@ final class VividCloudPreferences {
         try load()
         var values: [String: Data] = [:]
         let keys = defaultsKeys(accounts: accounts)
-        let credentials = credentialKeys(accounts: accounts)
+        var searched = baseline?.searched ?? []
+        let credentials = credentialKeys(accounts: accounts, searched: &searched)
         for key in keys { values["defaults|" + key] = try encodedDefault(key) }
-        let pending = PendingCredentialDeletions(keychain: keychain)
-        for key in credentials { values["keychain|" + key] = pending.usable(key).map { Data($0.utf8) } }
+        for key in credentials {
+            values["keychain|" + key] = usableCredential(key, searched: &searched).map { Data($0.utf8) }
+        }
         var eligible = Set(keys.map { "defaults|" + $0 } + credentials.map { "keychain|" + $0 })
         if !accounts.isEmpty {
             eligible.formUnion([VividCloudAccountOrder.legacyKey, VividCloudAccountOrder.fullKey])
@@ -1025,7 +1044,7 @@ final class VividCloudPreferences {
         }
         capturedOnce = true
         if changed { try persist() }
-        return .init(entries: entries, keys: keys, baseline: baseline)
+        return .init(entries: entries, keys: keys, baseline: baseline, searched: searched)
     }
     /// Capture reads Keychain and both settings stores on the main thread, so
     /// a slow pass is logged where a freeze report will show it.
@@ -1111,7 +1130,8 @@ final class VividCloudPreferences {
             merged[name] = deletion
             SharedDefaults.shared.removeObject(forKey: String(name.dropFirst("defaults|".count)))
         }
-        let credentials = credentialKeys(accounts: accounts)
+        var searched = captured.searched
+        let credentials = credentialKeys(accounts: accounts, searched: &searched)
         applying = true
         defer { applying = false }
         var changed = false
@@ -1144,7 +1164,10 @@ final class VividCloudPreferences {
             } else if name.hasPrefix("keychain|"), credentials.contains(String(name.dropFirst(9))) {
                 let key = String(name.dropFirst(9))
                 let pending = PendingCredentialDeletions(keychain: keychain)
-                let stored = pending.usable(key).map { Data($0.utf8) }
+                // A disconnect must also reach a copy that turned up in an
+                // older place since the last search, so it searches again.
+                let stored = (entry.value == nil ? pending.usable(key) : usableCredential(key, searched: &searched))
+                    .map { Data($0.utf8) }
                 guard local[name] != entry || VividCloudPreferencePolicy.needsCredentialRestore(entry, stored: stored) else { continue }
                 if let value = entry.value {
                     guard let text = String(data: value, encoding: .utf8), keychain.set(text, for: key) else { throw ServerRegistryError.persistenceFailed }
@@ -1191,7 +1214,10 @@ final class VividCloudPreferences {
         }
         // Before the ledger is saved: the lists themselves have already
         // changed, so the reload must happen even if that save fails.
+        var heldSections: [ResolvedSection]?
         if watchlistChanged {
+            // This also drops Home's rows, which a row turned on below needs.
+            heldSections = ResponseCache.shared.get(CacheKey.homeSections, as: SectionsResponse.self)?.sections
             ResponseCache.shared.remove(CacheKey.watchlist)
             ResponseCache.shared.invalidateAllItemMetadata()
             NotificationCenter.default.post(name: Self.watchlistsChanged, object: nil)
@@ -1202,8 +1228,9 @@ final class VividCloudPreferences {
         }
         if entries != ledger { entries = ledger; try persist() }
         if changed {
-            HomeSectionPreferences.shared.refresh(force: true)
+            let turnedOn = HomeSectionPreferences.shared.reloadAfterSync()
             TVHomeSpotlightPreferences.shared.refresh(force: true)
+            if !turnedOn.isEmpty { TVHomeMetadataCache.shared.reconcilePreferences(turnedOn: turnedOn, held: heldSections) }
             StudiosNetworksStore.shared.refresh(force: true)
             HomeCollectionsStore.shared.refresh(force: true)
             TVHomeCardPreferences.shared.cloudPreferencesChanged()

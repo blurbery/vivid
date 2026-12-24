@@ -169,12 +169,15 @@ final class TVSavedAccountStore {
 
     init(defaults: SharedDefaults = .shared,
          keychain: SharedKeychain = SharedKeychain(audience: .currentUser),
-         collaborators: Collaborators = .live) {
+         collaborators: Collaborators = .live,
+         settingsAreReadable: Bool = FreshInstallLocalData.settingsAreReadable) {
         self.defaults = defaults
         self.keychain = keychain
         pendingDeletions = PendingCredentialDeletions(defaults: defaults, keychain: keychain)
         self.collaborators = collaborators
-        pendingDeletions.retry()
+        // The App Group can load when the app's own settings don't. Launch
+        // stops then, and nothing may be saved over them before it does.
+        if settingsAreReadable { pendingDeletions.retry() }
         if let data = defaults.data(forKey: listKey),
            let values = try? JSONDecoder().decode([TVSavedAccount].self, from: data) {
             accounts = values
@@ -187,7 +190,7 @@ final class TVSavedAccountStore {
         activeID = defaults.string(forKey: activeKey)
         // Profiles saved before change dates were kept count as changed now.
         let undated = accounts.filter { modificationDates[$0.id] == nil }
-        guard !undated.isEmpty else { return }
+        guard settingsAreReadable, !undated.isEmpty else { return }
         let now = Date()
         for account in undated { modificationDates[account.id] = now }
         persist()

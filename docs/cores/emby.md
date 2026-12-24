@@ -20,6 +20,7 @@ Emby uses its own server identity, native user ID, authentication headers, endpo
 Credential query parameters such as `ApiKey` and `api_key` are removed from server-provided transcode URLs, because Vivid sends credentials in request headers.
 Vivid joins a transcode's root-relative address (`TranscodingUrl`, such as `/videos/...`) to the server address and `/emby`, keeping any reverse-proxy base path, as Emby's own clients do; an address that already starts with that base is used as sent (`ServerTranscodingURLTests`).
 That Emby sends the address without `/emby` comes from how its clients join it, not from a live check.
+A plus sign in a query Vivid builds, such as the MA15+ rating or a search for Romeo + Juliet, goes out as `%2B` ([why](../server-connections.md#existing-connection-code)); that hasn't been checked against a live Emby server.
 AirPlay video receivers are the exception: a receiver can't send request headers, so the stream address Vivid gives one carries the account's access token as `api_key` (see [Playback and settings](#playback-and-settings)).
 Silo keeps its existing connection and Protocol V3 path.
 Shared networking and player code dispatch to Emby only for an Emby account; defaults for Silo remain unchanged.
@@ -242,7 +243,7 @@ A Dolby Vision source is never offered HEVC, because it isn't documented whether
 The audio may be AAC, AC-3 or E-AC-3, with `MaxAudioChannels` set to the channels the audio route takes when playback is requested (2 to 8), so a surround route keeps a 5.1 or 7.1 track and a stereo route still gets stereo.
 Lucid Engine plays the result itself, so this doesn't depend on Apple's HLS player; direct play decisions are unchanged (`ServerDeviceProfileTests`).
 These transcodes are covered by request tests only and haven't been checked against a live Emby server.
-Until a new item (or a Play from Beginning) reaches its first frame, or audio-only playback starts, it only keeps the session alive with `/Sessions/Playing/Ping`, so a failed or abandoned load never starts a watch-progress session and sends no stop.
+Until a new item (or a Start Over) reaches its first frame, or audio-only playback starts, it only keeps the session alive with `/Sessions/Playing/Ping`, so a failed or abandoned load never starts a watch-progress session and sends no stop.
 From then on it sends the real position in start, progress and stop reports through `/Sessions/Playing`, `/Sessions/Playing/Progress` and `/Sessions/Playing/Stopped`.
 Positions convert between seconds and Emby ticks.
 When [playback moves to another device](../playback/README.md#continue-on-another-device), the original player closes an already started session with `Failed` set to true and omits `PositionTicks` to avoid overwriting the receiver's progress.

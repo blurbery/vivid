@@ -100,6 +100,8 @@ extension PlayerViewModel {
             cancelNextUpAutoPlay()
             cancelNextUpFlow()
             nextUpEpisode = nil
+            // Nor can a failed one be tried again on another server or profile.
+            nextUpStartError = nil
             queuedNextUpEntry = nil
             if pendingQueueEntry != nil || failedQueueEntry != nil { cleanup() }
             return
@@ -136,7 +138,7 @@ extension PlayerViewModel {
         VividPlaybackHold.shared.acceptViewerStart(startOrigin)
         pendingQueueEntry = entry
         failedQueueEntry = nil
-        sleepTimer.itemEnded()
+        sleepTimerItemEnded()
         if entry.seriesId == nil || entry.seriesId != currentWatchDetail?.seriesId {
             viewingSubtitlePrefs = nil
             viewingAudioLanguage = nil

@@ -657,8 +657,8 @@ struct JellyfinAdapter {
         if let library { parent = try await libraryID(library) } else { parent = nil }
         async let viewsRequest = libraryViews()
         async let userRequest = connection.object("GET", "/Users/\(userID)")
-        async let resumeRequest = homeRow { try await playbackRow(nextUp: false, parent: parent) }
-        async let nextRequest = homeRow { try await playbackRow(nextUp: true, parent: parent) }
+        async let resumeRequest = homeRow { try await playbackRow(nextUp: false, counted: false, parent: parent) }
+        async let nextRequest = homeRow { try await playbackRow(nextUp: true, counted: false, parent: parent) }
         let (views, user) = try await (viewsRequest, userRequest)
 
         let excluded = Set((user["Configuration"] as? [String: Any])?["LatestItemsExcludes"] as? [String] ?? [])
@@ -762,19 +762,24 @@ struct JellyfinAdapter {
         do { return .success(try await load()) } catch { return .failure(error) }
     }
 
+    /// `counted` asks for the total too, which Jellyfin 10.11 finds for Next
+    /// Up by looking up the next episode of every started series. Home shows
+    /// one page and never reads it; See All needs it for `hasMore`, because
+    /// an uncounted Next Up reports a total of 0.
     private func playbackRow(
-        nextUp: Bool, parent: String? = nil, offset: String? = nil, limit: String = "20"
+        nextUp: Bool, counted: Bool, parent: String? = nil, offset: String? = nil, limit: String = "20"
     ) async throws -> [String: Any] {
         var query = ["Limit": limit, "MediaTypes": "Video", "Fields": Self.homeFields]
         query["ParentId"] = parent
         query["StartIndex"] = offset
+        if !counted { query["EnableTotalRecordCount"] = "false" }
         if nextUp { query["EnableResumable"] = "false" }
         return try await items(nextUp ? "/Shows/NextUp" : "/UserItems/Resume", query: query)
     }
 
     func homePage(id: String, offset: String, limit: String) async throws -> [String: Any] {
         guard id == "continue_watching" || id == "next_up" else { throw JellyfinError.unsupportedFeature }
-        var page = try await playbackRow(nextUp: id == "next_up", offset: offset, limit: limit)
+        var page = try await playbackRow(nextUp: id == "next_up", counted: true, offset: offset, limit: limit)
         page["items"] = section(id, "", page)["items"]
         return page
     }

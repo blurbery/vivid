@@ -1,14 +1,11 @@
 #if os(iOS)
 import SwiftUI
 
-/// The download and monitoring button on series, season and episode pages.
-/// It opens the series sheet, which can hand over to the monitoring sheet or
-/// the single-episode options.
+/// The download and monitoring button in the top chrome of series, season
+/// and episode pages, opposite the close or back control and on the same
+/// glass. It opens the series sheet, which can hand over to the monitoring
+/// sheet or the single-episode options.
 struct SeriesDownloadMenuButton: View {
-    enum Style {
-        case labeled
-    }
-
     let detail: ItemDetail
     let seasons: [Season]
     let selectedSeason: Season?
@@ -16,10 +13,7 @@ struct SeriesDownloadMenuButton: View {
     let episodesBySeason: [Int: [EpisodeListItem]]
     var episodeVersions: [FileVersion] = []
     var selectedVersionFileId: Int? = nil
-    var style: Style = .labeled
 
-    @Environment(\.phoneDetailActionsShareRow) private var sharesActionRow
-    @Environment(\.phoneDetailUsesTVStyle) private var usesTVStyle
     @State private var activeSheet: SheetKind?
     @State private var monitoringPending = false
     @State private var episodeOptionsPending = false
@@ -35,8 +29,7 @@ struct SeriesDownloadMenuButton: View {
         episodes: [EpisodeListItem],
         episodesBySeason: [Int: [EpisodeListItem]],
         episodeVersions: [FileVersion] = [],
-        selectedVersionFileId: Int? = nil,
-        style: Style = .labeled
+        selectedVersionFileId: Int? = nil
     ) {
         self.detail = detail
         self.seasons = seasons
@@ -45,7 +38,6 @@ struct SeriesDownloadMenuButton: View {
         self.episodesBySeason = episodesBySeason
         self.episodeVersions = episodeVersions
         self.selectedVersionFileId = selectedVersionFileId
-        self.style = style
     }
 
     private enum SheetKind: Identifiable {
@@ -55,9 +47,8 @@ struct SeriesDownloadMenuButton: View {
 
     private var manager: DownloadManager { .shared }
 
-    private var metrics: PhoneLabeledActionMetrics {
-        PhoneLabeledActionMetrics(sharesRow: sharesActionRow, tvStyle: usesTVStyle)
-    }
+    /// The glyphs match the close or back control's weight.
+    private static let glyphSize: CGFloat = 17
 
     var body: some View {
         Button {
@@ -73,6 +64,7 @@ struct SeriesDownloadMenuButton: View {
                 standardLabel
             }
         }
+        .plainOrDuoPressButtonStyle()
         .accessibilityLabel(isUnavailable ? Text("Download unavailable") : Text("Download or monitor series"))
         .accessibilityHint(isUnavailable ? Text("Downloads aren't enabled for this account") : Text(verbatim: ""))
         .accessibilityValue(isMonitored ? Text("Monitored") : Text("Not monitored"))
@@ -157,65 +149,28 @@ struct SeriesDownloadMenuButton: View {
     private var standardLabel: some View {
         let busy = isDownloading
         let monitored = isMonitored
-        return VStack(spacing: 6) {
+        return MobileChromeControlFace {
             ZStack {
-                MobileActionCircleSurface(isActive: busy || monitored)
                 Group {
                     if busy {
                         Image(systemName: "arrow.down")
-                            .font(.system(size: 11, weight: .bold))
+                            .font(.system(size: 10, weight: .bold))
                     } else {
                         Image(systemName: monitored ? "arrow.down.circle.fill" : "arrow.down.to.line")
-                            .font(.system(size: metrics.iconSize, weight: .regular))
+                            .font(.system(size: Self.glyphSize, weight: .semibold))
                     }
                 }
-                .foregroundStyle(Color.vividOnSurface)
+                .foregroundStyle(Color.white)
                 if busy {
-                    DownloadScreens.ActivityArc(diameter: metrics.circle - 8, lineWidth: 2.5)
+                    DownloadScreens.ActivityArc(diameter: 27, lineWidth: 2)
                 }
             }
-            .frame(width: metrics.circle, height: metrics.circle)
-            if metrics.showsCaption {
-                captionText(
-                    busy ? Text("Downloading") : (monitored ? Text("Monitored") : Text("Download")),
-                    opacity: busy || monitored ? 0.92 : 0.6
-                )
-            }
         }
-        .modifier(SlotFrame(metrics: metrics))
     }
 
     private var crossedOutLabel: some View {
-        VStack(spacing: 6) {
-            ZStack {
-                MobileActionCircleSurface(isActive: false)
-                DownloadScreens.CrossedOutGlyph(size: metrics.iconSize)
-            }
-            .frame(width: metrics.circle, height: metrics.circle)
-            if metrics.showsCaption {
-                captionText(Text("Unavailable"), opacity: 0.6)
-            }
-        }
-        .modifier(SlotFrame(metrics: metrics))
-    }
-
-    private func captionText(_ text: Text, opacity: Double) -> some View {
-        text
-            .foregroundStyle(Color.vividOnSurface.opacity(opacity))
-            .mobileActionCaption(sharesRow: sharesActionRow)
-    }
-
-    /// The slot's width, or without one at least the circle's width (wider
-    /// for a long caption), at least the row's height, with the whole
-    /// rectangle tappable.
-    private struct SlotFrame: ViewModifier {
-        let metrics: PhoneLabeledActionMetrics
-
-        func body(content: Content) -> some View {
-            content
-                .frame(width: metrics.slotWidth)
-                .frame(minWidth: metrics.slotWidth == nil ? metrics.circle : nil, minHeight: metrics.minHeight)
-                .contentShape(Rectangle())
+        MobileChromeControlFace {
+            DownloadScreens.CrossedOutGlyph(size: Self.glyphSize)
         }
     }
 

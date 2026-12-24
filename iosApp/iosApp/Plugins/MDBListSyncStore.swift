@@ -288,6 +288,8 @@ final class MDBListSyncStore {
             } catch is CancellationError {
                 return
             } catch {
+                // A late failure is about the profile that asked, too.
+                guard self.scope == scope, revision == generation else { return }
                 nextSync = Date().addingTimeInterval(120)
                 if force { localStatus = ServerTrackerFailure.unavailable.localizedDescription }
                 return
@@ -400,7 +402,9 @@ final class MDBListSyncStore {
         func validateContext() async throws {
             try await validate(scope: scope, revision: generation, auth: auth)
         }
-        func catalog(path: String, query: [String: String] = [:]) async throws -> [BrowseItem] {
+        /// Every page, or for a title search with a limit, only until it has
+        /// more results than that. A watchlist is never read with one.
+        func catalog(path: String, query: [String: String] = [:], limit: Int? = nil) async throws -> [BrowseItem] {
             var items: [BrowseItem] = []
             var seen = Set<String>()
             var offset = 0
@@ -417,6 +421,7 @@ final class MDBListSyncStore {
                     guard seen.insert(item.contentId).inserted else { throw MDBListFailure.incomplete }
                     items.append(item)
                 }
+                if let limit, items.count > limit { return items }
                 offset += response.items.count
                 let more = response.hasMore ?? (response.total.map { offset < $0 } ?? (response.items.count == 100))
                 if !more { return items }
@@ -439,7 +444,12 @@ final class MDBListSyncStore {
                     title: item.title, tmdb: item.tmdbId, imdb: item.imdbId)
                 detailCache[contentID] = resolved
                 return resolved
-            } catch HTTPError.http(statusCode: 404, body: _) { missingDetails.insert(contentID); return nil }
+            } catch HTTPError.http(statusCode: 404, body: _) {
+                // A late 404 is about the profile that asked, too.
+                try await validateContext()
+                missingDetails.insert(contentID)
+                return nil
+            }
         }
         // On Emby and Jellyfin the watchlist is Vivid's own, shared through
         // iCloud. Take in other devices' changes first, so a title removed
@@ -501,9 +511,12 @@ final class MDBListSyncStore {
                 continue
             }
             let candidates = try await catalog(path: "/api/v1/catalog",
-                query: ["q": item.title, "type": item.type == "show" ? "series" : "movie"])
+                query: ["q": item.title, "type": item.type == "show" ? "series" : "movie"], limit: 100)
             // Never choose from a truncated candidate set or fan out across a huge ambiguous title.
-            guard candidates.count <= 100 else { continue }
+            guard candidates.count <= 100 else {
+                unmatched[token] = now.addingTimeInterval(WatchlistCheck.recheckInterval)
+                continue
+            }
             var matches: [String: MDBListWatchlistItem] = [:]
             for (candidateIndex, candidate) in candidates.enumerated() {
                 syncProgress = MDBListSyncProgress(step: 2, label: String(localized: "Matching \(item.title)"), completed: candidateIndex, total: candidates.count)
@@ -599,6 +612,9 @@ final class MDBListSyncStore {
                   confirmedRemote.contains(where: { $0.matches(item) }) == desired else { unconfirmed = true; continue }
             watchlistEntries[id] = WatchlistEntry(item: item, local: desired, remote: desired)
         }
+        // The searches finished whatever became of the writes, so their
+        // misses are kept even when the whole check can't be.
+        state.unmatchedUntil = unmatched
         if !unconfirmed, confirmedLocal == localIDs { try rememberCheck() }
         try save()
         if unconfirmed { throw MDBListFailure.incomplete }

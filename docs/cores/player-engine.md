@@ -376,7 +376,7 @@ Only the viewer's own action on this device can end a hold and start playback in
 That is the player's Play, its gestures and keyboard, the Siri Remote, Play on the Lock Screen, in Control Centre or from a Bluetooth accessory, the Picture in Picture window's Play, Play Now and Keep Watching on Next Up, Retry, Skip on a cinema intro, and picking a title or a queued item.
 Each is stamped when it happens (`ViewerStartStamp`), and counts only if it happened after the hold began and after anything added to it, so a request made before a call that is delivered during it, such as a hand-off or Choose for me, opens paused.
 An action that is delivered later keeps the stamp of the press itself: a queue pick that waits for its sheet to close, Shuffle while it gathers episodes, Play pressed before the next episode is known, and Choose for me's Play.
-A hold that begins between the press and the delivery opens the title paused, or leaves an in-player queue pick in the queue, and a later Resume, Start Over or Play Downloaded choice is a press of its own.
+A hold that begins between the press and the delivery opens the title paused, or leaves an in-player queue pick in the queue, and a later Start Over or Play Downloaded choice is a press of its own.
 That holds even when the hold has ended by itself before the delivery, such as a call that came and went while the title loaded or while a hand-off waited for the other device: `VividPlaybackHold.permitsPlay` refuses a stamp from before any hold that began, or was added to, after it, whether or not that hold is still in place.
 `VividPlaybackController.playOrigin` holds the current request to play, or is nil after Pause.
 At the start of `beginFreshLoad` and before the Cinema Intros lookup, `pendingStart` records the hold generation for an automatic start and remembers how many times the viewer has pressed Play.
@@ -496,7 +496,7 @@ The viewer's choices come back through the same steps a reopen uses.
   A reset keeps stored subtitles Silo announced after the plan opened, including a finished translation.
   If a translation finishes while the new engine opens, the 20-second timeout waits for both the selection to return and the stored subtitle fetch to finish before it can remove an empty live track.
   Vivid resolves their paths again with the current API credentials and keeps the current OpenSubtitles offset, even during an adjustment.
-- Subtitle style and delay, Audio Delay, Volume Boost and its level, Enhanced Dialogue and Night Mode are read from Settings by every load, and the player applies the subtitle style and delay again once the load has opened.
+- Subtitle style, Audio Delay, Volume Boost and its level, Enhanced Dialogue and Night Mode are read from Settings by every load, with [this viewing's subtitle delay](../playback/README.md#iphone-and-ipad-controls), and the player applies the subtitle style and delay again once the load has opened.
 - Speed, including a Prism group's speed, volume, mute and the picture's aspect are applied again to the new engine.
 - A fresh Silo session carries the current quality choice, while a reopen keeps the same stream.
 

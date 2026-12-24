@@ -151,11 +151,15 @@ targets:
       - path: Tests/SettingsTreeTests.swift
       # Signed artwork links share one disk entry on Apple TV too.
       - path: Tests/SignedArtworkCacheTests.swift
+      # A saved profile's last picture once its link expires, there too.
+      - path: Tests/LastProfilePictureTests.swift
       # Artwork and the Spotlight after an outage.
       - path: Tests/ArtworkAfterOutageTests.swift
       # Emby and Jellyfin artwork widths, which Apple TV leaves as they are.
       - path: Tests/ServerArtworkSizingTests.swift
       - path: Tests/HomeRowPageTests.swift
+      # Home doesn't ask Jellyfin for totals it never shows.
+      - path: Tests/JellyfinUncountedRowsTests.swift
       # See All's reload after playback is shared with iPhone and iPad.
       - path: Tests/SeeAllKeepsPlaceTests.swift
       - path: Tests/StudioLibraryDatabaseTests.swift
@@ -165,6 +169,8 @@ targets:
       - path: Tests/LibraryPlaylistsTests.swift
       # A collection page keeps its titles when a refresh fails.
       - path: Tests/KeepListAfterFailedRefreshTests.swift
+      # Outside an Emby account's allowed hours the same page clears.
+      - path: Tests/EmbyHoursClearListsTests.swift
       - path: Tests/TraktClientTests.swift
       # A Silo server's own tracker sync and its whole watchlist.
       - path: Tests/SiloServerTrackersTests.swift
@@ -184,6 +190,8 @@ targets:
       - path: Tests/TVPosterWallDriftTests.swift
       # The Spotlight choice is shared, and Apple TV checks it more often.
       - path: Tests/SpotlightRowChoiceTests.swift
+      # So is keeping a row turned back on without the server.
+      - path: Tests/SpotlightRowBackOnTests.swift
       - path: Tests/EpisodeShuffleTests.swift
       - path: Tests/MovieChoiceTests.swift
       - path: Tests/MovieChoiceEpisodeTests.swift
@@ -228,6 +236,7 @@ targets:
       - path: Tests/PlayerLoadHoldTests.swift
       - path: Tests/PrismHoldTests.swift
       - path: Tests/VividSubtitleCueCursorTests.swift
+      - path: Tests/SubtitleParsingOffMainTests.swift
       - path: Tests/TVDetailScrollMaterialMaskTests.swift
       - path: Tests/VividDynamicTypeTests.swift
       - path: Tests/TVCatalogGridIndexTests.swift
@@ -237,6 +246,7 @@ targets:
       - path: Tests/OfflineNextUpTests.swift
       - path: Tests/DeviceMonitoringTests.swift
       - path: Tests/DownloadStateRecoveryTests.swift
+      - path: Tests/DownloadMissingFileTests.swift
       # Telling Silo, Emby and Jellyfin apart from a server's public reply.
       - path: Tests/ServerTypeDetectionTests.swift
       # Server preview sheets drive the Apple TV scrub still too.
@@ -275,13 +285,16 @@ targets:
       - path: Tests/StreamRecoveryOptionsTests.swift
       # Where Retry resumes, and what a failed load or recovery shows.
       - path: Tests/PlaybackRetryTests.swift
+      - path: Tests/NextEpisodeTryAgainTests.swift
       # The sleep timer and the speed and delay wording are shared with
       # iPhone and iPad; the fixture builds their player view model.
       - path: Tests/PlayerPolishFixture.swift
       - path: Tests/PlaybackQueueTests.swift
       - path: Tests/PlayerPlaybackQueueTests.swift
+      - path: Tests/SubtitleDelayPerTitleTests.swift
       - path: Tests/QueueSubtitleTests.swift
       - path: Tests/SleepTimerTests.swift
+      - path: Tests/SleepAfterEpisodesTests.swift
       # Cinema intros: the lookup on Emby and Jellyfin, and the player's
       # side, which Apple TV shares with iPhone and iPad.
       - path: Tests/CinemaIntrosTests.swift
@@ -295,12 +308,16 @@ targets:
       - path: Tests/PrismPlayerIntegrationTests.swift
       - path: Tests/OfflineSkipMarkerTests.swift
       - path: Tests/MobilePlayerControlParityTests.swift
+      # The finish time beside the time left, shared by both players.
+      - path: Tests/PlayerFinishTimeTests.swift
       - path: Tests/VividEndOfStreamConfirmationTests.swift
       # A rewind from the end of a title lands paused, on Apple TV as on
       # iPhone and iPad.
       - path: Tests/PlaybackEndSeekTests.swift
       # Play/Pause and arrow clicks on the Siri Remote while choosing a time.
       - path: Tests/TVChosenTimePlayTests.swift
+      # What counts as a swipe that starts choosing a time while paused.
+      - path: Tests/TVPausedSwipeTests.swift
       - path: Tests/PlayerStreamBadgesTests.swift
       # Emby and Jellyfin PlaybackInfo device limits, including Apple TV HD.
       - path: Tests/ServerDeviceProfileTests.swift
@@ -348,11 +365,20 @@ targets:
       # series backgrounds, saved profiles and the launch route.
       - path: Tests/DetailLoadTests.swift
       - path: Tests/SeriesPageAfterPlaybackTests.swift
+      - path: Tests/TVSeasonStillWarmingTests.swift
       - path: Tests/SearchPageModelTests.swift
+      # Trying again after a season list, a season or a later page fails.
+      - path: Tests/PageLoadRetryTests.swift
       - path: Tests/MetadataRequestPoolTests.swift
       - path: Tests/HomeSeriesBackdropsTests.swift
+      # Sign-ins an older version saved, moved to the shared Keychain group.
+      - path: Tests/SharedKeychainMoveTests.swift
       - path: Tests/TVSavedAccountStoreTests.swift
+      # Keychain reads in one iCloud sync, and what they must still notice.
+      - path: Tests/CloudSyncKeychainReadTests.swift
       - path: Tests/AppRootFirstRouteTests.swift
+      # Old Keychain items are cleared only on a new install.
+      - path: Tests/FreshInstallTests.swift
       # Silo's direct connections: requests, eligibility and the connection.
       - path: Tests/SiloDirectRequestTests.swift
       - path: Tests/SiloDirectEligibilityTests.swift
@@ -410,6 +436,7 @@ targets:
       # Plain HTTP servers: the address form's candidates and the HTTPS to
       # plain HTTP redirect guard.
       - path: Tests/ServerAddressCandidatesTests.swift
+      - path: Tests/ServerAddressSearchTests.swift
       - path: Tests/ServerAlternateAddressTests.swift
       # A refused Emby or Jellyfin request, confirmed before it ends the sign-in.
       - path: Tests/NativeSignInCheckTests.swift
@@ -425,13 +452,18 @@ targets:
       # profile change.
       - path: Tests/PlayerSettingsProfileSwitchTests.swift
       - path: Tests/OtherProfileSearchTests.swift
+      # A plus sign in a search or filter, on all three servers.
+      - path: Tests/QueryPlusSignTests.swift
       - path: Tests/RecentSearchesTests.swift
       # Silo's device sign-in, which Apple TV shows as a QR code.
       - path: Tests/SiloDeviceSignInTests.swift
       - path: Tests/SiloRequestsCodingTests.swift
       - path: Tests/RequestDetailFailureTests.swift
+      - path: Tests/MoreSeasonsLookupTests.swift
       # Home's fallback refresh and entry rules, shared with iPhone and iPad.
       - path: Tests/HomeRefreshScheduleTests.swift
+      # When an empty Home counts as settled, which opens the top bar to focus.
+      - path: Tests/EmptyHomeTests.swift
       # Keyframe stills: the C shim over the shipped FFmpeg, the byte
       # sources and the tone mapper, with their generated fixtures.
       - path: Tests/KeyframeStillReaderTests.swift

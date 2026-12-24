@@ -60,6 +60,8 @@ extension TVMainTabView {
         @State private var isLoading = false
         @State private var hasMore = true
         @State private var error: ErrorState?
+        /// A later page failed, so the grid waits for Try Again.
+        @State private var loadMoreFailed = false
         @State private var nextOffset = 0
         /// Bumped by every reload; older responses are dropped.
         @State private var generation = 0
@@ -265,6 +267,7 @@ extension TVMainTabView {
                     hasMore: hasMore,
                     onItemTap: { router.navigate(to: .itemDetail(browseItem: $0)) },
                     onNearEnd: { _ in Task { await loadPage(reset: false) } },
+                    onRetry: loadMoreFailed ? { Task { await loadPage(reset: false, retry: true) } } : nil,
                     fixedColumnCount: VividTheme.Skyline.posterGridColumns
                 )
                 // A root page, so the Adaptive backdrop is behind it.
@@ -334,6 +337,7 @@ extension TVMainTabView {
             hasMore = true
             isLoading = false
             error = nil
+            loadMoreFailed = false
             guard tab.isCatalogueList else { return }
             if let cached = ResponseCache.shared.get(pageCacheKey, as: CachedPage.self) {
                 items = cached.items
@@ -343,9 +347,9 @@ extension TVMainTabView {
             await loadPage(reset: true)
         }
 
-        private func loadPage(reset: Bool) async {
+        private func loadPage(reset: Bool, retry: Bool = false) async {
             guard tab.isCatalogueList else { return }
-            if !reset && !hasMore { return }
+            if !reset && (!hasMore || loadMoreFailed != retry) { return }
             guard !isLoading else { return }
 
             isLoading = true
@@ -394,6 +398,7 @@ extension TVMainTabView {
                     total = response.total
                 }
                 guard isCurrent() else { return }
+                loadMoreFailed = false
 
                 if reset {
                     items = []
@@ -408,7 +413,11 @@ extension TVMainTabView {
                 }
             } catch {
                 guard isCurrent() else { return }
-                self.error = ErrorState(error)
+                if reset {
+                    self.error = ErrorState(error)
+                } else if !ItemDetailViewModel.isCancellation(error) {
+                    loadMoreFailed = true
+                }
             }
         }
     }

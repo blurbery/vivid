@@ -87,21 +87,6 @@ extension View {
         searchable(text: text, prompt: prompt)
         #endif
     }
-
-    func vividResumePlaybackAlert(
-        isPresented: Binding<Bool>,
-        stoppedAt timestamp: String,
-        onResume: @escaping () -> Void,
-        onRestart: @escaping () -> Void
-    ) -> some View {
-        alert("Continue Watching?", isPresented: isPresented) {
-            Button("Resume", action: onResume)
-            Button("Play from Beginning", action: onRestart)
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("You stopped at \(timestamp).")
-        }
-    }
 }
 
 #if os(iOS)
