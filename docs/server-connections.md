@@ -779,6 +779,7 @@ Versions of Vivid from before the rules write the whole layout back without filt
 They never read or change the separate list, so those rows don't appear there, and the rest of the layout keeps its format.
 The list also holds each row's place and whether it is hidden.
 When an older version reorders Home, a row with rules follows the row it was after.
+If an older version turns on a row that takes Home past the limit, a row with rules is hidden before a row that was already showing.
 A row that gains its first rule or loses its last moves between the two with a new ID, keeping its place and visibility.
 Vivid leaves the list alone if it can't read it.
 A list missing from a device is installed from iCloud or the device's own sync record, and never counts as deleted; only deleting the profile does that.

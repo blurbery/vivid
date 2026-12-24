@@ -340,7 +340,12 @@ final class HomeSectionPreferences {
         let visible = arranged.filter { !hidden.contains($0.id) }
         let existing = visible.filter { seenSectionIds.contains($0.id) }
         let incoming = visible.filter { !seenSectionIds.contains($0.id) }
-        for section in (existing + incoming).dropFirst(Self.maximumVisibleRows) {
+        // An older version can't see the rows with rules, so it can show a
+        // twelfth row beside them. Hiding that row here would hide it there
+        // too, where Home isn't full.
+        let ruleIDs = Set(smartRows.filter(\.filters.hasHomeRules).map(\.id))
+        let shown = existing.filter { !ruleIDs.contains($0.id) } + existing.filter { ruleIDs.contains($0.id) }
+        for section in (shown + incoming).dropFirst(Self.maximumVisibleRows) {
             hidden.insert(section.id)
         }
         let hidRows = hidden != hiddenSectionIds

@@ -113,6 +113,40 @@ final class HomeRowRulesTests: XCTestCase {
         XCTAssertTrue(device.store().isVisible(rule.id))
     }
 
+    /// An older version counts only the rows it can see, so it can show a
+    /// twelfth beside a row with rules. That row must not be switched off.
+    func testARowAnOlderVersionTurnedOnStaysOnWhenHomeIsFull() throws {
+        let device = try Device()
+        let limit = HomeSectionPreferences.maximumVisibleRows
+        let server = (1...limit).map { id in
+            ResolvedSection(id: "s-\(id)", sectionType: "latest", title: "", featured: false, itemLimit: nil,
+                            totalCount: 0, isCustom: false, customized: false, items: [])
+        }
+        let last = "s-\(limit)"
+        let rule = Self.row("smart:rule", score: 7)
+        let store = device.store()
+        store.enforceVisibleRowLimit(in: server, provider: .emby)
+        store.setVisible(false, sectionId: last)
+        XCTAssertNil(store.saveSmartRow(rule, expectedKey: Self.key))
+        store.setOrder([rule.id] + server.map(\.id))
+        XCTAssertEqual(store.visibleRowCount, limit)
+
+        device.layout = try EarlierVersion.edit(XCTUnwrap(device.layout)) { $0.hiddenSectionIds = [] }
+        let reopened = device.store()
+        reopened.enforceVisibleRowLimit(in: server, provider: .emby)
+        XCTAssertEqual(reopened.hiddenSectionIds, [rule.id])
+        XCTAssertEqual(try EarlierVersion.decode(XCTUnwrap(device.layout)).hiddenSectionIds, [])
+        XCTAssertEqual(device.store().smartRows, [rule], "Hidden, not removed")
+
+        // A row the server adds still gives way to the ones already showing.
+        reopened.setVisible(false, sectionId: last)
+        reopened.setVisible(true, sectionId: rule.id)
+        let added = ResolvedSection(id: "s-new", sectionType: "latest", title: "", featured: false, itemLimit: nil,
+                                    totalCount: 0, isCustom: false, customized: false, items: [])
+        reopened.enforceVisibleRowLimit(in: server + [added], provider: .emby)
+        XCTAssertEqual(reopened.hiddenSectionIds, [last, added.id])
+    }
+
     /// A device that never arranged Home lists no order at all, and its
     /// layout can win over the one the row was placed in.
     func testARuleRowKeepsItsPlaceWhenTheLayoutListsNoOrder() {
