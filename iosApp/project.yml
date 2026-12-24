@@ -430,6 +430,7 @@ targets:
       - path: Tests/SiloDeviceSignInTests.swift
       - path: Tests/SiloRequestsCodingTests.swift
       - path: Tests/RequestDetailFailureTests.swift
+      - path: Tests/MoreSeasonsLookupTests.swift
       # Home's fallback refresh and entry rules, shared with iPhone and iPad.
       - path: Tests/HomeRefreshScheduleTests.swift
       # Keyframe stills: the C shim over the shipped FFmpeg, the byte

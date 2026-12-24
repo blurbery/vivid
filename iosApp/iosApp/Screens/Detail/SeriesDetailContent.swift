@@ -32,6 +32,7 @@ struct MobileSeriesPage: View {
     @State private var shuffleProblem: EpisodeShuffleProblem?
     @State private var tmdbScore: TMDbRatingResult?
     @State private var similarTitles = MobileSimilarTitles()
+    @State private var offersMoreSeasons = false
     @Environment(AppRouter.self) private var router
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
@@ -106,6 +107,14 @@ struct MobileSeriesPage: View {
                 pendingPlay = nil
             }
         }
+        .environment(\.mobileMoreAction, requestMoreSeasons.map {
+            MobileMoreAction(title: "Request More Seasons", icon: "plus", action: $0)
+        })
+        .checksForMoreSeasons(
+            tmdbId: detail.tmdbId.flatMap(Int.init),
+            isPageLoaded: !model.episodes.isEmpty || model.isEpisodePageConfirmed,
+            offers: $offersMoreSeasons
+        )
     }
 
     // MARK: Hero
@@ -249,6 +258,12 @@ struct MobileSeriesPage: View {
         UIDevice.current.userInterfaceIdiom == .phone && !PhoneDuo.usesWideDetailLayout(horizontalSizeClass)
     }
 
+    /// After Download under Play on iPhone and before it beside Play on the
+    /// Duo's inner screen, as on a movie page.
+    private var moreButton: some View {
+        MobilePageMoreButton(startOver: startOverAction)
+    }
+
     @ViewBuilder
     private var actionRow: some View {
         MobileNamedAction(
@@ -278,6 +293,7 @@ struct MobileSeriesPage: View {
             shuffleSeries()
         }
         .mobileMovesToMore()
+        if !usesEqualActionColumns { moreButton }
         SeriesDownloadMenuButton(
             detail: detail,
             seasons: model.seasons,
@@ -286,6 +302,7 @@ struct MobileSeriesPage: View {
             episodesBySeason: model.episodesBySeason,
             style: .labeled
         )
+        if usesEqualActionColumns { moreButton }
         MobileMoreMenu {
             if let makeEntry = session.queueAction(for: nextUpEpisode, in: detail) {
                 MobileQueueActions(makeEntry: makeEntry)
@@ -295,7 +312,18 @@ struct MobileSeriesPage: View {
                 Task { await model.toggleFavorite() }
             }
             seriesWatchedButtons
+            if let requestMoreSeasons {
+                Button(action: requestMoreSeasons) {
+                    Label("Request More Seasons", systemImage: "plus")
+                }
+            }
         }
+    }
+
+    /// Opens the series' request page, while it has a season to ask for.
+    private var requestMoreSeasons: (() -> Void)? {
+        guard offersMoreSeasons, let tmdbId = detail.tmdbId.flatMap(Int.init) else { return nil }
+        return { router.navigate(to: .requestDetail(mediaType: .series, tmdbId: tmdbId)) }
     }
 
     /// The next episode, the season that's showing and the whole series.

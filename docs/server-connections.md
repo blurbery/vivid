@@ -1512,7 +1512,8 @@ The answer starts unknown after every reset, so a Silo account shows no request 
 Search, the request page and Request use `GET /api/v2/requests/search` (with the Search page's media type), `GET /api/v2/requests/detail/{media_type}/{tmdb_id}` and `POST /api/v2/requests`.
 On iPhone and iPad a series request names the seasons chosen when some are left out.
 With every season chosen and none already requested it names none, so Silo asks for every aired season the library doesn't have yet.
-Apple TV has no season choice and names none either, unless a season is already requested, when it names the rest.
+For a series the library already has part of, it always names them, on every platform, because Silo refuses the unnamed kind when only seasons still to air are missing.
+Apple TV has no season choice and otherwise names none either, unless a season is already requested, when it names the rest.
 Approval, quotas, rating limits and where each request is sent stay with Silo.
 A title Silo already says can't be requested shows Vivid's own words for its reason (such as Already requested or Request limit reached), and a refusal when you press Request shows the server's own wording.
 A 409 or 429 also reloads the page, which then shows what the server reports: requested, unavailable, or the Request button again if the title is still requestable; if the reload fails, the page keeps what it showed.
@@ -1522,8 +1523,14 @@ Older v1-only Silo servers have no requests in Vivid; their `/api/v1/requests` r
 An answer from Silo or Seerr that arrives after the account, profile or request source changed is dropped.
 
 Following another profile's request and Silo's Discover rows aren't in Vivid yet, and season picking is on iPhone and iPad only, not Apple TV.
-A series already in the library can't be opened to ask for its missing seasons: Silo's search lists it as available, and Search leaves available titles out.
-`SiloRequestsCodingTests` decode the status, search, detail and created-request replies and check the request body.
+Silo's search lists a series already in the library as available, and Search leaves available titles out, so its missing seasons are asked for from its own page.
+Request More Seasons in a series page's More menu opens the request page, on iPhone, iPad and Apple TV, for Silo's own requests and Seerr.
+It shows only when that page would let the viewer ask for at least one season: both read the same rule (`RequestMediaDetail.offersMoreSeasons`), and neither lists specials.
+Silo calls a series available once the library has any of it, so for one that still takes requests the page shows Request Series and the season choice; with nothing left to request it says In your library, or Open in Library once the title is found.
+Silo takes one active request per series, so while one is open the page and the menu offer no more seasons.
+`MoreSeasonsLookup` finds this out with one request for the series' detail, after the page's episodes have loaded and only if the series has a TMDb ID.
+The answer is kept in memory for five minutes for that account, profile and request source, and dropped when a request for the series is made or cancelled; a failure hides the item and shows nothing.
+`SiloRequestsCodingTests` decode the status, search, detail and created-request replies and check the request body, and `MoreSeasonsLookupTests` cover the shared rule, the seasons a request names and when the lookup asks again.
 
 ### My Requests
 
