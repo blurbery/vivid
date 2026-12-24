@@ -1192,6 +1192,7 @@ final class EmbyAdapterTests: XCTestCase {
         XCTAssertFalse(items.contains { StreamRequest.credentialQueryNames.contains($0.name.lowercased()) })
         XCTAssertEqual(prepared.transcodeSubtitles, ServerTranscodeSubtitles(burnedIndex: nil, failedIndex: 2, copiesVideo: true))
         XCTAssertEqual(prepared.conversionReason, .fileFormat)
+        XCTAssertEqual(prepared.serverHLSDelivery, PlaybackProtocolV3.PlanDelivery.remuxHLS)
         XCTAssertEqual(prepared.session.subtitleUrls?.count, 0)
     }
 

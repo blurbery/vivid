@@ -212,6 +212,7 @@ targets:
       - path: Tests/PlaybackHeatTests.swift
       - path: Tests/VividPlaybackStatsProjectionTests.swift
       - path: Tests/PlaybackConversionReasonTests.swift
+      - path: Tests/PlaybackStatsDeliveryTests.swift
       # The latest-playback record is shared with iPhone and iPad.
       - path: Tests/PlaybackSessionAccumulatorTests.swift
       # Pausing for a call or lost headphones, and the hold it leaves, are

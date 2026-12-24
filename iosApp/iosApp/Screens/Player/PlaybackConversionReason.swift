@@ -146,4 +146,15 @@ extension PreparedPlayback {
         guard let protocolV3 else { return serverConversionReason }
         return PlaybackConversionReason.silo(plan: protocolV3.plan, qualityID: activeQualityId, bandwidthCap: bandwidthCap)
     }
+
+    /// How an Emby or Jellyfin transcode is delivered, as a Silo plan would
+    /// name it: a remux when the server only repackages the video, even if it
+    /// converts the audio. A subtitle drawn in needs a full encode. Both
+    /// servers call the stream a transcode, so that's also the answer when
+    /// nothing shows the video is copied.
+    var serverHLSDelivery: String {
+        transcodeSubtitles?.copiesVideo == true && transcodeSubtitles?.burnedIndex == nil
+            ? PlaybackProtocolV3.PlanDelivery.remuxHLS
+            : PlaybackProtocolV3.PlanDelivery.transcodeHLS
+    }
 }

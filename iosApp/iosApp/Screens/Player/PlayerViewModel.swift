@@ -573,13 +573,14 @@ class PlayerViewModel {
             ),
         ]
     }
-    /// Why the server converts the stream that's open. Read from what the
-    /// controller's current load was opened with, so a plan still being
-    /// loaded, or the title before, never speaks for it.
-    var conversionReason: PlaybackConversionReason? {
+    /// What the controller's current load was opened with, so a plan still
+    /// being loaded, or the title before, never speaks for it in Stats.
+    var openedPlayback: PreparedPlayback? {
         guard let source = openedSource, source.epoch == vividPlaybackController.activeLoadEpoch else { return nil }
-        return source.prepared.conversionReason
+        return source.prepared
     }
+    /// Why the server converts the stream that's open.
+    var conversionReason: PlaybackConversionReason? { openedPlayback?.conversionReason }
     var supportsSecondarySubtitles: Bool { backendCapabilities.supportsSecondarySubtitles }
     /// `subtitleTracks` grouped by language and sorted by preferred format,
     /// for display. The stored array stays in source order, which the

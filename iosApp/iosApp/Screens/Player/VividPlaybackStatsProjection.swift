@@ -35,13 +35,13 @@ struct VividPlaybackStatsSourceMetadata: Equatable {
     }
 
     private static func deliveryLabel(_ value: String?) -> String? {
-        guard let value = normalized(value) else { return nil }
-        switch value.lowercased() {
-        case "original_http": return String(localized: "Original HTTP", comment: "Playback stats delivery")
-        case "remux_hls": return String(localized: "Remux HLS", comment: "Playback stats delivery")
-        case "transcode_hls": return String(localized: "Transcode HLS", comment: "Playback stats delivery")
-        default:
-            return value.replacingOccurrences(of: "_", with: " ")
+        switch value {
+        case PlaybackProtocolV3.PlanDelivery.originalHTTP: return String(localized: "Original HTTP", comment: "Playback stats delivery")
+        case PlaybackProtocolV3.PlanDelivery.remuxProgressive: return String(localized: "Remux")
+        case PlaybackProtocolV3.PlanDelivery.remuxHLS: return String(localized: "Remux HLS", comment: "Playback stats delivery")
+        case PlaybackProtocolV3.PlanDelivery.transcodeHLS: return String(localized: "Transcode HLS", comment: "Playback stats delivery")
+        // A plan with any other delivery is refused before it loads.
+        default: return nil
         }
     }
 
