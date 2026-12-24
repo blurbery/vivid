@@ -1191,7 +1191,10 @@ final class VividCloudPreferences {
         }
         // Before the ledger is saved: the lists themselves have already
         // changed, so the reload must happen even if that save fails.
+        var heldSections: [ResolvedSection]?
         if watchlistChanged {
+            // This also drops Home's rows, which a row turned on below needs.
+            heldSections = ResponseCache.shared.get(CacheKey.homeSections, as: SectionsResponse.self)?.sections
             ResponseCache.shared.remove(CacheKey.watchlist)
             ResponseCache.shared.invalidateAllItemMetadata()
             NotificationCenter.default.post(name: Self.watchlistsChanged, object: nil)
@@ -1204,7 +1207,7 @@ final class VividCloudPreferences {
         if changed {
             let turnedOn = HomeSectionPreferences.shared.reloadAfterSync()
             TVHomeSpotlightPreferences.shared.refresh(force: true)
-            if !turnedOn.isEmpty { TVHomeMetadataCache.shared.reconcilePreferences(turnedOn: turnedOn) }
+            if !turnedOn.isEmpty { TVHomeMetadataCache.shared.reconcilePreferences(turnedOn: turnedOn, held: heldSections) }
             StudiosNetworksStore.shared.refresh(force: true)
             HomeCollectionsStore.shared.refresh(force: true)
             TVHomeCardPreferences.shared.cloudPreferencesChanged()

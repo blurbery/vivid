@@ -48,6 +48,22 @@ final class SpotlightRowBackOnTests: XCTestCase {
         XCTAssertTrue(rig.home.hiddenSectionIds.isEmpty)
     }
 
+    /// A watchlist change in the same sync empties Home's rows first.
+    func testARowIsSavedFromRowsTakenBeforeTheyWereDropped() async throws {
+        let rig = try makeRig(hidden: [], choice: [])
+        try rig.save([try row("a")])
+        let cache = rig.open()
+        cache.activate()
+        let held = [try row("a"), try row("b")]
+        rig.held.isDropped = true
+        cache.reconcilePreferences(turnedOn: ["b"])
+        XCTAssertEqual(cache.snapshot.rows.map(\.section.id), ["a"])
+        cache.reconcilePreferences(turnedOn: ["b"], held: held)
+        XCTAssertEqual(cache.snapshot.rows.map(\.section), held)
+        cache.deactivate()
+        _ = await rig.writer.read { @Sendable in true }
+    }
+
     func testOnlyTheRowTurnedOnIsAdded() async throws {
         let rig = try makeRig(hidden: [], choice: [])
         let saved = [try row("c")]
@@ -83,6 +99,7 @@ final class SpotlightRowBackOnTests: XCTestCase {
     @MainActor
     private final class Held {
         var sections: [ResolvedSection] = []
+        var isDropped = false
         var scope = "first"
         var layoutKey = "layout"
     }
@@ -99,7 +116,7 @@ final class SpotlightRowBackOnTests: XCTestCase {
         func open() -> TVHomeMetadataCache {
             TVHomeMetadataCache(writer: writer, snapshotDirectory: directory, currentScope: { [held] in held.scope },
                                 homePreferences: { [home] in home }, spotlightPreferences: { [spotlight] in spotlight },
-                                heldSections: { [held] in held.sections })
+                                heldSections: { [held] in held.isDropped ? nil : held.sections })
         }
 
         func save(_ rows: [ResolvedSection], spotlight slides: [TVHomeSpotlightSlide] = []) throws {

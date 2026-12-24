@@ -342,8 +342,9 @@ final class TVHomeMetadataCache {
     /// Drops rows the person has hidden and, once the Spotlight choice has
     /// changed, slides from rows it no longer uses. Rows just turned back on
     /// are saved as Home holds them, so they and a Spotlight they feed are
-    /// there on the next launch even without the server.
-    func reconcilePreferences(turnedOn: [String] = []) {
+    /// there on the next launch even without the server. `held` is for a
+    /// caller that has just dropped those rows from memory.
+    func reconcilePreferences(turnedOn: [String] = [], held: [ResolvedSection]? = nil) {
         guard loadedScope != nil else { return }
         let home = homePreferences()
         let spotlight = spotlightPreferences()
@@ -352,7 +353,7 @@ final class TVHomeMetadataCache {
         let previousArtwork = artworkURLs(in: snapshot)
         // The response cache is emptied with this scope on every account,
         // profile and server change.
-        if !turnedOn.isEmpty, loadedScope == activeScope, let held = heldSections() {
+        if !turnedOn.isEmpty, loadedScope == activeScope, let held = held ?? heldSections() {
             snapshot.rows = Self.adding(turnedOn, from: held, to: snapshot.rows,
                                         updatedAt: snapshot.spotlightUpdatedAt ?? Date())
         }
