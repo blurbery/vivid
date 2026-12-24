@@ -492,7 +492,8 @@ struct MobilePlayerControls: View {
 
     /// A thumbless capsule: the whole bar is the handle.
     var progressSlider: some View {
-        GeometryReader { geo in
+        let touch = MobileTimelineTouch(isDeck: tabletop != nil)
+        return GeometryReader { geo in
             let width = geo.size.width
             let progress = viewModel.duration > 0
                 ? min(max(displayTime / viewModel.duration, 0), 1)
@@ -519,23 +520,8 @@ struct MobilePlayerControls: View {
                     .frame(width: max(width * progress, barHeight), height: barHeight)
                     .shadow(color: .white.opacity(viewModel.isScrubbing ? 0.35 : 0), radius: 8)
             }
-            .frame(height: 20, alignment: .center)
+            .frame(height: MobileTimelineTouch.barHeight, alignment: .center)
             .animation(.snappy(duration: 0.22), value: viewModel.isScrubbing)
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { value in
-                        let fraction = min(max(value.location.x / width, 0), 1)
-                        if viewModel.isScrubbing {
-                            viewModel.updateScrub(fraction: fraction)
-                        } else {
-                            viewModel.beginScrub(fraction: fraction)
-                        }
-                    }
-                    .onEnded { _ in
-                        viewModel.endScrub()
-                    }
-            )
             .overlay(alignment: .topLeading) {
                 if viewModel.isScrubbing {
                     let previewInset: CGFloat = viewModel.scrubPreviewImage == nil ? 80 : 102
@@ -565,8 +551,35 @@ struct MobilePlayerControls: View {
                 @unknown default: break
                 }
             }
+            .padding(.top, touch.above)
+            .padding(.bottom, touch.below)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        guard viewModel.isTimelineScrubbing || touch.startsScrub(value) else { return }
+                        let fraction = min(max(value.location.x / width, 0), 1)
+                        if viewModel.isScrubbing {
+                            viewModel.updateScrub(fraction: fraction)
+                        } else {
+                            viewModel.beginScrub(fraction: fraction)
+                        }
+                    }
+                    .onEnded { value in
+                        if viewModel.isTimelineScrubbing || touch.startsScrub(value) {
+                            viewModel.endScrub()
+                        } else {
+                            // A tap that just missed the bar or a button
+                            // beside it keeps the controls up.
+                            viewModel.revealControls()
+                        }
+                    }
+            )
         }
-        .frame(height: 20)
+        .frame(height: touch.height)
+        // The added touch area takes no room in the layout.
+        .padding(.top, -touch.above)
+        .padding(.bottom, -touch.below)
     }
 
     private var bufferedFraction: Double? {

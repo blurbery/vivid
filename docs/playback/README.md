@@ -149,6 +149,11 @@ While playing, controls dismiss after five seconds without interaction.
 Holding a control suspends dismissal and releasing it restarts the five seconds.
 A tap on the dimmed background hides the controls, except within 1.5 seconds of them appearing: then it restarts the five seconds, so a finger that just misses a centre button, or a quick second tap, doesn't hide them before play or pause can be reached.
 Back 10 seconds, play or pause and forward 10 seconds each take taps across an 80-point square around their 44-point circle, so the three targets meet and a tap between or just beside the circles still presses the nearest one instead of hiding the controls.
+The progress bar takes touches above and below its 20-point row as well: 10 points above it over the video, 12 above it in the half-folded iPhone Duo's deck, and 12 below it.
+That makes the area 42 points tall over the video, where the round buttons end 10 points above the row, and 44 in the deck.
+A touch on the row scrubs as soon as it lands.
+A touch in the added area scrubs once it has moved 10 points, more sideways than up or down; a tap there restarts the five seconds, so a finger that just misses a button beside the bar neither jumps to another part of the title nor hides the controls.
+The time button below the bar is drawn over the added area and keeps its own taps.
 Paused playback keeps controls visible until the viewer dismisses them.
 Six separate round glass buttons open scrollable anchored Quality, Audio, Subtitles, Song, Chapters and More popovers.
 Song starts listening as it opens and shows the song Shazam finds, with Save to Shazam and Apple Music; see [Song identification](architecture.md#song-identification).
@@ -158,6 +163,9 @@ Chapters show names and start times; selection seeks and closes the popover, wit
 More opens a short list: Speed, Sleep Timer, Watch with Prism and Stats; see [Prism](#prism).
 Speed offers Apple TV's 0.75×, 1.0×, 1.25×, 1.5× and 2.0×, plus the saved speed when it is another value, and is saved like the other playback preferences; holding the video still plays at 2× until released and then returns to the chosen speed, except during a Prism session.
 On iPhone, a double-tap skip on the video and the start of that 2× hold each give a light haptic.
+The skip's badge adds up double taps on the same side while it's showing: +10s, +20s, +30s.
+It starts again at 10 once it has faded or the direction changes, and above 10 its symbol is the arrow without a number.
+A skip that moves the title by less than 2 seconds, because it's already at the start or the end, repeats the total instead of adding to it.
 Sleep Timer is described under [Sleep timer](#sleep-timer).
 Stats shows the live readings Apple TV's Stats tab does (source, media, buffer, network and engine) in one column, and stays open while the video plays.
 Choosing a speed or a sleep timer closes the popover.
@@ -199,7 +207,7 @@ If brightness changes externally, the next player adjustment uses that newer lev
 Volume adjusts the system output through Apple's native volume control and follows the physical volume buttons and Control Centre.
 Audio outputs without volume control disable the slider.
 System-volume changes require a physical device; Simulator cannot verify them.
-The existing hidden-controls gestures, transport buttons and timeline retain their behaviour.
+The existing hidden-controls gestures, transport buttons and timeline retain their behaviour, apart from the timeline's touch area and the skip badge's count described above.
 
 With VoiceOver on, the controls stay up once they're showing instead of hiding after five seconds, including when VoiceOver is turned on while they're up; the auto-hide starts again when it's turned off.
 While they're hidden, and while a title loads, the picture is one element named Player controls, and a double tap shows them.

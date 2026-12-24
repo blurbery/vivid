@@ -584,6 +584,8 @@ Chapters and subtitles come from the media, except on Silo HLS streams and remux
 Rotate, Lock, PiP and AirPlay remain separate round buttons; the iPhone Duo has no Rotate button.
 The AirPlay button shows for a server video playing on Lucid's own route; it's hidden for downloads, for Silo servers without the native v2 API and while Picture in Picture is active.
 AirPlay to a speaker such as HomePod plays the sound there while video stays on the device; AirPlay to an Apple TV or a TV with AirPlay hands the title to the receiver, and the device keeps the black video area with the normal controls and no subtitles, and those controls drive the receiver (see [AirPlay video](playback/architecture.md#airplay-video)).
+The timeline's touch area reaches past the bar, to 42 points over the video and 44 in the iPhone Duo's deck, without changing how anything looks or where it sits.
+The badge for a double-tap skip adds up repeated skips (+10s, +20s, +30s); blurbery approved both on 24 December 2026, and the [playback guide](playback/README.md#iphone-and-ipad-controls) has the details.
 All control groups appear together on tap; PiP keeps its place while disabled during source preparation.
 The left brightness and right system-volume capsules appear with the controls; vertical drags adjust their levels and suspend auto-hide until release.
 With VoiceOver on, the controls don't hide by themselves, the picture is an element that shows them, and the escape gesture closes the player; see the [playback guide](playback/README.md#iphone-and-ipad-controls).
