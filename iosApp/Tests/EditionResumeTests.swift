@@ -403,6 +403,11 @@ final class EditionResumeTests: XCTestCase {
         XCTAssertFalse(model.copyStartsOver(copy(file: 1, edition: "extended", of: id), from: 900), "its own place")
         XCTAssertFalse(model.copyStartsOver(copy(file: 1, edition: nil, of: id), from: 3_600), "a cut that can't be told")
         XCTAssertFalse(model.copyStartsOver(copy(file: 1, edition: "extended", of: id), from: nil))
+        // Its page in Downloads offers Resume only where the player resumes.
+        let saved = SavedProgress(position: 3_600, duration: 9_000, completed: false, updatedAt: Date())
+        XCTAssertNil(copy(file: 1, edition: "extended", of: id).ownProgress(saved, memory: memory))
+        XCTAssertEqual(copy(file: 2, edition: "theatrical", of: id).ownProgress(saved, memory: memory)?.position, 3_600)
+        XCTAssertEqual(copy(file: 1, edition: nil, of: id).ownProgress(saved, memory: memory)?.position, 3_600)
     }
 
     func testAPageUsesACopyOnlyOfThePickedCut() throws {

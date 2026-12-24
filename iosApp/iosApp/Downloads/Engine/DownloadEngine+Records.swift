@@ -112,8 +112,9 @@ struct DownloadRecord: Codable, Identifiable, Hashable, Sendable {
     var preparation: DownloadPreparationStatus? = nil
     var container: String? = nil
     var stableIdentity: OfflineManifest.StableIdentity? = nil
-    /// The edition the saved manifest names, as `PlaybackEditions` groups it.
-    /// Nil when it names none.
+    /// The edition the saved manifest names, as `PlaybackEditions` groups it,
+    /// else the one the film's page listed when the download was asked for:
+    /// Silo's manifests name none. Nil when neither did.
     var edition: String? = nil
     /// The name of the film's cut, such as "Extended", as its page listed it
     /// when the download was asked for. Nil for a film with one cut, an
@@ -145,6 +146,7 @@ struct DownloadRecord: Codable, Identifiable, Hashable, Sendable {
     mutating func nameEdition(from versions: [FileVersion]) {
         guard !versions.isEmpty else { return }
         editionName = PlaybackEditions.name(ofFile: mediaFileId, in: versions)
+        if editionName != nil { edition = PlaybackEditions.edition(owning: mediaFileId, in: versions)?.id }
     }
 
     /// A film's year, then its cut when it has more than one.

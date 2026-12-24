@@ -164,7 +164,7 @@ struct OfflineSeriesBrowseView: View {
     /// Use the same resume window as the downloaded episode page.
     private func playTitle(for target: DownloadRecord?) -> String {
         guard let target else { return String(localized: "Play") }
-        let saved = manager.savedProgress(for: target.leafMediaItemId)
+        let saved = target.ownProgress(manager.savedProgress(for: target.leafMediaItemId))
         let resumes = OfflinePlaybackBuilder.resume(
             saved: saved, manifestDuration: manifestDurations[Self.manifestKey(target)]
         ).position != nil

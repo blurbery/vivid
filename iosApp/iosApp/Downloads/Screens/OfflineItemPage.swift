@@ -37,7 +37,7 @@ struct OfflineDownloadDetailView: View {
 
     private func content(_ record: DownloadRecord) -> some View {
         let resume = OfflinePlaybackBuilder.resume(
-            saved: manager.savedProgress(for: record.leafMediaItemId), manifestDuration: manifest?.durationSeconds
+            saved: record.ownProgress(manager.savedProgress(for: record.leafMediaItemId)), manifestDuration: manifest?.durationSeconds
         )
         return ScrollView {
             VStack(alignment: .leading, spacing: 0) {

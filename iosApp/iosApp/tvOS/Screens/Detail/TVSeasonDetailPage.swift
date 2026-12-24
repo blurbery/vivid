@@ -146,7 +146,7 @@ struct TVSeasonDetailPage: View {
         } actions: {
             TVDetailActionRow(
                 play: playAction,
-                edition: TVDetailEditionInputs(versions: versions, current: currentVersion, onChoose: picks.pickEdition),
+                edition: TVDetailEditionInputs(versions: versions, current: currentVersion, onChoose: { picks.pickEdition($0, nextUp.detail) }),
                 selectors: TVDetailSelectorInputs(
                     seriesID: detail.seriesId,
                     version: currentVersion,

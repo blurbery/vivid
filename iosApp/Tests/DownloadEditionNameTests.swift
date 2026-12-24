@@ -120,7 +120,10 @@ final class DownloadEditionNameTests: XCTestCase {
     func testTheManifestKeepsTheNameOnlyForTheSameFile() throws {
         func name(file: Int, revision: Int?, from old: Int?) throws -> String? {
             var record = try named(revision: old)
+            XCTAssertEqual(record.edition, "extended")
             DownloadManager.copyDisplayFields(from: try manifest(file: file, revision: revision), into: &record)
+            // The cut itself goes with its name. Silo's manifest names neither.
+            XCTAssertEqual(record.edition, record.editionName == nil ? nil : "extended")
             return record.editionName
         }
         XCTAssertEqual(try name(file: 50, revision: 1, from: 1), "Extended")

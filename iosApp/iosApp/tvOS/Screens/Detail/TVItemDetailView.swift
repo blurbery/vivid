@@ -179,7 +179,7 @@ struct TVItemDetailView: View {
             audio: pick.audio,
             subtitle: pick.subtitle,
             pickVersion: { pickNextUpVersion($0) },
-            pickEdition: { pickNextUpEdition($0) },
+            pickEdition: { pickNextUpEdition($0, on: $1) },
             pickAudio: { pickNextUpAudio($0) },
             pickSubtitle: { pickNextUpSubtitle($0) }
         )
@@ -665,9 +665,11 @@ extension TVItemDetailView {
         viewModel.preferredNextUpSubtitleTrackIndex = sanitisedNextUpSubtitle(viewModel.preferredNextUpSubtitleTrackIndex, version: version)
     }
 
-    /// The same as `pickMovieEdition`, for the whole series.
-    private func pickNextUpEdition(_ edition: String) {
-        TVDetailPlaybackRules.chooseEdition(edition, on: nextUp.detail) { pickNextUpVersion($0) }
+    /// The same as `pickMovieEdition`, for the whole series. `episode` is what
+    /// the page built its menu from, which can be a cached detail while
+    /// `nextUp` has none.
+    private func pickNextUpEdition(_ edition: String, on episode: ItemDetail?) {
+        TVDetailPlaybackRules.chooseEdition(edition, on: episode) { pickNextUpVersion($0) }
     }
 
     private func pickNextUpAudio(_ index: Int?) {
@@ -988,8 +990,8 @@ struct TVDetailNextUpPicks {
     var audio: Int?
     var subtitle: Int?
     var pickVersion: (Int?) -> Void
-    /// Takes the ID of the edition chosen.
-    var pickEdition: (String) -> Void
+    /// Takes the ID of the edition chosen and the episode it was listed for.
+    var pickEdition: (String, ItemDetail?) -> Void
     var pickAudio: (Int?) -> Void
     var pickSubtitle: (Int?) -> Void
 }

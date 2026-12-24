@@ -283,6 +283,16 @@ final class MobileDetailSession {
         return state.positionEdition == shown ? max(unsent, server ?? 0) : unsent
     }
 
+    /// The page's position for a downloaded copy, which `titlePageResumePosition`
+    /// weighs against the viewing the server hasn't heard of. `resume` can be
+    /// that viewing already, before it's known to be of this copy.
+    private func copyPosition(resume: Double?, in state: EditionState, fileId: Int?,
+                              userData: LeafItemUserData?) -> Double? {
+        guard let resume, state.holdsPosition(fileId),
+              let server = Self.displayResumePosition(userData) else { return resume }
+        return min(server, resume)
+    }
+
     /// Where Play on a movie or episode page resumes, for the cut shown.
     func resumePosition(_ detail: ItemDetail) -> Double? {
         resumePosition(in: editions(of: detail), contentId: detail.contentId,
@@ -614,6 +624,9 @@ final class MobileDetailSession {
                 resumePosition: fromBeginning ? nil : resume,
                 edition: PlaybackEditions.editionId(of: shown, in: detail.versions ?? [])
             ),
+            copyPosition: fromBeginning ? nil : copyPosition(
+                resume: resume, in: editionMemory.state(of: detail), fileId: shown?.fileId, userData: detail.userData
+            ),
             wanted: shown.map { WantedVersion(fileId: $0.fileId, versions: detail.versions ?? []) },
             router: router
         )
@@ -643,10 +656,11 @@ final class MobileDetailSession {
         let detail = pick == nil ? nil : nextUpDetail
         let shown = detail == nil ? nil : effectiveNextUpVersion
         let resume = resumePosition(live)
-        let startsOver = detail.map {
-            keepPlaceOfAnotherCut(live?.userData, shownResume: resume, contentId: episodeId,
-                                  in: editionMemory.state(contentId: episodeId, seriesId: $0.seriesId, versions: $0.versions,
-                                                          userData: live?.userData))
+        let state = detail.map {
+            editionMemory.state(contentId: episodeId, seriesId: $0.seriesId, versions: $0.versions, userData: live?.userData)
+        }
+        let startsOver = state.map {
+            keepPlaceOfAnotherCut(live?.userData, shownResume: resume, contentId: episodeId, in: $0)
         } == true
         play(
             MobilePlayRequest(
@@ -657,6 +671,9 @@ final class MobileDetailSession {
                 resumePosition: fromBeginning ? nil : resume,
                 edition: PlaybackEditions.editionId(of: shown, in: detail?.versions ?? [])
             ),
+            copyPosition: fromBeginning ? nil : state.map {
+                copyPosition(resume: resume, in: $0, fileId: shown?.fileId, userData: live?.userData)
+            } ?? resume,
             wanted: shown.map { WantedVersion(fileId: $0.fileId, versions: detail?.versions ?? []) },
             router: router,
             viewerStart: viewerStart
@@ -672,9 +689,10 @@ final class MobileDetailSession {
 
     /// Plays a downloaded copy directly when the server can't be reached,
     /// asks when it can, and otherwise streams. A copy of another cut than
-    /// `wanted` isn't used. `viewerStart` is as in `stream`. The answer to
-    /// either question is a press of its own, and is stamped when it is given.
-    private func play(_ request: MobilePlayRequest, wanted: WantedVersion?, router: AppRouter,
+    /// `wanted` isn't used, and one that is starts from `copyPosition` or
+    /// further. `viewerStart` is as in `stream`. The answer to either question
+    /// is a press of its own, and is stamped when it is given.
+    private func play(_ request: MobilePlayRequest, copyPosition: Double?, wanted: WantedVersion?, router: AppRouter,
                       viewerStart: ViewerStartStamp? = nil) {
         let isReachable = copies.isServerReachable()
         if let record = copies.titlePageCopy(of: request.contentId, wanted: wanted) {
@@ -686,7 +704,7 @@ final class MobileDetailSession {
             } == true
             let resumePosition = savedElsewhere && request.resumePosition != nil
                 ? request.resumePosition
-                : copies.titlePageResumePosition(of: record, page: request.resumePosition)
+                : copies.titlePageResumePosition(of: record, page: copyPosition)
             if !isReachable {
                 refreshesWhenPlayerCloses = true
                 seriesStart = nil

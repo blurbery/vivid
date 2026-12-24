@@ -68,6 +68,9 @@ final class EditionMemory {
         profile.flatMap { values[$0] } ?? Choices()
     }
 
+    /// The picks of the profile that's on.
+    var activeChoices: Choices { choices(for: activeProfile()) }
+
     /// The cuts of a title for the profile that's on, as a title page shows
     /// them.
     func state(of detail: ItemDetail) -> EditionState {

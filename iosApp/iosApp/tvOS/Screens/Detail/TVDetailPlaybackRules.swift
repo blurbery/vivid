@@ -141,7 +141,7 @@ enum TVDetailPlaybackRules {
 
     /// Focus prefetch can leave just the watch response for this episode.
     /// This is only for the selectors and never replaces the catalogue entry.
-    private static func cachedWatchEpisode(_ episodeId: String) -> ItemDetail? {
+    static func cachedWatchEpisode(_ episodeId: String) -> ItemDetail? {
         guard let watch: WatchDetail = ResponseCache.shared.get(CacheKey.itemWatchDetail(episodeId)),
               watch.contentId == episodeId, !watch.versions.isEmpty else { return nil }
         return ItemDetail(

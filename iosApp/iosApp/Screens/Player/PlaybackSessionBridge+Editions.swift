@@ -62,11 +62,15 @@ extension PlaybackSessionBridge {
             left.removeAll { $0.fileId == next.fileId }
         }
         let position: Double?
-        if request.startFromBeginning || request.allowNearEndResume {
+        if request.allowNearEndResume {
             // A reload's position is where the cut asked for had got to.
             position = 0
         } else if let holder = editions.positionEdition {
+            // Asked before `startFromBeginning`, which a page also sends for a
+            // cut that isn't the one with the saved place.
             position = holder == editions.edition(of: other.fileId) ? plan.detail.userData?.positionSeconds : 0
+        } else if request.startFromBeginning {
+            position = 0
         } else {
             position = plan.startPosition
         }

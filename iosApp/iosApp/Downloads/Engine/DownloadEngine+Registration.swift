@@ -376,7 +376,10 @@ extension DownloadManager {
             record.taskIdentifier = nil
         }
         record.contentId = row.contentId
-        if record.mediaFileId != row.mediaFileId { record.editionName = nil }
+        if record.mediaFileId != row.mediaFileId {
+            record.edition = nil
+            record.editionName = nil
+        }
         record.mediaFileId = row.mediaFileId
         record.format = row.quality
         record.effectiveQuality = row.effectiveQuality

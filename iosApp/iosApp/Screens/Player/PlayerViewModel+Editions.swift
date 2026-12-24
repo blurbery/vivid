@@ -81,9 +81,8 @@ extension PlayerViewModel {
     /// Whether a downloaded copy starts at its beginning because the position
     /// it would resume from was made on another cut.
     func copyStartsOver(_ copy: DownloadRecord?, from position: Double?) -> Bool {
-        guard let copy, let position, let edition = copy.knownEdition,
-              let place = rememberedTitle(copy.leafMediaItemId)?.place(at: position) else { return false }
-        return place.edition != edition
+        guard let copy, let position else { return false }
+        return copy.startsOver(from: position, choices: editionMemory.choices(for: seriesProfileID))
     }
 
     /// Whether `position` may be reported as far as another cut's place goes:
@@ -133,5 +132,20 @@ extension DownloadRecord {
             ?? cache.get(CacheKey.itemDetail(leafMediaItemId), as: ItemDetail.self)?.versions ?? []
         guard PlaybackEditions.editions(from: versions).count != 1 else { return nil }
         return PlaybackEditions.edition(owning: mediaFileId, in: versions)?.id ?? edition
+    }
+
+    /// Whether this copy starts at its beginning because `position` was made
+    /// on another cut. The player and the Downloads pages both go by it.
+    @MainActor
+    func startsOver(from position: Double, choices: EditionMemory.Choices) -> Bool {
+        guard let edition = knownEdition,
+              let place = choices.titles[leafMediaItemId]?.place(at: position) else { return false }
+        return place.edition != edition
+    }
+
+    /// `saved`, for a page to offer Resume from. Nil when it's another cut's.
+    @MainActor
+    func ownProgress(_ saved: SavedProgress?, memory: EditionMemory = .shared) -> SavedProgress? {
+        saved.flatMap { startsOver(from: $0.position, choices: memory.activeChoices) ? nil : $0 }
     }
 }

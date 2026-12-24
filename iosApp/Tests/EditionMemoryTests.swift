@@ -211,6 +211,12 @@ final class EditionMemoryTests: XCTestCase {
         // It is its own when Extended was asked for from the beginning.
         let back = try await start(1, of: film, at: 0, answers: [1: 2, 2: 2])
         XCTAssertEqual(back.asked, ["1@0", "2@600"])
+        // As a title page asks for the cut without the saved place.
+        let page = try await start(1, of: film, at: 0, answers: [1: 2, 2: 2]) { $0.startFromBeginning = true }
+        XCTAssertEqual(page.asked, ["1@0", "2@600"])
+        // Start Over on the cut that has it says nothing about the other.
+        let over = try await start(2, of: film, at: 0, answers: [2: 1, 1: 1]) { $0.startFromBeginning = true }
+        XCTAssertEqual(over.asked, ["2@0", "3@0", "1@0"])
         // A reload of a cut that has moved on says nothing about another's.
         let emby = try watch("film", userData: #"{"positionSeconds":600}"#)
         let reload = try await start(1, of: emby, at: 900, answers: [1: 2, 2: 2]) { $0.allowNearEndResume = true }
