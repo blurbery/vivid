@@ -53,7 +53,7 @@ enum SiloDirectRedactor {
         // address. A longer dotted number goes whole.
         Rule("(?<!\\d)(?:\\d{1,3}\\.){3,}\\d{1,3}(?::\\d{1,5}(?!\\d|\\.\\d))?(?!\\d)", "[ip]"),
         // An address the engine's own length limit cut short, at the end.
-        Rule("(?<![0-9a-z.:])(?:\\d{1,3}(?:\\.\\d{1,3}){1,2}\\.?|[0-9a-f]{1,4}(?::[0-9a-f]{0,4})+)\\.\\.\\.$", "[ip]..."),
+        Rule("(?<![0-9a-z.])(?:\\d{1,3}(?:\\.\\d{1,3}){1,2}\\.?|[0-9a-f]{1,4}(?::[0-9a-f]{0,4})+)\\.\\.\\.$", "[ip]..."),
         // A port named in words, as in "gateway on port 49152".
         Rule("(?<=\\bport )\\d{2,5}\\b", "[port]"),
         Rule("\\b[0-9a-f]{16,}\\b", "[hex]"),

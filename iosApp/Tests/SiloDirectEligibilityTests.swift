@@ -424,7 +424,7 @@ final class SiloDirectEligibilityTests: XCTestCase {
             ("2001:db8::1:54321: write", "[ip6]: write"),
             // Cut short by the engine's own limit.
             ("peers: 192.0.2.1:443 198.51...", "peers: [ip] [ip]..."), ("peers: 198.51.100....", "peers: [ip]..."),
-            ("peers: 2001:db...", "peers: [ip]..."),
+            ("peers: 2001:db...", "peers: [ip]..."), ("peer:198.51...", "peer:[ip]..."), ("udp6:2001:db...", "udp6:[ip]..."),
         ] {
             XCTAssertEqual(SiloDirectRedactor.scrub(raw), scrubbed)
         }
