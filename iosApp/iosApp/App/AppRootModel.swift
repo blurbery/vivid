@@ -96,7 +96,10 @@ final class AppRootModel {
             },
             // The same pause `KeychainReadFailure.retryTemporaryRead` takes by default.
             keychainRetryWait: { try await Task.sleep(for: .milliseconds(250)) },
-            retryInitialRegistryRead: { try ServerRegistry.shared.retryInitialRegistryReadIfNeeded() },
+            retryInitialRegistryRead: {
+                try FreshInstallLocalData.requireReadableSettings()
+                try ServerRegistry.shared.retryInitialRegistryReadIfNeeded()
+            },
             restoreLocalSessionForLaunch: { try await TVSavedAccountStore.shared.restoreLocalSessionForLaunch() },
             savedAccountsAreEmpty: { TVSavedAccountStore.shared.accounts.isEmpty },
             registryIsEmpty: { ServerRegistry.shared.entries.isEmpty },

@@ -353,6 +353,8 @@ targets:
       - path: Tests/HomeSeriesBackdropsTests.swift
       - path: Tests/TVSavedAccountStoreTests.swift
       - path: Tests/AppRootFirstRouteTests.swift
+      # Old Keychain items are cleared only on a new install.
+      - path: Tests/FreshInstallTests.swift
       # Silo's direct connections: requests, eligibility and the connection.
       - path: Tests/SiloDirectRequestTests.swift
       - path: Tests/SiloDirectEligibilityTests.swift

@@ -466,19 +466,68 @@ enum FreshInstallLocalData {
         "serverUrl", "activeServerId", "profileId", "vivid.accounts.v1", "vivid.didCompleteProviderSetup",
     ]
 
-    /// Call before anything reads a credential.
-    static func prepare() {
-        let defaults = UserDefaults.standard
-        guard defaults.string(forKey: installationMarkerKey) == nil else { return }
-        let hasEarlierInstall = defaults.dictionaryRepresentation().keys.contains { key in
-            key.hasPrefix("vivid.") || earlierInstallKeys.contains(key)
-        }
-        if !hasEarlierInstall {
+    /// Thrown to stop launch while the saved settings can't be read.
+    struct SettingsUnreadable: Error {}
+
+    /// False when Vivid's settings are on disk but don't load, or can't be
+    /// saved. Worked out once: everything that loaded its settings at launch
+    /// holds empty ones by then, so only opening Vivid again puts it right.
+    static let settingsAreReadable: Bool = {
+        let library = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
+        let file = "Preferences/\(Bundle.main.bundleIdentifier ?? "").plist"
+        return prepare(defaults: .standard, appGroup: SharedStorage.suite, settingsFile: library.appendingPathComponent(file)) {
             SharedKeychain(audience: .currentUser).deleteAllItems()
             #if os(tvOS)
             SharedKeychain(audience: .userIndependent).deleteAllItems()
             #endif
         }
-        defaults.set(UUID().uuidString, forKey: installationMarkerKey)
+    }()
+
+    /// Call before anything reads a credential.
+    static func prepare() { _ = settingsAreReadable }
+
+    static func requireReadableSettings() throws {
+        guard settingsAreReadable else { throw SettingsUnreadable() }
+    }
+
+    /// Clears the Keychain only for an install that is certainly new. Settings
+    /// that read as empty are not proof, because the system can fail to load
+    /// them, so the file itself is checked too. When in doubt nothing is
+    /// deleted, and no marker is written over settings that couldn't be read.
+    static func prepare(defaults: UserDefaults, appGroup: UserDefaults, settingsFile: URL, clearKeychain: () -> Void) -> Bool {
+        guard defaults.string(forKey: installationMarkerKey) == nil else { return true }
+        var isNewInstall = false
+        if !holdsVividSettings(defaults.dictionaryRepresentation()) {
+            guard fileHoldsNoVividSettings(settingsFile) else {
+                storageLog.error("The saved settings can't be read, so nothing is cleared")
+                return false
+            }
+            // The Top Shelf can save its own status in the App Group before
+            // the app first opens. Only the app saves these.
+            isNewInstall = !earlierInstallKeys.contains { appGroup.object(forKey: $0) != nil }
+        }
+        let marker = UUID().uuidString
+        defaults.set(marker, forKey: installationMarkerKey)
+        guard defaults.string(forKey: installationMarkerKey) == marker else {
+            storageLog.error("Settings can't be saved, so nothing is cleared")
+            return false
+        }
+        if isNewInstall { clearKeychain() }
+        return true
+    }
+
+    private static func holdsVividSettings(_ settings: [String: Any]) -> Bool {
+        settings.keys.contains { $0.hasPrefix("vivid.") || earlierInstallKeys.contains($0) }
+    }
+
+    /// True when there is no file, or one the system made with only its own
+    /// settings. A file that can't be read might hold anything.
+    private static func fileHoldsNoVividSettings(_ file: URL) -> Bool {
+        do {
+            let settings = try PropertyListSerialization.propertyList(from: Data(contentsOf: file), format: nil)
+            return (settings as? [String: Any]).map { !holdsVividSettings($0) } ?? false
+        } catch {
+            return (error as? CocoaError)?.code == .fileReadNoSuchFile
+        }
     }
 }

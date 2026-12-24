@@ -315,7 +315,8 @@ It doesn't import watched history or resume points.
 When [Silo manages the connection](../server-connections.md#trackers-a-silo-server-syncs-itself), it keeps the credentials and uses the viewing profile's sync settings.
 
 Fresh-install detection uses an app-container marker.
-A missing marker with no existing Vivid defaults clears the local Vivid Keychain audience before cloud restoration; an upgrade seeds the marker without clearing the current session.
+A missing marker clears the local Vivid Keychain audience before cloud restoration only when the settings and the settings file on disk both show no earlier install; an upgrade seeds the marker without clearing the current session.
+Settings that are on disk but don't load clear nothing and [stop launch at the saved-login alert](../server-connections.md).
 Account sync is best effort when iCloud is unavailable and must not block a working local account.
 
 ## Tracks, subtitles and previews
