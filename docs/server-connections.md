@@ -623,7 +623,7 @@ A saved profile keeps the picture link from when it was last open, and Silo's si
 Profile pictures are the one exception to the rule that a stale copy needs the server's answer.
 When a picture's signed link has expired, Vivid shows the last copy it saved without asking the server, and asks as usual if it has no copy.
 It also shows that copy when the link is still good but the server can't be reached or answers with an error other than 403, 404 or 410.
-A 404 or 410 for a link that is still good means the picture has been removed, so Vivid deletes its copy and shows the emoji or initial; a 403 shows the same but keeps the copy.
+A 404 or 410 for a link that is still good means the picture has been removed, so Vivid deletes its copy, clears decoded images from memory and shows the emoji or initial; a 403 shows the same but keeps the copy.
 The copy belongs to one picture address in one profile's scope, so a changed picture never shows the old one and no profile shows another's.
 Opening the profile brings a new link and the current picture.
 A signed-out profile doesn't use its last copy this way, and deleting a saved profile deletes it with the rest of its artwork.

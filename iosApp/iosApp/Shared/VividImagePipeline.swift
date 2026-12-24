@@ -508,6 +508,8 @@ final class VividImageCache: @unchecked Sendable {
     private var downloadsStarted = 0
     /// The profile pictures `renewSigned` has written again in this run.
     private var renewed = Set<NSString>()
+    /// The profile pictures `discardRemovedPicture` has seen in this run.
+    private var removedPictures = Set<NSString>()
     /// Bumped whenever memory is cleared, so a decode that started before the
     /// clear can't put its image back.
     private let generationLock = NSLock()
@@ -877,6 +879,20 @@ final class VividImageCache: @unchecked Sendable {
         discard(url, scope: request.cacheScope)
     }
 
+    /// The server no longer has a profile picture: its `copy` on disk goes,
+    /// then what is decoded. That can be at any size and under an older
+    /// signature, so all of memory is cleared, as for any other removal, which
+    /// also keeps out a decode already under way. A picture still refused
+    /// later has nothing left to clear.
+    func discardRemovedPicture(_ copy: String?, for request: VividImageRequest) {
+        if let copy { discardUndecodableCopy(copy, for: request) }
+        let key = Self.confirmationKey(request.storageURL, scope: request.cacheScope)
+        writeLock.lock()
+        let isFirst = removedPictures.insert(key).inserted
+        writeLock.unlock()
+        if isFirst || copy != nil { removeAll(caches: .memory) }
+    }
+
     /// Writes a profile picture's entry again as it is, at most once a run.
     /// `URLCache` drops the entries written longest ago once a scope is full,
     /// however often they are read, so a profile's own posters would push
@@ -1215,9 +1231,9 @@ final class VividImagePipeline: @unchecked Sendable {
         } catch let error as VividImageHTTPError
             where VividImageHTTPError.rejectedLinkStatuses.contains(error.statusCode) && !hasExpired() {
             // The link is still good, so a missing picture has been removed
-            // from the server, and its copy goes too. A 403 may be about
+            // from the server, and its copies go too. A 403 may be about
             // something else: the copy stays, unused.
-            if error.statusCode != 403, let copy = saved?.copy { cache.discardUndecodableCopy(copy, for: request) }
+            if error.statusCode != 403 { cache.discardRemovedPicture(saved?.copy, for: request) }
             throw error
         } catch where error is VividImageHTTPError || (error as? URLError).map({ $0.code != .cancelled }) == true {
             // Expired on the way, or no answer about the picture at all.

@@ -170,7 +170,10 @@ struct TVProfileOrbit: View {
 
     private func loadGlowColours() async {
         let centre = selectedPlace.map { [$0] } ?? []
-        for place in centre + places where glowColours[place.glowKey] == nil {
+        // The centre first, and only once: a picture that can't load has no
+        // colour, so a second place would ask for it again.
+        let others = places.filter { $0.id != centre.first?.id }
+        for place in centre + others where glowColours[place.glowKey] == nil {
             if let colour = await TVProfileGlow.colour(for: place) { glowColours[place.glowKey] = colour }
             if Task.isCancelled { return }
         }

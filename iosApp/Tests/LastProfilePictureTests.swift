@@ -1,4 +1,5 @@
 import os
+import UIKit
 import XCTest
 #if os(tvOS)
 @testable import VividTV
@@ -169,6 +170,59 @@ final class LastProfilePictureTests: XCTestCase {
         }
     }
 
+    /// Decoded copies go too, at every size and as the card warm keeps them,
+    /// and a decode that was waiting doesn't put one back.
+    func testARemovedPictureLeavesNothingDecoded() async throws {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let png = UIGraphicsImageRenderer(size: CGSize(width: 32, height: 32), format: format).pngData { context in
+            UIColor.red.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 32, height: 32))
+        }
+        func sized(_ size: Float, _ request: VividImageRequest) -> VividImageRequest {
+            var request = request
+            request.thumbnail = .init(maxPixelSize: size)
+            return request
+        }
+        let link = request(expiresAfter: 72)
+        let shown = sized(16, link)
+        let warmed = sized(24, request(expiresAfter: 72, keepsLastCopy: false))
+        let waiting = sized(8, link)
+        let pipeline = makePipeline()
+        PictureServer.answer(.data(png))
+        _ = try await pipeline.image(for: shown)
+        _ = try await pipeline.image(for: warmed)
+        XCTAssertNotNil(pipeline.cache[shown])
+        XCTAssertNotNil(pipeline.cache[warmed])
+        try await waitForRelaunch(toFind: true, link)
+
+        pipeline.debugSuspendDecoding(true)
+        defer { pipeline.debugSuspendDecoding(false) }
+        let decode = Task { _ = try await pipeline.image(for: waiting) }
+        for _ in 0..<400 where pipeline.debugPendingDecodeCount == 0 { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(pipeline.debugPendingDecodeCount, 1)
+
+        advance(hours: 2)
+        PictureServer.answer(.status(404))
+        let removed = await status(of: link, in: pipeline)
+        XCTAssertEqual(removed, 404)
+        XCTAssertNil(pipeline.cache[shown])
+        XCTAssertNil(pipeline.cache[warmed])
+        pipeline.debugSuspendDecoding(false)
+        _ = try await decode.value
+        XCTAssertNil(pipeline.cache[waiting])
+
+        // Later refusals leave other artwork in memory alone.
+        var poster = VividImageRequest(exactURL: URL(string: "https://last-picture.invalid/poster.png")!, cacheScope: scope)
+        poster.thumbnail = .init(maxPixelSize: 16)
+        PictureServer.answer(.data(png))
+        _ = try await pipeline.image(for: poster)
+        PictureServer.answer(.status(404))
+        let again = await status(of: link, in: pipeline)
+        XCTAssertEqual(again, 404)
+        XCTAssertNotNil(pipeline.cache[poster])
+    }
+
     func testAGoodLinkTheServerForbidsShowsNothing() async throws {
         let link = request(expiresAfter: 24)
         let pipeline = makePipeline()
@@ -283,6 +337,7 @@ final class LastProfilePictureTests: XCTestCase {
 private final class PictureServer: URLProtocol {
     enum Answer: Sendable {
         case body(String, cacheControl: String = "public, max-age=3600")
+        case data(Data)
         case status(Int)
         case failure(URLError.Code)
     }
@@ -313,6 +368,8 @@ private final class PictureServer: URLProtocol {
         switch answer {
         case .body(let text, let cacheControl):
             respond(200, ["Cache-Control": cacheControl, "Content-Type": "image/webp"], Data(text.utf8))
+        case .data(let body):
+            respond(200, ["Cache-Control": "public, max-age=3600", "Content-Type": "image/png"], body)
         case .status(let code):
             respond(code, [:], Data())
         case .failure(let code):
