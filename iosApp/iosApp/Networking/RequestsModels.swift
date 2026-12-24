@@ -61,15 +61,28 @@ enum RequestOutcome: String, Codable, Hashable, RequestWireEnum {
     case unknown
 }
 
-/// What a Silo v2 request's `state` adds to its status: whether the library
-/// has what was asked for. Its other values repeat the status and outcome, so
-/// they read as `unknown`. Older servers and Seerr send none.
+/// A Silo v2 request's `state`, which unlike its status says whether the
+/// library has what was asked for. The values that repeat a final outcome
+/// read as `unknown`. Older servers and Seerr send none.
 enum RequestLibraryState: String, Codable, Hashable, RequestWireEnum {
+    case pending
+    case approved
     case processing
     /// Some of the requested seasons' episodes are in, not all.
     case partiallyAvailable = "partially_available"
     case available
     case unknown
+
+    /// The status to show for a request. Silo calls one completed once its
+    /// downloads finish, which can be before the library has the title or all
+    /// of its seasons. Until then it's still on its way.
+    static func shownStatus(_ status: RequestStatus, state: Self?) -> RequestStatus {
+        switch state {
+        case .available: .completed
+        case .pending, .approved, .processing, .partiallyAvailable: status == .completed ? .downloading : status
+        case .unknown, nil: status
+        }
+    }
 }
 
 enum RequestAvailability: String, Codable, Hashable, RequestWireEnum {
@@ -105,6 +118,10 @@ struct RequestState: Codable, Hashable {
     /// `RequestErrorCopy`, never as is.
     let reason: String?
     let requestId: String?
+    /// The open request's own state, from Silo v2.
+    var state: RequestLibraryState? = nil
+
+    var shownStatus: RequestStatus? { status.map { RequestLibraryState.shownStatus($0, state: state) } }
 }
 
 /// One search result with its availability on this server and request state.
@@ -322,16 +339,7 @@ struct MyMediaRequestsPage {
 }
 
 extension MediaRequest {
-    /// The status to show. Silo calls a request completed once its downloads
-    /// finish, which can be before the library has the title or all of its
-    /// seasons. Until then it's still on its way.
-    var shownStatus: RequestStatus {
-        switch state {
-        case .available: .completed
-        case .processing, .partiallyAvailable: status == .completed ? .downloading : status
-        case .unknown, nil: status
-        }
-    }
+    var shownStatus: RequestStatus { RequestLibraryState.shownStatus(status, state: state) }
 
     /// This request as cancelled just now, for a source (Seerr) that deletes
     /// a cancelled request instead of returning it.

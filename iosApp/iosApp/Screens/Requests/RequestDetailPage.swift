@@ -12,7 +12,7 @@ struct RequestDetailView: View {
         ZStack {
             if let detail = model.detail {
                 RequestDetailContent(model: model, detail: detail)
-                    .task(id: model.primaryAction == .status(.inLibrary)) { await model.findLibraryTitle() }
+                    .task(id: model.mayBeInLibrary) { await model.findLibraryTitle() }
             } else if let error = model.error {
                 ErrorView(state: error, onRetry: { model.retry() })
                     .vividPageBackground()
@@ -429,6 +429,7 @@ private struct RequestPrimaryButton: View {
         switch action {
         case .loading, .request: "plus"
         case .submitting: "arrow.up.circle"
+        case .status where model.libraryID != nil: "checkmark.circle.fill"
         case .status(let badge):
             switch badge {
             case .pending: "clock"

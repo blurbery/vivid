@@ -32,7 +32,7 @@ enum RequestRecordPatch {
         case .declined, .failed:
             RequestState(status: record.status, requestable: true, reason: nil, requestId: record.id)
         case .active, .unknown:
-            RequestState(status: record.shownStatus, requestable: false, reason: nil, requestId: record.id)
+            RequestState(status: record.status, requestable: false, reason: nil, requestId: record.id, state: record.state)
         }
     }
 

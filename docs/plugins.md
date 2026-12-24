@@ -74,7 +74,7 @@ One connection on the server works across all the apps and devices that use that
   <tbody>
     <tr><td><strong>Already connected</strong></td><td>The page shows <strong>Connected</strong> without asking for a key or sign-in.
     There's no <strong>Sync now</strong>: the server syncs on its own schedule (Silo syncs about every hour and allows a manual sync once an hour), and watchlist changes you make in Vivid reach the tracker straight away through the server.
-    The page says when the server last synced, or that its last sync failed.</td></tr>
+    The page says when the server last synced anything (history, resume points, favourites or the watchlist), or that its last sync failed.</td></tr>
     <tr><td><strong>Offered but not connected</strong></td><td>For a new connection, Vivid sends your MDBList key to Silo or asks Silo for a Simkl or Trakt sign-in code.
     If Vivid already syncs that tracker itself, it carries on until you connect it on the server.</td></tr>
     <tr><td><strong>Connected later</strong></td><td>When Vivid sees the server connection, it removes its own connection and sync records for that tracker and profile.</td></tr>
