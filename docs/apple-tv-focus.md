@@ -227,6 +227,11 @@ Library's sub-tabs and grid sit past that mark: moving focus from the library ro
 The Left and Right hand-offs between the tabs and the utilities wait for the same quarter second, on purpose: they do nothing until the bar has settled.
 Once settled, movement within the bar remains native.
 Moving across the top menu only changes focus; Down returns to the currently selected page.
+Home with nothing to show (no rows with titles, or every row and Spotlight hidden) has nothing to focus, so once it has settled the top menu takes focus on the Home tab and stays reachable.
+Settled means the server has answered, or a refresh failed and left the rows already there, and no shown saved library row is still waiting for its first results.
+While Home is loading the menu stays closed, so a normal launch lands on Home's content, and a load that fails gives focus to Try Again.
+Rows that arrive while the viewer is in the menu leave focus there; Down then enters them.
+Menu, Left and Right work as they do whenever the top menu has focus on Home.
 A centre click on a different tab closes the bar around it and opens that page 0.19 seconds later (at once with Reduce Motion); moving focus, pressing Menu, the bar losing focus, or a page or the player opening from elsewhere (such as a Siri search) in that gap drops the choice, so it never overrides Search, Settings or Home (see [Apple TV Browsing](apple-tv-browsing.md)).
 Cache readiness alone cannot advance the carousel during initial placement.
 The rotation countdown resets when the slide changes, and when a slide is pressed, so it gets its full six seconds once Home is back; temporary off-screen or scrolling pauses retain elapsed time.

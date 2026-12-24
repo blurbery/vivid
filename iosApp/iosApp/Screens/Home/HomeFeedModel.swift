@@ -17,6 +17,10 @@ final class HomeViewModel {
     var isRefreshing = false
     var error: ErrorState?
     private(set) var actionError: ErrorState?
+    /// True once this Home knows its rows: the server answered, or a refresh
+    /// failed and the rows it already had stay. Until then an empty list only
+    /// means the first answer is still on its way.
+    private(set) var hasSettled = false
 
     private let dismissContinueWatchingRequest: (_ contentId: String, _ progressUpdatedAt: String) async throws -> Void
     private let dismissNextUpRequest: (_ contentId: String, _ seriesId: String) async throws -> Void
@@ -185,6 +189,7 @@ final class HomeViewModel {
         }
         refreshSchedule.recordSuccess(at: recent.fetchedAt)
         rowsCacheGeneration = ResponseCache.shared.removalGeneration(of: CacheKey.homeSections)
+        settle()
     }
 
     func refreshPlaybackSections(refreshImmediately: Bool = true) async {
@@ -235,7 +240,10 @@ final class HomeViewModel {
                 refreshSchedule.recordFailure(at: Date())
                 fallbackWait?.interrupt()
             }
-            guard sections.isEmpty else { return }
+            guard sections.isEmpty else {
+                if !Task.isCancelled, !(error is CancellationError) { settle() }
+                return
+            }
             let failure = ErrorState(error)
             guard failure.isTransient else {
                 self.error = failure
@@ -280,6 +288,11 @@ final class HomeViewModel {
             sections = rows
         }
         error = nil
+        settle()
+    }
+
+    private func settle() {
+        if !hasSettled { hasSettled = true }
     }
 
     // MARK: Card actions

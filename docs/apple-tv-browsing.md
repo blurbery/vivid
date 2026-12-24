@@ -168,6 +168,7 @@ Keep looking continues a search that paused after a batch, and Start Over repeat
   Without a signed-in account and profile, or when no brand has enough matches, the row is absent and the spotlight hands focus straight to the first row as before.
 - Down from the spotlight lands on the row, returning to the last tile used; Up, Down and swipes out of the row use native focus, as between other Home rows: Down lands on the card below in the first media row and Up returns to the spotlight.
   With the spotlight turned off, Up from the row returns to the top menu.
+  When Home has nothing at all to show, [focus rests in the top menu](apple-tv-focus.md#current-tab-and-settings-ownership).
   Returning from a brand page puts focus back on the tile that opened it.
   An earlier manual Down handler raced native focus on Siri Remote swipes and pulled focus to the remembered Continue Watching card, so the row no longer claims focus for vertical moves.
   It is not a Home section: it is excluded from the 12-row limit, the Home Sections editor, Spotlight sources and Top Shelf.
