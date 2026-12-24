@@ -115,11 +115,13 @@ Cast & Crew photos are 180 by 270 points.
 Detail pages keep their credit, playback-readout and action rows at fixed baselines through loading and episode changes.
 Long-pressing Play or Resume opens a native context menu: Start Over when there's something to resume, and Shuffle on a series page.
 This works on iPhone, iPad, the Duo and Apple TV.
+Resume on a movie, episode, series or season page starts from the saved position without asking first.
 On iPhone and the Duo's outer screen, the row under Play holds Favourite, Watchlist, Watched, Shuffle (series only) and Download as captioned 52-point circles over a hairline.
 On iPhone movie and episode pages whose actions include More, and on series pages, including the Duo’s outer screen, those five actions sit in one row of equal columns.
 On a movie page the order is Favourite, Watchlist, Watched, Download and More; on an episode page More comes before Download; on a series page Shuffle comes before Download.
 Other rows, such as a season page's four actions, are 14 points apart and centred.
-More opens the playback queue controls.
+More opens the playback queue controls, with Start Over first when there's something to resume.
+Series and season pages have no More there or on the Duo's inner screen, so Start Over is only in Play's long-press menu.
 On the Duo's inner screen, More stays before Download beside Play.
 If five circles cannot fit with six points between them, the controls wrap and leave room for their captions.
 When fewer than five actions are available, the standard centred row leaves no empty slot.
@@ -1445,7 +1447,7 @@ In landscape the hero fills the screen; in portrait it ends about three quarters
 The logo, a heading (Movie, or Series and the season count, then genres and the outlined age rating; season pages show the episode count and genres), the synopsis, the credit and a technical row (year, runtime, the shown edition when there's more than one, quality badges such as 4K, DV P8.1 and CC, and the TMDb score) sit at the bottom left.
 For an episode, the technical row shows the abbreviated air date in place of the year when available.
 Below them, a glass Play sits beside icon-only glass circles for Audio and Subtitles (plus Version when there's a choice), Watchlist, Download and More.
-More holds Favourite and the Watched actions, plus Start Over on movies and episodes with progress, and Shuffle first on a series.
+More holds Start Over first when there's something to resume, then the playback queue controls, Shuffle on a series, Favourite and the Watched actions.
 A blurred, darkened copy of the same fixed artwork eases in from just above the seasons, or the first supporting row, and is opaque just below them.
 It slides up over the sharp artwork as the page scrolls and covers the whole screen once its soft edge has passed the top.
 The contrast shade behind the hero text fades out under that edge at the same darkness, so only sharpness changes across it.

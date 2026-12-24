@@ -242,7 +242,7 @@ A Dolby Vision source is never offered HEVC, because it isn't documented whether
 The audio may be AAC, AC-3 or E-AC-3, with `MaxAudioChannels` set to the channels the audio route takes when playback is requested (2 to 8), so a surround route keeps a 5.1 or 7.1 track and a stereo route still gets stereo.
 Lucid Engine plays the result itself, so this doesn't depend on Apple's HLS player; direct play decisions are unchanged (`ServerDeviceProfileTests`).
 These transcodes are covered by request tests only and haven't been checked against a live Emby server.
-Until a new item (or a Play from Beginning) reaches its first frame, or audio-only playback starts, it only keeps the session alive with `/Sessions/Playing/Ping`, so a failed or abandoned load never starts a watch-progress session and sends no stop.
+Until a new item (or a Start Over) reaches its first frame, or audio-only playback starts, it only keeps the session alive with `/Sessions/Playing/Ping`, so a failed or abandoned load never starts a watch-progress session and sends no stop.
 From then on it sends the real position in start, progress and stop reports through `/Sessions/Playing`, `/Sessions/Playing/Progress` and `/Sessions/Playing/Stopped`.
 Positions convert between seconds and Emby ticks.
 When [playback moves to another device](../playback/README.md#continue-on-another-device), the original player closes an already started session with `Failed` set to true and omits `PositionTicks` to avoid overwriting the receiver's progress.

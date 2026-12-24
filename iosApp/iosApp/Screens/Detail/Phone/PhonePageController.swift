@@ -245,11 +245,6 @@ enum MobileDetailControls {
             episodeLabel: episodeCode(season: episode.seasonNumber, episode: episode.episodeNumber)
         )
     }
-
-    /// The stopped-at time for the resume alert.
-    static func stoppedAt(_ position: Double?) -> String {
-        position.map(PlayerTimeFormatter.formatHMS) ?? "0:00"
-    }
 }
 
 /// The Favourite button used in every page's More menu.

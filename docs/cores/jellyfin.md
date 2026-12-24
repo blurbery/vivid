@@ -185,7 +185,7 @@ If the burn-in request fails (a dropped connection, a timeout or an HTTP error),
 Subtitle style and delay don't change a burned-in track, and direct play is unchanged.
 This is covered by request tests only and hasn't been checked against a live Jellyfin server.
 The detail-page subtitle menus list the same files beside the embedded tracks, and a choice made there is applied when playback starts.
-A new item (or a Play from Beginning) that never reaches its first frame is retired with Jellyfin's `Failed` stop flag so it does not reset resume progress or mark a title watched.
+A new item (or a Start Over) that never reaches its first frame is retired with Jellyfin's `Failed` stop flag so it does not reset resume progress or mark a title watched.
 Recovery reloads, retries, seeks that reload the stream and quality or track changes of an item that has already started keep reporting its real position.
 From the first frame Vivid reports start, progress and stop normally with the real position, and Jellyfin's resume settings decide what is kept, as for Jellyfin's own apps: by default a play that stays under 5% resets the resume point to the start, over 90% marks the title played, and a title shorter than five minutes is marked played instead of keeping a resume point.
 Vivid's separate completion policy still marks a title played at 90%, at a credits marker or on a natural end.

@@ -683,10 +683,10 @@ Once a movie or episode reaches its first frame (or, for an audio-only load, sta
 Silo keeps no position under its minimum resume percentage (an admin setting, 5% by default) and still answers the request successfully, so a short re-watch of a finished title doesn't return to Continue Watching until it passes that point.
 Jellyfin applies its server resume settings: by default a position under 5% keeps no resume point and resets an existing one to the start, over 90% marks the title played, and a title shorter than five minutes is marked played instead of keeping a resume point.
 Emby applies its own per-library resume settings; its server is closed source, so Vivid hasn't checked exactly how they treat each position.
-Until a new item (or a Play from Beginning) reaches its first frame, the player's position is only the requested start, so nothing is saved: Silo receives position zero, which its server ignores, and Emby and Jellyfin keep the session alive with their playback Ping endpoint.
+Until a new item (or a Start Over) reaches its first frame, the player's position is only the requested start, so nothing is saved: Silo receives position zero, which its server ignores, and Emby and Jellyfin keep the session alive with their playback Ping endpoint.
 If that load fails or is closed, Jellyfin gets a stop with its `Failed` flag and no position, and Emby gets no stop at all (Vivid only clears any transcode).
 That keeps a load that never played from resetting a saved resume point.
-Recovery reloads, retries after an error, seeks that reload the stream and quality or track changes of an item that has already started keep reporting, because they reload at the real position, even after a Play from Beginning.
+Recovery reloads, retries after an error, seeks that reload the stream and quality or track changes of an item that has already started keep reporting, because they reload at the real position, even after a Start Over.
 Jellyfin’s replacement barrier orders progress before retiring an adopted session, while unused PlaybackInfo negotiations are discarded locally.
 
 Offline playback records partial progress the same way, from the first frame, and each server applies its own resume rules when the next download sync sends the position.
@@ -740,6 +740,7 @@ Resume progress stays inside the artwork button and moves with the native effect
 The pill's inset from the bottom edge is at least 3 points more than the bar's height on every platform, so they cannot overlap, and each card clips the row with its artwork so the bar's ends follow the rounded corners.
 
 Long-pressing a detail page's Play button offers Start Over when there's something to resume, using the existing restart action, and Shuffle on a series (see [Shuffle](README.md#shuffle)).
+On iPhone and iPad, Resume starts from the saved position without asking, and Start Over is also first in More on the pages that have it (see [App Design](../app-design.md)).
 Version selection is under the detail options menu, retaining Auto and individual files; on tvOS series pages this menu uses the three-dot More trigger.
 Audio and subtitle controls stay in the action row.
 Readout and selector layouts are described in [Apple TV detail pages](../apple-tv-browsing.md#detail-pages) and [mobile detail pages](../app-design.md#detail-pages-and-validation).

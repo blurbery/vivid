@@ -283,7 +283,7 @@ Vivid doesn't know what kind of title it is until the item answers, so every suc
 A movie with intros plays them in the server's order, at most ten, and then starts as it was asked to, with the file, audio and subtitle picks from its detail page.
 No answer in time, an error or an empty list goes straight to the title.
 Nothing is asked, and no intros play, before a start at a given position (Continue Watching), a download, a shuffle, a Prism session, a title started while an AirPlay route is chosen, or a title reached through Next Up or On Deck inside the player.
-A movie with a saved resume point plays without intros unless Play from Beginning was chosen.
+A movie with a saved resume point plays without intros unless Start Over was chosen.
 
 While an intro plays, a badge sits bottom right where Skip Intro does, reading "Trailer 1 of 2" or "Pre-roll 2 of 2" (just "Trailer" or "Pre-roll" for a single intro) and "Up next:" with the movie's title.
 Skip moves to the next intro, or to the movie after the last one, and Skip All, shown while another intro follows, goes straight to the movie.

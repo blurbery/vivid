@@ -11,7 +11,6 @@ struct MobileMoviePage: View {
     let scrollState: PhoneDetailScrollState
     let navigation: MobileDetailNavigation
 
-    @State private var showsResumeAlert = false
     @State private var showsDownloadOptions = false
     @State private var tmdbScore: TMDbRatingResult?
     @State private var collectionRow: MovieCollectionRowStore.Row?
@@ -57,12 +56,6 @@ struct MobileMoviePage: View {
             .detailScrollDismissal()
             .reportsDetailScroll(to: scrollState)
         }
-        .vividResumePlaybackAlert(
-            isPresented: $showsResumeAlert,
-            stoppedAt: MobileDetailControls.stoppedAt(resumePosition),
-            onResume: { play(fromBeginning: false) },
-            onRestart: { play(fromBeginning: true) }
-        )
         .task(id: ScoreKey(contentId: contentId, context: TVTMDbStore.shared.contextKey), priority: .utility) {
             await loadScore()
         }
@@ -173,16 +166,21 @@ struct MobileMoviePage: View {
         return String(localized: "Play")
     }
 
+    /// Start Over in Play's long-press menu and in More, when the title is
+    /// part-way.
+    private var startOverAction: (() -> Void)? {
+        resumePosition == nil ? nil : { play(fromBeginning: true) }
+    }
+
     private var primaryPlayButton: PhonePrimaryPillButton {
-        let startOver: (() -> Void)? = resumePosition == nil ? nil : { play(fromBeginning: true) }
         let makeEntry: (() -> PlaybackQueueEntry)? = canQueue ? { queueEntry() } : nil
         return PhonePrimaryPillButton(
             icon: "play.fill",
             title: playTitle,
-            action: playTapped,
+            action: { play(fromBeginning: false) },
             fullWidth: true,
             resumeProgress: ResumePresentation(position: resumePosition, duration: detail.userData?.durationSeconds),
-            startOver: startOver,
+            startOver: startOverAction,
             queueEntry: makeEntry
         )
     }
@@ -260,15 +258,9 @@ struct MobileMoviePage: View {
         downloadButton
         if usesStackedMovieActions { queueMenu }
         MobileMoreMenu {
+            MobileStartOverMenuButton(action: startOverAction)
             if canQueue {
                 MobileQueueActions(makeEntry: queueEntry)
-            }
-            if resumePosition != nil {
-                Button {
-                    play(fromBeginning: true)
-                } label: {
-                    Label("Start Over", systemImage: "backward.end.fill")
-                }
             }
             MobileFavoriteMenuButton(isFavorite: model.isFavorite) {
                 Task { await model.toggleFavorite() }
@@ -287,6 +279,7 @@ struct MobileMoviePage: View {
     private var queueMenu: some View {
         if canQueue {
             MobileNamedMenu(caption: "More") {
+                MobileStartOverMenuButton(action: startOverAction)
                 MobileQueueActions(makeEntry: queueEntry)
             }
             .mobileMovesToMore()
@@ -362,14 +355,7 @@ struct MobileMoviePage: View {
         )
     }
 
-    private func playTapped() {
-        if resumePosition != nil {
-            showsResumeAlert = true
-        } else {
-            play(fromBeginning: false)
-        }
-    }
-
+    /// Resumes from the saved position when there is one.
     private func play(fromBeginning: Bool) {
         session.playMovie(contentId: contentId, detail: detail, fromBeginning: fromBeginning, router: router)
     }

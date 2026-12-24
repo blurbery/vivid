@@ -27248,7 +27248,7 @@
       }
     },
     "Continue Watching?" : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -63681,7 +63681,7 @@
       }
     },
     "Play from Beginning" : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -110034,7 +110034,7 @@
       }
     },
     "You stopped at %@." : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {

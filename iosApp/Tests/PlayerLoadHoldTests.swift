@@ -726,8 +726,8 @@ final class PlayerLoadHoldTests: XCTestCase {
         XCTAssertEqual(carried, pressedAt)
         XCTAssertFalse(hold.permitsPlay(.viewer(carried)))
 
-        // Resume or Start Over in the alert, or a press once the episode is
-        // known, is a press of its own.
+        // Start Over, or a press once the episode is known, is a press of its
+        // own.
         let now = AppRouter()
         session.playEpisode("episode", fromBeginning: true, isSeries: true, router: now)
         XCTAssertTrue(hold.permitsPlay(.viewer(try XCTUnwrap(now.presentedPlayer?.viewerStart))))
