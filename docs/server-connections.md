@@ -699,7 +699,7 @@ A full row can still be the whole list.
 The page starts with the cards on Home, then asks for 60 titles at a time and skips repeated titles.
 If a request fails, the page keeps the cards it already shows.
 Page requests leave Home and its saved rows alone.
-On Apple TV, returning from a detail page keeps the loaded list unless a watched, favourite or watchlist change succeeded.
+On Apple TV, returning from a detail page keeps the loaded list unless a watched, favourite or watchlist change succeeded, or something played from a Continue Watching or Next Up page.
 After a change, See All reloads the pages from the start so shifted titles are included and keeps focus on the selected card or a nearby title.
 On iPhone, iPad and Apple TV, a Continue Watching or Next Up page also reloads every page it had loaded after playback, so a long list keeps the viewer's place.
 On iPhone and iPad it does the same whenever Home is asked to refresh, such as after a Home layout edit or an iCloud change.
