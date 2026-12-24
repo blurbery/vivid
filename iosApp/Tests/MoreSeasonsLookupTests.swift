@@ -110,7 +110,13 @@ final class MoreSeasonsLookupTests: XCTestCase {
             season(1, .available, requestable: false), season(2, .missing, requestable: true),
             season(3, .missing, requestable: true),
         ])
-        for title in [silo, seerr] {
+        // Seerr takes a second request for the rest, which iPhone and iPad offer.
+        #if os(tvOS)
+        let offersRest = [false, false]
+        #else
+        let offersRest = [false, true]
+        #endif
+        for (title, offersRest) in zip([silo, seerr], offersRest) {
             var isReloadFailing = false
             var sent: [CreateRequestInput] = []
             let model = RequestDetailModel(mediaType: .series, tmdbId: 7, source: .init(
@@ -136,11 +142,11 @@ final class MoreSeasonsLookupTests: XCTestCase {
             model.toggleSeason(3)
             await model.submit()
             XCTAssertEqual(sent.map(\.seasons), [[2]])
-            XCTAssertEqual(model.primaryAction, .status(.pending))
+            XCTAssertEqual(model.primaryAction, offersRest ? .request : .status(.pending))
             XCTAssertEqual(model.detail?.requestableSeasons, [3])
             XCTAssertEqual(model.selectedSeasons, [3])
             await model.submit()
-            XCTAssertEqual(sent.count, 1, "Nothing is sent twice")
+            XCTAssertEqual(sent.map(\.seasons), offersRest ? [[2], [3]] : [[2]], "No season is sent twice")
             // Fresh detail takes over.
             isReloadFailing = false
             await model.load()

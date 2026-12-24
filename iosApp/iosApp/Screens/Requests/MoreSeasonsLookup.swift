@@ -123,7 +123,8 @@ private struct MoreSeasonsCheck: ViewModifier {
                 // Coming back to an old yes keeps it up until the new answer.
                 offers = lookup.recentAnswer(tmdbId: tmdbId) ?? (offers && lookup.hasAnswer(tmdbId: tmdbId))
                 // While the page stays open a yes is asked about again once
-                // it's too old, and stays up until the new answer.
+                // it's too old, and stays up until the new answer. A no, the
+                // usual answer, waits for the next visit.
                 repeat {
                     let answer = await lookup.check(tmdbId: tmdbId)
                     guard !Task.isCancelled else { return }
