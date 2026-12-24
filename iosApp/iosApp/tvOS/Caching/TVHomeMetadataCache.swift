@@ -221,7 +221,7 @@ final class TVHomeMetadataCache {
             responses.set(libraries, for: CacheKey.userLibraries)
         }
         #if os(iOS)
-        for (id, detail) in snapshot.details {
+        for (id, detail) in Self.usableDetails(snapshot.details, for: snapshot.spotlight, now: Date()) {
             responses.set(detail, for: CacheKey.itemDetail(id))
         }
         #endif
@@ -272,9 +272,6 @@ final class TVHomeMetadataCache {
         activate()
         guard let loadedScope else { return }
         let previousArtwork = artworkURLs(in: snapshot)
-        #if os(iOS)
-        let previousSlides = snapshot.spotlight
-        #endif
         let now = Date()
         let limited = Self.capped(response)
         let home = HomeSectionPreferences.shared
@@ -285,7 +282,19 @@ final class TVHomeMetadataCache {
         // Only the rows this profile shows on Home feed Who's watching.
         TVPosterWallStore.capture(rows, scope: loadedScope)
         let slides = spotlight.slides(from: limited.sections)
-        if snapshot.rows.map(\.section) == rows, snapshot.spotlight == slides,
+        #if os(iOS)
+        // A slide whose item changed needs its details read again.
+        let outdated = Self.outdatedDetailIDs(from: snapshot.spotlight, to: slides, now: now) {
+            ResponseCache.shared.get(CacheKey.itemDetail($0)) ?? snapshot.details[$0]
+        }
+        for id in outdated {
+            snapshot.details.removeValue(forKey: id)
+            ResponseCache.shared.remove(CacheKey.itemDetail(id))
+        }
+        #else
+        let outdated: [String] = []
+        #endif
+        if outdated.isEmpty, snapshot.rows.map(\.section) == rows, snapshot.spotlight == slides,
            snapshot.spotlightChoice == spotlight.selectedRowIDs,
            snapshot.spotlightUpdatedAt != nil, storageError == nil {
             // Failed or evicted artwork and missing details stay retryable
@@ -301,13 +310,6 @@ final class TVHomeMetadataCache {
         #if os(iOS)
         let slideIDs = spotlightDetailIDs
         snapshot.details = snapshot.details.filter { slideIDs.contains($0.key) }
-        // A slide whose item changed needs its details read again.
-        for slide in Self.changedSlides(from: previousSlides, to: slides) {
-            for id in Self.detailContentIDs(for: slide.item) {
-                snapshot.details.removeValue(forKey: id)
-                ResponseCache.shared.remove(CacheKey.itemDetail(id))
-            }
-        }
         for id in slideIDs {
             if let detail: ItemDetail = ResponseCache.shared.get(CacheKey.itemDetail(id)) {
                 snapshot.details[id] = detail
@@ -575,13 +577,61 @@ final class TVHomeMetadataCache {
     }
 
     #if os(iOS)
-    /// The slides whose item changed. Silo signs the links to the same
-    /// artwork again every so often, so a new signature alone isn't a change.
-    static func changedSlides(from previous: [TVHomeSpotlightSlide], to current: [TVHomeSpotlightSlide]) -> [TVHomeSpotlightSlide] {
+    /// The details to read again for slides whose item changed. Silo signs
+    /// the links to the same artwork again every so often, so when only the
+    /// signatures changed the `saved` details stay until one of their own
+    /// links has under an hour left. That is checked on every save: the slides
+    /// can keep the same links for days after a renewal.
+    static func outdatedDetailIDs(from previous: [TVHomeSpotlightSlide], to current: [TVHomeSpotlightSlide],
+                                  now: Date, saved: (String) -> ItemDetail?) -> [String] {
         let items = Dictionary(previous.map { ($0.id, $0.item) }, uniquingKeysWith: { first, _ in first })
-        return current.filter { slide in
-            guard let item = items[slide.id], item != slide.item else { return false }
-            return withoutSignatures(item) != withoutSignatures(slide.item)
+        return current.flatMap { slide -> [String] in
+            guard let item = items[slide.id] else { return [] }
+            let ids = detailContentIDs(for: slide.item)
+            if item != slide.item, withoutSignatures(item) != withoutSignatures(slide.item) { return ids }
+            return ids.filter { id in
+                saved(id).map { wasSigned($0, before: slide.item) && expires($0, by: now.addingTimeInterval(60 * 60)) } ?? false
+            }
+        }
+    }
+
+    /// The saved details a launch can use. Leaves out those whose links have
+    /// expired while the slide has newer ones that still work.
+    static func usableDetails(_ details: [String: ItemDetail], for slides: [TVHomeSpotlightSlide],
+                              now: Date) -> [String: ItemDetail] {
+        var usable = details
+        for slide in slides {
+            let item = slide.item
+            guard !hasLink([item.posterUrl, item.backdropUrl, item.logoUrl], expiringBy: now) else { continue }
+            for id in detailContentIDs(for: item) {
+                if let detail = details[id], wasSigned(detail, before: item), expires(detail, by: now) {
+                    usable.removeValue(forKey: id)
+                }
+            }
+        }
+        return usable
+    }
+
+    /// Whether the slide's artwork links were renewed after the details were read.
+    private static func wasSigned(_ detail: ItemDetail, before item: SectionItem) -> Bool {
+        [(detail.posterUrl, item.posterUrl), (detail.backdropUrl, item.backdropUrl), (detail.logoUrl, item.logoUrl)]
+            .contains { old, new in
+                guard let old = old.flatMap(SiloAPICompatibility.artworkExpiry),
+                      let new = new.flatMap(SiloAPICompatibility.artworkExpiry) else { return false }
+                return old < new
+            }
+    }
+
+    /// Whether a link the title page draws from these details stops working
+    /// by `date`. People's photos can expire on their own.
+    private static func expires(_ detail: ItemDetail, by date: Date) -> Bool {
+        hasLink([detail.posterUrl, detail.backdropUrl, detail.logoUrl]
+            + (detail.cast ?? []).map(\.photoUrl) + (detail.crew ?? []).map(\.photoUrl), expiringBy: date)
+    }
+
+    private static func hasLink(_ links: [String?], expiringBy date: Date) -> Bool {
+        links.contains { link in
+            link.flatMap(SiloAPICompatibility.artworkExpiry).map { $0 <= date } ?? false
         }
     }
 
@@ -595,23 +645,6 @@ final class TVHomeMetadataCache {
         item.logoUrl = unsigned(item.logoUrl)
         item.seriesBackdropUrl = unsigned(item.seriesBackdropUrl)
         return item
-    }
-
-    /// The details to read for these slides: those not saved yet, and saved
-    /// ones whose signed artwork links have expired. The saved ones stay in
-    /// use until the new ones arrive.
-    static func detailIDsToRead(for slides: [TVHomeSpotlightSlide], saved: [String: ItemDetail],
-                                now: Date = Date()) -> [String] {
-        var seen = Set<String>()
-        return slides.flatMap { detailContentIDs(for: $0.item) }.filter { id in
-            seen.insert(id).inserted && (saved[id].map { hasExpiredArtwork($0, at: now) } ?? true)
-        }
-    }
-
-    private static func hasExpiredArtwork(_ detail: ItemDetail, at now: Date) -> Bool {
-        [detail.posterUrl, detail.backdropUrl, detail.logoUrl].contains { link in
-            link.flatMap(SiloAPICompatibility.artworkExpiry).map { $0 <= now } ?? false
-        }
     }
     #endif
 
@@ -634,11 +667,13 @@ final class TVHomeMetadataCache {
         enrichmentTask = Task { @MainActor in
             let stillCurrent = { self.isCurrent(generation: expectedGeneration, scope: scope) }
             #if os(iOS)
-            for id in Self.detailIDsToRead(for: snapshot.spotlight, saved: snapshot.details) {
+            var seen = Set<String>()
+            let ids = snapshot.spotlight.flatMap { Self.detailContentIDs(for: $0.item) }
+                .filter { seen.insert($0).inserted }
+            for id in ids where snapshot.details[id] == nil {
                 guard stillCurrent() else { return }
                 let detail: ItemDetail
-                if let cached: ItemDetail = ResponseCache.shared.get(CacheKey.itemDetail(id)),
-                   !Self.hasExpiredArtwork(cached, at: Date()) {
+                if let cached: ItemDetail = ResponseCache.shared.get(CacheKey.itemDetail(id)) {
                     detail = cached
                 } else if let fetched = try? await MetadataRequestPool.shared.itemDetail(contentId: id) {
                     detail = fetched

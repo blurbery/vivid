@@ -22,16 +22,15 @@ final class SpotlightDetailsReuseTests: XCTestCase {
             let after = try (0..<10).map { try slide($0, signature: second) }
             // The whole items differ, which used to drop and read all ten.
             XCTAssertEqual(zip(before, after).filter { $0.item != $1.item }.count, 10)
-
-            XCTAssertEqual(TVHomeMetadataCache.changedSlides(from: before, to: after), [], first)
-            let saved = try details(before.map(\.id), signature: "exp=1791010000&sig=first")
-            XCTAssertEqual(TVHomeMetadataCache.detailIDsToRead(for: after, saved: saved, now: Self.now), [], first)
+            let saved = try details(before.map(\.id), signature: Self.lasting(3 * 60))
+            XCTAssertEqual(outdated(from: before, to: after, saved: saved), [], first)
         }
     }
 
     func testAGenuineChangeStillReadsTheDetailsAgain() throws {
         let (first, second) = Self.signatures[0]
         let before = try slide(1, signature: first)
+        let saved = try details(["film-1"], signature: Self.lasting(3 * 60))
         let changes: [(String, TVHomeSpotlightSlide)] = [
             ("title", try slide(1, signature: second, title: "Renamed")),
             ("progress", try slide(1, signature: second, position: 60)),
@@ -40,25 +39,52 @@ final class SpotlightDetailsReuseTests: XCTestCase {
             ("another size", try slide(1, signature: second + "&width=500")),
         ]
         for (name, after) in changes {
-            XCTAssertEqual(TVHomeMetadataCache.changedSlides(from: [before], to: [after]).map(\.id), ["film-1"], name)
+            XCTAssertEqual(outdated(from: [before], to: [after], saved: saved), ["film-1"], name)
         }
-        // A slide that has only just arrived has nothing saved to drop.
-        XCTAssertEqual(TVHomeMetadataCache.changedSlides(from: [], to: [before]), [])
+        // A slide that has only just arrived has nothing to compare.
+        XCTAssertEqual(outdated(from: [], to: [before], saved: saved), [])
+        // An unsigned link is compared whole.
+        XCTAssertEqual(outdated(from: [try slide(1, signature: "tag=first")], to: [try slide(1, signature: "tag=second")],
+                                saved: saved), ["film-1"])
     }
 
-    func testAnUnsignedLinkIsComparedWhole() throws {
-        let before = try slide(1, signature: "tag=first")
-        let after = try slide(1, signature: "tag=second")
-        XCTAssertEqual(TVHomeMetadataCache.changedSlides(from: [before], to: [after]).map(\.id), ["film-1"])
+    func testDetailsAreReadAgainBeforeAnyOfTheirOwnLinksExpire() throws {
+        let before = try slide(1, signature: Self.lasting(5 * 60))
+        let after = try slide(1, signature: Self.lasting(72 * 60))
+        let own = Self.lasting(5 * 60)
+        let soon = Self.lasting(59)
+        for (name, saved) in [
+            ("artwork", try details(["film-1"], signature: soon)),
+            ("a cast photo", try details(["film-1"], signature: own, cast: soon)),
+            ("a crew photo", try details(["film-1"], signature: own, crew: soon)),
+        ] {
+            XCTAssertEqual(outdated(from: [before], to: [after], saved: saved), ["film-1"], name)
+            // Also when the slide was renewed earlier and has kept its links since.
+            XCTAssertEqual(outdated(from: [after], to: [after], saved: saved), ["film-1"], name)
+        }
+        let lasting = try details(["film-1"], signature: own, cast: Self.lasting(61), crew: Self.lasting(61))
+        XCTAssertEqual(outdated(from: [before], to: [after], saved: lasting), [])
     }
 
-    func testOnlyMissingDetailsAndExpiredLinksAreRead() throws {
-        let slides = try (0..<4).map { try slide($0, signature: "exp=1791020000&sig=new") }
-        var saved = try details(["film-0"], signature: "exp=1791000001&sig=valid")
-        saved.merge(try details(["film-1"], signature: "exp=1791000000&sig=expired")) { $1 }
-        saved.merge(try details(["film-2"], signature: "tag=unsigned")) { $1 }
-        XCTAssertEqual(TVHomeMetadataCache.detailIDsToRead(for: slides + slides, saved: saved, now: Self.now),
-                       ["film-1", "film-3"])
+    /// Reading again before a renewal would bring back the same links.
+    func testDetailsAsNewAsTheSlideAreNeverReadAgain() throws {
+        let slide = try slide(1, signature: Self.lasting(30))
+        let saved = try details(["film-1"], signature: Self.lasting(30), cast: Self.lasting(-5))
+        XCTAssertEqual(outdated(from: [slide], to: [slide], saved: saved), [])
+    }
+
+    func testALaunchLeavesOutExpiredDetailsOnlyWhenTheSlideIsNewer() throws {
+        let renewed = try slide(1, signature: Self.lasting(60))
+        let expired = try slide(1, signature: Self.lasting(-1))
+        func kept(_ details: [String: ItemDetail], _ slide: TVHomeSpotlightSlide) -> [String] {
+            Array(TVHomeMetadataCache.usableDetails(details, for: [slide], now: Self.now).keys)
+        }
+        XCTAssertEqual(kept(try details(["film-1"], signature: Self.lasting(-1)), renewed), [])
+        XCTAssertEqual(kept(try details(["film-1"], signature: Self.lasting(30), cast: Self.lasting(-1)), renewed), [])
+        XCTAssertEqual(kept(try details(["film-1"], signature: Self.lasting(1)), renewed), ["film-1"])
+        // After longer away everything has expired, and the page still opens at once.
+        XCTAssertEqual(kept(try details(["film-1"], signature: Self.lasting(-30)), expired), ["film-1"])
+        XCTAssertEqual(kept(try details(["film-1"], signature: "tag=unsigned"), renewed), ["film-1"])
     }
 
     // MARK: Fixture
@@ -77,11 +103,26 @@ final class SpotlightDetailsReuseTests: XCTestCase {
         )
     }
 
-    private func details(_ ids: [String], signature: String) throws -> [String: ItemDetail] {
+    /// A signature that works for this many minutes more.
+    private static func lasting(_ minutes: Int) -> String {
+        "exp=\(1_791_000_000 + minutes * 60)&sig=lasting"
+    }
+
+    private func outdated(from before: [TVHomeSpotlightSlide], to after: [TVHomeSpotlightSlide],
+                          saved: [String: ItemDetail]) -> [String] {
+        TVHomeMetadataCache.outdatedDetailIDs(from: before, to: after, now: Self.now) { saved[$0] }
+    }
+
+    private func details(_ ids: [String], signature: String, cast: String? = nil, crew: String? = nil) throws -> [String: ItemDetail] {
+        func person(_ signature: String?) -> [[String: String]] {
+            [["name": "Person", "photoUrl": "https://media.example.test/person/1.webp?\(signature ?? "tag=unsigned")"]]
+        }
         var details: [String: ItemDetail] = [:]
         for id in ids {
-            let detail = ["contentId": id, "type": "movie", "title": "Film",
-                          "backdropUrl": "https://media.example.test/backdrop/\(id).webp?\(signature)"]
+            let detail: [String: Any] = [
+                "contentId": id, "type": "movie", "title": "Film", "cast": person(cast), "crew": person(crew),
+                "backdropUrl": "https://media.example.test/backdrop/\(id).webp?\(signature)",
+            ]
             details[id] = try JSONDecoder().decode(ItemDetail.self, from: JSONSerialization.data(withJSONObject: detail))
         }
         return details
