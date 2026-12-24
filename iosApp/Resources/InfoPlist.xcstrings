@@ -34,6 +34,12 @@
             "value" : "VividはFace IDを使用して、設定をオンにしたプロフィールのロックを解除します。"
           }
         },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vivid gebruikt Face ID om profielen te ontgrendelen waarvoor je dit inschakelt."
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -73,6 +79,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Vividはメディアサーバに接続するためにローカルネットワークを使用します。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vivid gebruikt je lokale netwerk om verbinding te maken met je mediaservers."
           }
         },
         "zh-Hans" : {

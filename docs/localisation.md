@@ -8,12 +8,12 @@
 
 ---
 
-Vivid is available in English, French, German, Spanish, Japanese and Simplified Chinese.
+Vivid is available in English, French, German, Spanish, Japanese, Simplified Chinese and Dutch.
 It follows the device's language, and Settings > General > Language overrides that on iPhone, iPad and Apple TV.
 English is the source language and the fallback: anything without a translation shows English.
 
 > [!NOTE]
-> The French, German, Spanish, Japanese and Simplified Chinese translations were made with AI assistance and haven't been reviewed by native speakers yet.
+> The French, German, Spanish, Japanese, Simplified Chinese and Dutch translations were made with AI assistance and haven't been reviewed by native speakers yet.
 > Corrections are welcome.
 
 ## Supported languages
@@ -29,6 +29,7 @@ English is the source language and the fallback: anything without a translation 
     <tr><td nowrap><strong>Spanish</strong></td><td>Español</td><td nowrap>AI draft</td></tr>
     <tr><td nowrap><strong>Japanese</strong></td><td>日本語</td><td nowrap>AI draft</td></tr>
     <tr><td nowrap><strong>Simplified Chinese</strong></td><td>简体中文</td><td nowrap>AI draft</td></tr>
+    <tr><td nowrap><strong>Dutch</strong></td><td>Nederlands</td><td nowrap>AI draft</td></tr>
   </tbody>
 </table>
 
@@ -43,7 +44,7 @@ All of them work on iPhone, iPad and Apple TV.
   </thead>
   <tbody>
     <tr><td>Device language</td><td>By default Vivid uses the first language in the device's list that it has, or English.</td></tr>
-    <tr><td>Settings > General > Language</td><td>System, or one of the six languages, each named in its own language. The choice is saved as Vivid's own <code>AppleLanguages</code>, the same value iOS's per-app Language setting uses, and takes effect after Vivid is closed in the app switcher and opened again.</td></tr>
+    <tr><td>Settings > General > Language</td><td>System, or one of the seven languages, each named in its own language. The choice is saved as Vivid's own <code>AppleLanguages</code>, the same value iOS's per-app Language setting uses, and takes effect after Vivid is closed in the app switcher and opened again.</td></tr>
     <tr><td>iPhone and iPad</td><td>Settings > Vivid > Language changes the same value. iOS shows it when the device lists more than one language.</td></tr>
     <tr><td>Apple TV</td><td>tvOS has no per-app language setting, so Vivid's own setting is the way to choose.</td></tr>
     <tr><td>Top Shelf</td><td>Follows Vivid's choice the next time it loads. Vivid saves the choice under <code>vivid.appLanguage.v1</code> in the App Group and asks tvOS to reload Top Shelf. The extension looks its rows up in that language on every load and copies the choice into its own <code>AppleLanguages</code> for anything else it shows. The time left it writes above a carousel title, such as "1 hr, 5 min", is formatted in that language with the Apple TV's region.</td></tr>
@@ -63,7 +64,7 @@ Silo also names its own Home rows, such as Continue Watching and its trending ro
 Vivid writes Emby and Jellyfin's Home row titles itself, so those follow Vivid's language, and a saved Home snapshot from another language isn't used.
 
 What Vivid looks up on TMDb itself follows Vivid's language: collection names and the Calendar's Trending titles and overviews.
-`VividAppLanguage.tmdbLanguage` gives TMDb's code (`fr-FR`, `de-DE`, `es-ES`, `ja-JP`, `zh-CN`, or none for English).
+`VividAppLanguage.tmdbLanguage` gives TMDb's code (`fr-FR`, `de-DE`, `es-ES`, `ja-JP`, `zh-CN`, `nl-NL`, or none for English).
 The TMDb caches are keyed by it, the saved Calendar starts again when it changes, and an overview TMDb hasn't translated falls back to English.
 Studios & Networks stays in English because it matches TMDb titles against the library.
 [The TMDb relay](tmdb-relay.md) accepts `language` only on the routes that use it; deploy the relay before an app build that sends it.
@@ -121,7 +122,7 @@ Run it with no arguments before opening a pull request that adds or changes inte
 python3 scripts/ci/check-translations.py
 ```
 
-For each string, in French, German, Spanish, Japanese and Simplified Chinese, it checks that:
+For each string, in French, German, Spanish, Japanese, Simplified Chinese and Dutch, it checks that:
 
 - there is a translation, with every part of it, each plural form included, marked translated and not empty, and every plural has an `other` form;
 - the format specifiers match English's: `%@` stays `%@` and `%lld` stays `%lld`, numbered (`%2$@`) when the order changes, with none added, a `*` width or precision included, and numbered and unnumbered ones not mixed;

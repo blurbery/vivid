@@ -35,6 +35,12 @@
             "value" : "%1$@ · S%2$@E%3$@"
           }
         },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · S%2$@E%3$@"
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -176,6 +182,12 @@
             "value" : "視聴中"
           }
         },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verder kijken"
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -210,6 +222,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "視聴中 · 残り%@"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verder kijken · nog %@"
           }
         },
         "zh-Hans" : {
@@ -281,6 +299,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "次はこちら"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Volgende"
           }
         },
         "zh-Hans" : {

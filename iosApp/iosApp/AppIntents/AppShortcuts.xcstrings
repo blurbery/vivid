@@ -28,6 +28,12 @@
             "value" : "${applicationName}で続きを見る"
           }
         },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verder kijken in ${applicationName}"
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -63,6 +69,12 @@
             "value" : "${applicationName}で再開"
           }
         },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hervat in ${applicationName}"
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -96,6 +108,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "${applicationName}を検索"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zoek in ${applicationName}"
           }
         },
         "zh-Hans" : {

@@ -15,6 +15,7 @@ enum VividAppLanguage: String, CaseIterable, Identifiable {
     case spanish = "es"
     case japanese = "ja"
     case simplifiedChinese = "zh-Hans"
+    case dutch = "nl"
 
     private static let overrideKey = "AppleLanguages"
 
@@ -31,6 +32,7 @@ enum VividAppLanguage: String, CaseIterable, Identifiable {
         case .spanish: "Español"
         case .japanese: "日本語"
         case .simplifiedChinese: "简体中文"
+        case .dutch: "Nederlands"
         }
     }
 
@@ -84,6 +86,7 @@ enum VividAppLanguage: String, CaseIterable, Identifiable {
         case "es": "es-ES"
         case "ja": "ja-JP"
         case "zh-Hans": "zh-CN"
+        case "nl": "nl-NL"
         default: nil
         }
     }

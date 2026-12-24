@@ -52,7 +52,7 @@ Renaming code symbols is separate implementation work.
 - Use charcoal and black where appropriate, with readable foreground contrast.
   Vivid's approved silver logo works on light and dark backgrounds.
 - Settings > General > Language is the first row on iPhone, iPad and Apple TV, and Apple TV's General page opens on it.
-  It offers System and the six supported languages, each named in its own language, and takes effect after Vivid is reopened.
+  It offers System and the seven supported languages, each named in its own language, and takes effect after Vivid is reopened.
   See [Localisation](localisation.md).
 - Vivid uses a black canvas on iPhone, iPad and Apple TV.
   The canvas has no animation, image loading or live blur.

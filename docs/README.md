@@ -20,7 +20,7 @@ The [mobile layout guide](app-design.md#iphone-and-ipad-layout) covers the curre
     <tr><td><a href="server-connections.md">Server connections</a></td><td>Saved accounts, private iCloud sync and restore troubleshooting, deletion rules, profile PINs, plugins, how Silo and Vivid sync trackers and server integration status</td></tr>
     <tr><td><a href="plugins.md">Plugins</a></td><td>What TMDb, MDBList, Simkl, Trakt and OpenSubtitles add, how to connect them and when a Silo profile already has a connection</td></tr>
     <tr><td><a href="app-design.md">App design</a></td><td>Shared appearance, downloads, components, accessibility and diagnostics reports</td></tr>
-    <tr><td><a href="localisation.md">Localisation</a></td><td>The six languages, the device default and the Language setting, metadata languages, the String Catalogs, their sync script and the translation check, writing translatable code and adding a language</td></tr>
+    <tr><td><a href="localisation.md">Localisation</a></td><td>The seven languages, the device default and the Language setting, metadata languages, the String Catalogs, their sync script and the translation check, writing translatable code and adding a language</td></tr>
     <tr><td><a href="apple-tv-browsing.md">Apple TV browsing</a></td><td>Discovery spotlight, native catalogue menus, detail pages, trailers, similarity, Settings and startup</td></tr>
     <tr><td><a href="apple-tv-focus.md">Apple TV focus</a></td><td>Focus ownership and navigation rules</td></tr>
     <tr><td><a href="playback/README.md">Playback</a></td><td>Lucid Engine on Apple TV, iPhone and iPad, compatible audio, embedded and OpenSubtitles tracks, chapters, controls, downloads, resume updates and verification</td></tr>
