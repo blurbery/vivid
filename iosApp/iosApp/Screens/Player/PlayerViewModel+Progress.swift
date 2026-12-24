@@ -28,7 +28,7 @@ extension PlayerViewModel {
                 }
                 guard !self.suppressHandoffProgress else { continue }
                 let reportedSessionId = self.activePlaybackSessionId
-                let (position, play) = (self.currentTime, self.editionPlay)
+                let (position, play, sentAt) = (self.currentTime, self.editionPlay, ContinuousClock.now)
                 let result = await self.sessionBridge.reportProgress(
                     position: position,
                     isPaused: !self.isPlaying,
@@ -36,7 +36,7 @@ extension PlayerViewModel {
                     completedContentId: self.completedPlaybackContentId,
                     skipsConfirmedCompletion: true
                 )
-                if result == .success, let play { self.editionMemory.notePlace(position, for: play) }
+                if result == .success, let play { self.editionMemory.notePlace(position, for: play, sentAt: sentAt) }
                 if result == .missingSession {
                     _ = self.attemptStaleSessionRenewal(reason: "progress", observedPosition: self.currentTime)
                 } else if case .sessionEnded(let end) = result {
@@ -71,11 +71,14 @@ extension PlayerViewModel {
         let eligible = progressIsEligible(at: position)
         let completedContentId = completedPlaybackContentId
         Self.logger.debug("Flushing playback progress (\(reason, privacy: .public))")
+        let sentAt = ContinuousClock.now
         Task { [sessionBridge, editionMemory, editionPlay] in
             let result = await sessionBridge.reportProgress(
                 position: position, isPaused: isPaused, eligible: eligible, completedContentId: completedContentId
             )
-            if result == .success, let editionPlay { editionMemory.notePlace(position, for: editionPlay) }
+            if result == .success, let editionPlay {
+                editionMemory.notePlace(position, for: editionPlay, sentAt: sentAt)
+            }
         }
     }
 

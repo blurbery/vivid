@@ -15,11 +15,13 @@ enum TVDetailPlaybackRules {
         return position
     }
 
-    /// The version a detail would play for a file pick.
-    static func effectiveVersion(of detail: ItemDetail?, filePick: Int?,
+    /// The version a detail would play for a file pick. `listed` is the
+    /// episode's progress in a series or season page's list.
+    static func effectiveVersion(of detail: ItemDetail?, filePick: Int?, listed: LeafItemUserData? = nil,
                                  memory: EditionMemory = .shared) -> FileVersion? {
         guard let detail else { return nil }
-        return memory.state(of: detail)
+        return memory.state(contentId: detail.contentId, seriesId: detail.type == "episode" ? detail.seriesId : nil,
+                            versions: detail.versions ?? [], userData: detail.userData, listed: listed)
             .version(picked: filePick, preferredQualityId: PlayerSettings.shared.preferredQuality)
     }
 
@@ -59,6 +61,18 @@ enum TVDetailPlaybackRules {
     /// quality setting, which can differ from the file being resumed.
     static func playFileID(_ pick: QueueEditionSelection, shown: FileVersion?) -> Int? {
         pick.fileID ?? shown?.fileId
+    }
+
+    /// The player page Play opens. A named file is played whatever `edition`
+    /// says. If it has gone by the time it starts, another file of that cut
+    /// takes its place, not the cut that was last played.
+    static func playerRoute(contentId: String, fileId: Int?, audio: Int?, subtitle: Int?, fromBeginning: Bool,
+                            resume: Double?, edition: String?) -> Route {
+        guard let fileId else {
+            return .player(contentId: contentId, startFromBeginning: fromBeginning, resumePosition: resume, edition: edition)
+        }
+        return .playerWithFile(contentId: contentId, fileId: fileId, audioTrackIndex: audio, subtitleTrackIndex: subtitle,
+                               startFromBeginning: fromBeginning, resumePosition: resume, edition: edition)
     }
 
     /// An audio pick survives only as a valid track index of the version.
@@ -117,11 +131,15 @@ enum TVDetailPlaybackRules {
         var subtitle: Int?
         var fromBeginning = false
         var resume: Double?
+        /// The cut that file is of, for a title with more than one.
+        var edition: String?
     }
 
     /// Works out a series episode's file and where it starts. `detail` is the
     /// episode's playback detail, when there is one. Without one, or when it
     /// has no files, the cached watch detail says which file is shown.
+    /// The progress in the page's list, `episode`, is the newer, so a cut it
+    /// names is the one that opens.
     /// `selection` checks the page's track picks against that file.
     static func seriesStart(
         of episodeId: String, seriesId: String, episode: EpisodeListItem?, detail: ItemDetail?,
@@ -131,7 +149,7 @@ enum TVDetailPlaybackRules {
         }
     ) -> EpisodeStart {
         var version = detail?.contentId == episodeId
-            ? effectiveVersion(of: detail, filePick: filePick, memory: memory) : nil
+            ? effectiveVersion(of: detail, filePick: filePick, listed: episode?.userData, memory: memory) : nil
         var versions = detail?.versions
         // When the catalogue has no files, Play uses the file shown from the
         // watch cache, and track picks are checked against it.
@@ -141,7 +159,7 @@ enum TVDetailPlaybackRules {
             versions = watch.versions
             version = memory.state(
                 contentId: episodeId, seriesId: seriesId, versions: watch.versions,
-                userData: detail?.userData ?? watch.userData
+                userData: detail?.userData ?? watch.userData, listed: episode?.userData
             ).version(picked: filePick, preferredQualityId: PlayerSettings.shared.preferredQuality)
         }
         let fromBeginning = fromBeginning || (version != nil && startsOver(
@@ -156,7 +174,8 @@ enum TVDetailPlaybackRules {
             subtitle: pick.subtitle,
             fromBeginning: fromBeginning,
             resume: fromBeginning ? nil
-                : resumePosition(episode?.userData?.positionSeconds, duration: episode?.userData?.durationSeconds)
+                : resumePosition(episode?.userData?.positionSeconds, duration: episode?.userData?.durationSeconds),
+            edition: PlaybackEditions.editionId(of: version, in: versions ?? [])
         )
     }
 

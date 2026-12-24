@@ -63,7 +63,7 @@ final class TVSeriesPosterPlay {
             router.presentPlayer(
                 contentId: episode.contentId, fileId: episode.fileId,
                 startFromBeginning: episode.fromBeginning, resumePosition: episode.resume,
-                posterURL: posterURL, backdropURL: backdropURL, viewerStart: start
+                edition: episode.edition, posterURL: posterURL, backdropURL: backdropURL, viewerStart: start
             )
         }
     }

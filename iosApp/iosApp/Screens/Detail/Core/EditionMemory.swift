@@ -47,6 +47,8 @@ final class EditionMemory {
     private var values: [String: Choices]
     /// How often each profile was deleted since Vivid opened.
     @ObservationIgnored private var deletions: [String: Int] = [:]
+    /// When each profile last picked a film's cut, since Vivid opened.
+    @ObservationIgnored private var pickedAt: [String: [String: ContinuousClock.Instant]] = [:]
 
     init(defaults: UserDefaults = .standard,
          activeProfile: @escaping @MainActor () -> String? = { TVSavedAccountStore.shared.activeID }) {
@@ -89,6 +91,20 @@ final class EditionMemory {
                                             userData: userData)
     }
 
+    /// The cuts of the episode a series or season page plays. `listed` is its
+    /// progress in the page's episode list, which is where Play resumes from
+    /// and is read again sooner than the episode's own details. So when it
+    /// names the cut last played, it also says which one to open on. Emby's
+    /// and Jellyfin's name none, and the details' own progress stands.
+    func state(contentId: String, seriesId: String?, versions: [FileVersion], userData: LeafItemUserData?,
+               listed: LeafItemUserData?) -> EditionState {
+        if let listed {
+            let state = self.state(contentId: contentId, seriesId: seriesId, versions: versions, userData: listed)
+            if state.lastPlayed != nil { return state }
+        }
+        return state(contentId: contentId, seriesId: seriesId, versions: versions, userData: userData)
+    }
+
     /// The active profile's last place in a title.
     func place(contentId: String) -> EditionState.Place? {
         choices(for: activeProfile()).titles[contentId]?.places.last
@@ -113,6 +129,7 @@ final class EditionMemory {
             title.playedWhenChosen = state.lastPlayed
             for index in title.places.indices { title.places[index].isWatched = false }
             choices.titles[contentId] = title
+            pickedAt[profile, default: [:]][contentId] = .now
         }
         save(choices, for: profile)
     }
@@ -121,16 +138,23 @@ final class EditionMemory {
     /// doesn't say it replaced the position it had, so every cut's last place
     /// is kept and the next reading tells whose it is. A film that had a pick
     /// opens on this cut once the server has it there, or it's finished; a
-    /// series keeps its own.
-    func notePlace(_ position: Double, for play: Play, isFinished: Bool = false) {
+    /// series keeps its own. A report sent before the viewer's last pick, and
+    /// answered after it, keeps its place and leaves the pick alone.
+    func notePlace(_ position: Double, for play: Play, isFinished: Bool = false,
+                   sentAt: ContinuousClock.Instant = .now) {
         guard owner(play.owner.profile) == play.owner else { return }
         var choices = self.choices(for: play.owner.profile)
         var title = choices.titles[play.contentId] ?? .init()
-        if isFinished, play.isWatched, !play.isEpisode, title.chosen != nil {
+        let isBeforePick = pickedAt[play.owner.profile]?[play.contentId].map { sentAt < $0 } ?? false
+        if isBeforePick {
+            // The server names it as last played now, which isn't news either.
+            title.playedWhenChosen = play.edition
+        } else if isFinished, play.isWatched, !play.isEpisode, title.chosen != nil {
             title.chosen = play.edition
             title.playedWhenChosen = play.edition
         }
-        let isWatched = play.isWatched || title.places.contains { $0.edition == play.edition && $0.isWatched }
+        let isWatched = (play.isWatched && !isBeforePick)
+            || title.places.contains { $0.edition == play.edition && $0.isWatched }
         title.places.removeAll { $0.edition == play.edition }
         title.places.append(.init(edition: play.edition, position: position, isWatched: isWatched))
         choices.titles[play.contentId] = title
@@ -159,6 +183,7 @@ final class EditionMemory {
     /// Called as the saved profile is deleted, here or on another device.
     func clear(profile: String) {
         deletions[profile, default: 0] += 1
+        pickedAt[profile] = nil
         save(Choices(), for: profile)
     }
 

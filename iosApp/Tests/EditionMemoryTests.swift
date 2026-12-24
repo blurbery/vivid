@@ -223,6 +223,24 @@ final class EditionMemoryTests: XCTestCase {
         XCTAssertEqual(reload.asked, ["1@900", "2@0"])
     }
 
+    /// Shuffle asks for the beginning as the page above does, but means it
+    /// for whichever cut Silo can play.
+    func testAShuffledEpisodeNeverOpensAtTheSavedPlace() async throws {
+        let film = try watch("film", userData: #"{"positionSeconds":600,"lastFileId":2}"#)
+        let shuffled = try await start(1, of: film, at: 0, answers: [1: 2, 2: 2]) {
+            $0.startFromBeginning = true
+            $0.isShuffled = true
+        }
+        XCTAssertEqual(shuffled.asked, ["1@0", "2@0"])
+        XCTAssertEqual(shuffled.played, 2)
+        // Reloaded further in, the cut's own files still carry on from there.
+        let reload = try await start(2, of: film, at: 900, answers: [2: 1, 3: 3]) {
+            $0.allowNearEndResume = true
+            $0.isShuffled = true
+        }
+        XCTAssertEqual(reload.asked, ["2@900", "3@900"])
+    }
+
     func testAStartThatNeedsItsExactFileTriesNoOther() async throws {
         let limited = try await start(1, of: try watch("film"), at: nil, answers: [1: 2, 2: 2]) {
             $0.movieLimit = .init(contentId: "film", fileId: 1, minutes: 90)
@@ -260,6 +278,17 @@ final class EditionMemoryTests: XCTestCase {
         XCTAssertEqual(request.edition, "extended")
         let sent = model.sessionStartRequest(for: request, resumePosition: nil, allowNearEndResume: false)
         XCTAssertEqual(Bridge.offeredVersions(for: sent, in: Bridge.editions(of: episode, for: sent)).map(\.fileId), [1])
+        XCTAssertTrue(sent.isShuffled)
+
+        // So do the ones after it, prepared ahead or not. Next Up doesn't.
+        func next() -> Bridge.StartRequest {
+            model.sessionStartRequest(for: model.nextEpisodeLoadRequest(contentId: "e2", offlineDownloadId: nil),
+                                      resumePosition: nil, allowNearEndResume: false)
+        }
+        XCTAssertTrue(next().isShuffled)
+        XCTAssertTrue(next().startFromBeginning)
+        model.shuffleQueue = nil
+        XCTAssertFalse(next().isShuffled)
     }
 
     /// The next episode, and a reload of the one playing.

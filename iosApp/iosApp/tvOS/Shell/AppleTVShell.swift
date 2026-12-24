@@ -330,7 +330,7 @@ struct TVMainTabView: View {
                 prefersLastUsedVersion: prefersLastUsedVersion,
                 viewerStart: router.viewerStart(forPlayerRoute: route)
             )
-        case .playerWithFile(let contentId, let fileId, let audioTrackIndex, let subtitleTrackIndex, let startFromBeginning, let resumePosition):
+        case .playerWithFile(let contentId, let fileId, let audioTrackIndex, let subtitleTrackIndex, let startFromBeginning, let resumePosition, let edition):
             PlayerView(
                 contentId: contentId,
                 preferredFileId: fileId,
@@ -338,6 +338,7 @@ struct TVMainTabView: View {
                 preferredSubtitleTrackIndex: subtitleTrackIndex,
                 startFromBeginning: startFromBeginning,
                 resumePositionOverride: resumePosition,
+                edition: edition,
                 viewerStart: router.viewerStart(forPlayerRoute: route)
             )
         case .requestDetail(let mediaType, let tmdbId):

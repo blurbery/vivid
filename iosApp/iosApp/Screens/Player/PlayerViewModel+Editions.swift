@@ -79,9 +79,13 @@ extension PlayerViewModel {
     }
 
     /// Whether a downloaded copy starts at its beginning because the position
-    /// it would resume from was made on another cut.
-    func copyStartsOver(_ copy: DownloadRecord?, from position: Double?) -> Bool {
+    /// it would resume from was made on another cut. `edition` is the cut the
+    /// page knew it to be of, with the server naming it. The position alone
+    /// can look like another cut's from close by. It counts only while the
+    /// copy is still of that cut.
+    func copyStartsOver(_ copy: DownloadRecord?, from position: Double?, madeOn edition: String? = nil) -> Bool {
         guard let copy, let position else { return false }
+        if let edition, copy.knownEdition == edition { return false }
         return copy.startsOver(from: position, choices: editionMemory.choices(for: seriesProfileID))
     }
 

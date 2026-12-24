@@ -1506,6 +1506,9 @@ class PlayerViewModel {
         let refreshHome = refreshHomeAfterPlaybackWrite
         #endif
         let finalPlay = editionPlay
+        // The title's page is back before the server answers, so another cut
+        // can be picked there meanwhile.
+        let closedAt = ContinuousClock.now
         let scrubPreviewShutdown = disposeVividPlayback()
 
         cleanupCompletionTask = Task {
@@ -1530,7 +1533,8 @@ class PlayerViewModel {
                     completedContentId: finalCompletedContentId
                 )
                 if progressResult == .success, let finalPlay {
-                    editionMemory.notePlace(finalPosition, for: finalPlay, isFinished: finalCompletedContentId != nil)
+                    editionMemory.notePlace(finalPosition, for: finalPlay, isFinished: finalCompletedContentId != nil,
+                                            sentAt: closedAt)
                 }
                 #if os(iOS) || os(tvOS)
                 if progressResult == .success {
@@ -1554,7 +1558,8 @@ class PlayerViewModel {
                 // The final report can be lost and Stop still arrive, with
                 // the same position.
                 if progressResult != .success, finalProgressEligible, stopProgressResult == .success, let finalPlay {
-                    editionMemory.notePlace(finalPosition, for: finalPlay, isFinished: finalCompletedContentId != nil)
+                    editionMemory.notePlace(finalPosition, for: finalPlay, isFinished: finalCompletedContentId != nil,
+                                            sentAt: closedAt)
                 }
                 #if os(iOS) || os(tvOS)
                 if progressResult != .success {

@@ -966,6 +966,52 @@ final class DetailLoadTests: XCTestCase {
         }
     }
 
+    /// Theatrical (2) was watched on another device. The season's list says so
+    /// while the episode's own details, cached from before, are being read
+    /// again and after that fails.
+    func testTheListsNewerProgressChoosesTheCutWhileTheDetailsAreOld() async throws {
+        let id = makeID("cuts")
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let memory = EditionMemory(defaults: defaults) { "one" }
+        ResponseCache.shared.set(try Self.decode(ItemDetail.self, #"""
+            {"contentId":"\#(id)","type":"episode","title":"Pilot","seriesId":"show",
+             "versions":[{"fileId":1,"editionKey":"extended"},{"fileId":2,"editionKey":"theatrical"}],
+             "userData":{"positionSeconds":600,"durationSeconds":7200,"lastFileId":1}}
+            """#), for: CacheKey.itemDetail(id))
+        let listed = try Self.decode(LeafItemUserData.self, #"{"positionSeconds":3600,"durationSeconds":7200,"lastFileId":2}"#)
+        let unnamed = try Self.decode(LeafItemUserData.self, #"{"positionSeconds":3600,"durationSeconds":7200}"#)
+        let server = DetailTestServer()
+        await server.hold("detail:\(id)")
+        var nextUp = TVDetailNextUp()
+        func check(line: UInt = #line) {
+            func shown(_ pick: Int?, _ progress: LeafItemUserData) -> (file: Int?, startsOver: Bool) {
+                let version = TVDetailPlaybackRules.effectiveVersion(of: nextUp.detail, filePick: pick, listed: progress,
+                                                                     memory: memory)
+                return (version?.fileId, TVDetailPlaybackRules.startsOver(
+                    version, contentId: id, seriesId: "show", versions: nextUp.detail?.versions, userData: progress,
+                    memory: memory
+                ))
+            }
+            XCTAssertEqual(shown(nil, listed).file, 2, line: line)
+            XCTAssertFalse(shown(nil, listed).startsOver, line: line)
+            XCTAssertEqual(shown(1, listed).file, 1, "a pick", line: line)
+            XCTAssertTrue(shown(1, listed).startsOver, line: line)
+            XCTAssertEqual(shown(nil, unnamed).file, 1, "a list that names no file", line: line)
+        }
+        let load = Task {
+            await TVDetailPlaybackRules.loadSeasonNextUp(id, requests: server.requests) { nextUp = $0 }
+        }
+        await server.waitForRequests("detail:\(id)", count: 1)
+        XCTAssertTrue(nextUp.isLoading)
+        check()
+        await server.fail("detail:\(id)", request: 0, with: URLError(.timedOut))
+        await load.value
+        XCTAssertFalse(nextUp.isLoading)
+        check()
+    }
+
     func testSeasonIgnoresAnotherEpisodesCachedWatchResponse() async throws {
         let id = makeID("requested")
         let other = try Self.decode(WatchDetail.self, Self.watch(makeID("other"), fileID: 9))

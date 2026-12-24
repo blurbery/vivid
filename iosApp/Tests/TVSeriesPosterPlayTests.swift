@@ -79,7 +79,7 @@ final class TVSeriesPosterPlayTests: XCTestCase {
         let playback = #"{"contentId":"\#(episodeID(1, 1))","type":"episode","title":"E","seriesId":"\#(id)","#
             + #""versions":\#(versions),"userData":\#(progress)}"#
         let server = await makeServer(seasons: [season(1, inProgress: 1)],
-                                      pages: [1: [episode(1, 1, position: 600, inProgress: true)]])
+                                      pages: [1: [episode(1, 1, position: 600, inProgress: true, lastFile: 1)]])
         await server.set("watch:\(episodeID(1, 1))", playback)
         let cache = ItemDetailCache { ItemDetailViewModel(requests: server.requests) }
         let memory = try makeMemory()
@@ -91,14 +91,38 @@ final class TVSeriesPosterPlayTests: XCTestCase {
         }
 
         let resumed = await TVDetailPlaybackRules.readSeriesStart(seriesId: id, cache: cache, memory: memory)
-        XCTAssertEqual(resumed, Start(contentId: episodeID(1, 1), fileId: 1, resume: 600))
+        XCTAssertEqual(resumed, Start(contentId: episodeID(1, 1), fileId: 1, resume: 600, edition: "extended"))
         XCTAssertEqual(resumed, page())
 
         // The place belongs to the other cut, so the one picked starts over.
         memory.pick(2, contentId: detail.contentId, seriesId: id, in: memory.state(of: detail))
         let picked = await TVDetailPlaybackRules.readSeriesStart(seriesId: id, cache: cache, memory: memory)
-        XCTAssertEqual(picked, Start(contentId: episodeID(1, 1), fileId: 2, fromBeginning: true))
+        XCTAssertEqual(picked, Start(contentId: episodeID(1, 1), fileId: 2, fromBeginning: true, edition: "theatrical"))
         XCTAssertEqual(picked, page())
+    }
+
+    /// Watched on another device since the episode's details were read: the
+    /// list names the other cut and its place, and Play goes by the list.
+    func testTheListsNewerProgressChoosesTheCut() async throws {
+        let versions = #"[{"fileId":1,"editionRaw":"Extended","editionKey":"extended"},"#
+            + #"{"fileId":2,"editionRaw":"Theatrical","editionKey":"theatrical"}]"#
+        let older = #"{"contentId":"\#(episodeID(1, 1))","type":"episode","title":"E","seriesId":"\#(id)","#
+            + #""versions":\#(versions),"userData":{"played":false,"isInProgress":true,"positionSeconds":120,"#
+            + #""durationSeconds":2700,"lastFileId":1}}"#
+        let server = await makeServer(seasons: [season(1, inProgress: 1)],
+                                      pages: [1: [episode(1, 1, position: 1_500, inProgress: true, lastFile: 2)]])
+        await server.set("watch:\(episodeID(1, 1))", older)
+        let cache = ItemDetailCache { ItemDetailViewModel(requests: server.requests) }
+        let memory = try makeMemory()
+        let expected = Start(contentId: episodeID(1, 1), fileId: 2, resume: 1_500, edition: "theatrical")
+        let poster = await TVDetailPlaybackRules.readSeriesStart(seriesId: id, cache: cache, memory: memory)
+        XCTAssertEqual(poster, expected)
+
+        let detail = try JSONDecoder().decode(ItemDetail.self, from: Data(older.utf8))
+        XCTAssertEqual(TVDetailPlaybackRules.seriesStart(
+            of: detail.contentId, seriesId: id, episode: cache.viewModel(for: id).episodesBySeason[1]?.first,
+            detail: detail, memory: memory
+        ), expected, "the page's Play agrees")
     }
 
     func testAfterPlaybackThePosterMovesOn() async throws {
@@ -280,10 +304,11 @@ final class TVSeriesPosterPlayTests: XCTestCase {
     private func episodeID(_ season: Int, _ episode: Int) -> String { "\(id)-s\(season)e\(episode)" }
 
     private func episode(_ season: Int, _ number: Int, played: Bool = false, position: Double = 0,
-                         inProgress: Bool = false, files: String = "null") -> String {
+                         inProgress: Bool = false, lastFile: Int? = nil, files: String = "null") -> String {
         #"{"contentId":"\#(episodeID(season, number))","seasonNumber":\#(season),"episodeNumber":\#(number),"#
             + #""files":\#(files),"userData":{"played":\#(played),"isInProgress":\#(inProgress),"#
-            + #""positionSeconds":\#(position),"durationSeconds":2700}}"#
+            + #""positionSeconds":\#(position),"durationSeconds":2700"#
+            + (lastFile.map { #","lastFileId":\#($0)"# } ?? "") + "}}"
     }
 }
 #endif

@@ -16,6 +16,9 @@ extension PlayerViewModel {
         /// Nil means the picks belong to `preferredFileId`.
         var trackSourceFileId: Int? = nil
         var startFromBeginning: Bool
+        /// A streamed episode of a shuffle, which plays from its beginning on
+        /// any cut. A page also asks for the beginning, but only of its own.
+        var isShuffled = false
         /// The Silo combined index of the subtitle. Unlike
         /// `preferredSubtitleTrackIndex`, it can also name external,
         /// downloaded and server-extracted subtitle rows.
@@ -44,6 +47,9 @@ extension PlayerViewModel {
         /// a queue entry named, then the one that opened. A quality change or
         /// a reload picks its file inside it.
         var edition: String? = nil
+        /// A download's: the cut its page knew the resume position to be of.
+        /// Nil leaves the player to tell from the position alone.
+        var resumeEdition: String? = nil
         /// The position on the Home card this start came from. Kept apart
         /// from an explicit resume position, so repeating the request keeps
         /// it a fallback for an item fetched without progress. Cleared once
@@ -109,6 +115,7 @@ extension PlayerViewModel {
                 carriedBandwidthCap: carriedBandwidthCap
             )
             request.startIntent = startIntent
+            request.isShuffled = isShuffled
             request.trackSourceFileId = trackSourceFileId
             // A sidecar picked after the last Silo plan asks the new session
             // for its combined index; keeping the old plan's index would pick
@@ -127,6 +134,7 @@ extension PlayerViewModel {
             request.prefersLastUsedVersion = prefersLastUsedVersion
             request.movieLimit = movieLimit
             request.edition = edition
+            request.resumeEdition = resumeEdition
             request.cardPosition = cardPosition
             request.cinemaIntro = cinemaIntro
             return request

@@ -249,6 +249,7 @@ struct TVItemDetailView: View {
             seasonStills.stopPrefetching()
         }
         .onChange(of: target?.contentId) { resolvePlay($1, series: true) }
+        .onChange(of: nextUpListed) { previous, _ in nextUpListedDidChange(from: previous) }
         .onChange(of: waitingForEpisodes) { _, _ in resolvePlay(target?.contentId, series: true) }
         .task(id: target?.contentId) {
             await loadSeriesNextUp(target?.contentId)
@@ -280,6 +281,7 @@ struct TVItemDetailView: View {
             }
         )
         .onChange(of: next?.contentId) { resolvePlay($1, series: false) }
+        .onChange(of: nextUpListed) { previous, _ in nextUpListedDidChange(from: previous) }
         .onChange(of: waitingForEpisodes) { _, _ in resolvePlay(next?.contentId, series: false) }
         .task(id: next?.contentId) {
             await loadSeasonNextUp(next?.contentId)
@@ -563,7 +565,8 @@ extension TVItemDetailView {
         let matching = current ? detail : nextUp.detail
         let selected = current ? viewModel.preferredVersionFileId : viewModel.preferredNextUpFileId
         let version = matching?.contentId == id
-            ? TVDetailPlaybackRules.effectiveVersion(of: matching, filePick: selected) : nil
+            ? TVDetailPlaybackRules.effectiveVersion(of: matching, filePick: selected, listed: current ? nil : episode?.userData)
+            : nil
         let pick = playbackSelection(version: version, current: current)
         var file = pick.fileID
         let choice = LucidSubtitleInventory.shared.queueChoice(contentID: id, fileID: version?.fileId)
@@ -650,13 +653,34 @@ extension TVItemDetailView {
     // MARK: Next-up picks (season and series pages)
 
     private var nextUpVersion: FileVersion? {
-        TVDetailPlaybackRules.effectiveVersion(of: nextUp.detail, filePick: viewModel.preferredNextUpFileId)
+        TVDetailPlaybackRules.effectiveVersion(of: nextUp.detail, filePick: viewModel.preferredNextUpFileId,
+                                               listed: nextUpListed)
+    }
+
+    /// The next-up episode's progress in the page's episode list.
+    private var nextUpListed: LeafItemUserData? {
+        nextUp.detail.flatMap { listedEpisode($0.contentId) }?.userData
+    }
+
+    private func listedEpisode(_ episodeId: String) -> EpisodeListItem? {
+        viewModel.episodes.first { $0.contentId == episodeId }
+            ?? viewModel.episodesBySeason.values.lazy.compactMap { $0.first { $0.contentId == episodeId } }.first
+    }
+
+    /// A list read again can name another cut, so another file is shown.
+    /// Track picks made on the one before go with it.
+    private func nextUpListedDidChange(from previous: LeafItemUserData?) {
+        // Details without files say nothing about a pick from the watch cache.
+        guard nextUp.detail?.versions?.isEmpty == false else { return }
+        reconcileNextUpPicks(previousFile: TVDetailPlaybackRules.effectiveVersion(
+            of: nextUp.detail, filePick: viewModel.preferredNextUpFileId, listed: previous
+        )?.fileId)
     }
 
     private func pickNextUpVersion(_ fileId: Int?) {
         viewModel.preferredNextUpFileId = fileId
         TVDetailPlaybackRules.rememberEdition(of: fileId, on: nextUp.detail)
-        let version = TVDetailPlaybackRules.effectiveVersion(of: nextUp.detail, filePick: fileId)
+        let version = nextUpVersion
         viewModel.preferredNextUpAudioTrackIndex = DetailVersionSelection.audioIndex(
             viewModel.preferredNextUpAudioTrackIndex, fileID: viewModel.preferredNextUpAudioFileID,
             versions: nextUp.detail?.versions, switchingTo: version
@@ -719,6 +743,7 @@ extension TVItemDetailView {
             subtitle: pick.subtitle,
             fromBeginning: fromBeginning,
             resume: resume,
+            edition: PlaybackEditions.editionId(of: version, in: nextUp.detail?.versions ?? []),
             pressedAt: pressedAt
         )
     }
@@ -787,10 +812,8 @@ extension TVItemDetailView {
 
     private func playSeriesEpisode(_ episodeId: String, fromBeginning: Bool, pressedAt: ViewerStartStamp? = nil) {
         pendingCompletion = nil
-        let episode = viewModel.episodes.first { $0.contentId == episodeId }
-            ?? viewModel.episodesBySeason.values.lazy.compactMap { $0.first { $0.contentId == episodeId } }.first
         let start = TVDetailPlaybackRules.seriesStart(
-            of: episodeId, seriesId: contentId, episode: episode, detail: nextUp.detail,
+            of: episodeId, seriesId: contentId, episode: listedEpisode(episodeId), detail: nextUp.detail,
             filePick: viewModel.preferredNextUpFileId, fromBeginning: fromBeginning
         ) { playbackSelection(version: $0, current: false) }
         navigateToPlayer(
@@ -800,6 +823,7 @@ extension TVItemDetailView {
             subtitle: start.subtitle,
             fromBeginning: start.fromBeginning,
             resume: start.resume,
+            edition: start.edition,
             pressedAt: pressedAt
         )
     }
@@ -940,21 +964,12 @@ extension TVItemDetailView {
         // The viewer's press: this call, unless the caller took the stamp
         // earlier because it had to wait.
         let viewerStart = pressedAt ?? VividPlaybackHold.shared.viewerStamp()
-        if let fileId {
-            router.navigate(to: .playerWithFile(
-                contentId: contentId,
-                fileId: fileId,
-                audioTrackIndex: audio,
-                subtitleTrackIndex: subtitle,
-                startFromBeginning: fromBeginning,
-                resumePosition: resume
-            ), viewerStart: viewerStart)
-        } else {
-            router.navigate(
-                to: .player(contentId: contentId, startFromBeginning: fromBeginning, resumePosition: resume,
-                            edition: edition),
-                viewerStart: viewerStart)
-        }
+        router.navigate(
+            to: TVDetailPlaybackRules.playerRoute(
+                contentId: contentId, fileId: fileId, audio: audio, subtitle: subtitle,
+                fromBeginning: fromBeginning, resume: resume, edition: edition
+            ),
+            viewerStart: viewerStart)
     }
 }
 

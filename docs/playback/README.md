@@ -501,18 +501,21 @@ On Apple TV HD, Emby and Jellyfin still transcode a version beyond the device's 
 
 When a title has more than one edition (cut), Vivid settles the edition first, and quality only picks the version inside it.
 A title opens on the edition you picked for it before, then the one a part-watched or finished title was last played on, then Standard, then Theatrical, then the server's first.
+On a series or season page, the episode list says which edition was last played when it names one, because Play resumes from the list's position and the episode's own details can be older.
 Picking a file in the Version menu picks its edition, for that film or, on an episode, for the whole series: episodes that don't have it use the rest of the order.
 Choosing an edition in the iPhone and narrow iPad tiles does the same and puts Version back on Auto, so no file is pinned.
 A page stays on an edition chosen there even with the server away and only another edition downloaded.
 Auto in the Version menu keeps the edition and lets quality choose the file in it.
 The pick stays on this device for the saved profile, isn't synced, and goes when the profile is deleted.
 Watching another edition of a film moves the pick to it once the server has its position, or it's finished.
+A pick made while the server is still answering a report sent before it, such as the last one as the player closes, stays.
 On Silo, if the server says another edition of a film was watched since the pick, on another device say, that edition counts instead; a series' pick can't follow the profile, because Silo keeps no edition for a series.
 Emby and Jellyfin don't say which edition a part-watched title was played on, so when Vivid doesn't know it either, the title opens on the best fit across all its files, as a title with one edition does.
 A start from Home, Siri or a link plays the edition in progress.
 Next Up and Shuffle play the series' edition, and a queued title keeps the edition its page showed.
 A quality change during playback stays in the edition that's playing.
 If Silo answers a start with a file of another edition, Vivid ends that session and asks for the edition's other files, then plays the other edition from its own place, or from the beginning.
+A shuffled episode always plays it from the beginning.
 A quality or track change answered that way is refused and playback carries on; a recovery ends at Retry.
 
 Every server keeps one saved position for a title, and it belongs to the edition it was made on.

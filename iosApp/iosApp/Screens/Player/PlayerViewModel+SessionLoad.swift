@@ -68,7 +68,7 @@ extension PlayerViewModel {
         request.prefersLastUsedVersion = prefersLastUsedVersion
         request.movieLimit = movieLimit
         request.cardPosition = cardPosition
-        request.edition = edition
+        if offlineDownloadId == nil { request.edition = edition } else { request.resumeEdition = edition }
         request.downloadStandIn = downloadStandIn
         attachPlaybackQueue(to: contentId, offline: offlineDownloadId != nil, presentationID: presentationID)
         // The presentation retains its origin even after a profile change
@@ -85,7 +85,10 @@ extension PlayerViewModel {
         // ends one.
         shuffleQueue = EpisodeShuffleHandoff.shared.take(for: contentId)
         seriesProfileID = viewingProfile()
-        if let shuffleQueue { request.edition = seriesEdition(shuffleQueue.seriesId) }
+        if let shuffleQueue {
+            request.edition = seriesEdition(shuffleQueue.seriesId)
+            request.isShuffled = startFromBeginning
+        }
         viewingSubtitlePrefs = nil
         clearSubtitleDelay()
         viewingAudioLanguage = nil
@@ -225,7 +228,7 @@ extension PlayerViewModel {
         let priorProgressEligible = progressIsEligible(at: progressPosition ?? currentTime)
         let skipPriorProgress = suppressHandoffProgress
         let priorCompletedContentId = skipPriorProgress ? nil : completedPlaybackContentId
-        let priorPlay = editionPlay
+        let (priorPlay, priorSentAt) = (editionPlay, ContinuousClock.now)
         let isNewItem = lastLoadRequest?.contentId != request.contentId
             || (pendingQueueEntry != nil && request.startFromBeginning && request.cinemaIntro == nil)
         reloadsEpisode = !isNewItem && currentItemIsEpisode
@@ -366,7 +369,7 @@ extension PlayerViewModel {
                 }
                 if written == .success, priorProgressEligible, let priorPlay {
                     self.editionMemory.notePlace(progressPosition, for: priorPlay,
-                                                 isFinished: priorCompletedContentId != nil)
+                                                 isFinished: priorCompletedContentId != nil, sentAt: priorSentAt)
                 }
                 #if os(iOS) || os(tvOS)
                 if refreshOutgoingItem { self.refreshHomeAfterPlaybackWrite?() }
@@ -532,7 +535,7 @@ extension PlayerViewModel {
                 }
                 guard !Task.isCancelled, !self.isDisposed else { return }
                 let (stoppedAt, stoppedPlay) = (self.currentTime, self.progressIsEligible ? self.editionPlay : nil)
-                let isFinished = self.completedPlaybackContentId != nil
+                let (isFinished, sentAt) = (self.completedPlaybackContentId != nil, ContinuousClock.now)
                 let stopped = await self.sessionBridge.stopSession(
                     position: self.currentTime, isPaused: true,
                     eligible: self.progressIsEligible,
@@ -540,7 +543,7 @@ extension PlayerViewModel {
                     finalProgressAlreadyReported: self.suppressHandoffProgress
                 )
                 if stopped == .success, let stoppedPlay {
-                    self.editionMemory.notePlace(stoppedAt, for: stoppedPlay, isFinished: isFinished)
+                    self.editionMemory.notePlace(stoppedAt, for: stoppedPlay, isFinished: isFinished, sentAt: sentAt)
                 }
                 // A replacement made while stopping owns its own failure and reservation.
                 guard isCurrentLoad() else { return }
@@ -610,7 +613,8 @@ extension PlayerViewModel {
         let copy = DownloadManager.shared.record(withId: downloadId)
         let startsOver = !allowNearEndResume && copyStartsOver(
             copy, from: resumePositionOverride
-                ?? copy.flatMap { DownloadManager.shared.savedProgress(for: $0.leafMediaItemId)?.position }
+                ?? copy.flatMap { DownloadManager.shared.savedProgress(for: $0.leafMediaItemId)?.position },
+            madeOn: resumePositionOverride == nil ? nil : request.resumeEdition
         )
         // Prepared entirely from the stored record and manifest. It has to
         // work in airplane mode, so nothing here (or anything later while
@@ -690,8 +694,11 @@ extension PlayerViewModel {
         currentSelectedVersion = prepared.selectedVersion
         let opened = PlaybackEditions.editionId(of: prepared.selectedVersion, in: prepared.watchDetail.versions)
         // The server could only play another cut. A Retry of it mustn't use
-        // the position this start had for the one asked for.
-        if let asked = request.edition, let opened, asked != opened { lastLoadRequest?.startIntent = nil }
+        // the position this start had for the one asked for. A shuffled
+        // episode has none, and starts from the beginning again.
+        if let asked = request.edition, let opened, asked != opened {
+            lastLoadRequest?.startIntent = request.isShuffled ? .init(startFromBeginning: true) : nil
+        }
         lastLoadRequest?.edition = opened
         activePreparedProtocolV3 = prepared.protocolV3
         // A Prism group never shares an intro: a session that arrives during
@@ -791,6 +798,7 @@ extension PlayerViewModel {
             preferredProtocolV3SubtitleIndex: -1,
             initialSubtitlePreferences: nil,
             startFromBeginning: request.startFromBeginning,
+            isShuffled: request.isShuffled,
             resumePosition: resumePosition,
             cardPosition: request.cardPosition,
             allowNearEndResume: allowNearEndResume,

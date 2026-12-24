@@ -823,6 +823,7 @@ Series and season pages show version, audio and subtitle choices from cached or 
 The season page can show those choices from the episode's cached playback response alone, even if the catalogue request fails.
 
 Play on a series or season page opens the file the page shows, such as the one a part-watched episode was last played on.
+When the file Play asks for has gone from the library since the page loaded, another file of the same edition plays.
 When the saved position is known to belong to another edition, it reads Play and starts from the beginning; otherwise it resumes.
 A series page opened again after browsing another season offers the next episode of the season it opens on, not of the one browsed last.
 After playback, the series Play button skips episodes with an empty file list.
