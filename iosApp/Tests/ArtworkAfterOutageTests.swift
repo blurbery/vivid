@@ -92,7 +92,7 @@ final class ArtworkAfterOutageTests: XCTestCase {
         let shown = Events()
         let address = Address("/old-address")
         let spotlight = Events()
-        let window = try show(VStack {
+        let window = try await show(VStack {
             ForEach(["/poster", "/loaded", "/missing"], id: \.self) { path in
                 VividLazyImage(request: VividImageRequest(url: OutageStub.url(path), cacheScope: "outage-test"),
                                transaction: Transaction(animation: nil)) { state in
@@ -158,7 +158,7 @@ final class ArtworkAfterOutageTests: XCTestCase {
         """.utf8))
         let events = Events()
         let slide = TVHomeSpotlightSlide(item: item, rowID: "row", rowTitle: "Row")
-        let window = try show(TVHomeSpotlightArtwork(slide: slide, zoomSourceID: "outage-test", onReady: {
+        let window = try await show(TVHomeSpotlightArtwork(slide: slide, zoomSourceID: "outage-test", onReady: {
             events.add("ready after \(OutageStub.count("/logo")) logo request")
         }))
         defer { window.isHidden = true }
@@ -323,11 +323,12 @@ final class ArtworkAfterOutageTests: XCTestCase {
         addTeardownBlock { VividImagePipeline.shared = app }
     }
 
+    /// These tests run soon after launch, before the app may have its scene.
     @MainActor
-    private func show(_ content: some View) throws -> UIWindow {
-        let window = UIWindow(windowScene: try XCTUnwrap(
-            UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-        ))
+    private func show(_ content: some View) async throws -> UIWindow {
+        func scene() -> UIWindowScene? { UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first }
+        try await waitUntil("The app has a scene") { scene() != nil }
+        let window = UIWindow(windowScene: try XCTUnwrap(scene()))
         window.rootViewController = UIHostingController(rootView: content)
         window.makeKeyAndVisible()
         return window
