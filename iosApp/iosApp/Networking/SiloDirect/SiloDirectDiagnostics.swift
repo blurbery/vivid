@@ -24,7 +24,8 @@ enum SiloDirectRedactor {
 
     /// Keeps an IPv6 rule from taking the last part of an IPv4 address with
     /// its port (`192.0.2.1:443:`), which would hide the rest from the IPv4 rule.
-    private static let notInsideIPv4 = "(?<!(?:\\d{1,3}\\.){3})"
+    /// An address that only follows an IPv4 one and a full stop still counts.
+    private static let notInsideIPv4 = "(?!(?<=(?:\\d{1,3}\\.){3})\\d{1,3}(?![0-9a-f]))"
     /// Leaves a time of day such as `12:34:56` readable.
     private static let notClockTime = "(?!(?:[01]?\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?![0-9a-f]|:[0-9a-f:]))"
 
@@ -44,12 +45,15 @@ enum SiloDirectRedactor {
         // five groups. It may follow a word and a colon (`peer:2001:db8::1`)
         // or have more text after one (`2001:db8::1:443: refused`).
         Rule("(?<![0-9a-z])" + notInsideIPv4 + "(?=[0-9a-f:]*::|(?:[0-9a-f]{1,4}:){4})(?:[0-9a-f]{0,4}:){2,}"
-             + "(?:(?:\\d{1,3}\\.){3}\\d{1,3}(?!\\d)|[0-9a-f]{0,4}(?![0-9a-z]))(?:%[0-9a-z._-]+)?", "[ip6]"),
+             + "(?:(?:\\d{1,3}\\.){3}\\d{1,3}(?!\\d)|[0-9a-f]{0,4}(?![0-9a-z]))(?:%[0-9a-z._-]+)?(?::\\d{5}(?!\\d))?", "[ip6]"),
         // Shorter runs of groups, which may be a cut-off address.
         Rule("(?<![0-9a-z:])" + notInsideIPv4 + notClockTime + "(?:[0-9a-f]{0,4}:){2,}[0-9a-f]{0,4}(?![0-9a-z:]|\\.\\d)",
              "[ip6]"),
-        // IPv4 with an optional port. A longer dotted number goes whole.
-        Rule("(?<!\\d)(?:\\d{1,3}\\.){3,}\\d{1,3}(?::\\d{1,5})?(?!\\d)", "[ip]"),
+        // IPv4 with an optional port, which isn't the start of another
+        // address. A longer dotted number goes whole.
+        Rule("(?<!\\d)(?:\\d{1,3}\\.){3,}\\d{1,3}(?::\\d{1,5}(?!\\d|\\.\\d))?(?!\\d)", "[ip]"),
+        // An address the engine's own length limit cut short, at the end.
+        Rule("(?<![0-9a-z.:])(?:\\d{1,3}(?:\\.\\d{1,3}){1,2}\\.?|[0-9a-f]{1,4}(?::[0-9a-f]{0,4})+)\\.\\.\\.$", "[ip]..."),
         // A port named in words, as in "gateway on port 49152".
         Rule("(?<=\\bport )\\d{2,5}\\b", "[port]"),
         Rule("\\b[0-9a-f]{16,}\\b", "[hex]"),

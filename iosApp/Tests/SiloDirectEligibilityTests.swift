@@ -419,6 +419,15 @@ final class SiloDirectEligibilityTests: XCTestCase {
                 }
             }
         }
+        for (raw, scrubbed) in [
+            ("192.0.2.1.fe80::1%en0", "[ip].[ip6]"), ("192.0.2.1:198.51.100.7:443: write", "[ip]:[ip]: write"),
+            ("2001:db8::1:54321: write", "[ip6]: write"),
+            // Cut short by the engine's own limit.
+            ("peers: 192.0.2.1:443 198.51...", "peers: [ip] [ip]..."), ("peers: 198.51.100....", "peers: [ip]..."),
+            ("peers: 2001:db...", "peers: [ip]..."),
+        ] {
+            XCTAssertEqual(SiloDirectRedactor.scrub(raw), scrubbed)
+        }
         XCTAssertEqual(
             SiloDirectRedactor.scrub("write tcp 192.0.2.1:50000->192.0.2.2:443: write: broken pipe"),
             "write tcp [ip]->[ip]: write: broken pipe")
