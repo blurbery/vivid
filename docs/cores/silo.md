@@ -218,6 +218,17 @@ The control socket stops asking for tickets once Silo gives that answer.
 A session that is only missing (`404 playback_session_not_found`, such as after a server restart) is still renewed at the playback position.
 This is covered by unit tests and was read against Silo's server source; it hasn't been checked against a live server or on Apple TV hardware.
 
+Vivid asks Silo for a new plan when the audio output the plan was made for really changes, such as to another TV or AirPods.
+An Apple TV going to sleep briefly has no output at all, which isn't a new one, and tvOS suspends Vivid before Silo can answer.
+So on Apple TV Vivid compares the output, and asks for a plan if it's a different one, only once it is active, an output exists, the device has a network and no load or replan is busy.
+Until then the check stays pending and the current stream plays on, with no time limit on the wait for a network.
+A replan on Apple TV that got no answer because Vivid wasn't on screen for some of it is sent once more, unchanged and with the same request ID, so if Silo had already handled it Silo sends the same answer again.
+Vivid sends it once it is active and the device has a network, or after 30 seconds of being active without one.
+If that request fails too, playback ends on the Retry screen, as after any failed replan.
+After a long sleep the answer, or the next progress report's, is usually that the session has ended, and Vivid leaves with the reason as above.
+iPhone and iPad play in the background, so there a changed output is planned for straight away.
+This is covered by unit tests; a real sleep and wake hasn't been checked on Apple TV hardware.
+
 On an `original_http` plan Vivid reads chapters and embedded subtitle tracks from the opened media.
 Silo's HLS streams and remuxes carry no subtitle streams, so there the file's embedded text tracks come from the plan's sidecar items instead, as described below.
 The optional OpenSubtitles plugin adds user-selected temporary SRT downloads through Vivid’s shared player.
