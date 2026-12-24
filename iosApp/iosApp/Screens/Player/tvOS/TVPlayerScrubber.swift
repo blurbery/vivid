@@ -67,6 +67,15 @@ struct TVTimelinePanTracker {
     }
 }
 
+extension TVTimelinePanTracker {
+    /// A drag that's already past the deadzone.
+    static var engaged: TVTimelinePanTracker {
+        var tracker = TVTimelinePanTracker()
+        tracker.isEngaged = true
+        return tracker
+    }
+}
+
 /// Counts one click of Left or Right once. During a time selection a click
 /// can be reported as a tap, as a move command or as both, in either order.
 /// Reports are matched to the physical press behind them, so each press
@@ -213,6 +222,10 @@ struct TVPlayerScrubber: View {
     /// out with no movement resumes the paused pipeline where it was.
     @State private var selectionMoved = false
     @State private var arrowClicks = TVArrowClickFilter()
+    /// Whether the selection a paused swipe started has yet to open, and how
+    /// far the swipe went on meanwhile.
+    @State private var isOpeningFromSwipe = false
+    @State private var swipedWhileOpening: CGFloat = 0
     /// A thumb sliding on a click of Left or Right isn't a swipe.
     @State private var isSideArrowDown = false
 
@@ -326,6 +339,7 @@ struct TVPlayerScrubber: View {
                 if started {
                     selectionMoved = false
                     arrowClicks = TVArrowClickFilter()
+                    selectionOpenedFromSwipe()
                 }
             }
             // Play/Pause has already landed on the chosen time and played.
@@ -611,6 +625,8 @@ struct TVPlayerScrubber: View {
         stopHoldSeek()
         isSelecting = false
         resumesAfterSelection = false
+        isOpeningFromSwipe = false
+        swipedWhileOpening = 0
     }
 
     // MARK: - Swiping while paused
@@ -625,6 +641,10 @@ struct TVPlayerScrubber: View {
         // Before the selection opens, so the Left and Right move commands the
         // same swipe sends don't also step it.
         isSwiping = true
+        // This drag is already moving the preview, whatever the last one did.
+        swipeDeadzone = .engaged
+        isOpeningFromSwipe = true
+        swipedWhileOpening = 0
         startSelection(resumesAfterwards: true)
         return true
     }
@@ -632,8 +652,21 @@ struct TVPlayerScrubber: View {
     /// The rest of the swipe that opened the selection. The preview starts
     /// from the paused frame, so the distance it took to open isn't added.
     private func pausedSwipeMoved(_ deltaX: CGFloat) {
+        // Opening resets whether the time has moved, so this waits for it.
+        guard !isOpeningFromSwipe else {
+            swipedWhileOpening += deltaX
+            return
+        }
         guard isSelecting, !isHoldSeeking, hasKnownLength else { return }
         movePreview(by: TVTimelineScrubMath.panSeconds(forTranslation: deltaX, duration: viewModel.duration))
+    }
+
+    /// Moves the preview by what a quick swipe did before its selection opened.
+    private func selectionOpenedFromSwipe() {
+        guard isOpeningFromSwipe else { return }
+        isOpeningFromSwipe = false
+        if swipedWhileOpening != 0 { pausedSwipeMoved(swipedWhileOpening) }
+        swipedWhileOpening = 0
     }
 
     // MARK: - Hold to seek

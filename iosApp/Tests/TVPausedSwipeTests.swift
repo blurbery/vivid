@@ -117,11 +117,11 @@ final class TVPausedSwipeTests: XCTestCase {
 
     /// What the observer reports for a drag through these stages.
     @MainActor
-    private func reports(_ stages: [(UIGestureRecognizer.State, CGFloat)]) -> [String] {
+    private func reports(_ stages: [(UIGestureRecognizer.State, CGFloat)], opensInTime: Bool = true) -> [String] {
         var heard: [String] = []
         let observer = TVPausedSwipeObserverView()
         observer.settings = TVPausedSwipeObserver(
-            isActive: true, isFollowing: true,
+            isActive: true, isFollowing: opensInTime,
             onSwipe: { heard.append("swipe"); return true },
             onSwipeMoved: { heard.append("moved \(Int($0))") },
             onSwipeEnded: { heard.append("ended") }
@@ -138,6 +138,17 @@ final class TVPausedSwipeTests: XCTestCase {
     @MainActor
     func testASwipeLongEnoughOnlyAsTheFingerLiftsStarts() {
         XCTAssertEqual(reports([(.began, 0), (.changed, 200), (.ended, 420)]), ["swipe", "ended"])
+    }
+
+    /// SwiftUI hasn't opened the selection by the time the finger lifts.
+    @MainActor
+    func testAQuickSwipeKeepsTheMovementAfterItWasRecognised() {
+        XCTAssertEqual(
+            reports([(.began, 0), (.changed, 320), (.changed, 400), (.ended, 450)], opensInTime: false),
+            ["swipe", "moved 130", "ended"]
+        )
+        XCTAssertEqual(reports([(.began, 0), (.changed, 320), (.ended, 320)], opensInTime: false), ["swipe", "ended"])
+        XCTAssertEqual(reports([(.began, 0), (.changed, 320), (.cancelled, 450)], opensInTime: false), ["swipe", "ended"])
     }
 
     @MainActor

@@ -123,6 +123,11 @@ final class TVPausedSwipeObserverView: TVWindowRemoteObserverView {
         case .ended:
             // A quick swipe may only be long enough as the finger lifts.
             follow(to: translation)
+            // The finger can lift before SwiftUI has opened the selection, and
+            // there's no later report to carry the rest of its movement.
+            if case .started(let reportedX, false) = drag, translation.x != reportedX {
+                settings.onSwipeMoved(translation.x - reportedX)
+            }
             finish()
         case .cancelled, .failed:
             finish()
