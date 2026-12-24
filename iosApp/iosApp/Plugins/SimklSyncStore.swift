@@ -712,7 +712,10 @@ final class SimklSyncStore {
             var unsettled = false
             if current.all != nil || !expected.isEmpty {
                 items = try await readAll()
-                if isSuspicious(items) {
+                // One saved before its type was kept may be anime counted with
+                // the shows, so it can be missing without a whole type looking empty.
+                let missesUntyped = expected.contains { $0.type == nil && $0.ids.simkl.map { items[$0] == nil } == true }
+                if missesUntyped || isSuspicious(items) {
                     items.merge(try await readAll()) { _, again in again }
                     unsettled = isSuspicious(items)
                 }

@@ -1399,6 +1399,7 @@ A list that's empty, or missing more than a quarter of that type's cached titles
 The library and its snapshot are kept together in Caches; if the system clears them, the next check reads the library again.
 That read is compared with the titles the saved baseline has on Plan to Watch, and is made even when Simkl sends no activity timestamp if there are any; one missing that many of a type is made once more, again keeping a title found in either.
 The baseline remembers each title's Simkl type for this; one saved before that counts anime with shows, or with movies for an anime film.
+If a title with no saved type is missing, the library is read a second time however few are missing, since an empty anime list wouldn't show among the shows.
 When a second read still shows such a drop, the next check reads the library again before making the rest of the removals.
 A title the last read knew that's missing when the library is read again is looked for in the ID list, and only one missing from both counts as gone.
 Until a full read shows it again, a removal in Vivid waits, and the library is read again for it at most once a day.
@@ -1510,6 +1511,7 @@ That script also switches profile while a film, an episode's series, a watchlist
 It switches profile while Silo is asked who syncs Simkl too, and checks that the late failure doesn't show for the other profile or put off its check.
 Both simulations also overlap two checks for one profile and answer the older one last.
 The Simkl one leaves the same title out of several full reads in a row, and checks that it doesn't come back after being removed in Vivid.
+It also starts from a checkpoint as App Store 1.0.3 saved it, without types, and loses the anime list once.
 Live Simkl accounts haven't been tested: a code was requested with Vivid's client ID, but no sign-in was approved.
 Trakt is covered by focused unit tests (`TraktClientTests`) of the availability guard, the device-code and token answers, token refresh and rotation, per-scope Keychain storage, request bodies, response confirmation, error mapping and the watchlist rules.
 `scripts/ci/check-trakt-sync.sh` runs the real client and sync store against a simulated Trakt and media server, but only for wrong and genuine watchlist drops, with and without the cache, and for watches finished after a sign-in ends: signing in again to the same or another account, Disconnect, a lost reply and a Silo server taking over.

@@ -1708,6 +1708,48 @@ extension SimklSyncStore: TrackerStore {}
         check(since() == ["GET /sync/activities"], "and an idle check is one request again: \(since())")
         server.items["w-33"] = kept33
 
+        /// What App Store 1.0.3 saved for these titles, in its own format, with
+        /// a watch waiting. Only `cache` says whether it kept the library.
+        func upgrade(_ numbers: [Int], cache keepsEmptyLibrary: Bool) async throws {
+            server.watchlist = numbers.map { "w-\($0)" }
+            fake.lock.withLock {
+                fake.library = [:]
+                for number in numbers { fake.put(1000 + number, "plantowatch") }
+                fake.removals = []
+                fake.plays = []
+            }
+            clearCache()
+            // For Simkl's current timestamps only.
+            UserDefaults.standard.set(try JSONEncoder().encode(SimklSyncStore.Checkpoint(accountID: 4242)), forKey: checkpointKey)
+            try await pass()
+            let library = try JSONSerialization.jsonObject(with: Data(contentsOf: cacheFiles[0])) as! [String: Any]
+            clearCache()
+            if keepsEmptyLibrary {
+                try JSONSerialization.data(withJSONObject: ["accountID": 4242, "activities": library["activities"]!, "items": [String: Any]()] as [String: Any])
+                    .write(to: cacheFiles[0])
+            }
+            let entries = numbers.map { number in
+                #""w-\#(number)":{"ids":{"simkl":\#(1000 + number),"tmdb":"\#(1000 + number)"},"kind":"\#(number > 10 ? "show" : "movie")","local":true,"remote":true}"#
+            }
+            let checked = Date().addingTimeInterval(-25 * 3600).timeIntervalSinceReferenceDate
+            let old = #"{"accountID":4242,"exported":{},"failures":0,"lastFullWatchlistCheck":\#(checked),"pendingCompletions":{"t-40":{"attempts":0,"watchedAt":"2026-12-01T08:00:00Z"}},"skipped":[],"unmapped":[],"unmatched":{},"watchlist":{\#(entries.joined(separator: ","))},"watchlistWorkPending":false}"#
+            UserDefaults.standard.set(Data(old.utf8), forKey: checkpointKey)
+            server.items["t-40"] = ItemDetail(contentId: "t-40", type: "movie", title: "Title 40", tmdbId: "1009", userData: UserData(played: true))
+            server.writes = []
+        }
+
+        step("\n18f. App Store 1.0.3 kept no library and no types, and the anime list comes back empty once")
+        try await upgrade([11, 33], cache: false)
+        fake.lock.withLock { fake.lost = ["anime": [true]] }
+        try await pass()
+        fake.lock.withLock { fake.lost = [:] }
+        check(server.watchlist == ["w-11", "w-33"] && server.writes.isEmpty, "the anime stays beside the ordinary series (\(server.watchlist))")
+        check(fake.lock.withLock { fake.plays.count } == 1, "and the waiting watch is sent")
+        try await upgrade([11, 33], cache: false)
+        fake.lock.withLock { fake.deletedElsewhere(1033) }
+        try await pass()
+        check(server.watchlist == ["w-11"], "one really taken off Simkl still leaves Vivid at that check")
+
         step("\n19. Three titles are taken off Plan to Watch")
         for cached in [true, false] {
             try await matched()
