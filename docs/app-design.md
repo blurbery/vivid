@@ -569,6 +569,7 @@ Watch with Prism uses the `shareplay` symbol and reads Leave Prism during a sess
 During an active Prism session, a Version row appears above it when the current title has multiple switchable versions.
 Prism hides this row for a time-limited movie or episode from Choose for me to keep the selected file.
 The "Prism · N watching" chip uses the sleep timer chip's style and sits beside it in the time row.
+Sleep Timer offers After 2 Episodes and After 3 Episodes after End of Episode, and its chip then shows how many episodes are left, on every device.
 On Apple TV the same rows close the Video tab's Sync column and the chip stacks under the sleep timer chip at the top right of the transport.
 blurbery approved this placement on 16 December 2026; see [Prism](playback/README.md#prism).
 Subtitle Delay is a native stepper at the top of the Subtitles popover while a subtitle is on.

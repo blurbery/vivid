@@ -109,10 +109,10 @@ extension PlayerViewModel {
         updatePlaybackCompletion(at: currentTime, endedNaturally: true)
         // The sleep timer was waiting for this end, so Next Up shows without
         // counting down to the next episode.
-        if sleepTimer.itemEnded() {
+        if sleepTimerItemEnded() {
             nextUpAutoplayCancelled = true
-            // End of Episode stops here, and the group's next episode
-            // mustn't load on this device either.
+            // End of Episode, or the last of a count, stops here, and the
+            // group's next episode mustn't load on this device either.
             PrismCenter.shared.sleepTimerStopped(self)
         }
         beginNextUpPostroll(videoEnded: true)

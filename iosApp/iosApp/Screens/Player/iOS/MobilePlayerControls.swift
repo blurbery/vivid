@@ -446,10 +446,7 @@ struct MobilePlayerControls: View {
         HStack(spacing: 5) {
             Image(systemName: "moon.zzz.fill")
                 .vividFont(size: 10, weight: .semibold)
-            // End of Episode has no clock to show.
-            Text(viewModel.sleepTimer.stopsAtEndOfItem
-                ? viewModel.sleepTimerLabel(.endOfEpisode)
-                : PlayerTimeFormatter.formatCountdown(viewModel.sleepTimer.remainingSeconds))
+            Text(viewModel.sleepTimerChipText)
                 .vividFont(size: 11, weight: .bold)
                 .monospacedDigit()
                 .lineLimit(1)

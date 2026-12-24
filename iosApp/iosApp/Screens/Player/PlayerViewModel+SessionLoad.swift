@@ -225,6 +225,7 @@ extension PlayerViewModel {
         if isNewItem {
             hasStartedPlayback = false
             completedPlaybackContentId = nil
+            sleepTimer.itemChanged()
         } else if request.startFromBeginning {
             // Play from Beginning of the same item restarts at 0, which isn't
             // a watched position until its first frame. Other reloads of an

@@ -136,7 +136,7 @@ extension PlayerViewModel {
         VividPlaybackHold.shared.acceptViewerStart(startOrigin)
         pendingQueueEntry = entry
         failedQueueEntry = nil
-        sleepTimer.itemEnded()
+        sleepTimerItemEnded()
         if entry.seriesId == nil || entry.seriesId != currentWatchDetail?.seriesId {
             viewingSubtitlePrefs = nil
             viewingAudioLanguage = nil

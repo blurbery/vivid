@@ -303,13 +303,20 @@ Cinema Intros hasn't been played against a live Emby or Jellyfin server with int
 
 ## Sleep timer
 
-The sleep timer is in More on iPhone and iPad and in the Video tab on Apple TV, with Off, 15, 30, 45 and 60 minutes, and End of Episode while an episode plays, streamed or downloaded.
+The sleep timer is in More on iPhone and iPad and in the Video tab on Apple TV, with Off, 15, 30, 45 and 60 minutes, and End of Episode, After 2 Episodes and After 3 Episodes while an episode plays, streamed or downloaded.
 A timed choice pauses playback when it runs out, stops a Next Up countdown that was about to start the next episode, and keeps a next episode that was still loading paused until Play is pressed; it keeps counting across episodes and while paused.
 End of Episode lets the episode play to its end and then stops there, and credits that would have opened Next Up play through; credits that Auto-Skip Credits skips are still skipped, as that setting is left alone: Next Up shows with no countdown, and Play Now still starts the next episode.
 It turns itself off when the episode ends, or when Play Now moves on before that, so it never carries over to the next episode.
+After 2 Episodes and After 3 Episodes count the episode playing as the first.
+Each episode counts once, when it plays to its end or when Play Now, autoplay or a pick from the queue moves on from it.
+Reloading an episode or changing its quality doesn't count, and neither does a next episode that failed to start.
+Until the last episode, Next Up counts down and plays on as usual; the last one stops exactly as End of Episode does.
+A movie played from the queue isn't counted and doesn't stop the timer, which waits for the next episode.
+Choosing an episode count again, or another one, starts over from the episode playing.
+In a Prism group, the group moving to another title also counts as finishing an episode, except on the last one, where the group's move leaves the timer on as it does End of Episode.
 Auto-play next itself is left as the viewer set it.
 A hold on playback after a call or lost headphones doesn't change the timer, and the timer never ends a hold.
-While a timer runs, a moon chip shows the time left, "End of Episode" or "End of Movie" in the time row on iPhone and iPad and at the top right of the transport on Apple TV.
+While a timer runs, a moon chip shows the time left, "End of Episode", "End of Movie" or the episodes left, such as "2 episodes left", in the time row on iPhone and iPad and at the top right of the transport on Apple TV.
 The timer lasts until the player closes, carrying on while Picture in Picture plays after the player has closed for it, and is never saved.
 When a movie has a queued successor, End of Movie stops autoplay at the end of the film.
 Without another queued title, a movie stops on its own.
@@ -422,7 +429,7 @@ While a session runs the group's speed applies without replacing the viewer's sa
 When the session ends, Vivid restores the speed from handoff if present, otherwise the saved speed.
 During the session, choosing a speed then changes the group's speed and not the saved one, and the hold for 2× on iPhone and iPad is off.
 When the group moves to another episode, the session's SharePlay activity moves with it, so someone who joins after that is offered the episode the group is on.
-When the Sleep Timer stops playback, timed or at the end of the episode, this device leaves the session, so the group's next action or episode can't start it playing again; everyone else watches on.
+When the Sleep Timer stops playback, timed or at the end of an episode, this device leaves the session, so the group's next action or episode can't start it playing again; everyone else watches on.
 Without a session none of this runs, and playback, the Sleep Timer, AirPlay, Picture in Picture, external displays, skip markers, subtitle and audio delays and progress reporting behave exactly as before.
 
 SharePlay needs the `com.apple.developer.group-session` entitlement, which `iosApp/Vivid.entitlements` and `iosApp/VividTV.entitlements` (and their personal variants) hold, so a signed build needs the Group Activities capability on its App ID.

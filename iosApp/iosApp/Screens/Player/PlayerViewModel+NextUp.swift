@@ -573,7 +573,7 @@ extension PlayerViewModel {
         // count, as `startNextUpCountdownIfNeeded` leaves it.
         if videoEnded, wasShowingBeforeEnd, settings.autoPlayNextEpisode,
            nextUpEpisode != nil, !missingEpisodeStopsNextUpAutoplay,
-           !nextUpAutoplayCancelled, !sleepTimer.stopsAtEndOfItem,
+           !nextUpAutoplayCancelled, !sleepTimerStopsAtEndOfItem,
            !playbackHoldDefersNextUpAutoplay {
             playNextEpisode(startOrigin: .automatic)
             return
@@ -620,7 +620,7 @@ extension PlayerViewModel {
         guard showNextUpScreen,
               !isNextUpTransitioning,
               settings.autoPlayNextEpisode,
-              !sleepTimer.stopsAtEndOfItem,
+              !sleepTimerStopsAtEndOfItem,
               nextUpEpisode != nil,
               !missingEpisodeStopsNextUpAutoplay,
               !nextUpAutoplayCancelled else {
@@ -682,7 +682,7 @@ extension PlayerViewModel {
               !nextUpScreenVideoEnded,
               nextUpPresentationSource != .credits,
               settings.autoPlayNextEpisode,
-              !sleepTimer.stopsAtEndOfItem,
+              !sleepTimerStopsAtEndOfItem,
               nextUpEpisode != nil,
               !missingEpisodeStopsNextUpAutoplay,
               !nextUpAutoplayCancelled,
@@ -879,7 +879,9 @@ extension PlayerViewModel {
         }
         // End of Episode was about the episode being left. Autoplay can't
         // get here while it's on, so this is the viewer pressing Play Now.
-        sleepTimer.itemEnded()
+        // An episode count goes down here unless the episode's own end
+        // already did it.
+        sleepTimerItemEnded()
         // The viewer's Play Now that does load the next title ends a hold
         // now, so the title is announced to a Prism group as playing.
         VividPlaybackHold.shared.acceptViewerStart(startOrigin)

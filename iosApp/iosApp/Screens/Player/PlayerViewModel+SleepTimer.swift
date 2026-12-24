@@ -2,7 +2,8 @@ import Foundation
 
 /// The Sleep Timer control: its choices, and what the player does when the
 /// timer ends. A timed choice pauses playback; End of Episode lets the
-/// episode finish and then holds Next Up's autoplay.
+/// episode finish and then holds Next Up's autoplay, and After 2 or 3
+/// Episodes does that on the last of them.
 extension PlayerViewModel {
     /// Movies normally stop on their own. A queue gives them a successor.
     var canSleepAtEndOfEpisode: Bool {
@@ -17,20 +18,54 @@ extension PlayerViewModel {
         return SleepTimerText.label(choice)
     }
 
-    /// Off, the timed choices, then End of Episode when it applies. A running
-    /// End of Episode timer stays on the list even after the item changes.
+    /// Playback stops when the current item ends instead of playing the next
+    /// one: End of Episode, or the last episode of a count. A movie from the
+    /// queue is never that last episode, so it plays on to the next title.
+    var sleepTimerStopsAtEndOfItem: Bool {
+        sleepTimer.stopsAtEndOfItem || (sleepTimer.isOnLastEpisode && currentItemIsEpisode)
+    }
+
+    private var currentItemIsEpisode: Bool { currentWatchDetail?.type == "episode" }
+
+    /// The current item ended, or the viewer or autoplay is moving on from
+    /// it. True when the timer was waiting for that, which turns it off. An
+    /// episode that never played, such as a next episode that failed to
+    /// start, isn't counted.
+    @discardableResult
+    func sleepTimerItemEnded() -> Bool {
+        sleepTimer.itemEnded(countsAsEpisode: currentItemIsEpisode && (hasStartedPlayback || hasReachedEndOfFile))
+    }
+
+    /// What the chip shows: the time left, the episodes left, or End of
+    /// Episode, which has no clock.
+    var sleepTimerChipText: String {
+        switch sleepTimer.choice {
+        case .endOfEpisode: sleepTimerLabel(.endOfEpisode)
+        case .episodes: SleepTimerText.episodesLeft(sleepTimer.remainingEpisodes)
+        case .off, .minutes: PlayerTimeFormatter.formatCountdown(sleepTimer.remainingSeconds)
+        }
+    }
+
+    /// Off, the timed choices, then End of Episode and the episode counts
+    /// when they apply. A running one stays on the list even after the item
+    /// changes.
     var sleepTimerChoices: [SleepTimer.Choice] {
         var choices: [SleepTimer.Choice] = [.off] + SleepTimer.minuteOptions.map { .minutes($0) }
         if canSleepAtEndOfEpisode || sleepTimer.stopsAtEndOfItem {
             choices.append(.endOfEpisode)
         }
+        if currentItemIsEpisode {
+            choices += SleepTimer.episodeOptions.map { .episodes($0) }
+        } else if case .episodes = sleepTimer.choice {
+            choices.append(sleepTimer.choice)
+        }
         return choices
     }
 
     func setSleepTimer(_ choice: SleepTimer.Choice) {
-        let heldAutoplay = sleepTimer.stopsAtEndOfItem
+        let heldAutoplay = sleepTimerStopsAtEndOfItem
         sleepTimer.set(choice)
-        if sleepTimer.stopsAtEndOfItem {
+        if sleepTimerStopsAtEndOfItem {
             // A countdown already on screen must not play the next episode.
             cancelNextUpCountdown()
         } else if heldAutoplay {
