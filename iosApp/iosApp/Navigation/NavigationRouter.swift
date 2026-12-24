@@ -154,6 +154,10 @@ final class AppRouter {
         tabSheetPresentations &+= 1
     }
     var itemDetailPath = NavigationPath()
+
+    /// A request alert asked for My Requests. The shell closes Search or
+    /// Settings and pushes it.
+    var requestsMyRequests = false
     #endif
 
     var requestedSearch: SearchRequest?

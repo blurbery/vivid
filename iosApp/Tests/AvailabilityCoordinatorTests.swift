@@ -71,6 +71,10 @@ final class AvailabilityCoordinatorTests: XCTestCase {
             }
             env.playable = { [unowned self] hit, _ in self.playable && hit.contentID != self.unavailable }
             env.requestItem = { [unowned self] _, _ in self.item }
+            env.hasPIN = { _ in true }
+            env.scopesWithPIN = { [] }
+            env.hideTitles = { _ in }
+            env.episodeToPlay = { _, _ in nil }
             return AvailabilityNotifications(env)
         }
 
@@ -84,7 +88,7 @@ final class AvailabilityCoordinatorTests: XCTestCase {
 
         func check(_ url: URL, _ expected: String?) async {
             let result = await coordinator.resolve(url)
-            XCTAssertEqual(result, expected)
+            XCTAssertEqual(result, expected.map { AvailabilityTarget.item($0) })
         }
 
         func clean() { defaults.removePersistentDomain(forName: suite) }
@@ -187,7 +191,7 @@ final class AvailabilityCoordinatorTests: XCTestCase {
         model.selectedAccount = { "owner" }
         model.selectingAccount = { false }
         model.returnLocked = { false }
-        model.resolveAvailability = { $0.lastPathComponent }
+        model.resolveAvailability = { .item($0.lastPathComponent) }
         model.handleDeepLink(url)
         XCTAssertEqual(model.pendingDeepLink, url)
         model.router.authState = .authenticated
@@ -230,7 +234,7 @@ final class AvailabilityCoordinatorTests: XCTestCase {
             XCTAssertEqual(model.pendingDeepLink, url)
             model.selectingAccount = { false }
             model.selectedAccount = { changed ? "other" : "owner" }
-            model.resolveAvailability = { _ in "verified" }
+            model.resolveAvailability = { _ in .item("verified") }
             model.openPendingDeepLink()
             await model.availabilityTap?.value
             XCTAssertEqual(model.router.presentedItemDetail?.contentId, changed ? nil : "verified")
@@ -250,7 +254,7 @@ final class AvailabilityCoordinatorTests: XCTestCase {
             let w = World()
             defer { w.clean() }
             w.invalidate = invalidate
-            var tap: Task<String?, Never>?
+            var tap: Task<AvailabilityTarget?, Never>?
             w.duringPost = { [unowned w] url in
                 tap = Task { await w.coordinator.resolve(url) }
                 let deadline = ContinuousClock.now.advanced(by: .seconds(2))
@@ -261,7 +265,7 @@ final class AvailabilityCoordinatorTests: XCTestCase {
             }
             await w.run()
             let result = await tap?.value
-            XCTAssertEqual(result, invalidate ? nil : w.hit.contentID)
+            XCTAssertEqual(result, invalidate ? nil : AvailabilityTarget.item(w.hit.contentID))
         }
     }
 
@@ -351,7 +355,7 @@ final class AvailabilityCoordinatorTests: XCTestCase {
         let url = try XCTUnwrap(URL(string: "vivid://availability/first"))
         model.resolveAvailability = { link in
             if link == url { await withCheckedContinuation { release = $0 } }
-            return link.lastPathComponent
+            return .item(link.lastPathComponent)
         }
         model.handleDeepLink(url)
         let first = model.availabilityTap

@@ -438,12 +438,22 @@ Vivid tracks numbered episodes in Upcoming for the 14 days before and after thei
 Each refresh checks up to eight seasons.
 Settings keeps showing saved alert choices when iOS blocks delivery, so you can turn them off.
 A grouped alert covers every episode in the group, while separate requests for the same series can each trigger an alert.
+Each check of My Requests makes at most two request alerts, one for what's ready and one for what was declined.
+A single ready title gets its own alert, headed by the title with "Your request is ready to watch.", and a Play button when the notification is held or pulled down.
+Several at once share one alert, headed by their titles with, for example, "3 requests are ready to watch.", and opening it shows My Requests.
+A declined request is headed by the title with "Your request was declined.", or by the titles with the number declined, and also opens My Requests.
+It gives no reason.
 Episodes arriving together for one series share an alert that opens the first matching episode still playable when tapped.
 [Request checks](server-connections.md#availability-alerts) can take several visits to cover a long list.
-Availability alerts never show titles, even without a PIN.
+Alerts for new episodes on the server never show titles, even without a PIN.
+Request alerts follow the PIN rule New Episode Alerts use, described below: a profile with a PIN, or one Vivid can't be sure about, gets "A request is ready to watch." or "A request was declined." with no heading.
+Silo's My Requests covers every profile on the account, so a request made by another profile is named only when that profile has no PIN either.
+When any of those profiles gets a PIN, request alerts already shown that name its titles are cleared, and one still on its way changes to the plain wording.
 Vivid starts no new availability checks while the saved profile picker or return lock is up.
 When either appears, Vivid cancels the scan and discards late results, although a server request already in progress may finish.
 A tap waits for profile selection, unlock or the player to close, then checks the library item again before opening its details.
+Play on a request alert waits for and checks the same things, then starts the film, or for a series the episode its page's Play would start, resuming where it was left.
+If that episode can't be found or played, Play opens the series page instead.
 If several alerts are tapped, the latest tap takes priority.
 If the picker interrupts a lookup, Vivid checks the link again after the same profile unlocks.
 An unverified availability link leaves a queued search alone.

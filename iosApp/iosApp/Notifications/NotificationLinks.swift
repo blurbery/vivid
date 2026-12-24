@@ -25,8 +25,9 @@ final class NotificationDeepLinkCoordinator {
         return url
     }
 
-    func open(userInfo: [AnyHashable: Any]) {
-        guard let url = Self.deepLinkURL(from: userInfo) else { return }
+    func open(userInfo: [AnyHashable: Any], action: String = UNNotificationDefaultActionIdentifier) {
+        guard var url = Self.deepLinkURL(from: userInfo) else { return }
+        if action == RequestAlert.playAction { url = RequestAlert.playLink(url) }
         pendingURL = url
         NotificationCenter.default.post(name: .vividDeepLink, object: nil, userInfo: ["url": url])
     }
@@ -84,6 +85,7 @@ extension VividAppDelegate: @preconcurrency UNUserNotificationCenterDelegate {
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        UNUserNotificationCenter.current().setNotificationCategories(RequestAlert.categories)
         // Every background task identifier has to be registered before launch finishes.
         DownloadBackgroundRefresh.register()
         return true
@@ -124,8 +126,9 @@ extension VividAppDelegate: @preconcurrency UNUserNotificationCenterDelegate {
         didReceive response: UNNotificationResponse
     ) async {
         let userInfo = response.notification.request.content.userInfo
+        let action = response.actionIdentifier
         await MainActor.run {
-            NotificationDeepLinkCoordinator.shared.open(userInfo: userInfo)
+            NotificationDeepLinkCoordinator.shared.open(userInfo: userInfo, action: action)
         }
     }
 }

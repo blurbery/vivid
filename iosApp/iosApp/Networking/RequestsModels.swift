@@ -229,6 +229,9 @@ struct MediaRequest: Codable, Identifiable, Hashable {
     let completedAt: Date?
     /// The regular seasons covered by a series request, when the source supplies them.
     var seasons: [Int]? = nil
+    /// The Silo profile that asked, since Silo lists the whole account's
+    /// requests. Seerr's list is one user's and doesn't say.
+    var requestedByProfileId: String? = nil
 }
 
 /// What the app sends to create a request.
@@ -317,7 +320,8 @@ extension MediaRequest {
             id: id, mediaType: mediaType, tmdbId: tmdbId, title: title, year: year, overview: overview,
             posterPath: posterPath, backdropPath: backdropPath, status: status, outcome: .cancelled,
             targets: targets, libraryContentId: libraryContentId, lastError: lastError,
-            createdAt: createdAt, updatedAt: date, completedAt: completedAt, seasons: seasons
+            createdAt: createdAt, updatedAt: date, completedAt: completedAt, seasons: seasons,
+            requestedByProfileId: requestedByProfileId
         )
     }
 }

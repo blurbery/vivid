@@ -29,7 +29,7 @@ final class AppRootModel {
     @ObservationIgnored var pendingLinkStart: ViewerStartStamp?
     #if os(iOS)
     @ObservationIgnored var availabilityTap: Task<Void, Never>?
-    @ObservationIgnored var resolveAvailability: @MainActor (URL) async -> String? = { await AvailabilityNotifications.shared.resolve($0) }
+    @ObservationIgnored var resolveAvailability: @MainActor (URL) async -> AvailabilityTarget? = { await AvailabilityNotifications.shared.resolve($0) }
     @ObservationIgnored var returnLocked = { ProfileLaunchPreferences.shared.requiresSelectionAfterBackground() }
     @ObservationIgnored var selectingAccount = { OpenPlayer.shared.linksWait }
     @ObservationIgnored var selectedAccount = { TVSavedAccountStore.shared.activeAccount?.id }

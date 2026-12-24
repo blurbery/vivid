@@ -1524,12 +1524,20 @@ Vivid reads one page at a time and checks up to four requests per refresh.
 It checks the supplied library ID first, then searches by title and verifies the media type and TMDb ID.
 Each refresh checks up to three overlapping pages of eight search results per request, six seasons and twelve episodes, starting with the earliest requested season.
 Longer searches continue on later visits.
+A declined request needs no search, so every request on the page Vivid reads is checked for one.
+Vivid alerts once for a request it saw before it was declined, or one made after it began watching for declines, and it stays silent about any other, including those declined before the update that added these alerts.
+A later page of a long list is read on a later visit, so a request there that was declined before Vivid first saw it stays silent too.
+A request approved after all and then declined again doesn't alert twice.
+Unlike availability, this includes Seerr 4K requests.
 Vivid checks the previous page’s last result before continuing a title search.
 A title search or series scan spread over several visits can find a playable episode, but cannot establish that the series was unavailable because a file can appear without its episode ID changing.
 This can prevent an alert for a series with many placeholder episodes or seasons.
 If the season list or the current season’s episodes change, Vivid checks the changed list again before deciding the request is unavailable.
 A change to the active Seerr connection, including one from iCloud, triggers a fresh check when Request Alerts is on.
 A series alert opens the series page after checking that a matching episode is still playable.
+Its Play button then reads the season list and one season's episodes, picks the season and episode the series page would, and checks that episode's watch details.
+An alert for several titles, or for a declined request, opens My Requests.
+Silo names the profile that made each request, which decides whether the alert may show its title.
 Vivid skips Seerr 4K upgrades because a standard copy cannot confirm a 4K request.
 An item already playable on the first successful check stays silent, even if it arrived between submitting the request and opening Vivid.
 Missing metadata or different title translations can prevent a match.
@@ -1538,6 +1546,7 @@ If the status check fails, Vivid follows My Requests to the configured Seerr con
 Each source keeps its own baseline for the profile until Request Alerts is turned off.
 Vivid drops tracking records for requests it has not seen for 90 days.
 Vivid keeps the last observation on this device so a failed read does not count as a missing title.
+It holds hashed request identifiers and, for declines, when Vivid began watching, but never a title.
 Turning the corresponding availability option off clears its saved observations and links.
 
 ## Silo's own requests on Apple TV, iPhone and iPad
@@ -1589,6 +1598,7 @@ The answer is kept in memory for five minutes for that account, profile and requ
 My Requests lists the requests the signed-in user has made, newest first, as the same poster cards Search's "Available to request" shows, each with its status: Pending, Approved, Available, Declined, Cancelled or Failed.
 It uses whichever request source `MediaRequestsSource` picks for the account, so it works the same with Silo's own requests and with Seerr, and the precedence above applies: Silo when its requests are usable, otherwise Seerr.
 It opens from the My Requests button on Search, shown where the request results go whenever the account has a request source, and from Settings → Requests, which shows a My Requests row in that case too, including for a Silo account with no Seerr connection.
+On iPhone and iPad, a request alert for several titles or a declined request opens it too.
 Choosing a card opens the title's request page.
 For an available title, Vivid checks the saved library index and any supplied library ID, then searches up to eight server matches by title if needed.
 Open in Library appears only when the active profile can read a matching content ID, media type and TMDb ID.
