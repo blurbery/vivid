@@ -104,7 +104,11 @@ final class AuthService {
 
     /// Finds the server, saves it and makes it the active one.
     func checkServer(url: String, provider: MediaServerProvider = .silo) async throws -> SetupStatus {
-        let server = try await locateServer(at: url, provider: provider)
+        try await useServer(locateServer(at: url, provider: provider))
+    }
+
+    /// Saves a server `locateServer` found and makes it the active one.
+    func useServer(_ server: ServerProbe) async throws -> SetupStatus {
         if let saved = registry.entry(with: server.id),
            ServerRegistry.comparisonKey(for: saved.url) != ServerRegistry.comparisonKey(for: server.url) {
             // It answered at one of a saved server's extra addresses: that
@@ -118,7 +122,7 @@ final class AuthService {
         }
         // Requests go where the server answered, main address or extra.
         guard await registry.useAddress(server.url, forServerID: server.id) else { throw ServerRegistryError.persistenceFailed }
-        if provider != .silo || registry.activeServerId != server.id {
+        if server.provider != .silo || registry.activeServerId != server.id {
             guard await registry.switchTo(serverId: server.id) else { throw ServerRegistryError.persistenceFailed }
         }
         return SetupStatus(needsSetup: server.needsSetup)

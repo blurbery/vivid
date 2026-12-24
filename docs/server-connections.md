@@ -83,10 +83,15 @@ Emby's and Jellyfin's API requests don't follow redirects at all, and nor does a
 A download from a plain-HTTP Silo server also saves artwork that Silo signed onto plain-HTTP storage; with an HTTPS server, those storage links still have to be HTTPS.
 A download's media file transfers run in a background session, which follows redirects without asking Vivid (see [Playback architecture](playback/architecture.md)), so they have no such check; its artwork and subtitle files are fetched separately and do.
 
-The address form tries up to three addresses in turn.
+The address form tries up to three addresses, in order of preference.
+It asks the next one as soon as the latest one asked fails, or after two seconds without an answer from it, so a port that silently drops the connection doesn't hold up the address that works.
+An address that answers is used straight away when every address before it has failed.
+Otherwise the addresses before it get three more seconds to answer, and the earliest in the order that did is used, so HTTPS that's slower than plain HTTP still wins within that time and plain HTTP is never chosen only for replying first.
+Once an address has answered, no later one is asked.
+Asking an address saves nothing; only the one chosen is saved, and requests still running to the others are cancelled first.
 In Auto with no scheme or port typed, that's HTTPS, plain HTTP, then plain HTTP on the provider's usual port (8090 for Silo, 8096 for Emby and Jellyfin), but the two plain HTTP addresses are only tried for a local address.
 A public hostname in Auto gets HTTPS only, unless it was typed with `http://`.
-A host that doesn't answer can keep it busy for about a minute, so Cancel appears while it connects: under Connect on iPhone and iPad, and beside it on Apple TV, where focus returns to Connect once Cancel goes (or moves to Continue when the search ends with an offer to carry on as another server type; see [Server type detection](#server-type-detection)).
+A host that doesn't answer can keep it busy for about half a minute, so Cancel appears while it connects: under Connect on iPhone and iPad, and beside it on Apple TV, where focus returns to Connect once Cancel goes (or moves to Continue when the search ends with an offer to carry on as another server type; see [Server type detection](#server-type-detection)).
 Cancel, Back and leaving the page all stop the search: the form is free again straight away, no further address is tried, and a stopped search shows no error afterwards, and only moves on to sign-in when the server had already answered (see below).
 A request already on its way is cancelled where it can be; one that can't be, such as Silo's shared API version check, is left to finish and its answer is ignored.
 The address and settings stay as typed.

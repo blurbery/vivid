@@ -97,7 +97,7 @@ struct ServerSetupView: View {
                 .disabled(form.isBusy)
             }
             if form.isBusy {
-                // Trying every address can take a minute when the host
+                // Trying every address can take half a minute when the host
                 // doesn't answer.
                 Button("Cancel") { form.cancel() }
                     .buttonStyle(AuroraGhostButtonStyle())

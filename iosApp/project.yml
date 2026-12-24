@@ -410,6 +410,7 @@ targets:
       # Plain HTTP servers: the address form's candidates and the HTTPS to
       # plain HTTP redirect guard.
       - path: Tests/ServerAddressCandidatesTests.swift
+      - path: Tests/ServerAddressSearchTests.swift
       - path: Tests/ServerAlternateAddressTests.swift
       # A refused Emby or Jellyfin request, confirmed before it ends the sign-in.
       - path: Tests/NativeSignInCheckTests.swift
