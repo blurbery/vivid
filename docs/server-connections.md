@@ -1045,6 +1045,7 @@ It also removes its own MDBList key from the vault when it finds that Silo has c
 A connection Keychain can't return is never taken as a disconnect, and connecting or disconnecting does nothing when the current value can't be read first.
 Within one sync, a plugin credential that isn't in Vivid's shared Keychain group is looked for in the places older versions used only until one complete search finds nothing.
 Every later read in that sync still checks the shared group, so a connection saved part way through is seen, and a search that fails is made again.
+When iCloud holds a disconnect, that sync searches the older places again, so a copy that turned up there can't bring the connection back.
 The next sync searches the older places again.
 If Keychain accepts a Seerr login but refuses both the sync record and the attempt to undo the save, Vivid marks that login for deletion.
 It keeps the rejected login out of both Seerr and iCloud, and can restore the previous connection from the sync record.
