@@ -610,6 +610,15 @@ final class VividPlaybackController {
 
     func setSpeed(_ rate: Double) { setRate(Float(rate)) }
 
+    /// The speed the next load opens at, set before `beginLoad`. `setRate`
+    /// holds a speed back until playback should run, which is too late for a
+    /// load that starts playing by itself.
+    func setOpeningSpeed(_ rate: Double) {
+        guard rate.isFinite, rate > 0 else { return }
+        transport.rate = Float(rate)
+        engine.openingRate = Float(rate)
+    }
+
     /// Volume Boost, Enhanced Dialogue and Night Mode, applied to playback
     /// that is already running. A new load reads them from Settings itself.
     ///

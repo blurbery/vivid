@@ -303,7 +303,7 @@ class PlayerViewModel {
     var scrubPreviewImageSourceTime: Double?
     /// True while the iOS touch-and-hold fast-forward gesture is engaged.
     /// The temporary rate goes straight to the engine and is never saved, so
-    /// letting go always restores `settings.playbackSpeed`.
+    /// letting go always restores the viewer's speed.
     var isHoldFastForwarding = false
     /// The group's speed while a Prism session runs, which wins over the
     /// saved speed without replacing it. Nil without a session.
@@ -870,6 +870,11 @@ class PlayerViewModel {
     @ObservationIgnored var viewingProfile: @MainActor () -> String? = { TVSavedAccountStore.shared.activeID }
     /// The cuts `seriesProfileID` picked. Tests replace it.
     @ObservationIgnored var editionMemory = EditionMemory.shared
+    /// What `seriesProfileID` remembered for each series. Tests replace it.
+    @ObservationIgnored var seriesTracks = SeriesTrackPreferences.shared
+    /// The speed remembered for the series playing, or picked during this
+    /// episode. See `takeSeriesSpeed(for:)`.
+    var seriesSpeed: SeriesSpeed?
     /// The cut playing, for a title with more than one. Nil without a saved
     /// profile to keep its place for.
     @ObservationIgnored var editionPlay: EditionMemory.Play?

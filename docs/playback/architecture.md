@@ -761,6 +761,7 @@ Season pages also expose that episode’s watched action.
 
 Automatic session recovery preserves the latest play/pause intent instead of always starting the replacement stream.
 Speed settings remain pending while paused and are applied on explicit Play, because a non-zero AVPlayer rate also starts playback.
+A new title's speed is given to the engine before its load begins, so it opens at that speed.
 
 Playback reports every ten seconds from the first frame and on exit; reports are ordered so an older request cannot overwrite the final position.
 Final playback progress is reported before session stop/cleanup.

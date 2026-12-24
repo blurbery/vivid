@@ -29,7 +29,7 @@ The three switches flip in place, focus returns to the row when a picker closes,
 Each change applies to the playing video straight away; see [Changing audio settings during playback](../cores/player-engine.md#changing-audio-settings-during-playback).
 Song identifies the music playing with Shazam and can save it to the viewer's Shazam library; see [Song identification](architecture.md#song-identification).
 Chapters scroll vertically with remote focus.
-The Video tab holds Quality, Speed (0.75×, 1.0×, 1.25×, 1.5× or 2.0×, plus the saved speed when it is another value) and Aspect, then Subtitle delay, Auto-play next, Sleep timer and Watch with Prism; see [Sleep timer](#sleep-timer) and [Prism](#prism).
+The Video tab holds Quality, Speed (0.75×, 1.0×, 1.25×, 1.5× or 2.0×, plus the current speed when it is another value) and Aspect, then Subtitle delay, Auto-play next, Sleep timer and Watch with Prism; see [Sleep timer](#sleep-timer) and [Prism](#prism).
 The subtitle shortcut opens a glass selection menu, with embedded tracks, Off and a native OpenSubtitles submenu; subtitle options include the opened media’s tracks and, when connected in Plugins, manual OpenSubtitles search and temporary SRT downloads.
 Embedded bitmap subtitles such as PGS end the previous display set when its replacement begins, preventing successive dialogue images from stacking.
 The time row includes remaining media time; the remote retains play/pause and seeking.
@@ -170,7 +170,8 @@ Quality shows the selected mode and compact one-line descriptions; choosing anot
 The host stays mounted during buffering and reloads, and open popovers pin the controls.
 Chapters show names and start times; selection seeks and closes the popover, with no timeline chapter ticks.
 More opens a short list: Speed, Sleep Timer, Watch with Prism and Stats; see [Prism](#prism).
-Speed offers Apple TV's 0.75×, 1.0×, 1.25×, 1.5× and 2.0×, plus the saved speed when it is another value, and is saved like the other playback preferences; holding the video still plays at 2× until released and then returns to the chosen speed, except during a Prism session.
+Speed offers Apple TV's 0.75×, 1.0×, 1.25×, 1.5× and 2.0×, plus the current speed when it is another value, and is remembered as [Playback speed](#playback-speed) describes.
+Holding the video still plays at 2× until released and then returns to the chosen speed, except during a Prism session.
 On iPhone, a double-tap skip on the video and the start of that 2× hold each give a light haptic.
 The skip's badge adds up double taps on the same side while it's showing: +10s, +20s, +30s.
 It starts again at 10 once it has faded or the direction changes, and above 10 its symbol is the arrow without a number.
@@ -323,6 +324,19 @@ Choosing an AirPlay route during an intro skips the rest and hands the movie ove
 The policy, parsing and both lookups are covered by `iosApp/Tests/CinemaIntrosTests.swift`, with the player's moves through a queue of intros.
 Cinema Intros hasn't been played against a live Emby or Jellyfin server with intros configured, on any device.
 
+## Playback speed
+
+A speed picked during an episode on iPhone, iPad or Apple TV is remembered for its series, beside the [audio and subtitle choices](#audio-selection-and-startup).
+It applies to every later episode of that series, including the next episode, the playback queue and downloaded episodes offline, and to nothing else.
+Picking 1.0× forgets it and also sets the saved speed to 1.0×, so the next episode plays at normal speed.
+A film has no speed of its own: a speed picked during one is the saved speed, which films and every series without a choice start at.
+Vivid gives the engine the speed before it opens a title, so playback starts at it rather than changing after the first sound.
+
+The group's speed in a [Prism](#prism) session wins, then a speed brought by [Continue on another device](#continue-on-another-device), then the series' speed, then the saved one.
+A group's speed, a transferred speed and the temporary 2× while holding the video are never remembered.
+Reset to defaults in the player's Audio or Subtitles menu forgets the series' speed from the next start, and Reset Playback Settings on iPhone and iPad forgets it for every series of the profile.
+Series speeds are kept on this device for the saved profile and never sync through iCloud.
+
 ## Sleep timer
 
 The sleep timer is in More on iPhone and iPad and in the Video tab on Apple TV, with Off, 15, 30, 45 and 60 minutes, and End of Episode, After 2 Episodes and After 3 Episodes while an episode plays, streamed or downloaded.
@@ -448,8 +462,8 @@ Vivid plays through Lucid Engine rather than `AVPlayer`, so it can't use `AVPlay
   On iPhone and iPad the player closing for Picture in Picture doesn't: the session carries on in the window and after the player is brought back, and is left when the window or the player is closed.
 
 While a session runs the group's speed applies without replacing the viewer's saved speed.
-When the session ends, Vivid restores the speed from handoff if present, otherwise the saved speed.
-During the session, choosing a speed then changes the group's speed and not the saved one, and the hold for 2× on iPhone and iPad is off.
+When the session ends, Vivid restores the speed from handoff if present, otherwise the [series' speed](#playback-speed), otherwise the saved speed.
+During the session, choosing a speed then changes the group's speed and not the saved one or the series' one, and the hold for 2× on iPhone and iPad is off.
 When the group moves to another episode, the session's SharePlay activity moves with it, so someone who joins after that is offered the episode the group is on.
 When the Sleep Timer stops playback, timed or at the end of an episode, this device leaves the session, so the group's next action or episode can't start it playing again; everyone else watches on.
 Without a session none of this runs, and playback, the Sleep Timer, AirPlay, Picture in Picture, external displays, skip markers, subtitle and audio delays and progress reporting behave exactly as before.
@@ -611,7 +625,7 @@ An Emby or Jellyfin download saved before Vivid kept the file's own track titles
 During an episode on iPhone, iPad or Apple TV, choose a track, then use Remember for this series in the player's Audio or Subtitles menu.
 The Audio menu saves the current language when known, and whether the track is a description or a commentary.
 The Subtitles menu saves the primary subtitle language and track characteristics, including forced and hearing-impaired flags, or Off.
-Each menu's Reset to defaults removes just that preference for future starts and leaves the current tracks playing.
+Each menu's Reset to defaults removes that preference and the series' [playback speed](#playback-speed) for future starts, and leaves the current tracks and speed playing.
 When a saved subtitle choice applies, it's read once when the episode starts, so a later Remember or Reset, or a change to the device's caption settings, doesn't change the episode already playing.
 A remembered full-dialogue subtitle never falls back to a forced (signs-only) track, even when Show Forced Subtitles is on.
 When an episode's signs track and full track match it equally well, the full track plays, unless the signs track is what was remembered.

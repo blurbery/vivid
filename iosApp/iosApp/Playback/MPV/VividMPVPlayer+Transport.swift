@@ -35,6 +35,13 @@ extension VividMPVPlayer {
     }
     #endif
 
+    /// The speed the next load's core starts with. The outgoing one, paused
+    /// by then, is left alone.
+    var openingRate: Float {
+        get { requestedRate }
+        set { if newValue.isFinite, newValue > 0 { requestedRate = newValue } }
+    }
+
     func setRate(_ rate: Float) {
         PlaybackSessionRecorder.shared.settling()
         guard rate.isFinite, rate > 0 else { return }

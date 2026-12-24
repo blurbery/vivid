@@ -784,7 +784,7 @@ Turning it off leaves the server’s markers in use.
 The switch applies to the current profile on this iPhone or iPad and to every profile on this Apple TV.
 
 On iPhone and iPad, Reset Playback Settings asks for confirmation and names the profile whose playback and subtitle settings will reset.
-It lists the player’s Audio Delay, Subtitle Delay, Speed and Fit.
+It lists the player’s Audio Delay, Subtitle Delay, Speed and Fit; Speed includes the speeds remembered for series.
 In builds with the direct engine it also warns that the reset restores Direct Connections for every profile on the device, even when the current server hides the switch.
 Cancelling leaves the settings alone.
 

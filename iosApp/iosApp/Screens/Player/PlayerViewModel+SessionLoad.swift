@@ -687,6 +687,7 @@ extension PlayerViewModel {
         metadata = prepared.playerMetadata()
         currentWatchDetail = prepared.watchDetail
         carrySubtitleDelay(to: prepared.watchDetail)
+        takeSeriesSpeed(for: prepared.watchDetail)
         currentSelectedVersion = prepared.selectedVersion
         let opened = PlaybackEditions.editionId(of: prepared.selectedVersion, in: prepared.watchDetail.versions)
         // The server could only play another cut. A Retry of it mustn't use
@@ -699,6 +700,8 @@ extension PlayerViewModel {
         if !isPlayingCinemaIntro || PrismCenter.shared.coordinator == nil {
             PrismCenter.shared.playerPrepared(self, start: start)
         }
+        // Known now, whoever's speed it is, so the first sound is already at it.
+        vividPlaybackController.setOpeningSpeed(prismEffectivePlaybackSpeed)
         adoptProtocolV3RenewalIntent(from: prepared)
         adoptServerTranscodeSubtitles(prepared)
         // Artwork is a catalogue fetch. A download has already published its
@@ -784,7 +787,7 @@ extension PlayerViewModel {
             trackSourceFileId: request.trackSourceFileId,
             viewingAudioLanguage: viewingAudioLanguage,
             viewingAudioSource: viewingAudioSource,
-            seriesAudio: SeriesTrackPreferences.shared.choices(for: seriesProfileID).compactMapValues(\.audio),
+            seriesAudio: seriesTracks.choices(for: seriesProfileID).compactMapValues(\.audio),
             // Subtitles are never asked of the server at start: Vivid picks
             // and draws them itself once the engine lists its tracks.
             preferredSubtitleTrackIndex: -1,

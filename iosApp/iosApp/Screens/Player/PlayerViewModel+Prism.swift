@@ -214,8 +214,9 @@ extension PlayerViewModel: PrismPlaybackTarget {
     }
 
     /// The speed playback runs at: the group's during a session, otherwise
-    /// the transferred speed if present, then the viewer's saved speed.
+    /// the transferred speed if present, then the series' own, then the
+    /// viewer's saved speed.
     var prismEffectivePlaybackSpeed: Double {
-        prismGroupRate ?? handoffSpeed ?? settings.playbackSpeed
+        prismGroupRate ?? handoffSpeed ?? seriesSpeed?.rate ?? settings.playbackSpeed
     }
 }
