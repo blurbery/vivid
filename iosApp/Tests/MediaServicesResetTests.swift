@@ -655,6 +655,8 @@ final class MediaServicesResetTests: XCTestCase {
         model.resetRouteCheckPending = false
 
         model.readOutputSnapshot = { Self.output(connected, sinkType: "AirPlay", contextId: "speaker") }
+        model.checkDeferredOutputRoute(titleEnded: true)
+        XCTAssertNil(model.protocolV3ReplanTask, "a title that has ended needs no new plan")
         model.replanForOutputRouteIfNeeded()
         XCTAssertNotNil(model.protocolV3ReplanTask, "a real output still replans")
         await settleRebuild(model)
