@@ -139,7 +139,7 @@ struct RequestMediaSeason: Codable, Hashable, Identifiable {
     let airDate: String?
     let availability: RequestSeasonAvailability
     /// The title's active request already covers this season.
-    let requested: Bool
+    var requested: Bool
     /// Set when the source has its own rule for what can be asked for:
     /// Seerr drops a season it has in part from a request. Nil uses the
     /// usual rule.
@@ -194,10 +194,10 @@ struct RequestMediaDetail: Codable {
     let recommendations: [RequestMediaResult]?
     let availability: RequestAvailability
     let libraryContentId: String?
-    let request: RequestState
+    var request: RequestState
     /// A series' regular seasons, specials left out. Nil or empty when the
     /// source doesn't list them.
-    let seasons: [RequestMediaSeason]?
+    var seasons: [RequestMediaSeason]?
 }
 
 // MARK: - Requests
