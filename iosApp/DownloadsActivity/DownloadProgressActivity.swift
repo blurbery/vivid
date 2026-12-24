@@ -3,14 +3,16 @@ import ActivityKit
 import SwiftUI
 import WidgetKit
 
-/// Everything this extension draws: the downloads Live Activity, and the
-/// Continue Watching and Upcoming widgets (`HomeWidgets.swift`).
+/// Everything this extension draws: the downloads Live Activity, the
+/// Continue Watching and Upcoming widgets (`HomeWidgets.swift`), and the
+/// Resume Watching control (`ResumeControl.swift`).
 @main
 struct DownloadProgressBundle: WidgetBundle {
     var body: some Widget {
         DownloadProgressActivity()
         ContinueWatchingWidget()
         UpcomingWidget()
+        ResumeControl()
     }
 }
 

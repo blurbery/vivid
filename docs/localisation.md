@@ -48,7 +48,7 @@ All of them work on iPhone, iPad and Apple TV.
     <tr><td>iPhone and iPad</td><td>Settings > Vivid > Language changes the same value. iOS shows it when the device lists more than one language.</td></tr>
     <tr><td>Apple TV</td><td>tvOS has no per-app language setting, so Vivid's own setting is the way to choose.</td></tr>
     <tr><td>Top Shelf</td><td>Follows Vivid's choice the next time it loads. Vivid saves the choice under <code>vivid.appLanguage.v1</code> in the App Group and asks tvOS to reload Top Shelf. The extension looks its rows up in that language on every load and copies the choice into its own <code>AppleLanguages</code> for anything else it shows. The time left it writes above a carousel title, such as "1 hr, 5 min", is formatted in that language with the Apple TV's region.</td></tr>
-    <tr><td>Downloads Live Activity and widgets</td><td>Their labels follow the device's language. The titles Vivid sends the Live Activity use Vivid's language, and the widgets show titles as the server names them.</td></tr>
+    <tr><td>Downloads Live Activity, widgets and the Resume Watching control</td><td>Their labels follow the device's language. The titles Vivid sends the Live Activity use Vivid's language, and the widgets show titles as the server names them.</td></tr>
     <tr><td>App Shortcuts</td><td>Siri, Spotlight and the Shortcuts app use the device's language for the Resume Watching and Search phrases.</td></tr>
   </tbody>
 </table>
@@ -78,7 +78,7 @@ Studios & Networks stays in English because it matches TMDb titles against the l
   <tbody>
     <tr><td><code>iosApp/Resources/Localizable.xcstrings</code></td><td>Everything the iOS app (<code>Vivid</code>) and the tvOS app (<code>VividTV</code>) show</td></tr>
     <tr><td><code>iosApp/TopShelf/Localizable.xcstrings</code></td><td>Top Shelf's rows, including the shared code it compiles</td></tr>
-    <tr><td><code>iosApp/DownloadsActivity/Localizable.xcstrings</code></td><td>The downloads Live Activity and the Continue Watching and Upcoming widgets</td></tr>
+    <tr><td><code>iosApp/DownloadsActivity/Localizable.xcstrings</code></td><td>The downloads Live Activity, the Continue Watching and Upcoming widgets, and the Resume Watching control</td></tr>
     <tr><td><code>iosApp/iosApp/AppIntents/AppShortcuts.xcstrings</code></td><td>The iPhone and iPad App Shortcut phrases, such as <code>Resume in ${applicationName}</code>. Kept by hand: the sync script doesn't touch it, and every phrase needs the <code>${applicationName}</code> token in each language. Apple TV leaves it out.</td></tr>
     <tr><td><code>iosApp/Resources/InfoPlist.xcstrings</code></td><td>Only <code>NSLocalNetworkUsageDescription</code>, the local network prompt, and <code>NSFaceIDUsageDescription</code>, the Face ID prompt on iPhone and iPad. <code>CFBundleDisplayName</code> stays out because a localised name would replace the tvOS <code>$(VIVID_TV_DISPLAY_NAME)</code> build setting.</td></tr>
   </tbody>

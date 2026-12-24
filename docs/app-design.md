@@ -1061,6 +1061,12 @@ Search opens Search with the words in the field, as Apple TV's Siri search does.
 On iPhone and iPad it closes an open item's details first, and while the player is open on screen it waits until the player closes; a video playing on in the Picture in Picture window doesn't hold it up.
 The phrases are a published contract: add new ones rather than rewording these.
 
+Resume Watching is also a control on iPhone and iPad, a button people can add to Control Centre, the Lock Screen or the Action button (`iosApp/DownloadsActivity/ResumeControl.swift`).
+It has the App Shortcut's name and `play.circle` symbol, and never shows what would play.
+It runs the same action, `ResumeVividIntent`, which opens Vivid and resumes the first title in Continue Watching, or only opens Vivid when there's nothing to resume or the privacy rules hide the rows.
+The app and the extension both compile that intent, because iOS needs it in both before a control can open the app; the lookup and the privacy checks are in the app only.
+The control hasn't been checked on a device yet.
+
 On iPhone and iPad, Settings > General ends with iPhone Search or iPad Search.
 Show Library in iPhone Search or Show Library in iPad Search is on by default.
 The footer explains which profiles can make their library available to the device’s built-in search.

@@ -91,7 +91,8 @@ targets:
 
   # iOS WidgetKit extension hosting the downloads Live Activity (the
   # lock-screen / Dynamic Island progress card for active downloads) and the
-  # Continue Watching and Upcoming Home Screen and Lock Screen widgets. The
+  # Continue Watching and Upcoming Home Screen and Lock Screen widgets, with
+  # the Resume Watching control for Control Centre and the Lock Screen. The
   # host app owns the activity lifecycle (DownloadLiveActivityController)
   # and pushes content states through ActivityKit. For the widgets it saves
   # a privacy-checked snapshot in the App Group (HomeWidgetPublisher), which
@@ -108,6 +109,8 @@ targets:
           - "*.entitlements"
       - path: iosApp/Downloads/DownloadActivityAttributes.swift
       - path: iosApp/Widgets/Shared
+      # The intent the Resume Watching control runs. It must be in the app too.
+      - path: iosApp/AppIntents/ResumeVividIntent.swift
       # The Top Shelf access rules and the shared storage keys they read.
       - path: iosApp/Shared/SharedStorage.swift
       - path: iosApp/Shared/KeychainAudience.swift

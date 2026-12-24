@@ -352,6 +352,8 @@ Until Upcoming has loaded once for the profile, it shows its placeholder rather 
 While an Upcoming widget is on the Home Screen or Lock Screen, Vivid fills it from the Calendar saved on the device whenever the viewer may have changed, and refreshes the Calendar as visiting it would, at most every half hour, with the same lookups (see the privacy policy's Calendar section).
 
 Resume Watching opens Vivid and plays the first Continue Watching entry in the same snapshot, or only opens Vivid when the rules hide it.
+The Resume Watching control in Control Centre and on the Lock Screen runs that same action in the app, with the same checks.
+The control itself reads nothing saved, so it shows only its name and symbol, whoever is watching.
 Search Vivid hands the words to `vivid://search?q=`, as Apple TV's Siri search does.
 
 Show Library in iPhone Search (Show Library in iPad Search on iPad), in the iPhone Search or iPad Search section of Settings > General, is on by default and is kept on the device only.
