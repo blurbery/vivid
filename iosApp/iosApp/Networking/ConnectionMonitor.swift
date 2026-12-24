@@ -84,6 +84,8 @@ final class ConnectionMonitor {
     private var probeLoop: Task<Void, Never>?
     /// The check that follows a first failure, so only one runs at a time.
     private var failureCheck: Task<Bool, Never>?
+    /// `failureEpoch` when that check began, so a reply it already had counts.
+    private var failureCheckEpoch = 0
     /// Stands in for the probe in tests, so one can't reach a real server
     /// and change the state behind the test.
     var probeOverride: (@MainActor () async -> Bool)?
@@ -172,6 +174,7 @@ final class ConnectionMonitor {
         ServerRouteCoordinator.shared.scheduleActiveServerCheck()
         guard failureCheck == nil, isDeviceOnline else { return }
         trace("first failure, asking again", outcome: "unconfirmed")
+        failureCheckEpoch = failureEpoch
         failureCheck = Task { [weak self] in
             let answered = await self?.probeServer() ?? false
             self?.failureCheck = nil
@@ -184,14 +187,14 @@ final class ConnectionMonitor {
     /// first failure started decides, or a new one when none is running. Any
     /// reply in the meantime, an error status included, means it is up.
     func isServerStillAway() async -> Bool {
-        await Self.isStillAway(isReachable: isServerReachable, runningCheck: failureCheck,
+        await Self.isStillAway(isReachable: isServerReachable, runningCheck: failureCheck, checkEpoch: failureCheckEpoch,
                                epoch: { self.failureEpoch }, probe: { await self.probeServer() })
     }
 
-    static func isStillAway(isReachable: Bool, runningCheck: Task<Bool, Never>?, epoch: () -> Int,
+    static func isStillAway(isReachable: Bool, runningCheck: Task<Bool, Never>?, checkEpoch: Int, epoch: () -> Int,
                             probe: () async -> Bool) async -> Bool {
         guard isReachable else { return true }
-        let before = epoch()
+        let before = runningCheck == nil ? epoch() : checkEpoch
         let answered = if let runningCheck { await runningCheck.value } else { await probe() }
         return !answered && epoch() == before
     }

@@ -78,8 +78,11 @@ struct DownloadedCopies: Sendable {
     /// than `wanted`. The file asked for comes first, then the newest.
     @MainActor
     func copy(of contentId: String, wanted: WantedVersion? = nil) -> DownloadRecord? {
+        // Read before the guard, so a page asking while the downloads are
+        // still loading is asked to draw again once they have.
+        let records = records()
         guard let scope = loadedScope(), scope == activeScope() else { return nil }
-        let copies = records().filter { record in
+        let copies = records.filter { record in
             record.isPlayableOffline && record.leafMediaItemId == contentId
                 && wanted?.allows(record) != false
         }

@@ -562,15 +562,18 @@ final class MobileDetailSession {
     /// The copy a page that couldn't load offers: this title's, or the
     /// episode's that Continue Watching opened the series at. Only a server
     /// that is away or failing (a 5xx) offers it, so a refusal, such as
-    /// outside the account's allowed hours, stands.
+    /// outside the account's allowed hours, stands. None while Who's watching
+    /// is due.
     func copyForFailedPage(contentId: String, resumeContext: AppRouter.ItemDetailResumeContext?) -> DownloadRecord? {
-        guard let error = model.error,
+        guard !copies.isLocked(), let error = model.error,
               error.gotNoReply ? !copies.isServerReachable() : (error.statusCode ?? 0) >= 500 else { return nil }
         return copies.copy(of: resumeContext?.episodeContentId ?? contentId)
     }
 
     /// Plays that copy from the position saved with it.
     func playCopy(_ copy: DownloadRecord, router: AppRouter) {
+        // The time away can run out while the page still shows the button.
+        guard !copies.isLocked() else { return }
         refreshesWhenPlayerCloses = true
         seriesStart = nil
         router.presentOfflinePlayer(

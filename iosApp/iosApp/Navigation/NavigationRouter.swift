@@ -526,6 +526,8 @@ final class AppRouter {
             .essential, category: .focus, tag: "Navigation", message: "player presented",
             attrs: ["target": .string("player"), "action": .string("present")]
         )
+        // Any player ends a start still waiting for its downloads.
+        (appRouter ?? self).newestDownloadStart = nil
         presentedPlayer = PlayerPresentation(
             queueEntryID: queueEntryID,
             contentId: contentId,
@@ -561,6 +563,7 @@ final class AppRouter {
             .essential, category: .focus, tag: "Navigation", message: "offline player presented",
             attrs: ["target": .string("offlinePlayer"), "action": .string("present")]
         )
+        (appRouter ?? self).newestDownloadStart = nil
         presentedPlayer = PlayerPresentation(
             contentId: contentId,
             fileId: nil,

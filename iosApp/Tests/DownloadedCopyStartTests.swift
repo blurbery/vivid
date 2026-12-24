@@ -290,6 +290,15 @@ final class DownloadedCopyStartTests: XCTestCase {
         XCTAssertEqual(play("newer", on: device, router: other)?.contentId, "newer")
         for _ in 0..<50 { await Task.yield() }
         XCTAssertEqual(other.presentedPlayer?.contentId, "newer")
+
+        // So does another player, even one closed again meanwhile.
+        (device.loaded, device.isReachable) = (nil, false)
+        let closed = signedInRouter()
+        XCTAssertNil(play("film", on: device, router: closed))
+        closed.presentPlayer(contentId: "other")
+        closed.presentedPlayer = nil
+        for _ in 0..<50 { await Task.yield() }
+        XCTAssertNil(closed.presentedPlayer)
     }
 
     // MARK: Where the copy resumes
@@ -673,6 +682,12 @@ final class DownloadedCopyStartTests: XCTestCase {
 
         let failing = await failedPage(HTTPError.http(statusCode: 502, body: nil), id: id, device: device)
         XCTAssertNotNil(failing.copyForFailedPage(contentId: id, resumeContext: nil))
+        device.isLocked = true
+        XCTAssertNil(session.copyForFailedPage(contentId: id, resumeContext: nil), "Who's watching is due")
+        router.presentedPlayer = nil
+        session.playCopy(copy, router: router)
+        XCTAssertNil(router.presentedPlayer, "the button was still on screen")
+        device.isLocked = false
         device.missing = [copy.id]
         XCTAssertNil(session.copyForFailedPage(contentId: id, resumeContext: nil), "the file is gone")
     }
@@ -764,9 +779,9 @@ final class ServerStillAwayTests: XCTestCase {
     }
 
     private func isStillAway(_ server: Server, isReachable: Bool = true, runningCheck: Task<Bool, Never>? = nil,
-                             probe: @escaping () -> Bool = { false }) async -> Bool {
+                             checkEpoch: Int = 0, probe: @escaping () -> Bool = { false }) async -> Bool {
         await ConnectionMonitor.isStillAway(
-            isReachable: isReachable, runningCheck: runningCheck, epoch: { server.epoch },
+            isReachable: isReachable, runningCheck: runningCheck, checkEpoch: checkEpoch, epoch: { server.epoch },
             probe: {
                 server.probes += 1
                 return probe()
@@ -797,6 +812,9 @@ final class ServerStillAwayTests: XCTestCase {
             return false
         })
         XCTAssertFalse(refused)
+        // One the running check had before this start joined it counts too.
+        let earlier = await isStillAway(server, runningCheck: Task { false }, checkEpoch: server.epoch - 1)
+        XCTAssertFalse(earlier)
         XCTAssertEqual(server.probes, 3)
     }
 }
