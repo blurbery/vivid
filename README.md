@@ -86,7 +86,7 @@ See the [playback guide](docs/playback/README.md) for audio preferences and curr
 
 ## Languages
 
-Vivid is available in seven languages on iPhone, iPad and Apple TV.
+Vivid is available in six languages on iPhone, iPad and Apple TV.
 
 <table width="100%">
   <thead>
@@ -99,7 +99,6 @@ Vivid is available in seven languages on iPhone, iPad and Apple TV.
     <tr><td><strong>Spanish</strong></td><td>Español</td><td><a href="docs/localisation.md">Available</a></td></tr>
     <tr><td><strong>Japanese</strong></td><td>日本語</td><td><a href="docs/localisation.md">Available</a></td></tr>
     <tr><td><strong>Simplified Chinese</strong></td><td>简体中文</td><td><a href="docs/localisation.md">Available</a></td></tr>
-    <tr><td><strong>Dutch</strong></td><td>Nederlands</td><td><a href="docs/localisation.md">Available</a></td></tr>
   </tbody>
 </table>
 
