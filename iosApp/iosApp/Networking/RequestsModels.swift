@@ -230,7 +230,8 @@ struct MediaRequest: Codable, Identifiable, Hashable {
     /// The regular seasons covered by a series request, when the source supplies them.
     var seasons: [Int]? = nil
     /// The Silo profile that asked, since Silo lists the whole account's
-    /// requests. Seerr's list is one user's and doesn't say.
+    /// requests. Empty in My Requests when Silo recorded none. Seerr's list is
+    /// one user's and doesn't say, so it's nil.
     var requestedByProfileId: String? = nil
 }
 
@@ -273,8 +274,10 @@ struct SiloMyRequestsPage: Decodable {
     /// cancelled while Silo still allows it.
     var myRequests: MyMediaRequestsPage {
         MyMediaRequestsPage(
-            requests: items.map { request in
-                MyMediaRequest(
+            requests: items.map { item in
+                var request = item
+                request.requestedByProfileId = item.requestedByProfileId ?? ""
+                return MyMediaRequest(
                     request: request,
                     canCancel: MyMediaRequest.canCancel(status: request.status, outcome: request.outcome, isOwn: true),
                     isOwn: true

@@ -36,9 +36,10 @@ struct RequestAlert: Equatable {
     }
 
     /// The profile the alert is for, and any other profile on its Silo account
-    /// that made one of the requests.
+    /// that made one of the requests. When Silo didn't record who did, that's
+    /// a profile with an empty ID, whose PIN can't be told.
     func profiles(for scope: EpisodeAirScope) -> Set<EpisodeAirScope> {
-        Set(hits.compactMap(\.requesterID).filter { !$0.isEmpty }
+        Set(hits.compactMap(\.requesterID)
             .map { EpisodeAirScope(serverID: scope.serverID, profileID: $0) }).union([scope])
     }
 

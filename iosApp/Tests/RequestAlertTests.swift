@@ -45,7 +45,9 @@ final class RequestAlertTests: XCTestCase {
             env.delivered = { [] }
             env.remove = { [unowned self] in self.removed += $0 }
             env.hasPIN = { [unowned self] scope in
-                self.pins.keys.contains(scope.profileID) ? self.pins[scope.profileID]! : false
+                // As `ProfilePINCheck` answers for no profile.
+                if scope.profileID.isEmpty { return nil }
+                return self.pins.keys.contains(scope.profileID) ? self.pins[scope.profileID]! : false
             }
             env.scopesWithPIN = { [unowned self] in
                 self.pins.filter { $0.value == true }.keys.map { EpisodeAirScope(serverID: "server", profileID: $0) }
@@ -114,7 +116,7 @@ final class RequestAlertTests: XCTestCase {
         }
     }
 
-    func testARequestAnotherProfileMadeFollowsThatProfilesPIN() async {
+    func testARequestAnotherProfileMadeFollowsThatProfilesPIN() async throws {
         for (pin, named) in [(false, true), (true, false), (nil, false)] as [(Bool?, Bool)] {
             let w = World()
             defer { w.clean() }
@@ -122,6 +124,21 @@ final class RequestAlertTests: XCTestCase {
             w.hits = [film("Heat", by: "child")]
             await w.check()
             XCTAssertEqual(w.posted.first?.content.title, named ? "Heat" : "")
+        }
+
+        // Silo leaves the profile out when it recorded none, so it can't be
+        // told. Seerr never says, and its list is the profile's own.
+        let page = try SiloRequestsCoding.decoder.decode(SiloMyRequestsPage.self, from: Data("""
+        {"items":[{"id":"r","media_type":"movie","tmdb_id":1,"title":"Heat","status":"pending","outcome":"active",
+                   "created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-01T00:00:00Z"}]}
+        """.utf8))
+        let unrecorded = try XCTUnwrap(page.myRequests.requests.first).request.requestedByProfileId
+        for (requester, title) in [(unrecorded, ""), (nil, "Heat")] {
+            let w = World()
+            defer { w.clean() }
+            w.hits = [film("Heat", by: requester)]
+            await w.check()
+            XCTAssertEqual(w.posted.first?.content.title, title)
         }
     }
 
