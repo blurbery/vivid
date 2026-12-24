@@ -45,6 +45,9 @@ enum MediaServerProvider { case silo, emby, jellyfin; static func forServerID(_ 
     struct DeviceSignIn { let id = "session"; let userCode = "CODE"; let verificationURL = URL(string: "https://tracker.example/pin")!; let interval: TimeInterval = 1; let expiresAt = Date() }
     enum PollResult { case pending, slowDown, connected, expired, declined }
     var failRefresh = false
+    /// Keeps the next check waiting, then fails it once released.
+    var holdsRefresh = false
+    var isHoldingRefresh = false
     static func activeContext() async -> (scope: String, auth: CapturedOrdinaryRequestAuth)? {
         guard let account = VividCloudPreferences.matchingActiveAccount, let profile = account.profile?.id,
               let auth = await TokenStore.shared.captureOrdinaryRequestAuth(), auth.profileId == profile else { return nil }
@@ -54,6 +57,11 @@ enum MediaServerProvider { case silo, emby, jellyfin; static func forServerID(_ 
     func isConnected(_ tracker: ServerTracker, scope: String?) -> Bool { connected.contains(tracker) }
     func status(_ tracker: ServerTracker, scope: String?) -> String { "Your server syncs this for the profile." }
     func refresh(scope: String, auth: CapturedOrdinaryRequestAuth, force: Bool = false) async throws {
+        if holdsRefresh {
+            isHoldingRefresh = true
+            while holdsRefresh { try? await Task.sleep(for: .milliseconds(5)) }
+            throw ServerTrackerFailure.unavailable
+        }
         if failRefresh { throw ServerTrackerFailure.unavailable }
     }
     func connect(_ tracker: ServerTracker, apiKey: String, scope: String, auth: CapturedOrdinaryRequestAuth) async throws { connected.insert(tracker) }
@@ -354,6 +362,22 @@ enum CacheKey { static let watchlist = "watchlist" }
                          && Set(after.pendingCompletions!.keys) == ["next", "later"], "Nor does it touch the rest of what it saved")
             become("profile")
         }
+        // The same while the server is asked who syncs MDBList: its late
+        // failure is the first profile's, not the second's.
+        SiloServerTrackers.shared.holdsRefresh = true
+        let asked = MDBListSyncStore()
+        let asking = Task { await asked.sync(force: true) }
+        await hold { SiloServerTrackers.shared.isHoldingRefresh }
+        become("other")
+        asked.reload()
+        let otherStatus = asked.localStatus
+        SiloServerTrackers.shared.holdsRefresh = false
+        await asking.value
+        precondition(asked.localStatus == otherStatus, "A late failure doesn't show for the other profile")
+        let beforeOther = MDBListClient.validations
+        await asked.sync()
+        precondition(MDBListClient.validations == beforeOther + 1, "Nor does it put its next check off")
+        become("profile")
         // A Silo server that doesn't answer the check holds Vivid's pass back,
         // and Vivid keeps its own connection.
         SiloServerTrackers.shared.failRefresh = true
@@ -374,7 +398,7 @@ enum CacheKey { static let watchlist = "watchlist" }
         precondition(!recovered.hasLocalConnection && recovered.isConnected && recovered.isServerManaged)
         try await recovered.disconnect()
         precondition(SiloServerTrackers.shared.disconnected == [.mdblist] && !recovered.isConnected, "Disconnect goes to the server")
-        print("MDBList checks passed: connect-only validation, no history scans, legacy checkpoint, retry/reload, timestamp preservation, duplicates, disconnect, unwatch, partial exports, watchlist drops and clears, account switching, a late 404 after a profile switch, persistent quota backoff/recovery, a Silo server that didn't answer and one that syncs MDBList itself")
+        print("MDBList checks passed: connect-only validation, no history scans, legacy checkpoint, retry/reload, timestamp preservation, duplicates, disconnect, unwatch, partial exports, watchlist drops and clears, account switching, a late 404 and a late server failure after a profile switch, persistent quota backoff/recovery, a Silo server that didn't answer and one that syncs MDBList itself")
     }
 }
 SWIFT

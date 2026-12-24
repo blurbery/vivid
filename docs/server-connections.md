@@ -1446,7 +1446,7 @@ Media-server credentials are never sent to Trakt.
 
 `SiloServerTrackersTests` uses simulated responses to check profile-specific connections, missing routes, an unanswered check, an expired session, an answer for an earlier sign-in, MDBList key and settings requests, rejected keys and settings, a connection whose later requests fail, server sign-in polling, Disconnect, the last-synced status, hidden Silo entries and an unfiltered Emby list.
 The MDBList CI simulation covers the same wrong and genuine watchlist drops.
-It also switches profile while the last watchlist title is looked up, and checks that the late 404 changes nothing the other profile saved.
+It also switches profile while the last watchlist title is looked up, and while Silo is asked who syncs MDBList, and checks that the late answer changes nothing for the other profile.
 The MDBList and Simkl CI simulations also check a server that doesn't answer and one that syncs the tracker itself, and the Simkl one checks that a series Silo's listing hides is neither added again nor taken off Plan to Watch.
 The new Silo connection and watchlist checks still need testing against a live server and on devices.
 
