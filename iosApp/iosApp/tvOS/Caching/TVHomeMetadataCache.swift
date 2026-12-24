@@ -221,7 +221,7 @@ final class TVHomeMetadataCache {
             responses.set(libraries, for: CacheKey.userLibraries)
         }
         #if os(iOS)
-        for (id, detail) in Self.usableDetails(snapshot.details, for: snapshot.spotlight, now: Date()) {
+        for (id, detail) in snapshot.details {
             responses.set(detail, for: CacheKey.itemDetail(id))
         }
         #endif
@@ -595,23 +595,6 @@ final class TVHomeMetadataCache {
                 } ?? false
             }
         }
-    }
-
-    /// The saved details a launch can use. Leaves out those whose links have
-    /// expired while the slide has newer ones that still work.
-    static func usableDetails(_ details: [String: ItemDetail], for slides: [TVHomeSpotlightSlide],
-                              now: Date) -> [String: ItemDetail] {
-        var usable = details
-        for slide in slides {
-            let item = slide.item
-            guard !hasLink([item.posterUrl, item.backdropUrl, item.logoUrl], expiringBy: now) else { continue }
-            for id in detailContentIDs(for: item) {
-                if let detail = details[id], wasSigned(detail, before: item), expires(detail, by: now) {
-                    usable.removeValue(forKey: id)
-                }
-            }
-        }
-        return usable
     }
 
     /// Whether the slide's artwork links were renewed after the details were

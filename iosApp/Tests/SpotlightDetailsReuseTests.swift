@@ -74,7 +74,6 @@ final class SpotlightDetailsReuseTests: XCTestCase {
                       try details(["film-1"], signature: "tag=unsigned", crew: Self.lasting(-1))] {
             XCTAssertEqual(outdated(from: [before], to: [after], saved: saved), ["film-1"])
             XCTAssertEqual(outdated(from: [after], to: [after], saved: saved), ["film-1"])
-            XCTAssertEqual(TVHomeMetadataCache.usableDetails(saved, for: [after], now: Self.now).count, 0)
         }
         let lasting = try details(["film-1"], signature: "tag=unsigned", cast: Self.lasting(61))
         XCTAssertEqual(outdated(from: [before], to: [after], saved: lasting), [])
@@ -85,20 +84,6 @@ final class SpotlightDetailsReuseTests: XCTestCase {
         let slide = try slide(1, signature: Self.lasting(30))
         let saved = try details(["film-1"], signature: Self.lasting(30), cast: Self.lasting(-5))
         XCTAssertEqual(outdated(from: [slide], to: [slide], saved: saved), [])
-    }
-
-    func testALaunchLeavesOutExpiredDetailsOnlyWhenTheSlideIsNewer() throws {
-        let renewed = try slide(1, signature: Self.lasting(60))
-        let expired = try slide(1, signature: Self.lasting(-1))
-        func kept(_ details: [String: ItemDetail], _ slide: TVHomeSpotlightSlide) -> [String] {
-            Array(TVHomeMetadataCache.usableDetails(details, for: [slide], now: Self.now).keys)
-        }
-        XCTAssertEqual(kept(try details(["film-1"], signature: Self.lasting(-1)), renewed), [])
-        XCTAssertEqual(kept(try details(["film-1"], signature: Self.lasting(30), cast: Self.lasting(-1)), renewed), [])
-        XCTAssertEqual(kept(try details(["film-1"], signature: Self.lasting(1)), renewed), ["film-1"])
-        // After longer away everything has expired, and the page still opens at once.
-        XCTAssertEqual(kept(try details(["film-1"], signature: Self.lasting(-30)), expired), ["film-1"])
-        XCTAssertEqual(kept(try details(["film-1"], signature: "tag=unsigned"), renewed), ["film-1"])
     }
 
     // MARK: Fixture
