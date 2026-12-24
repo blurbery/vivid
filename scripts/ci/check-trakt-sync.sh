@@ -366,6 +366,42 @@ extension TraktSyncStore: TrackerStore {}
                   "three titles taken off Trakt leave Vivid at the next check, without a second read")
         }
 
+        print("\nApp Store 1.0.3 saved an empty watchlist just before the update, and Trakt has recovered")
+        server.items["t-90"] = ItemDetail(contentId: "t-90", type: "movie", title: "Title 90", tmdbId: "1090", userData: UserData(played: true))
+        /// What 1.0.3 saved for the first six films, in its own format.
+        func upgrade() {
+            server.watchlist = (1...6).map { "w-\($0)" }
+            server.writes = []
+            fake.set(1...6)
+            fake.lock.withLock { fake.plays = [] }
+            let stamp = "stamp-\(fake.lock.withLock { fake.stamp })"
+            try! Data(#"{"accountID":"tester","activities":{"all":"\#(stamp)","watchlist":{"movies":"\#(stamp)"}},"items":{}}"#.utf8).write(to: cacheFiles[0])
+            let entries = (1...6).map { #""w-\#($0)":{"ids":{"tmdb":\#(1000 + $0),"trakt":\#($0)},"kind":"movie","local":true,"remote":true}"# }
+            let checked = Date().addingTimeInterval(-25 * 3600).timeIntervalSinceReferenceDate
+            let old = #"{"accountID":"tester","exported":{},"failures":0,"lastFullWatchlistCheck":\#(checked),"pendingCompletions":{"t-90":{"attempts":0,"watchedAt":"2026-12-01T08:00:00Z"}},"skipped":[],"unmapped":[],"unmatched":{},"watchlist":{\#(entries.joined(separator: ","))},"watchlistWorkPending":false}"#
+            UserDefaults.standard.set(Data(old.utf8), forKey: checkpointKey)
+        }
+        for stopped in [false, true] {
+            upgrade()
+            if stopped {
+                server.heldItem = "w-6"
+                await interrupt(try reopened(), bySwitchingProfile: false) { server.heldItem = nil }
+            }
+            for _ in 0..<2 { try await pass() }
+            check(server.watchlist.count == 6 && server.writes.isEmpty && planned() == 6,
+                  "nothing leaves either list\(stopped ? ", even if the first check is stopped" : "") (\(server.watchlist.count) left)")
+            check(fake.lock.withLock { fake.plays } == ["Title 90 at 2026-12-01T08:00:00Z"], "and the waiting watch is sent")
+        }
+        let readsOnce = reads()
+        try await pass()
+        check(reads() == readsOnce, "the watchlist is read again only once")
+        upgrade()
+        // No new timestamp, so only dropping the old copy shows the change.
+        fake.lock.withLock { fake.listed = [3, 4, 5, 6] }
+        try await pass()
+        check(server.watchlist == ["w-3", "w-4", "w-5", "w-6"], "two really taken off Trakt leave Vivid at the first check (\(server.watchlist))")
+        fake.lock.withLock { fake.plays = [] }
+
         for switches in [false, true] {
             let stop = switches ? "a profile switch" : "leaving Vivid"
             print("\nA check that sees a removal is stopped by \(stop)")

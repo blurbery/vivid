@@ -274,6 +274,9 @@ final class TraktSyncStore {
         /// Most of the watchlist was missing, twice, and the removals aren't
         /// all made yet, so the next check reads it again before making more.
         var unsettled: Bool?
+        /// Nil in one from App Store 1.0.3 and earlier, which could save a list
+        /// Vivid now reads twice before believing. Such a cache isn't used.
+        var isChecked: Bool? = true
     }
     private struct Target {
         let kind: TraktKind
@@ -1375,7 +1378,7 @@ final class TraktSyncStore {
 
     private static func readCache(_ scope: String) -> WatchlistCache? {
         guard let url = cacheURL(scope), let data = try? Data(contentsOf: url) else { return nil }
-        return try? JSONDecoder().decode(WatchlistCache.self, from: data)
+        return (try? JSONDecoder().decode(WatchlistCache.self, from: data)).flatMap { $0.isChecked == true ? $0 : nil }
     }
 
     private static func removeCache(_ scope: String) {

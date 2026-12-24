@@ -139,6 +139,9 @@ final class SimklSyncStore {
         /// Reading the whole library again left out a title the ID list still
         /// has, so it isn't read just for that title before this.
         var rereadAfter: Date?
+        /// Nil in one from App Store 1.0.3 and earlier, which could save a library
+        /// Vivid now reads twice before believing. Such a cache isn't used.
+        var isChecked: Bool? = true
     }
     private struct Target {
         let kind: SimklKind
@@ -1238,7 +1241,7 @@ final class SimklSyncStore {
 
     private static func readCache(_ scope: String) -> LibraryCache? {
         guard let url = cacheURL(scope), let data = try? Data(contentsOf: url) else { return nil }
-        return try? JSONDecoder().decode(LibraryCache.self, from: data)
+        return (try? JSONDecoder().decode(LibraryCache.self, from: data)).flatMap { $0.isChecked == true ? $0 : nil }
     }
 
     private static func removeCache(_ scope: String) {

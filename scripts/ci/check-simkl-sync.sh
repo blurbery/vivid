@@ -1750,6 +1750,26 @@ extension SimklSyncStore: TrackerStore {}
         try await pass()
         check(server.watchlist == ["w-11"], "one really taken off Simkl still leaves Vivid at that check")
 
+        step("\n18g. App Store 1.0.3 saved an empty library just before the update, and Simkl has recovered")
+        for stopped in [false, true] {
+            try await upgrade(Array(1...6), cache: true)
+            if stopped {
+                server.heldItem = "w-6"
+                await interrupt(try relaunch(fresh), bySwitchingProfile: false) { server.heldItem = nil }
+            }
+            for _ in 0..<2 { try await pass() }
+            check(server.watchlist.count == 6 && server.writes.isEmpty && planned() >= 6,
+                  "nothing leaves either list\(stopped ? ", even if the first check is stopped" : "") (\(server.watchlist.count) left)")
+            check(store.isConnected && fake.lock.withLock { fake.plays.count } == 1, "the sign-in is kept and the waiting watch is sent")
+        }
+        mark = fake.lock.withLock { fake.requests.count }
+        try await pass()
+        check(since() == ["GET /sync/activities"], "and the library is read again only once: \(since())")
+        try await upgrade(Array(1...6), cache: true)
+        fake.lock.withLock { for number in 1...2 { fake.deletedElsewhere(1000 + number) } }
+        try await pass()
+        check(server.watchlist == ["w-3", "w-4", "w-5", "w-6"], "two really taken off Simkl leave Vivid at the first check (\(server.watchlist))")
+
         step("\n19. Three titles are taken off Plan to Watch")
         for cached in [true, false] {
             try await matched()

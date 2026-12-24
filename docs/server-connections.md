@@ -1397,6 +1397,7 @@ Each check reads `/sync/activities` first and stops there when nothing has moved
 The first check reads the whole library (`/sync/all-items/movies`, `shows` and `anime`, splitting by status if Simkl says it's too large); later ones read only the types whose status timestamps moved, with `date_from` set to the saved snapshot, and compare `extended=simkl_ids_only` lists only when `removed_from_list` moved.
 A list that's empty, or missing more than a quarter of that type's cached titles (and more than five), isn't trusted: Vivid reads that type again in full, and only a title missing from both replies counts as gone.
 The library and its snapshot are kept together in Caches; if the system clears them, the next check reads the library again.
+A copy saved by App Store 1.0.3 or earlier is read again too, because those versions could save an empty library after one bad reply; the checkpoint, sign-in and waiting watches stay.
 That read is compared with the titles the saved baseline has on Plan to Watch, and is made even when Simkl sends no activity timestamp if there are any; one missing that many of a type is made once more, again keeping a title found in either.
 The baseline remembers each title's Simkl type for this; one saved before that counts anime with shows, or with movies for an anime film.
 If a title with no saved type is missing, the library is read a second time however few are missing, since an empty anime list wouldn't show among the shows.
@@ -1461,6 +1462,7 @@ If Keychain refuses deletion during account removal, Vivid stops using the token
 Trakt sync reads `GET /sync/last_activities` first, and reads the watchlist (`GET /sync/watchlist/movies` and `/sync/watchlist/shows`, following Trakt's pages) only on the first check or when `movies.watchlisted_at`, `shows.watchlisted_at` or `watchlist.updated_at` moved.
 A reply that's empty, or missing more than a quarter of the cached watchlist (and more than five titles), is read once more before it's used.
 The watchlist and its snapshot are kept together in Caches; if the system clears them, the next check reads the watchlist again.
+As with Simkl, a copy saved by App Store 1.0.3 or earlier is read again.
 Checks run on Simkl's schedule, with the same backoff after a failure.
 Requests send `trakt-api-version: 2`, the client ID as `trakt-api-key` and a Vivid `User-Agent`, go one at a time, and each write starts at least 1.1 seconds after the previous one finished.
 A 429 with a `Retry-After` of 10 seconds or less is waited out and sent again, at most twice; a longer one ends the check for at least 5 minutes, or as long as Trakt asks.
@@ -1512,6 +1514,7 @@ It switches profile while Silo is asked who syncs Simkl too, and checks that the
 Both simulations also overlap two checks for one profile and answer the older one last.
 The Simkl one leaves the same title out of several full reads in a row, and checks that it doesn't come back after being removed in Vivid.
 It also starts from a checkpoint as App Store 1.0.3 saved it, without types, and loses the anime list once.
+Both start from an empty copy as 1.0.3 saved it, and check that nothing is removed, that the waiting watch is sent and that a real removal still arrives.
 Live Simkl accounts haven't been tested: a code was requested with Vivid's client ID, but no sign-in was approved.
 Trakt is covered by focused unit tests (`TraktClientTests`) of the availability guard, the device-code and token answers, token refresh and rotation, per-scope Keychain storage, request bodies, response confirmation, error mapping and the watchlist rules.
 `scripts/ci/check-trakt-sync.sh` runs the real client and sync store against a simulated Trakt and media server, but only for wrong and genuine watchlist drops, with and without the cache, and for watches finished after a sign-in ends: signing in again to the same or another account, Disconnect, a lost reply and a Silo server taking over.
