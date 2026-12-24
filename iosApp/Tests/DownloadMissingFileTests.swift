@@ -2,7 +2,11 @@
 // Additional permission: LICENSE-APPLE-EXCEPTION at the repository root.
 import Foundation
 import XCTest
+#if os(tvOS)
+@testable import VividTV
+#else
 @testable import Vivid
+#endif
 
 /// A finished download whose video is gone from the device fails and waits
 /// for Retry. One that only can't be read right now stays Downloaded.
