@@ -940,7 +940,8 @@ private struct TVProfileOrbitAvatar: View {
                 imageUrl: place.avatarURL, name: account.displayName, size: size,
                 cacheScope: place.profile.map {
                     VividCacheScope.key(serverID: account.serverID, accountID: account.userID, profileID: String($0.id))
-                }
+                },
+                keepsLastPicture: !account.requiresLogin
             )
         } else {
             Image(systemName: "plus")
@@ -970,8 +971,10 @@ enum TVProfileGlow {
         let scope = place.profile.map {
             VividCacheScope.key(serverID: account.serverID, accountID: account.userID, profileID: String($0.id))
         } ?? VividCacheScope.artwork
-        guard let data = try? await VividImagePipeline.shared.data(for: VividImageRequest(url: url, cacheScope: scope))
-        else { return nil }
+        var request = VividImageRequest(url: url, cacheScope: scope)
+        // As the avatar asks, so the glow matches the picture shown.
+        request.keepsLastCopy = !account.requiresLogin
+        guard let data = try? await VividImagePipeline.shared.data(for: request) else { return nil }
         return await Task.detached(priority: .utility) { () -> Color? in
             guard let source = CGImageSourceCreateWithData(data as CFData, nil),
                   let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, [

@@ -151,6 +151,8 @@ targets:
       - path: Tests/SettingsTreeTests.swift
       # Signed artwork links share one disk entry on Apple TV too.
       - path: Tests/SignedArtworkCacheTests.swift
+      # A saved profile's last picture once its link expires, there too.
+      - path: Tests/LastProfilePictureTests.swift
       # Artwork and the Spotlight after an outage.
       - path: Tests/ArtworkAfterOutageTests.swift
       # Emby and Jellyfin artwork widths, which Apple TV leaves as they are.

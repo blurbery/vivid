@@ -10,6 +10,9 @@ struct ProfileAvatarView: View {
     var backgroundColor: Color
     var textColor: Color
     var cacheScope: String?
+    /// Whether an expired link, or a server that can't be reached, still
+    /// shows the last copy of this picture. Off for a signed-out profile.
+    var keepsLastPicture: Bool
 
     /// The URL of the last image that appeared.
     @State private var shownURL: String?
@@ -21,7 +24,8 @@ struct ProfileAvatarView: View {
         size: CGFloat,
         backgroundColor: Color = .vividSurfaceVariant,
         textColor: Color = .vividOnSurface,
-        cacheScope: String? = nil
+        cacheScope: String? = nil,
+        keepsLastPicture: Bool = true
     ) {
         self.avatar = avatar
         self.imageUrl = imageUrl
@@ -30,6 +34,7 @@ struct ProfileAvatarView: View {
         self.backgroundColor = backgroundColor
         self.textColor = textColor
         self.cacheScope = cacheScope
+        self.keepsLastPicture = keepsLastPicture
     }
 
     private var trimmedAvatar: String {
@@ -75,7 +80,8 @@ struct ProfileAvatarView: View {
                     contentMode: .fill,
                     placeholderStyle: .clear,
                     onImageLoaded: { shownURL = url },
-                    cacheScope: cacheScope
+                    cacheScope: cacheScope,
+                    keepsLastCopy: keepsLastPicture
                 )
                 .frame(width: size, height: size)
                 .clipShape(Circle())
