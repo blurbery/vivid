@@ -34,7 +34,7 @@ final class PageLoadRetryTests: XCTestCase {
         XCTAssertEqual(model.selectedSeason?.seasonNumber, 1)
         XCTAssertTrue(model.couldNotLoadEpisodes)
         XCTAssertFalse(model.isLoadingEpisodes)
-        XCTAssertNil(model.episodesBySeason[1], "Apple TV offers Load Season for a season with no page")
+        XCTAssertNil(model.episodesBySeason[1], "no page, so Apple TV doesn't take it for an empty season")
 
         await model.retryEpisodes()
         XCTAssertTrue(model.couldNotLoadEpisodes, "it can fail again")
@@ -130,7 +130,7 @@ final class PageLoadRetryTests: XCTestCase {
         XCTAssertNil(model.missingSeasonNumber)
     }
 
-    func testAnotherSeasonClearsTheEarlierFailure() async throws {
+    func testAFailureStaysWithItsSeasonUntilItAnswers() async throws {
         let server = await makeServer()
         await server.fail("episodes:\(id):1", with: URLError(.timedOut))
         let model = ItemDetailViewModel(requests: server.requests)
@@ -138,8 +138,14 @@ final class PageLoadRetryTests: XCTestCase {
         XCTAssertEqual(model.failedSeasonNumber, 1)
 
         await model.selectSeason(try season(2, in: model))
-        XCTAssertNil(model.failedSeasonNumber)
         XCTAssertFalse(model.couldNotLoadEpisodes)
+        XCTAssertNil(model.missingSeasonNumber)
+        XCTAssertEqual(model.failedSeasonNumber, 1, "Apple TV's row still says season 1 failed")
+
+        await server.set("episodes:\(id):1", episodes(season: 1))
+        await model.selectSeason(try season(1, in: model))
+        XCTAssertNil(model.failedSeasonNumber)
+        XCTAssertEqual(model.episodes.map(\.seasonNumber), [1, 1])
     }
 
     func testAPickedSeasonThatFails() async throws {
@@ -151,6 +157,7 @@ final class PageLoadRetryTests: XCTestCase {
         await model.selectSeason(try season(2, in: model))
 
         XCTAssertNil(model.episodesBySeason[2])
+        XCTAssertEqual(model.failedSeasonNumber, 2)
         #if os(iOS)
         XCTAssertEqual(model.selectedSeason?.seasonNumber, 2, "it stays picked, with a retry in its place")
         XCTAssertTrue(model.couldNotLoadEpisodes)
@@ -161,7 +168,7 @@ final class PageLoadRetryTests: XCTestCase {
         XCTAssertEqual(model.selectedSeason?.seasonNumber, 2)
         XCTAssertEqual(session.playbackEpisode(isSeries: true)?.contentId, "\(id)-s2e1", "Play works again")
         #else
-        XCTAssertEqual(model.selectedSeason?.seasonNumber, 1, "the row keeps its episodes and offers Load Season 2")
+        XCTAssertEqual(model.selectedSeason?.seasonNumber, 1, "the row keeps its episodes and says season 2 failed")
         XCTAssertEqual(model.episodes.map(\.seasonNumber), [1, 1])
         #endif
     }

@@ -18,7 +18,7 @@ struct TVEpisodeRail: View {
     private let cardWidth: CGFloat
     private let cardSpacing: CGFloat
     private let anchorsFocusedCard: Bool
-    /// Set when the rail takes the place of a focused Load Season button:
+    /// Set when the rail takes the place of a focused Try Again:
     /// its first card then takes the focus, once.
     @Binding private var claimsFocus: Bool
 
@@ -137,28 +137,37 @@ struct TVEpisodeRail: View {
     }
 }
 
-/// Asks again for a season whose episodes couldn't be read, on the separate
-/// season and episode pages. It stays while they load, so focus stays with
-/// it, and `hadFocus` tells the rail that replaces it to take that focus.
-struct TVLoadSeasonButton: View {
+/// What Apple TV's detail pages say, over Try Again, where episodes that
+/// couldn't be read would be.
+struct TVEpisodesFailedMessage: View {
+    var body: some View {
+        Text("Couldn’t load episodes")
+            .font(.system(size: 22))
+            .foregroundStyle(Color.vividSecondaryText)
+    }
+}
+
+/// The message and Try Again on the separate season and episode pages. It
+/// stays while they load, so focus stays with it, and `hadFocus` tells the
+/// rail that replaces it to take that focus.
+struct TVEpisodesRetry: View {
     let viewModel: ItemDetailViewModel
-    let seasonNumber: Int
     @Binding var hadFocus: Bool
 
     @FocusState private var isFocused: Bool
 
     var body: some View {
-        Button {
-            Task {
-                await viewModel.retryEpisodes()
-                // An empty season has no rail to take the focus.
-                if viewModel.episodes.isEmpty, viewModel.missingSeasonNumber == nil { hadFocus = false }
+        VStack(alignment: .leading, spacing: 20) {
+            TVEpisodesFailedMessage()
+            Button("Try Again") {
+                Task {
+                    await viewModel.retryEpisodes()
+                    // An empty season has no rail to take the focus.
+                    if viewModel.episodes.isEmpty, viewModel.missingSeasonNumber == nil { hadFocus = false }
+                }
             }
-        } label: {
-            Text("Load Season \(String(seasonNumber))")
+            .focused($isFocused)
         }
-        .focused($isFocused)
-        .frame(width: TVEpisodeRail.defaultCardWidth, height: TVEpisodeRail.defaultCardHeight)
         .frame(maxWidth: .infinity, alignment: .leading)
         .focusSection()
         .onChange(of: isFocused) { _, focused in

@@ -262,6 +262,7 @@ struct TVSeriesDetailPage: View {
             TVSeriesEpisodeShelf(
                 seasons: viewModel.seasons,
                 pages: shelfPages,
+                failedSeasonNumber: viewModel.missingSeasonNumber ?? viewModel.failedSeasonNumber,
                 selectedSeason: viewModel.selectedSeason,
                 seriesPosterUrl: detail.posterUrl,
                 seriesOverview: detail.overview,

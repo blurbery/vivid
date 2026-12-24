@@ -20,8 +20,8 @@ struct TVSeasonDetailPage: View {
     @FocusState private var heroFocus: TVDetailHeroFocus?
     @Namespace private var scope
     @State private var seasonRowFocused = false
-    @State private var loadSeasonHadFocus = false
-    /// Play no longer claims focus once Load Season has had it.
+    @State private var retryHadFocus = false
+    /// Play no longer claims focus once Try Again has had it.
     @State private var releasesPlayClaim = false
 
     private static let sectionSpacing: CGFloat = 28
@@ -206,9 +206,9 @@ struct TVSeasonDetailPage: View {
                     onFocusChange: { seasonRowFocused = $0 }
                 )
             }
-            if let missing = viewModel.missingSeasonNumber {
-                TVLoadSeasonButton(viewModel: viewModel, seasonNumber: missing, hadFocus: $loadSeasonHadFocus)
-                    .onChange(of: loadSeasonHadFocus) { _, focused in
+            if viewModel.missingSeasonNumber != nil {
+                TVEpisodesRetry(viewModel: viewModel, hadFocus: $retryHadFocus)
+                    .onChange(of: retryHadFocus) { _, focused in
                         if focused { releasesPlayClaim = true }
                     }
             } else if viewModel.isLoadingEpisodes {
@@ -230,7 +230,7 @@ struct TVSeasonDetailPage: View {
                     currentContentId: nextUpEpisode?.contentId,
                     currentContentIsFavorite: nextUpEpisode.flatMap { viewModel.episodeFavoriteStates[$0.contentId] } ?? false,
                     favoriteStates: viewModel.episodeFavoriteStates,
-                    claimsFocus: $loadSeasonHadFocus
+                    claimsFocus: $retryHadFocus
                 )
             }
         }

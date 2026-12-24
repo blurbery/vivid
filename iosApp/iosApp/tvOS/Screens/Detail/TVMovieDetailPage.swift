@@ -27,7 +27,7 @@ struct TVMovieDetailPage: View {
     @State private var tmdbRating: TMDbRatingResult?
     @State private var focusedEpisodeId: String?
     @State private var moreLikeThisFocused = false
-    @State private var loadSeasonHadFocus = false
+    @State private var retryHadFocus = false
 
     var body: some View {
         Group {
@@ -316,8 +316,8 @@ struct TVMovieDetailPage: View {
 
     @ViewBuilder
     private var episodesSection: some View {
-        let missing = viewModel.missingSeasonNumber
-        if detail.type == "episode", !viewModel.episodes.isEmpty || missing != nil {
+        let couldNotLoad = viewModel.missingSeasonNumber != nil
+        if detail.type == "episode", !viewModel.episodes.isEmpty || couldNotLoad {
             VStack(alignment: .leading, spacing: TVDetailHeroLayout.sectionHeaderSpacing) {
                 HStack(alignment: .firstTextBaseline) {
                     episodesHeader
@@ -326,8 +326,8 @@ struct TVMovieDetailPage: View {
                         .font(.system(size: 20, weight: .medium))
                         .foregroundStyle(Color.vividSecondaryText)
                 }
-                if let missing {
-                    TVLoadSeasonButton(viewModel: viewModel, seasonNumber: missing, hadFocus: $loadSeasonHadFocus)
+                if couldNotLoad {
+                    TVEpisodesRetry(viewModel: viewModel, hadFocus: $retryHadFocus)
                 } else if viewModel.isLoadingEpisodes {
                     ProgressView()
                         .tint(Color.vividOnSurface)
@@ -345,7 +345,7 @@ struct TVMovieDetailPage: View {
                         currentContentIsFavorite: viewModel.isFavorite,
                         favoriteStates: viewModel.episodeFavoriteStates,
                         prefersCurrentContentFocus: true,
-                        claimsFocus: $loadSeasonHadFocus
+                        claimsFocus: $retryHadFocus
                     )
                 }
             }

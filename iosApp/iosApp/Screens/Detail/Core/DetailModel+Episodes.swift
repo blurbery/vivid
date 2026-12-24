@@ -56,7 +56,6 @@ extension ItemDetailViewModel {
 
         if !forceRefresh, let page = episodesBySeason[season.seasonNumber] {
             episodeTurn += 1
-            if failedSeasonNumber != nil { failedSeasonNumber = nil }
             episodes = page
             shownSeasonNumber = season.seasonNumber
             isLoadingEpisodes = false
@@ -81,7 +80,6 @@ extension ItemDetailViewModel {
         #endif
         episodeTurn += 1
         let turn = episodeTurn
-        if let failedSeasonNumber, failedSeasonNumber != seasonNumber { self.failedSeasonNumber = nil }
 
         var found = episodesBySeason[seasonNumber]
         #if os(tvOS)
@@ -110,7 +108,7 @@ extension ItemDetailViewModel {
         do {
             let response = try await requestEpisodes(seriesId: seriesId, seasonNumber: seasonNumber, pooled: pooled)
             guard turn == episodeTurn else { return }
-            if failedSeasonNumber != nil { failedSeasonNumber = nil }
+            if failedSeasonNumber == seasonNumber { failedSeasonNumber = nil }
             let page = keepPage(response, seriesId: seriesId, seasonNumber: seasonNumber, startedAt: startedAt)
             #if os(tvOS)
             isFresh = true
@@ -124,6 +122,9 @@ extension ItemDetailViewModel {
         } catch {
             guard turn == episodeTurn else { return }
             if mayShowEpisodes(of: seasonNumber) {
+                if episodesBySeason[seasonNumber] == nil, !Task.isCancelled, !Self.isCancellation(error) {
+                    failedSeasonNumber = seasonNumber
+                }
                 if found == nil, let page = episodesBySeason[seasonNumber] {
                     // Another read brought the page meanwhile.
                     episodes = page
@@ -137,7 +138,6 @@ extension ItemDetailViewModel {
                     shownSeasonNumber = fallbackSeasonNumber
                 } else if found == nil {
                     shownSeasonNumber = nil
-                    if !Task.isCancelled, !Self.isCancellation(error) { failedSeasonNumber = seasonNumber }
                 }
                 isLoadingEpisodes = false
             }

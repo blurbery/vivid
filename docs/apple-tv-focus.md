@@ -445,12 +445,12 @@ Keep the selector’s Left and Right stepping and its dwell, its season menu, th
 A step that returns to the season already being browsed must not reselect it, or the row loses its place.
 An explicitly requested episode waits for its card instead of falling back to the first episode while loading.
 
-A Load Season button keeps focus while its season loads, then hands it to the season's first episode, which takes its place in the row; an empty season hands it to the season selector.
+Load Season, and the Try Again that takes its place when a season fails, are one button, which keeps focus while its season loads, then hands it to the season's first episode, which takes its place in the row; an empty season hands it to the season selector.
 When the season list fails, Try Again stands in the selector's place, keeps focus while the list loads and hands it to the selector.
 Focus only moves if it was still on the button when the episodes or seasons arrived.
-The separate season and episode pages' Load Season button hands focus to the rail's first card in the same way; an empty season has none, so tvOS chooses where focus goes.
-Once either button has had focus, Play no longer claims focus when its episode arrives, so the page stays on the shelf.
-These hand-overs haven't been checked on the simulator or a device yet.
+The separate season and episode pages' Try Again hands focus to the rail's first card in the same way; an empty season has none, so tvOS chooses where focus goes.
+Once any of these buttons has had focus, Play no longer claims focus when its episode arrives, so the page stays on the shelf.
+The owner checked these hand-overs on the Apple TV simulator, before a failed season's button changed from Load Season to Try Again under a message.
 
 Settings has one profile panel above four category groups.
 The same white highlight marks the focused row in each group.
