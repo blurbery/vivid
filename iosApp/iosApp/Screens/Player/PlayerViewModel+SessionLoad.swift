@@ -225,7 +225,7 @@ extension PlayerViewModel {
         let priorProgressEligible = progressIsEligible(at: progressPosition ?? currentTime)
         let skipPriorProgress = suppressHandoffProgress
         let priorCompletedContentId = skipPriorProgress ? nil : completedPlaybackContentId
-        let priorPlay = editionPlay
+        let (priorPlay, priorSentAt) = (editionPlay, ContinuousClock.now)
         let isNewItem = lastLoadRequest?.contentId != request.contentId
             || (pendingQueueEntry != nil && request.startFromBeginning && request.cinemaIntro == nil)
         reloadsEpisode = !isNewItem && currentItemIsEpisode
@@ -366,7 +366,7 @@ extension PlayerViewModel {
                 }
                 if written == .success, priorProgressEligible, let priorPlay {
                     self.editionMemory.notePlace(progressPosition, for: priorPlay,
-                                                 isFinished: priorCompletedContentId != nil)
+                                                 isFinished: priorCompletedContentId != nil, sentAt: priorSentAt)
                 }
                 #if os(iOS) || os(tvOS)
                 if refreshOutgoingItem { self.refreshHomeAfterPlaybackWrite?() }
@@ -532,7 +532,7 @@ extension PlayerViewModel {
                 }
                 guard !Task.isCancelled, !self.isDisposed else { return }
                 let (stoppedAt, stoppedPlay) = (self.currentTime, self.progressIsEligible ? self.editionPlay : nil)
-                let isFinished = self.completedPlaybackContentId != nil
+                let (isFinished, sentAt) = (self.completedPlaybackContentId != nil, ContinuousClock.now)
                 let stopped = await self.sessionBridge.stopSession(
                     position: self.currentTime, isPaused: true,
                     eligible: self.progressIsEligible,
@@ -540,7 +540,7 @@ extension PlayerViewModel {
                     finalProgressAlreadyReported: self.suppressHandoffProgress
                 )
                 if stopped == .success, let stoppedPlay {
-                    self.editionMemory.notePlace(stoppedAt, for: stoppedPlay, isFinished: isFinished)
+                    self.editionMemory.notePlace(stoppedAt, for: stoppedPlay, isFinished: isFinished, sentAt: sentAt)
                 }
                 // A replacement made while stopping owns its own failure and reservation.
                 guard isCurrentLoad() else { return }

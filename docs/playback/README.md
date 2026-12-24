@@ -507,6 +507,7 @@ A page stays on an edition chosen there even with the server away and only anoth
 Auto in the Version menu keeps the edition and lets quality choose the file in it.
 The pick stays on this device for the saved profile, isn't synced, and goes when the profile is deleted.
 Watching another edition of a film moves the pick to it once the server has its position, or it's finished.
+A pick made while the server is still answering a report sent before it, such as the last one as the player closes, stays.
 On Silo, if the server says another edition of a film was watched since the pick, on another device say, that edition counts instead; a series' pick can't follow the profile, because Silo keeps no edition for a series.
 Emby and Jellyfin don't say which edition a part-watched title was played on, so when Vivid doesn't know it either, the title opens on the best fit across all its files, as a title with one edition does.
 A start from Home, Siri or a link plays the edition in progress.

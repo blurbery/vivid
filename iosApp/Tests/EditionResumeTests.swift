@@ -146,6 +146,32 @@ final class EditionResumeTests: XCTestCase {
         XCTAssertEqual(memory.state(of: try watch("film", position: 3_630, lastFile: 2)).opening, "theatrical")
     }
 
+    /// The player closes on Extended and Theatrical is picked before the
+    /// server answers. The answer is older news than the pick.
+    func testAReportSentBeforeAPickLeavesThePick() throws {
+        for isFinished in [false, true] {
+            let memory = try store()
+            let extended = try play("extended", in: memory)
+            memory.notePlace(3_590, for: extended)
+            let sentAt = ContinuousClock.now
+            memory.pick(2, contentId: "film", seriesId: nil, in: memory.state(of: try watch("film", position: nil)))
+            memory.notePlace(3_600, for: extended, isFinished: isFinished, sentAt: sentAt)
+            XCTAssertEqual(memory.place(contentId: "film"), Place(edition: "extended", position: 3_600))
+            for lastFile in [1, nil] {
+                let state = memory.state(of: try watch("film", lastFile: lastFile))
+                XCTAssertEqual(state.opening, "theatrical")
+                XCTAssertEqual(state.positionEdition, "extended", "its place is still its own")
+            }
+            // Finished, and Silo says so.
+            let done = try JSONDecoder().decode(LeafItemUserData.self, from: Data(#"{"played":true,"lastFileId":1}"#.utf8))
+            XCTAssertEqual(memory.state(contentId: "film", seriesId: nil, versions: try watch("film").versions,
+                                        userData: done).opening, "theatrical")
+            // Watched again since the pick, Extended counts as ever.
+            memory.notePlace(3_640, for: extended)
+            XCTAssertEqual(memory.state(of: try watch("film", position: 3_640, lastFile: 1)).opening, "extended")
+        }
+    }
+
     /// Silo names a file as soon as it starts, watched or not.
     func testAFileOnlyStartedDoesNotReplaceThePick() throws {
         let memory = try store()
