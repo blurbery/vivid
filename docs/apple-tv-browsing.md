@@ -725,7 +725,9 @@ Moving between seasons keeps each completed batch and any saved changes, so retu
 Returning to the detail page from another screen checks the shown season again, keeping the existing flags visible until the answers arrive.
 A change saved during that check takes precedence over the server's earlier answer.
 
-The route warms remaining season metadata sequentially in nearby-season order, with only six stills per warmed season.
+The route warms remaining season metadata sequentially in nearby-season order.
+It warms the first six stills of the two seasons either side of the shown one, at low priority with two requests at a time.
+Changing season drops the stills still waiting and warms the new neighbours'; leaving the page stops the rest, except any a card on screen is also loading.
 Missing pages retain a Load Season action.
 While that button has focus the header shows the season it would load, without selecting it.
 Native `.card` buttons provide episode artwork focus; cards include the episode's number, title, summary and date, with watched/resume and context actions retained.

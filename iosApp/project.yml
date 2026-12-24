@@ -348,6 +348,7 @@ targets:
       # series backgrounds, saved profiles and the launch route.
       - path: Tests/DetailLoadTests.swift
       - path: Tests/SeriesPageAfterPlaybackTests.swift
+      - path: Tests/TVSeasonStillWarmingTests.swift
       - path: Tests/SearchPageModelTests.swift
       - path: Tests/MetadataRequestPoolTests.swift
       - path: Tests/HomeSeriesBackdropsTests.swift

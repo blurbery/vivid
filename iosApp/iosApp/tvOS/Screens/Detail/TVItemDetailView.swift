@@ -33,6 +33,10 @@ struct TVItemDetailView: View {
     @State private var failedRedirectId: String?
     @State private var seasonSelectionTask: Task<Void, Never>?
     @State private var selectionGeneration = 0
+    /// Warms stills of the seasons near the shown one, for this page only.
+    @State private var seasonStills = VividImagePrefetcher(
+        pipeline: VividImagePipeline.shared, destination: .memoryCache, maxConcurrentRequestCount: 2
+    )
     @State private var allowsRemoteTrailers = false
     @State private var tmdbVideos: [ItemVideo] = []
     @State private var tmdbVideosContext: String?
@@ -239,6 +243,7 @@ struct TVItemDetailView: View {
         .onDisappear {
             shuffleTask?.task.cancel()
             shuffleTask = nil
+            seasonStills.stopPrefetching()
         }
         .onChange(of: target?.contentId) { resolvePlay($1, series: true) }
         .onChange(of: waitingForEpisodes) { _, _ in resolvePlay(target?.contentId, series: true) }
@@ -246,7 +251,7 @@ struct TVItemDetailView: View {
             await loadSeriesNextUp(target?.contentId)
         }
         .task(id: viewModel.selectedSeason?.contentId, priority: .background) {
-            await TVDetailPlaybackRules.warmNeighbourSeasons(of: viewModel)
+            await TVDetailPlaybackRules.warmNeighbourSeasons(of: viewModel, stills: seasonStills)
         }
     }
 

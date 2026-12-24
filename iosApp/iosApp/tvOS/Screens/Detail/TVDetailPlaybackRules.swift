@@ -236,9 +236,18 @@ enum TVDetailPlaybackRules {
         }
     }
 
+    /// How many seasons either side of the shown one have stills warmed.
+    private static let seasonsWithWarmStills = 2
+
     /// Loads every other season's episodes, nearest first, so the series
-    /// shelf can show them before the viewer gets there.
-    static func warmNeighbourSeasons(of viewModel: ItemDetailViewModel) async {
+    /// shelf can show them before the viewer gets there. Only the nearest
+    /// seasons' first stills are warmed too, behind artwork on screen.
+    ///
+    /// `stills` belongs to the page, which stops it when it goes. Stills
+    /// still waiting from the season shown before make way for this one's.
+    static func warmNeighbourSeasons(of viewModel: ItemDetailViewModel, stills: VividImagePrefetcher) async {
+        guard !Task.isCancelled else { return }
+        stills.replacePendingPrefetching(with: [])
         guard let detail = viewModel.detail, detail.type == "series",
               let selected = viewModel.selectedSeason,
               let selectedIndex = viewModel.seasons.firstIndex(where: { $0.contentId == selected.contentId }) else { return }
@@ -263,8 +272,14 @@ enum TVDetailPlaybackRules {
                 ResponseCache.shared.set(fetched, for: key)
                 response = fetched
             }
-            let stills = response.episodes.prefix(6).compactMap { $0.stillUrl.flatMap { URL(string: $0) } }
-            PosterImageCache.prefetchCardArtwork(stills)
+            if abs(index - selectedIndex) <= seasonsWithWarmStills {
+                let urls = response.episodes.prefix(6).compactMap { $0.stillUrl.flatMap { URL(string: $0) } }
+                stills.startPrefetching(with: urls.map { url -> VividImageRequest in
+                    var request = PosterImageCache.cardWarmRequest(for: url)
+                    request.priority = .low
+                    return request
+                })
+            }
             if viewModel.episodesBySeason[number] == nil {
                 viewModel.episodesBySeason[number] = response.episodes.sorted { $0.episodeNumber < $1.episodeNumber }
             }

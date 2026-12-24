@@ -1943,6 +1943,13 @@ final class VividImagePrefetcher: @unchecked Sendable {
         for item in running { item.task.cancel() }
     }
 
+    #if DEBUG
+    /// The requests waiting their turn and those started, for tests.
+    var debugRequests: (waiting: [VividImageRequest], running: [VividImageRequest]) {
+        locked { (pending, Array(active.keys)) }
+    }
+    #endif
+
     /// Call with the lock held.
     private func launchPending() {
         while active.count < limit, !pending.isEmpty {
