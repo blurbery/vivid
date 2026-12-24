@@ -31,6 +31,7 @@ final class TVPressCaptureFocusTests: XCTestCase {
 
     private func open(_ stage: Stage) async throws -> UIWindow {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        for _ in 0..<100 where scene.activationState != .foregroundActive { try await Task.sleep(for: .milliseconds(50)) }
         try XCTSkipUnless(scene.activationState == .foregroundActive, "Focus needs the app on screen")
         let before = scene.windows.first { $0.isKeyWindow }
         let window = UIWindow(windowScene: scene)
@@ -45,6 +46,10 @@ final class TVPressCaptureFocusTests: XCTestCase {
 
     private func focus(in window: UIWindow) -> UIFocusItem? {
         UIFocusSystem.focusSystem(for: window)?.focusedItem
+    }
+
+    private func pressView(in view: UIView) -> UIView? {
+        view is TVRemotePressSinkView ? view : view.subviews.lazy.compactMap { self.pressView(in: $0) }.first
     }
 
     private func wait(_ what: String, _ condition: () -> Bool) async throws {
@@ -71,13 +76,17 @@ final class TVPressCaptureFocusTests: XCTestCase {
         let window = try await open(stage)
         stage.hasOtherControl = true
         stage.playerIsOpen = true
-        try await wait("the other control has focus") {
-            focus(in: window) != nil && window.rootViewController?.presentedViewController != nil
+        try await wait("the player is open") {
+            window.rootViewController?.presentedViewController?.transitionCoordinator == nil
+                && window.rootViewController?.presentedViewController?.view.window != nil
         }
-        try await Task.sleep(for: .seconds(1))
+        // The page's own button can hold focus until the player has opened.
+        try await Task.sleep(for: .seconds(2))
         let held = try XCTUnwrap(focus(in: window))
 
         stage.hasPicture = true
+        let player = try XCTUnwrap(window.rootViewController?.presentedViewController?.view)
+        try await wait("the press view is laid out") { pressView(in: player)?.bounds.isEmpty == false }
         try await Task.sleep(for: .seconds(1))
         XCTAssertTrue(focus(in: window) === held)
     }
