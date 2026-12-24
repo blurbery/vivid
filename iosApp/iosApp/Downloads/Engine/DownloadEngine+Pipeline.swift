@@ -142,6 +142,13 @@ extension DownloadManager {
     /// Display fields from the manifest: kept when already set, or always
     /// taken, as each line says.
     static func copyDisplayFields(from manifest: OfflineManifest, into record: inout DownloadRecord) {
+        // A retry can be the first to hear that the server replaced the file.
+        // The list read after it sees nothing left to replace.
+        if let new = manifest.revision, let old = record.revision {
+            if new > old { record.replacedAt = Date() }
+        } else if ![0, manifest.mediaFileId].contains(record.mediaFileId), manifest.mediaFileId != 0 {
+            record.replacedAt = Date()
+        }
         record.title = record.title ?? manifest.title
         record.posterThumbhash = record.posterThumbhash ?? manifest.posterThumbhash
         record.seriesTitle = record.seriesTitle ?? manifest.seriesTitle

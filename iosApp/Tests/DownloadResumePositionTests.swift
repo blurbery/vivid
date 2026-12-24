@@ -23,7 +23,7 @@ final class DownloadResumePositionTests: XCTestCase {
 
     private func copies(isReachable: Bool, saved: Double?, isUnsent: Bool, state: DownloadStoreFile? = nil,
                         registeredAt: Date = Date(timeIntervalSince1970: 0), replacedAt: Date? = nil,
-                        copyDuration: Double? = nil) -> DownloadedCopies {
+                        copyDuration: Double? = 6_000) -> DownloadedCopies {
         let scope = DownloadScope(serverId: "server", profileId: "profile")
         let record = DownloadRecord(
             id: "copy", contentId: "film", episodeId: nil, mediaFileId: 42, format: "original", serverStatus: "ready",
@@ -50,7 +50,7 @@ final class DownloadResumePositionTests: XCTestCase {
     private func play(page: Double, saved: Double?, isUnsent: Bool, isReachable: Bool, fromBeginning: Bool = false,
                       syncsWhileAsking: Bool = false, state: DownloadStoreFile? = nil,
                       registeredAt: Date = Date(timeIntervalSince1970: 0), replacedAt: Date? = nil,
-                      copyDuration: Double? = nil) throws -> Start {
+                      copyDuration: Double? = 6_000) throws -> Start {
         let json = #"{"contentId":"film","type":"movie","title":"Film","userData":{"played":false,"isInProgress":true,"positionSeconds":\#(page),"durationSeconds":\#(duration)}}"#
         let detail = try JSONDecoder().decode(ItemDetail.self, from: Data(json.utf8))
         let session = MobileDetailSession(model: ItemDetailViewModel())
@@ -172,9 +172,48 @@ final class DownloadResumePositionTests: XCTestCase {
         }
     }
 
+    /// Just after an update, before the saved manifest has been read. The
+    /// viewing's own length would let a place past this copy's end through.
+    func testThePagesPositionStandsUntilTheCopysLengthIsKnown() throws {
+        for isReachable in [false, true] {
+            let start = try play(page: 1_200, saved: 5_700, isUnsent: true, isReachable: isReachable, copyDuration: nil)
+            XCTAssertEqual(start.player.resumePosition, 1_200)
+        }
+        // A manifest that gives no length goes by the viewing's.
+        XCTAssertEqual(try play(page: 1_200, saved: 2_700, isUnsent: true, isReachable: false, copyDuration: 0).player.resumePosition, 2_700)
+    }
+
+    /// Emby and Jellyfin put a watched title's position back to 0, and a sync
+    /// can bring that while the page asks what to play.
+    func testASyncWhileThePageAsksDoesNotMoveTheStart() throws {
+        let start = try play(page: 1_200, saved: 5_700, isUnsent: true, isReachable: true, syncsWhileAsking: true)
+        XCTAssertEqual(OfflinePlaybackBuilder.startPosition(
+            saved: SavedProgress(position: 0, duration: duration, completed: true, updatedAt: Date()),
+            manifestDuration: duration, startFromBeginning: start.player.startFromBeginning,
+            override: start.player.resumePosition, keepsOverride: false
+        ), 5_700)
+    }
+
+    /// Retry fetches the new file under the same download, before the list
+    /// that would have said it was replaced.
+    func testAFileReplacedBeforeARetryIsNotTheOneWatched() throws {
+        func record(after json: String, revision: Int?) throws -> DownloadRecord {
+            var record = try XCTUnwrap(copies(isReachable: true, saved: nil, isUnsent: false).records().first)
+            record.revision = revision
+            let base = #""downloadId":"copy","contentId":"film","type":"movie","quality":"original","title":"Film""#
+            let manifest = try JSONDecoder().decode(OfflineManifest.self, from: Data("{\(base),\(json)}".utf8))
+            DownloadManager.copyDisplayFields(from: manifest, into: &record)
+            return record
+        }
+        XCTAssertNotNil(try record(after: #""mediaFileId":43,"revision":2"#, revision: 1).replacedAt)
+        XCTAssertNil(try record(after: #""mediaFileId":42,"revision":1"#, revision: 1).replacedAt, "the same file again")
+        XCTAssertNotNil(try record(after: #""mediaFileId":43"#, revision: nil).replacedAt)
+        XCTAssertNil(try record(after: #""mediaFileId":42"#, revision: nil).replacedAt)
+    }
+
     /// Records from before the length was kept, and manifests without one.
     func testTheCopysLengthIsSavedAndOptional() throws {
-        var record = try XCTUnwrap(copies(isReachable: true, saved: nil, isUnsent: false).records().first)
+        var record = try XCTUnwrap(copies(isReachable: true, saved: nil, isUnsent: false, copyDuration: nil).records().first)
         XCTAssertNil(try JSONDecoder().decode(DownloadRecord.self, from: JSONEncoder().encode(record)).duration)
         record.duration = 5_400
         XCTAssertEqual(try JSONDecoder().decode(DownloadRecord.self, from: JSONEncoder().encode(record)), record)

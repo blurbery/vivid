@@ -127,8 +127,10 @@ struct DownloadedCopies: Sendable {
         return card
     }
 
-    /// Where a title page's own Play starts the copy. Nil leaves it to the
-    /// position saved with the download, as above. The page's position counts
+    /// Where a title page's own Play starts the copy: the position itself,
+    /// so a sync while the page asks its question can't change it. Nil, with
+    /// no position on the page, leaves it to the one saved with the download.
+    /// The page's position counts
     /// unless a viewing whose position the server lacks got as far. Unlike a
     /// Home card's it has no date, so the further one is taken as the newer. A
     /// viewing from before this copy was asked for or replaced was of an
@@ -139,12 +141,13 @@ struct DownloadedCopies: Sendable {
         let contentId = copy.leafMediaItemId
         guard let page, hasUnsentPosition(contentId), let saved = savedProgress(contentId),
               saved.updatedAt >= copy.replacedAt ?? copy.registeredAt,
-              // The player goes by the copy's own length. The viewing can
-              // have been of a longer cut.
-              let resumable = LeafItemUserData.resumePosition(
-                saved.position, duration: copy.duration.flatMap { $0 > 0 ? $0 : nil } ?? saved.duration),
+              // The player goes by the copy's own length, and the viewing can
+              // have been of a longer cut. Until that length has been read
+              // the page's position stands.
+              let length = copy.duration,
+              let resumable = LeafItemUserData.resumePosition(saved.position, duration: length > 0 ? length : saved.duration),
               resumable >= page else { return page }
-        return nil
+        return resumable
     }
 
     static let live = DownloadedCopies(
