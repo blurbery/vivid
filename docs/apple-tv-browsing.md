@@ -614,6 +614,7 @@ Audio holds Audio Language, Volume Boost, Boost Level, Enhanced Dialogue and, wh
 Theme Music has Play Theme Music and a Volume menu from 5% to 100% in 5% steps, with a default of 30%.
 Boost Level and Volume dim and skip focus when their switches are off.
 Episodes includes the Show Next Up menu and [Hide Episode Spoilers](playback/README.md).
+Hide Episode Titles Too sits under it, and dims and skips focus while it is off.
 Skip Times holds Intro & Credit Skipper, which applies to every profile on this Apple TV.
 Subtitles includes Show Subtitles and opens Appearance on a separate page with a live sample.
 Playback and Subtitles read local preferences without loading server-managed player settings.

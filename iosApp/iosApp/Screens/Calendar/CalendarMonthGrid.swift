@@ -36,7 +36,16 @@ extension CalendarStore {
 
 extension UpcomingEpisode {
     /// The episode code and name, such as "S1 · E2 · Pilot".
-    var episodeLine: String {
+    var episodeLine: String { episodeLine(hidingName: false) }
+
+    /// The same, or only the code, "S1 · E2", for Hide Episode Titles Too.
+    /// Nothing listed here says how far the viewer is, and none of it has
+    /// been on before today, so every name counts as not yet reached.
+    func episodeLine(hidingName: Bool) -> String {
+        Self.episodeLine(season: season, number: number, name: hidingName ? nil : name)
+    }
+
+    static func episodeLine(season: Int?, number: Int?, name: String?) -> String {
         var parts: [String] = []
         if let season { parts.append(String(localized: "S\(String(season))", comment: "Season number in an episode code, e.g. S1")) }
         if let number { parts.append(String(localized: "E\(String(number))", comment: "Episode number in an episode code, e.g. E2")) }

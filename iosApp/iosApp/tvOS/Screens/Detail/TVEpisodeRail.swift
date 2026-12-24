@@ -29,6 +29,7 @@ struct TVEpisodeRail: View {
 
     @State private var preferences = UICustomizationPreferences.shared
     @FocusState private var focusedId: String?
+    @Environment(EpisodeReveals.self) private var reveals: EpisodeReveals?
 
     init(
         episodes: [EpisodeListItem],
@@ -72,7 +73,10 @@ struct TVEpisodeRail: View {
             pages: [first.seasonNumber: episodes.filter { !$0.isUpcoming }],
             upcoming: [first.seasonNumber: episodes.filter(\.isUpcoming)]
         )
-        return EpisodeSpoilerPolicy.cover(episodes, after: position)
+        return EpisodeSpoilerPolicy.cover(
+            episodes, after: position, hidingTitles: PlayerSettings.shared.hidesEpisodeTitles,
+            revealed: reveals?.episodeIds ?? []
+        )
     }
 
     var body: some View {
@@ -383,6 +387,8 @@ struct TVEpisodeCardMenu: ViewModifier {
     let onToggleWatched: (() -> Void)?
     let onToggleFavorite: (() -> Void)?
 
+    @Environment(EpisodeReveals.self) private var reveals: EpisodeReveals?
+
     func body(content: Content) -> some View {
         if isEnabled {
             content.contextMenu {
@@ -410,6 +416,7 @@ struct TVEpisodeCardMenu: ViewModifier {
                         }
                     }
                 }
+                EpisodeRevealButton(episode: episode, reveals: reveals)
             }
         } else {
             content

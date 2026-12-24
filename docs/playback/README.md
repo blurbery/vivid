@@ -570,6 +570,15 @@ The Intro & Credit Skipper toggle controls the public TheIntroDB and IntroDB loo
 Hide Episode Spoilers, off by default, blurs the preview and scrambles the description of episodes after the viewer’s current position, keeping the episode title readable, in the series, season and episode page lists on iPhone, iPad and Apple TV, for Silo, Emby and Jellyfin alike.
 The position is the episode in progress, otherwise the first unwatched episode of the season the viewer is up to; watched, in-progress and current episodes stay readable, Specials are never covered, and opening a covered episode shows its page as normal.
 A viewer who has watched every available episode is up to the season's next [upcoming episode](../cores/silo.md#upcoming-episodes-in-a-season) on Silo, so only the upcoming ones after it are covered.
+Hide Episode Titles Too, under it and off by default, shows a covered episode as its number, "Episode 5", instead of its title.
+It dims while Hide Episode Spoilers is off, keeps its own value, and has no effect until that is on again.
+It covers the same page lists, the episode named under Media Information on the iPhone and iPad series page, Choose Episodes when downloading, the Calendar and, on iPhone and iPad, [New Episode Alerts](../app-design.md#navigation-and-saved-lists), and VoiceOver reads only the number too.
+The Calendar doesn't know how far the viewer is, so it hides the name of every upcoming episode.
+Home, Top Shelf, the widgets, the Downloads list and an episode's own page keep the title.
+While titles are hidden, a covered episode's menu has Reveal, which shows its title, preview and description until the page is closed.
+An upcoming episode has no menu, so it has no Reveal.
+A hidden episode added to the queue from its card is listed there by season and number only.
+Both switches are saved on the device for the server and profile and don't sync through iCloud, and Reset Playback Settings turns them off.
 The softened preview is the still decoded at 64 by 36 points (multiplied by the screen scale) and blurred once in the image pipeline, then cached like any other decoded image, so no blur filter runs per frame and the full-size decode is skipped; if the blur cannot be produced the card shows its placeholder rather than the sharp still.
 Home rows, search, the player and Top Shelf are unchanged.
 

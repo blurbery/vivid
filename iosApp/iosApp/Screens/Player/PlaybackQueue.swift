@@ -51,11 +51,14 @@ struct PlaybackQueueEntry: Identifiable, Equatable, Sendable {
     /// The cut the page showed, for a title with more than one, so the entry
     /// keeps it when no file is pinned.
     var edition: String? = nil
+    /// Queued from a card whose title was hidden. `title` is then the
+    /// episode's number, which the queue already shows.
+    var hidesTitle = false
 
     var displayTitle: String {
         guard let seasonNumber, let episodeNumber else { return title }
         let number = String(localized: "S\(String(seasonNumber)):E\(String(episodeNumber))")
-        return [seriesTitle, number, title].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+        return [seriesTitle, number, hidesTitle ? nil : title].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 }
 

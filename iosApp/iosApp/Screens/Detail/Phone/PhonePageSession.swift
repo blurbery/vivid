@@ -603,7 +603,8 @@ final class MobileDetailSession {
             subtitleChoice: choice, downloadedSubtitle: download,
             editionName: fileId == nil ? PlaybackEditions.name(ofFile: version?.fileId, in: versions)
                 : version.map { PlaybackEditions.displayLabel(for: $0) },
-            edition: PlaybackEditions.editionId(of: version, in: versions)
+            edition: PlaybackEditions.editionId(of: version, in: versions),
+            hidesTitle: episode.hidesTitle
         )
     }
 

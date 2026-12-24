@@ -182,6 +182,8 @@ final class EpisodeAirNotificationTests: XCTestCase {
         var now = Date()
         /// Whether the profile has a PIN; nil when that can't be told.
         var hasPIN: [EpisodeAirScope: Bool?] = [:]
+        /// Hide Episode Titles Too.
+        var hidesNames = false
     }
 
     /// Uses the real clock and calendar, as the app does, so these episodes
@@ -194,7 +196,8 @@ final class EpisodeAirNotificationTests: XCTestCase {
             refreshCalendar: { session.calendarRefreshes += 1 },
             now: { session.now },
             isPrivate: { session.hasPIN[$0] ?? false },
-            privateScopes: { session.hasPIN.filter { $0.value == true }.map(\.key) }
+            privateScopes: { session.hasPIN.filter { $0.value == true }.map(\.key) },
+            hidesEpisodeNames: { session.hidesNames }
         )
     }
 
@@ -687,6 +690,111 @@ final class EpisodeAirNotificationTests: XCTestCase {
         XCTAssertTrue(EpisodeAirNotifications.titled(plain, ofScopes: ["mine"]).isEmpty)
     }
 
+    // MARK: Hide Episode Titles Too
+
+    /// Turning the switch on and off changes what's already scheduled, with
+    /// the same requests at the same times throughout.
+    func testHidingEpisodeTitlesRewritesScheduledAlertsInPlace() async {
+        let center = FakeEpisodeAirCenter(foreign: ["download-finished-7"])
+        let session = Session()
+        session.scope = scope
+        let soon = Date().addingTimeInterval(86_400)
+        session.episodes = [scope: [
+            episode("one", number: 5, name: "The Long Way Home", day: 1, at: soon),
+            episode("drop", season: 2, number: 1, name: "Pilot", day: 1, at: soon),
+            episode("drop", season: 2, number: 2, name: "Second", day: 1, at: soon),
+        ]]
+        let alerts = makeAlerts(center: center, session: session, defaults: freshDefaults())
+        await alerts.sessionChanged(isAuthenticated: true)
+        await alerts.setEnabled(true)
+        func scheduled() async -> [String: EpisodeAirAlert] {
+            Dictionary(uniqueKeysWithValues: await center.ourAlerts().map { ($0.title, $0) })
+        }
+        let named = await scheduled()
+        XCTAssertEqual(named["one"]?.body, "New episode: S1 · E5 · The Long Way Home")
+
+        session.hidesNames = true
+        await alerts.titleHidingMayHaveChanged()
+        let hidden = await scheduled()
+        XCTAssertEqual(hidden["one"]?.body, "New episode: S1 · E5")
+        XCTAssertEqual(hidden["drop"], named["drop"], "an alert for several episodes never named them")
+        for title in ["one", "drop"] {
+            XCTAssertEqual(hidden[title]?.identifier, named[title]?.identifier)
+            XCTAssertEqual(hidden[title]?.fireDate, named[title]?.fireDate)
+            XCTAssertEqual(hidden[title]?.link, named[title]?.link)
+        }
+        XCTAssertEqual(hidden.count, 2)
+
+        // Asked again with nothing changed, nothing is scheduled again.
+        let added = await center.addCount
+        await alerts.titleHidingMayHaveChanged()
+        let addedAfter = await center.addCount
+        XCTAssertEqual(addedAfter, added)
+
+        session.hidesNames = false
+        await alerts.titleHidingMayHaveChanged()
+        let restored = await scheduled()
+        XCTAssertEqual(restored, named)
+        let foreign = await center.foreignIdentifiers()
+        XCTAssertEqual(foreign, ["download-finished-7"])
+    }
+
+    /// The names go even while the Calendar has no list for this profile, the
+    /// alert stays scheduled, and the list's return doesn't add it again.
+    func testHidingEpisodeTitlesWorksBeforeTheCalendarHasLoaded() async {
+        let center = FakeEpisodeAirCenter()
+        let session = Session()
+        session.scope = scope
+        let airing = [scope: [episode("mine", number: 3, name: "Pilot", day: 1, at: Date().addingTimeInterval(86_400))]]
+        session.episodes = airing
+        let alerts = makeAlerts(center: center, session: session, defaults: freshDefaults())
+        await alerts.sessionChanged(isAuthenticated: true)
+        await alerts.setEnabled(true)
+        let before = await center.ourAlerts()
+
+        session.episodes = [:]
+        session.hidesNames = true
+        let refreshes = session.calendarRefreshes
+        await alerts.titleHidingMayHaveChanged()
+        let pending = await center.ourAlerts()
+        XCTAssertEqual(pending.map(\.body), ["New episode: S1 · E3"])
+        XCTAssertEqual(pending.map(\.title), ["mine"])
+        XCTAssertEqual(pending.map(\.identifier), before.map(\.identifier))
+        XCTAssertEqual(pending.map(\.fireDate), before.map(\.fireDate))
+        XCTAssertEqual(session.calendarRefreshes, refreshes + 1)
+
+        let added = await center.addCount
+        session.episodes = airing
+        await alerts.reschedule().value
+        let addedAfter = await center.addCount
+        XCTAssertEqual(addedAfter, added)
+    }
+
+    /// Only this profile's own alerts lose a name, a profile with a PIN keeps
+    /// its plain wording, and several episodes at once name none.
+    func testOnlyAlertsThatNameAnEpisodeAreRewritten() {
+        func request(_ identifier: String, body: String, episodes: [String]) -> UNNotificationRequest {
+            let content = UNMutableNotificationContent()
+            content.title = "Show"
+            content.body = body
+            content.userInfo = [EpisodeAirNotifications.episodesKey: episodes]
+            return UNNotificationRequest(identifier: "vivid.episodeAir." + identifier, content: content, trigger: nil)
+        }
+        let requests = [
+            request("mine.a.1", body: "New episode: S1 · E2 · Pilot", episodes: ["a:1:2"]),
+            request("mine.b.1", body: "New episode: Special Day", episodes: []),
+            request("mine.c.1", body: "New episode: S1 · E4", episodes: ["c:1:4"]),
+            request("mine.d.1", body: "2 new episodes of Season 1", episodes: ["d:1:1", "d:1:2"]),
+            request("other.a.1", body: "New episode: S1 · E2 · Pilot", episodes: ["a:1:2"]),
+            Self.request("vivid.episodeAir.mine.e.1", title: EpisodeAirNotifications.privateTitle,
+                         body: EpisodeAirNotifications.privateBody(count: 1)),
+        ]
+        let hidden = EpisodeAirNotifications.hidingEpisodeNames(in: requests, ofScope: "mine")
+        XCTAssertEqual(hidden.map(\.identifier), ["vivid.episodeAir.mine.a.1", "vivid.episodeAir.mine.b.1"])
+        XCTAssertEqual(hidden.map(\.content.body), ["New episode: S1 · E2", "New episode"])
+        XCTAssertEqual(hidden.map(\.content.title), ["Show", "Show"])
+    }
+
     nonisolated private static func request(_ identifier: String, title: String, body: String) -> UNNotificationRequest {
         let content = UNMutableNotificationContent()
         content.title = title
@@ -753,6 +861,16 @@ private actor FakeEpisodeAirCenter: EpisodeAirNotificationScheduling {
         }
         let titled = Set(EpisodeAirNotifications.titled(delivered.map(Self.request), ofScopes: components).map(\.identifier))
         delivered.removeAll { titled.contains($0.identifier) }
+    }
+
+    func hideEpisodeNames(ofScope component: String) {
+        for request in EpisodeAirNotifications.hidingEpisodeNames(in: ours.values.map(Self.request), ofScope: component) {
+            guard let old = ours[request.identifier] else { continue }
+            ours[request.identifier] = EpisodeAirAlert(
+                identifier: old.identifier, title: request.content.title, body: request.content.body,
+                threadIdentifier: old.threadIdentifier, fireDate: old.fireDate, link: old.link, episodeKeys: old.episodeKeys
+            )
+        }
     }
 
     private static func request(_ alert: EpisodeAirAlert) -> UNNotificationRequest {

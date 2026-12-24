@@ -741,6 +741,9 @@ struct EpisodeListItem: Codable, Identifiable, Hashable {
     /// episode the viewer hasn't reached: cards blur the still. Never
     /// decoded or encoded.
     var hidesSpoilers = false
+    /// Set with `hidesSpoilers` when Hide Episode Titles Too also took the
+    /// title out of the copy. Never decoded or encoded.
+    var hidesTitle = false
     /// Set when `files` came from the episode itself. Emby's episode lists
     /// carry only one source per episode. Never decoded or encoded.
     var hasEveryFile = false

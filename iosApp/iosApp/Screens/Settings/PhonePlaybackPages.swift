@@ -33,7 +33,7 @@ extension SettingsView {
             case .skip:
                 return .skip(intro: model.autoSkipIntro, credits: model.autoSkipCredits, looksUp: player.introDBEnabled)
             case .spoilers:
-                return .spoilers(hidden: player.hideFutureEpisodeSpoilers)
+                return .spoilers(hidden: player.hideFutureEpisodeSpoilers, titles: player.hidesEpisodeTitles)
             }
         }
 
@@ -114,6 +114,7 @@ extension SettingsView {
             .onChange(of: model.autoSkipCredits) { filmMode = .skip }
             .onChange(of: player.introDBEnabled) { filmMode = .skip }
             .onChange(of: player.hideFutureEpisodeSpoilers) { filmMode = .spoilers }
+            .onChange(of: player.hideFutureEpisodeTitles) { filmMode = .spoilers }
         }
 
         private func streamingSection(scope: String?) -> some View {
@@ -259,6 +260,12 @@ extension SettingsView {
                     described("Hide Episode Spoilers", "Blur the preview and scramble the description of episodes you haven’t reached yet.")
                 }
                 .homeSettingsRow(divided: true)
+                Toggle(isOn: $player.hideFutureEpisodeTitles) {
+                    described("Hide Episode Titles Too", "Show only the episode number in episode lists, Calendar and new episode alerts.")
+                }
+                .homeSettingsRow(divided: true)
+                .disabled(!player.hideFutureEpisodeSpoilers)
+                .opacity(player.hideFutureEpisodeSpoilers ? 1 : 0.45)
             }
         }
 

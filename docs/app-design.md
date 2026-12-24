@@ -458,6 +458,8 @@ An episode that has already notified, even if the notification was swiped away, 
 Vivid keeps which episodes it announced, and when, on the device for each profile for 30 days, and deleting the saved profile removes the list.
 Several episodes of a series at the same moment, such as a season drop, share one notification, for example "3 new episodes of Season 2".
 Each notification shows the series title with the episode's season, number and name when known, and opens the series page.
+With [Hide Episode Titles Too](playback/README.md) on, the Calendar's rows and these notifications leave the name out ("S1 · E5"), and VoiceOver doesn't read it.
+Changing that switch rewrites the notifications already scheduled, with the same IDs and times, and leaves the ones already shown as they are.
 For a profile with a PIN, Vivid's own or a Silo profile PIN, it says only "New episode" and "A new episode is out." (or how many), so nothing about what the profile watches shows on the Lock Screen; tapping it still opens the series once the profile is unlocked.
 When a profile gets a PIN, set here, through iCloud or in Silo, its notifications already scheduled change to that wording and the ones already shown that name a series are cleared, even before the Calendar has loaded; other profiles' notifications stay as they are.
 Removing the PIN brings the names back the next time the notifications are planned.
@@ -466,7 +468,7 @@ Rescheduling compares Vivid's pending episode notifications with the list, so no
 Signing out, deleting the saved profile, switching server or profile (including a switch that lands on the profile picker) and turning the switch off remove the pending notifications, and the next profile gets its own when its switch is on.
 The return lock's profile picker on the same server leaves them, since that profile is still signed in.
 Signing out and switching server or profile also clear notifications already shown for another profile, whose links would open a series that profile can't find.
-While the Calendar hasn't loaded the current profile's list yet, such as straight after launch or after a time-zone or language change empties its saved list, the pending notifications stay as they are, apart from a new PIN taking out their names, and the list is refreshed straight away.
+While the Calendar hasn't loaded the current profile's list yet, such as straight after launch or after a time-zone or language change empties its saved list, the pending notifications stay as they are, apart from a new PIN or Hide Episode Titles Too taking out their names, and the list is refreshed straight away.
 There is no background refresh: when Vivid opens or comes back to the foreground it refreshes Upcoming the same way a Calendar visit does, at most every 30 minutes, so times that change while Vivid stays closed aren't picked up until then.
 It refreshes straight away, whatever the 30 minutes, after turning the switch on, signing in or changing profile, and while the Calendar's list isn't loaded for the current profile.
 Vivid builds broadcast reminders on the device from the saved Calendar.
@@ -533,6 +535,7 @@ On a card with the status row that line is the unpadded season and episode numbe
 An episode missing its season or episode number keeps whichever it has, as in `S3 · Episode title` or `E7 · Episode title`.
 On the detail pages the number is in the caption too: `3 · Episode title` on the Apple TV series shelf, and a small `EPISODE 3` line above the title on iPhone and iPad.
 An episode with no title of its own takes the number as its title, so that `EPISODE 3` line is left out rather than repeating it.
+An episode whose title is hidden by Hide Episode Titles Too looks the same, and on iPhone and iPad the space of the left-out line goes to the bottom, so the card keeps its height beside the others and when it's revealed.
 Partly watched Home artwork without the status row keeps an inset white resume bar on a grey track, with the minutes left beside it.
 
 ### See All on Home
@@ -653,6 +656,8 @@ On iPad, the stage extends under a floating glass sidebar and the detail column 
 Below 700 points wide, the window uses the iPhone overview and a single navigation stack.
 Settings search on iPhone and iPad matches page titles, row titles and fixed search terms.
 Searching for “autoplay” finds Auto-Play Next Episode, “autoskip” finds both Auto-Skip controls and “buffering” finds Quality in the Streaming section.
+Each language has its own search terms, such as “Mobilfunk” for Download over Wi-Fi Only in German, and the English ones work in every language.
+A search shows up to 14 results, and when there are more, rows found only by a search term are left out before pages and rows found by name.
 It excludes saved values, profile names and server addresses.
 Selecting a result opens the page containing the control, including Appearance for subtitle styles.
 
@@ -779,7 +784,7 @@ Theme Music has a Play Theme Music switch and a Volume control from 5% to 100% i
 The slider on iPhone and iPad saves on release, and Apple TV uses a menu.
 Volume stays disabled while Play Theme Music is off (see [Detail pages and validation](#detail-pages-and-validation)).
 
-Episodes has Auto-Play Next Episode, the Show Next Up menu, Auto-Skip Intros & Recaps, Auto-Skip Credits and [Hide Episode Spoilers](playback/README.md).
+Episodes has Auto-Play Next Episode, the Show Next Up menu, Auto-Skip Intros & Recaps, Auto-Skip Credits, [Hide Episode Spoilers](playback/README.md) and Hide Episode Titles Too, which dims while Hide Episode Spoilers is off.
 Skip Times contains Intro & Credit Skipper, which looks up times on TheIntroDB and IntroDB.
 Turning it off leaves the server’s markers in use.
 The switch applies to the current profile on this iPhone or iPad and to every profile on this Apple TV.

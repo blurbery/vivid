@@ -711,7 +711,7 @@ private struct CalendarMonthSheet: View {
 private struct UpcomingEpisodeRow: View {
     let episode: UpcomingEpisode
 
-    private var episodeLine: String { episode.episodeLine }
+    private var episodeLine: String { episode.episodeLine(hidingName: PlayerSettings.shared.hidesEpisodeTitles) }
 
     var body: some View {
         HStack(spacing: 12) {

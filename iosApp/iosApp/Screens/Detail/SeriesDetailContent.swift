@@ -33,6 +33,7 @@ struct MobileSeriesPage: View {
     @State private var similarTitles = MobileSimilarTitles()
     @State private var offersMoreSeasons = false
     @Environment(AppRouter.self) private var router
+    @Environment(EpisodeReveals.self) private var reveals: EpisodeReveals?
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     private var model: ItemDetailViewModel { session.model }
@@ -468,7 +469,7 @@ struct MobileSeriesPage: View {
         VStack(alignment: .leading, spacing: 14) {
             MobileSectionHeader(title: Text("Media Information"))
             if let episode = nextUpEpisode {
-                Text(verbatim: Self.episodeCaption(episode))
+                Text(verbatim: Self.episodeCaption(titleHiddenIfNeeded(episode)))
                     .vividFont(size: 13, weight: .regular)
                     .foregroundStyle(Color.vividSecondaryText)
             }
@@ -480,6 +481,22 @@ struct MobileSeriesPage: View {
             }
         }
         .padding(.horizontal, 16)
+    }
+
+    /// The card in the middle of the rail names the episode here too, so
+    /// this line hides the title whenever that card does.
+    private func titleHiddenIfNeeded(_ episode: EpisodeListItem) -> EpisodeListItem {
+        guard PlayerSettings.shared.hidesEpisodeTitles else { return episode }
+        var pages = model.episodesBySeason
+        if !model.isLoadingEpisodes, let selected = model.selectedSeason {
+            pages[selected.seasonNumber] = model.episodes
+        }
+        let position = EpisodeSpoilerPolicy.currentPosition(
+            seasons: model.seasons, pages: pages, upcoming: model.shownUpcoming
+        )
+        return EpisodeSpoilerPolicy.cover(
+            [episode], after: position, hidingTitles: true, revealed: reveals?.episodeIds ?? []
+        ).first ?? episode
     }
 
     /// "S1 · E2 [em dash] Title", without the title when the title is nil.

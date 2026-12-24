@@ -73,11 +73,7 @@ struct MobileEpisodeList: View {
                 .overlay(shape.stroke(isCurrent ? Color.white.opacity(0.80) : .clear, lineWidth: 2))
 
                 VStack(alignment: .leading, spacing: 4) {
-                    if MobileEpisodeText.hasOwnTitle(episode) {
-                        Text("EPISODE \(String(episode.episodeNumber))")
-                            .font(.caption)
-                            .foregroundStyle(Color.vividSecondaryText)
-                    }
+                    if MobileEpisodeText.hasOwnTitle(episode) { numberLabel(episode) }
                     Text(verbatim: MobileEpisodeText.title(episode))
                         .font(.headline)
                         .foregroundStyle(isCurrent ? Color.vividTextPrimary : Color.vividTextStrong)
@@ -99,6 +95,8 @@ struct MobileEpisodeList: View {
                             .font(.caption)
                             .foregroundStyle(Color.vividTextTertiary)
                     }
+                    // As on the carousel's cards, so the row keeps its height.
+                    if episode.hidesTitle { numberLabel(episode).hidden() }
                 }
                 .padding(.vertical, 2)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -111,6 +109,12 @@ struct MobileEpisodeList: View {
         .accessibilityLabel(Text(verbatim: MobileEpisodeText.spokenDescription(episode, isCurrent: isCurrent)))
         .accessibilityRemoveTraits(episode.isUpcoming ? .isButton : [])
         .modifier(MobileEpisodeWatchedMenu(episode: episode))
+    }
+
+    private func numberLabel(_ episode: EpisodeListItem) -> some View {
+        Text("EPISODE \(String(episode.episodeNumber))")
+            .font(.caption)
+            .foregroundStyle(Color.vividSecondaryText)
     }
 }
 

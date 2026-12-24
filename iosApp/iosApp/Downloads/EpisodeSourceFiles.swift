@@ -50,6 +50,7 @@ extension EpisodeListItem {
             userData: userData,
             files: files,
             hidesSpoilers: hidesSpoilers,
+            hidesTitle: hidesTitle,
             hasEveryFile: true
         )
     }

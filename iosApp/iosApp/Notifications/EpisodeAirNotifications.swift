@@ -76,6 +76,9 @@ protocol EpisodeAirNotificationScheduling: Sendable {
     /// Takes the series and episode names out of these profiles' alerts:
     /// pending ones become plain, and shown ones that name a series go.
     func hideTitles(ofScopes components: Set<String>) async
+    /// Takes the episode's name, but not its series or number, out of this
+    /// profile's pending alerts. Ones already shown stay as they are.
+    func hideEpisodeNames(ofScope component: String) async
     /// The episodes our alerts already shown announced, with when.
     func deliveredEpisodeKeys() async -> [String: Date]
     func authorizationStatus() async -> UNAuthorizationStatus
@@ -146,6 +149,17 @@ struct SystemEpisodeAirNotificationCenter: EpisodeAirNotificationScheduling {
         center.removeDeliveredNotifications(withIdentifiers: shown)
     }
 
+    func hideEpisodeNames(ofScope component: String) async {
+        let center = UNUserNotificationCenter.current()
+        // Adding replaces the pending one with the same ID. One iOS won't
+        // replace stays, so no alert is lost, and the next plan tries again.
+        for request in EpisodeAirNotifications.hidingEpisodeNames(
+            in: await center.pendingNotificationRequests(), ofScope: component
+        ) {
+            try? await center.add(request)
+        }
+    }
+
     func removeDeliveredRequests(outside scopeComponent: String?) async {
         let delivered = await UNUserNotificationCenter.current().deliveredNotifications().map(\.request.identifier)
         let stale = EpisodeAirNotifications.identifiers(delivered, outside: scopeComponent)
@@ -188,7 +202,8 @@ final class EpisodeAirNotifications {
             refreshCalendar: { await CalendarStore.shared.loadUpcoming() },
             now: { Date() },
             isPrivate: { ProfilePINCheck.current.hasPIN(serverID: $0.serverID, profileID: $0.profileID) },
-            privateScopes: { ProfilePINCheck.current.profilesWithPIN }
+            privateScopes: { ProfilePINCheck.current.profilesWithPIN },
+            hidesEpisodeNames: { PlayerSettings.savedHidesEpisodeTitles(scopeID: PlayerSettings.currentScopeIdentifier) }
         )
         alerts.observeCalendar()
         return alerts
@@ -270,6 +285,9 @@ final class EpisodeAirNotifications {
     @ObservationIgnored private let isPrivate: @MainActor (EpisodeAirScope) -> Bool?
     /// Every profile known to have a PIN.
     @ObservationIgnored private let privateScopes: @MainActor () -> [EpisodeAirScope]
+    /// Hide Episode Titles Too is on for the active profile.
+    @ObservationIgnored private let hidesEpisodeNames: @MainActor () -> Bool
+    @ObservationIgnored private var observesTitleHiding = false
     @ObservationIgnored private var isSignedIn = false
     @ObservationIgnored private var work: Task<Void, Never>?
     @ObservationIgnored private var lastRefresh: (scope: EpisodeAirScope, at: Date)?
@@ -290,7 +308,8 @@ final class EpisodeAirNotifications {
         refreshCalendar: @escaping @MainActor () async -> Void,
         now: @escaping @MainActor () -> Date,
         isPrivate: @escaping @MainActor (EpisodeAirScope) -> Bool? = { _ in false },
-        privateScopes: @escaping @MainActor () -> [EpisodeAirScope] = { [] }
+        privateScopes: @escaping @MainActor () -> [EpisodeAirScope] = { [] },
+        hidesEpisodeNames: @escaping @MainActor () -> Bool = { false }
     ) {
         self.center = center
         self.defaults = defaults
@@ -300,6 +319,7 @@ final class EpisodeAirNotifications {
         self.now = now
         self.isPrivate = isPrivate
         self.privateScopes = privateScopes
+        self.hidesEpisodeNames = hidesEpisodeNames
     }
 
     static func activeScope() -> EpisodeAirScope? {
@@ -320,7 +340,15 @@ final class EpisodeAirNotifications {
         requestingAlerts = false
         pendingMode = nil
         isSignedIn = isAuthenticated
-        if isAuthenticated, let scope = currentScope() { lastSignedInScope = scope }
+        if isAuthenticated, let scope = currentScope() {
+            lastSignedInScope = scope
+            // Not before a sign-in, so this never creates the player's
+            // settings while there is no profile to read them for.
+            if defaults === UserDefaults.standard, !observesTitleHiding {
+                observesTitleHiding = true
+                observeTitleHiding()
+            }
+        }
         lastRefresh = nil
         reloadPreference()
         updateAvailability(force: true)
@@ -489,13 +517,15 @@ final class EpisodeAirNotifications {
                 let announced = record.filter { $0.value <= now }
                     .merging(await center.deliveredEpisodeKeys()) { _, delivered in delivered }
                 let planned = Self.plan(episodes, scope: scope, now: now, calendar: .current, announced: announced,
-                                        isPrivate: isPrivate(scope) != false)
+                                        isPrivate: isPrivate(scope) != false, hidesEpisodeNames: hidesEpisodeNames())
                 saveAnnouncedRecord(Self.announced(record, planned: planned, now: now), scope: scope)
                 diff = Self.diff(planned: planned, pending: pending)
             } else {
                 // The Calendar hasn't loaded this profile's list yet, which
                 // doesn't mean nothing is coming: keep this profile's alerts
-                // and remove only other profiles'.
+                // and remove only other profiles'. Names to hide go now, as
+                // the list may not load for a while.
+                if hidesEpisodeNames() { await center.hideEpisodeNames(ofScope: scope.identifierComponent) }
                 diff = EpisodeAirDiff(remove: Self.identifiers(pending.map(\.identifier), outside: scope.identifierComponent), add: [])
             }
         } else {
@@ -526,6 +556,28 @@ final class EpisodeAirNotifications {
         }
     }
 
+    /// Hide Episode Titles Too may have changed. The alerts already scheduled
+    /// are planned again: their IDs and times stay, so each one's text is
+    /// replaced and none is added twice or lost.
+    func titleHidingMayHaveChanged() async {
+        guard isSignedIn, isEnabled else { return }
+        await reschedule().value
+        // Names can only come back from the Calendar's list.
+        if currentEpisodes() == nil { await refreshCalendarIfDue() }
+    }
+
+    private func observeTitleHiding() {
+        withObservationTracking {
+            _ = PlayerSettings.shared.hidesEpisodeTitles
+        } onChange: { [weak self] in
+            // Called before the new value is stored, and only once.
+            Task { @MainActor [weak self] in
+                self?.observeTitleHiding()
+                await self?.titleHidingMayHaveChanged()
+            }
+        }
+    }
+
     // MARK: Planning
 
     /// The alerts for `episodes`: those firing after `now` and within
@@ -534,7 +586,7 @@ final class EpisodeAirNotifications {
     nonisolated static func plan(
         _ episodes: [UpcomingEpisode], scope: EpisodeAirScope, now: Date, calendar: Calendar,
         windowDays: Int = EpisodeAirNotifications.windowDays, limit: Int = EpisodeAirNotifications.limit,
-        announced: [String: Date] = [:], isPrivate: Bool = false
+        announced: [String: Date] = [:], isPrivate: Bool = false, hidesEpisodeNames: Bool = false
     ) -> [EpisodeAirAlert] {
         guard limit > 0, let end = calendar.date(byAdding: .day, value: windowDays, to: now) else { return [] }
         struct Moment: Hashable {
@@ -561,7 +613,7 @@ final class EpisodeAirNotifications {
         return moments.prefix(limit).compactMap { moment in
             guard let episodes = groups[moment] else { return nil }
             return alert(for: episodes, seriesContentId: moment.seriesContentId, fireDate: moment.fireDate, scope: scope,
-                         isPrivate: isPrivate)
+                         isPrivate: isPrivate, hidesEpisodeNames: hidesEpisodeNames)
         }
     }
 
@@ -588,7 +640,7 @@ final class EpisodeAirNotifications {
 
     nonisolated private static func alert(
         for episodes: [UpcomingEpisode], seriesContentId: String, fireDate: Date, scope: EpisodeAirScope,
-        isPrivate: Bool
+        isPrivate: Bool, hidesEpisodeNames: Bool
     ) -> EpisodeAirAlert {
         let ordered = episodes.sorted {
             ($0.season ?? .max, $0.number ?? .max) < ($1.season ?? .max, $1.number ?? .max)
@@ -599,7 +651,7 @@ final class EpisodeAirNotifications {
             // names on the Lock Screen. It still opens the series once the
             // profile is unlocked.
             title: isPrivate ? privateTitle : ordered.first?.seriesTitle ?? "",
-            body: isPrivate ? privateBody(count: ordered.count) : body(for: ordered),
+            body: isPrivate ? privateBody(count: ordered.count) : body(for: ordered, hidesEpisodeNames: hidesEpisodeNames),
             threadIdentifier: identifierPrefix + "\(scope.identifierComponent).\(shortHash(seriesContentId))",
             fireDate: fireDate,
             link: link(seriesContentId: seriesContentId),
@@ -651,14 +703,41 @@ final class EpisodeAirNotifications {
         in requests: [UNNotificationRequest], ofScopes components: Set<String>
     ) -> [UNNotificationRequest] {
         titled(requests, ofScopes: components).compactMap { request in
-            guard let content = request.content.mutableCopy() as? UNMutableNotificationContent else { return nil }
-            let episodes = content.userInfo[episodesKey] as? [String] ?? []
-            let link = content.userInfo[NotificationDeepLinkCoordinator.urlUserInfoKey] as? String ?? ""
-            content.title = privateTitle
-            content.body = privateBody(count: episodes.count)
-            content.userInfo[fingerprintKey] = EpisodeAirAlert.fingerprint(title: content.title, body: content.body, link: link)
-            return UNNotificationRequest(identifier: request.identifier, content: content, trigger: request.trigger)
+            let episodes = request.content.userInfo[episodesKey] as? [String] ?? []
+            return replacingText(of: request, title: privateTitle, body: privateBody(count: episodes.count))
         }
+    }
+
+    /// The alerts of this profile that name an episode, again with only its
+    /// number. An alert for several episodes names none of them. The number
+    /// comes from the episode's key, so one that has no number is left with
+    /// "New episode" until the next plan.
+    nonisolated static func hidingEpisodeNames(
+        in requests: [UNNotificationRequest], ofScope component: String
+    ) -> [UNNotificationRequest] {
+        titled(requests, ofScopes: [component]).compactMap { request in
+            let episodes = request.content.userInfo[episodesKey] as? [String] ?? []
+            guard episodes.count < 2 else { return nil }
+            let numbers = episodes.first?.split(separator: ":").dropFirst().compactMap { Int($0) } ?? []
+            let line = numbers.count == 2
+                ? UpcomingEpisode.episodeLine(season: numbers[0], number: numbers[1], name: nil) : ""
+            let hidden = body(forLine: line)
+            guard hidden != request.content.body else { return nil }
+            return replacingText(of: request, title: request.content.title, body: hidden)
+        }
+    }
+
+    /// The same request, saying something else, with the fingerprint a plan
+    /// would give that text.
+    nonisolated private static func replacingText(
+        of request: UNNotificationRequest, title: String, body: String
+    ) -> UNNotificationRequest? {
+        guard let content = request.content.mutableCopy() as? UNMutableNotificationContent else { return nil }
+        let link = content.userInfo[NotificationDeepLinkCoordinator.urlUserInfoKey] as? String ?? ""
+        content.title = title
+        content.body = body
+        content.userInfo[fingerprintKey] = EpisodeAirAlert.fingerprint(title: title, body: body, link: link)
+        return UNNotificationRequest(identifier: request.identifier, content: content, trigger: request.trigger)
     }
 
     nonisolated static func privateBody(count: Int) -> String {
@@ -668,7 +747,7 @@ final class EpisodeAirNotifications {
         return String(localized: "\(count) new episodes", comment: "New Episode Alerts: several episodes of a series out at once")
     }
 
-    nonisolated static func body(for episodes: [UpcomingEpisode]) -> String {
+    nonisolated static func body(for episodes: [UpcomingEpisode], hidesEpisodeNames: Bool = false) -> String {
         guard episodes.count == 1, let episode = episodes.first else {
             let seasons = Set(episodes.map(\.season))
             if seasons.count == 1, let season = seasons.first ?? nil {
@@ -678,7 +757,10 @@ final class EpisodeAirNotifications {
             return String(localized: "\(episodes.count) new episodes",
                           comment: "New Episode Alerts: several episodes of a series out at once")
         }
-        let line = episode.episodeLine
+        return body(forLine: episode.episodeLine(hidingName: hidesEpisodeNames))
+    }
+
+    nonisolated private static func body(forLine line: String) -> String {
         guard !line.isEmpty else {
             return String(localized: "New episode", comment: "New Episode Alerts: an alert that doesn't name the episode, for a profile with a PIN or an episode with no number or name")
         }

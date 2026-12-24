@@ -485,33 +485,51 @@ enum SettingsSearchIndex {
         var id: String { page.rawValue + "|" + title }
     }
 
+    private static let limit = 14
+
     static func matches(_ query: String) -> [Hit] {
-        let words = query.split(whereSeparator: \.isWhitespace).map(String.init)
+        // Apostrophes are typed curly or straight, and titles have both.
+        func plain(_ text: String) -> String { text.replacingOccurrences(of: "’", with: "'") }
+        let words = plain(query).split(whereSeparator: \.isWhitespace).map(String.init)
         guard !words.isEmpty else { return [] }
         func matchesWords(_ text: String) -> Bool {
-            words.allSatisfy { text.localizedStandardContains($0) }
+            let text = plain(text)
+            return words.allSatisfy { text.localizedStandardContains($0) }
         }
 
         var hits: [Hit] = []
+        var named = Set<Hit>()
         for page in SettingsDestination.allCases {
             let name = String(localized: page.title)
             if matchesWords(name) { hits.append(Hit(title: name, page: page, isPage: true)) }
         }
+        named.formUnion(hits)
         for page in SettingsDestination.allCases {
             for row in rows(on: page) where matchesWords(row.title + " " + row.keywords) {
-                hits.append(Hit(title: row.title, page: page, isPage: false))
+                let hit = Hit(title: row.title, page: page, isPage: false)
+                hits.append(hit)
+                if matchesWords(row.title) { named.insert(hit) }
             }
         }
-        return Array(hits.prefix(14))
+        // Extra words never push out something found by its own name.
+        var room = limit - named.count
+        return Array(hits.filter { hit in
+            if named.contains(hit) { return true }
+            room -= 1
+            return room >= 0
+        }.prefix(limit))
     }
 
+    /// A row and the other words people type for it. Words go through the
+    /// String Catalog, where each language has its own and keeps the English
+    /// ones. Product names stay plain strings.
     private struct Row {
         let title: String
         let keywords: String
 
-        init(_ title: String, _ keywords: String = "") {
+        init(_ title: String, _ keywords: String...) {
             self.title = title
-            self.keywords = keywords
+            self.keywords = keywords.joined(separator: " ")
         }
     }
 
@@ -523,127 +541,143 @@ enum SettingsSearchIndex {
             let search = UIDevice.current.userInterfaceIdiom == .pad
                 ? String(localized: "Show Library in iPad Search")
                 : String(localized: "Show Library in iPhone Search")
+            let posters = String(localized: "poster text titles")
+            let alerts = String(localized: "push notifications reminders")
             return [
-                Row(String(localized: "Language"), "app language"),
-                Row(String(localized: "Captions"), "poster text titles"),
-                Row(String(localized: "Use Profile Default")),
-                Row(String(localized: "Customise Tab Bar"), "tabs"),
-                Row(String(localized: "New Episode Alerts"), "notifications calendar"),
-                Row(String(localized: "Request Alerts"), "notifications"),
-                Row(search)
+                Row(String(localized: "Language"), String(localized: "app language")),
+                Row(String(localized: "Captions"), posters),
+                Row(String(localized: "Use Profile Default"), posters),
+                Row(String(localized: "Customise Tab Bar"), String(localized: "tabs customize menu reorder hide calendar downloads")),
+                Row(String(localized: "New Episode Alerts"), alerts, String(localized: "calendar upcoming air dates")),
+                Row(String(localized: "Request Alerts"), alerts),
+                Row(search, String(localized: "spotlight system search"))
             ]
         case .home:
             var rows = [
-                Row(String(localized: "Spotlight"), "home screen discovery"),
-                Row(String(localized: "Home Sections"), "rows order"),
+                Row(String(localized: "Spotlight"), String(localized: "home screen discovery featured banner hero")),
+                Row(String(localized: "Home Sections"), String(localized: "rows order reorder hide")),
                 Row(String(localized: "Studios & Networks")),
                 Row(String(localized: "Collections"))
             ]
             // Every server has it now, locked on when the server merges the rows.
             rows.append(Row(String(localized: "Combine Next Up with Continue Watching")))
-            rows.append(Row(String(localized: "Home Cache"), "metadata clear"))
+            rows.append(Row(String(localized: "Home Cache"), String(localized: "metadata clear storage")))
             return rows
         case .playback:
             let streaming = String(localized: "buffering buffer ahead streaming")
             let autoSkip = String(localized: "autoskip auto skip")
+            let picture = String(localized: "resolution bitrate 4k 1080p transcoding data usage")
+            let louder = String(localized: "louder sound volume amplifier")
+            let spoilers = String(localized: "spoiler episode names blur")
             var rows = [
-                Row(String(localized: "Quality"), "resolution bitrate " + streaming),
-                Row(String(localized: "Mobile Data"), "cellular hotspot quality resolution bitrate"),
-                Row(String(localized: "Background Playback"), "picture in picture")
+                Row(String(localized: "Quality"), picture, streaming),
+                Row(String(localized: "Mobile Data"), picture, String(localized: "wifi cellular mobile data 4g 5g")),
+                Row(String(localized: "Background Playback"), String(localized: "picture in picture pip lock screen"))
             ]
-            if CinemaIntroPolicy.isOffered { rows.append(Row(String(localized: "Cinema Intros"))) }
+            if CinemaIntroPolicy.isOffered { rows.append(Row(String(localized: "Cinema Intros"), String(localized: "trailers pre-rolls prerolls"))) }
             if SiloDirectFeature.isOffered { rows.append(Row(String(localized: "Direct Connections"), "silo")) }
             rows += [
-                Row(String(localized: "Audio Language")),
-                Row(String(localized: "Volume Boost"), "louder"),
-                Row(String(localized: "Boost Level")),
-                Row(String(localized: "Enhanced Dialogue"), "voices speech")
+                Row(String(localized: "Audio Language"), String(localized: "audio track sound dubbed original version")),
+                Row(String(localized: "Volume Boost"), louder),
+                Row(String(localized: "Boost Level"), louder),
+                Row(String(localized: "Enhanced Dialogue"), String(localized: "voices speech dialog clarity"))
             ]
-            if PlayerSettings.shared.nightModeAvailable { rows.append(Row(String(localized: "Night Mode"))) }
+            if PlayerSettings.shared.nightModeAvailable {
+                rows.append(Row(String(localized: "Night Mode"), String(localized: "loud quiet dynamic range compression")))
+            }
             rows += [
                 Row(String(localized: "Play Theme Music")),
                 Row(String(localized: "Volume"), String(localized: "Theme Music")),
                 Row(String(localized: "Auto-Play Next Episode"), String(localized: "autoplay auto play")),
-                Row(String(localized: "Show Next Up"), "timing"),
+                Row(String(localized: "Show Next Up"), String(localized: "timing countdown next episode")),
                 Row(String(localized: "Auto-Skip Intros & Recaps"), autoSkip),
                 Row(String(localized: "Auto-Skip Credits"), autoSkip),
-                Row(String(localized: "Hide Episode Spoilers")),
-                Row(String(localized: "Intro & Credit Skipper"), "skip markers"),
-                Row(String(localized: "Reset Playback Settings"))
+                Row(String(localized: "Hide Episode Spoilers"), spoilers),
+                Row(String(localized: "Hide Episode Titles Too"), spoilers),
+                Row(String(localized: "Intro & Credit Skipper"), "TheIntroDB", String(localized: "skip markers timestamps opening ending")),
+                Row(String(localized: "Reset Playback Settings"), String(localized: "restore defaults"))
             ]
             return rows
         case .subtitles:
+            let subtitles = String(localized: "subtitles captions")
+            let language = String(localized: "subtitle language")
             return [
-                Row(String(localized: "Use Device Settings"), "accessibility captions"),
-                Row(String(localized: "Language"), String(localized: "Subtitles")),
-                Row(String(localized: "Backup Language")),
-                Row(String(localized: "Show Subtitles"), "captions behaviour behavior"),
-                Row(String(localized: "Show Forced Subtitles")),
-                Row(String(localized: "Show Subtitles on Skip Back"))
+                Row(String(localized: "Use Device Settings"), String(localized: "accessibility captions")),
+                Row(String(localized: "Language"), subtitles, language),
+                Row(String(localized: "Backup Language"), language),
+                Row(String(localized: "Show Subtitles"), String(localized: "captions behaviour behavior always automatic turn on off")),
+                Row(String(localized: "Show Forced Subtitles"), subtitles),
+                Row(String(localized: "Show Subtitles on Skip Back"), subtitles, String(localized: "rewind replay"))
             ]
         case .subtitleAppearance:
             let text = String(localized: "Text")
             let background = String(localized: "Background")
             let colour = String(localized: "Colour")
+            let subtitles = String(localized: "subtitles captions")
+            let brightness = subtitles + " " + String(localized: "oled dim white")
             // Both result lists use the title and page. Include the group
             // for the two identical labels so each is clear and has its own ID.
             return [
                 Row(String(localized: "Custom Appearance")),
-                Row(String(localized: "Size"), "\(text) font subtitle"),
-                Row(String(localized: "\(colour) · \(text)"), "color font subtitle"),
-                Row(String(localized: "Style"), background),
-                Row(String(localized: "Opacity"), background),
-                Row(String(localized: "\(colour) · \(background)"), "color subtitle"),
-                Row(String(localized: "Position"), "subtitle"),
-                Row(String(localized: "SDR Brightness"), "subtitle oled dim white"),
-                Row(String(localized: "HDR Brightness"), "subtitle oled dim white"),
-                Row(String(localized: "Dolby Vision Brightness"), "subtitle oled dim white dv")
+                Row(String(localized: "Size"), text, subtitles, String(localized: "font size bigger smaller")),
+                Row(String(localized: "\(colour) · \(text)"), subtitles, String(localized: "font color")),
+                Row(String(localized: "Style"), background, String(localized: "box outline shadow")),
+                Row(String(localized: "Opacity"), background, String(localized: "transparency transparent")),
+                Row(String(localized: "\(colour) · \(background)"), subtitles, String(localized: "background color")),
+                Row(String(localized: "Position"), subtitles, String(localized: "placement height top bottom")),
+                Row(String(localized: "SDR Brightness"), brightness),
+                Row(String(localized: "HDR Brightness"), brightness),
+                Row(String(localized: "Dolby Vision Brightness"), brightness, "dv")
             ]
         case .downloads:
-            var rows = [Row(String(localized: "Download over Wi-Fi Only"), "wifi cellular mobile data")]
+            let cleanUp = String(localized: "clean up cleanup automatic delete")
+            var rows = [Row(String(localized: "Download over Wi-Fi Only"), String(localized: "wifi cellular mobile data 4g 5g"))]
             if MediaServerProvider.active.monitorsSeriesOnDevice {
-                rows.append(Row(String(localized: "Episodes to Keep")))
+                rows.append(Row(String(localized: "Episodes to Keep"), String(localized: "automatic downloads new series")))
             }
             rows += [
-                Row(String(localized: "Delete Watched Episodes")),
-                Row(String(localized: "Storage Limit"), "space"),
-                Row(String(localized: "Keep Watched Downloads"))
+                Row(String(localized: "Delete Watched Episodes"), cleanUp),
+                Row(String(localized: "Storage Limit"), String(localized: "disk space full gb")),
+                Row(String(localized: "Keep Watched Downloads"), cleanUp)
             ]
             if !DownloadManager.shared.records.isEmpty {
-                rows.append(Row(String(localized: "Remove All Downloads")))
+                rows.append(Row(String(localized: "Remove All Downloads"), String(localized: "delete clear free space")))
             }
             return rows
         case .servers:
             return [
-                Row(String(localized: "Server"), "rename name"),
-                Row(String(localized: "Addresses"), "url network"),
-                Row(String(localized: "Manage Servers"))
+                Row(String(localized: "Server"), String(localized: "rename name")),
+                Row(String(localized: "Addresses"), String(localized: "url network ip address local remote")),
+                Row(String(localized: "Manage Servers"), String(localized: "add remove switch server"))
             ]
         case .requests:
             var rows: [Row] = []
             if MediaRequestsSource.isAvailable { rows.append(Row(String(localized: "My Requests"))) }
-            rows.append(Row(String(localized: "Save Connection"), "Seerr"))
+            rows.append(Row(String(localized: "Save Connection"), "Seerr", String(localized: "sign in login account password")))
             if TVSeerrConnectionStore.shared.isConfigured {
-                rows.append(Row(String(localized: "Disconnect"), "Seerr"))
+                rows.append(Row(String(localized: "Disconnect"), "Seerr", String(localized: "sign out logout")))
             }
             return rows
         case .plugins:
-            var rows = [Row("TMDb"), Row("OpenSubtitles"), Row("MDBList")]
-            if SimklApp.isAvailable { rows.append(Row("Simkl")) }
-            if TraktApp.isAvailable { rows.append(Row("Trakt")) }
+            let watchlist = String(localized: "watchlist watch history sync")
+            var rows = [Row("TMDb"), Row("OpenSubtitles"), Row("MDBList", watchlist)]
+            if SimklApp.isAvailable { rows.append(Row("Simkl", watchlist)) }
+            if TraktApp.isAvailable { rows.append(Row("Trakt", watchlist)) }
             return rows
         case .diagnostics:
             var rows: [Row] = []
             let reports = SettingsReportAvailability.shared
-            if reports.hasPlayback { rows.append(Row(String(localized: "Send Latest Playback"))) }
-            if reports.hasReports { rows.append(Row(String(localized: "Delete All Reports"))) }
+            if reports.hasPlayback {
+                rows.append(Row(String(localized: "Send Latest Playback"), String(localized: "report a problem bug feedback")))
+            }
+            if reports.hasReports { rows.append(Row(String(localized: "Delete All Reports"), String(localized: "clear crash logs"))) }
             return rows
         case .about:
             return [
-                Row(String(localized: "Open Source Licences")),
-                Row(String(localized: "Acknowledgements")),
-                Row(String(localized: "Privacy Policy")),
-                Row(String(localized: "Contact")),
+                Row(String(localized: "Open Source Licences"), String(localized: "licenses legal")),
+                Row(String(localized: "Acknowledgements"), String(localized: "acknowledgments credits thanks")),
+                Row(String(localized: "Privacy Policy"), String(localized: "personal data privacy")),
+                Row(String(localized: "Contact"), String(localized: "support help email feedback")),
                 Row(String(localized: "Website"))
             ]
         }
