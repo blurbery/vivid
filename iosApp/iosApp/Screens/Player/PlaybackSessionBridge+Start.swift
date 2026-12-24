@@ -237,7 +237,13 @@ extension PlaybackSessionBridge {
             ? quality
             : requestedQualityPreference(preferredQuality: quality, selectedVersion: version, hasManualSelection: fileWasChosen)
 
-        let profileId = await TokenStore.shared.getProfileId() ?? ""
+        #if DEBUG
+        let testProfileId = debugStartProfileId
+        #else
+        let testProfileId: String? = nil
+        #endif
+        let activeProfileId = await TokenStore.shared.getProfileId() ?? ""
+        let profileId = testProfileId ?? activeProfileId
         if profileId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             throw PlaybackV3TerminalFailure(
                 reason: "profile_required",

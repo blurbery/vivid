@@ -199,6 +199,9 @@ actor PlaybackSessionBridge {
         replan: @MainActor @Sendable (PlaybackV3ReplanRequest) async throws -> PlaybackV3DecisionResponse,
         event: @MainActor @Sendable (String) -> Void
     )?
+    /// Stands in for the active profile's ID as a start is worked out, for a
+    /// test device without one.
+    var debugStartProfileId: String?
     #endif
     /// Files of titles that left the direct path in this player: the file
     /// asked for, the one Silo chose, and any a later replan chose. A

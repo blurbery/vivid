@@ -245,8 +245,8 @@ final class MobileDataQualityTests: XCTestCase {
 
     // MARK: - What the server is asked for
 
-    /// The file, quality and cap a start settles on. The last two need a
-    /// profile, which a test device may not have; the file doesn't.
+    /// The file, quality and cap a start settles on, whether or not the
+    /// device running the test has a profile.
     func testTheStartPlansWithTheMobileChoice() async throws {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
@@ -258,6 +258,7 @@ final class MobileDataQualityTests: XCTestCase {
                "container":"mkv","file_size":1,"duration":3600,"bitrate":3000}]}
             """.utf8))
         let bridge = Bridge()
+        await bridge.startAs(profile: "test-profile")
         for (choice, file, quality, cap) in [
             (savedQuality(.hd), 2, "vivid-720p", 4_000 as Int?), (savedQuality(.ultraHD), 1, "vivid-2160p", 80_000),
         ] {
@@ -268,13 +269,11 @@ final class MobileDataQualityTests: XCTestCase {
                 stamp: .init(contentId: film, provider: .silo, profileId: nil, serverAddress: nil, networkGeneration: 0),
                 preparedAt: 0, metadata: .silo(detail), negotiated: nil
             )
-            let resolved = try? await bridge.resolveStart(request, prepared: metadata, attempt: UUID())
-            let version = await bridge.lastResolvedVersion
-            XCTAssertEqual(version?.fileId, file, quality)
-            if case .silo(let plan)? = resolved?.route {
-                XCTAssertEqual(plan.quality, quality)
-                XCTAssertEqual(plan.bitrateKbps, cap)
-            }
+            let resolved = try await bridge.resolveStart(request, prepared: metadata, attempt: UUID())
+            guard case .silo(let plan) = resolved.route else { return XCTFail("not a Silo start") }
+            XCTAssertEqual(plan.version.fileId, file, quality)
+            XCTAssertEqual(plan.quality, quality)
+            XCTAssertEqual(plan.bitrateKbps, cap)
         }
     }
 
@@ -314,4 +313,8 @@ final class MobileDataQualityTests: XCTestCase {
         model.lastLoadRequest?.startQuality.isViewersPick = true
         XCTAssertNil(model.airPlayReceiverSavedQuality, "the viewer's pick goes to the receiver")
     }
+}
+
+private extension PlaybackSessionBridge {
+    func startAs(profile: String) { debugStartProfileId = profile }
 }
