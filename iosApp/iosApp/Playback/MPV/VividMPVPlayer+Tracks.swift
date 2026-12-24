@@ -404,6 +404,10 @@ extension VividMPVPlayer {
         event(name, data: data, token: generation)
     }
 
+    /// The load of an external subtitle file, so a test can wait for one it
+    /// has stopped or removed to finish.
+    func debugSubtitleLoad(id: Int) -> Task<Void, Never>? { subtitleTasks[id] }
+
     /// Attaches a managed stream source to the current load, as opening one
     /// through the managed reader does, without opening a source.
     func debugAttachManagedSource(_ source: VividManagedStreamSource) {

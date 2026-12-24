@@ -97,6 +97,7 @@ final class SubtitleParsingOffMainTests: XCTestCase {
         try await wait("parsing starts") { !gate.parses.isEmpty }
         XCTAssertFalse(engine.hasLoadedExternalSubtitle(id: old.id), "still parsing")
 
+        let oldLoad = try XCTUnwrap(engine.debugSubtitleLoad(id: old.id))
         engine.stop()
         XCTAssertFalse(engine.isLoadingSubtitles)
         let new = add(newFile, to: engine, gate: ParseGate())
@@ -106,7 +107,7 @@ final class SubtitleParsingOffMainTests: XCTestCase {
         XCTAssertEqual(texts(engine.subtitleCues), ["New title"])
 
         gate.release()
-        try await settle()
+        await oldLoad.value
         XCTAssertFalse(engine.hasLoadedExternalSubtitle(id: old.id), "the old title's cues were dropped")
         XCTAssertEqual(engine.subtitleTracks.map(\.id), [new.id])
         XCTAssertEqual(texts(engine.subtitleCues), ["New title"])
@@ -128,11 +129,12 @@ final class SubtitleParsingOffMainTests: XCTestCase {
         engine.selectSubtitleTrack(index: removed.id)
         engine.debugReceivePlaybackTime(1)
         try await wait("parsing starts") { !gate.parses.isEmpty }
+        let load = try XCTUnwrap(engine.debugSubtitleLoad(id: removed.id))
         XCTAssertTrue(engine.removeExternalSubtitleTrack(id: removed.id), "its text hasn't arrived yet")
         XCTAssertFalse(engine.isLoadingSubtitles)
 
         gate.release()
-        try await settle()
+        await load.value
         XCTAssertFalse(engine.hasLoadedExternalSubtitle(id: removed.id))
         XCTAssertTrue(engine.subtitleTracks.isEmpty)
         XCTAssertNil(engine.activeSubtitleTrackIndex)
@@ -166,11 +168,6 @@ final class SubtitleParsingOffMainTests: XCTestCase {
         let deadline = ContinuousClock.now.advanced(by: .seconds(5))
         while !condition(), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
         XCTAssertTrue(condition(), what)
-    }
-
-    /// Time for a released parse to end and come back to the main actor.
-    private func settle() async throws {
-        try await Task.sleep(for: .milliseconds(200))
     }
 
     private func texts(_ cues: [SubtitleCue]) -> [String] {
