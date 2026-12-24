@@ -719,6 +719,7 @@ extension TVItemDetailView {
             subtitle: pick.subtitle,
             fromBeginning: fromBeginning,
             resume: resume,
+            edition: PlaybackEditions.editionId(of: version, in: nextUp.detail?.versions ?? []),
             pressedAt: pressedAt
         )
     }
@@ -817,6 +818,7 @@ extension TVItemDetailView {
             subtitle: pick.subtitle,
             fromBeginning: fromBeginning,
             resume: resume,
+            edition: PlaybackEditions.editionId(of: version, in: versions ?? []),
             pressedAt: pressedAt
         )
     }
@@ -957,21 +959,12 @@ extension TVItemDetailView {
         // The viewer's press: this call, unless the caller took the stamp
         // earlier because it had to wait.
         let viewerStart = pressedAt ?? VividPlaybackHold.shared.viewerStamp()
-        if let fileId {
-            router.navigate(to: .playerWithFile(
-                contentId: contentId,
-                fileId: fileId,
-                audioTrackIndex: audio,
-                subtitleTrackIndex: subtitle,
-                startFromBeginning: fromBeginning,
-                resumePosition: resume
-            ), viewerStart: viewerStart)
-        } else {
-            router.navigate(
-                to: .player(contentId: contentId, startFromBeginning: fromBeginning, resumePosition: resume,
-                            edition: edition),
-                viewerStart: viewerStart)
-        }
+        router.navigate(
+            to: TVDetailPlaybackRules.playerRoute(
+                contentId: contentId, fileId: fileId, audio: audio, subtitle: subtitle,
+                fromBeginning: fromBeginning, resume: resume, edition: edition
+            ),
+            viewerStart: viewerStart)
     }
 }
 

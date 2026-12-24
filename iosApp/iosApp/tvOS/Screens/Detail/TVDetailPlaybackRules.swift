@@ -61,6 +61,18 @@ enum TVDetailPlaybackRules {
         pick.fileID ?? shown?.fileId
     }
 
+    /// The player page Play opens. A named file is played whatever `edition`
+    /// says. If it has gone by the time it starts, another file of that cut
+    /// takes its place, not the cut that was last played.
+    static func playerRoute(contentId: String, fileId: Int?, audio: Int?, subtitle: Int?, fromBeginning: Bool,
+                            resume: Double?, edition: String?) -> Route {
+        guard let fileId else {
+            return .player(contentId: contentId, startFromBeginning: fromBeginning, resumePosition: resume, edition: edition)
+        }
+        return .playerWithFile(contentId: contentId, fileId: fileId, audioTrackIndex: audio, subtitleTrackIndex: subtitle,
+                               startFromBeginning: fromBeginning, resumePosition: resume, edition: edition)
+    }
+
     /// An audio pick survives only as a valid track index of the version.
     static func sanitisedAudio(_ pick: Int?, version: FileVersion?) -> Int? {
         guard let pick, let version else { return nil }

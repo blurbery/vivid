@@ -502,6 +502,32 @@ final class EditionResumeTests: XCTestCase {
     // MARK: Pages
 
     #if os(tvOS)
+    /// A Theatrical file was picked, and a library update removed it while the
+    /// page was open. Extended has the saved place. Theatrical's other file
+    /// plays.
+    func testAPickedFileThatHasGoneKeepsItsCut() throws {
+        func offered(_ versions: String) throws -> [Int] {
+            let route = TVDetailPlaybackRules.playerRoute(contentId: "film", fileId: 2, audio: 1, subtitle: nil,
+                                                          fromBeginning: true, resume: nil, edition: "theatrical")
+            guard case .playerWithFile(_, let file, let audio, _, let fromBeginning, _, let edition) = route else {
+                XCTFail("a picked file is named")
+                return []
+            }
+            XCTAssertEqual(audio, 1)
+            XCTAssertTrue(fromBeginning)
+            var request = Bridge.StartRequest(contentId: "film", preferredFileId: file, startFromBeginning: fromBeginning)
+            request.edition = edition
+            let fresh = try watch("film", versions: versions, lastFile: 1)
+            return Bridge.offeredVersions(for: request, in: Bridge.editions(of: fresh, for: request)).map(\.fileId)
+        }
+        XCTAssertEqual(try offered(films.replacingOccurrences(of: #""fileId":2"#, with: #""fileId":9"#)), [9, 3])
+        XCTAssertEqual(try offered(films), [1, 2, 3], "still there, so it's found by name")
+        XCTAssertEqual(
+            TVDetailPlaybackRules.playerRoute(contentId: "e1", fileId: nil, audio: nil, subtitle: nil,
+                                              fromBeginning: false, resume: 60, edition: "extended"),
+            .player(contentId: "e1", startFromBeginning: false, resumePosition: 60, edition: "extended"))
+    }
+
     func testPlayStartsAnotherCutAtItsBeginning() throws {
         let memory = try store()
         func startsOver(_ detail: ItemDetail, pick: Int?) -> Bool {
