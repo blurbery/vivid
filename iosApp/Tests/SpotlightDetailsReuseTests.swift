@@ -66,6 +66,20 @@ final class SpotlightDetailsReuseTests: XCTestCase {
         XCTAssertEqual(outdated(from: [before], to: [after], saved: lasting), [])
     }
 
+    /// Only the photos are signed, so no artwork shows the slide is newer.
+    func testExpiredPhotosCountWithoutSignedArtworkToCompare() throws {
+        let before = try slide(1, signature: Self.lasting(5))
+        let after = try slide(1, signature: Self.lasting(72 * 60))
+        for saved in [try details(["film-1"], signature: "tag=unsigned", cast: Self.lasting(-1)),
+                      try details(["film-1"], signature: "tag=unsigned", crew: Self.lasting(-1))] {
+            XCTAssertEqual(outdated(from: [before], to: [after], saved: saved), ["film-1"])
+            XCTAssertEqual(outdated(from: [after], to: [after], saved: saved), ["film-1"])
+            XCTAssertEqual(TVHomeMetadataCache.usableDetails(saved, for: [after], now: Self.now).count, 0)
+        }
+        let lasting = try details(["film-1"], signature: "tag=unsigned", cast: Self.lasting(61))
+        XCTAssertEqual(outdated(from: [before], to: [after], saved: lasting), [])
+    }
+
     /// Reading again before a renewal would bring back the same links.
     func testDetailsAsNewAsTheSlideAreNeverReadAgain() throws {
         let slide = try slide(1, signature: Self.lasting(30))

@@ -590,7 +590,9 @@ final class TVHomeMetadataCache {
             let ids = detailContentIDs(for: slide.item)
             if item != slide.item, withoutSignatures(item) != withoutSignatures(slide.item) { return ids }
             return ids.filter { id in
-                saved(id).map { wasSigned($0, before: slide.item) && expires($0, by: now.addingTimeInterval(60 * 60)) } ?? false
+                saved(id).map {
+                    (item != slide.item || wasSigned($0, before: slide.item)) && expires($0, by: now.addingTimeInterval(60 * 60))
+                } ?? false
             }
         }
     }
@@ -612,21 +614,27 @@ final class TVHomeMetadataCache {
         return usable
     }
 
-    /// Whether the slide's artwork links were renewed after the details were read.
+    /// Whether the slide's artwork links were renewed after the details were
+    /// read. Details with no signed artwork to compare go by their photos.
     private static func wasSigned(_ detail: ItemDetail, before item: SectionItem) -> Bool {
-        [(detail.posterUrl, item.posterUrl), (detail.backdropUrl, item.backdropUrl), (detail.logoUrl, item.logoUrl)]
-            .contains { old, new in
-                guard let old = old.flatMap(SiloAPICompatibility.artworkExpiry),
-                      let new = new.flatMap(SiloAPICompatibility.artworkExpiry) else { return false }
-                return old < new
-            }
+        func expiry(_ link: String?) -> Date? { link.flatMap(SiloAPICompatibility.artworkExpiry) }
+        let slide = [item.posterUrl, item.backdropUrl, item.logoUrl].map(expiry)
+        let own = [detail.posterUrl, detail.backdropUrl, detail.logoUrl].map(expiry)
+        let pairs = zip(own, slide).compactMap { old, new in old.flatMap { old in new.map { (old, $0) } } }
+        if !pairs.isEmpty { return pairs.contains { $0.0 < $0.1 } }
+        guard let earliest = links(of: detail).compactMap(expiry).min(), let latest = slide.compactMap({ $0 }).max() else { return false }
+        return earliest < latest
     }
 
-    /// Whether a link the title page draws from these details stops working
-    /// by `date`. People's photos can expire on their own.
     private static func expires(_ detail: ItemDetail, by date: Date) -> Bool {
-        hasLink([detail.posterUrl, detail.backdropUrl, detail.logoUrl]
-            + (detail.cast ?? []).map(\.photoUrl) + (detail.crew ?? []).map(\.photoUrl), expiringBy: date)
+        hasLink(links(of: detail), expiringBy: date)
+    }
+
+    /// The links the title page draws from these details. People's photos
+    /// can expire on their own.
+    private static func links(of detail: ItemDetail) -> [String?] {
+        [detail.posterUrl, detail.backdropUrl, detail.logoUrl]
+            + (detail.cast ?? []).map(\.photoUrl) + (detail.crew ?? []).map(\.photoUrl)
     }
 
     private static func hasLink(_ links: [String?], expiringBy date: Date) -> Bool {
