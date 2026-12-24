@@ -160,7 +160,8 @@ struct DownloadsView: View {
                 DownloadScreens.StorageHeader(
                     usedBytes: manager.bytesOnDisk,
                     split: manager.storageSplit,
-                    activeCount: unfinished.count + manager.waitingDownloads.count
+                    activeCount: unfinished.count + manager.waitingDownloads.count,
+                    summary: DownloadScreens.summaryLine(manager.readySummary)
                 )
                 .padding(.top, 6)
                 if !isSelecting && !settings.keepsWatchedDownloads && manager.watchedBytesToClear > 0 {
@@ -183,7 +184,11 @@ struct DownloadsView: View {
                     }
                 }
                 if !failed.isEmpty {
-                    sectionLabel(String(localized: "Needs Attention"), count: failed.count)
+                    sectionLabel(
+                        String(localized: "Needs Attention"),
+                        count: failed.count,
+                        onRetryAll: failed.count > 1 && !isSelecting ? { manager.retryAllFailed() } : nil
+                    )
                     ForEach(failed) { record in
                         DownloadScreens.AttentionRow(
                             record: record,
@@ -294,13 +299,22 @@ struct DownloadsView: View {
     }
 
     /// A section label, already localised, shown in capitals with its count.
-    private func sectionLabel(_ title: String, count: Int) -> some View {
+    /// Needs Attention passes `onRetryAll` to show Retry All where In
+    /// Progress shows Cancel All.
+    private func sectionLabel(_ title: String, count: Int, onRetryAll: (() -> Void)? = nil) -> some View {
         HStack {
             Text(verbatim: title.uppercased())
                 .vividFont(size: 12.5, weight: .semibold)
                 .tracking(0.3)
                 .foregroundStyle(Color.vividSecondaryText)
             Spacer()
+            if let onRetryAll {
+                Button("Retry All", action: onRetryAll)
+                    .buttonStyle(.plain)
+                    .vividFont(size: 12.5, weight: .semibold)
+                    .foregroundStyle(Color.vividOnSurface)
+                    .padding(.trailing, 8)
+            }
             Text("\(count)")
                 .vividFont(size: 12.5)
                 .foregroundStyle(Color.vividOnSurface.opacity(0.38))

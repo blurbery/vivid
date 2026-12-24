@@ -598,6 +598,9 @@ extension DownloadScreens {
         let usedBytes: Int64
         let split: StorageSplit
         let activeCount: Int
+        /// What's ready to watch and what failed, already worded. Nil shows
+        /// no line.
+        let summary: String?
 
         /// Read once, when the header is first made.
         @State private var capacity = DeviceStorage.read().total
@@ -616,6 +619,14 @@ extension DownloadScreens {
                 headline
                     .vividFont(size: 14)
                     .foregroundStyle(Color.vividSecondaryText)
+                if let summary {
+                    // Steady-width digits, so a changing count doesn't
+                    // shift the rest of the line.
+                    Text(verbatim: summary)
+                        .vividFont(size: 12.5)
+                        .foregroundStyle(Color.vividSecondaryText)
+                        .monospacedDigit()
+                }
                 if activeCount > 0 {
                     inProgressLine
                         .vividFont(size: 12.5)
