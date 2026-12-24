@@ -258,6 +258,62 @@ final class HomeRowRulesTests: XCTestCase {
                        fresh[Self.rulesName])
     }
 
+    /// Vivid 1.0.2 kept every iCloud entry in its ledger but wrote only the
+    /// defaults it knew. After its update the list is in the ledger and
+    /// nowhere else, which must not read as the person removing it.
+    func testAListOnlyTheLedgerHoldsIsInstalledRatherThanDeleted() throws {
+        let sync = try SyncedDevice()
+        let list = try sync.list("smart:rule", at: 100)
+        for remote in [
+            [sync.rulesName: list], // iCloud still has the copy the ledger has
+            [sync.rulesName: try sync.list("smart:other", at: 200)], // changed elsewhere since
+            [:], // iCloud's copy is gone, so the ledger's is the only one
+        ] {
+            sync.reset(ledger: [sync.rulesName: list])
+            XCTAssertEqual(try sync.capture().entries[sync.rulesName], list, "Missing here isn't a deletion")
+            let uploaded = try sync.synchronize(with: remote)
+            let expected = Set([list, remote[sync.rulesName]].compactMap { $0 }.flatMap { (try? Self.ruleIDs($0)) ?? [] })
+            XCTAssertEqual(try Self.ruleIDs(XCTUnwrap(uploaded[sync.rulesName])), expected)
+            XCTAssertEqual(Set(sync.store().smartRows.map(\.id)), expected)
+            // Settled: another sync changes nothing.
+            XCTAssertEqual(try sync.synchronize(with: uploaded)[sync.rulesName], uploaded[sync.rulesName])
+        }
+    }
+
+    func testDeletingAProfileStillRemovesTheList() throws {
+        let sync = try SyncedDevice()
+        let list = try sync.list("smart:rule", at: 100)
+        let deletion = VividCloudPreference.homeDeletion(at: Date(timeIntervalSince1970: 200), writer: "tv")
+        // Deleted here, with iCloud still holding the list.
+        sync.reset(ledger: [sync.rulesName: deletion])
+        XCTAssertEqual(try sync.capture().entries[sync.rulesName], deletion)
+        XCTAssertEqual(try sync.synchronize(with: [sync.rulesName: list])[sync.rulesName], deletion)
+        XCTAssertNil(sync.rules)
+        // Deleted on another device, whether or not the list reached this one.
+        // An older device resets its layout and leaves the list in iCloud.
+        let byOlderDevice = try VividHomeScope.applyingResets(
+            to: [sync.layoutName: deletion, sync.rulesName: list], local: [sync.rulesName: list],
+            accounts: [sync.account], profiles: [:], servers: [:], writer: "phone")
+        for remote in [[sync.rulesName: deletion], byOlderDevice] {
+            for installed in [true, false] {
+                sync.reset(ledger: [sync.rulesName: list])
+                if installed { sync.rules = try Self.opened(list) }
+                let uploaded = try sync.synchronize(with: remote)
+                XCTAssertNotNil(uploaded[sync.rulesName])
+                XCTAssertNil(uploaded[sync.rulesName]?.value)
+                XCTAssertNil(sync.rules)
+            }
+        }
+        // The last row removed by hand: an empty list, which is not missing.
+        sync.reset(ledger: [sync.rulesName: list])
+        sync.rules = try Self.opened(list)
+        let store = sync.store()
+        let row = try XCTUnwrap(store.smartRows.first)
+        XCTAssertTrue(store.removeSmartRow(row, expectedKey: sync.key, revision: store.smartRevision(row.id)))
+        let uploaded = try sync.synchronize(with: [sync.rulesName: list])
+        XCTAssertEqual(try Self.ruleIDs(XCTUnwrap(uploaded[sync.rulesName])), [])
+    }
+
     // MARK: - Each server's rules
 
     func testEachServerIsAskedOnlyForRulesItRuns() throws {
@@ -411,6 +467,76 @@ final class HomeRowRulesTests: XCTestCase {
         }
     }
 
+    /// One device's sync over its own Keychain, with made-up IDs so nothing
+    /// the simulator has saved matches them.
+    @MainActor private final class SyncedDevice {
+        let account = TVSavedAccount(
+            id: "account-\(UUID().uuidString)", serverID: "emby-\(UUID().uuidString.lowercased())", userID: "1", username: "viewer",
+            profile: UserProfile(id: "profile", name: "Viewer", avatarEmoji: nil, hasPin: false, isChild: false),
+            requiresLogin: false)
+        let key: String, rulesKey: String, layoutName: String, rulesName: String
+        private let items = MemoryKeychain()
+        private var preferences: VividCloudPreferences
+
+        init() throws {
+            key = "tvos.homeSections.v2.\(account.serverID).profile"
+            rulesKey = HomeSectionPreferences.rulesKey(for: key)
+            layoutName = "defaults|" + key
+            rulesName = "defaults|" + rulesKey
+            preferences = VividCloudPreferences(keychain: items.keychain)
+        }
+
+        deinit {
+            for name in [key, rulesKey] { SharedDefaults.shared.removeObject(forKey: name) }
+        }
+
+        /// The app opening for the first time with this ledger and no list.
+        func reset(ledger: [String: VividCloudPreference]) {
+            for name in [key, rulesKey] { SharedDefaults.shared.removeObject(forKey: name) }
+            items.ledger = try? JSONEncoder().encode(ledger)
+            preferences = VividCloudPreferences(keychain: items.keychain)
+        }
+
+        var rules: Data? {
+            get { SharedDefaults.shared.data(forKey: rulesKey) }
+            set { newValue.map { SharedDefaults.shared.set($0, forKey: rulesKey) } }
+        }
+
+        func capture() throws -> VividCloudPreferencePolicy.Capture { try preferences.capture(accounts: [account]) }
+
+        /// The same steps as VividCloudAccountSync, returning what it uploads.
+        /// Refusing the ledger stops reconcile after it writes the defaults
+        /// and before it reloads the app's shared stores, which no test may
+        /// reach. The extra entry makes sure there is something to save.
+        func synchronize(with remote: [String: VividCloudPreference]) throws -> [String: VividCloudPreference] {
+            let captured = try preferences.capture(accounts: [account], baseline: capture())
+            var remote = remote
+            remote["setting|\(UUID().uuidString)"] = VividCloudPreference(value: Data([1]), modifiedAt: .distantPast, writer: "other")
+            items.refusesLedger = true
+            XCTAssertThrowsError(try preferences.reconcile(remote, accounts: [account], captured: captured))
+            items.refusesLedger = false
+            return try capture().entries.filter { $0.key == rulesName || $0.key == layoutName }
+        }
+
+        func store() -> HomeSectionPreferences {
+            let key = key
+            return HomeSectionPreferences(defaults: .shared, storageKey: { key })
+        }
+
+        /// A list with one row, as another device would have sent it.
+        func list(_ id: String, at time: Double) throws -> VividCloudPreference {
+            let device = try Device()
+            let store = device.store()
+            store.enforceVisibleRowLimit(in: device.server, provider: .emby)
+            XCTAssertNil(store.saveSmartRow(HomeRowRulesTests.row(id, score: 7), expectedKey: HomeRowRulesTests.key))
+            return try XCTUnwrap(device.ledger(at: time, writer: id)[HomeRowRulesTests.rulesName])
+        }
+    }
+
+    private static func ruleIDs(_ entry: VividCloudPreference) throws -> Set<String> {
+        Set((try json(opened(entry))["smartRows"] as? [[String: Any]] ?? []).compactMap { $0["id"] as? String })
+    }
+
     private static func row(_ id: String, score: Int? = nil) -> SmartHomeRow {
         var filters = CatalogFilterState()
         filters.genres = ["Horror"]
@@ -531,6 +657,36 @@ private enum EarlierVersion {
         sync.layout = HomeLayoutSync.Edit(after: sync.layout)
         layout.sync = sync
         return try HomeRowRulesTests.sorted(layout)
+    }
+}
+
+/// A Keychain in memory that can refuse to save sync's ledger.
+private final class MemoryKeychain {
+    private static let ledgerAccount = "vivid.cloud.preferences.ledger.v1"
+    private var items: [String: Data] = [:]
+    var refusesLedger = false
+
+    var ledger: Data? {
+        get { items[Self.ledgerAccount] }
+        set { items[Self.ledgerAccount] = newValue }
+    }
+
+    var keychain: SharedKeychain {
+        func account(_ query: [String: Any]) -> String { query[kSecAttrAccount as String] as? String ?? "" }
+        return SharedKeychain(
+            service: "home-row-rules-tests", accessGroup: "TEST.home-row-rules", usesUserIndependentKeychain: false,
+            allowsAppLocalFallback: false,
+            readItem: { query in
+                let item = self.items[account(query)]
+                return (item == nil ? errSecItemNotFound : errSecSuccess, item)
+            },
+            removeItem: { self.items.removeValue(forKey: account($0)) == nil ? errSecItemNotFound : errSecSuccess },
+            writeItem: { query in
+                if self.refusesLedger, account(query) == Self.ledgerAccount { return errSecInteractionNotAllowed }
+                self.items[account(query)] = query[kSecValueData as String] as? Data
+                return errSecSuccess
+            }
+        )
     }
 }
 

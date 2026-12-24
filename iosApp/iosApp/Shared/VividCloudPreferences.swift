@@ -1033,6 +1033,12 @@ final class VividCloudPreferences {
                 if entries[key] != observation { entries[key] = observation; changed = true }
                 continue
             }
+            // Vivid never clears the rows with rules: removing the last one
+            // still stores a list, and deleting a profile records that itself.
+            // So a missing list is one this device was never given, such as
+            // after 1.0.2, which kept every entry in its ledger and wrote only
+            // the ones it knew. `reconcile` installs it.
+            if value == nil, HomeLayoutSync.layoutName(forRules: key) != nil { continue }
             let observation = VividCloudPreferencePolicy.capturedDefault(
                 value, previous: entries[key], isHomeLayout: HomeLayoutSync.matches(key), bootstrap: !capturedOnce,
                 writer: VividCloudPreferencePolicy.newEntryWriter(key, entries: entries, writer: writer))
@@ -1146,8 +1152,9 @@ final class VividCloudPreferences {
         for (name, entry) in merged {
             if name.hasPrefix("defaults|"), keys.contains(String(name.dropFirst(9))) {
                 let key = String(name.dropFirst(9))
-                // Only a profile that arrived during this sync needs the read.
-                let newlyEligible = !captured.keys.contains(key)
+                // Only a profile that arrived during this sync needs the read,
+                // and the rows with rules, which `capture` can leave missing.
+                let newlyEligible = !captured.keys.contains(key) || HomeLayoutSync.layoutName(forRules: name) != nil
                 guard VividCloudPreferencePolicy.installsDefault(
                     entry, ledger: local[name], newlyEligible: newlyEligible,
                     stored: newlyEligible && local[name] == entry ? try encodedDefault(key) : nil
