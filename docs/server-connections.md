@@ -1415,6 +1415,7 @@ Each entry is confirmed from `not_found`, not the status code; an entry Vivid ca
 Unmatched entries are retried up to five times.
 An answer that arrives after the profile, account or sign-in has changed ends the check, even when it's a 404 or a failed lookup, so it never uses up a try or changes the watchlist baseline of another profile.
 When Silo fails to say whether it syncs Simkl only after such a change, the new profile's status and next check stay as they were.
+When two checks for one profile overlap while Silo is asked, only the first to get an answer runs, and a late answer to the other changes nothing.
 Entries Simkl files as another kind of title are reported.
 Watchlists sync with Simkl's Plan to Watch.
 Server titles are matched to Simkl IDs through the library by exact ID, or through Simkl's `/redirect` lookup for titles it lists under other IDs (at most 40 a check, and none after one fails; a title Simkl can't find is looked up again weekly, and a failed or deferred lookup on the next check, while a 429 or 412 answer pauses the whole check: a 429 there waits 5 minutes, since lookups don't use the daily allowance).
@@ -1471,6 +1472,7 @@ A batch already on its way finishes and is recorded even if the check is cancell
 A token refresh still running when the profile or server changes finishes and keeps the new pair for that profile, and only a sign-in removed meanwhile (Disconnect, or the saved account deleted) has the new grant revoked.
 As with Simkl, a late answer ends the check, including a 404 or seasons that can't be read, so it never uses up a try or changes the watchlist baseline of another profile.
 A late failure to say whether Silo syncs Trakt is ignored in the same way.
+So is a late answer to one of two overlapping checks.
 A watchlist pass that stops part-way runs again on the next check, as with Simkl.
 Watchlists sync with Trakt's watchlist through `POST /sync/watchlist` and `POST /sync/watchlist/remove`, sending only IDs.
 Server titles are matched to Trakt watchlist entries by exact TMDb, IMDb or TVDB ID and then remembered by Trakt ID; Trakt titles reach the server watchlist only after a title search with an exact ID match (20 a check, unmatched ones retried daily).
@@ -1504,6 +1506,7 @@ Jellyfin routes watchlist and watched writes through its own [native core](cores
 Simkl is covered by focused unit tests of its request shapes, response parsing and watchlist rules, and by `scripts/ci/check-simkl-sync.sh`, which runs the real client and sync store against a simulated Simkl and media server: sign-in, the first sync, completed watches, each watchlist rule, an untrustworthy removal list, a wrong and a genuine drop of most titles with and without the cache, token renewal and a revoked sign-in, watches finished after a sign-in ends, the daily limit and disconnecting, while checking the request rules above.
 That script also switches profile while a film, an episode's series, a watchlist title or a Simkl ID lookup is awaited, and checks that both profiles keep their waiting watches and nothing is sent.
 It switches profile while Silo is asked who syncs Simkl too, and checks that the late failure doesn't show for the other profile or put off its check.
+Both simulations also overlap two checks for one profile and answer the older one last.
 Live Simkl accounts haven't been tested: a code was requested with Vivid's client ID, but no sign-in was approved.
 Trakt is covered by focused unit tests (`TraktClientTests`) of the availability guard, the device-code and token answers, token refresh and rotation, per-scope Keychain storage, request bodies, response confirmation, error mapping and the watchlist rules.
 `scripts/ci/check-trakt-sync.sh` runs the real client and sync store against a simulated Trakt and media server, but only for wrong and genuine watchlist drops, with and without the cache, and for watches finished after a sign-in ends: signing in again to the same or another account, Disconnect, a lost reply and a Silo server taking over.

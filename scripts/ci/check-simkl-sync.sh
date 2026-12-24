@@ -55,6 +55,9 @@ enum MediaServerProvider { case silo, emby, jellyfin; static func forServerID(_ 
     /// Keeps the next check waiting, then fails it once released.
     var holdsRefresh = false
     var isHoldingRefresh = false
+    /// Keeps only the next check waiting, until it's told how to end.
+    var holdsOneRefresh = false
+    var oneRefreshFails: Bool?
     static func activeContext() async -> (scope: String, auth: CapturedOrdinaryRequestAuth)? {
         guard let account = VividCloudPreferences.matchingActiveAccount, let profile = account.profile?.id,
               let auth = await TokenStore.shared.captureOrdinaryRequestAuth(), auth.profileId == profile else { return nil }
@@ -68,6 +71,14 @@ enum MediaServerProvider { case silo, emby, jellyfin; static func forServerID(_ 
             isHoldingRefresh = true
             while holdsRefresh { try? await Task.sleep(for: .milliseconds(5)) }
             throw ServerTrackerFailure.unavailable
+        }
+        if holdsOneRefresh {
+            holdsOneRefresh = false
+            isHoldingRefresh = true
+            while oneRefreshFails == nil { try? await Task.sleep(for: .milliseconds(5)) }
+            defer { oneRefreshFails = nil }
+            if oneRefreshFails == true { throw ServerTrackerFailure.unavailable }
+            return
         }
         if failRefresh { throw ServerTrackerFailure.unavailable }
     }
@@ -1012,6 +1023,37 @@ final class FakeSimklProtocol: URLProtocol, @unchecked Sendable {
         await during("the last watchlist title is looked up", waiting: ["t-1"], watchlist: ["t-1", "t-2"],
                      isHeld: { server.isHoldingItem }, release: { server.heldItem = nil })
         await lateServerFailure()
+        await overlappingChecks()
+    }
+
+    /// Two checks for one profile start together, and the older one hears from
+    /// the server only after the newer one has finished.
+    private func overlappingChecks() async {
+        let trackers = SiloServerTrackers.shared
+        let server = HTTPClient.shared
+        for fails in [true, false] {
+            print("\nAn older \(name) check is answered after a newer one has finished, and \(fails ? "fails" : "may go on")")
+            clearCache()
+            connect(VividCloudPreferences.testScope)
+            save(checkpoint(attempts: 0), checkpointKey)
+            let store = open()
+            trackers.isHoldingRefresh = false
+            trackers.holdsOneRefresh = true
+            let older = Task { await store.sync(force: true) }
+            check(await waitUntil(20) { trackers.isHoldingRefresh }, "the older one waits")
+            await store.sync(force: true)
+            let status = store.localStatus
+            let attempt = saved(checkpointKey)["lastAttempt"] as? Double
+            let reads = server.pagesRead["/api/v1/watchlist"]
+            check(attempt != nil, "the newer one finishes")
+            trackers.oneRefreshFails = fails
+            await older.value
+            check(store.localStatus == status, "its status stays (\(store.localStatus))")
+            check(server.pagesRead["/api/v1/watchlist"] == reads && saved(checkpointKey)["lastAttempt"] as? Double == attempt,
+                  "and nothing is checked twice")
+            SharedKeychain.values = [:]
+            UserDefaults.standard.removeObject(forKey: checkpointKey)
+        }
     }
 
     /// The first profile's Silo server fails to say whether it syncs the

@@ -691,6 +691,7 @@ final class TraktSyncStore {
             guard now >= nextSync, now >= (state.backoffUntil ?? .distantPast) else { return }
         }
         let generation = revision
+        let lastAttempt = state.lastAttempt
         guard let auth = await TokenStore.shared.captureOrdinaryRequestAuth(),
               let profile = auth.profileId, auth.accessToken != nil,
               self.scope == scope, revision == generation, !isSyncing else { return }
@@ -705,14 +706,17 @@ final class TraktSyncStore {
             } catch is CancellationError {
                 return
             } catch {
-                // A late failure is about the profile that asked, too.
-                guard self.scope == scope, revision == generation else { return }
+                // A late failure is about the profile that asked, too, and
+                // says nothing once another check has got further.
+                guard self.scope == scope, revision == generation, !isSyncing,
+                      state.lastAttempt == lastAttempt else { return }
                 nextSync = Date().addingTimeInterval(120)
                 if force { localStatus = ServerTrackerFailure.unavailable.localizedDescription }
                 return
             }
         }
-        guard self.scope == scope, revision == generation, !isSyncing else { return }
+        guard self.scope == scope, revision == generation, !isSyncing,
+              state.lastAttempt == lastAttempt else { return }
         if isServerManaged {
             retireLocalConnection(scope: scope)
             return
