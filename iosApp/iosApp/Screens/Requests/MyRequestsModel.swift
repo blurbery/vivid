@@ -229,7 +229,7 @@ extension MediaRequest {
         RequestMediaResult(
             mediaType: mediaType, tmdbId: tmdbId, title: title, year: year, overview: overview,
             posterPath: posterPath, backdropPath: backdropPath, releaseDate: nil, voteAverage: nil,
-            availability: status == .completed && outcome == .active ? .available : .missing,
+            availability: shownStatus == .completed && outcome == .active ? .available : .missing,
             libraryContentId: libraryContentId,
             request: RequestRecordPatch.state(for: self)
         )

@@ -170,8 +170,8 @@ struct MyRequestsView: View {
 
     private func ribbon(for request: MediaRequest) -> RequestRibbonContent {
         RequestRibbonContent(
-            label: MyRequestStatus(status: request.status, outcome: request.outcome).label,
-            tint: RequestBadge.forRecord(status: request.status, outcome: request.outcome, reason: nil).tint
+            label: MyRequestStatus(status: request.shownStatus, outcome: request.outcome).label,
+            tint: RequestBadge.forRecord(status: request.shownStatus, outcome: request.outcome, reason: nil).tint
         )
     }
 

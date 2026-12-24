@@ -1306,7 +1306,7 @@ The paths below are relative to `/api/v2/watch-providers/{provider}`.
 
 - **Already connected.** The page shows Connected without asking for a key or sign-in.
   There's no Sync now, because Silo keeps its own schedule (about hourly, with manual syncs limited to one an hour) and passes watchlist changes made through it on to the tracker straight away.
-  The status line says "Last synced" with the newest of the connection's `last_inbound_sync_at`, `last_outbound_sync_at` and `last_watchlist_sync_at`, or that the last sync failed when `last_error` is set.
+  The status line says "Last synced" with the newest of the connection's `last_inbound_sync_at`, `last_progress_sync_at`, `last_outbound_sync_at`, `last_favorites_sync_at` and `last_watchlist_sync_at`, or that the last sync failed when `last_error` is set.
   Disconnect removes the connection for every app using that profile (`DELETE /connection`) and keeps the history and lists.
 - **Offered but not connected.** For a new connection, Vivid sends the MDBList key to Silo (`POST /auth/api-key`) or asks Silo for a Simkl or Trakt code (`POST /auth/device-code`) and checks for approval (`POST /auth/poll`).
   Silo keeps the key or sign-in for the profile.
@@ -1587,6 +1587,8 @@ The answer is kept in memory for five minutes for that account, profile and requ
 ### My Requests
 
 My Requests lists the requests the signed-in user has made, newest first, as the same poster cards Search's "Available to request" shows, each with its status: Pending, Approved, Available, Declined, Cancelled or Failed.
+Silo marks a request completed when its downloads finish, so Vivid also reads the request's `state`: one that is still `processing`, or only `partially_available`, stays Approved until the library has it, and `available` shows as Available.
+Older Silo servers and Seerr send no `state`, so the status alone decides there, as it does for a value Vivid doesn't know.
 It uses whichever request source `MediaRequestsSource` picks for the account, so it works the same with Silo's own requests and with Seerr, and the precedence above applies: Silo when its requests are usable, otherwise Seerr.
 It opens from the My Requests button on Search, shown where the request results go whenever the account has a request source, and from Settings → Requests, which shows a My Requests row in that case too, including for a Silo account with no Seerr connection.
 Choosing a card opens the title's request page.

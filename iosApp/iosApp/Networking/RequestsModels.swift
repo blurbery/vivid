@@ -61,6 +61,17 @@ enum RequestOutcome: String, Codable, Hashable, RequestWireEnum {
     case unknown
 }
 
+/// What a Silo v2 request's `state` adds to its status: whether the library
+/// has what was asked for. Its other values repeat the status and outcome, so
+/// they read as `unknown`. Older servers and Seerr send none.
+enum RequestLibraryState: String, Codable, Hashable, RequestWireEnum {
+    case processing
+    /// Some of the requested seasons' episodes are in, not all.
+    case partiallyAvailable = "partially_available"
+    case available
+    case unknown
+}
+
 enum RequestAvailability: String, Codable, Hashable, RequestWireEnum {
     case missing
     case available
@@ -221,6 +232,7 @@ struct MediaRequest: Codable, Identifiable, Hashable {
     let backdropPath: String?
     let status: RequestStatus
     let outcome: RequestOutcome
+    var state: RequestLibraryState? = nil
     let targets: [RequestTarget]?
     let libraryContentId: String?
     let lastError: String?
@@ -310,6 +322,17 @@ struct MyMediaRequestsPage {
 }
 
 extension MediaRequest {
+    /// The status to show. Silo calls a request completed once its downloads
+    /// finish, which can be before the library has the title or all of its
+    /// seasons. Until then it's still on its way.
+    var shownStatus: RequestStatus {
+        switch state {
+        case .available: .completed
+        case .processing, .partiallyAvailable: status == .completed ? .downloading : status
+        case .unknown, nil: status
+        }
+    }
+
     /// This request as cancelled just now, for a source (Seerr) that deletes
     /// a cancelled request instead of returning it.
     func cancelled(at date: Date = Date()) -> MediaRequest {

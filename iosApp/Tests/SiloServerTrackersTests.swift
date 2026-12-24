@@ -257,6 +257,36 @@ final class SiloServerTrackersTests: XCTestCase {
                        String(localized: "Your server syncs this for the profile."), "No sync yet")
     }
 
+    /// Silo dates resume points and favourites apart from history and the
+    /// watchlist, and a sync of any of them counts.
+    func testStatusCountsProgressAndFavouritesSyncs() async throws {
+        let http = await makeClient(serverID: "server-a")
+        TrackerWireStub.configure { request in
+            switch request.url!.path {
+            case "/api/v2/system/info": return (200, [:], #"{"api_major":2}"#)
+            case "/api/v2/watch-providers": return (200, [:], #"{"items":[{"key":"mdblist"},{"key":"simkl"},{"key":"trakt"}]}"#)
+            case "/api/v2/watch-providers/mdblist/connection":
+                return (200, [:], #"{"connected":true,"last_inbound_sync_at":"2026-12-20T01:00:00.000Z","last_progress_sync_at":"2026-12-21T01:50:00.000Z"}"#)
+            case "/api/v2/watch-providers/simkl/connection":
+                return (200, [:], #"{"connected":true,"last_favorites_sync_at":"2026-12-21T01:50:00.000Z","last_scrobble_error_at":"2026-12-21T01:59:00.000Z"}"#)
+            default:
+                return (200, [:], #"{"connected":true,"last_progress_sync_at":"2026-12-21T01:50:00.000Z","last_error":"rate limited"}"#)
+            }
+        }
+        let trackers = SiloServerTrackers(http: http)
+        try await trackers.refresh(scope: "scope", auth: try await capturedAuth())
+        let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-21T02:00:00Z"))
+        let formatter = RelativeDateTimeFormatter()
+        formatter.dateTimeStyle = .named
+        let when = formatter.localizedString(fromTimeInterval: -600)
+
+        XCTAssertEqual(trackers.status(.mdblist, scope: "scope", now: now), String(localized: "Last synced \(when)"))
+        XCTAssertEqual(trackers.status(.simkl, scope: "scope", now: now), String(localized: "Last synced \(when)"),
+                       "A scrobble error's date isn't a sync")
+        XCTAssertEqual(trackers.status(.trakt, scope: "scope", now: now),
+                       String(localized: "Your server couldn’t finish its last sync. It will try again."))
+    }
+
     func testConnectingOnTheServerSetsVividsSyncChoices() async throws {
         let http = await makeClient(serverID: "server-a")
         TrackerWireStub.configure { request in
