@@ -149,7 +149,8 @@ struct MobileMoviePage: View {
             chosenAudioIndex: session.movieSelection(detail).audio,
             onChooseVersion: { session.chooseMovieVersion($0, detail: detail) },
             onChooseAudio: { session.chooseMovieAudio($0, detail: detail) },
-            onChooseEdition: { session.chooseMovieEdition($0, detail: detail) }
+            onChooseEdition: { session.chooseMovieEdition($0, detail: detail) },
+            isDownloaded: { session.hasCopy(of: $0, contentId: detail.contentId, versions: detail.versions) }
         )
     }
 

@@ -127,7 +127,10 @@ struct MobileSeasonPage: View {
                 chosenAudioIndex: session.episodeSelection(nextUpEpisode, isSeries: false)?.audio,
                 onChooseVersion: { session.chooseNextUpVersion($0) },
                 onChooseAudio: { session.chooseNextUpAudio($0) },
-                onChooseEdition: { session.chooseNextUpEdition($0) }
+                onChooseEdition: { session.chooseNextUpEdition($0) },
+                isDownloaded: {
+                    session.hasCopy(of: $0, contentId: session.nextUpDetail?.contentId, versions: session.nextUpDetail?.versions)
+                }
             )
         }
     }

@@ -20,6 +20,8 @@ struct MobilePlaybackSelectors: View {
     let onChooseAudio: (Int?) -> Void
     /// Takes the cut's ID. The page keeps the cut and leaves the file to Auto.
     let onChooseEdition: (String) -> Void
+    /// Whether this device has a copy of the cut that can play.
+    let isDownloaded: (PlaybackEditions.Edition) -> Bool
 
     @State private var showsSubtitles = false
     @Environment(\.phoneDetailUsesTVStyle) private var usesTVStyle
@@ -310,24 +312,11 @@ extension MobilePlaybackSelectors {
         .accessibilityValue(Text(verbatim: combined ? "\(Kind.version.title), \(summary)" : ""))
     }
 
-    /// Every cut with its running time, the current one ticked.
     fileprivate func editionItems(version: FileVersion) -> some View {
-        let current = currentEdition(of: version)
-        return Section {
-            ForEach(editions) { edition in
-                Toggle(isOn: Binding(
-                    get: { edition.id == current?.id },
-                    set: { isOn in if isOn { onChooseEdition(edition.id) } }
-                )) {
-                    Text(verbatim: edition.label)
-                    if let runtime = MobileEditionTiles.runtime(of: edition) {
-                        Text(verbatim: runtime)
-                    }
-                }
-            }
-        } header: {
-            Text("Edition")
-        }
+        MobileEditionRows(
+            editions: editions, currentId: currentEdition(of: version)?.id,
+            isDownloaded: isDownloaded, onChoose: onChooseEdition
+        )
     }
 
     /// Auto and one cut's files. Other cuts' files aren't offered here.
@@ -361,6 +350,34 @@ extension MobilePlaybackSelectors {
     }
 }
 
+/// Every cut with its running time, "Downloaded" when a copy is on this
+/// device, and the current one ticked. A view of its own, so a download's
+/// progress redraws these rows and not the tiles.
+private struct MobileEditionRows: View {
+    let editions: [PlaybackEditions.Edition]
+    let currentId: String?
+    let isDownloaded: (PlaybackEditions.Edition) -> Bool
+    let onChoose: (String) -> Void
+
+    var body: some View {
+        Section {
+            ForEach(editions) { edition in
+                Toggle(isOn: Binding(
+                    get: { edition.id == currentId },
+                    set: { isOn in if isOn { onChoose(edition.id) } }
+                )) {
+                    Text(verbatim: edition.label)
+                    if let detail = MobileEditionTiles.detail(of: edition, isDownloaded: isDownloaded(edition)) {
+                        Text(verbatim: detail)
+                    }
+                }
+            }
+        } header: {
+            Text("Edition")
+        }
+    }
+}
+
 /// Sizes and text shared by the tiles of a title with more than one edition.
 enum MobileEditionTiles {
     static let spacing: CGFloat = 6
@@ -374,6 +391,12 @@ enum MobileEditionTiles {
         let value = VividTextStyle(size: 12, weight: .semibold)
         let growth = value.scaledSize(for: dynamicTypeSize) / value.size - 1
         return (100 * (1 + growth / 2)).rounded()
+    }
+
+    /// The line under a cut's name in the menu: "3h 48m · Downloaded".
+    static func detail(of edition: PlaybackEditions.Edition, isDownloaded: Bool) -> String? {
+        let parts = [runtime(of: edition), isDownloaded ? String(localized: "Downloaded") : nil].compactMap { $0 }
+        return parts.isEmpty ? nil : DetailPlaybackFormatting.joined(parts)
     }
 
     /// A cut's running time, from the first of its files that has one.

@@ -909,6 +909,7 @@ Where the row gives each of four tiles at least 100 points, as both of the Duo's
 That least width grows by half as much as the text does, so with larger text the Duo's outer screen changes to the shared tile while its inner screen keeps four.
 Elsewhere, as on other iPhones, the first tile holds both: the edition's name in bold where the other tiles have their icon, over the version's short label.
 Its menu lists the editions, each with its running time and a tick on the current one, then Version as a submenu.
+On iPhone and iPad the menu also says Downloaded after the running time of an edition with a playable copy on the device, as in "3h 48m · Downloaded"; a copy whose edition can't be told marks none.
 Either way Version lists Auto and only the chosen edition's files, and choosing an edition plays the file Auto picks inside it.
 An edition's name stays on one line, up to 15% smaller if that makes it fit; a longer one takes two lines, up to a quarter smaller, and only then is cut short.
 The three or four tiles always share one height, so a two-line name makes the whole row taller.

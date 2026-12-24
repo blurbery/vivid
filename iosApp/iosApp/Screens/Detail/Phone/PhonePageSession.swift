@@ -663,6 +663,13 @@ final class MobileDetailSession {
         )
     }
 
+    /// Whether this device has a copy of the cut that can play, for its mark
+    /// in the Edition menu. One whose cut can't be told marks none.
+    func hasCopy(of edition: PlaybackEditions.Edition, contentId: String?, versions: [FileVersion]?) -> Bool {
+        guard let contentId, let file = edition.versions.first else { return false }
+        return copies.copy(of: contentId, wanted: WantedVersion(fileId: file.fileId, versions: versions ?? [])) != nil
+    }
+
     /// Plays a downloaded copy directly when the server can't be reached,
     /// asks when it can, and otherwise streams. A copy of another cut than
     /// `wanted` isn't used. `viewerStart` is as in `stream`. The answer to
