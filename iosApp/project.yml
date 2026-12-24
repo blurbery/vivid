@@ -349,10 +349,10 @@ targets:
       - path: Tests/DetailLoadTests.swift
       - path: Tests/SeriesPageAfterPlaybackTests.swift
       - path: Tests/SearchPageModelTests.swift
-      - path: Tests/MetadataRequestPoolTests.swift
-      - path: Tests/HomeSeriesBackdropsTests.swift
       # Trying again after a season list, a season or a later page fails.
       - path: Tests/PageLoadRetryTests.swift
+      - path: Tests/MetadataRequestPoolTests.swift
+      - path: Tests/HomeSeriesBackdropsTests.swift
       - path: Tests/TVSavedAccountStoreTests.swift
       - path: Tests/AppRootFirstRouteTests.swift
       # Silo's direct connections: requests, eligibility and the connection.
