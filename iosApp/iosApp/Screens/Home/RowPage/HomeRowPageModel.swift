@@ -289,7 +289,8 @@ final class HomeRowPageModel {
     /// request failed, was dropped, or waits behind another one.
     @discardableResult
     func refresh() async -> Bool {
-        reloadThrough = nil
+        // A cancelled call does nothing, so Try Again still covers every page.
+        if !Task.isCancelled { reloadThrough = nil }
         return await run(replacing: true)
     }
 
