@@ -70,7 +70,8 @@ The fixed timer during credits or after the end stops even if a call begins and 
 Ending the hold or finding the next episode late cannot restart the postroll timer.
 The viewer can turn autoplay back on after the hold, choose Play Now or return with Keep Watching.
 When the next episode can't be started, Next Up says so and shows Try Again in Play Now's place, and Play/Pause on the Siri Remote does the same.
-Try Again starts that episode as the viewer's own pick, from the episode's own saved place, and with no countdown before it.
+Try Again starts that episode as the viewer's own pick, with no countdown before it.
+It plays from the episode's own saved place, except that a shuffled episode and a download already watched on this device start from the beginning, as they do with Play Now.
 If it fails again, the player shows Unable to Play with Retry, as for any title the viewer picked.
 A shuffle offers the episode after the failed one with Play Now instead, unless it was the last, and a queued title that fails goes to Retry with its place in the queue kept.
 Vivid prepares the next streamed episode in advance for normal series playback and Shuffle.
