@@ -867,6 +867,9 @@ class PlayerViewModel {
     /// The series, or the title outside one, the pick was made on. A picked
     /// description or commentary isn't carried anywhere else.
     @ObservationIgnored private(set) var viewingAudioSource: String?
+    /// The series, or the title outside one, that opened last in this
+    /// viewing, so the subtitle delay goes no further than it.
+    @ObservationIgnored var subtitleDelaySource: String?
     /// A detail-page audio pick whose language is read once its file is
     /// known, at the start of the load.
     var viewingAudioSeedOrdinal: Int?

@@ -496,7 +496,7 @@ The viewer's choices come back through the same steps a reopen uses.
   A reset keeps stored subtitles Silo announced after the plan opened, including a finished translation.
   If a translation finishes while the new engine opens, the 20-second timeout waits for both the selection to return and the stored subtitle fetch to finish before it can remove an empty live track.
   Vivid resolves their paths again with the current API credentials and keeps the current OpenSubtitles offset, even during an adjustment.
-- Subtitle style and delay, Audio Delay, Volume Boost and its level, Enhanced Dialogue and Night Mode are read from Settings by every load, and the player applies the subtitle style and delay again once the load has opened.
+- Subtitle style, Audio Delay, Volume Boost and its level, Enhanced Dialogue and Night Mode are read from Settings by every load, with [this viewing's subtitle delay](../playback/README.md#iphone-and-ipad-controls), and the player applies the subtitle style and delay again once the load has opened.
 - Speed, including a Prism group's speed, volume, mute and the picture's aspect are applied again to the new engine.
 - A fresh Silo session carries the current quality choice, while a reopen keeps the same stream.
 

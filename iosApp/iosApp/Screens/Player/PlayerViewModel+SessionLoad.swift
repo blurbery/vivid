@@ -42,6 +42,7 @@ extension PlayerViewModel {
             // title is announced to a Prism group.
             VividPlaybackHold.shared.acceptViewerStart(startOrigin)
             seriesProfileID = TVSavedAccountStore.shared.activeID
+            clearSubtitleDelay()
             viewingAudioSeedOrdinal = transfer.audioTrackIndex
             let request = LoadRequest(
                 contentId: contentId, preferredFileId: transfer.fileId,
@@ -83,6 +84,7 @@ extension PlayerViewModel {
         shuffleQueue = EpisodeShuffleHandoff.shared.take(for: contentId)
         seriesProfileID = TVSavedAccountStore.shared.activeID
         viewingSubtitlePrefs = nil
+        clearSubtitleDelay()
         viewingAudioLanguage = nil
         viewingAudioSeedOrdinal = preferredAudioTrackIndex
         // With Cinema Intros on, a movie's first load waits for the server's
@@ -659,6 +661,7 @@ extension PlayerViewModel {
         title = prepared.displayTitle
         metadata = prepared.playerMetadata()
         currentWatchDetail = prepared.watchDetail
+        carrySubtitleDelay(to: prepared.watchDetail)
         currentSelectedVersion = prepared.selectedVersion
         activePreparedProtocolV3 = prepared.protocolV3
         // A Prism group never shares an intro: a session that arrives during

@@ -397,7 +397,6 @@ private extension SettingsContractManifestTests {
                         stored: "rotateFreely" as NSString),
             PlayerProbe("V8", "player.audioDelayMs", \.audioDelayMs, default: 0, change: VividAudioDelay.snapped(100),
                         stored: VividAudioDelay.snapped(100) as NSNumber),
-            PlayerProbe("V9", "player.subtitleSyncMs", \.subtitleSyncMs, default: 0, change: 250, stored: 250 as NSNumber),
         ]
     }
 
@@ -948,7 +947,9 @@ enum FrozenSettings {
         .init("V8", "Audio Delay", .both, scope: "P", default: "0",
               keys: [("player.audioDelayMs", "Screens/Player/PlayerSettings.swift")],
               touch: ["settings.setAudioDelayMs(0)"], appleTV: ["HUDPickerOptions.delayLabel(settings.audioDelayMs)"], home: .elsewhere),
-        .init("V9", "Subtitle Delay", .both, scope: "P", default: "0",
+        // Kept for the viewing only since December 2026, which blurbery
+        // approved. The key stays declared, for what earlier versions saved.
+        .init("V9", "Subtitle Delay", .both, scope: "Session", default: "0",
               keys: [("player.subtitleSyncMs", "Screens/Player/PlayerSettings.swift")],
               touch: [#"Text("Subtitle Delay")"#], appleTV: [#"title: "Subtitle Delay""#], home: .elsewhere),
         .init("V10", "Audio and subtitle tracks", .both, scope: "Session", default: "resolved tracks",

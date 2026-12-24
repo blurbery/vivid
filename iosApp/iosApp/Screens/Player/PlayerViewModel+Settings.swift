@@ -173,6 +173,24 @@ extension PlayerViewModel {
         applySubtitleAppearanceToPlayer()
     }
 
+    /// Something was opened from outside the player: its subtitles start
+    /// with no delay.
+    func clearSubtitleDelay() {
+        subtitleDelaySource = nil
+        settings.setSubtitleSyncMs(0)
+    }
+
+    /// Called as each load learns what it opens. The delay stays for the same
+    /// title (a reload, a retry, another version) and for another episode of
+    /// its series, and goes back to 0 for a different film or series,
+    /// whether the queue, a Prism group or the end of the cinema intros
+    /// brought it.
+    func carrySubtitleDelay(to detail: WatchDetail) {
+        let source = Self.viewingAudioSource(detail)
+        if let subtitleDelaySource, subtitleDelaySource != source { settings.setSubtitleSyncMs(0) }
+        subtitleDelaySource = source
+    }
+
     // MARK: - Subtitle appearance
 
     @MainActor

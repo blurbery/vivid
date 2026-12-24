@@ -170,7 +170,11 @@ Choosing a track still closes the popover; changing a setting doesn't, and the c
 The iPhone Duo's deck uses the same popover.
 With OpenSubtitles connected in Plugins, the subtitle picker also offers manual title/language search and temporary subtitle downloads.
 While a subtitle is on, the Subtitles popover starts with a Subtitle Delay stepper that moves it in 100 ms steps, up to 10 seconds either way, the same delay Apple TV's Subtitle delay sets.
-The delay is saved for the device and profile, and an OpenSubtitles file keeps its own remembered offset instead, as described in [OpenSubtitles](../plugins.md).
+The delay stays for the title you're watching and the next episodes of its series in the same viewing (autoplay, Play Now, Shuffle and the queue), then goes back to 0 for the next thing you open, even the same title again.
+Retry, a quality change, another version, AirPlay and a restart of the device's media services keep it.
+A queued title or a Prism group's title from another film or series starts at 0, and so does a film after its cinema intros.
+Vivid doesn't save the delay: a value saved by an earlier version stays on the device unread, and Reset Playback Settings on iPhone and iPad clears it.
+An OpenSubtitles file keeps its own remembered offset instead, as described in [OpenSubtitles](../plugins.md).
 On a Silo server with subtitle translation turned on, the Subtitles popover also has Translate Subtitles under Find on OpenSubtitles.
 It opens a sheet with the language (Translate to, which starts as the Subtitles language setting, or Vivid's language) and the text tracks that can be translated; tapping a track starts the translation and closes the sheet and the popover.
 The translated track appears as its own ticked row, named by its language, with "Translating… 42%" under the name until the server finishes, and a notice says that lines near where you're watching appear first.
@@ -269,6 +273,7 @@ If a request expires or the edition is unavailable, keep watching on the origina
 The devices need a connection to iCloud and the server, which must allow both streams during the switch.
 Downloads, local-only or secondary subtitles, Picture in Picture, AirPlay video, Prism sessions, time-limited Choose for me picks and queues do not transfer.
 After a successful transfer, Next Up uses the receiving device’s own queue.
+Subtitle Delay starts at 0 there.
 
 ## Cinema intros
 

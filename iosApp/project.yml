@@ -280,6 +280,7 @@ targets:
       - path: Tests/PlayerPolishFixture.swift
       - path: Tests/PlaybackQueueTests.swift
       - path: Tests/PlayerPlaybackQueueTests.swift
+      - path: Tests/SubtitleDelayPerTitleTests.swift
       - path: Tests/QueueSubtitleTests.swift
       - path: Tests/SleepTimerTests.swift
       # Cinema intros: the lookup on Emby and Jellyfin, and the player's
