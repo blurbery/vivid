@@ -85,7 +85,10 @@ extension PlayerViewModel {
         // ends one.
         shuffleQueue = EpisodeShuffleHandoff.shared.take(for: contentId)
         seriesProfileID = viewingProfile()
-        if let shuffleQueue { request.edition = seriesEdition(shuffleQueue.seriesId) }
+        if let shuffleQueue {
+            request.edition = seriesEdition(shuffleQueue.seriesId)
+            request.isShuffled = startFromBeginning
+        }
         viewingSubtitlePrefs = nil
         clearSubtitleDelay()
         viewingAudioLanguage = nil
@@ -691,8 +694,11 @@ extension PlayerViewModel {
         currentSelectedVersion = prepared.selectedVersion
         let opened = PlaybackEditions.editionId(of: prepared.selectedVersion, in: prepared.watchDetail.versions)
         // The server could only play another cut. A Retry of it mustn't use
-        // the position this start had for the one asked for.
-        if let asked = request.edition, let opened, asked != opened { lastLoadRequest?.startIntent = nil }
+        // the position this start had for the one asked for. A shuffled
+        // episode has none, and starts from the beginning again.
+        if let asked = request.edition, let opened, asked != opened {
+            lastLoadRequest?.startIntent = request.isShuffled ? .init(startFromBeginning: true) : nil
+        }
         lastLoadRequest?.edition = opened
         activePreparedProtocolV3 = prepared.protocolV3
         // A Prism group never shares an intro: a session that arrives during
@@ -792,6 +798,7 @@ extension PlayerViewModel {
             preferredProtocolV3SubtitleIndex: -1,
             initialSubtitlePreferences: nil,
             startFromBeginning: request.startFromBeginning,
+            isShuffled: request.isShuffled,
             resumePosition: resumePosition,
             cardPosition: request.cardPosition,
             allowNearEndResume: allowNearEndResume,

@@ -514,6 +514,7 @@ A start from Home, Siri or a link plays the edition in progress.
 Next Up and Shuffle play the series' edition, and a queued title keeps the edition its page showed.
 A quality change during playback stays in the edition that's playing.
 If Silo answers a start with a file of another edition, Vivid ends that session and asks for the edition's other files, then plays the other edition from its own place, or from the beginning.
+A shuffled episode always plays it from the beginning.
 A quality or track change answered that way is refused and playback carries on; a recovery ends at Retry.
 
 Every server keeps one saved position for a title, and it belongs to the edition it was made on.

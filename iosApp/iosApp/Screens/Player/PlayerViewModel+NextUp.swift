@@ -933,6 +933,7 @@ extension PlayerViewModel {
             carryQualityToNextItem(&request)
             // The series' cut, even over the one this episode was left on.
             request.edition = seriesEdition(nextUpEpisode?.seriesId ?? currentWatchDetail?.seriesId)
+            request.isShuffled = shuffleQueue != nil
         }
         return request
     }

@@ -104,6 +104,7 @@ final class NextEpisodeTryAgainTests: XCTestCase {
         let start = try XCTUnwrap(pressed(model))
         XCTAssertEqual(start.request.contentId, "fixture-episode-3")
         XCTAssertTrue(start.request.startFromBeginning, "Shuffled episodes play from the start")
+        XCTAssertTrue(start.request.isShuffled)
     }
 
     func testAQueuedTitleThatFailsStillEndsAtRetry() async throws {
