@@ -168,7 +168,9 @@ class ItemDetailViewModel {
     var isEpisodePageConfirmed = false
     /// The last read of the season list failed.
     var seasonListFailed = false
-    /// The season whose last read failed with no episodes kept to show.
+    /// The season whose last read failed with no episodes kept to show. A
+    /// later read that is cancelled leaves it; one that answers, or another
+    /// season, clears it.
     var failedSeasonNumber: Int?
     var isFavorite = false
     var inWatchlist = false

@@ -18,6 +18,9 @@ struct TVEpisodeRail: View {
     private let cardWidth: CGFloat
     private let cardSpacing: CGFloat
     private let anchorsFocusedCard: Bool
+    /// Set when the rail takes the place of a focused Load Season button:
+    /// its first card then takes the focus, once.
+    @Binding private var claimsFocus: Bool
 
     /// Episode stills are 400 by 225 points, the size of the series page's
     /// episode shelf.
@@ -41,8 +44,10 @@ struct TVEpisodeRail: View {
         prefersCurrentContentFocus: Bool = false,
         cardWidth: CGFloat = TVEpisodeRail.defaultCardWidth,
         cardSpacing: CGFloat = 54,
-        anchorsFocusedCard: Bool = false
+        anchorsFocusedCard: Bool = false,
+        claimsFocus: Binding<Bool> = .constant(false)
     ) {
+        _claimsFocus = claimsFocus
         self.episodes = episodes
         self.onSelect = onSelect
         self.spoilerSeasons = spoilerSeasons
@@ -95,6 +100,11 @@ struct TVEpisodeRail: View {
                 onFocusedEpisodeChange?(newValue)
             }
             .onAppear {
+                if claimsFocus {
+                    claimsFocus = false
+                    focusedId = episodes.first?.contentId
+                    return
+                }
                 guard let currentContentId else { return }
                 let anchor: UnitPoint = anchorsFocusedCard ? .leading : .center
                 DispatchQueue.main.async {
@@ -124,6 +134,40 @@ struct TVEpisodeRail: View {
             onSetWatched: onSetWatched.map { action in { played in await action(id, played) } },
             onSetFavorite: onSetFavorite.map { action in { favorite in await action(id, favorite) } }
         )
+    }
+}
+
+/// Asks again for a season whose episodes couldn't be read, on the separate
+/// season and episode pages. It stays while they load, so focus stays with
+/// it, and `hadFocus` tells the rail that replaces it to take that focus.
+struct TVLoadSeasonButton: View {
+    let viewModel: ItemDetailViewModel
+    let seasonNumber: Int
+    @Binding var hadFocus: Bool
+
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        Button {
+            Task {
+                await viewModel.retryEpisodes()
+                // An empty season has no rail to take the focus.
+                if viewModel.episodes.isEmpty, viewModel.missingSeasonNumber == nil { hadFocus = false }
+            }
+        } label: {
+            Text("Load Season \(String(seasonNumber))")
+        }
+        .focused($isFocused)
+        .frame(width: TVEpisodeRail.defaultCardWidth, height: TVEpisodeRail.defaultCardHeight)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .focusSection()
+        .onChange(of: isFocused) { _, focused in
+            if focused {
+                hadFocus = true
+            } else if viewModel.episodes.isEmpty {
+                hadFocus = false
+            }
+        }
     }
 }
 

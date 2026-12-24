@@ -448,6 +448,7 @@ An explicitly requested episode waits for its card instead of falling back to th
 A Load Season button keeps focus while its season loads, then hands it to the season's first episode, which takes its place in the row; an empty season hands it to the season selector.
 When the season list fails, Try Again stands in the selector's place, keeps focus while the list loads and hands it to the selector.
 Focus only moves if it was still on the button when the episodes or seasons arrived.
+The separate season and episode pages' Load Season button hands focus to the rail's first card in the same way; an empty season has none, so tvOS chooses where focus goes.
 Once either button has had focus, Play no longer claims focus when its episode arrives, so the page stays on the shelf.
 These hand-overs haven't been checked on the simulator or a device yet.
 

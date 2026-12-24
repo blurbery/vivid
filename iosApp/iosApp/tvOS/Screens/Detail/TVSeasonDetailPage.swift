@@ -20,6 +20,9 @@ struct TVSeasonDetailPage: View {
     @FocusState private var heroFocus: TVDetailHeroFocus?
     @Namespace private var scope
     @State private var seasonRowFocused = false
+    @State private var loadSeasonHadFocus = false
+    /// Play no longer claims focus once Load Season has had it.
+    @State private var releasesPlayClaim = false
 
     private static let sectionSpacing: CGFloat = 28
 
@@ -153,7 +156,8 @@ struct TVSeasonDetailPage: View {
                 claimKey: TVDetailFocusClaimKey(
                     pageKey: detail.contentId,
                     seasonKey: viewModel.selectedSeason?.contentId,
-                    requiresSeasonKey: true
+                    requiresSeasonKey: true,
+                    isReleased: releasesPlayClaim
                 )
             ) {
                 moreMenu
@@ -202,7 +206,12 @@ struct TVSeasonDetailPage: View {
                     onFocusChange: { seasonRowFocused = $0 }
                 )
             }
-            if viewModel.isLoadingEpisodes {
+            if let missing = viewModel.missingSeasonNumber {
+                TVLoadSeasonButton(viewModel: viewModel, seasonNumber: missing, hadFocus: $loadSeasonHadFocus)
+                    .onChange(of: loadSeasonHadFocus) { _, focused in
+                        if focused { releasesPlayClaim = true }
+                    }
+            } else if viewModel.isLoadingEpisodes {
                 ProgressView()
                     .tint(Color.vividOnSurface)
                     .padding()
@@ -220,7 +229,8 @@ struct TVSeasonDetailPage: View {
                     onSetFavorite: actions.setEpisodeFavorite,
                     currentContentId: nextUpEpisode?.contentId,
                     currentContentIsFavorite: nextUpEpisode.flatMap { viewModel.episodeFavoriteStates[$0.contentId] } ?? false,
-                    favoriteStates: viewModel.episodeFavoriteStates
+                    favoriteStates: viewModel.episodeFavoriteStates,
+                    claimsFocus: $loadSeasonHadFocus
                 )
             }
         }

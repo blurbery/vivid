@@ -732,6 +732,7 @@ While that button has focus the header shows the season it would load, without s
 A season whose episodes failed to load counts as missing and keeps the button; one the server says is empty doesn't.
 If the season list itself fails and none is kept, one Try Again stands where the season selector goes and asks for it again.
 Pressing either button again while it loads does nothing more, and a season chosen meanwhile wins.
+The separate season and episode pages show the same Load Season button in place of their episode rail when its episodes couldn't be read.
 Native `.card` buttons provide episode artwork focus; cards include the episode's number, title, summary and date, with watched/resume and context actions retained.
 Under each 400 by 225 still, the caption is set like Home's Continue Watching captions.
 The first line is the episode number and name together, as in “3 · The Long Way Home”, in the 24-point card title style on one line, with the number in the Secondary level and the name brightening with focus.

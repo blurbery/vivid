@@ -56,6 +56,7 @@ extension ItemDetailViewModel {
 
         if !forceRefresh, let page = episodesBySeason[season.seasonNumber] {
             episodeTurn += 1
+            if failedSeasonNumber != nil { failedSeasonNumber = nil }
             episodes = page
             shownSeasonNumber = season.seasonNumber
             isLoadingEpisodes = false
@@ -80,7 +81,7 @@ extension ItemDetailViewModel {
         #endif
         episodeTurn += 1
         let turn = episodeTurn
-        if failedSeasonNumber != nil { failedSeasonNumber = nil }
+        if let failedSeasonNumber, failedSeasonNumber != seasonNumber { self.failedSeasonNumber = nil }
 
         var found = episodesBySeason[seasonNumber]
         #if os(tvOS)
@@ -109,6 +110,7 @@ extension ItemDetailViewModel {
         do {
             let response = try await requestEpisodes(seriesId: seriesId, seasonNumber: seasonNumber, pooled: pooled)
             guard turn == episodeTurn else { return }
+            if failedSeasonNumber != nil { failedSeasonNumber = nil }
             let page = keepPage(response, seriesId: seriesId, seasonNumber: seasonNumber, startedAt: startedAt)
             #if os(tvOS)
             isFresh = true
@@ -207,8 +209,16 @@ extension ItemDetailViewModel {
     /// and while kept or cached episodes are on screen.
     var couldNotLoadEpisodes: Bool {
         guard !isLoadingEpisodes, episodes.isEmpty else { return false }
-        guard let number = selectedSeason?.seasonNumber ?? detail?.seasonNumber else { return seasonListFailed }
-        return episodesBySeason[number] == nil && (failedSeasonNumber == number || seasonListFailed)
+        guard (selectedSeason?.seasonNumber ?? detail?.seasonNumber) != nil else { return seasonListFailed }
+        return missingSeasonNumber != nil
+    }
+
+    /// The selected season when its episodes couldn't be read, and still
+    /// while they're asked for again, so Apple TV's button keeps its focus.
+    var missingSeasonNumber: Int? {
+        guard episodes.isEmpty, let number = selectedSeason?.seasonNumber ?? detail?.seasonNumber,
+              episodesBySeason[number] == nil, failedSeasonNumber == number || seasonListFailed else { return nil }
+        return number
     }
 
     /// Asks again for what `couldNotLoadEpisodes` is missing. Does nothing
@@ -216,9 +226,11 @@ extension ItemDetailViewModel {
     /// wins, as with any load.
     func retryEpisodes() async {
         guard let seriesId = seriesIdInUse, !isLoadingEpisodes else { return }
-        if let number = failedSeasonNumber, number == selectedSeason?.seasonNumber ?? detail?.seasonNumber {
+        // A season or episode page always asks for its own season.
+        if let number = selectedSeason?.seasonNumber ?? detail?.seasonNumber,
+           failedSeasonNumber == number || detail?.type != "series" {
             await loadEpisodes(seriesId: seriesId, seasonNumber: number, fallbackSeasonNumber: nil, pooled: false)
-            // A season or episode page can be missing its season list too.
+            // It can be missing its season list too.
             guard detail?.type != "series", seasonListFailed, initialSeasonList == nil else { return }
             await loadSeasonList(seriesId: seriesId, autoSelect: false, pooled: false)
             if selectedSeason == nil { selectedSeason = seasons.first { $0.seasonNumber == number } }

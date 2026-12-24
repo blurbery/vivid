@@ -107,6 +107,41 @@ final class PageLoadRetryTests: XCTestCase {
         XCTAssertEqual(model.episodes.map(\.seasonNumber), [1, 1])
     }
 
+    func testACancelledRetryKeepsTheEarlierFailure() async throws {
+        let server = await makeServer()
+        let first = "episodes:\(id):1"
+        await server.hold(first)
+        await server.fail(first, request: 0, with: URLError(.timedOut))
+        let model = ItemDetailViewModel(requests: server.requests)
+        await model.loadDetail(contentId: id)
+
+        let retry = Task { await model.retryEpisodes() }
+        await server.waitForRequests(first, count: 2)
+        XCTAssertFalse(model.couldNotLoadEpisodes, "it's loading")
+        XCTAssertEqual(model.missingSeasonNumber, 1, "Apple TV's button stays under focus")
+        await server.fail(first, request: 1, with: URLError(.cancelled))
+        await retry.value
+        XCTAssertTrue(model.couldNotLoadEpisodes, "it isn't an empty season")
+
+        await server.answer(first, request: 2, episodes(season: 1))
+        await model.retryEpisodes()
+        XCTAssertEqual(model.episodes.map(\.episodeNumber), [1, 2])
+        XCTAssertNil(model.failedSeasonNumber)
+        XCTAssertNil(model.missingSeasonNumber)
+    }
+
+    func testAnotherSeasonClearsTheEarlierFailure() async throws {
+        let server = await makeServer()
+        await server.fail("episodes:\(id):1", with: URLError(.timedOut))
+        let model = ItemDetailViewModel(requests: server.requests)
+        await model.loadDetail(contentId: id)
+        XCTAssertEqual(model.failedSeasonNumber, 1)
+
+        await model.selectSeason(try season(2, in: model))
+        XCTAssertNil(model.failedSeasonNumber)
+        XCTAssertFalse(model.couldNotLoadEpisodes)
+    }
+
     func testAPickedSeasonThatFails() async throws {
         let server = await makeServer()
         await server.fail("episodes:\(id):2", with: URLError(.timedOut))
@@ -193,18 +228,23 @@ final class PageLoadRetryTests: XCTestCase {
         await server.set("detail:\(seasonId)", #"""
         {"contentId":"\#(seasonId)","type":"season","title":"Season 2","seriesId":"\#(id)","seasonNumber":2}
         """#)
-        await server.fail("seasons:\(id)", with: URLError(.timedOut))
-        await server.fail("episodes:\(id):2", with: URLError(.timedOut))
-        let model = ItemDetailViewModel(requests: server.requests)
-        await model.loadDetail(contentId: seasonId)
-        XCTAssertTrue(model.couldNotLoadEpisodes)
+        // With its episodes only cancelled, it still asks for its own season.
+        for code in [URLError.Code.timedOut, .cancelled] {
+            await server.fail("seasons:\(id)", with: URLError(.timedOut))
+            await server.fail("episodes:\(id):2", with: URLError(code))
+            let model = ItemDetailViewModel(requests: server.requests)
+            await model.loadDetail(contentId: seasonId)
+            XCTAssertTrue(model.couldNotLoadEpisodes)
+            XCTAssertEqual(model.missingSeasonNumber, 2)
 
-        await server.set("seasons:\(id)", seasons())
-        await server.set("episodes:\(id):2", episodes(season: 2))
-        await model.retryEpisodes()
-        XCTAssertEqual(model.episodes.map(\.seasonNumber), [2, 2])
-        XCTAssertEqual(model.selectedSeason?.seasonNumber, 2)
-        XCTAssertFalse(model.couldNotLoadEpisodes)
+            await server.set("seasons:\(id)", seasons())
+            await server.set("episodes:\(id):2", episodes(season: 2))
+            await model.retryEpisodes()
+            XCTAssertEqual(model.episodes.map(\.seasonNumber), [2, 2])
+            XCTAssertEqual(model.selectedSeason?.seasonNumber, 2)
+            XCTAssertFalse(model.couldNotLoadEpisodes)
+            ResponseCache.shared.removeAll(withPrefix: "item:" + Self.idPrefix)
+        }
     }
 
     // MARK: Later pages of a collection
