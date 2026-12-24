@@ -567,7 +567,7 @@ private struct HomeCardMenu: ViewModifier {
     private var inWatchlist: Bool { watchlistOverride ?? (item.userState?.inWatchlist == true) }
 
     private var removesFromContinueWatching: Bool {
-        onRemove != nil && MediaServerProvider.active.supportsContinueWatchingRemoval
+        onRemove != nil && item.canLeaveContinueWatching
     }
 
     private var hasActions: Bool {

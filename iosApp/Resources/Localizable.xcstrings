@@ -69351,7 +69351,7 @@
       }
     },
     "Remove Show from Continue Watching" : {
-      "comment" : "Silo menu action that removes the entire series from Continue Watching and Next Up.",
+      "comment" : "Silo and Emby menu action that removes the entire series from Continue Watching and Next Up.",
       "localizations" : {
         "de" : {
           "stringUnit" : {

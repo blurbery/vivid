@@ -324,6 +324,8 @@ targets:
       # Emby and Jellyfin typed answers, transcode addresses, and the
       # deterministic parts of their live-check backlog.
       - path: Tests/EmbyTypedAdapterTests.swift
+      # Which Emby cards offer removal from Continue Watching, and its request.
+      - path: Tests/ContinueWatchingRemovalTests.swift
       - path: Tests/JellyfinTypedAdapterTests.swift
       # Emby and Jellyfin editions from file names, and the runtime of the
       # chosen cut.

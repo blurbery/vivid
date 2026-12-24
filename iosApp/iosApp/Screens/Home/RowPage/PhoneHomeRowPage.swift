@@ -182,10 +182,10 @@ struct PhoneHomeRowPage: View {
     }
 
     private func removeFromContinueWatching(_ item: SectionItem) {
-        guard item.progressUpdatedAt != nil || item.dismissalSeriesID != nil else { return }
+        guard item.dismissalStamp != nil || item.dismissalSeriesID != nil else { return }
         Task {
             let dismissed = await update(item) {
-                if let stamp = item.progressUpdatedAt {
+                if let stamp = item.dismissalStamp {
                     try await VividAPI.shared.dismissContinueWatchingItem(contentId: item.contentId, progressUpdatedAt: stamp)
                 } else if let series = item.dismissalSeriesID {
                     try await VividAPI.shared.dismissNextUpItem(contentId: item.contentId, seriesId: series)

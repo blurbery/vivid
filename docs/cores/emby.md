@@ -179,7 +179,11 @@ On newer servers the Next Up half is the user's own Next Up section, found by ty
 Continue Watching and Next Up name the episode beneath the series title, after its unpadded season and episode number, as in `S1 E3 · Episode title`.
 An episode missing either number keeps whichever it has, as in `S1 · Episode title` or `E3 · Episode title`.
 Partly watched cards use the same white progress bar along the artwork's bottom edge as episode cards on series details.
-Removing items from Continue Watching is a Silo feature, so Emby cards don't offer it.
+A part-watched card in Continue Watching offers **Remove from Continue Watching** in its menu, on Home and on the row's See All page.
+Vivid sends `POST /Users/{id}/Items/{itemId}/HideFromResume` with `Hide=true`, which Emby's published API schema doesn't list but other clients use; it's expected to keep the resume point.
+Hiding an episode is expected to hide its whole show until it's played again, so episodes read **Remove Show from Continue Watching** and Vivid takes the show's other cards off Continue Watching and Next Up too.
+A card that isn't part watched, such as a Next Up episode in the combined row, doesn't offer it, because Emby has no request for that.
+This hasn't been checked against a live Emby server yet.
 On Home, episode cards in these two rows show the episode's backdrop, which Emby fills with the series background (`ParentBackdropItemId`) when the episode has no backdrop of its own, as is usual, so no extra request is made.
 The Home spotlight shows the same background.
 

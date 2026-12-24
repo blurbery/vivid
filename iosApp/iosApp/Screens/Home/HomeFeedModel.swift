@@ -27,6 +27,7 @@ final class HomeViewModel {
     private let setWatchedRequest: (_ contentId: String, _ played: Bool) async throws -> Void
     private let fetchHomeSections: () async throws -> SectionsResponse
     private let recentHomeSections: @MainActor () -> RecentHomeSections?
+    private let currentScope: @MainActor () -> String?
 
     @ObservationIgnored private var dismissalsInFlight = Set<String>()
     @ObservationIgnored private var watchedUpdatesInFlight = Set<String>()
@@ -70,8 +71,10 @@ final class HomeViewModel {
         recentHomeSections: @escaping @MainActor () -> RecentHomeSections? = {
             StartupContentPrefetcher.currentHomeSections
         },
-        fallbackInterval: Duration? = nil
+        fallbackInterval: Duration? = nil,
+        currentScope: @escaping @MainActor () -> String? = { VividCacheScope.current }
     ) {
+        self.currentScope = currentScope
         dismissContinueWatchingRequest = dismissContinueWatching
         dismissNextUpRequest = dismissNextUp
         setWatchedRequest = setWatched
@@ -299,9 +302,10 @@ final class HomeViewModel {
 
     func dismissContinueWatchingItem(_ item: SectionItem) async {
         let contentId = item.contentId
+        let scope = currentScope()
         let send: () async throws -> Void
         var change: (String, [ResolvedSection]) -> [ResolvedSection]
-        if let stamp = item.progressUpdatedAt {
+        if let stamp = item.dismissalStamp {
             send = { [dismissContinueWatchingRequest] in try await dismissContinueWatchingRequest(contentId, stamp) }
             change = HomeSectionsMutation.removingContinueWatchingItem(contentId:from:)
         } else if let seriesId = item.dismissalSeriesID ?? item.seriesId, !seriesId.isEmpty {
@@ -323,6 +327,8 @@ final class HomeViewModel {
             actionError = ErrorState(error)
             return
         }
+        // The rows on screen may be another profile's by now.
+        guard scope == nil || scope == currentScope() else { return }
         StartupContentPrefetcher.invalidateHomeSectionsInFlight()
         fetchGeneration &+= 1
         // That cut off any load under way, so it goes again. Otherwise a Home
@@ -366,8 +372,35 @@ final class HomeViewModel {
 }
 
 extension SectionItem {
-    var dismissesShow: Bool {
-        MediaServerProvider.active == .silo && (VividMediaType.isSeries(type) || type.lowercased() == "episode")
+    /// Whether the card's menu offers removal from Continue Watching. Silo
+    /// takes any card. Emby can only hide a title that's part watched, not an
+    /// episode Next Up put there. Jellyfin has no such request.
+    var canLeaveContinueWatching: Bool { canLeaveContinueWatching(on: .active) }
+
+    func canLeaveContinueWatching(on provider: MediaServerProvider) -> Bool {
+        switch provider {
+        case .silo: true
+        case .emby: (positionSeconds ?? 0) > 0
+        case .jellyfin: false
+        }
+    }
+
+    /// What a Continue Watching removal is sent with. Without one, the card
+    /// goes to Next Up's removal instead, which only Silo has. Emby reads
+    /// nothing from it and Home's rows don't ask for its last played date, so
+    /// there a part-watched title counts as having an empty one.
+    var dismissalStamp: String? { dismissalStamp(on: .active) }
+
+    func dismissalStamp(on provider: MediaServerProvider) -> String? {
+        progressUpdatedAt ?? (provider == .emby && canLeaveContinueWatching(on: provider) ? "" : nil)
+    }
+
+    /// Whether removing the card takes its whole show off, until it's played
+    /// again. Silo and Emby both hide by show, never one episode.
+    var dismissesShow: Bool { dismissesShow(on: .active) }
+
+    func dismissesShow(on provider: MediaServerProvider) -> Bool {
+        provider != .jellyfin && (VividMediaType.isSeries(type) || type.lowercased() == "episode")
     }
 
     var dismissalSeriesID: String? {

@@ -228,7 +228,7 @@ struct TVHomeRowPage: View {
         do {
             if let played {
                 try await VividAPI.shared.setWatched(contentId: item.id, played: played)
-            } else if let stamp = item.progressUpdatedAt {
+            } else if let stamp = item.dismissalStamp {
                 try await VividAPI.shared.dismissContinueWatchingItem(contentId: item.id, progressUpdatedAt: stamp)
             } else if let seriesID = item.dismissalSeriesID, !seriesID.isEmpty {
                 try await VividAPI.shared.dismissNextUpItem(contentId: item.id, seriesId: seriesID)

@@ -195,7 +195,7 @@ struct EpisodeThumbCard: View {
     }
 
     private var canRemove: Bool {
-        onRemoveFromContinueWatching != nil && MediaServerProvider.active.supportsContinueWatchingRemoval
+        onRemoveFromContinueWatching != nil && item.canLeaveContinueWatching
     }
 
     private var hasContextMenu: Bool {

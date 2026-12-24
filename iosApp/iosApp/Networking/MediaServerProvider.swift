@@ -15,9 +15,6 @@ enum MediaServerProvider: String, Codable, Sendable {
     /// Emby and Jellyfin sign in as the server's own user.
     var usesNativeUser: Bool { self == .emby || self == .jellyfin }
 
-    /// Removing an item from Continue Watching is a Silo Home feature.
-    var supportsContinueWatchingRemoval: Bool { self == .silo }
-
     /// Series monitoring runs on the device for Emby and Jellyfin, which
     /// have no download records of their own: Vivid keeps the next unwatched
     /// episodes downloaded itself. Silo runs its subscriptions on the server.
