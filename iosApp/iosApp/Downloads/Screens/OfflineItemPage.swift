@@ -53,7 +53,7 @@ struct OfflineDownloadDetailView: View {
                     Text(verbatim: record.title ?? record.contentId)
                         .vividFont(size: 21, weight: .bold)
                         .foregroundStyle(Color.vividOnSurface)
-                    Text(verbatim: metaLine)
+                    Text(verbatim: metaLine(record))
                         .vividFont(size: 12)
                         .foregroundStyle(Color.vividSecondaryText)
                         .padding(.top, 4)
@@ -223,13 +223,16 @@ struct OfflineDownloadDetailView: View {
         return [series, tag].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
-    private var metaLine: String {
+    private func metaLine(_ record: DownloadRecord) -> String {
         var parts: [String] = []
         if let runtime = manifest?.runtime, runtime > 0 {
             parts.append(String(localized: "\(runtime) min"))
         }
         if let year = manifest?.year {
             parts.append(String(year))
+        }
+        if let edition = record.editionName, !edition.isEmpty {
+            parts.append(edition)
         }
         return parts.joined(separator: " · ")
     }

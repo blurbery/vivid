@@ -580,7 +580,8 @@ extension TVItemDetailView {
             audioTrackIndex: pick.audio,
             subtitleTrackIndex: pick.subtitle,
             subtitleChoice: choice, downloadedSubtitle: download,
-            editionName: file == nil ? nil : version.map { PlaybackEditions.displayLabel(for: $0) },
+            editionName: file == nil ? PlaybackEditions.name(ofFile: version?.fileId, in: matching?.versions ?? [])
+                : version.map { PlaybackEditions.displayLabel(for: $0) },
             edition: PlaybackEditions.editionId(of: version, in: matching?.versions ?? [])
         )
         PlaybackQueue.shared.add(entry, next: next)

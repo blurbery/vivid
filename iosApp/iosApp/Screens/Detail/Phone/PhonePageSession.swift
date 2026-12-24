@@ -591,7 +591,8 @@ final class MobileDetailSession {
             seasonNumber: episode.seasonNumber, episodeNumber: episode.episodeNumber,
             preferredFileId: fileId, audioTrackIndex: pick?.audio,
             subtitleChoice: choice, downloadedSubtitle: download,
-            editionName: fileId == nil ? nil : version.map { PlaybackEditions.displayLabel(for: $0) },
+            editionName: fileId == nil ? PlaybackEditions.name(ofFile: version?.fileId, in: versions)
+                : version.map { PlaybackEditions.displayLabel(for: $0) },
             edition: PlaybackEditions.editionId(of: version, in: versions)
         )
     }

@@ -330,6 +330,7 @@ struct DownloadActionButton: View {
                         year: year,
                         posterThumbhash: posterThumbhash,
                         fileId: fileId,
+                        versions: versions,
                         quality: quality
                     )
                 }

@@ -107,7 +107,7 @@ You can mix movies and episodes and add the same title more than once.
 Next Up leaves queued titles alone during a hold.
 A new queue pick can end the hold, but a pick made before a later hold began stays in the queue if the sheet was still closing in the player.
 If you switch versions before adding a title to the queue, your audio choice carries over only when exactly one track matches its language and title.
-The queue numbers repeats and shows the selected edition when available.
+The queue numbers repeats and shows the edition of a title that has more than one, including with Version on Auto.
 Each entry keeps its own audio and subtitle picks for that file, including Subtitles Off and downloaded OpenSubtitles selections.
 Changing the OpenSubtitles key or profile invalidates queued downloads.
 If a refresh removes the selected edition before you queue it, the queue uses the edition now shown and drops the old file’s track indexes.

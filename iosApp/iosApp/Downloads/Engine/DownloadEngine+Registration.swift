@@ -57,12 +57,13 @@ extension DownloadManager {
         ), scope: scope)
     }
 
+    /// `versions` are the film's files as its page lists them, to name the cut.
     func requestMovie(contentId: String, title: String?, year: Int?, posterThumbhash: String?, fileId: Int?,
-                      quality: String?) async throws {
+                      versions: [FileVersion], quality: String?) async throws {
         try await register(DownloadEngine.Registration(
             contentId: contentId, episodeId: nil, batch: false, seasonNumber: nil, fileId: fileId, quality: quality,
             type: "movie", seriesId: nil, seriesTitle: nil, title: title, subtitle: year.map { String($0) },
-            posterThumbhash: posterThumbhash, posterPath: nil
+            posterThumbhash: posterThumbhash, posterPath: nil, filmVersions: versions
         ), scope: nil)
     }
 
@@ -273,6 +274,7 @@ extension DownloadManager {
             if var record = state.records[row.id] {
                 let wasDropped = record.localStatus == .failed || record.localStatus == .revoked
                 merge(row, into: &record)
+                record.nameEdition(from: ask.filmVersions)
                 if wasDropped {
                     record.localStatus = Self.restartStatus(row.status, hasMedia: record.mediaFilename != nil)
                     record.lastError = nil
@@ -289,6 +291,7 @@ extension DownloadManager {
                 record.seriesTitle = ask.seriesTitle
                 record.posterThumbhash = ask.posterThumbhash
                 record.preferredPosterPath = ask.posterPath
+                record.nameEdition(from: ask.filmVersions)
                 state.records[row.id] = record
             }
         }
@@ -363,6 +366,7 @@ extension DownloadManager {
             record.container = nil
             record.stableIdentity = nil
             record.edition = nil
+            record.editionName = nil
             record.duration = nil
             record.bytesDownloaded = 0
             record.startOver(as: Self.initialStatus(row.status))
@@ -372,6 +376,7 @@ extension DownloadManager {
             record.taskIdentifier = nil
         }
         record.contentId = row.contentId
+        if record.mediaFileId != row.mediaFileId { record.editionName = nil }
         record.mediaFileId = row.mediaFileId
         record.format = row.quality
         record.effectiveQuality = row.effectiveQuality
@@ -404,5 +409,7 @@ extension DownloadEngine {
         let subtitle: String?
         let posterThumbhash: String?
         let posterPath: String?
+        /// A film's files, to name the cut downloaded. Empty otherwise.
+        var filmVersions: [FileVersion] = []
     }
 }

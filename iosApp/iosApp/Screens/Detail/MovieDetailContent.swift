@@ -317,7 +317,8 @@ struct MobileMoviePage: View {
             episodeNumber: detail.episodeNumber, preferredFileId: fileId,
             audioTrackIndex: fileId == nil ? nil : pick.audio,
             subtitleChoice: choice, downloadedSubtitle: download,
-            editionName: fileId == nil ? nil : version.map { PlaybackEditions.displayLabel(for: $0) },
+            editionName: fileId == nil ? PlaybackEditions.name(ofFile: version?.fileId, in: detail.versions ?? [])
+                : version.map { PlaybackEditions.displayLabel(for: $0) },
             edition: PlaybackEditions.editionId(of: version, in: detail.versions ?? [])
         )
     }

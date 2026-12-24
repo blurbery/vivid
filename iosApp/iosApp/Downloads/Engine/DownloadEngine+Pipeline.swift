@@ -145,7 +145,10 @@ extension DownloadManager {
         // A retry can be the first to hear that the server replaced the file.
         // The list read after it sees nothing left to replace.
         if let new = manifest.revision, let old = record.revision {
-            if new > old { record.replacedAt = Date() }
+            if new > old {
+                record.replacedAt = Date()
+                record.editionName = nil
+            }
         } else if ![0, manifest.mediaFileId].contains(record.mediaFileId), manifest.mediaFileId != 0 {
             record.replacedAt = Date()
         }
@@ -159,6 +162,7 @@ extension DownloadManager {
         record.effectiveQuality = manifest.effectiveQuality
         record.deliveryFormat = manifest.deliveryFormat
         record.targetBitrateKbps = manifest.targetBitrateKbps
+        if record.mediaFileId != manifest.mediaFileId { record.editionName = nil }
         record.mediaFileId = manifest.mediaFileId
         record.container = manifest.container
         record.stableIdentity = manifest.stableIdentity

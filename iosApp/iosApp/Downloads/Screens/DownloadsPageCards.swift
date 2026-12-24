@@ -132,7 +132,7 @@ extension DownloadScreens {
         }
 
         private var secondaryTitle: String? {
-            guard isEpisode else { return record.subtitle }
+            guard isEpisode else { return record.filmDetail }
             let primary = primaryTitle
             let parts = [record.subtitle, record.title]
                 .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -413,7 +413,7 @@ extension DownloadScreens {
 
         private var detail: String {
             var parts: [String] = []
-            if let subtitle = record.subtitle, !subtitle.isEmpty { parts.append(subtitle) }
+            if let film = record.filmDetail, !film.isEmpty { parts.append(film) }
             if isWatched {
                 parts.append(String(
                     localized: "watched",

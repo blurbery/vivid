@@ -185,6 +185,8 @@ Browsing cards use Home’s title size with left-aligned titles and years direct
 The shared Captions setting offers Title & Year (the default), Title Only and Artwork Only across Home, Search, Library and library pages; episode cards retain episode information instead of a year, including with Title Only.
 Artwork Only hides it, except that Continue Watching stills, and Next Up stills on Emby and Jellyfin, always keep their series title and episode line.
 The Downloads page uses glass storage and transfer cards, live byte and speed progress, and locally fetched movie or main-series posters.
+A downloaded film with more than one edition names its edition after the year, for example "2003 · Extended", in the list, while it downloads and on its own page; a film with one edition shows only the year.
+The name is saved when the download is asked for, so downloads from before this, or started on another device, don't show one.
 Mobile headings use 30-point rounded bold text and smaller section labels; TV headings stay at 40 points, or 50 in Apple TV Settings.
 
 ### Text size
