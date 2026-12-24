@@ -16,8 +16,9 @@ extension JellyfinAdapter: MediaServerClient {
         let route = JellyfinRoute(path)
         if expecting == ItemDetail.self {
             // With `extras=1` the detail also carries trailers and extras,
+            // and with `page_details=1` what its page shows besides it,
             // which only the JSON route adds.
-            guard let id = route.capture("catalog/items/*"), query["extras"] != "1" else { return nil }
+            guard let id = route.capture("catalog/items/*"), query["extras"] != "1", query["page_details"] != "1" else { return nil }
             let data = try await connection.data("GET", "/Items/\(JellyfinConnection.id(id))", query: ["Fields": Self.fields, "EnableUserData": "true"])
             let raw = try Self.decodeDTO(data, as: JellyfinItemDTO.self)
             // A season that may count every version is recounted by the

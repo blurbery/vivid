@@ -159,6 +159,7 @@ Next Up names it when it passes over it; see [Playback](../playback/README.md).
 Home, See All, library browsing and search request card metadata and user data without cast, chapters, taglines, media sources, streams, child counts or the primary image aspect ratio.
 Season and detail requests keep their counts, and playback keeps the full file details.
 Apple TV reads favourites from episode lists when available and rechecks the shown episodes on return.
+A title's page asks Emby for its item once: the favourite flag and the version, audio and subtitle choices come from the same reply.
 Home rows load up to three at a time and are still shown in the server's order.
 A row the server answers with an error fails Home only when Home has shown that row before, in the saved Home it opens with or since the app started; Home then keeps what it shows and tries again, as before.
 A row Home has never shown is left empty instead, so one section the server can't list doesn't keep the rest of Home from loading.

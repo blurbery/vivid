@@ -505,6 +505,24 @@ struct ItemDetail: Codable {
     /// Local extras discovered by the scanner. Each carries its own
     /// `contentId`, playable through the normal `/watch` flow.
     var extras: [ItemExtra]? = nil
+    /// Only on a page's own Emby or Jellyfin read, which takes it out before
+    /// the item is shown or cached.
+    var pageDetails: ItemPageDetails? = nil
+}
+
+/// What a title's page shows besides the item, read by the Emby and Jellyfin
+/// adapters from the item's own reply so the page doesn't fetch it again.
+struct ItemPageDetails: Codable {
+    let isFavorite: Bool
+    /// Missing for a series or season, and when it couldn't be read.
+    let watch: WatchDetail?
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        isFavorite = try c.decode(Bool.self, forKey: .isFavorite)
+        // Playback details that don't decode mustn't fail the page.
+        watch = try? c.decodeIfPresent(WatchDetail.self, forKey: .watch)
+    }
 }
 
 /// A remote provider video reference (server `ItemVideoInfo`). The site

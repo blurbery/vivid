@@ -1664,6 +1664,9 @@ For an Emby or Jellyfin account, `HTTPClient+NativeAdapters.swift` hands the req
 A `get` that names the model it decodes can take a typed answer: the adapter decodes the server's reply into its own DTOs (`EmbyDTO.swift`, `JellyfinDTO.swift`) and maps it straight to that model, with no JSON object to serialise and decode again.
 Item detail, catalogue pages (browse, search, favourites and the watchlist, but not an Emby collection's items), episode lists, Emby's season lists and Emby's episode files answer this way.
 An item detail that asks for its trailers and extras (`extras=1`, from Apple TV's detail page) stays on the JSON route, which adds them.
+So does one a title's page asks for itself (`page_details=1`), which adds the favourite flag and what the watch route answers, read from the item's own reply, so the page asks for the item once.
+Pages asking for the same title at the same moment share that request, but a page that asks after a favourite or watched change was sent from a menu or a page never joins one sent before it.
+Silo answers the item, its favourite flag and its watch details separately, as before.
 Every other route, and every caller that reads the raw bytes (`requestData`, `getData`), gets the adapter's Silo-shaped JSON as before.
 Jellyfin's season lists, and a Jellyfin season's detail when the season may count every version, stay on the JSON route, which recounts them from the grouped episode rows.
 `EmbyTypedAdapterTests` and `JellyfinTypedAdapterTests` serve the same replies to both paths and check that they give the same models and send the same requests.

@@ -387,6 +387,8 @@ targets:
       # Trying again after a season list, a season or a later page fails.
       - path: Tests/PageLoadRetryTests.swift
       - path: Tests/MetadataRequestPoolTests.swift
+      # How often a title's page asks Emby and Jellyfin for the same item.
+      - path: Tests/FewerDetailRequestsTests.swift
       - path: Tests/HomeSeriesBackdropsTests.swift
       # Sign-ins an older version saved, moved to the shared Keychain group.
       - path: Tests/SharedKeychainMoveTests.swift
