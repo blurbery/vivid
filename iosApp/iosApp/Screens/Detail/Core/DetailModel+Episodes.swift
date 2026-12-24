@@ -215,9 +215,12 @@ extension ItemDetailViewModel {
 
     /// The selected season when its episodes couldn't be read, and still
     /// while they're asked for again, so Apple TV's button keeps its focus.
+    /// Without its season list, a season being read for the first time is
+    /// only loading.
     var missingSeasonNumber: Int? {
         guard episodes.isEmpty, let number = selectedSeason?.seasonNumber ?? detail?.seasonNumber,
-              episodesBySeason[number] == nil, failedSeasonNumber == number || seasonListFailed else { return nil }
+              episodesBySeason[number] == nil, failedSeasonNumber == number
+                || (seasonListFailed && (!isLoadingEpisodes || seasonListRetryTurn == episodeTurn)) else { return nil }
         return number
     }
 
@@ -240,8 +243,10 @@ extension ItemDetailViewModel {
         guard seasonListFailed, initialSeasonList == nil else { return }
         // Shown as loading from here, so a Play press waits for the episodes.
         let turn = episodeTurn
+        seasonListRetryTurn = turn
         isLoadingEpisodes = true
         await loadSeasonList(seriesId: seriesId, autoSelect: true, pooled: false)
+        seasonListRetryTurn = nil
         if episodeTurn == turn { isLoadingEpisodes = false }
     }
 

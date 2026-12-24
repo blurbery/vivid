@@ -281,6 +281,97 @@ final class PageLoadRetryTests: XCTestCase {
         }
     }
 
+    func testASeasonStillLoadingWithoutItsListHasNotFailed() async throws {
+        let server = await makeServer()
+        let model = ItemDetailViewModel(requests: server.requests)
+        await model.loadDetail(contentId: id)
+        await server.fail("seasons:\(id)", with: URLError(.timedOut))
+        await model.reloadKeepingSeason(contentId: id)
+        XCTAssertTrue(model.seasonListFailed)
+        let second = "episodes:\(id):2"
+        let before = await server.count(second)
+        await server.hold(second)
+
+        let season = try season(2, in: model)
+        let pick = Task { await model.selectSeason(season) }
+        await server.waitForRequests(second, count: before + 1)
+        XCTAssertTrue(model.isLoadingEpisodes)
+        XCTAssertNil(model.missingSeasonNumber)
+        await server.answer(second, request: before, episodes(season: 2))
+        await pick.value
+        XCTAssertEqual(model.episodes.map(\.seasonNumber), [2, 2])
+        XCTAssertNil(model.missingSeasonNumber)
+    }
+
+    /// Apple TV's Try Again stays under focus while the list is read again.
+    func testTheRetryStaysWhileTheSeasonListIsReadAgain() async throws {
+        let server = await makeServer()
+        let list = "seasons:\(id)"
+        await server.fail(list, with: URLError(.timedOut))
+        await server.fail("episodes:\(id):1", with: URLError(.cancelled))
+        let model = ItemDetailViewModel(requests: server.requests)
+        await model.loadDetail(contentId: id)
+        model.seasons = try JSONDecoder().decode(SeasonsResponse.self, from: Data(seasons().utf8)).seasons
+        model.selectedSeason = model.seasons.first
+        XCTAssertEqual(model.missingSeasonNumber, 1)
+
+        // The server is still away: the next press asks for the list again.
+        let first = await server.count(list)
+        await model.retryEpisodes()
+        XCTAssertEqual(model.missingSeasonNumber, 1)
+        XCTAssertNil(model.failedSeasonNumber)
+
+        let before = await server.count(list)
+        XCTAssertEqual(before, first + 1)
+        await server.hold(list)
+        await server.set("episodes:\(id):1", episodes(season: 1))
+        let retry = Task { await model.retryEpisodes() }
+        await server.waitForRequests(list, count: before + 1)
+        XCTAssertTrue(model.isLoadingEpisodes)
+        XCTAssertEqual(model.missingSeasonNumber, 1)
+        await server.answer(list, request: before, seasons())
+        await retry.value
+        XCTAssertEqual(model.episodes.map(\.seasonNumber), [1, 1])
+        XCTAssertNil(model.missingSeasonNumber)
+        XCTAssertNil(model.failedSeasonNumber)
+    }
+
+    /// A season chosen while the list is read again wins, and the one left
+    /// behind isn't taken for a failure.
+    func testASeasonChosenDuringAListRetryLeavesNoFailureBehind() async throws {
+        let server = await makeServer()
+        let list = "seasons:\(id)", first = "episodes:\(id):1"
+        await server.fail(list, with: URLError(.timedOut))
+        await server.fail(first, with: URLError(.cancelled))
+        let model = ItemDetailViewModel(requests: server.requests)
+        await model.loadDetail(contentId: id)
+        model.seasons = try JSONDecoder().decode(SeasonsResponse.self, from: Data(seasons().utf8)).seasons
+        model.selectedSeason = model.seasons.first
+
+        let lists = await server.count(list)
+        await server.hold(list)
+        let retry = Task { await model.retryEpisodes() }
+        await server.waitForRequests(list, count: lists + 1)
+        XCTAssertEqual(model.missingSeasonNumber, 1)
+        await model.selectSeason(try season(2, in: model))
+        XCTAssertNil(model.missingSeasonNumber)
+        await server.answer(list, request: lists, seasons())
+        await retry.value
+        XCTAssertEqual(model.episodes.map(\.seasonNumber), [2, 2])
+        XCTAssertNil(model.failedSeasonNumber)
+
+        let reads = await server.count(first)
+        await server.hold(first)
+        let season = try season(1, in: model)
+        let pick = Task { await model.selectSeason(season) }
+        await server.waitForRequests(first, count: reads + 1)
+        XCTAssertTrue(model.isLoadingEpisodes)
+        XCTAssertNil(model.missingSeasonNumber, "it's only loading")
+        await server.answer(first, request: reads, episodes(season: 1))
+        await pick.value
+        XCTAssertEqual(model.episodes.map(\.seasonNumber), [1, 1])
+    }
+
     // MARK: Later pages of a collection
 
     /// Answers a collection's pages in order.
