@@ -381,6 +381,8 @@ targets:
       # series backgrounds, saved profiles and the launch route.
       - path: Tests/DetailLoadTests.swift
       - path: Tests/SeriesPageAfterPlaybackTests.swift
+      # Play on a series poster, which only Apple TV has.
+      - path: Tests/TVSeriesPosterPlayTests.swift
       - path: Tests/TVPressCaptureFocusTests.swift
       - path: Tests/TVSeasonStillWarmingTests.swift
       - path: Tests/SearchPageModelTests.swift

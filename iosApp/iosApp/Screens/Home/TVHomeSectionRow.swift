@@ -65,7 +65,7 @@ struct SectionRow: View {
         VividCollectionMediaRow(
             section: section,
             onSelect: select,
-            onPlay: { Self.play($0, in: section, router: router) },
+            onPlay: play,
             // `@concurrent`, not the bare method: complete concurrency
             // checking would otherwise start the call on the main actor
             // instead of hopping through the concurrent pool as before.
@@ -95,7 +95,15 @@ struct SectionRow: View {
         return await onSetWatched(item, played)
     }
 
-    static func play(_ item: SectionItem, in section: ResolvedSection, router: AppRouter) {
+    /// A series plays the episode its page would, or calls `open` for the
+    /// page when it can't.
+    static func play(_ item: SectionItem, in section: ResolvedSection, router: AppRouter,
+                     open: @escaping () -> Void) {
+        if VividMediaType.isSeries(item.type) {
+            TVSeriesPosterPlay.shared.press(contentId: item.contentId, posterURL: item.posterUrl,
+                                            backdropURL: item.backdropUrl, router: router, open: open)
+            return
+        }
         router.presentPlayer(
             contentId: item.contentId,
             cardPosition: item.positionSeconds,
@@ -104,6 +112,10 @@ struct SectionRow: View {
             backdropURL: item.backdropUrl,
             viewerStart: VividPlaybackHold.shared.viewerStamp()
         )
+    }
+
+    private func play(_ item: SectionItem) {
+        Self.play(item, in: section, router: router) { select(item.contentId) }
     }
 
     private func select(_ contentId: String) {

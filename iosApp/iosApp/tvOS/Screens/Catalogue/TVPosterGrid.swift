@@ -218,6 +218,11 @@ struct TVCatalogGrid: View {
     }
 
     private func play(_ item: BrowseItem) {
+        if VividMediaType.isSeries(item.type) {
+            TVSeriesPosterPlay.shared.press(contentId: item.contentId, posterURL: item.posterUrl,
+                                            backdropURL: item.backdropUrl, router: router) { onItemTap(item) }
+            return
+        }
         router.presentPlayer(contentId: item.contentId, posterURL: item.posterUrl, backdropURL: item.backdropUrl,
                              viewerStart: VividPlaybackHold.shared.viewerStamp())
     }
@@ -319,6 +324,7 @@ private struct PosterRow: View, Equatable {
     var body: some View {
         HStack(alignment: .top, spacing: 40) {
             ForEach(Array(items.enumerated()), id: \.element.contentId) { offset, item in
+                let isSeries = VividMediaType.isSeries(item.type)
                 TVMediaCard(
                     // An episode (in a playlist) shows its series and
                     // episode line; with Title Only, which hides the second
@@ -331,7 +337,8 @@ private struct PosterRow: View, Equatable {
                     yearCaption: item.posterCaption,
                     userState: item.userState,
                     action: { onSelect(item) },
-                    playAction: VividMediaType.isDirectlyPlayable(item.type) ? { onPlay(item) } : nil,
+                    playAction: isSeries || VividMediaType.isDirectlyPlayable(item.type) ? { onPlay(item) } : nil,
+                    playsSeries: isSeries,
                     cardWidth: cardWidth,
                     loadsArtwork: artworkFlags[offset],
                     prefersDefaultFocus: prefersDefaultFocus && offset == 0,

@@ -164,14 +164,10 @@ struct TVHomeRowPage: View {
                 TVHomeMediaCard(
                     item: item, section: section, posterWidth: cellWidth / presentation.posterSize.scale,
                     usesSeriesBackdrops: usesSeriesBackdrops, focus: $focusedID,
-                    select: {
-                        selectedID = item.id
-                        let id = SectionRow.destination(for: item, in: section)
-                        router.navigate(to: .itemDetail(destinationContentId: id, sectionItem: item))
-                    },
+                    select: { open(item) },
                     play: {
                         selectedID = item.id
-                        SectionRow.play(item, in: section, router: router)
+                        SectionRow.play(item, in: section, router: router) { open(item) }
                     },
                     remove: section.isContinueWatchingSection ? { Task { await update(item, played: nil) } } : nil,
                     watched: { played in await update(item, played: played) }
@@ -187,6 +183,12 @@ struct TVHomeRowPage: View {
         .task(id: model.items.count) {
             if usesSeriesBackdrops { await HomeSeriesBackdrops.shared.keepPrepared(items) }
         }
+    }
+
+    private func open(_ item: SectionItem) {
+        selectedID = item.id
+        let id = SectionRow.destination(for: item, in: section)
+        router.navigate(to: .itemDetail(destinationContentId: id, sectionItem: item))
     }
 
     private func errorPanel(_ error: ErrorState) -> some View {

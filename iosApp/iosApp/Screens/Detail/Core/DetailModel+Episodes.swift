@@ -13,6 +13,11 @@ extension ItemDetailViewModel {
         if let resume = initialResumeSeasonNumber, let season = seasons.first(where: { $0.seasonNumber == resume }) {
             return season
         }
+        return Self.openingSeason(of: seasons)
+    }
+
+    /// `preferredInitialSeason` for a page opened without a resume season.
+    nonisolated static func openingSeason(of seasons: [Season]) -> Season? {
         if let season = seasons.first(where: { ($0.userData?.inProgressCount ?? 0) > 0 }) {
             return season
         }

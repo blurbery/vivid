@@ -151,6 +151,7 @@ On Apple TV, its slim timeline has round subtitle and sliders controls above it,
 Loading uses four staggered white bouncing dots at screen centre, with static dots for Reduce Motion.
 On Apple TV, detail pages, grids, Calendar, Settings and sign-in use the same 12-point loading dots as Choose for me.
 On iPhone and iPad, the Home and Calendar refresh pills use 6-point dots.
+A series poster on Apple TV shows the 12-point dots over its dimmed artwork while Play/Pause finds its episode, dimmed as a profile picture is while the profile is being added.
 The dots inside a first-run button and over a profile picture while the profile is being added stay compact so they fit.
 Next Up has a top-right mini-player, bottom-left actions and no On Deck shelf on Apple TV.
 The mini-player is the way back to the episode: moving up from the actions puts a white ring around it and Select returns to full screen.

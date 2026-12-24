@@ -262,6 +262,8 @@ private struct TVStudioNetworkPageContent: View, Equatable {
                     year: item.year,
                     userState: item.userState,
                     action: { router.navigate(to: .itemDetail(browseItem: item)) },
+                    playAction: seriesPlay(item),
+                    playsSeries: VividMediaType.isSeries(item.type),
                     // Same size as Home posters, like More Like This.
                     cardWidth: VividTheme.Skyline.densePosterCardWidth,
                     posterSize: railPosterSize,
@@ -275,6 +277,17 @@ private struct TVStudioNetworkPageContent: View, Equatable {
             .itemSpacing(Self.columnSpacing)
             .scrollBehavior(.continuous)
             .focusSection()
+        }
+    }
+
+    /// Series play from these rows as they do from the grid below them.
+    private func seriesPlay(_ item: BrowseItem) -> (() -> Void)? {
+        guard VividMediaType.isSeries(item.type) else { return nil }
+        return {
+            TVSeriesPosterPlay.shared.press(contentId: item.contentId, posterURL: item.posterUrl,
+                                            backdropURL: item.backdropUrl, router: router) {
+                router.navigate(to: .itemDetail(browseItem: item))
+            }
         }
     }
 
@@ -293,6 +306,8 @@ private struct TVStudioNetworkPageContent: View, Equatable {
                     userState: item.userState,
                     overlayData: OverlayData.from(item),
                     action: { router.navigate(to: .itemDetail(browseItem: item)) },
+                    playAction: seriesPlay(item),
+                    playsSeries: VividMediaType.isSeries(item.type),
                     cardWidth: width,
                     reportsAdaptiveFocus: true,
                     contentId: item.contentId

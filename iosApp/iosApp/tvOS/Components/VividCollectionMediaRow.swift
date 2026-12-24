@@ -314,8 +314,9 @@ struct TVHomeMediaCard: View {
     let watched: (Bool) async -> Bool
 
     var body: some View {
-        let playable = VividMediaType.isDirectlyPlayable(item.type)
-        let playTitle: String? = section.isContinueWatchingSection && playable
+        let isSeries = VividMediaType.isSeries(item.type)
+        let playable = isSeries || VividMediaType.isDirectlyPlayable(item.type)
+        let playTitle: String? = isSeries ? TVSeriesPosterPlay.menuTitle : section.isContinueWatchingSection && playable
             ? ((item.positionSeconds ?? 0) > 0 ? String(localized: "Resume") : String(localized: "Play")) : nil
         if section.tvHomeUsesLandscapeArtwork {
             EpisodeThumbCard(
@@ -347,6 +348,7 @@ struct TVHomeMediaCard: View {
                 showsFocusRing: true,
                 action: select,
                 playAction: playable ? play : nil,
+                playsSeries: isSeries,
                 focusedItemId: focus,
                 contentId: item.contentId,
                 onSetWatched: watched,

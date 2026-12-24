@@ -97,6 +97,69 @@ enum TVDetailPlaybackRules {
         EpisodeShuffleQueue.defaultEpisode(episodes)
     }
 
+    /// The episode Play starts on a series the viewer hasn't chosen one in:
+    /// the next one of the season the page opens on, whichever season a kept
+    /// model was left browsing, else of the season it shows.
+    static func openingEpisode(of model: ItemDetailViewModel) -> EpisodeListItem? {
+        if let season = ItemDetailViewModel.openingSeason(of: model.seasons),
+           let page = model.episodesBySeason[season.seasonNumber],
+           let episode = nextUpEpisode(in: page) {
+            return episode
+        }
+        return nextUpEpisode(in: model.episodes)
+    }
+
+    /// What Play hands the player for one of a series' episodes.
+    struct EpisodeStart: Equatable {
+        let contentId: String
+        var fileId: Int?
+        var audio: Int?
+        var subtitle: Int?
+        var fromBeginning = false
+        var resume: Double?
+    }
+
+    /// Works out a series episode's file and where it starts. `detail` is the
+    /// episode's playback detail, when there is one. Without one, or when it
+    /// has no files, the cached watch detail says which file is shown.
+    /// `selection` checks the page's track picks against that file.
+    static func seriesStart(
+        of episodeId: String, seriesId: String, episode: EpisodeListItem?, detail: ItemDetail?,
+        filePick: Int? = nil, fromBeginning: Bool = false, memory: EditionMemory = .shared,
+        selection: (FileVersion?) -> QueueEditionSelection = {
+            QueueEditionSelection(selected: nil, version: $0, audio: nil, audioFileID: nil)
+        }
+    ) -> EpisodeStart {
+        var version = detail?.contentId == episodeId
+            ? effectiveVersion(of: detail, filePick: filePick, memory: memory) : nil
+        var versions = detail?.versions
+        // When the catalogue has no files, Play uses the file shown from the
+        // watch cache, and track picks are checked against it.
+        if version == nil, detail == nil || detail?.contentId == episodeId,
+           let watch: WatchDetail = ResponseCache.shared.get(CacheKey.itemWatchDetail(episodeId)),
+           watch.contentId == episodeId, !watch.versions.isEmpty {
+            versions = watch.versions
+            version = memory.state(
+                contentId: episodeId, seriesId: seriesId, versions: watch.versions,
+                userData: detail?.userData ?? watch.userData
+            ).version(picked: filePick, preferredQualityId: PlayerSettings.shared.preferredQuality)
+        }
+        let fromBeginning = fromBeginning || (version != nil && startsOver(
+            version, contentId: episodeId, seriesId: seriesId, versions: versions,
+            userData: episode?.userData ?? detail?.userData, memory: memory
+        ))
+        let pick = selection(version)
+        return EpisodeStart(
+            contentId: episodeId,
+            fileId: playFileID(pick, shown: version),
+            audio: pick.audio,
+            subtitle: pick.subtitle,
+            fromBeginning: fromBeginning,
+            resume: fromBeginning ? nil
+                : resumePosition(episode?.userData?.positionSeconds, duration: episode?.userData?.durationSeconds)
+        )
+    }
+
     /// The season More's Mark Season Watched changes: the Play target's,
     /// whatever season is being browsed, or the selected one while there is
     /// no Play target. Nil when that season isn't in the list.

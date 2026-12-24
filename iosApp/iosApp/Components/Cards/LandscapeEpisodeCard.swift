@@ -189,6 +189,8 @@ struct EpisodeThumbCard: View {
         return parts.joined(separator: ", ")
     }
 
+    private var seriesID: String? { VividMediaType.isSeries(item.type) ? item.contentId : nil }
+
     private var isCardFocused: Bool {
         if let focusedItemId { return focusedItemId.wrappedValue == item.contentId }
         return isStandaloneFocused
@@ -230,10 +232,12 @@ struct EpisodeThumbCard: View {
             Button(action: action) {
                 artwork(size)
                     .overlay(alignment: .bottom) { progressOverlay(size) }
+                    .overlay { TVSeriesPlayDots(contentId: seriesID, isFocused: isCardFocused) }
                     .overlay { if showsFocusRing { TVFocusRing() } }
             }
             .buttonStyle(.card)
         )
+        .tvSeriesPlayWait(seriesID, isFocused: isCardFocused)
         .onPlayPauseCommand(perform: playAction)
         .modifier(EpisodeCardContextMenu(isEnabled: hasContextMenu) { contextMenuItems })
         .accessibilityElement(children: .ignore)
