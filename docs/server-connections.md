@@ -1490,7 +1490,8 @@ It also stays if Vivid can't read its seasons or a season has no progress counts
 Emby and Jellyfin count a started episode as unplayed, so Vivid leaves the counts for a non-empty season unknown until at least one episode is watched.
 A 420 on an addition turns the whole batch down, so nothing is recorded: additions wait a day (Sync now ends the wait), the status says the Trakt watchlist is full, and they're sent again once the day is up; titles waiting on the hold don't count as changes, so checks meanwhile stay quick.
 A refresh that finds a newer pair saved by an earlier session for the same profile uses it instead of renewing again, and one Trakt refuses because that pair was renewed meanwhile picks up the saved one.
-A watchlist reply with no movies or no shows, or missing more than a quarter of the cached ones (and more than five), is read once more, and only a title missing from both replies counts as gone; if the system has cleared the cache, it's compared with the titles the saved baseline has on Trakt.
+A watchlist reply with no movies or no shows, or missing more than a quarter of the cached ones (and more than five), is read once more, and only a title missing from both replies counts as gone; if there's no cache, because the system cleared it or an older version saved it, it's compared with the titles the saved baseline has on Trakt.
+With no cache, a reply missing even one of those is read once more.
 When the second read still shows such a drop, the next check reads the watchlist again before making the rest of the removals.
 While removals wait for a later check, a title also taken off in Vivid keeps its baseline, so if the list comes back it's removed from Trakt rather than restored.
 A 502, 504 or 520 to 524 reply to `/sync/history` can come after Trakt recorded the plays, so it's treated like a lost reply: unconfirmed, not sent again.
@@ -1516,6 +1517,7 @@ Both simulations also overlap two checks for one profile and answer the older on
 The Simkl one leaves the same title out of several full reads in a row, and checks that it doesn't come back after being removed in Vivid.
 It also starts from a checkpoint as App Store 1.0.3 saved it, without types, and loses the anime list once.
 It leaves one title out of the first read after an update from 1.0.3 or a later version, and after the cache is cleared, and checks that only a title really taken off Simkl leaves Vivid.
+The Trakt one does the same with a title left out once.
 Both start from an empty copy as 1.0.3 saved it, and check that nothing is removed, that the waiting watch is sent and that a real removal still arrives.
 Live Simkl accounts haven't been tested: a code was requested with Vivid's client ID, but no sign-in was approved.
 Trakt is covered by focused unit tests (`TraktClientTests`) of the availability guard, the device-code and token answers, token refresh and rotation, per-scope Keychain storage, request bodies, response confirmation, error mapping and the watchlist rules.

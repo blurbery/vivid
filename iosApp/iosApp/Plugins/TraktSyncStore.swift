@@ -859,12 +859,15 @@ final class TraktSyncStore {
         // from both replies counts as gone.
         // Without the cache, which the system can clear, the baseline knows
         // which titles were there. One Vivid took off itself isn't expected.
+        // That read may be the only one until the list changes, so then any
+        // missing title is worth a second.
         let expected = saved.map { Set($0.items.keys) } ?? Set(state.watchlist.values.compactMap { entry in
             guard entry.remote, entry.sent != false else { return nil }
             return entry.ids.trakt.map { TraktWatchlistItem.key(kind: entry.kind, trakt: $0) }
         })
         var unsettled = false
-        if TraktRemovalCheck.isSuspicious(expected: expected, present: Set(items.keys)) {
+        if (cache == nil && !expected.isSubset(of: items.keys))
+            || TraktRemovalCheck.isSuspicious(expected: expected, present: Set(items.keys)) {
             items.merge(try await read()) { _, again in again }
             unsettled = TraktRemovalCheck.isSuspicious(expected: expected, present: Set(items.keys))
         }
