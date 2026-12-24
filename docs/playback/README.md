@@ -587,7 +587,8 @@ The next episode or queued title is a new start: on mobile data it takes the Mob
 A quality picked in the player wins for that title.
 
 Downloads, downloaded copies and Watch with Prism don't use it.
-An AirPlay video receiver fetches its own stream, so it gets the Quality setting, or the quality picked in the player.
+An AirPlay video receiver fetches its own stream, so it's asked for the Quality setting's resolution and bitrate limit, or the quality picked in the player.
+It keeps the file that's already open: when a title has a separate file for each resolution and Mobile Data opened the smaller one, the receiver plays that file too.
 Title pages still show the version Quality would choose.
 The choice is kept with Quality, for this profile on this device, and isn't synced.
 Reset Playback Settings puts it back to Same as Wi-Fi.
