@@ -719,7 +719,7 @@ An unfinished or failed download, or one whose video has gone missing, never cou
 The time is what's left to watch: a finished title adds nothing, and a part-watched one adds what's left from where Play would resume.
 The time is left out when the length of a ready, unfinished title isn't known, and the line says "all watched" once every ready title is finished.
 The failed count shows only when something failed, downloads in progress keep their own line below, and with nothing ready and nothing failed the card looks as it did before.
-With larger text the line wraps between its parts, not inside one.
+With larger text the line wraps between its parts in languages that put spaces between words.
 With two or more failed downloads, Needs Attention offers Retry All where In Progress offers Cancel All.
 Retry All does what each row's own Retry does, once each, so the queue starts them oldest first, a few at a time, under Download over Wi-Fi only and each series' storage limit.
 

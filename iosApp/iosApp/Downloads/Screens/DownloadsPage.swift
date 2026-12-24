@@ -307,12 +307,16 @@ struct DownloadsView: View {
                 .vividFont(size: 12.5, weight: .semibold)
                 .tracking(0.3)
                 .foregroundStyle(Color.vividSecondaryText)
+                .lineLimit(onRetryAll == nil ? nil : 1)
+                .minimumScaleFactor(onRetryAll == nil ? 1 : 0.8)
             Spacer()
             if let onRetryAll {
                 Button("Retry All", action: onRetryAll)
                     .buttonStyle(.plain)
                     .vividFont(size: 12.5, weight: .semibold)
                     .foregroundStyle(Color.vividOnSurface)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                     .padding(.trailing, 8)
             }
             Text("\(count)")

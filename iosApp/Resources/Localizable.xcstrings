@@ -7946,13 +7946,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld lista"
+                  "value" : "%lld listo"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld listas"
+                  "value" : "%lld listos"
                 }
               }
             }
@@ -74559,7 +74559,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Alle erneut versuchen"
+            "value" : "Alle wiederholen"
           }
         },
         "es" : {
@@ -74583,7 +74583,7 @@
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Probeer alles opnieuw"
+            "value" : "Alles opnieuw"
           }
         },
         "zh-Hans" : {
