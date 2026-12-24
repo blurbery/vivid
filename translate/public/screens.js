@@ -353,48 +353,227 @@ function subtitles(kit) {
       panel(kit, 'Appearance', [value(kit, 'Appearance', t('Default'))], foot(kit, mine()))));
 }
 
-function televisionSettings(kit) {
-  const {e, t, icon} = kit;
-  const page = (title, caption, on) => { const label = t(title); return label && e(`div.tvs-page${on ? '.is-on' : ''}`, e('strong', label), e('span', t(caption))); };
-  const choice = (title, detail, shown) => { const label = t(title); return label && e('div.tvs-row', e('div', e('strong', label), detail && e('span', t(detail))), shown && e('span.tvs-value', shown, icon('chevron'))); };
-  return e('div.app.app-tv.app-tvs',
-    e('div.tvs-side',
-      e('h1', t('Settings')),
-      page('General', 'App and navigation', true),
-      page('Playback', 'Quality, audio and episodes'),
-      page('Subtitles', 'Language and appearance'),
-      page('Servers', 'Connection and version'),
-      page('Requests', 'Media requests'),
-      page('Diagnostics', 'Crash and hang reports'),
-      page('About', 'App details and contact')),
-    e('div.tvs-pane',
-      e('h2', t('General')),
-      e('p.tvs-lead', t('App-level options for this Apple TV.')),
-      e('h3', t('LANGUAGE')),
-      choice('Language', 'The language Vivid uses for its own text.', 'Nederlands'),
-      e('p.tvs-foot', t('Takes effect after you reopen Vivid.'), ' ', t('Applies to every profile on this Apple TV.')),
-      e('h3', t('POSTERS')),
-      choice('Captions', 'The text under posters in Home, Library and Search.', t('Title & Year')),
-      choice('Use Profile Default', 'Go back to Title & Year.'),
-      e('h3', t('TAB BAR')),
-      choice('Customise Tab Bar', null, e('span'))));
+// ---------------------------------------------------------------- Apple TV
+
+const tvBar = ({e, icon}, on) => e('div.tv-bar', e(`span${on === 'search' ? '.is-on' : ''}`, icon('search')), e('i'), e(`span${on === 'home' ? '.is-on' : ''}`, icon('house')), e(`span${on === 'library' ? '.is-on' : ''}`, icon('stack')), e(`span${on === 'calendar' ? '.is-on' : ''}`, icon('grid')), e('i'), e('span.tv-bar-face', 'B'));
+const tvPoster = ({e, img}, name, label, sub, focus) => e(`div.tvp${focus ? '.is-focus' : ''}`, img(`poster-${name}`), label && e('span.tvp-title', label), sub && e('span.tvp-sub', sub));
+
+function tvHome(kit) {
+  const {e, t, img} = kit;
+  const card = (still, minutes, progress, name, sub, focus) => e(`div.tvc${focus ? '.is-focus' : ''}`,
+    e('div.cw-art', img(`still-${still}`), e('span.cw-time', t('%lldm', {args: [minutes]})), e(`span.cw-bar.p${progress}`)),
+    e('span.tvp-title', name), e('span.tvp-sub', sub));
+  return e('div.app.app-tv.app-tvhome',
+    tvBar(kit, 'home'),
+    e('div.tv-page',
+      e('h2.tv-row-title', t('Continue Watching')),
+      e('div.tv-row',
+        card('sinners', 75, 45, 'Sinners', '2025'),
+        card('penguin', 31, 40, 'The Penguin', e('span', t('S%@ E%@', {args: ['1', '6']}), ' · Gold Summit')),
+        card('oppenheimer', 69, 45, 'Oppenheimer', '2023', true),
+        card('lastofus', 42, 25, 'The Last of Us', e('span', t('S%@ E%@', {args: ['2', '3']}), ' · The Path')),
+        card('severance-5', 50, 30, 'Severance', e('span', t('S%@ E%@', {args: ['2', '5']})))),
+      e('h2.tv-row-title', 'Featured'),
+      e('div.tv-row', tvPoster(kit, 'dune', 'Dune: Part Two', '2024'), tvPoster(kit, 'penguin', 'The Penguin', '2024'), tvPoster(kit, 'jurassic', 'Jurassic World Reb...', '2025'), tvPoster(kit, 'boys', 'The Boys', t('%@ - Present', {args: ['2019']})), tvPoster(kit, 'verity', 'Verity', '2026'), tvPoster(kit, 'superman', 'Superman', '2025'), tvPoster(kit, 'f1', 'F1', '2025'), tvPoster(kit, 'severance', 'Severance', '2022'))));
 }
 
-export const screens = [
-  {id: 'home', name: 'Home', group: 'iPhone and iPad', device: 'phone', build: home},
-  {id: 'title', name: 'A film', group: 'iPhone and iPad', device: 'phone', build: title},
-  {id: 'series', name: 'A series', group: 'iPhone and iPad', device: 'phone', build: series},
-  {id: 'player', name: 'Player', group: 'iPhone and iPad', device: 'phone', build: player},
-  {id: 'library', name: 'Library', group: 'iPhone and iPad', device: 'phone', build: library},
-  {id: 'search', name: 'Search', group: 'iPhone and iPad', device: 'phone', build: search},
-  {id: 'calendar', name: 'Calendar', group: 'iPhone and iPad', device: 'phone', build: calendar},
-  {id: 'downloads', name: 'Downloads', group: 'iPhone and iPad', device: 'phone', build: downloads},
-  {id: 'settings', name: 'Playback settings', group: 'iPhone and iPad', device: 'phone', build: settings},
-  {id: 'subtitles', name: 'Subtitle settings', group: 'iPhone and iPad', device: 'phone', build: subtitles},
-  {id: 'profiles', name: 'Who’s watching', group: 'iPhone and iPad', device: 'phone', build: profiles},
-  {id: 'signin', name: 'Sign in', group: 'iPhone and iPad', device: 'phone', build: signIn},
-  {id: 'tv', name: 'A film', group: 'Apple TV', device: 'tv', build: television},
-  {id: 'tv-settings', name: 'Settings', group: 'Apple TV', device: 'tv', build: televisionSettings},
+function tvSeries(kit) {
+  const {e, t, img, icon} = kit;
+  const episode = (still, number, name, about, minutes, date, focus) => e(`div.tvc.tve${focus ? '.is-focus' : ''}`,
+    e('div.cw-art', img(`still-${still}`), e('span.cw-time', t('%lldm', {args: [minutes]}))),
+    e('span.tvp-title', e('em', `${number} · `), name), e('span.tve-about', about), e('span.tvp-sub', date));
+  return e('div.app.app-tv.app-tvseries',
+    img('still-severance-6', 'tv-glow'),
+    e('div.tv-page',
+      e('div.tvs-top',
+        e('div',
+          e('h1.tv-wordmark', 'Severance'),
+          e('p.tv-season', 'Season 2', icon('back'), icon('chevron')),
+          e('p.tv-meta', t('%lld Episodes', {count: 10}), ' · 2025'),
+          e('p.tv-overview', 'Mark and his friends learn the dire consequences of trifling with the severance barrier, leading them further down a path of woe.'),
+          e('div.tv-actions',
+            e('span.tv-play', icon('playfill'), t('Resume S%@:E%@', {args: ['2', '5']})),
+            e('span.tv-pill', icon('shuffle'), t('Shuffle')),
+            e('span.tv-pill', icon('check'), t('Mark Season Watched')),
+            e('span.tv-pill', t('Go to Series')))),
+        img('poster-severance', 'tv-poster')),
+      e('div.tv-row',
+        episode('lastofus', '4', 'Woe’s Hollow', 'The team participates in a group activity.', 24, '6 feb 2025'),
+        episode('severance-5', '5', 'Trojan’s Horse', 'Tensions emerge after the team suffers a loss.', 50, '13 feb 2025', true),
+        episode('severance-6', '6', 'Attila', 'Bonds are tested. Mark continues on his path of discovery.', 52, '20 feb 2025'),
+        episode('oppenheimer', '7', 'Chikhai Bardo', 'An old romance intersects with a deadly present threat.', 53, '27 feb 2025'))));
+}
+
+function tvPlayer(kit) {
+  const {e, t, img, icon} = kit;
+  const tab = (key, on) => { const label = t(key); return label && e(`span${on ? '.is-on' : ''}`, label); };
+  const track = (name, on) => name && e(`div.tvh-row${on ? '.is-on' : ''}`, e('span', name), on && icon('tick'));
+  const option = (key, shown) => { const label = t(key); return label && e('div.tvh-row', e('span', label), e('b', shown)); };
+  return e('div.app.app-tv.app-tvplayer',
+    img('frame-dune', 'tv-backdrop'),
+    e('div.tvh',
+      e('div.tvh-tabs', tab('Info'), tab('Audio'), tab('Subtitles', true), tab('Chapters'), tab('Queue'), tab('Stats')),
+      e('div.tvh-panes',
+        e('div', track(t('Off')), track('English'), track(t('%@ (SDH)', {args: ['English']})), track('Nederlands', true), track(t('%@ (Forced)', {args: ['Nederlands']})),
+          e('p.tvh-head', t('SECONDARY')), track(t('Off'), true)),
+        e('div', option('Subtitle Delay', t('%lld ms', {args: [0]})), option('Subtitle Size', t('Medium')), option('Subtitle Position', t('Bottom')),
+          e('div.tvh-card', e('p.tvh-head', t('SUBTITLE APPEARANCE')), e('span', t('Style and colors')), icon('chevron'))))),
+    e('span.tv-skip', t('Skip Intro')),
+    e('div.tv-scrub', e('p', 'Dune: Part Two'), e('span.timeline-bar'), e('div.timeline-times', e('span', '1:02:03'), e('span', t('%@ left', {args: ['1:44:57']})))));
+}
+
+function tvLibrary(kit) {
+  const {e, t, icon} = kit;
+  return e('div.app.app-tv.app-tvhome',
+    tvBar(kit, 'library'),
+    e('div.tv-page',
+      e('h1.tv-title', 'Movies'),
+      e('div.tv-tools',
+        e('span.tv-pill.is-outline', icon('sort'), t('Sort · %@ %@', {args: [{key: 'Title'}, {key: 'A–Z'}]})),
+        e('span.tv-pill.is-outline', icon('filter'), t('Filter')),
+        e('span.tv-pill.is-outline', icon('dice'), t('Choose for me')),
+        e('span.tv-pill.is-outline.tv-right', t('A–Z'))),
+      e('div.tv-grid',
+        tvPoster(kit, 'boys', 'The Boys', '2019', true), tvPoster(kit, 'dune', 'Dune: Part Two', '2024'), tvPoster(kit, 'f1', 'F1', '2025'), tvPoster(kit, 'jurassic', 'Jurassic World Re...', '2025'), tvPoster(kit, 'penguin', 'The Penguin', '2024'), tvPoster(kit, 'severance', 'Severance', '2022'), tvPoster(kit, 'superman', 'Superman', '2025'),
+        tvPoster(kit, 'verity', 'Verity'), tvPoster(kit, 'dune', 'Dune'), tvPoster(kit, 'superman', 'Man of Steel'), tvPoster(kit, 'f1', 'Rush'), tvPoster(kit, 'penguin', 'The Batman'), tvPoster(kit, 'jurassic', 'Jurassic Park'), tvPoster(kit, 'boys', 'Gen V'))));
+}
+
+function tvCalendar(kit) {
+  const {e, t, img, icon} = kit;
+  const airing = (still, name, episode, time, premiere, focus) => e(`div.tvc${focus ? '.is-focus' : ''}`,
+    e('div.cw-art', img(`still-${still}`), premiere && e('span.cal-chip', t('Premiere')), time && e('span.cw-time', time)),
+    e('span.tvp-title', name), e('span.tvp-sub', episode));
+  return e('div.app.app-tv.app-tvhome',
+    tvBar(kit, 'calendar'),
+    e('div.tv-page',
+      e('div.tv-tools', e('div.tv-seg', e('span.is-on', t('Upcoming')), e('span', t('Trending'))), e('span.tv-pill.is-outline.tv-right', icon('filter'), t('Filter'))),
+      e('h2.tv-row-title.is-day', t('Today · %@', {args: ['24 dec']})),
+      e('div.tv-row',
+        airing('severance-5', 'Severance', e('span', t('S%@ E%@', {args: ['2', '5']}), ' · Trojan’s Horse'), '20:00', false, true),
+        airing('penguin', 'The Penguin', e('span', t('S%@ E%@', {args: ['1', '8']}), ' · A Great or Little Thing'), '21:30'),
+        airing('lastofus', 'The Last of Us', e('span', t('S%@ E%@', {args: ['2', '4']}), ' · Day One'), '22:00', true)),
+      e('h2.tv-row-title.is-day', t('Tomorrow · %@', {args: ['25 dec']})),
+      e('div.tv-row',
+        airing('oppenheimer', 'Oppenheimer', t('Movie')),
+        airing('sinners', 'Sinners', t('Movie')),
+        airing('severance-6', 'Severance', t('series.typeLabel'))),
+      e('p.tv-credit', t('Air times from TVmaze, shown in your time zone.'))));
+}
+
+function tvSearch(kit) {
+  const {e, t, icon} = kit;
+  const chip = (key, on) => { const label = t(key); return label && e(`span${on ? '.is-on' : ''}`, label); };
+  const wanted = (name, label, badge) => e('div.tvp', kit.img(`poster-${name}`), badge && e('span.req-badge', badge), e('span.tvp-title', label));
+  return e('div.app.app-tv.app-tvhome',
+    tvBar(kit, 'search'),
+    e('div.tv-page',
+      e('div.tv-search', icon('search'), e('span', 'dune'), e('small', t('Search movies and series...'))),
+      e('div.tv-tools', e('div.tv-seg', chip('All', true), chip('Movies'), chip('Series')), e('span.tv-pill.is-outline', icon('tray'), t('My Requests')), e('span.tv-count.tv-right', t('%lld results', {count: 2}))),
+      e('div.tv-cols',
+        e('div', e('h2.tv-row-title', t('Top Results')), e('div.tv-row', tvPoster(kit, 'dune', 'Dune: Part Two', '2024', true), tvPoster(kit, 'dune', 'Dune', '2021'))),
+        e('div', e('h2.tv-row-title', t('Available to request'), e('small', t('Not in the library yet · tap to request'))),
+          e('div.tv-row', wanted('verity', 'Dune: Prophecy', t('Pending')), wanted('superman', 'Dune Messiah', t('On the way')), wanted('severance', 'Jodorowsky’s Dune'), wanted('penguin', 'Children of Dune', t('In library')))))));
+}
+
+// One Settings page: the list of pages on the left, the chosen one on the right.
+const tvSettingsPage = (active, lead, body) => kit => {
+  const {e, t, icon} = kit;
+  const pages = [['General', 'App and navigation'], ['Home', 'Spotlight, Home sections, studios and collections.'], ['Playback', 'Quality, audio and episodes'], ['Subtitles', 'Language and appearance'], ['Servers', 'Connection and version'], ['Requests', 'Media requests'], ['Plugins', 'Trailers and watched history'], ['Diagnostics', 'Crash and hang reports'], ['About', 'App details and contact']];
+  const kitPlus = {
+    ...kit,
+    head: key => e('h3', t(key)),
+    choice: (name, detail, shown) => { const label = t(name); return label && e('div.tvs-row', e('div', e('strong', label), detail && e('span', t(detail))), shown !== undefined && e('span.tvs-value', shown, icon('chevron'))); },
+    flip: (name, detail, on = true) => { const label = t(name); return label && e('div.tvs-row', e('div', e('strong', label), detail && e('span', t(detail))), e('span.tvs-value', t(on ? 'On' : 'Off'))); },
+    note: (...keys) => e('p.tvs-foot', keys.flatMap((key, index) => [index ? ' ' : null, typeof key === 'string' ? t(key) : key])),
+    mine: () => t('Applies to %@ on this Apple TV.', {args: ['blur']}),
+    all: () => t('Applies to every profile on this Apple TV.'),
+  };
+  return e('div.app.app-tv.app-tvs',
+    e('div.tvs-side', e('h1', t('Settings')), pages.map(([name, caption]) => { const label = t(name); return label && e(`div.tvs-page${name === active ? '.is-on' : ''}`, e('strong', label), e('span', t(caption))); })),
+    e('div.tvs-pane', e('h2', t(active)), e('p.tvs-lead', t(lead)), body(kitPlus)));
+};
+const tvGeneral = tvSettingsPage('General', 'App-level options for this Apple TV.', k => [
+  k.head('LANGUAGE'), k.choice('Language', 'The language Vivid uses for its own text.', 'Nederlands'), k.note('Takes effect after you reopen Vivid.', k.all()),
+  k.head('APPEARANCE'), k.choice('Theme Mode', null, null),
+  k.head('POSTERS'), k.choice('Captions', 'The text under posters in Home, Library and Search.', k.t('Title & Year')), k.choice('Use Profile Default', 'Go back to Title & Year.'),
+  k.head('TAB BAR'), k.choice('Customise Tab Bar', null, null),
+]);
+const tvHomeSettings = tvSettingsPage('Home', 'Spotlight, Home sections, studios and collections.', k => [
+  k.choice('Spotlight', 'Choose up to three Home rows for the Spotlight at the top of Home.', null),
+  k.choice('Home Sections', 'Show, hide and order the rows on Home.', null),
+  k.choice('Studios & Networks', 'A row of studio and network logos, pinned under the Spotlight.', k.t('On')),
+  k.choice('Collections', 'One row of your server’s collections, the last row on Home.', k.t('Off')),
+  k.flip('Combine Next Up with Continue Watching', 'Show one row instead of two.'),
+  k.note(k.mine()),
+  k.head('STORAGE'), k.choice('Home Cache', 'Home rows saved on this device so Home opens quickly.', null),
+]);
+const tvPlayback = tvSettingsPage('Playback', 'Streaming quality, audio and episode behavior for this Apple TV.', k => [
+  k.head('STREAMING'), k.choice('Quality', 'Preferred playback resolution and bitrate.', k.t('Auto')),
+  k.flip('Cinema Intros', 'Play your server’s trailers and pre-rolls before a movie you start from the beginning.', false),
+  k.note('Vivid manages buffering automatically.', k.mine()),
+  k.head('CONNECTION'), k.flip('Direct Connections', 'Play over a direct connection when your Silo server allows it. Turn off to always use the normal connection.'), k.note(k.all()),
+  k.head('AUDIO'), k.choice('Audio Language', 'The language Vivid picks first when a title has several audio tracks.', k.t('No preference')),
+  k.flip('Volume Boost', 'Play louder than Vivid’s standard volume.', false), k.choice('Boost Level', 'How much louder Volume Boost makes audio.', k.t('%lld%%', {args: [150]})),
+  k.flip('Enhanced Dialogue', 'Lower music and effects so voices are easier to hear.', false),
+  k.head('THEME MUSIC'), k.flip('Play Theme Music', 'Play a title’s theme song quietly while its page is open.'), k.choice('Volume', 'How loud theme music plays.', k.t('%lld%%', {args: [30]})),
+  k.head('EPISODES'), k.flip('Auto-Play Next Episode', 'Start the next episode when one finishes.'), k.choice('Show Next Up', 'When the next episode card appears.', k.t('30 seconds before end')),
+  k.flip('Auto-Skip Intros & Recaps', 'Automatically skip intros and recaps when timestamps are available.'), k.flip('Auto-Skip Credits', 'Automatically skip credits when timestamps are available.', false),
+  k.flip('Hide Episode Spoilers', 'Blur the preview and scramble the description of episodes you haven’t reached yet.', false), k.note(k.mine()),
+]);
+const tvSubtitles = tvSettingsPage('Subtitles', 'Language, behavior, and on-screen appearance.', k => [
+  k.flip('Use Device Settings', 'Follow the subtitle language and style set in Accessibility on this device.', false),
+  k.head('LANGUAGE'), k.choice('Language', 'The language Vivid picks first for subtitles.', k.t('No preference')),
+  k.choice('Backup Language', 'Used when a title has no subtitles in your first language.', k.t('None')),
+  k.choice('Show Subtitles', 'Auto shows subtitles when the audio isn’t in your language.', k.t('Auto')),
+  k.flip('Show Forced Subtitles', 'Subtitles for foreign-language lines and signs.'), k.note(k.mine()),
+  k.flip('Show Subtitles on Skip Back', 'When subtitles are off, skipping back up to a minute shows them until playback returns to where you were.'),
+  k.head('APPEARANCE'), k.choice('Appearance', 'Size, colour, background and position.', k.t('Default')), k.note(k.mine()),
+]);
+
+function tvProfiles(kit) {
+  const {e, t, img, icon} = kit;
+  const wall = ['dune', 'penguin', 'jurassic', 'boys', 'verity', 'superman', 'f1', 'severance', 'boys', 'dune', 'superman', 'penguin', 'severance', 'f1', 'jurassic', 'verity', 'penguin', 'dune', 'boys', 'f1', 'verity', 'superman', 'jurassic', 'severance', 'dune', 'boys', 'f1', 'penguin'];
+  const who = (cls, face, name, server) => e(`div.who.${cls}`, e('span.who-face', face), name && e('span.who-name', name), server && e('span.who-server', server));
+  return e('div.app.app-tv.app-profiles.app-tvprofiles',
+    e('div.wall', wall.map(name => img(`poster-${name}`))),
+    e('h1.who-title', t('Who’s watching?')),
+    e('div.orbit', who('who-far', icon('plus'), t('Add Profile')), who('who-main', 'B', 'blur', 'Silo'), who('who-far', 'T', 'tester', e('span', 'Emby · ', t('Signed out')))),
+    e('p.who-hint', t('Move left or right to choose a profile.')),
+    e('p.who-foot', '© 2026 Vivid™'));
+}
+
+function tvSignIn(kit) {
+  const {e, t} = kit;
+  const field = (name, detail, shown) => { const label = t(name); return label && e('div.tvs-row', e('div', e('strong', label), detail && e('span', t(detail))), e('span.tvs-value', shown)); };
+  return e('div.app.app-tv.app-tvs.app-tvsignin',
+    e('div.tvs-side', e('h1', t('Sign in')), e('p.tvs-lead', 'silo.example.com'), e('p.tvs-foot', t('Signing in saves this profile and its server together. Saved servers are available in Manage Servers and when adding another profile.'))),
+    e('div.tvs-pane',
+      e('h3', t('ACCOUNT')),
+      field('Username', 'Your username on this server.', 'blur'),
+      field('Password', null, '••••••••'),
+      e('div.tvs-row.is-focus', e('div', e('strong', t('Sign in')))),
+      e('div.tvs-row', e('div', e('strong', t('Sign in with a password')))),
+      e('h3', t('SERVER')),
+      e('div.tvs-row', e('div', e('strong', t('Use another server')), e('span', t('Sign in to another server.'))))));
+}
+
+// One list of pages. A page a device doesn't have leaves that side out, and
+// `near` is where to go when switching to the device that lacks it.
+export const pages = [
+  {id: 'home', name: 'Home', phone: home, tv: tvHome},
+  {id: 'title', name: 'A film', phone: title, tv: television},
+  {id: 'series', name: 'A series', phone: series, tv: tvSeries},
+  {id: 'player', name: 'Player', phone: player, tv: tvPlayer},
+  {id: 'library', name: 'Library', phone: library, tv: tvLibrary},
+  {id: 'search', name: 'Search', phone: search, tv: tvSearch},
+  {id: 'calendar', name: 'Calendar', phone: calendar, tv: tvCalendar},
+  {id: 'downloads', name: 'Downloads', phone: downloads, near: 'library'},
+  {id: 'general', name: 'General settings', tv: tvGeneral, near: 'settings'},
+  {id: 'home-settings', name: 'Home settings', tv: tvHomeSettings, near: 'settings'},
+  {id: 'settings', name: 'Playback settings', phone: settings, tv: tvPlayback},
+  {id: 'subtitles', name: 'Subtitle settings', phone: subtitles, tv: tvSubtitles},
+  {id: 'profiles', name: 'Who’s watching', phone: profiles, tv: tvProfiles},
+  {id: 'signin', name: 'Sign in', phone: signIn, tv: tvSignIn},
 ];
 
 // Line icons on a 24 by 24 grid. `fill` ones are solid.

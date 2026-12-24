@@ -2,7 +2,7 @@
 // screens or as a list, fix what sounds wrong and send the fixes. Everything
 // typed stays in this browser until it's sent.
 import {checkSuggestion, limits, placeholders} from '/rules.js';
-import {icons, screens} from '/screens.js';
+import {icons, pages} from '/screens.js';
 
 // Every sentence about where fixes go, in one place.
 const sending = {
@@ -87,7 +87,7 @@ const saved = {
 const state = {
   index: null, strings: null, byId: new Map(), byKey: new Map(), areaNames: new Map(),
   user: null, language: null, translations: null,
-  view: 'app', screen: 'home', area: 'all', query: '',
+  view: 'app', screen: 'home', device: 'phone', area: 'all', query: '',
   fixes: new Map(), note: '',
   open: null, drafts: new Map(), origin: null, backToReview: false,
   raised: [], raisedById: new Map(), raisedShow: 'all',
@@ -252,34 +252,38 @@ function paint(span) {
   span.classList.toggle('is-flagged', fix?.type === 'issue');
   span.classList.toggle('is-open', state.open?.id === id && (state.open.form ?? '') === (form ?? ''));
 }
-function drawScreen(screen, translations, code, interactive) {
-  const app = screen.build(kit(translations, interactive));
+function drawScreen(device, build, translations, code, interactive) {
+  const app = build(kit(translations, interactive));
   app.lang = code;
   const glass = e('div.screen', app);
-  const size = screen.device === 'tv' ? 960 : 393;
+  const size = device === 'tv' ? 960 : 393;
   new ResizeObserver(([entry]) => { app.style.zoom = String(entry.contentRect.width / size); }).observe(glass);
-  return e(`div.${screen.device}`, glass);
+  return e(`div.${device}`, glass);
+}
+// The page being shown, or the nearest one this device has.
+function currentPage() {
+  const has = page => Boolean(page?.[state.device]);
+  let page = pages.find(item => item.id === state.screen);
+  if (!has(page)) page = pages.find(item => item.id === page?.near && has(item)) ?? pages.find(has);
+  state.screen = page.id;
+  return page;
 }
 function renderScreen() {
-  const screen = screens.find(item => item.id === state.screen) ?? screens[0];
-  for (const tab of $('screen-tabs').querySelectorAll('button')) {
-    tab.setAttribute('aria-pressed', String(tab.dataset.screen === screen.id));
-    if (tab.dataset.screen === screen.id && !wide.matches) tab.scrollIntoView({block: 'nearest', inline: 'center'});
-  }
-  const device = drawScreen(screen, state.translations, state.language.code, true);
+  const page = currentPage();
+  renderScreenTabs();
+  const device = drawScreen(state.device, page[state.device], state.translations, state.language.code, true);
   if (!state.learned) device.classList.add('is-hinting');
   const slot = $('device');
-  slot.className = `device-slot device-slot-${screen.device}`;
+  slot.className = `device-slot device-slot-${state.device}`;
   slot.replaceChildren(device);
+  $('view-app').classList.toggle('is-tv', state.device === 'tv');
+  if (state.open) repaint(state.open.id);
 }
 function renderScreenTabs() {
-  const tabs = [];
-  let group = '';
-  for (const screen of screens) {
-    if (screen.group !== group) tabs.push(e('span.rail-group', group = screen.group));
-    tabs.push(e('button', {type: 'button', data: {screen: screen.id}, 'aria-pressed': 'false', 'aria-label': `${screen.name}, ${screen.group}`}, screen.name));
-  }
-  $('screen-tabs').replaceChildren(...tabs);
+  for (const button of $('device-switch').children) button.setAttribute('aria-pressed', String(button.dataset.device === state.device));
+  $('screen-tabs').replaceChildren(...pages.filter(page => page[state.device]).map(page =>
+    e('button', {type: 'button', data: {screen: page.id}, 'aria-pressed': String(page.id === state.screen)}, page.name)));
+  if (!wide.matches) $('screen-tabs').querySelector('[aria-pressed=true]')?.scrollIntoView({block: 'nearest', inline: 'center'});
 }
 
 // ---------------------------------------------------------------- list
@@ -344,20 +348,27 @@ function filterList() {
 
 function savePlace(extra = {}) {
   if (!state.language) return;
-  const place = {...saved.read(`place:${state.language.code}`, {}), view: state.view, screen: state.screen, area: state.area, query: state.query, ...extra};
+  const place = {...saved.read(`place:${state.language.code}`, {}), view: state.view, screen: state.screen, device: state.device, area: state.area, query: state.query, ...extra};
   saved.write(`place:${state.language.code}`, place);
 }
+// On wide screens the lines scroll in their own column, otherwise the page does.
+const listScrolls = () => getComputedStyle($('list-main')).overflowY === 'auto';
+const listToTop = () => { if (listScrolls()) $('list-main').scrollTop = 0; else scrollTo(0, 0); };
 let scrollTimer = 0;
-addEventListener('scroll', () => {
+function rememberRow() {
   if (state.view !== 'list' || !state.language || $('view-list').hidden) return;
   clearTimeout(scrollTimer);
   scrollTimer = setTimeout(() => {
     if (state.view !== 'list' || !state.language) return;
     const box = $('list').getBoundingClientRect();
-    const row = [190, 240, 300].map(y => document.elementFromPoint(box.left + 24, y)?.closest?.('.row')).find(Boolean);
-    savePlace({row: scrollY > 200 ? row?.dataset.id ?? null : null});
+    const inside = listScrolls();
+    const top = inside ? $('list-main').getBoundingClientRect().top : 56;
+    const row = [134, 184, 244].map(y => document.elementFromPoint(box.left + 24, top + y)?.closest?.('.row')).find(Boolean);
+    savePlace({row: (inside ? $('list-main').scrollTop : scrollY) > 200 ? row?.dataset.id ?? null : null});
   }, 250);
-}, {passive: true});
+}
+addEventListener('scroll', rememberRow, {passive: true});
+$('list-main').addEventListener('scroll', rememberRow, {passive: true});
 
 function renderView({restore = false} = {}) {
   const list = state.view === 'list';
@@ -371,7 +382,7 @@ function renderView({restore = false} = {}) {
     filterList();
     const row = restore && state.rows.get(saved.read(`place:${state.language.code}`, {}).row);
     if (row && !row.node.hidden) requestAnimationFrame(() => row.node.scrollIntoView({block: 'start'}));
-    else if (!restore) scrollTo(0, 0);
+    else if (!restore) listToTop();
   } else {
     if (state.view === 'raised') renderRaised(); else renderScreen();
     if (!restore) scrollTo(0, 0);
@@ -408,7 +419,7 @@ function draftProblem(id, form, draft) {
   if (draft.type === 'issue') return draft.reason && (draft.reason !== 'other' || draft.note.trim()) ? null : {quiet: true};
   const text = draft.text.replace(/\r\n?/g, '\n').trim();
   if (text === currentOf(id, form)) return {quiet: true};
-  const problem = checkSuggestion(englishOf(state.byId.get(id), form), text, {form});
+  const problem = checkSuggestion(state.byId.get(id).en, text, {form});
   return problem ? {text: problemText(problem, englishOf(state.byId.get(id), form))} : null;
 }
 
@@ -444,7 +455,7 @@ function closeEditor({focus = true} = {}) {
 // into the part that's still showing.
 function revealAboveSheet(origin) {
   if (!origin?.isConnected) return;
-  const scroller = origin.closest('.scroll, .popover-list');
+  const scroller = origin.closest('.scroll, .popover-list, .tvs-pane');
   if (scroller) {
     const box = scroller.getBoundingClientRect();
     scroller.scrollTop += (origin.getBoundingClientRect().top - box.top - box.height * 0.2) / (Number(scroller.closest('.app')?.style.zoom) || 1);
@@ -683,6 +694,7 @@ const errorText = {
   suggestion: 'One fix can’t be used as it is. Edit it and send again.',
   same: 'One fix is the same as what Vivid already says. Remove it and send again.',
   reason: 'One problem needs a reason. Edit it and send again.',
+  account: 'This browser is signed in to GitHub as someone else now. Check the name at the top, then send again.',
   offline: 'That didn’t reach us. Check your connection and send again. Everything is still here.',
 };
 const fallbackError = 'Something went wrong on our side. Everything is still here, so try again.';
@@ -715,6 +727,22 @@ function openReview(message) {
   renderReview(message);
   if (!$('review').open) $('review').showModal();
 }
+// Clears what was sent from what's stored and what's open, unless it has been
+// rewritten since, here or in another tab.
+const sameFix = (one, other) => ['type', 'suggestion', 'reason', 'note'].every(name => (one[name] ?? '') === (other[name] ?? ''));
+function clearSent(code, sent) {
+  const wasSent = item => { const fix = sent.get(slotOf(item.id, item.form)); return Boolean(fix) && sameFix(fix, item); };
+  const stored = saved.read(`fixes:${code}`, {});
+  const items = (Array.isArray(stored.items) ? stored.items : []).filter(item => !wasSent(item));
+  if (items.length || stored.note) saved.write(`fixes:${code}`, {...stored, items});
+  else saved.remove(`fixes:${code}`);
+  if (state.language?.code !== code) return;
+  const before = new Map(state.fixes);
+  for (const [slot, item] of before) if (wasSent(item)) state.fixes.delete(slot);
+  state.undo = null;
+  repaintAll(before);
+  renderTray();
+}
 async function sendAll() {
   const total = state.fixes.size;
   const {code} = state.language;
@@ -734,20 +762,12 @@ async function sendAll() {
   let failure = null;
   while (state.fixes.size) {
     const batch = [...state.fixes.values()].slice(0, limits.items);
-    const result = await post('/api/suggestions', {language: code,
+    const result = await post('/api/suggestions', {language: code, as: state.user?.login,
       items: batch.map(fix => ({id: fix.id, form: fix.form, type: fix.type, ...(fix.type === 'wording' ? {suggestion: fix.suggestion} : {reason: fix.reason}), ...(fix.note ? {note: fix.note} : {})}))});
     const kept = result.status === 201 || result.status === 207 ? (Array.isArray(result.data.saved) ? result.data.saved : []) : [];
     const slots = new Set(kept.map(item => slotOf(item.id, item.form ?? undefined)));
-    if (state.language?.code !== code) {
-      const stored = saved.read(`fixes:${code}`, {});
-      const items = (Array.isArray(stored.items) ? stored.items : []).filter(item => !slots.has(slotOf(item.id, item.form)));
-      if (items.length || stored.note) saved.write(`fixes:${code}`, {...stored, items});
-      else saved.remove(`fixes:${code}`);
-      break;
-    }
-    const before = new Map(state.fixes);
-    for (const slot of slots) if (state.fixes.delete(slot)) done++;
-    if (kept.length) { state.undo = null; saveFixes(); repaintAll(before); renderTray(); }
+    if (slots.size) clearSent(code, new Map(batch.map(fix => [slotOf(fix.id, fix.form), fix]).filter(([slot]) => slots.has(slot))));
+    done += slots.size;
     if (!isHere()) break;
     status.firstChild.textContent = sending.progress(done, total);
     bar.value = done;
@@ -758,6 +778,7 @@ async function sendAll() {
   if (done) loadRaised();
   if (!failure) return renderReview(null, {count: done});
   if (failure.status === 401) { state.user = null; renderAccount(); }
+  if (failure.data.error === 'account') { state.user = (await getJSON('/api/session').catch(() => null))?.user ?? state.user; renderAccount(); }
   const message = sendError(failure.data);
   renderReview({...message, text: (done ? sending.partly(done) : '') + message.text, signIn: failure.status === 401});
 }
@@ -809,7 +830,7 @@ function renderAccount() {
   const slot = $('account');
   if (!state.user) { slot.replaceChildren(); return; }
   slot.replaceChildren(avatar(state.user, 26), isLogin(state.user.login) ? handle(state.user.login) : e('span.handle', state.user.login),
-    e('button.nav-link', {type: 'button', on: {async click() { await post('/api/sign-out', {}); state.user = null; state.stashed = null; renderAccount(); showGate(); }}}, 'Sign out'));
+    e('button.nav-link', {type: 'button', on: {async click() { if (!(await post('/api/sign-out', {})).ok) return notice('You’re still signed in, because that didn’t reach us. Try again.'); state.user = null; state.stashed = null; renderAccount(); showGate(); }}}, 'Sign out'));
 }
 // The only page someone signed out sees. Nothing typed is thrown away.
 function showGate(message) {
@@ -822,12 +843,13 @@ function showGate(message) {
   $('choose').hidden = true;
   $('language').hidden = true;
   $('gate').hidden = false;
+  document.body.classList.remove('is-language');
   $('gate-copy').textContent = sending.gate;
   $('gate-promise').textContent = sending.gatePromise;
   $('gate-status').textContent = message ?? '';
   renderTray();
   notice('');
-  if (!$('gate-device').firstChild) $('gate-device').replaceChildren(drawScreen(screens[0], {}, 'en', false));
+  if (!$('gate-device').firstChild) $('gate-device').replaceChildren(drawScreen('phone', pages[0].phone, {}, 'en', false));
   scrollTo(0, 0);
 }
 function sessionEnded() {
@@ -843,7 +865,7 @@ async function previewLanguage(code) {
     const [translations] = await Promise.all([getJSON(`/data/${code}.json`), loadStrings()]);
     if (state.language || $('choose').hidden || $('choose-device').dataset.code === code) return;
     $('choose-device').dataset.code = code;
-    $('choose-device').replaceChildren(drawScreen(screens.find(screen => screen.id === 'settings'), translations, code, false));
+    $('choose-device').replaceChildren(drawScreen('phone', pages.find(page => page.id === 'settings').phone, translations, code, false));
   } catch (error) { if (error.status === 401) sessionEnded(); }
 }
 function showChoose() {
@@ -855,6 +877,7 @@ function showChoose() {
   $('gate').hidden = true;
   $('language').hidden = true;
   $('choose').hidden = false;
+  document.body.classList.remove('is-language');
   renderTray();
   const preferred = navigator.languages?.map(tag => tag.toLowerCase()) ?? [];
   const rank = language => { const at = preferred.findIndex(tag => tag === language.code.toLowerCase() || tag.split('-')[0] === language.code.split('-')[0].toLowerCase()); return at < 0 ? 99 : at; };
@@ -873,6 +896,7 @@ async function showLanguage(language, {restore = true} = {}) {
   $('gate').hidden = true;
   $('choose').hidden = true;
   $('language').hidden = false;
+  document.body.classList.add('is-language');
   $('language').classList.add('is-loading');
   $('language-name').textContent = language.name;
   $('language-name').lang = language.code;
@@ -892,7 +916,8 @@ async function showLanguage(language, {restore = true} = {}) {
   loadFixes();
   const place = saved.read(`place:${language.code}`, {});
   state.view = ['list', 'raised'].includes(place.view) ? place.view : 'app';
-  state.screen = screens.some(screen => screen.id === place.screen) ? place.screen : screens[0].id;
+  state.screen = pages.some(page => page.id === place.screen) ? place.screen : pages[0].id;
+  state.device = place.device === 'tv' ? 'tv' : 'phone';
   state.area = state.areaNames.has(place.area) ? place.area : 'all';
   state.query = typeof place.query === 'string' ? place.query : '';
   state.listFor = null;
@@ -900,7 +925,6 @@ async function showLanguage(language, {restore = true} = {}) {
   state.raised = [];
   state.raisedById = new Map();
   state.raisedFailed = false;
-  renderScreenTabs();
   renderView({restore});
   renderTray();
   loadRaised();
@@ -940,6 +964,14 @@ document.addEventListener('click', event => {
     if (state.view === 'raised') loadRaised();
     return;
   }
+  const device = event.target.closest?.('#device-switch button');
+  if (device) {
+    if (device.dataset.device === state.device) return;
+    state.device = device.dataset.device;
+    renderScreen();
+    savePlace();
+    return;
+  }
   const screen = event.target.closest?.('#screen-tabs button');
   if (screen) {
     if (state.open) closeEditor({focus: false});
@@ -955,6 +987,7 @@ document.addEventListener('click', event => {
     state.area = area.dataset.area;
     savePlace({row: null});
     filterList();
+    if (listScrolls()) { listToTop(); return; }
     const top = $('view-list').getBoundingClientRect().top + scrollY - 70;
     if (scrollY > top) scrollTo(0, top);
   }
@@ -973,6 +1006,16 @@ $('review').addEventListener('cancel', event => { if (state.sendingNow) event.pr
 $('review').addEventListener('close', () => { if (!state.backToReview && !$('tray').hidden && !$('tray-review').hidden) $('tray-review').focus(); });
 $('review').addEventListener('click', event => { if (event.target === $('review') && !state.sendingNow) $('review').close(); });
 addEventListener('popstate', () => { if (!state.index || !state.user) return; for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close(); route({restore: true}); });
+// Another tab changed this language's fixes.
+addEventListener('storage', event => {
+  if (!state.language || state.sendingNow || event.key !== `vivid-translate:fixes:${state.language.code}`) return;
+  const before = state.fixes;
+  loadFixes();
+  state.undo = null;
+  repaintAll(before);
+  renderTray();
+  if ($('review').open) renderReview();
+});
 wide.addEventListener('change', () => { if (state.index && state.user && !$('choose').hidden) previewLanguage(state.index.languages[0].code); });
 
 // ---------------------------------------------------------------- start
@@ -1009,8 +1052,9 @@ async function start() {
   }
   const ready = await route({restore: true});
   const pending = saved.read('pending', null);
+  if (!ready) return;
   saved.remove('pending');
-  if (!ready || !pending) return;
+  if (!pending) return;
   const editing = pending.editor;
   if (editing && state.byId.has(editing.id)) openEditor(editing.id, editing.form, null, Array.isArray(editing.drafts) ? editing.drafts : []);
   else if (pending.what === 'review' && state.fixes.size) openReview({text: 'You’re signed in. Have a last look, then send.', good: true});

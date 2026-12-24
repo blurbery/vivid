@@ -22,13 +22,17 @@ export function placeholders(text) {
 }
 
 // Null when a suggestion keeps what the app fills in, otherwise a problem:
-// {code, missing: [...], extra: [...]}. A plural form may leave out the
-// number it counts, as "One episode" does.
+// {code, missing: [...], extra: [...]}. `english` is a string, or every form
+// of a plural: "Download" beside "%lld downloads" still has a number to show.
+// A plural form may leave out the number it counts, as "One episode" does.
 export function checkSuggestion(english, suggestion, {form} = {}) {
   if (!suggestion.trim()) return {code: 'empty', missing: [], extra: []};
   if ([...suggestion].length > limits.suggestion) return {code: 'too_long', missing: [], extra: []};
   if (/[^\P{Cc}\n]/u.test(suggestion) || /[\u202A-\u202E\u2066-\u2069]/u.test(suggestion)) return {code: 'characters', missing: [], extra: []};
-  const wanted = placeholders(english);
+  const wanted = [];
+  for (const text of typeof english === 'string' ? [english] : Object.values(english)) {
+    for (const item of placeholders(text)) if (!wanted.some(other => other.id === item.id)) wanted.push(item);
+  }
   const given = placeholders(suggestion);
   const numbered = given.filter(item => item.position && /^%\d+\$/.test(item.text)).length;
   if (numbered && numbered !== given.filter(item => item.position).length) return {code: 'mixed', missing: [], extra: []};

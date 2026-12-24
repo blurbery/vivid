@@ -58,20 +58,29 @@
           <button type="button" data-view="list" aria-pressed="false">All text</button>
           <button type="button" data-view="raised" aria-pressed="false">Raised</button>
         </div>
+        <div id="tray" class="tray" hidden>
+          <span id="tray-text" role="status" aria-live="polite"></span>
+          <button type="button" id="tray-undo" class="tray-undo" hidden>Undo</button>
+          <button type="button" id="tray-review" class="pill">Review</button>
+        </div>
       </header>
 
       <div class="workspace">
         <div id="view-app" class="view-app">
-          <div class="rail-nav" id="screen-tabs" role="group" aria-label="Screen"></div>
+          <div class="segmented device-switch" id="device-switch" role="group" aria-label="Device">
+            <button type="button" data-device="phone" aria-pressed="true">iPhone</button>
+            <button type="button" data-device="tv" aria-pressed="false">Apple TV</button>
+          </div>
+          <div class="rail-nav" id="screen-tabs" role="group" aria-label="Page"></div>
           <div class="stage">
             <div id="device" class="device-slot"></div>
-            <p class="stage-hint">Choose any words on the screen to fix them. Titles and artwork come from a server, so they stay as they are.</p>
+            <p class="stage-hint">Choose any words on the screen to fix them. Titles and artwork come from a server.</p>
           </div>
         </div>
 
         <div id="view-list" class="view-list" hidden>
           <div class="rail-nav" id="area-tabs" role="group" aria-label="Part of the app"></div>
-          <div class="list-main">
+          <div class="list-main" id="list-main" tabindex="-1">
             <div class="search">
               <label class="visually-hidden" for="search">Search English or the translation</label>
               <input id="search" type="search" placeholder="Search" autocomplete="off" spellcheck="false">
@@ -84,7 +93,7 @@
 
         <div id="view-raised" class="view-raised" hidden>
           <div class="rail-nav" id="raised-tabs" role="group" aria-label="Show"></div>
-          <div id="raised" class="raised" aria-live="polite"></div>
+          <div id="raised" class="raised" aria-live="polite" tabindex="-1"></div>
         </div>
 
         <aside id="editor" class="editor" aria-label="Fix this text"></aside>
@@ -94,11 +103,6 @@
     <p id="notice" class="notice" role="alert" hidden></p>
   </main>
 
-  <div id="tray" class="tray" hidden>
-    <span id="tray-text" role="status" aria-live="polite"></span>
-    <button type="button" id="tray-undo" class="tray-undo" hidden>Undo</button>
-    <button type="button" id="tray-review" class="pill">Review</button>
-  </div>
 
   <dialog id="review" class="dialog" aria-labelledby="review-title"></dialog>
 

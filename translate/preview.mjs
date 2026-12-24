@@ -55,7 +55,8 @@ const site = createSite(pretend, () => undefined);
 createServer(async (incoming, outgoing) => {
   const url = new URL(incoming.url, origin);
   const chunks = [];
-  for await (const chunk of incoming) chunks.push(chunk);
+  // Someone who leaves part way through a send shouldn't stop the preview.
+  try { for await (const chunk of incoming) chunks.push(chunk); } catch { outgoing.destroy(); return; }
   const response = await site.fetch(new Request(url, {method: incoming.method, headers: incoming.headers, body: chunks.length ? Buffer.concat(chunks) : undefined}), env);
   const location = response.headers.get('Location');
   // The pretend GitHub approves straight away.

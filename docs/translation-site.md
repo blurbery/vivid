@@ -15,14 +15,14 @@ Fixes are saved to Vivid's [Crowdin project](https://crowdin.com/project/vivid-a
 ## Helping with a translation
 
 1. Sign in with GitHub and choose a language.
-2. Look through **In the app**, which shows Vivid's screens with the real translations, or search **All text**.
+2. Look through **In the app**, which shows Vivid's screens on an iPhone or Apple TV with the real translations, or search **All text**.
 3. Choose any words that sound wrong.
    Suggest better wording, or say what's off if you don't have a better version.
 4. Keep as many fixes as you like, then review and send them together.
    Unsent fixes stay in your browser.
 
 **Raised** lists what people have sent for that language with their GitHub name, and whether it's still open.
-iPhone, iPad and Apple TV share the same translations, so one fix covers all of them.
+iPhone, iPad and Apple TV share the same translations, so one fix covers every device that shows those words.
 
 ## How it works
 
@@ -34,7 +34,7 @@ iPhone, iPad and Apple TV share the same translations, so one fix covers all of 
     <tr><td><code>translate/build.mjs</code></td><td>Reads the String Catalogs and <code>VividAppLanguage</code>, leaves out strings the app no longer uses, and groups the rest by the Swift files that show them</td></tr>
     <tr><td><code>translate/worker.mjs</code></td><td>Serves the pages, signs people in and saves fixes to Crowdin</td></tr>
     <tr><td><code>translate/public/rules.js</code></td><td>Checks that a suggestion keeps what the app fills in, such as <code>%@</code>, in the page and again in the Worker</td></tr>
-    <tr><td><code>translate/public/screens.js</code></td><td>The screens under In the app, which name strings by their catalog key; a key that no longer exists is skipped</td></tr>
+    <tr><td><code>translate/public/screens.js</code></td><td>The iPhone and Apple TV screens under In the app, which name strings by their catalog key; a key that no longer exists is skipped</td></tr>
     <tr><td><code>translate/preview.mjs</code></td><td>Runs the site locally with a pretend GitHub and Crowdin</td></tr>
   </tbody>
 </table>
@@ -42,7 +42,8 @@ iPhone, iPad and Apple TV share the same translations, so one fix covers all of 
 A fix with new wording becomes an unapproved Crowdin suggestion.
 Every fix or problem also becomes a Crowdin issue on that string, which carries the person's GitHub name and stays Open under Raised until the issue is resolved in Crowdin.
 The site saves both with its own Crowdin token, so they appear in Crowdin under blurbery's account.
-Raised shows only issues saved with that token, so a comment typed in Crowdin can't pass for someone's GitHub account.
+Raised shows only issues from the Crowdin account that owns the token, so nobody else's comment can pass for someone's GitHub account.
+A token from a different account would hide earlier reports.
 
 ### Sign-in and limits
 
@@ -65,7 +66,8 @@ Raised shows only issues saved with that token, so a comment typed in Crowdin ca
 4. Deploy the site again so it shows the new wording.
 
 New or changed app strings also have to be uploaded to the Crowdin project before anyone can send fixes for them.
-Until then the site says that the text has changed.
+Until then the site refuses fixes for a new string.
+It can't tell when only the English behind an existing key has changed, so upload those too.
 In Crowdin's String Catalog settings, keep **Import translations** on.
 
 ## Setup

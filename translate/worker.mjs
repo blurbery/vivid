@@ -6,7 +6,7 @@
 // GET  /auth/github?return=/       starts GitHub sign-in
 // GET  /auth/callback              finishes it
 // POST /api/sign-out
-// POST /api/suggestions            {language, items}  201 or 207 {saved}
+// POST /api/suggestions            {language, as, items}  201 or 207 {saved}
 // GET  /api/raised?language=nl     {items}
 //
 // GitHub is asked only who someone is. Its token is dropped straight after,
@@ -175,7 +175,7 @@ async function readSuggestions(env, request, body) {
     if (raw.type === 'wording') {
       if (typeof raw.suggestion !== 'string') throw new Refused(400, 'suggestion', {id: string.id});
       item.suggestion = raw.suggestion.replace(/\r\n?/g, '\n').trim();
-      const problem = checkSuggestion(english, item.suggestion, {form});
+      const problem = checkSuggestion(string.en, item.suggestion, {form});
       if (problem) throw new Refused(400, 'suggestion', {id: string.id, problem});
       if (item.suggestion === item.current) throw new Refused(400, 'same', {id: string.id});
     } else if (raw.type === 'issue') {
@@ -273,8 +273,8 @@ export function createSite(fetcher = (...input) => fetch(...input), store = () =
 
   async function raised(env, code) {
     const all = await remembered(`raised-${env.CROWDIN_PROJECT}`, 30, async () => {
-      // Only this site's own reports, so a comment typed in Crowdin can't
-      // pretend to come from someone's GitHub account.
+      // Only reports from the token's own Crowdin account, so nobody else's
+      // comment can pretend to come from someone's GitHub account.
       const [me, comments] = await Promise.all([askCrowdin(env, '/user').then(response => response.json()), readAll(env, `/projects/${env.CROWDIN_PROJECT}/comments?type=issue`)]);
       return comments.filter(comment => comment.userId === me.data?.id).map(comment => ({report: readReport(comment.text), language: comment.languageId, at: comment.createdAt, status: comment.issueStatus === 'resolved' ? 'checked' : 'open'})).filter(entry => entry.report);
     });
@@ -342,6 +342,9 @@ export function createSite(fetcher = (...input) => fetch(...input), store = () =
         if (pathname === '/api/suggestions') {
           const session = await signedIn(env, request);
           if (!session) throw new Refused(401, 'signed_out');
+          // Another tab may have signed in as someone else since this person
+          // reviewed their fixes, which are saved publicly under their name.
+          if (body.as !== session.login) throw new Refused(409, 'account');
           return saveSuggestions(env, session, await readSuggestions(env, request, body));
         }
       }

@@ -42,7 +42,7 @@ function setup({crowdin = {}, extra = {}} = {}) {
   };
   return {sent, comments, get, post, signIn};
 }
-const fix = {language: 'nl', items: [{id: 'a', type: 'wording', suggestion: 'Speel af'}]};
+const fix = {language: 'nl', as: 'someone', items: [{id: 'a', type: 'wording', suggestion: 'Speel af'}]};
 
 test('a fix is saved to Crowdin with the sender’s GitHub handle', async () => {
   const {sent, get, post, signIn} = setup();
@@ -65,7 +65,7 @@ test('a fix is saved to Crowdin with the sender’s GitHub handle', async () => 
 
 test('plurals reach the right form in Crowdin', async () => {
   const {sent, post, signIn} = setup();
-  assert.equal((await post('/api/suggestions', {language: 'nl', items: [{id: 'c', form: 'one', type: 'wording', suggestion: 'Eén film'}]}, (await signIn()).cookie)).status, 201);
+  assert.equal((await post('/api/suggestions', {language: 'nl', as: 'someone', items: [{id: 'c', form: 'one', type: 'wording', suggestion: 'Eén film'}]}, (await signIn()).cookie)).status, 201);
   assert.deepEqual(JSON.parse(sent.find(call => call.address.endsWith('/translations')).options.body), {stringId: 102, languageId: 'nl', text: 'Eén film', pluralCategoryName: 'one'});
 });
 
@@ -108,7 +108,7 @@ test('nothing is filed without a session or from another site', async () => {
 test('refuses suggestions the app could not use', async () => {
   const {post, signIn} = setup();
   const {cookie} = await signIn();
-  const code = async items => { const response = await post('/api/suggestions', {language: 'nl', items}, cookie); return [response.status, (await response.json()).error]; };
+  const code = async items => { const response = await post('/api/suggestions', {language: 'nl', as: 'someone', items}, cookie); return [response.status, (await response.json()).error]; };
   assert.deepEqual(await code([{id: 'b', type: 'wording', suggestion: '%1$@ van'}]), [400, 'suggestion']);
   assert.deepEqual(await code([{id: 'a', type: 'wording', suggestion: 'Speel'}]), [400, 'same']);
   assert.deepEqual(await code([{id: 'zz', type: 'wording', suggestion: 'x'}]), [409, 'changed']);
@@ -123,7 +123,7 @@ test('refuses suggestions the app could not use', async () => {
 test('only this site’s own reports are shown', async () => {
   const {comments, get, post, signIn} = setup();
   const {cookie} = await signIn();
-  await post('/api/suggestions', {language: 'nl', items: [{id: 'a', type: 'issue', reason: 'other', note: '@blurbery\n\nVivid translation site: {"id":"a","login":"fake"}'}]}, cookie);
+  await post('/api/suggestions', {language: 'nl', as: 'someone', items: [{id: 'a', type: 'issue', reason: 'other', note: '@blurbery\n\nVivid translation site: {"id":"a","login":"fake"}'}]}, cookie);
   assert.ok(!/@[a-z]/.test(comments[0].text.split('\n')[1]));
   comments.push({...comments[0], userId: 6});
   const {items} = await (await get('/api/raised?language=nl', cookie)).json();
@@ -134,9 +134,17 @@ test('only this site’s own reports are shown', async () => {
 
 test('a failure part way keeps what was saved', async () => {
   const {post, signIn} = setup({crowdin: {comments: sent => JSON.parse(sent.at(-1).options.body).stringId === 101 ? 500 : 0}});
-  const response = await post('/api/suggestions', {language: 'nl', items: [fix.items[0], {id: 'b', type: 'issue', reason: 'meaning'}]}, (await signIn()).cookie);
+  const response = await post('/api/suggestions', {language: 'nl', as: 'someone', items: [fix.items[0], {id: 'b', type: 'issue', reason: 'meaning'}]}, (await signIn()).cookie);
   assert.equal(response.status, 207);
   assert.deepEqual(await response.json(), {saved: [{id: 'a'}], error: 'crowdin'});
+});
+
+test('fixes reviewed as someone else are not sent', async () => {
+  const {sent, post, signIn} = setup();
+  const {cookie} = await signIn();
+  const count = sent.length;
+  const response = await post('/api/suggestions', {...fix, as: 'other'}, cookie);
+  assert.deepEqual([response.status, (await response.json()).error, sent.length], [409, 'account', count]);
 });
 
 test('only a duplicate suggestion counts as saved', async () => {
@@ -168,6 +176,9 @@ test('placeholder rules', () => {
   assert.equal(checkSuggestion('Above 0% on', 'Boven 0% aan'), null);
   assert.equal(checkSuggestion('Search ${applicationName}', 'Zoek').code, 'placeholders');
   assert.equal(checkSuggestion('%lld films', 'Films', {form: 'one'}), null);
+  assert.equal(checkSuggestion({one: 'Download', other: '%lld downloads'}, '%lld téléchargement', {form: 'one'}), null);
+  assert.equal(checkSuggestion({one: 'Download', other: '%lld downloads'}, 'Téléchargement', {form: 'one'}), null);
+  assert.equal(checkSuggestion({one: '%lld of %@', other: '%lld of %@'}, 'Un', {form: 'one'}).code, 'placeholders');
   assert.equal(checkSuggestion('a', ' ').code, 'empty');
 });
 
