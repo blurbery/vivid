@@ -19,6 +19,7 @@ final class DownloadedCopyStartTests: XCTestCase {
 
     override func tearDown() async throws {
         ResponseCache.shared.removeAll(withPrefix: "item:" + Self.idPrefix)
+        ResponseCache.shared.removeAll(withPrefix: CacheKey.itemStartedVersion(Self.idPrefix))
         try await super.tearDown()
     }
 
