@@ -1567,7 +1567,7 @@ extension SimklSyncStore: TrackerStore {}
         }
         func planned() -> Int { fake.lock.withLock { fake.library.count } }
         /// Each type is read twice in a pass: the ID list then the full read
-        /// with a cache, two full reads without one.
+        /// with a cache. Without one there are two full reads, then the ID list.
         for cached in [true, false] {
             let what = cached ? "with the saved library" : "with the saved library cleared"
             func lose(_ replies: [Bool], types: [String] = ["movies", "shows", "anime"]) async throws {
@@ -1584,7 +1584,12 @@ extension SimklSyncStore: TrackerStore {}
             try await matched()
             try await lose([true])
             check(Set(server.watchlist) == all && planned() == 40, "\(what), one empty answer takes nothing off (\(server.watchlist.count) left)")
-            try await lose([true, true])
+            if !cached {
+                try await lose([true, true])
+                check(Set(server.watchlist) == all && planned() == 40,
+                      "\(what), two empty full reads take nothing off that the ID list still has (\(server.watchlist.count) left)")
+            }
+            try await lose(cached ? [true, true] : [true, true, true])
             check(server.watchlist.count == 30, "\(what), a whole check of them takes ten at most (\(server.watchlist.count) left)")
             try await pass()
             check(Set(server.watchlist) == all && planned() == 40, "and the next check reads again and puts them back (\(server.watchlist.count))")
@@ -1710,7 +1715,7 @@ extension SimklSyncStore: TrackerStore {}
 
         /// What App Store 1.0.3 saved for these titles, in its own format, with
         /// a watch waiting. Only `cache` says whether it kept the library.
-        func upgrade(_ numbers: [Int], cache keepsEmptyLibrary: Bool) async throws {
+        func upgrade(_ numbers: [Int], cache keepsLibrary: Bool, complete: Bool = false) async throws {
             server.watchlist = numbers.map { "w-\($0)" }
             fake.lock.withLock {
                 fake.library = [:]
@@ -1724,8 +1729,9 @@ extension SimklSyncStore: TrackerStore {}
             try await pass()
             let library = try JSONSerialization.jsonObject(with: Data(contentsOf: cacheFiles[0])) as! [String: Any]
             clearCache()
-            if keepsEmptyLibrary {
-                try JSONSerialization.data(withJSONObject: ["accountID": 4242, "activities": library["activities"]!, "items": [String: Any]()] as [String: Any])
+            if keepsLibrary {
+                try JSONSerialization.data(withJSONObject: ["accountID": 4242, "activities": library["activities"]!,
+                                                            "items": complete ? library["items"]! : [String: Any]()] as [String: Any])
                     .write(to: cacheFiles[0])
             }
             let entries = numbers.map { number in
@@ -1769,6 +1775,62 @@ extension SimklSyncStore: TrackerStore {}
         fake.lock.withLock { for number in 1...2 { fake.deletedElsewhere(1000 + number) } }
         try await pass()
         check(server.watchlist == ["w-3", "w-4", "w-5", "w-6"], "two really taken off Simkl leave Vivid at the first check (\(server.watchlist))")
+
+        /// The saved library as the version before `isChecked` left it.
+        func makeOlder() throws {
+            var library = try JSONSerialization.jsonObject(with: Data(contentsOf: cacheFiles[0])) as! [String: Any]
+            library["isChecked"] = nil
+            library["rereadAfter"] = nil
+            try JSONSerialization.data(withJSONObject: library).write(to: cacheFiles[0])
+        }
+        func fullReads() -> Int { since().filter { $0 == "GET /sync/all-items/movies" }.count }
+        for copy in ["App Store 1.0.3 left a good library", "The last version left a good library", "The saved library is cleared"] {
+            // An ordinary series, and an anime 1.0.3 kept no type for.
+            for number in [12, 35] {
+                step("\n18h. \(copy), and full reads leave out Title \(number)")
+                let untyped = copy.contains("1.0.3")
+                let numbers = untyped ? Array(1...20) + Array(33...40) : Array(1...40)
+                if untyped { try await upgrade(numbers, cache: true, complete: true) } else { try await matched() }
+                if copy.contains("last version") { try makeOlder() } else if !untyped { clearCache() }
+                server.writes = []
+                server.pagesRead = [:]
+                mark = fake.lock.withLock { fake.requests.count }
+                fake.lock.withLock { fake.omitted = [1000 + number]; fake.library[1002] = nil }
+                try await pass()
+                check(server.writes == ["DELETE w-2"] && server.watchlist.count == numbers.count - 1,
+                      "only Title 2, really taken off Simkl, leaves Vivid (\(server.writes))")
+                let state = try JSONDecoder().decode(SimklSyncStore.Checkpoint.self, from: UserDefaults.standard.data(forKey: checkpointKey)!)
+                check(state.watchlist["w-\(number)"]?.type == (number == 35 ? "anime" : "shows"), "Title \(number)'s type is known")
+                for _ in 0..<2 { try await pass() }
+                check(server.writes == ["DELETE w-2"] && fullReads() == (untyped ? 2 : 1),
+                      "later checks change nothing and don't read the library again (\(fullReads()))")
+                check(server.pagesRead[""] == nil, "the server isn't searched for a title with no name")
+                fake.lock.withLock { fake.omitted = []; fake.deletedElsewhere(1000 + number) }
+                try await pass()
+                check(!server.watchlist.contains("w-\(number)"), "once it's really taken off Simkl, it leaves Vivid")
+            }
+        }
+
+        for cleared in [false, true] {
+            step("\n18i. A title taken off in Vivid is waiting when the saved library is \(cleared ? "cleared" : "from an older version")")
+            try await matched()
+            fake.lock.withLock {
+                for number in 2...10 { fake.deletedElsewhere(1000 + number) }
+                fake.omitted = [1001]
+            }
+            try await pass()
+            server.watchlist.removeAll { $0 == "w-1" }
+            try await pass()
+            if cleared { clearCache() } else { try makeOlder() }
+            for _ in 0..<2 { try await pass() }
+            mark = fake.lock.withLock { fake.requests.count }
+            for _ in 0..<2 { try await pass() }
+            check(!since().contains { $0.hasPrefix("GET /sync/all-items/") }, "one more read, then it waits: \(since())")
+            fake.lock.withLock { fake.omitted = []; fake.put(1001, "plantowatch") }
+            for _ in 0..<2 { try await pass() }
+            check(!server.watchlist.contains("w-1"), "it doesn't come back to Vivid")
+            check(fake.lock.withLock { fake.library[1001] == nil && fake.removals == ["Title 1"] }, "and leaves Simkl")
+        }
 
         step("\n19. Three titles are taken off Plan to Watch")
         for cached in [true, false] {

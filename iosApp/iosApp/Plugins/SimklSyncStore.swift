@@ -726,21 +726,35 @@ final class SimklSyncStore {
             // A title the last read knew may only have been left out, even
             // several times in a row. It counts as gone once the ID list
             // doesn't have it either.
+            var known = Array((cache?.items ?? [:]).values)
+            // Without a cache, the baseline still knows what was planned, but
+            // not its name. One saved before its type was kept may be anime.
+            for entry in expected {
+                guard let simkl = entry.ids.simkl, cache?.items[simkl] == nil else { continue }
+                for type in entry.type.map({ [$0] }) ?? [entry.kind == .movie ? "movies" : "shows", "anime"] {
+                    known.append(SimklLibraryItem(simkl: simkl, kind: entry.kind, type: type, status: .plantowatch, ids: entry.ids,
+                                                  title: "", year: nil, watchedEpisodes: 0, lastWatchedAt: nil))
+                }
+            }
             var unconfirmed = Set<Int>()
-            let missing = (cache?.items ?? [:]).values.filter { items[$0.simkl] == nil }
-            for type in Set(missing.map(\.type)).sorted() {
+            for type in ["movies", "shows", "anime"] {
+                let missing = known.filter { $0.type == type && items[$0.simkl] == nil }
+                guard !missing.isEmpty else { continue }
                 let present = try await authorised(scope) { try await self.client.libraryIDs(type, token: $0) }
                 try await validateContext()
-                for item in missing where item.type == type && present.contains(item.simkl) {
+                for item in missing where present.contains(item.simkl) {
                     items[item.simkl] = item
                     unconfirmed.insert(item.simkl)
                 }
             }
             if unsettled, !unconfirmed.isEmpty { unsettled = isSuspicious(items) }
+            // A first read without a cache may be followed by one more. Only
+            // a title that one leaves out as well waits a day for the next.
+            let waits = cache != nil && !unconfirmed.isEmpty
             storeCache(LibraryCache(accountID: state.accountID, activities: current, items: items,
                                     unsettled: unsettled ? true : nil,
                                     unconfirmed: unconfirmed.isEmpty ? nil : unconfirmed,
-                                    rereadAfter: unconfirmed.isEmpty ? nil : Date().addingTimeInterval(24 * 3600)), scope: scope)
+                                    rereadAfter: waits ? Date().addingTimeInterval(24 * 3600) : nil), scope: scope)
             return (items, true)
         }
         guard current.all != saved.activities.all else { return (saved.items, false) }

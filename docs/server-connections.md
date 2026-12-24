@@ -1402,8 +1402,9 @@ That read is compared with the titles the saved baseline has on Plan to Watch, a
 The baseline remembers each title's Simkl type for this; one saved before that counts anime with shows, or with movies for an anime film.
 If a title with no saved type is missing, the library is read a second time however few are missing, since an empty anime list wouldn't show among the shows.
 When a second read still shows such a drop, the next check reads the library again before making the rest of the removals.
-A title the last read knew that's missing when the library is read again is looked for in the ID list, and only one missing from both counts as gone.
-Until a full read shows it again, a removal in Vivid waits, and the library is read again for it at most once a day.
+A title that's missing from such a read, though the cache or the saved baseline had it, is looked for in the ID list, and only one missing from both counts as gone.
+That covers the first read after an update or after the system clears the cache, and a title with no saved type is looked for among the anime too.
+Until a full read shows it again, a removal in Vivid waits, and the library is read again for it at the next check, then at most once a day.
 While removals wait for a later check, a title also taken off in Vivid keeps its baseline, so if the list comes back it's removed from Simkl rather than restored.
 Checks run on launch and foreground (at most every 15 minutes), about 90 seconds after a completed watch or watchlist edit, about hourly while the app stays open, and from Sync now (at most once a minute).
 After a failed check only Sync now runs until its backoff ends: 5 minutes after a per-second limit or write lock, otherwise 5 minutes doubling with each failure in a row up to 2 hours.
@@ -1514,6 +1515,7 @@ It switches profile while Silo is asked who syncs Simkl too, and checks that the
 Both simulations also overlap two checks for one profile and answer the older one last.
 The Simkl one leaves the same title out of several full reads in a row, and checks that it doesn't come back after being removed in Vivid.
 It also starts from a checkpoint as App Store 1.0.3 saved it, without types, and loses the anime list once.
+It leaves one title out of the first read after an update from 1.0.3 or a later version, and after the cache is cleared, and checks that only a title really taken off Simkl leaves Vivid.
 Both start from an empty copy as 1.0.3 saved it, and check that nothing is removed, that the waiting watch is sent and that a real removal still arrives.
 Live Simkl accounts haven't been tested: a code was requested with Vivid's client ID, but no sign-in was approved.
 Trakt is covered by focused unit tests (`TraktClientTests`) of the availability guard, the device-code and token answers, token refresh and rotation, per-scope Keychain storage, request bodies, response confirmation, error mapping and the watchlist rules.
