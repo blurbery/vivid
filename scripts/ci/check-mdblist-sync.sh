@@ -92,6 +92,8 @@ struct CatalogResponse: Codable { var items: [BrowseItem] = []; var hasMore: Boo
     static let shared = HTTPClient()
     /// How many titles a search finds, as "c-1", "c-2" and so on (TMDb 5001, 5002).
     var crowds: [String: Int] = [:]
+    /// Accepts watchlist changes without making them.
+    var ignoresWrites = false
     /// How many pages of the watchlist and of each title search were read.
     var pagesRead: [String: Int] = [:]
     var paths: [String] = []; var played = true
@@ -115,6 +117,7 @@ struct CatalogResponse: Codable { var items: [BrowseItem] = []; var hasMore: Boo
         }
         if path.hasPrefix("/api/v1/watchlist/") {
             let id = String(path.dropFirst("/api/v1/watchlist/".count))
+            if ignoresWrites { return Response(data: Data()) }
             if method == "PUT" { watchlist.insert(id) } else { watchlist.remove(id) }
             return Response(data: Data())
         }
@@ -302,6 +305,21 @@ enum CacheKey { static let watchlist = "watchlist" }
         precondition(pages("Crowd") == settled && pages("Hundred and one") == settled, "Skipped titles aren't searched for again straight away")
         await pass()
         precondition(pages("Crowd") == settled + 2)
+        // A title the server doesn't add is tried again, without searching
+        // for the skipped one again.
+        UserDefaults.standard.set(try JSONEncoder().encode(MDBListSyncStore.Checkpoint(userID: 1)), forKey: checkpointKey)
+        UserDefaults.standard.removeObject(forKey: watchlistKey)
+        HTTPClient.shared.watchlist = []
+        MDBListClient.remote = titles([1]) + [crowded("Crowd", 1050)]
+        HTTPClient.shared.pagesRead = [:]
+        HTTPClient.shared.ignoresWrites = true
+        await MDBListSyncStore().sync()
+        HTTPClient.shared.ignoresWrites = false
+        let refused = try JSONDecoder().decode(MDBListSyncStore.Checkpoint.self, from: UserDefaults.standard.data(forKey: checkpointKey)!)
+        precondition(pages("Crowd") == 2 && refused.lastSync == nil && refused.watchlistCheck == nil, "The change isn't confirmed")
+        await MDBListSyncStore().sync()
+        precondition(HTTPClient.shared.watchlist == ["w-1"], "The next check makes it")
+        precondition(pages("Crowd") == 2, "Without searching for the skipped title again")
         HTTPClient.shared.crowds = [:]
         let everything: Set<String> = ["movie", "show"]
         try await matched()

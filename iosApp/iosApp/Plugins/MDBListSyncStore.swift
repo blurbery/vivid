@@ -605,10 +605,10 @@ final class MDBListSyncStore {
                   confirmedRemote.contains(where: { $0.matches(item) }) == desired else { unconfirmed = true; continue }
             watchlistEntries[id] = WatchlistEntry(item: item, local: desired, remote: desired)
         }
-        if !unconfirmed {
-            // Titles just added change the list, so only the misses are kept.
-            if confirmedLocal == localIDs { try rememberCheck() } else { state.unmatchedUntil = unmatched }
-        }
+        // The searches finished whatever became of the writes, so their
+        // misses are kept even when the whole check can't be.
+        state.unmatchedUntil = unmatched
+        if !unconfirmed, confirmedLocal == localIDs { try rememberCheck() }
         try save()
         if unconfirmed { throw MDBListFailure.incomplete }
     }
