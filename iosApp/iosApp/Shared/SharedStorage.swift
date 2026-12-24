@@ -326,7 +326,8 @@ struct SharedKeychain {
     }
 
     /// Removes every item of this service from each place this keychain may
-    /// have used. False when any of them failed.
+    /// have used. False when any of them failed. A group the app can't use
+    /// isn't a failure: nothing in it can be read either.
     @discardableResult
     func deleteAllItems() -> Bool {
         var groups: [String?] = [accessGroup]
@@ -335,11 +336,9 @@ struct SharedKeychain {
         var visited: [String?] = []
         var succeeded = true
         for group in groups where !visited.contains(group) {
-            let isConfigured = visited.isEmpty
             visited.append(group)
             let status = SecItemDelete(baseQuery(group: group) as CFDictionary)
-            if status == errSecSuccess || status == errSecItemNotFound { continue }
-            if isConfigured, fallbackApplies(to: status) { continue }
+            if [errSecSuccess, errSecItemNotFound, errSecMissingEntitlement].contains(status) { continue }
             storageLog.error("Keychain clean-up failed: \(status, privacy: .public)")
             succeeded = false
         }
@@ -462,6 +461,8 @@ struct SharedKeychain {
 /// because the Keychain outlives the app.
 enum FreshInstallLocalData {
     private static let installationMarkerKey = "vivid.installationMarker.v1"
+    /// The marker while old Keychain items still have to be cleared.
+    private static let clearingPending = "clearing"
     private static let earlierInstallKeys: Set<String> = [
         "serverUrl", "activeServerId", "profileId", "vivid.accounts.v1", "vivid.didCompleteProviderSetup",
     ]
@@ -469,17 +470,17 @@ enum FreshInstallLocalData {
     /// Thrown to stop launch while the saved settings can't be read.
     struct SettingsUnreadable: Error {}
 
-    /// False when Vivid's settings are on disk but don't load, or can't be
-    /// saved. Worked out once: everything that loaded its settings at launch
-    /// holds empty ones by then, so only opening Vivid again puts it right.
+    /// False when Vivid's settings are on disk but don't load or can't be
+    /// saved, or a new install couldn't clear old Keychain items. Worked out
+    /// once: everything that loaded its settings at launch holds empty ones
+    /// by then, so only opening Vivid again puts it right.
     static let settingsAreReadable: Bool = {
         let library = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
         let file = "Preferences/\(Bundle.main.bundleIdentifier ?? "").plist"
         return prepare(defaults: .standard, appGroup: SharedStorage.suite, settingsFile: library.appendingPathComponent(file)) {
+            // Never Apple TV's device-wide Keychain. Its other users may still
+            // need it, and one user's settings can't show that they don't.
             SharedKeychain(audience: .currentUser).deleteAllItems()
-            #if os(tvOS)
-            SharedKeychain(audience: .userIndependent).deleteAllItems()
-            #endif
         }
     }()
 
@@ -494,10 +495,11 @@ enum FreshInstallLocalData {
     /// that read as empty are not proof, because the system can fail to load
     /// them, so the file itself is checked too. When in doubt nothing is
     /// deleted, and no marker is written over settings that couldn't be read.
-    static func prepare(defaults: UserDefaults, appGroup: UserDefaults, settingsFile: URL, clearKeychain: () -> Void) -> Bool {
-        guard defaults.string(forKey: installationMarkerKey) == nil else { return true }
-        var isNewInstall = false
-        if !holdsVividSettings(defaults.dictionaryRepresentation()) {
+    static func prepare(defaults: UserDefaults, appGroup: UserDefaults, settingsFile: URL, clearKeychain: () -> Bool) -> Bool {
+        let saved = defaults.string(forKey: installationMarkerKey)
+        guard saved == nil || saved == clearingPending else { return true }
+        var isNewInstall = saved == clearingPending
+        if !isNewInstall, !holdsVividSettings(defaults.dictionaryRepresentation()) {
             guard fileHoldsNoVividSettings(settingsFile) else {
                 storageLog.error("The saved settings can't be read, so nothing is cleared")
                 return false
@@ -512,8 +514,11 @@ enum FreshInstallLocalData {
             storageLog.error("Settings can't be saved, so nothing is cleared")
             return false
         }
-        if isNewInstall { clearKeychain() }
-        return true
+        guard isNewInstall, !clearKeychain() else { return true }
+        // Launch stops, so no one can sign in before the next launch clears
+        // the rest.
+        defaults.set(clearingPending, forKey: installationMarkerKey)
+        return false
     }
 
     private static func holdsVividSettings(_ settings: [String: Any]) -> Bool {

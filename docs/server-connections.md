@@ -132,6 +132,9 @@ The first-run marker belongs to the installation.
 Removing the app removes its sandbox, preferences, caches and downloads.
 Keychain can outlive an uninstall, so the next clean Vivid installation clears Vivid’s local Keychain audience before it restores anything from iCloud.
 It clears them only when it is sure the installation is new: the app's settings hold nothing of Vivid's, its settings file is missing or holds only the system's own entries, the App Group has no saved profiles or server, and a new marker reads back after it is saved.
+If the Keychain refuses, launch stops at the existing saved-login alert and the next launch tries again.
+On Apple TV this covers only the current user's Keychain: the device-wide Keychain, which other users share, is never cleared.
+A reinstall there keeps the device's random identifier and any server list an older version shared, which isn't shown without a saved profile that uses it.
 If the settings file holds Vivid's settings but they don't load, or the file can't be read, Vivid deletes nothing and writes no marker.
 Launch then stops at the existing saved-login alert and iCloud sync waits, so an empty list isn't saved over the real one; Retry can't reload those settings, so Vivid has to be closed and opened again.
 An ordinary app update keeps the existing Keychain data.

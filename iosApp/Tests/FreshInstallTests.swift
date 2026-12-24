@@ -16,6 +16,7 @@ final class FreshInstallTests: XCTestCase {
     private let appGroup = MemoryDefaults()
     private var file: URL!
     private var clears = 0
+    private var clearSucceeds = true
 
     override func setUpWithError() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("fresh-install-tests-\(UUID().uuidString)")
@@ -42,6 +43,22 @@ final class FreshInstallTests: XCTestCase {
         appGroup.values = [SharedStorage.topShelfLastStatusKey: "empty", SharedStorage.topShelfLastRunAtKey: "now"]
         XCTAssertTrue(prepare())
         XCTAssertEqual(clears, 1)
+    }
+
+    /// Vivid saves settings of its own before the next launch.
+    func testAFailedClearIsTriedAgainAtTheNextLaunch() throws {
+        clearSucceeds = false
+        XCTAssertFalse(prepare(), "Launch must not go on with an earlier install's logins")
+        defaults.values["vivid.somethingNew"] = "saved"
+        defaults.values["serverUrl"] = "https://server.example"
+        XCTAssertFalse(prepare())
+        XCTAssertEqual(clears, 2)
+
+        clearSucceeds = true
+        XCTAssertTrue(prepare())
+        XCTAssertEqual(clears, 3)
+        XCTAssertTrue(prepare())
+        XCTAssertEqual(clears, 3)
     }
 
     // MARK: Settings that don't load
@@ -114,7 +131,10 @@ final class FreshInstallTests: XCTestCase {
     // MARK: Helpers
 
     private func prepare() -> Bool {
-        FreshInstallLocalData.prepare(defaults: defaults, appGroup: appGroup, settingsFile: file) { clears += 1 }
+        FreshInstallLocalData.prepare(defaults: defaults, appGroup: appGroup, settingsFile: file) {
+            clears += 1
+            return clearSucceeds
+        }
     }
 
     private func save(_ settings: [String: Any]) throws {
