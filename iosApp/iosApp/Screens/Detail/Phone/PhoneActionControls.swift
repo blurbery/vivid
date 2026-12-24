@@ -550,20 +550,6 @@ struct MobileShuffleMenuButton: View {
     }
 }
 
-/// Start Over as the first row of a More menu, shown only while there's
-/// something to resume.
-struct MobileStartOverMenuButton: View {
-    let action: (() -> Void)?
-
-    var body: some View {
-        if let action {
-            Button(action: action) {
-                Label("Start Over", systemImage: "backward.end.fill")
-            }
-        }
-    }
-}
-
 /// The More menu, which only the iPad hero shows. It collects the actions
 /// that leave the hero's row.
 struct MobileMoreMenu<Items: View>: View {

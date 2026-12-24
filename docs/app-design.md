@@ -120,8 +120,9 @@ On iPhone and the Duo's outer screen, the row under Play holds Favourite, Watchl
 On iPhone movie and episode pages whose actions include More, and on series pages, including the Duo’s outer screen, those five actions sit in one row of equal columns.
 On a movie page the order is Favourite, Watchlist, Watched, Download and More; on an episode page More comes before Download; on a series page Shuffle comes before Download.
 Other rows, such as a season page's four actions, are 14 points apart and centred.
-More opens the playback queue controls, with Start Over first when there's something to resume.
-Series and season pages have no More there or on the Duo's inner screen, so Start Over is only in Play's long-press menu.
+On movie and episode pages More opens the playback queue controls, with Start Over first when there's something to resume.
+Series and season pages show the same More, after Download on iPhone and the Duo's outer screen, only while it has something in it, such as Start Over.
+A season page's five actions then sit in equal columns, and a series page's six wrap onto a second centred line unless the screen is wide enough.
 On the Duo's inner screen, More stays before Download beside Play.
 If five circles cannot fit with six points between them, the controls wrap and leave room for their captions.
 When fewer than five actions are available, the standard centred row leaves no empty slot.
