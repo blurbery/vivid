@@ -14,8 +14,16 @@ enum CalendarMonthGrid {
     static func cells(for month: Date, calendar: Calendar = .current) -> [Date?] {
         guard let days = calendar.range(of: .day, in: .month, for: month) else { return [] }
         let leading = (calendar.component(.weekday, from: month) - calendar.firstWeekday + 7) % 7
-        return Array(repeating: nil, count: leading)
-            + days.compactMap { calendar.date(byAdding: .day, value: $0 - 1, to: month) }
+        return Array(repeating: nil, count: leading) + self.days(days.count, from: month, calendar: calendar)
+    }
+
+    /// `count` days from `first`, each at its own start, which is how
+    /// Calendar finds a day's episodes. Where clocks go forward at midnight a
+    /// day starts at 1 am, and adding days alone keeps that 1 am.
+    static func days(_ count: Int, from first: Date, calendar: Calendar = .current) -> [Date] {
+        (0..<count).compactMap { offset in
+            calendar.date(byAdding: .day, value: offset, to: first).map { calendar.startOfDay(for: $0) }
+        }
     }
 
     /// Weekday symbols from the calendar, starting on its first weekday.

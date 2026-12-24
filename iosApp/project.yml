@@ -184,6 +184,7 @@ targets:
       - path: Tests/CalendarTrendingFilterTests.swift
       # Release dates on a device set to another calendar, on Apple TV too.
       - path: Tests/CalendarGregorianDatesTests.swift
+      - path: Tests/CalendarClockChangeTests.swift
       # The PIN pad is shared, and a refused PIN stays on it on Apple TV too.
       - path: Tests/PINEntryTests.swift
       # The Who's watching wall's drift is shared with iPhone and iPad.
