@@ -157,6 +157,7 @@ The mini-player is the way back to the episode: moving up from the actions puts 
 Menu on Next Up closes the player.
 For an episode with another one after it, whose credits marker runs to the end of the file, Next Up opens as the credits begin, in place of Skip Credits, with a short countdown to the next episode when Auto-play is on; see [Playback](playback/README.md).
 When Next Up skips a missing episode, a line under the episode title says which one isn't available and there is no countdown, on Apple TV, iPhone and iPad; see [Playback](playback/README.md).
+When a download is playing, the same line says the episode isn't downloaded.
 
 ## iPhone and iPad layout
 

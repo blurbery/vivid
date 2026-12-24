@@ -356,6 +356,10 @@ struct OfflineManifest: Codable, Hashable, Sendable {
     let seriesTitle: String?
     let seasonNumber: Int?
     let episodeNumber: Int?
+    /// The last episode number the file holds, `episodeNumber` for a single
+    /// episode. Emby and Jellyfin only, and only for downloads made since it
+    /// was saved.
+    let episodeNumberEnd: Int?
     let posterThumbhash: String?
     let backdropThumbhash: String?
     let artworkUrls: Artwork?
@@ -387,7 +391,7 @@ extension OfflineManifest {
     private enum CodingKeys: String, CodingKey {
         case downloadId, contentId, episodeId, type, revision, quality, format, effectiveQuality, deliveryFormat
         case targetBitrateKbps, mediaFileId, fileSize, title, year, overview, runtime, contentRating, genres
-        case seriesId, seriesTitle, seasonNumber, episodeNumber, posterThumbhash, backdropThumbhash, artworkUrls
+        case seriesId, seriesTitle, seasonNumber, episodeNumber, episodeNumberEnd, posterThumbhash, backdropThumbhash, artworkUrls
         case container, codecVideo, codecAudio, resolution, hdr, editionRaw, editionKey, durationSeconds, selectedAudioTrackIndex
         case audioTracks, chapters, intro, credits, recap, preview, subtitles, stableIdentity, integrity
         case manifestVersion, generatedAt
@@ -418,6 +422,7 @@ extension OfflineManifest {
         seriesTitle = try c.decodeIfPresent(String.self, forKey: .seriesTitle)
         seasonNumber = try c.decodeIfPresent(Int.self, forKey: .seasonNumber)
         episodeNumber = try c.decodeIfPresent(Int.self, forKey: .episodeNumber)
+        episodeNumberEnd = try c.decodeIfPresent(Int.self, forKey: .episodeNumberEnd)
         posterThumbhash = try c.decodeIfPresent(String.self, forKey: .posterThumbhash)
         backdropThumbhash = try c.decodeIfPresent(String.self, forKey: .backdropThumbhash)
         artworkUrls = try c.decodeIfPresent(Artwork.self, forKey: .artworkUrls)
@@ -466,6 +471,7 @@ extension OfflineManifest {
         try c.encodeIfPresent(seriesTitle, forKey: .seriesTitle)
         try c.encodeIfPresent(seasonNumber, forKey: .seasonNumber)
         try c.encodeIfPresent(episodeNumber, forKey: .episodeNumber)
+        try c.encodeIfPresent(episodeNumberEnd, forKey: .episodeNumberEnd)
         try c.encodeIfPresent(posterThumbhash, forKey: .posterThumbhash)
         try c.encodeIfPresent(backdropThumbhash, forKey: .backdropThumbhash)
         try c.encodeIfPresent(artworkUrls, forKey: .artworkUrls)

@@ -546,7 +546,13 @@ actor EmbyDownloads {
         artwork["backdrop"] = manifest["backdropUrl"]
         artwork["logo"] = manifest["logoUrl"]
         manifest["artworkUrls"] = artwork
-        if raw["Type"] as? String == "Episode" { manifest["episodeId"] = raw["Id"] }
+        if raw["Type"] as? String == "Episode" {
+            manifest["episodeId"] = raw["Id"]
+            // A double episode's file is listed under its first number.
+            if let number = raw["IndexNumber"] as? Int {
+                manifest["episodeNumberEnd"] = raw["IndexNumberEnd"] as? Int ?? number
+            }
+        }
         return manifest
     }
 

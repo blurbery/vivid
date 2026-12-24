@@ -818,6 +818,9 @@ A download played offline finds its Next Up episode in [OfflineNextUp](../../ios
 It runs at the first picture, as streaming's lookup does, and again when Next Up opens and before Play Now, so a download deleted or lost meanwhile is never loaded.
 The candidate carries its download, so Play Now and autoplay load it through the same offline path (`LoadRequest.offlineDownloadId`), with no quality override or carried bandwidth cap.
 Before the outgoing download's context is cleared, `beginFreshLoad` saves its position, and its completion latch, to the offline queue, the same write closing the player makes.
+`OfflineNextUp.missingEpisodeNumber` finds a gap from the numbers of the two episodes and the last number the playing file holds (`OfflineManifest.lastEpisodeNumber`), and the candidate carries it as streaming's does, so the same screen and rules apply.
+Emby and Jellyfin manifests save that last number as `episodeNumberEnd`, from the server's `IndexNumberEnd`; older ones don't have it, and Silo's is judged from the runtime.
+Automatic playback checks for a gap again after its last look at the downloads, so a next download deleted during the countdown doesn't let it play across one.
 On Deck, the series logo and backdrop are server fetches and are skipped offline.
 While a player has a download open, from the start of its load, it holds it in `DownloadManager`, so series monitoring never deletes it on Silo, Emby or Jellyfin; a watched download kept for that reason is judged again once the player moves on or closes.
 On Silo that happens at once, and only while the download's server and profile are still the active ones; otherwise that profile's next download sync judges it.

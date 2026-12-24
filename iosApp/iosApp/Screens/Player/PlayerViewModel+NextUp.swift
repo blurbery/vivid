@@ -186,7 +186,8 @@ extension PlayerViewModel {
     }
 
     /// The downloaded episode after the current one, or nil when it's the
-    /// last one on the device or the manifest lacks its numbers.
+    /// last one on the device or the manifest lacks its numbers. Carries the
+    /// first episode it passed over when one certainly isn't downloaded.
     func offlineNextUpCandidate(for detail: WatchDetail) -> PlayerNextUpEpisode? {
         guard let offline = offlinePlaybackContext,
               detail.type == "episode",
@@ -198,7 +199,16 @@ extension PlayerViewModel {
             seasonNumber: seasonNumber, episodeNumber: episodeNumber
         )
         guard let record = offlineNextUpLookup(current) else { return nil }
-        return PlayerNextUpEpisode(download: record, seriesId: seriesId, seriesTitle: detail.seriesTitle)
+        var missing: PlayerNextUpMissingEpisode?
+        if let number = OfflineNextUp.missingEpisodeNumber(
+            after: current, lastNumber: offline.lastEpisodeNumber, before: record
+        ), !offlineUnnumberedLookup(current) {
+            missing = PlayerNextUpMissingEpisode(
+                seasonNumber: seasonNumber, episodeNumber: number, isInAnotherSeason: false, isNotDownloaded: true
+            )
+        }
+        return PlayerNextUpEpisode(download: record, seriesId: seriesId, seriesTitle: detail.seriesTitle,
+                                   missingEpisode: missing)
     }
 
     /// Looks for the next download again, because the one found at the first
@@ -861,6 +871,11 @@ extension PlayerViewModel {
             return
         }
         revalidateOfflineNextUp()
+        // The next download may have gone during the count, leaving a gap.
+        guard !(startOrigin.isAutomatic && missingEpisodeStopsNextUpAutoplay) else {
+            cancelNextUpCountdown()
+            return
+        }
         let contentId: String
         switch PlayerNextUpPlaybackAction.resolve(
             candidateId: nextUpEpisode?.contentId,

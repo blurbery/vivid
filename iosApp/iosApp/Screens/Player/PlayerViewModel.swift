@@ -72,6 +72,12 @@ class PlayerViewModel {
     var offlineNextUpLookup: @MainActor (OfflineNextUp.Current) -> DownloadRecord? = { current in
         DownloadManager.shared.offlineNextUp(after: current)
     }
+    /// Whether a download beside that episode has no number, which makes a
+    /// gap uncertain.
+    @ObservationIgnored
+    var offlineUnnumberedLookup: @MainActor (OfflineNextUp.Current) -> Bool = { current in
+        DownloadManager.shared.hasUnnumberedEpisode(besides: current)
+    }
     /// The requests that find the next episode while streaming. Tests replace
     /// them so no server is reached.
     @ObservationIgnored
@@ -842,6 +848,9 @@ class PlayerViewModel {
         let mediaItemId: String
         /// The download's series, for a manifest that names none.
         var seriesKey: String? = nil
+        /// The last episode number the file holds, or nil when that isn't
+        /// known, and then Next Up names no gap after it.
+        var lastEpisodeNumber: Int? = nil
     }
     var offlinePlaybackContext: OfflinePlaybackContext?
     /// Track picks held for this load (FFmpeg stream indexes; -1 for subtitles

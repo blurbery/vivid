@@ -64,15 +64,22 @@ enum CreditsNextUpPolicy {
     }
 }
 
-/// An episode with no file that Next Up passed over to reach the one it
-/// offers.
+/// An episode with no file, or offline one that isn't downloaded, that Next Up
+/// passed over to reach the one it offers.
 struct PlayerNextUpMissingEpisode: Hashable {
     let seasonNumber: Int
     let episodeNumber: Int
     /// Not the season being played, so its number alone would be ambiguous.
     let isInAnotherSeason: Bool
+    /// Passed over offline, where the server may well have it. Always in the
+    /// season being played.
+    var isNotDownloaded = false
 
     var message: String {
+        if isNotDownloaded {
+            return String(localized: "Episode \(String(episodeNumber)) isn't downloaded",
+                          comment: "Next Up offline: an episode of the season being played isn't on this device and was skipped")
+        }
         if isInAnotherSeason {
             return String(localized: "Season \(String(seasonNumber)), Episode \(String(episodeNumber)) isn't available",
                           comment: "Next Up: an episode in another season has no file on the server and was skipped")
@@ -108,7 +115,7 @@ struct PlayerNextUpEpisode: Identifiable, Hashable {
 
     init(contentId: String, seriesId: String?, seriesTitle: String?, seasonNumber: Int, episodeNumber: Int,
          title: String, overview: String?, runtime: Int?, stillUrl: String?, stillThumbhash: String?,
-         airDate: String?, offlineDownloadId: String?) {
+         airDate: String?, offlineDownloadId: String?, missingEpisode: PlayerNextUpMissingEpisode? = nil) {
         self.contentId = contentId
         self.seriesId = seriesId
         self.seriesTitle = seriesTitle
@@ -121,7 +128,7 @@ struct PlayerNextUpEpisode: Identifiable, Hashable {
         self.stillThumbhash = stillThumbhash
         self.airDate = airDate
         self.offlineDownloadId = offlineDownloadId
-        missingEpisode = nil
+        self.missingEpisode = missingEpisode
     }
 
     init(episode: EpisodeListItem, seriesId: String?, seriesTitle: String?,

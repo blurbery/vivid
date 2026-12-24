@@ -244,6 +244,7 @@ targets:
       # Offline Next Up and Emby and Jellyfin series monitoring are shared
       # code the Apple TV app compiles too.
       - path: Tests/OfflineNextUpTests.swift
+      - path: Tests/OfflineMissingEpisodeTests.swift
       - path: Tests/DeviceMonitoringTests.swift
       - path: Tests/DownloadStateRecoveryTests.swift
       - path: Tests/DownloadMissingFileTests.swift

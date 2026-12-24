@@ -39071,6 +39071,48 @@
         }
       }
     },
+    "Episode %@ isn't downloaded" : {
+      "comment" : "Next Up offline: an episode of the season being played isn't on this device and was skipped",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Folge %@ ist nicht geladen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El episodio %@ no está descargado"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’épisode %@ n’est pas téléchargé"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エピソード%@は未ダウンロードです"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aflevering %@ is niet gedownload"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "第 %@ 集未下载"
+          }
+        }
+      }
+    },
     "Episodes" : {
       "extractionState" : "manual",
       "localizations" : {

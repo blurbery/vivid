@@ -630,7 +630,8 @@ extension PlayerViewModel {
         return FreshPreparation(
             prepared: offline.prepared,
             offlineContext: OfflinePlaybackContext(downloadId: offline.downloadId, mediaItemId: offline.mediaItemId,
-                                                   seriesKey: offline.seriesKey),
+                                                   seriesKey: offline.seriesKey,
+                                                   lastEpisodeNumber: offline.lastEpisodeNumber),
             offlineArtworkURL: offline.posterFileURL,
             acceptedOfflineAudioIndex: offline.acceptedAudioTrackIndex
         )

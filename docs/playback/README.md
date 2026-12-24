@@ -49,7 +49,7 @@ They skip episodes with an empty file list and check the air date only when the 
 When streaming in episode order, if Next Up skips an episode that has aired but that the server says has no file, it names the first one, such as "Episode 2 isn't available", or "Season 2, Episode 1 isn't available" when it's in a different season from the one playing.
 Next Up then never counts down or plays on by itself, before the end, during the credits or after the end, whatever the Auto-play setting says; Play Now still plays the episode shown.
 An episode that hasn't aired or has no known air date doesn't count as missing, and neither does an episode or season the server doesn't list.
-Shuffle, queued titles, offline playback and specials don't stop for missing episodes.
+Shuffle, queued titles and specials don't stop for missing episodes, and downloads have their own rule, described with offline Next Up below.
 On Emby and Jellyfin this works when the server lists missing episodes, which each user turns on in their Emby or Jellyfin display settings.
 On Silo it needs a server that offers its [missing-episodes list](../cores/silo.md#missing-episodes-in-next-up), which an administrator can turn off.
 Without either, the server leaves missing episodes out, so Next Up goes straight on to the next one listed.
@@ -81,7 +81,11 @@ A change of episode or sign-in, a change between network kinds, or going offline
 
 On iPhone and iPad, a downloaded episode played offline goes on to the next downloaded episode of the same series, with the same Next Up prompt, credits behaviour, countdown and Auto-play.
 The next episode is found on the device, never on the server, in streaming's order: the rest of the season, then the next season that isn't specials.
-A gap goes straight on to the next downloaded episode (S01E01 then S01E03 when S01E02 isn't downloaded), a season with nothing downloaded is passed over, specials only follow specials, and the last special goes on to the first downloaded regular episode.
+A season with nothing downloaded is passed over, specials only follow specials, and the last special goes on to the first downloaded regular episode.
+When the next downloaded episode is in the same season but skips a number (S01E01 then S01E03), Next Up names the first one missing, such as "Episode 2 isn't downloaded", and waits for Play Now with no countdown, as it does when streaming.
+It does that only when the gap is certain, and otherwise plays on: across seasons, for specials, when a download that could belong to the season has no episode number, and when the episode playing is or may be a double episode.
+Emby and Jellyfin say which episodes a file holds, and downloads made before Vivid saved that play on across a gap.
+Silo doesn't say for a download, so a file at least a quarter longer than the episode's listed runtime, or one with no runtime to compare, counts as a possible double episode.
 A download whose video or manifest is missing is passed over for the one after it, and another download of the episode playing (from another library, say) never comes next.
 On the last downloaded episode there is no Next Up prompt, and the end shows "No next episode is available."
 Next Up looks again as it opens and again before Play Now, so a next download deleted mid-playback (from Downloads in Picture in Picture, or by series monitoring) is never started.

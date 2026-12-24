@@ -312,6 +312,8 @@ Original-file downloads use the existing download manager with native Emby authe
 Their detail-page progress ring, poster artwork and Downloads cards use the shared mobile presentation.
 For a movie or single episode on Auto at Original quality, Vivid requests the media source shown in Download Options, even when Emby lists another source first.
 The download keeps the edition Emby names for that source, which [Downloaded copies when the server is away](../playback/architecture.md#downloaded-copies-when-the-server-is-away) uses.
+An episode's download also keeps the last episode number its file holds (`IndexNumberEnd`, or its own number when Emby sends none), so [offline Next Up](../playback/architecture.md#offline-next-up) doesn't take the second half of a double episode for one that isn't downloaded.
+That has not been verified with a double episode on a live Emby server.
 On iPhone and iPad, an account allowed to download and to transcode playback (`EnableVideoPlaybackTranscoding`, on by default) can also download a smaller file: Vivid saves the server's playback transcode of `/Videos/{Id}/stream.mp4` (H.264 with its video bitrate capped to the chosen preset, stereo AAC at 128 or 192 kbps on top, in MP4, with a height cap) through the background session, so it keeps downloading with the app closed and needs no Emby Premiere.
 The smaller file holds one audio track, in the series' remembered language or Settings > Playback > Audio Language, as [the playback architecture](../playback/architecture.md) describes; a conversion job uses the track Emby chooses.
 Download Options names that language from the title's details, which keep the server's own default audio track and leave a track without a number when the server gave it none.
