@@ -71,6 +71,23 @@ final class MobilePlayerEasierScrubbingTests: XCTestCase {
         XCTAssertEqual(model.scrubPreviewTime, 1_210)
     }
 
+    /// The drag used to move the waiting skip's target, and the skip then
+    /// landed there even though the drag was interrupted.
+    func testADragStartedWhileASkipWaitsDropsTheSkip() async throws {
+        let model = try PlayerPolishFixture.make(in: self).model
+        model.skipForward(10, revealingControls: false)
+
+        model.dragTimeline(to: 0.75)
+        XCTAssertNil(model.skipDebounceTask)
+        XCTAssertTrue(model.isTimelineScrubbing)
+        model.abandonTimelineDrag()
+
+        try await Task.sleep(nanoseconds: model.skipDebounceNanos * 2)
+        XCTAssertFalse(model.isScrubbing)
+        XCTAssertEqual(model.currentTime, 1_200)
+        XCTAssertNil(model.seekTargetTime)
+    }
+
     func testAnInterruptionAfterAReleaseKeepsItsSeek() throws {
         let model = try PlayerPolishFixture.make(in: self).model
         model.beginScrub(fraction: 0.25)

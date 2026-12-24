@@ -60,12 +60,7 @@ struct MobileTimelineDrag: ViewModifier {
                     .onChanged { value in
                         guard viewModel.isTimelineScrubbing || touch.startsScrub(value) else { return }
                         hasOpenScrub = true
-                        let fraction = min(max(value.location.x / width, 0), 1)
-                        if viewModel.isScrubbing {
-                            viewModel.updateScrub(fraction: fraction)
-                        } else {
-                            viewModel.beginScrub(fraction: fraction)
-                        }
+                        viewModel.dragTimeline(to: min(max(value.location.x / width, 0), 1))
                     }
                     .onEnded { value in
                         hasOpenScrub = false
