@@ -99,10 +99,22 @@ struct RequestAlert: Equatable {
     private static let plainBodyKey = "vivid_available_plain"
     private static let profilesKey = "vivid_available_profiles"
 
+    private static func namesTitle(_ request: UNNotificationRequest) -> Bool {
+        request.identifier.hasPrefix(AvailabilityNotifications.prefix) && !request.content.title.isEmpty
+    }
+
+    /// Whether any alert, pending or shown, names a title. Pending ones are
+    /// read first, so one delivered between the two reads is still found.
+    static func anyNamesTitle() async -> Bool {
+        let center = UNUserNotificationCenter.current()
+        if await center.pendingNotificationRequests().contains(where: namesTitle) { return true }
+        return await center.deliveredNotifications().contains { namesTitle($0.request) }
+    }
+
     /// The alerts about these profiles that name a title.
     static func named(_ requests: [UNNotificationRequest], ofScopes components: Set<String>) -> [UNNotificationRequest] {
         requests.filter {
-            $0.identifier.hasPrefix(AvailabilityNotifications.prefix) && !$0.content.title.isEmpty
+            namesTitle($0)
                 && !components.isDisjoint(with: $0.content.userInfo[profilesKey] as? [String] ?? [])
         }
     }

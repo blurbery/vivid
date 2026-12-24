@@ -29,6 +29,8 @@ final class RequestAlertTests: XCTestCase {
         var posted: [UNNotificationRequest] = []
         var removed: [String] = []
         var hidden: [Set<String>] = []
+        var showsTitle = false
+        var pinReads = 0
         lazy var coordinator = makeCoordinator()
 
         init() { defaults.set(true, forKey: scope.requestsKey) }
@@ -49,8 +51,10 @@ final class RequestAlertTests: XCTestCase {
                 if scope.profileID.isEmpty { return nil }
                 return self.pins.keys.contains(scope.profileID) ? self.pins[scope.profileID]! : false
             }
+            env.anyNamesTitle = { [unowned self] in self.showsTitle }
             env.scopesWithPIN = { [unowned self] in
-                self.pins.filter { $0.value == true }.keys.map { EpisodeAirScope(serverID: "server", profileID: $0) }
+                self.pinReads += 1
+                return self.pins.filter { $0.value == true }.keys.map { EpisodeAirScope(serverID: "server", profileID: $0) }
             }
             env.hideTitles = { [unowned self] in self.hidden.append($0) }
             env.capture = {
@@ -158,9 +162,12 @@ final class RequestAlertTests: XCTestCase {
     func testALaterPINHidesOnlyThatProfilesNamedAlerts() async throws {
         let w = World()
         defer { w.clean() }
-        XCTAssertNil(w.coordinator.profilePINsMayHaveChanged())
         w.pins = ["profile": true, "unknown": nil]
-        await w.coordinator.profilePINsMayHaveChanged()?.value
+        await w.coordinator.profilePINsMayHaveChanged().value
+        XCTAssertEqual(w.pinReads, 0, "no alert names anything, so no PIN is read")
+        XCTAssertEqual(w.hidden, [])
+        w.showsTitle = true
+        await w.coordinator.profilePINsMayHaveChanged().value
         XCTAssertEqual(w.hidden, [[w.scope.identifierComponent]])
 
         let child = EpisodeAirScope(serverID: "server", profileID: "child")

@@ -81,6 +81,7 @@ final class AvailabilityNotifications {
             ProfilePINCheck.current.hasPIN(serverID: scope.serverID, profileID: scope.profileID)
         }
         var scopesWithPIN: @MainActor () -> [EpisodeAirScope] = { ProfilePINCheck.current.profilesWithPIN }
+        var anyNamesTitle: @MainActor () async -> Bool = { await RequestAlert.anyNamesTitle() }
         var hideTitles: @MainActor (Set<String>) async -> Void = { (components: Set<String>) in await RequestAlert.hideTitles(ofScopes: components) }
         var post: @MainActor (UNNotificationRequest) async throws -> Void = { (request: UNNotificationRequest) in try await UNUserNotificationCenter.current().add(request) }
         var capture: @MainActor () async -> CapturedOrdinaryRequestAuth? = { await TokenStore.shared.captureOrdinaryRequestAuth() }
@@ -122,12 +123,17 @@ final class AvailabilityNotifications {
 
     /// A PIN may have been set, here, on another device or in Silo. Alerts
     /// for a profile with one stop naming titles, whoever is signed in.
-    /// Removing a PIN changes nothing here.
+    /// Removing a PIN changes nothing here. This runs on every profile and
+    /// app-state change, so PINs are read only when an alert names something.
+    /// One still being posted checks the PIN itself once it's in.
     @discardableResult
-    func profilePINsMayHaveChanged() -> Task<Void, Never>? {
-        let components = Set(env.scopesWithPIN().map(\.identifierComponent))
-        guard !components.isEmpty else { return nil }
-        return Task { await env.hideTitles(components) }
+    func profilePINsMayHaveChanged() -> Task<Void, Never> {
+        Task {
+            guard await env.anyNamesTitle() else { return }
+            let components = Set(env.scopesWithPIN().map(\.identifierComponent))
+            guard !components.isEmpty else { return }
+            await env.hideTitles(components)
+        }
     }
 
     private func finishPosting(_ token: String) {
