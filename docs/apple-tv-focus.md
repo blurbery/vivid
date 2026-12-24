@@ -28,7 +28,7 @@ Use this for ordinary rows, grids, button groups, sheets, and menus where each a
 - Use `@FocusState`, `prefersDefaultFocus`, `defaultFocus`, or `resetFocus` to seed or restore focus, not to fight the focus engine on every move.
   `defaultFocus` is evaluated when the view first appears and on automatic focus-state updates, not on user-driven moves, unless you pass `priority: .userInitiated`.
 - Do not move focus programmatically in response to app state unless the focused item disappeared.
-  Apple's Human Interface Guidelines say to avoid changing focus without the user's interaction; the one exception is moving focus to a neighbour when the focused item is removed.
+  Apple's Human Interface Guidelines say to avoid changing focus without the user's interaction; the exceptions are moving focus to a neighbour when the focused item is removed, and giving it to the player's press view when nothing on screen has it.
 - Rely on the system focus effect.
   Use `.focusEffectDisabled()` only when the control draws its own focus appearance, and keep that appearance visually consistent with the platform (scale, lift, highlight).
 - Keep the focused subtree mounted and structurally stable while moving focus.
