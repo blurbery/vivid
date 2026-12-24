@@ -29,10 +29,15 @@ extension DownloadStoreFile {
 
     /// Replace the position, but keep an unsent completion until the server accepts it.
     /// Returns whether the title became watched locally.
+    /// `watchedAt` is when a viewing that waited for this file was watched. It
+    /// keeps that time, and gives way to a later one unless it finished the title.
     @discardableResult
-    mutating func recordOfflineProgress(mediaItemId: String, position: Double, duration: Double, completed: Bool) -> Bool {
+    mutating func recordOfflineProgress(mediaItemId: String, position: Double, duration: Double, completed: Bool,
+                                        watchedAt: Date? = nil) -> Bool {
         guard !mediaItemId.isEmpty, position.isFinite, position >= 0 else { return false }
-        let now = Date()
+        if let watchedAt, !completed,
+           progressQueue.contains(where: { $0.mediaItemId == mediaItemId && $0.updatedAt > watchedAt }) { return false }
+        let now = watchedAt ?? Date()
         var entry = localProgress[mediaItemId]
             ?? SavedProgress(position: 0, duration: duration, completed: false, updatedAt: now)
         let newlyCompleted = completed && !entry.completed
@@ -67,10 +72,12 @@ extension DownloadManager {
                                scope: DownloadScope? = nil) {
         guard !mediaItemId.isEmpty, position.isFinite, position >= 0 else { return }
         if let scope, scope != loadedScope {
+            let watchedAt = Date()
             Task {
                 await changeState(of: scope) { state in
                     state.recordOfflineProgress(
-                        mediaItemId: mediaItemId, position: position, duration: duration, completed: completed
+                        mediaItemId: mediaItemId, position: position, duration: duration, completed: completed,
+                        watchedAt: watchedAt
                     )
                 }
             }

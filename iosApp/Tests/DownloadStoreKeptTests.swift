@@ -308,6 +308,25 @@ final class DownloadStoreKeptTests: XCTestCase {
         XCTAssertEqual(try bytes(b), saved)
     }
 
+    /// A viewing that waited for its file is dated when it was watched, which
+    /// a server compares with viewings elsewhere, and can't undo a later one.
+    func testAViewingThatWaitedKeepsItsTimeAndItsPlaceInOrder() {
+        let watched = Date(timeIntervalSinceReferenceDate: 5_000)
+        var state = DownloadStoreFile.empty
+        func record(_ position: Double, _ offset: Double, finished: Bool = false) {
+            state.recordOfflineProgress(mediaItemId: "a1", position: position, duration: 5_400, completed: finished,
+                                        watchedAt: watched.addingTimeInterval(offset))
+        }
+        record(1_010, 10)
+        XCTAssertEqual(state.progressQueue.map(\.updatedAt), [watched.addingTimeInterval(10)])
+        XCTAssertEqual(state.localProgress["a1"]?.updatedAt, watched.addingTimeInterval(10))
+        record(1_000, 0)
+        XCTAssertEqual(state.progressQueue.map(\.position), [1_010])
+        XCTAssertEqual(state.localProgress["a1"]?.position, 1_010)
+        record(5_400, 5, finished: true)
+        XCTAssertEqual(state.localProgress["a1"]?.completed, true, "a finish always counts")
+    }
+
     // MARK: A file that can't be read
 
     func testAFailedReadIsNeverSavedOverAndIsTriedAgain() async throws {
