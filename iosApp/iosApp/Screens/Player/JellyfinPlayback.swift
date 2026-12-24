@@ -246,7 +246,7 @@ final class JellyfinPlayback {
                                          label: track["DisplayTitle"] as? String, source: "external",
                                          forced: track["IsForced"] as? Bool, default: track["IsDefault"] as? Bool,
                                          hearingImpaired: track["IsHearingImpaired"] as? Bool,
-                                         url: subtitleURL.absoluteString))
+                                         url: subtitleURL.absoluteString, embeddedTitle: track["Title"] as? String))
         }
 
         let session = PlaybackSessionResponse(

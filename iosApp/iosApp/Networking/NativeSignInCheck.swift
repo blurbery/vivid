@@ -17,6 +17,19 @@ struct NativeSignInSubject: Sendable {
     let identitySession: URLSession?
 }
 
+extension URLError {
+    private static let unconfirmedRefusalKey = "VividUnconfirmedRefusal"
+
+    /// What a 401 Vivid couldn't confirm is reported as. It reads and retries
+    /// like a server that can't be reached, but a reply did refuse the
+    /// request, so nothing may play a downloaded copy in its place.
+    static var unconfirmedRefusal: URLError {
+        URLError(.cannotConnectToHost, userInfo: [unconfirmedRefusalKey: true])
+    }
+
+    var isUnconfirmedRefusal: Bool { errorUserInfo[Self.unconfirmedRefusalKey] != nil }
+}
+
 /// Decides whether a 401 from Emby or Jellyfin really ended the sign-in.
 ///
 /// A 401 alone doesn't say so: Jellyfin sends one for a library or

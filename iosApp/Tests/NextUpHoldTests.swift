@@ -536,9 +536,13 @@ final class NextUpHoldTests: XCTestCase {
             model.cinemaIntroSource = PlayerViewModel.CinemaIntroSource(
                 provider: { .emby }, plan: { _, _, _ in plan }
             )
+            let retained = TeardownBox(model)
             addTeardownBlock { @MainActor in
-                model.cleanup()
-                await model.waitForCleanupCompletion()
+                if let model = retained.object {
+                    model.cleanup()
+                    await model.waitForCleanupCompletion()
+                }
+                retained.object = nil
             }
             return (model, recordStarts(of: model))
         }

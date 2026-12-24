@@ -360,7 +360,7 @@ final class HomeRowPageTests: XCTestCase {
         XCTAssertTrue(model.hasMore)
     }
 
-    func testAnEditDuringTheFirstLoadReloadsOnlyARowThatPages() async throws {
+    func testAnEditDuringTheFirstLoadReloadsOnceItAnswers() async throws {
         let request = try XCTUnwrap(HomeRowPageRequest.make(for: row("next_up", limit: 20), serverID: "silo"))
         for pages in [true, false] {
             weak var loading: HomeRowPageModel?
@@ -375,7 +375,7 @@ final class HomeRowPageTests: XCTestCase {
             loading = model
             let seed = model.items.map(\.id)
             await model.load()
-            XCTAssertEqual(starts, pages ? [0, 0] : [0])
+            XCTAssertEqual(starts, [0, 0])
             XCTAssertEqual(model.items.map(\.id), pages ? ["b", "c"] : seed)
         }
     }

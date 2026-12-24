@@ -73,6 +73,33 @@ enum EpisodeSpoilerPolicy {
         return Position(episode) > position
     }
 
+    /// The seasons, by content ID, whose synopsis is still ahead of the
+    /// viewer: the numbered ones after the season they're up to. With nothing
+    /// left to watch, that is the last season they started or the next
+    /// upcoming episode's, whichever is later. A later season nothing is known
+    /// about yet stays held back until its episodes load.
+    static func futureSeasonIDs(
+        seasons: [Season], pages: [Int: [EpisodeListItem]], upcoming: [Int: [EpisodeListItem]]
+    ) -> Set<String> {
+        let numbered = seasons.filter { !isSpecials($0) }
+        guard let first = numbered.map(\.seasonNumber).min() else { return [] }
+        let started = numbered.filter { hasStarted($0, page: pages[$0.seasonNumber]) }.map(\.seasonNumber)
+        let last: Int
+        if let position = currentPosition(seasons: seasons, pages: pages) {
+            // Emby sends no counts for a season that may turn out to be empty,
+            // so it isn't where the viewer is up to until its episodes load.
+            let isUnknown = numbered.contains {
+                $0.seasonNumber == position.season && pages[$0.seasonNumber] == nil && $0.episodeCount == 0
+                    && $0.userData?.watchedCount == nil && $0.userData?.unplayedCount == nil
+            }
+            last = isUnknown ? started.filter { $0 < position.season }.max() ?? first : position.season
+        } else {
+            let next = currentPosition(seasons: seasons, pages: pages, upcoming: upcoming)?.season
+            last = max(started.max() ?? first, next ?? first)
+        }
+        return Set(numbered.filter { $0.seasonNumber > last }.map(\.contentId))
+    }
+
     /// Copies of `episodes` with the future ones covered: the overview is
     /// scrambled and the card blurs the still. The title stays readable.
     static func cover(_ episodes: [EpisodeListItem], after position: Position?) -> [EpisodeListItem] {
@@ -99,6 +126,16 @@ enum EpisodeSpoilerPolicy {
 
     private static func isSpecials(_ season: Season) -> Bool {
         season.isSpecials == true || season.seasonNumber == 0
+    }
+
+    /// Whether the viewer is known to have watched or started anything in a
+    /// season, by its loaded episodes, else by what the server says about it.
+    private static func hasStarted(_ season: Season, page: [EpisodeListItem]?) -> Bool {
+        if let page, !page.isEmpty { return page.contains { isPlayed($0) || isInProgress($0) } }
+        guard let userData = season.userData else { return false }
+        if (userData.watchedCount ?? 0) > 0 || (userData.inProgressCount ?? 0) > 0 { return true }
+        // A server can call a season with no episodes played.
+        return userData.played && season.episodeCount > 0
     }
 
     /// Nil when the server sent no user data for the season. No unplayed

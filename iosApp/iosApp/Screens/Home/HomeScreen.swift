@@ -341,7 +341,11 @@ struct HomeView: View {
         .task {
             HomeSectionPreferences.shared.refresh()
             TVHomeSpotlightPreferences.shared.refresh()
+            let layoutKey = HomeSectionPreferences.shared.smartLayoutKey
             await model.refreshForHomeEntry(sinceLastHidden: nil, minimumTimeAway: 0)
+            // These rows aren't a first choice for a profile switched to
+            // while they loaded.
+            guard layoutKey == HomeSectionPreferences.shared.smartLayoutKey else { return }
             TVHomeSpotlightPreferences.shared.initializeIfNeeded(from: model.sections)
         }
         .task(id: isInFront) {

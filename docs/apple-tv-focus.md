@@ -298,6 +298,8 @@ Removing the last title still moves focus to the preceding title.
 Select opens a grid with the row's existing cards and the first card as its default focus.
 The grid keys cards by content ID and loads more as the end comes into view, without requesting focus again.
 After a successful watched or list change on a detail page, the grid refreshes on return and restores focus by content ID, falling back to the same position or the last remaining card.
+Continue Watching and Next Up grids do the same after playback, whether it started from a card or a detail page; under a detail page the refresh waits for the return, so Back lands on the card that opened it first.
+When another refresh is already running as a list arrives, the remembered card is kept for the later list.
 Back uses the row's single-use return request to restore the tile while it still exists.
 Check this on both short and long feeds, including a refresh that removes the tile and a return from detail inside the grid.
 The earlier row-end checks did not cover See All.
@@ -748,6 +750,11 @@ The later Add Profile loading presentation in `a584044` had not been installed o
 Spotlight retains its existing crop-before-display sequence, readiness gate, six-second rotation timing and native navigation.
 Shared image transport retries a temporary connection, DNS or timeout failure once, including Silo, and caps each resource transfer at 45 seconds; prefetching keeps only that single retry.
 Images loaded on demand by visible views can try up to three more times, after 2, 5 and 15 seconds, for those transport failures and HTTP 408, 500, 502, 503 and 504.
+Spotlight's picture and logo get the same tries: the slide still counts as ready at the first failure, so its reveal and rotation don't wait, and a picture or logo that arrives later fades in.
+If those tries run out, artwork on screen is asked for again when the app returns to the front or when the connection comes back while it stays open (`ConnectionMonitor` going from offline to online).
+The reconnect only restarts artwork that failed for one of those reasons, and a load already under way isn't started twice.
+Each try goes to the server's address in use at the time, and artwork from an address or account left meanwhile isn't shown after a failure.
+An outage of the artwork alone, with the server still answering, doesn't change `ConnectionMonitor`, so that artwork waits for the next foreground or for the view to come back on screen.
 Other HTTP, decoding and cancellation failures are not retried.
 Regression checks cover recovery, persistent failure and cancellation; the subsequent all-poster stall was reproduced even after clearing artwork and Home metadata.
 Spotlight crop preparation now runs serially on a bounded Core Graphics thumbnail with CPU-only Vision requests, avoiding synchronous UIImage preparation alongside artwork decoding.

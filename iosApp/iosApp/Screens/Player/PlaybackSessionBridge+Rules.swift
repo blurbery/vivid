@@ -24,7 +24,10 @@ extension PlaybackSessionBridge {
             manual: indexesApply ? request.preferredAudioTrackIndex : nil,
             tracks: tracks,
             preferredLanguage: VividInitialAudioPreference.preferredLanguage(
-                viewing: request.viewingAudioLanguage ?? seriesId.flatMap { request.seriesAudio[$0] },
+                viewing: VividInitialAudioPreference.carriedLanguage(
+                    request.viewingAudioLanguage, from: request.viewingAudioSource,
+                    contentId: request.contentId, seriesId: seriesId
+                ) ?? seriesId.flatMap { request.seriesAudio[$0] },
                 settings: settingsLanguage,
                 tracks: tracks
             )

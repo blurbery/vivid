@@ -244,12 +244,13 @@ struct TVSeriesDetailPage: View {
         return pages
     }
 
-    /// The season the viewer is up to when spoilers are hidden, so later
-    /// seasons show the series synopsis instead of their own. Nil shows
-    /// every season's own.
-    private var spoilerSeasonNumber: Int? {
-        guard PlayerSettings.shared.hideFutureEpisodeSpoilers else { return nil }
-        return EpisodeSpoilerPolicy.currentPosition(seasons: viewModel.seasons, pages: loadedPages)?.season
+    /// With spoilers hidden, the seasons the viewer hasn't reached, which
+    /// show the series synopsis instead of their own.
+    private var futureSeasonIDs: Set<String> {
+        guard PlayerSettings.shared.hideFutureEpisodeSpoilers else { return [] }
+        return EpisodeSpoilerPolicy.futureSeasonIDs(
+            seasons: viewModel.seasons, pages: loadedPages, upcoming: viewModel.shownUpcoming
+        )
     }
 
     private func shelves(playback: PlaybackInputs) -> some View {
@@ -260,7 +261,7 @@ struct TVSeriesDetailPage: View {
                 selectedSeason: viewModel.selectedSeason,
                 seriesPosterUrl: detail.posterUrl,
                 seriesOverview: detail.overview,
-                spoilerSeasonNumber: spoilerSeasonNumber,
+                futureSeasonIDs: futureSeasonIDs,
                 currentEpisodeId: activeEpisodeId,
                 playTarget: playTarget,
                 isActionRowFocused: heroFocus?.isActionRow == true,

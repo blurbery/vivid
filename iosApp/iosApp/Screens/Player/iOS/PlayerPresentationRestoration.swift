@@ -176,6 +176,7 @@ extension AppRouter.PlayerPresentation {
             movieLimit: movieLimit,
             returnToContentId: returnToContentId,
             offlineDownloadId: offlineDownloadId,
+            downloadStandIn: downloadStandIn,
             detailPresentationID: detailPresentationID,
             posterURL: posterURL,
             backdropURL: backdropURL

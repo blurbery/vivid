@@ -460,11 +460,13 @@ struct TrackInfo: Identifiable, Equatable {
     var isExternal = false
     var isNativelyRenderedSubtitle = false
     var sourceStreamIndex: Int? = nil
+    /// `ExternalSubtitleTrack.embeddedTitle`.
+    var embeddedTitle: String? = nil
 
     init(id: Int, name: String = "", codec: String = "", language: String? = nil, channels: Int = 0,
          bitrate: Int64 = 0, isDefault: Bool = false, isForced: Bool = false, isHearingImpaired: Bool = false,
          isAtmos: Bool = false, isExternal: Bool = false, isNativelyRenderedSubtitle: Bool = false,
-         sourceStreamIndex: Int? = nil) {
+         sourceStreamIndex: Int? = nil, embeddedTitle: String? = nil) {
         self.id = id
         self.name = name
         self.codec = codec
@@ -478,6 +480,7 @@ struct TrackInfo: Identifiable, Equatable {
         self.isExternal = isExternal
         self.isNativelyRenderedSubtitle = isNativelyRenderedSubtitle
         self.sourceStreamIndex = sourceStreamIndex
+        self.embeddedTitle = embeddedTitle
     }
 }
 
@@ -494,6 +497,8 @@ struct ExternalSubtitleTrack: Equatable, Sendable {
     var sourceStreamIndex: Int32? = nil
     /// How far the file's timeline is known to run ahead of the media's.
     var nativeTimelineOffsetSeconds: Double = 0
+    /// The media file's own title for the track, when `name` is a server's.
+    var embeddedTitle: String? = nil
 }
 
 struct LoadOptions: Equatable, Sendable {

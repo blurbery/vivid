@@ -249,6 +249,7 @@ struct SeriesDownloadMenuButton: View {
                 selectedVersionFileId: selectedVersionFileId,
                 lastVersionFileId: detail.userData?.resumeFileId,
                 isEpisode: true,
+                seriesId: detail.seriesId,
                 onStart: startEpisode
             )
         }

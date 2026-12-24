@@ -340,6 +340,7 @@ extension ItemDetailViewModel {
                                changesWatched: Bool = false) {
         let cache = ResponseCache.shared
         cache.remove(CacheKey.itemDetail(contentId))
+        if changesWatched { cache.remove(CacheKey.itemStartedVersion(contentId)) }
         if let series = seriesId ?? detail?.seriesId {
             cache.remove(CacheKey.itemDetail(series))
             cache.remove(CacheKey.itemSeasons(series))

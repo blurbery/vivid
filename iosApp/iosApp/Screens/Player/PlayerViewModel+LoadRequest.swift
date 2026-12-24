@@ -24,6 +24,10 @@ extension PlayerViewModel {
         /// prepared by `OfflinePlaybackBuilder` instead of a server session,
         /// so a retry after an error stays offline.
         var offlineDownloadId: String? = nil
+        /// Set on a start from Home or a play link, whose downloaded copy may
+        /// take over if the server never answers. Recovery copies drop it:
+        /// by then the server has answered.
+        var downloadStandIn: DownloadStandIn? = nil
         /// An explicit quality for this load (a quality change in the
         /// player); wins over `PlayerSettings.preferredQuality` in the bridge.
         var preferredQualityOverride: String? = nil
