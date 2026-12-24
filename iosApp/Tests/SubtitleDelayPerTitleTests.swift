@@ -51,6 +51,36 @@ final class SubtitleDelayPerTitleTests: XCTestCase {
         XCTAssertEqual(model.subtitleDelayMs, 0)
     }
 
+    /// Offline Next Up goes by the download's record, so its next episode can
+    /// have a manifest that names no series.
+    func testADownloadWithNoSeriesInItsManifestGoesByItsRecord() async throws {
+        let model = try await player(on: episode, delay: 700)
+        for (series, expected) in [("series", 700), ("other-series", 0)] {
+            let record = DownloadRecord(
+                id: "download", contentId: series, episodeId: "episode-2", mediaFileId: 1,
+                format: "original", serverStatus: "ready", localStatus: .completed, fileSize: 100, bytesDownloaded: 100,
+                mediaFilename: "media.mp4", manifestFilename: "manifest.json", title: "Title", type: "episode",
+                seriesId: series, seriesTitle: "Series", seasonNumber: 1, episodeNumber: 2,
+                registeredAt: Date(timeIntervalSince1970: 0)
+            )
+            let manifest = try JSONDecoder().decode(OfflineManifest.self, from: Data("""
+                {"downloadId":"download","contentId":"episode-2","type":"episode","title":"Title",
+                 "quality":"original","mediaFileId":1}
+                """.utf8))
+            let offline = OfflinePlaybackBuilder.loadPreparedPlayback(
+                record: record, manifest: manifest, mediaURL: URL(fileURLWithPath: NSTemporaryDirectory()),
+                sidecars: [], resumePosition: nil, preferredAudioTrackIndex: nil, viewingAudioLanguage: nil,
+                audioLanguage: "en"
+            )
+            XCTAssertNil(offline.prepared.watchDetail.seriesId)
+            // As a load does once it has prepared the download.
+            model.offlinePlaybackContext = .init(downloadId: offline.downloadId, mediaItemId: offline.mediaItemId,
+                                                 seriesKey: offline.seriesKey)
+            model.carrySubtitleDelay(to: offline.prepared.watchDetail)
+            XCTAssertEqual(model.subtitleDelayMs, expected, series)
+        }
+    }
+
     func testTheQueueKeepsTheDelayOnlyForTheSameSeriesOrTitle() async throws {
         for (queued, expected) in [(film, 0), (Title(contentId: "other", seriesId: "other-series"), 0),
                                    (nextEpisode, 800), (episode, 800)] {
@@ -119,8 +149,13 @@ final class SubtitleDelayPerTitleTests: XCTestCase {
     // MARK: Helpers
 
     /// A player that has opened `title`, with the viewer's delay set on it.
+    /// It asks no server for artwork and keeps nothing in the app's cache.
     private func player(on title: Title, delay: Int) async throws -> PlayerViewModel {
         let model = try PlayerPolishFixture.make(in: self).model
+        // Withdrawn from Now Playing, a player looks up no artwork until
+        // something plays, which nothing here does.
+        model.nowPlayingWithdrawnAtEnd = true
+        model.downloadedCopies.rememberVersion = { _, _, _ in }
         try await load(title, in: model)
         model.setSubtitleSyncMilliseconds(delay)
         XCTAssertEqual(model.subtitleDelayMs, delay)

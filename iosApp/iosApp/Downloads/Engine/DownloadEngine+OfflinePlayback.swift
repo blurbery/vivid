@@ -13,6 +13,8 @@ struct OfflinePreparedPlayback {
     let downloadId: String
     /// The leaf id: the episode, else the item itself.
     let mediaItemId: String
+    /// The record's series, as offline Next Up finds it. A manifest can lack one.
+    let seriesKey: String?
     let posterFileURL: URL?
 }
 
@@ -143,7 +145,7 @@ enum OfflinePlaybackBuilder {
         return OfflinePreparedPlayback(
             prepared: PreparedPlayback(watchDetail: detail, selectedVersion: version, session: session),
             acceptedAudioTrackIndex: acceptedAudioTrackIndex, downloadId: record.id, mediaItemId: leafId,
-            posterFileURL: posterFileURL
+            seriesKey: OfflineNextUp.seriesKey(record), posterFileURL: posterFileURL
         )
     }
 

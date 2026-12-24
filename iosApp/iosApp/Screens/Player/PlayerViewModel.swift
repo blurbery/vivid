@@ -814,6 +814,8 @@ class PlayerViewModel {
     struct OfflinePlaybackContext {
         let downloadId: String
         let mediaItemId: String
+        /// The download's series, for a manifest that names none.
+        var seriesKey: String? = nil
     }
     var offlinePlaybackContext: OfflinePlaybackContext?
     /// Track picks held for this load (FFmpeg stream indexes; -1 for subtitles
