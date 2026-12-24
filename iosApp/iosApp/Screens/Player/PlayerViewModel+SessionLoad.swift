@@ -68,7 +68,7 @@ extension PlayerViewModel {
         request.prefersLastUsedVersion = prefersLastUsedVersion
         request.movieLimit = movieLimit
         request.cardPosition = cardPosition
-        request.edition = edition
+        if offlineDownloadId == nil { request.edition = edition } else { request.resumeEdition = edition }
         request.downloadStandIn = downloadStandIn
         attachPlaybackQueue(to: contentId, offline: offlineDownloadId != nil, presentationID: presentationID)
         // The presentation retains its origin even after a profile change
@@ -610,7 +610,8 @@ extension PlayerViewModel {
         let copy = DownloadManager.shared.record(withId: downloadId)
         let startsOver = !allowNearEndResume && copyStartsOver(
             copy, from: resumePositionOverride
-                ?? copy.flatMap { DownloadManager.shared.savedProgress(for: $0.leafMediaItemId)?.position }
+                ?? copy.flatMap { DownloadManager.shared.savedProgress(for: $0.leafMediaItemId)?.position },
+            madeOn: resumePositionOverride == nil ? nil : request.resumeEdition
         )
         // Prepared entirely from the stored record and manifest. It has to
         // work in airplane mode, so nothing here (or anything later while

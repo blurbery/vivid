@@ -785,6 +785,7 @@ A title page's own Play uses its copy only when it's of the edition picked there
 A copy whose edition can't be told is used only while the server is away.
 With the server away the page opens on an edition that has a copy, keeping the usual one when it does.
 A copy starts from the beginning when the position it would resume from was made on another edition.
+A title page that knows which edition the server's position belongs to tells the player, which otherwise goes by the positions kept on the device.
 An offline viewing still waiting to sync resumes at its own place when its edition is picked, whether the page then plays the copy or streams.
 The starts that move to a copy by themselves, from Home, the widget, Siri and links, never play another edition than the one that would stream: the version last streamed since Vivid opened, or that a failed start had already chosen, else the edition holding the saved position, else the one a part-watched title was last played on, when Vivid has read the title's details.
 An edition closed before its own position is reported, while another held the position, doesn't count as streamed.

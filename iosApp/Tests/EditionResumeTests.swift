@@ -436,6 +436,41 @@ final class EditionResumeTests: XCTestCase {
         XCTAssertEqual(copy(file: 1, edition: nil, of: id).ownProgress(saved, memory: memory)?.position, 3_600)
     }
 
+    /// Extended was left at 600 s here, and Silo has Theatrical at 615, from
+    /// another device. The page knows whose 615 is; the number alone doesn't
+    /// say. The same number with nobody to vouch for it is still checked.
+    func testACopyResumesAtAPlaceItsPageKnowsIsItsOwn() throws {
+        let memory = try store()
+        let id = UUID().uuidString
+        memory.keep(Place(edition: "extended", position: 600), contentId: id)
+        let theatrical = copy(file: 2, edition: "theatrical", of: id)
+
+        func startsOver(_ edition: String?, of copy: DownloadRecord) throws -> Bool {
+            let model = try player(memory)
+            model.viewingProfile = { "one" }
+            var asked: PlayerViewModel.LoadRequest?
+            model.debugFreshLoadInterceptor = { request, _ in
+                asked = request
+                return true
+            }
+            model.loadAndPlay(contentId: id, startFromBeginning: false, resumePositionOverride: 615, edition: edition,
+                              offlineDownloadId: "copy")
+            let request = try XCTUnwrap(asked)
+            XCTAssertNil(request.edition, "a download chooses no file by its cut")
+            // A Retry before the first picture still knows.
+            let retry = request.copyForRecovery(preferredFileId: nil, preferredAudioTrackIndex: nil,
+                                                preferredSubtitleTrackIndex: nil, preferredSidecarSubtitleTrackId: nil,
+                                                offlineDownloadId: "copy")
+            XCTAssertEqual(retry.resumeEdition, request.resumeEdition)
+            return model.copyStartsOver(copy, from: 615, madeOn: request.resumeEdition)
+        }
+        XCTAssertFalse(try startsOver("theatrical", of: theatrical))
+        XCTAssertTrue(try startsOver(nil, of: theatrical))
+        // The download is of another cut by the time it opens.
+        memory.keep(Place(edition: "theatrical", position: 615), contentId: id)
+        XCTAssertTrue(try startsOver("theatrical", of: copy(file: 1, edition: "extended", of: id)))
+    }
+
     func testAPageUsesACopyOnlyOfThePickedCut() throws {
         let versions = try watch("film").versions
         let extended = WantedVersion(fileId: 1, versions: versions)
@@ -596,6 +631,37 @@ final class EditionResumeTests: XCTestCase {
         XCTAssertEqual(away.resumePosition(film), 3_600)
         XCTAssertEqual(started(film, on: away)?.offlineDownloadId, "other")
         XCTAssertEqual(started(film, on: away)?.resumePosition, 3_600)
+    }
+
+    /// Silo's 615 s is Theatrical's, though Extended was left close by.
+    func testThePageTellsTheCopyWhoseThePositionIs() throws {
+        for isReachable in [true, false] {
+            func start(_ lastFile: Int?, unsent: Double? = nil, fromBeginning: Bool = false) throws -> AppRouter.PlayerPresentation {
+                let memory = try store()
+                memory.keep(Place(edition: "extended", position: 600), contentId: "film")
+                let film = try item("film", position: 615, lastFile: lastFile)
+                let page = session(memory, isReachable: isReachable, unsent: unsent,
+                                   records: [copy(file: 2, edition: "theatrical")])
+                page.chooseMovieVersion(2, detail: film)
+                let router = AppRouter()
+                page.playMovie(contentId: "film", detail: film, fromBeginning: fromBeginning, router: router)
+                if isReachable { page.playOffline(try XCTUnwrap(page.pendingOffline), router: router) }
+                let player = try XCTUnwrap(router.presentedPlayer)
+                XCTAssertEqual(player.offlineDownloadId, "copy")
+                return player
+            }
+            let resumed = try start(2)
+            XCTAssertEqual(resumed.resumePosition, 615)
+            XCTAssertEqual(resumed.edition, "theatrical")
+            XCTAssertFalse(resumed.startFromBeginning)
+            // Nobody knows these: Start Over, an unsent viewing, and a server
+            // that names no file.
+            let over = try start(2, fromBeginning: true)
+            XCTAssertTrue(over.startFromBeginning)
+            XCTAssertNil(over.edition)
+            XCTAssertNil(try start(2, unsent: 640).edition)
+            XCTAssertNil(try start(nil).edition)
+        }
     }
 
     /// The server's place is this cut's as well: the further of the two.
