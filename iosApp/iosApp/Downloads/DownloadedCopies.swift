@@ -124,6 +124,17 @@ struct DownloadedCopies: Sendable {
         return card
     }
 
+    /// Where a title page's own Play starts the copy. Nil leaves it to the
+    /// position saved with the download, as above. The page's position counts
+    /// unless a viewing the server hasn't heard of got as far. Unlike a Home
+    /// card's it has no date, so the further one is taken as the newer.
+    @MainActor
+    func titlePageResumePosition(of contentId: String, page: Double?) -> Double? {
+        guard let page, hasUnsentViewing(contentId), let saved = savedProgress(contentId),
+              saved.position >= page else { return page }
+        return nil
+    }
+
     static let live = DownloadedCopies(
         isServerReachable: { ConnectionMonitor.shared.isServerReachable },
         isServerStillAway: { await ConnectionMonitor.shared.isServerStillAway() },
