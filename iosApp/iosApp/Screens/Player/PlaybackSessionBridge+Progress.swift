@@ -174,7 +174,8 @@ extension PlaybackSessionBridge {
 
     private func writeSiloProgress(sessionId sid: String, position: Double, isPaused: Bool) async -> PlaybackProgressReportResult {
         do {
-            try await VividAPI.shared.reportPlaybackProgress(sessionId: sid, report: ProgressReport(position: position, isPaused: isPaused))
+            try await playbackAPI.reportPlaybackProgress(sessionId: sid, report: ProgressReport(position: position, isPaused: isPaused))
+            if position > 0 { positionedSiloSessions.insert(sid) }
         } catch {
             return noteSiloProgressFailure(error, sessionId: sid)
         }

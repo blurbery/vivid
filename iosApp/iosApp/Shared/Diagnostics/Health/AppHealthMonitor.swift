@@ -391,13 +391,15 @@ enum AppHealthMonitor {
     /// Network errors only count when they point at the app: a response it
     /// could not read, or a request the server rejected as malformed.
     /// Connectivity, TLS, timeouts, server faults and the statuses a normal
-    /// session meets (expired sign-in, missing item, rate limits) do not.
+    /// session meets (expired sign-in, missing item, rate limits) do not, nor
+    /// does a playback session the server ended on purpose.
     static func isAppSideNetworkError(_ attrs: [String: DiagLogAttributeValue]) -> Bool {
         if case .string(let outcome)? = attrs["outcome"],
            outcome == HTTPDiagnosticsOutcome.decodeFailed || outcome == HTTPDiagnosticsOutcome.invalidResponse {
             return true
         }
         guard case .int(let status)? = attrs["status"] else { return false }
+        if let code = attrs["error_code"].flatMap(token), SiloPlaybackSessionEnd.Reason(rawValue: code) != nil { return false }
         let expected: Set<Int> = [401, 403, 404, 408, 429]
         return (400..<500).contains(status) && !expected.contains(status)
     }

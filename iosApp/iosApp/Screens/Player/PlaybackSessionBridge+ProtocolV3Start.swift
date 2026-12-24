@@ -235,6 +235,10 @@ extension PlaybackSessionBridge {
                 "The server selected a media version that is not present in the item response."
             )
         }
+        guard !Self.leavesEdition(of: version.fileId, for: effective.fileId, in: detail.versions) else {
+            await retireAbandonedSession(allocated, reason: "start_other_edition_selected")
+            throw OtherEditionSelected(version: effective)
+        }
 
         // A replacement session for a title on the regular path keeps it for
         // the file Silo chose this time too, so a later renewal of that file

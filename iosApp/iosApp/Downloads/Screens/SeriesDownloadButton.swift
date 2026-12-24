@@ -242,6 +242,7 @@ struct SeriesDownloadMenuButton: View {
                     posterThumbhash: posterThumbhash,
                     preferredPosterPath: posterPath,
                     fileId: fileId,
+                    versions: episodeVersions,
                     quality: quality
                 )
             } catch DownloadError.registrationAlreadyInFlight {

@@ -59,6 +59,8 @@ final class AppRouter {
         /// The position a Home card showed. Home can be older than the
         /// server, so it's used only when the item is fetched without progress.
         var cardPosition: Double? = nil
+        /// The cut the page showed, for a title with more than one.
+        var edition: String? = nil
         let prefersLastUsedVersion: Bool
         var movieLimit: MoviePlaybackLimit? = nil
         let returnToContentId: String?
@@ -518,6 +520,7 @@ final class AppRouter {
         startFromBeginning: Bool = false,
         resumePosition: Double? = nil,
         cardPosition: Double? = nil,
+        edition: String? = nil,
         handoffID: UUID? = nil,
         prefersLastUsedVersion: Bool = false,
         movieLimit: MoviePlaybackLimit? = nil,
@@ -542,6 +545,7 @@ final class AppRouter {
             startFromBeginning: startFromBeginning,
             resumePosition: resumePosition,
             cardPosition: cardPosition,
+            edition: edition,
             prefersLastUsedVersion: prefersLastUsedVersion,
             movieLimit: movieLimit,
             returnToContentId: returnToContentId,

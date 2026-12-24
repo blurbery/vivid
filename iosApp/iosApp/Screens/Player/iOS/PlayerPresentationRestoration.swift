@@ -172,6 +172,7 @@ extension AppRouter.PlayerPresentation {
             startFromBeginning: startFromBeginning,
             resumePosition: resumePosition,
             cardPosition: cardPosition,
+            edition: edition,
             prefersLastUsedVersion: prefersLastUsedVersion,
             movieLimit: movieLimit,
             returnToContentId: returnToContentId,

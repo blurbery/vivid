@@ -57,6 +57,78 @@ enum TVDetailMenuRow {
     }
 }
 
+/// What the Edition button after Play is built from: the cuts of a title
+/// with more than one (Theatrical, Extended and so on).
+struct TVDetailEditionInputs {
+    let editions: [PlaybackEditions.Edition]
+    /// The cut of the version playback will start with.
+    let current: PlaybackEditions.Edition?
+    /// Takes the cut's ID. The page keeps the cut and leaves the file to Auto.
+    let onChoose: (String) -> Void
+
+    /// Nil for a title with one edition.
+    init?(versions: [FileVersion], current: FileVersion?, onChoose: @escaping (String) -> Void) {
+        let editions = PlaybackEditions.editions(from: versions)
+        guard editions.count > 1 else { return nil }
+        self.editions = editions
+        self.current = DetailPlaybackFormatting.currentEdition(versions: versions, currentVersion: current)
+        self.onChoose = onChoose
+    }
+
+    /// "Theatrical \u{00B7} 2h 47m", or the name alone when none of the cut's
+    /// files has a running time.
+    static func rowText(_ edition: PlaybackEditions.Edition) -> String {
+        for file in edition.versions {
+            guard let minutes = PlaybackEditions.runtimeMinutes(version: file, versions: [file], fallback: nil) else { continue }
+            return edition.label + " \u{00B7} " + TVHeroMetadata.shortRuntime(minutes)
+        }
+        return edition.label
+    }
+}
+
+/// The Edition button and its menu: each cut with its running time, the
+/// current one ticked.
+struct TVDetailEditionMenu: View {
+    let inputs: TVDetailEditionInputs
+    var focus: FocusState<TVDetailHeroFocus?>.Binding
+
+    @Environment(\.tvDetailExpandedAction) private var expanded
+
+    var body: some View {
+        let name = inputs.current?.label ?? ""
+        TVDetailCircleButton(
+            title: "Edition",
+            systemImage: "film",
+            isExpanded: expanded == .edition,
+            isFocused: focus.wrappedValue == .edition,
+            isPressed: false
+        ) {
+            Menu {
+                // A picker, so the menu ticks the current cut in its own
+                // column and VoiceOver reads it as selected.
+                Picker(selection: Binding(
+                    get: { inputs.current?.id ?? "" },
+                    set: { inputs.onChoose($0) }
+                )) {
+                    ForEach(inputs.editions) { edition in
+                        Text(verbatim: TVDetailEditionInputs.rowText(edition)).tag(edition.id)
+                    }
+                } label: {
+                    Text("Edition")
+                }
+                .pickerStyle(.inline)
+            } label: {
+                TVDetailCircleHitArea()
+            }
+            .menuStyle(.button)
+            .buttonStyle(TVDetailInvisibleControlStyle())
+            .focusEffectDisabled()
+            .focused(focus, equals: .edition)
+            .accessibilityLabel(Text("\(String(localized: "Edition")), \(name)"))
+        }
+    }
+}
+
 /// The audio and subtitle circles side by side.
 struct TVDetailSelectorCircles: View {
     let inputs: TVDetailSelectorInputs
@@ -343,32 +415,28 @@ private struct TVDetailSubtitleMenu: View {
     }
 }
 
-/// The Version submenu inside More. A title with more than one edition
-/// (Theatrical, Extended and so on) lists its files under each edition.
+/// The Version submenu inside More: Auto and the title's files. A title with
+/// more than one edition (Theatrical, Extended and so on) lists only the
+/// files of the one chosen with the Edition button.
 struct TVDetailVersionMenu: View {
     let versions: [FileVersion]
+    /// The version playback will start with, whose edition is the one chosen.
+    let current: FileVersion?
     let pick: Int?
     let onPick: (Int?) -> Void
 
     var body: some View {
-        let editions = PlaybackEditions.editions(from: versions)
+        let hasEditions = PlaybackEditions.editions(from: versions).count > 1
+        let listed = hasEditions
+            ? DetailPlaybackFormatting.currentEdition(versions: versions, currentVersion: current)?.versions ?? []
+            : versions
         Menu {
             Button {
                 onPick(nil)
             } label: {
                 TVDetailMenuRow.label(String(localized: "Auto"), isSelected: pick == nil)
             }
-            if editions.count > 1 {
-                ForEach(editions) { edition in
-                    Section {
-                        ForEach(edition.versions, id: \.fileId, content: row)
-                    } header: {
-                        Text(verbatim: edition.label)
-                    }
-                }
-            } else {
-                ForEach(versions, id: \.fileId, content: row)
-            }
+            ForEach(listed, id: \.fileId, content: row)
         } label: {
             Label("Version", systemImage: "square.stack")
         }

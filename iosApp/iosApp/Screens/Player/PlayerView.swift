@@ -23,6 +23,8 @@ struct PlayerView: View {
     let resumePositionOverride: Double?
     /// A Home card's position, for an item fetched without progress.
     let cardPosition: Double?
+    /// The cut to play when no file is named, for a title with more than one.
+    let edition: String?
     let prefersLastUsedVersion: Bool
     let movieLimit: MoviePlaybackLimit?
     /// Set to play a finished download offline. Loading then goes through
@@ -76,6 +78,7 @@ struct PlayerView: View {
         startFromBeginning: Bool = false,
         resumePositionOverride: Double? = nil,
         cardPosition: Double? = nil,
+        edition: String? = nil,
         prefersLastUsedVersion: Bool = false,
         movieLimit: MoviePlaybackLimit? = nil,
         offlineDownloadId: String? = nil,
@@ -96,6 +99,7 @@ struct PlayerView: View {
         self.startFromBeginning = startFromBeginning
         self.resumePositionOverride = resumePositionOverride
         self.cardPosition = cardPosition
+        self.edition = edition
         self.prefersLastUsedVersion = prefersLastUsedVersion
         self.movieLimit = movieLimit
         self.offlineDownloadId = offlineDownloadId

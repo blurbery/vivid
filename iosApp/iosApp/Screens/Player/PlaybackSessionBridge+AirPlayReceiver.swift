@@ -82,19 +82,27 @@ extension PlaybackSessionBridge {
     /// retired at `position` and the receiver session takes progress and the
     /// final stop from here on. Anything that isn't `.committed` has also
     /// abandoned the prepared session.
-    func commitAirPlayReceiverSession(_ stream: AirPlayReceiverStream, position: Double) async -> AirPlayReceiverCommit {
+    ///
+    /// While `mayReport` is false neither session gives the server a
+    /// position: the live one ends without one, and the receiver's first
+    /// comes with the next progress report that may carry it.
+    func commitAirPlayReceiverSession(
+        _ stream: AirPlayReceiverStream, position: Double, mayReport: Bool = true
+    ) async -> AirPlayReceiverCommit {
         let position = position.isFinite ? max(0, position) : 0
         guard let key = stream.serverSessionId,
               let prepared = preparedAirPlayReceivers.removeValue(forKey: key) else { return .refused }
         switch prepared {
         case .jellyfin(let playback, let preparedPlayback, let metadata, let replacing):
             return await commitJellyfinAirPlayReceiver(
-                playback, prepared: preparedPlayback, metadata: metadata, replacing: replacing, position: position
+                playback, prepared: preparedPlayback, metadata: metadata, replacing: replacing, position: position,
+                mayReport: mayReport
             )
         case .emby(let playback, let preparedPlayback, let replacing):
-            return await commitEmbyAirPlayReceiver(playback, prepared: preparedPlayback, replacing: replacing, position: position)
+            return await commitEmbyAirPlayReceiver(playback, prepared: preparedPlayback, replacing: replacing,
+                                                   position: position, mayReport: mayReport)
         case .silo(let accepted, let replacing):
-            return await commitSiloAirPlayReceiver(accepted, replacing: replacing, position: position)
+            return await commitSiloAirPlayReceiver(accepted, replacing: replacing, position: position, mayReport: mayReport)
         }
     }
 
@@ -143,7 +151,7 @@ extension PlaybackSessionBridge {
     /// before the receiver's first report.
     private func commitJellyfinAirPlayReceiver(
         _ playback: JellyfinPlayback, prepared: PreparedPlayback, metadata: JellyfinPlayback.Metadata,
-        replacing: JellyfinPlayback, position: Double
+        replacing: JellyfinPlayback, position: Double, mayReport: Bool
     ) async -> AirPlayReceiverCommit {
         guard jellyfinPlayback === replacing else { return .refused }
         // The current token, not a new one: a commit mustn't cancel a start
@@ -152,7 +160,7 @@ extension PlaybackSessionBridge {
         let attempt = jellyfinStartAttempt
         do {
             try await adoptJellyfinPlayback(playback, prepared: prepared, metadata: metadata, attempt: attempt,
-                                            retiringAt: position)
+                                            retiringAt: mayReport ? position : nil)
         } catch {
             // Overtaken by a stop or another start, which own what happens
             // next. Otherwise the sign-in failed, after the live playback was
@@ -167,6 +175,10 @@ extension PlaybackSessionBridge {
         let log = self.logger
         let firstReport = Task { () -> PlaybackProgressReportResult in
             _ = await earlierWrite?.value
+            guard mayReport else {
+                try? await playback.ping()
+                return .deferred
+            }
             do {
                 try await playback.report(position: position, isPaused: false)
                 self.reportedJellyfinPlayback = playback
@@ -186,7 +198,8 @@ extension PlaybackSessionBridge {
     /// receiver's first report run as one progress write, so no report can
     /// land between them.
     private func commitEmbyAirPlayReceiver(
-        _ playback: EmbyPlayback, prepared: PreparedPlayback, replacing: EmbyPlayback, position: Double
+        _ playback: EmbyPlayback, prepared: PreparedPlayback, replacing: EmbyPlayback, position: Double,
+        mayReport: Bool
     ) async -> AirPlayReceiverCommit {
         // The current token: a commit mustn't cancel a start in progress, and
         // a start or stop that begins meanwhile overtakes it.
@@ -207,6 +220,11 @@ extension PlaybackSessionBridge {
         adoptSession(prepared.session)
         let log = self.logger
         let handover = Task { () -> PlaybackProgressReportResult in
+            guard mayReport else {
+                try? await outgoing.stopWithoutProgress()
+                try? await playback.ping()
+                return .deferred
+            }
             do {
                 // Its stop also ends its encoding.
                 try await outgoing.report(position: position, isPaused: true, stopping: true)
@@ -278,7 +296,7 @@ extension PlaybackSessionBridge {
     /// The receiver attempt becomes live, then the attempt it replaces is
     /// retired through its stop path.
     private func commitSiloAirPlayReceiver(
-        _ accepted: AcceptedStart, replacing: AttemptStamp, position: Double
+        _ accepted: AcceptedStart, replacing: AttemptStamp, position: Double, mayReport: Bool
     ) async -> AirPlayReceiverCommit {
         guard let replaced = activeProtocolV3, replaced.stamp == replacing, let replacedSessionId = sessionId,
               pendingProtocolV3Transition == nil else {
@@ -291,16 +309,21 @@ extension PlaybackSessionBridge {
         let replacedWrite = progressWriteTail
         adoptSession(accepted.session)
         logger.info("AirPlay receiver session committed (Silo) plan=\(accepted.attempt.plan.planId, privacy: .public)")
-        await retireProtocolV3Session(replaced, sessionId: replacedSessionId, position: position, after: replacedWrite)
+        if !mayReport {
+            // Silo already counts it as being where it starts.
+            _ = await reportProgress(position: position, isPaused: false, eligible: false)
+        }
+        await retireProtocolV3Session(replaced, sessionId: replacedSessionId, position: mayReport ? position : nil,
+                                      after: replacedWrite)
         return .committed
     }
 
     /// The Silo stop path for an attempt that's no longer the live one: its
-    /// `stopped` event, a final position and the DELETE.
+    /// `stopped` event, a final position when it may give one, and the DELETE.
     private func retireProtocolV3Session(
         _ attempt: SiloAttempt,
         sessionId retiredSessionId: String,
-        position: Double,
+        position: Double?,
         after earlierWrite: Task<PlaybackProgressReportResult, Never>?
     ) async {
         _ = await earlierWrite?.value
@@ -310,13 +333,18 @@ extension PlaybackSessionBridge {
             event: "stopped",
             classification: nil,
             fallbackReason: nil,
-            diagnostics: ["target_source_position_seconds": String(position)]
+            diagnostics: ["target_source_position_seconds": String(position ?? 0)]
         )
+        guard let position else {
+            await retireAbandonedSession(retiredSessionId, reason: "airplay_handoff", withoutPosition: true)
+            return
+        }
         do {
-            try await VividAPI.shared.reportPlaybackProgress(
+            try await playbackAPI.reportPlaybackProgress(
                 sessionId: retiredSessionId,
                 report: ProgressReport(position: position, isPaused: true)
             )
+            if position > 0 { positionedSiloSessions.insert(retiredSessionId) }
         } catch {
             logger.warning(
                 "AirPlay hand-off final progress failed for \(retiredSessionId, privacy: .public): \(MediaLogRedactor.sanitize(error), privacy: .public)"

@@ -931,8 +931,15 @@ extension PlayerViewModel {
         // A download plays its own file, so no quality carries over to it.
         if offlineDownloadId == nil {
             carryQualityToNextItem(&request)
+            // The series' cut, even over the one this episode was left on.
+            request.edition = seriesEdition(nextUpEpisode?.seriesId ?? currentWatchDetail?.seriesId)
         }
         return request
+    }
+
+    /// The cut this viewing's profile picked for a series.
+    func seriesEdition(_ seriesId: String?) -> String? {
+        seriesId.flatMap { editionMemory.choices(for: seriesProfileID).series[$0] }
     }
 
     func carryQualityToNextItem(_ request: inout LoadRequest) {

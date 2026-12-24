@@ -47,22 +47,25 @@ extension DownloadManager {
 
     // MARK: Entry points
 
+    /// `versions` are the episode's files as its page lists them, to know the cut.
     func downloadEpisode(seriesId: String, episodeId: String, displayTitle: String?, displaySubtitle: String?,
                          seriesTitle: String? = nil, posterThumbhash: String?, preferredPosterPath: String? = nil,
-                         fileId: Int? = nil, quality: String? = nil, scope: DownloadScope? = nil) async throws {
+                         fileId: Int? = nil, versions: [FileVersion] = [], quality: String? = nil,
+                         scope: DownloadScope? = nil) async throws {
         try await register(DownloadEngine.Registration(
             contentId: seriesId, episodeId: episodeId, batch: false, seasonNumber: nil, fileId: fileId, quality: quality,
             type: "episode", seriesId: seriesId, seriesTitle: seriesTitle, title: displayTitle,
-            subtitle: displaySubtitle, posterThumbhash: posterThumbhash, posterPath: preferredPosterPath
+            subtitle: displaySubtitle, posterThumbhash: posterThumbhash, posterPath: preferredPosterPath, versions: versions
         ), scope: scope)
     }
 
+    /// `versions` are the film's files as its page lists them, to name the cut.
     func requestMovie(contentId: String, title: String?, year: Int?, posterThumbhash: String?, fileId: Int?,
-                      quality: String?) async throws {
+                      versions: [FileVersion], quality: String?) async throws {
         try await register(DownloadEngine.Registration(
             contentId: contentId, episodeId: nil, batch: false, seasonNumber: nil, fileId: fileId, quality: quality,
             type: "movie", seriesId: nil, seriesTitle: nil, title: title, subtitle: year.map { String($0) },
-            posterThumbhash: posterThumbhash, posterPath: nil
+            posterThumbhash: posterThumbhash, posterPath: nil, versions: versions
         ), scope: nil)
     }
 
@@ -273,6 +276,7 @@ extension DownloadManager {
             if var record = state.records[row.id] {
                 let wasDropped = record.localStatus == .failed || record.localStatus == .revoked
                 merge(row, into: &record)
+                record.nameEdition(from: ask.versions)
                 if wasDropped {
                     record.localStatus = Self.restartStatus(row.status, hasMedia: record.mediaFilename != nil)
                     record.lastError = nil
@@ -289,6 +293,7 @@ extension DownloadManager {
                 record.seriesTitle = ask.seriesTitle
                 record.posterThumbhash = ask.posterThumbhash
                 record.preferredPosterPath = ask.posterPath
+                record.nameEdition(from: ask.versions)
                 state.records[row.id] = record
             }
         }
@@ -363,6 +368,7 @@ extension DownloadManager {
             record.container = nil
             record.stableIdentity = nil
             record.edition = nil
+            record.editionName = nil
             record.duration = nil
             record.bytesDownloaded = 0
             record.startOver(as: Self.initialStatus(row.status))
@@ -372,6 +378,10 @@ extension DownloadManager {
             record.taskIdentifier = nil
         }
         record.contentId = row.contentId
+        if record.mediaFileId != row.mediaFileId {
+            record.edition = nil
+            record.editionName = nil
+        }
         record.mediaFileId = row.mediaFileId
         record.format = row.quality
         record.effectiveQuality = row.effectiveQuality
@@ -404,5 +414,7 @@ extension DownloadEngine {
         let subtitle: String?
         let posterThumbhash: String?
         let posterPath: String?
+        /// The files of one film or episode, to know the cut downloaded.
+        var versions: [FileVersion] = []
     }
 }

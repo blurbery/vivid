@@ -328,6 +328,22 @@ targets:
       # Emby and Jellyfin editions from file names, and the runtime of the
       # chosen cut.
       - path: Tests/MediaEditionNamesTests.swift
+      # Which cut a title opens on, the versions inside it, and the cut its
+      # saved position belongs to.
+      - path: Tests/EditionStateTests.swift
+      # The cut each saved profile picked, and what a start plays with it.
+      - path: Tests/EditionMemoryTests.swift
+      # Resume across cuts: where each starts, and when a second one's
+      # progress may replace the first one's.
+      - path: Tests/EditionResumeTests.swift
+      # The place kept when only Stop reaches the server.
+      - path: Tests/EditionReportingTests.swift
+      # An hour in one cut outlives a look at another on Silo, whatever fails.
+      - path: Tests/EditionHourTests.swift
+      # What a Silo session that may not report leaves behind as it ends,
+      # for every way its requests can fail.
+      - path: Tests/SiloPlaybackServerFixture.swift
+      - path: Tests/SiloStopPositionTests.swift
       - path: Tests/ServerTranscodingURLTests.swift
       - path: Tests/JellyfinAirPlayQueryTests.swift
       - path: Tests/OfflineStopReportSyncTests.swift
@@ -365,6 +381,7 @@ targets:
       # series backgrounds, saved profiles and the launch route.
       - path: Tests/DetailLoadTests.swift
       - path: Tests/SeriesPageAfterPlaybackTests.swift
+      - path: Tests/TVPressCaptureFocusTests.swift
       - path: Tests/TVSeasonStillWarmingTests.swift
       - path: Tests/SearchPageModelTests.swift
       # Trying again after a season list, a season or a later page fails.

@@ -4,6 +4,7 @@ import SwiftUI
 /// The hero controls that can hold focus.
 enum TVDetailHeroFocus: Hashable {
     case play
+    case edition
     case audio
     case subtitles
     case watchlist
@@ -42,9 +43,12 @@ struct TVDetailFocusClaimKey: Equatable {
     var isReleased = false
 }
 
-/// Play, the audio and subtitle selectors, Watchlist and More.
+/// Play, Edition for a title with more than one, the audio and subtitle
+/// selectors, Watchlist and More.
 struct TVDetailActionRow<MoreMenu: View>: View {
     let play: TVDetailPlayAction
+    /// Nil for a title with one edition, which has no Edition button.
+    var edition: TVDetailEditionInputs? = nil
     let selectors: TVDetailSelectorInputs
     let inWatchlist: Bool
     let onToggleWatchlist: () -> Void
@@ -56,7 +60,11 @@ struct TVDetailActionRow<MoreMenu: View>: View {
     @State private var watchlistPressed = false
 
     var body: some View {
-        TVDetailActionStrip(play: play, focus: focus, scope: scope, claimKey: claimKey) { expanded in
+        TVDetailActionStrip(play: play, focus: focus, scope: scope, claimKey: claimKey,
+                            hasEdition: edition != nil) { expanded in
+            if let edition {
+                TVDetailEditionMenu(inputs: edition, focus: focus)
+            }
             TVDetailSelectorCircles(inputs: selectors, focus: focus)
 
             TVDetailCircleButton(
@@ -104,6 +112,8 @@ struct TVDetailActionStrip<Actions: View>: View {
     var focus: FocusState<TVDetailHeroFocus?>.Binding
     let scope: Namespace.ID
     let claimKey: TVDetailFocusClaimKey
+    /// Whether the row has an Edition button.
+    var hasEdition = false
     @ViewBuilder let actions: (TVDetailHeroFocus) -> Actions
 
     @Environment(\.resetFocus) private var resetFocus
@@ -122,6 +132,12 @@ struct TVDetailActionStrip<Actions: View>: View {
     /// coming back from one never swaps it for Play.
     @State private var expanded: TVDetailHeroFocus = .play
 
+    /// Play is wide again if the Edition button goes while it was the wide
+    /// one, as when the next episode has one edition.
+    private var shownExpanded: TVDetailHeroFocus {
+        expanded == .edition && !hasEdition ? .play : expanded
+    }
+
     var body: some View {
         HStack(spacing: 18) {
             TVDetailPlayButton(action: play, focus: focus, scope: scope)
@@ -133,9 +149,9 @@ struct TVDetailActionStrip<Actions: View>: View {
                     if wasEmpty, size != .zero { attemptClaim() }
                 }
 
-            actions(expanded)
+            actions(shownExpanded)
         }
-        .environment(\.tvDetailExpandedAction, expanded)
+        .environment(\.tvDetailExpandedAction, shownExpanded)
         .frame(maxWidth: .infinity, alignment: .leading)
         .focusSection()
         .onChange(of: focus.wrappedValue, initial: true) { _, focused in

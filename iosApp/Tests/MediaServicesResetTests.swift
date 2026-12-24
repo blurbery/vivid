@@ -582,6 +582,327 @@ final class MediaServicesResetTests: XCTestCase {
         XCTAssertFalse(model.resetRebuildInFlight)
     }
 
+    #if os(tvOS)
+    // MARK: Apple TV sleep
+
+    func testOutputLostAsTheTVSleepsIsComparedOnlyOnceVividIsBack() async throws {
+        let player = try await openSiloPlayer(canSeekAnywhere: true, reanchors: true)
+        let model = player.model
+        let epoch = model.activeVividLoadEpoch
+        let connected = ApplePlaybackV3Capabilities.snapshot()
+        var active = false
+        model.isAppActive = { active }
+        model.directStreamNetworkIsAvailable = { true }
+        model.readOutputSnapshot = { Self.output(connected, sinkType: nil, contextId: "asleep") }
+
+        NotificationCenter.default.post(name: AVAudioSession.routeChangeNotification, object: nil)
+        try await settle()
+        XCTAssertTrue(model.outputRouteCheckPending)
+        XCTAssertEqual(replanClassifications(player.recorder), [], "nothing is asked for on the way to sleep")
+        XCTAssertFalse(model.isLoading)
+
+        // Awake again, with the same TV.
+        model.readOutputSnapshot = { connected }
+        active = true
+        NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+        try await wait("the output is compared") { !model.outputRouteCheckPending }
+        XCTAssertEqual(replanClassifications(player.recorder), [])
+        XCTAssertEqual(model.activeVividLoadEpoch, epoch)
+        XCTAssertNil(model.error)
+        XCTAssertFalse(player.controller.shouldPlayWhenReady, "and nothing plays by itself")
+    }
+
+    func testAnotherOutputFoundOnReturnReplansOnce() async throws {
+        let player = try await openSiloPlayer(canSeekAnywhere: true, reanchors: true, oldOutput: true)
+        let model = player.model
+        let connected = ApplePlaybackV3Capabilities.snapshot()
+        var active = false
+        model.isAppActive = { active }
+        model.directStreamNetworkIsAvailable = { true }
+        model.readOutputSnapshot = { Self.output(connected, sinkType: "HDMIOutput", contextId: "another") }
+
+        for _ in 0..<2 {
+            NotificationCenter.default.post(name: AVAudioSession.routeChangeNotification, object: nil)
+        }
+        try await settle()
+        XCTAssertEqual(replanClassifications(player.recorder), [])
+
+        active = true
+        NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+        try await wait("the new output is planned for") { !self.replanClassifications(player.recorder).isEmpty }
+        await settleRebuild(model)
+        try await settle()
+        XCTAssertEqual(replanClassifications(player.recorder), ["output_route_changed"])
+        XCTAssertEqual(try XCTUnwrap(player.recorder.replanPosition), 10, accuracy: 0.01)
+    }
+
+    func testHavingNoOutputIsNotANewOutput() async throws {
+        let player = try await openSiloPlayer(canSeekAnywhere: true, reanchors: true)
+        let model = player.model
+        let connected = ApplePlaybackV3Capabilities.snapshot()
+        model.isAppActive = { true }
+        model.directStreamNetworkIsAvailable = { true }
+        // The output can go before Vivid hears that it's leaving the screen.
+        model.readOutputSnapshot = { Self.output(connected, sinkType: nil, contextId: "none") }
+        model.replanForOutputRouteIfNeeded()
+        XCTAssertNil(model.protocolV3ReplanTask)
+        XCTAssertFalse(model.isLoading)
+        XCTAssertTrue(model.outputRouteCheckPending, "still waiting for an output to compare")
+        // After a media services reset, the replan still to come follows it.
+        model.resetRouteCheckPending = true
+        model.checkDeferredOutputRoute()
+        XCTAssertTrue(model.resetRouteCheckPending)
+        model.resetRouteCheckPending = false
+
+        model.readOutputSnapshot = { Self.output(connected, sinkType: "AirPlay", contextId: "speaker") }
+        model.checkDeferredOutputRoute(titleEnded: true)
+        XCTAssertNil(model.protocolV3ReplanTask, "a title that has ended needs no new plan")
+        model.replanForOutputRouteIfNeeded()
+        XCTAssertNotNil(model.protocolV3ReplanTask, "a real output still replans")
+        await settleRebuild(model)
+        XCTAssertEqual(replanClassifications(player.recorder), ["output_route_changed"])
+    }
+
+    func testAnOutputFoundWithoutANetworkIsPlannedForOnceThereIsOne() async throws {
+        let player = try await openSiloPlayer(canSeekAnywhere: true, reanchors: true, oldOutput: true)
+        let model = player.model
+        var active = false
+        var online = false
+        model.isAppActive = { active }
+        model.directStreamNetworkIsAvailable = { online }
+        useOutput("another", in: model)
+        await postRouteChange()
+
+        active = true
+        NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+        try await settle()
+        XCTAssertEqual(replanClassifications(player.recorder), [], "a request now could only fail")
+        XCTAssertFalse(model.isLoading, "the old stream plays on meanwhile")
+        XCTAssertNil(model.error)
+        XCTAssertTrue(model.outputRouteCheckPending)
+
+        online = true
+        try await wait("the output is planned for") { !self.replanClassifications(player.recorder).isEmpty }
+        await settleRebuild(model)
+        XCTAssertEqual(replanClassifications(player.recorder), ["output_route_changed"])
+    }
+
+    func testGoingBackToSleepWhileWaitingForANetworkAsksNothing() async throws {
+        let player = try await openSiloPlayer(canSeekAnywhere: true, reanchors: true, oldOutput: true)
+        let model = player.model
+        var active = true
+        var online = false
+        model.isAppActive = { active }
+        model.directStreamNetworkIsAvailable = { online }
+        useOutput("another", in: model)
+        await postRouteChange()
+        XCTAssertEqual(replanClassifications(player.recorder), [])
+
+        active = false
+        online = true
+        try await settle()
+        XCTAssertEqual(replanClassifications(player.recorder), [], "asleep again before the network came back")
+        XCTAssertTrue(model.outputRouteCheckPending)
+
+        active = true
+        NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+        try await wait("the output is planned for") { !self.replanClassifications(player.recorder).isEmpty }
+        await settleRebuild(model)
+        XCTAssertEqual(replanClassifications(player.recorder), ["output_route_changed"])
+    }
+
+    func testClosingThePlayerWhileWaitingForANetworkAsksNothing() async throws {
+        let player = try await openSiloPlayer(canSeekAnywhere: true, reanchors: true, oldOutput: true)
+        let model = player.model
+        var online = false
+        model.isAppActive = { true }
+        model.directStreamNetworkIsAvailable = { online }
+        useOutput("another", in: model)
+        await postRouteChange()
+
+        model.cleanup()
+        online = true
+        try await settle()
+        XCTAssertEqual(replanClassifications(player.recorder), [])
+    }
+
+    func testAnOutputThatArrivesDuringALoadIsComparedWhenItEnds() async throws {
+        let player = try await openSiloPlayer(canSeekAnywhere: true, reanchors: true, oldOutput: true)
+        let model = player.model
+        model.isAppActive = { true }
+        model.directStreamNetworkIsAvailable = { true }
+        // Back on screen with no output yet.
+        useOutput(nil, in: model)
+        await postRouteChange()
+        XCTAssertTrue(model.outputRouteCheckPending)
+
+        // The TV answers while a load is busy, and again during a replan.
+        useOutput("another", in: model)
+        model.isLoading = true
+        await postRouteChange()
+        model.isLoading = false
+        model.protocolV3ReplanTask = Task {}
+        await postRouteChange()
+        XCTAssertEqual(replanClassifications(player.recorder), [])
+        model.protocolV3ReplanTask = nil
+
+        // As every load, replan and reopen does when it ends.
+        model.recoverPendingUnexpectedEnd()
+        await settleRebuild(model)
+        model.recoverPendingUnexpectedEnd()
+        try await settle()
+        XCTAssertEqual(replanClassifications(player.recorder), ["output_route_changed"], "once for that output")
+        XCTAssertFalse(model.outputRouteCheckPending)
+    }
+
+    func testAReplanCutOffBySleepIsSentAgainUnchanged() async throws {
+        let player = try await openSiloPlayer(canSeekAnywhere: true, reanchors: true)
+        let model = player.model
+        var active = true
+        var online = true
+        model.isAppActive = { active }
+        model.directStreamNetworkIsAvailable = { online }
+        let server = ReplanServer()
+        try await install(server, in: model)
+        server.answer = { count in
+            if count == 1 {
+                active = false
+                online = false
+                throw HTTPError.network(underlying: URLError(.timedOut))
+            }
+            await model.sessionBridge.removeResendSession()
+            throw HTTPError.http(
+                statusCode: 410, body: #"{"error":"playback_session_ended","message":"Playback ended."}"#)
+        }
+        XCTAssertTrue(model.attemptProtocolV3Replan(position: 10, classification: "audio_track_changed", message: "test"))
+        try await wait("the first request goes out") { server.requests.count == 1 }
+        try await settle()
+        // Awake without a network, then asleep again as it comes back.
+        active = true
+        try await settle()
+        active = false
+        online = true
+        try await settle()
+        XCTAssertEqual(server.requests.count, 1, "nothing more is sent until Vivid is active and online")
+        XCTAssertNil(model.error)
+
+        active = true
+        await settleRebuild(model)
+        XCTAssertEqual(server.requests.count, 2)
+        XCTAssertEqual(server.requests.first?.replanRequestId, server.requests.last?.replanRequestId)
+        XCTAssertEqual(server.requests.first, server.requests.last, "Silo knows it as the same request")
+        XCTAssertEqual(server.events, ["plan_invalidated"], "and hears of the replan once")
+        XCTAssertTrue(player.recorder.entries.contains(.serverEndedSession("playback_session_ended")))
+        XCTAssertFalse(player.recorder.entries.contains { if case .terminalError = $0 { true } else { false } },
+                       "the timeout is never shown")
+        XCTAssertEqual(model.currentTime, 10, accuracy: 0.01, "Retry resumes there")
+    }
+
+    func testClosingThePlayerWhileAReplanWaitsSendsNothingMore() async throws {
+        let player = try await openSiloPlayer(canSeekAnywhere: true, reanchors: true)
+        let model = player.model
+        var active = true
+        model.isAppActive = { active }
+        model.directStreamNetworkIsAvailable = { true }
+        let server = ReplanServer()
+        try await install(server, in: model)
+        server.answer = { _ in
+            active = false
+            throw HTTPError.network(underlying: URLError(.timedOut))
+        }
+        XCTAssertTrue(model.attemptProtocolV3Replan(position: 10, classification: "audio_track_changed", message: "test"))
+        try await wait("the first request goes out") { server.requests.count == 1 }
+        let replan = try XCTUnwrap(model.protocolV3ReplanTask)
+        model.cleanup()
+        // Before the clean-up's own last reports, which mustn't be sent.
+        await model.sessionBridge.removeResendSession()
+        await replan.value
+        active = true
+        try await settle()
+        XCTAssertEqual(server.requests.count, 1)
+        XCTAssertNil(model.error)
+    }
+
+    func testATimeoutWithVividOnScreenIsSentOnlyOnce() async throws {
+        let player = try await openSiloPlayer(canSeekAnywhere: true, reanchors: true)
+        let model = player.model
+        model.isAppActive = { true }
+        model.directStreamNetworkIsAvailable = { true }
+        let server = ReplanServer()
+        try await install(server, in: model)
+        server.answer = { _ in
+            await model.sessionBridge.removeResendSession()
+            throw HTTPError.network(underlying: URLError(.timedOut))
+        }
+        XCTAssertTrue(model.attemptProtocolV3Replan(position: 10, classification: "audio_track_changed", message: "test"))
+        await settleRebuild(model)
+        XCTAssertEqual(server.requests.count, 1)
+        XCTAssertNotNil(model.error)
+    }
+
+    /// Takes the replans and route events the player's bridge sends.
+    @MainActor
+    private final class ReplanServer {
+        var requests: [PlaybackV3ReplanRequest] = []
+        var events: [String] = []
+        /// Given how many requests have arrived, this one included.
+        var answer: (Int) async throws -> PlaybackV3DecisionResponse = { _ in throw HTTPError.invalidResponse }
+    }
+
+    /// Gives the player's bridge the session and plan the player has open.
+    private func install(_ server: ReplanServer, in model: PlayerViewModel) async throws {
+        let prepared = try XCTUnwrap(model.openedSource?.prepared)
+        let plan = try XCTUnwrap(prepared.protocolV3)
+        await model.sessionBridge.installResendSession(
+            prepared.session,
+            attempt: .init(
+                playbackAttemptId: plan.playbackAttemptId, planAttemptId: plan.planAttemptId,
+                planAttemptKey: plan.planAttemptKey, triedPlanKeys: [plan.planAttemptKey], attemptCount: 1,
+                clientQualityId: "auto", qualityIsServerOwned: false, bandwidthCapKbps: nil,
+                snapshot: ApplePlaybackV3Capabilities.snapshot(), serverFeatures: plan.serverFeatures,
+                negotiatedAuthorizedMediaOrigins: false, plan: plan.plan
+            ),
+            server: (
+                replan: { request in
+                    server.requests.append(request)
+                    return try await server.answer(server.requests.count)
+                },
+                event: { server.events.append($0) }
+            )
+        )
+    }
+
+    private func useOutput(_ name: String?, in model: PlayerViewModel) {
+        let connected = ApplePlaybackV3Capabilities.snapshot()
+        model.readOutputSnapshot = { Self.output(connected, sinkType: name, contextId: name ?? "none") }
+    }
+
+    private func postRouteChange() async {
+        NotificationCenter.default.post(name: AVAudioSession.routeChangeNotification, object: nil)
+        try? await Task.sleep(for: .milliseconds(100))
+    }
+
+    private static func output(
+        _ snapshot: ApplePlaybackV3CapabilitySnapshot, sinkType: String?, contextId: String
+    ) -> ApplePlaybackV3CapabilitySnapshot {
+        let context = snapshot.context
+        return ApplePlaybackV3CapabilitySnapshot(
+            capabilities: snapshot.capabilities,
+            context: PlaybackV3ClientContext(
+                protocolVersion: context.protocolVersion, formFactor: context.formFactor,
+                appVersion: context.appVersion, appBuild: context.appBuild, appChannel: context.appChannel,
+                device: context.device,
+                output: PlaybackV3OutputContext(
+                    hdrDetails: context.output.hdrDetails, audioPassthrough: nil,
+                    currentSink: sinkType, sinkType: sinkType, outputContextId: contextId
+                ),
+                deliveries: context.deliveries
+            ),
+            hdrAvailability: snapshot.hdrAvailability
+        )
+    }
+    #endif
+
     private func supplyResetReanchor(_ player: Player) throws {
         let model = player.model
         let old = try XCTUnwrap(model.openedSource)
@@ -2575,3 +2896,27 @@ private final class ResetSubtitleProtocol: URLProtocol {
 
     override func stopLoading() {}
 }
+
+#if os(tvOS)
+private extension PlaybackSessionBridge {
+    typealias ResendServer = (
+        replan: @MainActor @Sendable (PlaybackV3ReplanRequest) async throws -> PlaybackV3DecisionResponse,
+        event: @MainActor @Sendable (String) -> Void
+    )
+
+    func installResendSession(_ session: PlaybackSessionResponse, attempt: SiloAttempt, server: ResendServer) {
+        sessionId = session.sessionId
+        currentSession = session
+        activeProtocolV3 = attempt
+        debugReplanServer = server
+    }
+
+    /// The bridge has no session again, so nothing after the replan reaches
+    /// a server.
+    func removeResendSession() {
+        sessionId = nil
+        currentSession = nil
+        activeProtocolV3 = nil
+    }
+}
+#endif

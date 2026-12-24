@@ -728,8 +728,8 @@ final class DownloadedCopyStartTests: XCTestCase {
         XCTAssertNil(session.copyForFailedPage(contentId: id, resumeContext: try context("second")))
     }
 
-    /// Whichever edition is picked, as before Home had the copy too.
-    func testAPagesOwnPlayUsesItsCopyForAnyEdition() async throws {
+    /// Any file of the edition picked, and never another edition's.
+    func testAPagesOwnPlayUsesOnlyACopyOfThePickedEdition() async throws {
         let id = Self.idPrefix + UUID().uuidString
         let json = #"{"contentId":"\#(id)","type":"movie","title":"Film","versions":\#(Self.versionsJSON)}"#
         let detail = try JSONDecoder().decode(ItemDetail.self, from: Data(json.utf8))
@@ -740,6 +740,8 @@ final class DownloadedCopyStartTests: XCTestCase {
             try JSONDecoder().decode(ItemDetail.self, from: Data(json.utf8))
         }))
         session.copies = device.copies
+        // The picks below must not reach the profile signed in here.
+        session.editionMemory = EditionMemory(activeProfile: { nil })
         await session.model.loadDetail(contentId: id)
         func play() -> AppRouter {
             let router = AppRouter()
@@ -749,7 +751,22 @@ final class DownloadedCopyStartTests: XCTestCase {
             return router
         }
 
-        for file in [nil, 42, 43, 50] as [Int?] {
+        session.chooseMovieVersion(50, detail: detail)
+        device.isReachable = false
+        XCTAssertNil(play().presentedPlayer)
+        XCTAssertNotNil(session.pendingUnreachable, "the extended cut isn't on the device")
+        device.isReachable = true
+        let streamed = try XCTUnwrap(play().presentedPlayer)
+        XCTAssertNil(streamed.offlineDownloadId)
+        XCTAssertEqual(streamed.fileId, 50)
+        XCTAssertNil(session.pendingOffline)
+        // Auto is the best file of the edition picked, not a way out of it.
+        session.chooseMovieVersion(nil, detail: detail)
+        device.isReachable = false
+        XCTAssertNil(play().presentedPlayer)
+        XCTAssertNotNil(session.pendingUnreachable)
+
+        for file in [42, nil, 43] as [Int?] {
             session.chooseMovieVersion(file, detail: detail)
             device.isReachable = false
             XCTAssertEqual(play().presentedPlayer?.offlineDownloadId, "download-\(id)")

@@ -40,6 +40,10 @@ extension PlayerViewModel {
         /// applying the profile's automatic quality preference.
         var prefersLastUsedVersion = false
         var movieLimit: MoviePlaybackLimit? = nil
+        /// The cut to play, for a title with more than one: the one a page or
+        /// a queue entry named, then the one that opened. A quality change or
+        /// a reload picks its file inside it.
+        var edition: String? = nil
         /// The position on the Home card this start came from. Kept apart
         /// from an explicit resume position, so repeating the request keeps
         /// it a fallback for an item fetched without progress. Cleared once
@@ -122,6 +126,7 @@ extension PlayerViewModel {
             }
             request.prefersLastUsedVersion = prefersLastUsedVersion
             request.movieLimit = movieLimit
+            request.edition = edition
             request.cardPosition = cardPosition
             request.cinemaIntro = cinemaIntro
             return request

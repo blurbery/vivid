@@ -63,6 +63,7 @@ struct PlayerPresentationModifier: ViewModifier {
             startFromBeginning: presentation.startFromBeginning,
             resumePositionOverride: presentation.resumePosition,
             cardPosition: presentation.cardPosition,
+            edition: presentation.edition,
             prefersLastUsedVersion: presentation.prefersLastUsedVersion,
             movieLimit: presentation.movieLimit,
             offlineDownloadId: presentation.offlineDownloadId,

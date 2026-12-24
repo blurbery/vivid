@@ -28,7 +28,7 @@ Use this for ordinary rows, grids, button groups, sheets, and menus where each a
 - Use `@FocusState`, `prefersDefaultFocus`, `defaultFocus`, or `resetFocus` to seed or restore focus, not to fight the focus engine on every move.
   `defaultFocus` is evaluated when the view first appears and on automatic focus-state updates, not on user-driven moves, unless you pass `priority: .userInitiated`.
 - Do not move focus programmatically in response to app state unless the focused item disappeared.
-  Apple's Human Interface Guidelines say to avoid changing focus without the user's interaction; the one exception is moving focus to a neighbour when the focused item is removed.
+  Apple's Human Interface Guidelines say to avoid changing focus without the user's interaction; the exceptions are moving focus to a neighbour when the focused item is removed, and giving it to the player's press view when nothing on screen has it.
 - Rely on the system focus effect.
   Use `.focusEffectDisabled()` only when the control draws its own focus appearance, and keep that appearance visually consistent with the platform (scale, lift, highlight).
 - Keep the focused subtree mounted and structurally stable while moving focus.
@@ -43,6 +43,7 @@ Once controls are visible, normal focus movement owns navigation.
 Revealing controls must not seed Skip again, and skip focus sections must wrap the buttons rather than their full-screen positioning frames.
 Visible skip prompts sit above the measured transport stack with a 32-point gap, clearing the title, shortcuts and timeline.
 The remote Play/Pause command remains owned by the player shell.
+While the controls are hidden, the press view that hears the remote asks for focus once when it appears with nothing focused, however long the picture took to come; it never takes focus from another control.
 Skip and countdown Cancel use a native focusable view that consumes Select once on press-down, including its release/cancellation.
 Their glass labels are passive; there is no second SwiftUI Button gesture waiting for release.
 Arrows and Menu continue through the native responder chain.
@@ -376,6 +377,13 @@ Deletion belongs to the profile editor, outside the reorder list.
 Do not land on Add Profile and then redirect.
 Detail action geometry and loading placeholders share the same fixed baselines.
 The Description popup owns a separate scrollable set of text focus targets and closes with Back.
+A title with more than one edition has an Edition button between Play and Audio in the detail action row.
+It is a native button-style menu like Audio, Subtitles and More, with a focus target of its own, so Left and Right reach it natively and it stays wide while it is the row's last-focused control.
+Its menu is a native picker, which tvOS opens on its first row, as it does the row's other menus, and closing it returns focus to the button.
+If the button goes while it was the wide control, as when the next episode has one edition, Play is wide again and the focus engine chooses the neighbour that takes focus.
+In the Apple TV simulator on tvOS 27.2, on a film with four editions, Right from Play reached Edition and Left returned to Play, Up reached the synopsis, Down reached the first trailer, and choosing an edition returned focus to Edition.
+Down from the synopsis landed on the third control in the row whichever control focus had left, with and without an Edition button.
+Series and season pages with more than one edition, and the button going away, weren't tried.
 
 The Apple TV “Who's watching?” picker is one composite focus target, the arc of profiles (`TVProfileOrbit`), which starts with the first profile in display order in the centre.
 The remembered-profile badge does not change that starting profile.

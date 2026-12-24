@@ -11,6 +11,11 @@ extension PlaybackSessionBridge {
     struct StartRequest: Equatable, Sendable {
         var contentId: String
         var preferredFileId: Int?
+        /// The cut to choose the file from when `preferredFileId` names none.
+        var edition: String? = nil
+        /// What this device keeps about the title's cuts, and each series'.
+        var rememberedEdition: EditionState.Remembered? = nil
+        var seriesEditions: [String: String] = [:]
         var preferredAudioTrackIndex: Int?
         /// The file the track indexes were read from, when it isn't simply
         /// `preferredFileId`. Not used on Silo.

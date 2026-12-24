@@ -56,6 +56,7 @@ extension PlayerView {
             startFromBeginning: startFromBeginning,
             resumePositionOverride: resumePositionOverride,
             cardPosition: cardPosition,
+            edition: edition,
             prefersLastUsedVersion: prefersLastUsedVersion,
             movieLimit: movieLimit,
             offlineDownloadId: offlineDownloadId,

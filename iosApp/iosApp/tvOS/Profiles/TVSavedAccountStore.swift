@@ -1212,6 +1212,7 @@ final class TVSavedAccountStore {
         for account in selected {
             RecentSearches.shared.clear(for: account.id)
             SeriesTrackPreferences.shared.clear(profile: account.id)
+            EditionMemory.shared.clear(profile: account.id)
         }
         do {
             for account in selected { try await TVHomeMetadataCache.shared.deleteAccountCache(account) }
@@ -1468,6 +1469,7 @@ final class TVSavedAccountStore {
             modificationDates.removeValue(forKey: account.id)
             fieldChanges.removeValue(forKey: account.id)
             SeriesTrackPreferences.shared.clear(profile: account.id)
+            EditionMemory.shared.clear(profile: account.id)
             // Search sweeps these too, but only the next time it opens.
             RecentSearches.shared.clear(for: account.id)
             if account.id == previousActiveID { result.activeAccountDeleted = true }

@@ -112,9 +112,14 @@ struct DownloadRecord: Codable, Identifiable, Hashable, Sendable {
     var preparation: DownloadPreparationStatus? = nil
     var container: String? = nil
     var stableIdentity: OfflineManifest.StableIdentity? = nil
-    /// The edition the saved manifest names, as `PlaybackEditions` groups it.
-    /// Nil when it names none.
+    /// The edition the saved manifest names, as `PlaybackEditions` groups it,
+    /// else the one the title's page listed when the download was asked for:
+    /// Silo's manifests name none. Nil when neither did.
     var edition: String? = nil
+    /// The name of the film's cut, such as "Extended", as its page listed it
+    /// when the download was asked for. Nil for a film with one cut, an
+    /// episode, a file replaced since, and downloads from before it was saved.
+    var editionName: String? = nil
     /// The copy's own length in seconds, from the saved manifest, or 0 when
     /// that gives none. Nil until the manifest has been read for it.
     var duration: Double? = nil
@@ -135,6 +140,23 @@ struct DownloadRecord: Codable, Identifiable, Hashable, Sendable {
     /// The `lastError` of a download an earlier version marked revoked with
     /// no file. It waits for Retry.
     static let uncheckedConflict = "conflict_unchecked"
+
+    /// Names the cut of the file the server chose, which with Auto is only
+    /// known from its row. A page that lists no files says nothing new.
+    mutating func nameEdition(from versions: [FileVersion]) {
+        guard !versions.isEmpty else { return }
+        let name = PlaybackEditions.name(ofFile: mediaFileId, in: versions)
+        if name != nil { edition = PlaybackEditions.edition(owning: mediaFileId, in: versions)?.id }
+        // Downloads names only a film's cut.
+        editionName = type == "episode" ? nil : name
+    }
+
+    /// A film's year, then its cut when it has more than one.
+    var filmDetail: String? {
+        guard let editionName, !editionName.isEmpty else { return subtitle }
+        guard let subtitle, !subtitle.isEmpty else { return editionName }
+        return "\(subtitle) · \(editionName)"
+    }
 
     /// The server revoked this download. A copy already on the device stays
     /// playable; without one there's nothing to keep, so it failed.

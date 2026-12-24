@@ -30,7 +30,7 @@ extension PlayerViewModel {
         let contentId = completedPlaybackContentId
         let prior = naturalEndProgressTask
         let paused = !isPlaying
-        let eligible = newlyCompleted || progressIsEligible
+        let eligible = newlyCompleted || progressIsEligible(at: position)
         let refreshHome = refreshHomeAfterPlaybackWrite
         #if DEBUG
         testRecorder?.record(.progressReport(position: position, completedContentId: contentId))

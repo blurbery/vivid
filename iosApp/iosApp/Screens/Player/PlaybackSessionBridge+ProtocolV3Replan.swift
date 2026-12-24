@@ -6,7 +6,8 @@ extension PlaybackSessionBridge {
     struct RefusedPickerChange: Error {
         let sessionID: String
         let stamp: AttemptStamp
-        let limit: MoviePlaybackLimit
+        /// Nil when the answer was refused for being another cut.
+        let limit: MoviePlaybackLimit?
     }
 
     nonisolated static func canRefusePickerChange(operation: String, live: String, replacement: String) -> Bool {
@@ -19,6 +20,11 @@ extension PlaybackSessionBridge {
     /// with no Silo session, or for a seek re-anchor the server doesn't
     /// offer. Throws `CancellationError` when a newer load or a stop took
     /// over while the request was out.
+    ///
+    /// `mayResend` is asked when the request got no answer. If it says yes,
+    /// the same request goes out once more: Silo knows it by its ID, so if
+    /// it handled the first one it sends that answer again. Were the first
+    /// still running, Silo would hold the second until it's done.
     func replanProtocolV3(
         watchDetail: WatchDetail,
         position: Double,
@@ -28,7 +34,8 @@ extension PlaybackSessionBridge {
         qualityPreference: String? = nil,
         audioTrackIndex: Int? = nil,
         subtitleTrackIndex: Int? = nil,
-        outputRouteSnapshot: ApplePlaybackV3CapabilitySnapshot? = nil
+        outputRouteSnapshot: ApplePlaybackV3CapabilitySnapshot? = nil,
+        mayResend: (@MainActor @Sendable () async throws -> Bool)? = nil
     ) async throws -> PreparedPlayback? {
         guard var attempt = activeProtocolV3, let liveSessionId = sessionId else { return nil }
         // Settled only now, because the operation depends on what the server
@@ -279,12 +286,27 @@ extension PlaybackSessionBridge {
             activeProtocolV3?.directUnprovenFailures += 1
             attempt.directUnprovenFailures += 1
         }
-        let response = try await VividAPI.shared.replanPlaybackV3(sessionId: liveSessionId, request: request)
+        let response: PlaybackV3DecisionResponse
+        do {
+            response = try await sendReplan(request, sessionId: liveSessionId)
+        } catch HTTPError.network(let underlying) {
+            guard (underlying as? URLError)?.code != .cancelled, let mayResend, try await mayResend() else {
+                throw HTTPError.network(underlying: underlying)
+            }
+            guard isStillCurrent(stamp, sessionId: liveSessionId) else { throw CancellationError() }
+            logger.info("Protocol V3 replan got no answer while Vivid was away; sending it again")
+            response = try await sendReplan(request, sessionId: liveSessionId)
+        }
         let decision = response.validatedForApple()
         guard isStillCurrent(stamp, sessionId: liveSessionId) else {
             retireSupersededAllocation(decision)
             throw CancellationError()
         }
+
+        // Read before anything can turn the answer down: whatever the reason,
+        // a live session now on another cut can't stay open.
+        let movedLiveSession = Self.movesLiveSession(
+            liveSessionId, from: attempt.plan.effectiveMediaFileId, in: watchDetail.versions, by: response)
 
         let nextPlan: PlaybackV3Plan
         let nextSessionId: String
@@ -298,6 +320,7 @@ extension PlaybackSessionBridge {
                 sessionId: liveSessionId,
                 retiring: leftover,
                 retireReason: "incompatible_replan_response",
+                closesLiveSession: movedLiveSession,
                 reason: "invalid_replan",
                 message: "The server returned an incompatible protocol V3 replacement plan."
             )
@@ -312,6 +335,7 @@ extension PlaybackSessionBridge {
                 sessionId: liveSessionId,
                 retiring: nextSessionId,
                 retireReason: "replan_without_header_authenticated_media",
+                closesLiveSession: movedLiveSession,
                 reason: "server_upgrade_required",
                 message: "The server did not preserve authenticated media transport during replanning."
             )
@@ -324,6 +348,7 @@ extension PlaybackSessionBridge {
                 sessionId: liveSessionId,
                 retiring: nextSessionId,
                 retireReason: "unexecutable_replan_plan",
+                closesLiveSession: movedLiveSession,
                 reason: "invalid_replan",
                 message: error.localizedDescription
             )
@@ -336,26 +361,32 @@ extension PlaybackSessionBridge {
                 sessionId: liveSessionId,
                 retiring: nextSessionId,
                 retireReason: "replan_loop_detected",
+                closesLiveSession: movedLiveSession,
                 reason: "replan_loop_detected",
                 message: "The server returned a protocol V3 plan that already failed on this output route."
             )
         }
         // A separately allocated change has not replaced the live session.
         // Retire only the candidate, then recheck ownership after the await.
-        if let limit = attempt.movieLimit, limit.contentId == watchDetail.contentId,
-           nextPlan.effectiveMediaFileId != limit.fileId,
+        // The position is this cut's, so another one can't take it over.
+        let leavesEdition = Self.leavesEdition(
+            of: attempt.plan.effectiveMediaFileId, for: nextPlan.effectiveMediaFileId, in: watchDetail.versions)
+        let limit = attempt.movieLimit.flatMap { $0.contentId == watchDetail.contentId ? $0 : nil }
+        if leavesEdition || limit.map({ nextPlan.effectiveMediaFileId != $0.fileId }) == true,
            Self.canRefusePickerChange(operation: operation, live: liveSessionId, replacement: nextSessionId) {
             await retireAbandonedSession(nextSessionId, reason: "replan_effective_file_unavailable")
             guard isStillCurrent(stamp, sessionId: liveSessionId) else { throw CancellationError() }
             throw RefusedPickerChange(sessionID: liveSessionId, stamp: stamp, limit: limit)
         }
         guard let nextVersion = watchDetail.versions.first(where: { $0.fileId == nextPlan.effectiveMediaFileId }),
-              attempt.movieLimit?.allows(contentId: watchDetail.contentId, version: nextVersion) != false else {
+              attempt.movieLimit?.allows(contentId: watchDetail.contentId, version: nextVersion) != false,
+              !leavesEdition else {
             throw await endReplan(
                 attempt,
                 sessionId: liveSessionId,
                 retiring: nextSessionId,
                 retireReason: "replan_effective_file_unavailable",
+                closesLiveSession: true,
                 reason: "effective_file_unavailable",
                 message: "The replacement plan selected an unavailable media version."
             )
@@ -468,6 +499,13 @@ extension PlaybackSessionBridge {
         return Self.preparedPlayback(from: attempt, detail: watchDetail, version: nextVersion, session: nextSession)
     }
 
+    private func sendReplan(_ request: PlaybackV3ReplanRequest, sessionId: String) async throws -> PlaybackV3DecisionResponse {
+        #if DEBUG
+        if let debugReplanServer { return try await debugReplanServer.replan(request) }
+        #endif
+        return try await playbackAPI.replanPlaybackV3(sessionId: sessionId, request: request)
+    }
+
     /// True when a re-anchor's plan keeps the route and intent of the plan
     /// it moved.
     private static func keepsRoute(of current: PlaybackV3Plan, in next: PlaybackV3Plan) -> Bool {
@@ -504,7 +542,7 @@ extension PlaybackSessionBridge {
     }
 
     /// Ends a replan that can't carry on: retires the session it allocated
-    /// (unless that's the live one), records the terminal route event and
+    /// (the live one only with `closesLiveSession`), records the terminal route event and
     /// hands back the failure to throw.
     @discardableResult
     private func endReplan(
@@ -512,11 +550,20 @@ extension PlaybackSessionBridge {
         sessionId liveSessionId: String,
         retiring allocated: String? = nil,
         retireReason: String? = nil,
+        closesLiveSession: Bool = false,
         reason: String,
         message: String
     ) async -> PlaybackV3TerminalFailure {
         if let allocated, let retireReason, allocated != liveSessionId {
             await retireAbandonedSession(allocated, reason: retireReason)
+        } else if closesLiveSession, let retireReason, sessionId == liveSessionId {
+            // The server has moved the live session to a file that can't be
+            // played here. It ends without a position, which would be saved
+            // against that file; the last report before the replan stands.
+            sessionId = nil
+            currentSession = nil
+            activeProtocolV3 = nil
+            await retireAbandonedSession(liveSessionId, reason: retireReason, withoutPosition: true)
         }
         await emitProtocolV3Terminal(active: attempt, sessionId: liveSessionId, reason: reason, message: message)
         return Self.unrecoverable(reason, message)

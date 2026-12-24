@@ -155,6 +155,16 @@ No production server deployment or configuration change is required for these cl
 Other server cores map their own APIs into Vivid’s inputs.
 Credentials, caches and session identities stay scoped to the selected server and account.
 
+Progress on Silo names the file last played and that file's edition (`last_file_id` and `last_edition_key` on the watch and catalogue item responses), which decide the edition a title opens on.
+`effective_version_edition_key` on the same responses only repeats `last_edition_key`, and Silo stores no edition for a series, so Vivid doesn't read it.
+Silo saves a session's position when it stops, which is where it was asked to start if nothing was reported, so a session that never reported a position, was refused or may not report ends at zero, which Silo never saves.
+A v2 server takes that zero as the stop's own final sample, in one request.
+A v1 server's stop takes no sample, so the zero goes first and the session is only stopped once the server has it.
+Known limit: if a v1 server gets neither the zero nor its one retry, Vivid leaves the session to expire, and the server can then save where it started or was last moved to.
+Stopping it instead would save that for certain.
+A session a replan moved to another edition's file is closed the same way, whatever else is wrong with the answer.
+This was read from Silo's source and hasn't been checked against a live server.
+
 ## Shared player boundary
 
 Vivid owns the controls, focus, seeking, loading UI, resume/next-episode presentation and track-selection experience.
@@ -199,6 +209,7 @@ From then on the session's progress, replan and control-ticket requests answer `
 Silo's contract is that the player leaves instead of starting a new session, so Vivid stops at the Retry screen with the reason as soon as a progress report (every ten seconds) or a replan hears it.
 Retry starts a fresh session where playback stopped.
 Diagnostics record that exit as `playback session ended by server`, not as a playback failure.
+The `410` answers themselves aren't recorded as app errors either; their recent-events line carries the reason code as its `error_code`, and any other `410` is still recorded.
 A replan still out for the ended session is retired, and a remote seek, play or play/pause that names it is refused, so neither can start playback again.
 The same check covers a session that was replaced: a remote command for any session other than the one playing (the AirPlay receiver's during a hand-off, when the phone's attempt is retired) can't start, move, pause or close playback, while on the Retry screen, with nothing playing, an administrator's stop or terminate still closes the player.
 Vivid lists `paused_timeout_v1` in every start and replan of its own player, so a paused timeout answers `playback_session_paused_timeout` and the Retry screen says the pause ran too long; an administrator's end, or a paused timeout on a server that doesn't know the feature, answers `playback_session_ended` and shows the server's own message.
@@ -207,6 +218,17 @@ A finished item left on its end or Next Up screen only stops reporting progress:
 The control socket stops asking for tickets once Silo gives that answer.
 A session that is only missing (`404 playback_session_not_found`, such as after a server restart) is still renewed at the playback position.
 This is covered by unit tests and was read against Silo's server source; it hasn't been checked against a live server or on Apple TV hardware.
+
+Vivid asks Silo for a new plan when the audio output the plan was made for really changes, such as to another TV or AirPods.
+An Apple TV going to sleep briefly has no output at all, which isn't a new one, and tvOS suspends Vivid before Silo can answer.
+So on Apple TV Vivid compares the output, and asks for a plan if it's a different one, only once it is active, an output exists, the device has a network and no load or replan is busy.
+Until then the check stays pending and the current stream plays on, with no time limit on the wait for a network.
+A replan on Apple TV that got no answer because Vivid wasn't on screen for some of it is sent once more, unchanged and with the same request ID, so if Silo had already handled it Silo sends the same answer again.
+Vivid sends it once it is active and the device has a network, or after 30 seconds of being active without one.
+If that request fails too, it is handled like any failed replan: a session that is only missing is renewed as above, and otherwise playback ends on the Retry screen.
+After a long sleep the answer, or the next progress report's, is usually that the session has ended, and Vivid leaves with the reason as above.
+iPhone and iPad play in the background, so there a changed output is planned for straight away, unless an AirPlay hand-off owns it.
+This is covered by unit tests; a real sleep and wake hasn't been checked on Apple TV hardware.
 
 On an `original_http` plan Vivid reads chapters and embedded subtitle tracks from the opened media.
 Silo's HLS streams and remuxes carry no subtitle streams, so there the file's embedded text tracks come from the plan's sidecar items instead, as described below.
@@ -458,6 +480,7 @@ A failed start is read from `vdc_last_start_error` with the failed session's own
   Two devices that share a device ID (a phone restored from another's backup) each take the path from the other with every enrolment, and a ticket refused at every start would otherwise cost two enrolments and an engine start for every detail page opened; the count stops both.
   During the wait nothing is asked and nothing more is written.
 - Before an engine is stopped for any reason, its status and unread events are read into diagnostics once more, because stopping discards them and they say why: a path that never came, a stream cut off, a refused ticket.
+  Every address in the engine's own words is replaced as a whole before they're kept (see [diagnostics reports](../app-design.md#diagnostics-reports)).
   That includes a start that ends before the regular five-second reads have begun.
 - A gateway that stopped listening (`gateway_closed`, which the system can do to a suspended app's sockets) is never handed out again: the engine is stopped and started afresh after five seconds.
   The first restart costs nothing, and a second within ten minutes counts as a failure of the path.

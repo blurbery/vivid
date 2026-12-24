@@ -107,7 +107,7 @@ You can mix movies and episodes and add the same title more than once.
 Next Up leaves queued titles alone during a hold.
 A new queue pick can end the hold, but a pick made before a later hold began stays in the queue if the sheet was still closing in the player.
 If you switch versions before adding a title to the queue, your audio choice carries over only when exactly one track matches its language and title.
-The queue numbers repeats and shows the selected edition when available.
+The queue numbers repeats and shows the edition of a title that has more than one, including with Version on Auto.
 Each entry keeps its own audio and subtitle picks for that file, including Subtitles Off and downloaded OpenSubtitles selections.
 Changing the OpenSubtitles key or profile invalidates queued downloads.
 If a refresh removes the selected edition before you queue it, the queue uses the edition now shown and drops the old file’s track indexes.
@@ -499,9 +499,43 @@ The next episode only inherits Original or a capped mode (including a buffering 
 On Auto or another Settings quality it resolves its quality afresh, exactly as pressing Play on it would, so Auto plays each episode's best version (4K or 1080p) directly instead of being pinned to the previous episode's resolution and transcoded down to it.
 On Apple TV HD, Emby and Jellyfin still transcode a version beyond the device's decode limits, such as 4K, so Auto doesn't play it directly there.
 
+When a title has more than one edition (cut), Vivid settles the edition first, and quality only picks the version inside it.
+A title opens on the edition you picked for it before, then the one a part-watched or finished title was last played on, then Standard, then Theatrical, then the server's first.
+Picking a file in the Version menu picks its edition, for that film or, on an episode, for the whole series: episodes that don't have it use the rest of the order.
+Choosing an edition in the iPhone and narrow iPad tiles does the same and puts Version back on Auto, so no file is pinned.
+A page stays on an edition chosen there even with the server away and only another edition downloaded.
+Auto in the Version menu keeps the edition and lets quality choose the file in it.
+The pick stays on this device for the saved profile, isn't synced, and goes when the profile is deleted.
+Watching another edition of a film moves the pick to it once the server has its position, or it's finished.
+On Silo, if the server says another edition of a film was watched since the pick, on another device say, that edition counts instead; a series' pick can't follow the profile, because Silo keeps no edition for a series.
+Emby and Jellyfin don't say which edition a part-watched title was played on, so when Vivid doesn't know it either, the title opens on the best fit across all its files, as a title with one edition does.
+A start from Home, Siri or a link plays the edition in progress.
+Next Up and Shuffle play the series' edition, and a queued title keeps the edition its page showed.
+A quality change during playback stays in the edition that's playing.
+If Silo answers a start with a file of another edition, Vivid ends that session and asks for the edition's other files, then plays the other edition from its own place, or from the beginning.
+A quality or track change answered that way is refused and playback carries on; a recovery ends at Retry.
+
+Every server keeps one saved position for a title, and it belongs to the edition it was made on.
+Pick another edition and Play reads Play, starts it from the beginning and offers no Start Over; pick the first one again and Resume comes back.
+Another version of the same edition keeps the position.
+The queue, Next Up, links and downloaded copies follow the same rule.
+Vivid reports nothing for the other edition until it has played for 30 seconds and is past the first 5% of the title, or has reached the completion point, so looking at it and going back keeps your place.
+Each position is checked as it's sent, so seeking back near the start later in that viewing doesn't clear anything either.
+The 5% is every server's default minimum: Silo ignores a position before it, and Emby and Jellyfin clear the one they have.
+Handing it to an AirPlay receiver in that time doesn't change this: neither session gives a position until then.
+Once the server has the new edition's position, going back starts the first one from the beginning.
+Vivid keeps the last position of each edition on the device, because Silo names the last file started, even one closed straight away, and Emby and Jellyfin name none.
+The server's position belongs to the edition whose own is nearest, within 30 seconds, so a report the server passed over changes nothing and a title watched further elsewhere isn't misread.
+When Silo names another edition than that one, only the unchanged position counts: one that's merely close was reached in the edition Silo names, on another device say.
+An offline viewing the server hasn't heard of yet keeps its own place for its edition; when the server's place is of the same edition, the further one counts.
+When the edition isn't known, such as a title last watched in another app on Emby or Jellyfin, or one whose file has been removed, every edition offers Resume.
+Known limit: Emby and Jellyfin don't tell Vivid their minimum, so on a server set above 5% another edition closed between 5% and that minimum clears the saved position.
+
+[EditionState](../../iosApp/iosApp/Screens/Detail/Core/EditionState.swift) holds these rules for title pages and the player, and [EditionMemory](../../iosApp/iosApp/Screens/Detail/Core/EditionMemory.swift) keeps the picks and the edition of each place.
+
 When a title has more than one file, a file picked on the detail page is the one the player asks for.
 If that file is no longer on the server the usual rule applies, and Silo can still play a lower file when the picked one can't play directly on the device.
-Otherwise the detail page shows the highest quality file within the Settings quality, and between files of the same resolution the one with the higher bitrate.
+Otherwise the detail page shows the edition's highest quality file within the Settings quality, and between files of the same resolution the one with the higher bitrate.
 The player and the detail page rank 1440p between 1080p and 4K, and 8K above 4K.
 With the 4K setting, both choose a 4K file over an 8K one; Auto and Original don't limit the resolution.
 They use the height for a size such as 1440x1080, which counts as 1080p.

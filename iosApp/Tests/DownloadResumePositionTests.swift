@@ -50,10 +50,13 @@ final class DownloadResumePositionTests: XCTestCase {
     private func play(page: Double, saved: Double?, isUnsent: Bool, isReachable: Bool, fromBeginning: Bool = false,
                       syncsWhileAsking: Bool = false, state: DownloadStoreFile? = nil,
                       registeredAt: Date = Date(timeIntervalSince1970: 0), replacedAt: Date? = nil,
-                      copyDuration: Double? = 6_000) throws -> Start {
-        let json = #"{"contentId":"film","type":"movie","title":"Film","userData":{"played":false,"isInProgress":true,"positionSeconds":\#(page),"durationSeconds":\#(duration)}}"#
+                      copyDuration: Double? = 6_000, cuts: String = "null", memory: EditionMemory? = nil,
+                      playedFile: Int? = nil) throws -> Start {
+        let lastFile = playedFile.map { #","lastFileId":\#($0)"# } ?? ""
+        let json = #"{"contentId":"film","type":"movie","title":"Film","versions":\#(cuts),"userData":{"played":false,"isInProgress":true,"positionSeconds":\#(page),"durationSeconds":\#(duration)\#(lastFile)}}"#
         let detail = try JSONDecoder().decode(ItemDetail.self, from: Data(json.utf8))
         let session = MobileDetailSession(model: ItemDetailViewModel())
+        if let memory { session.editionMemory = memory }
         session.copies = copies(isReachable: isReachable, saved: saved, isUnsent: isUnsent, state: state,
                                 registeredAt: registeredAt, replacedAt: replacedAt, copyDuration: copyDuration)
         let router = AppRouter()
@@ -62,7 +65,9 @@ final class DownloadResumePositionTests: XCTestCase {
             XCTAssertNil(router.presentedPlayer, "the page asks first")
             if syncsWhileAsking { session.copies = copies(isReachable: true, saved: saved, isUnsent: false) }
             let choice = try XCTUnwrap(session.pendingOffline)
-            XCTAssertEqual(choice.request.resumePosition, fromBeginning ? nil : page, "streaming keeps the server's")
+            if memory == nil {
+                XCTAssertEqual(choice.request.resumePosition, fromBeginning ? nil : page, "streaming keeps the server's")
+            }
             session.playOffline(choice, router: router)
         }
         let player = try XCTUnwrap(router.presentedPlayer)
@@ -169,6 +174,28 @@ final class DownloadResumePositionTests: XCTestCase {
                 try play(page: 1_200, saved: 5_990, isUnsent: true, isReachable: isReachable, copyDuration: 5_993).position, 1_200)
             XCTAssertEqual(
                 try play(page: 1_200, saved: 5_100, isUnsent: true, isReachable: isReachable, copyDuration: 5_400).position, 5_100)
+        }
+    }
+
+    /// With more than one cut the page itself resumes at the unsent viewing,
+    /// which still has to be of this copy.
+    func testAFilmWithSeveralCutsKeepsTheServersPlaceForAReplacedCopy() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let memory = EditionMemory(defaults: defaults) { "one" }
+        memory.keep(.init(edition: "extended", position: 5_700), contentId: "film")
+        let cuts = #"[{"fileId":42,"editionKey":"extended"},{"fileId":2,"editionKey":"theatrical"}]"#
+        for lastFile in [42, nil] as [Int?] {
+            for isReachable in [false, true] {
+                func position(replacedAt: Date? = nil, length: Double = 6_000) throws -> Double {
+                    try play(page: 1_200, saved: 5_700, isUnsent: true, isReachable: isReachable, replacedAt: replacedAt,
+                             copyDuration: length, cuts: cuts, memory: memory, playedFile: lastFile).position
+                }
+                XCTAssertEqual(try position(), 5_700)
+                XCTAssertEqual(try position(length: 5_400), 1_200, "past this copy's end")
+                XCTAssertEqual(try position(replacedAt: Date(timeIntervalSince1970: 2_000)), 1_200)
+            }
         }
     }
 

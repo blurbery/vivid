@@ -690,6 +690,7 @@ Validate offline resume, seeking, tracks and teardown explicitly.
 
 Vivid has no viewing threshold of its own for partial resume progress.
 Once a movie or episode reaches its first frame (or, for an audio-only load, starts playing), Vivid reports the real position, seeks included, and each server applies its own resume rules, as its own apps do.
+The exception is a title with more than one edition whose saved position belongs to another one: nothing is reported until this edition has been watched for 30 seconds and is past 5% of the longest length known, so only looking at it leaves the other edition's place alone.
 Silo keeps no position under its minimum resume percentage (an admin setting, 5% by default) and still answers the request successfully, so a short re-watch of a finished title doesn't return to Continue Watching until it passes that point.
 Jellyfin applies its server resume settings: by default a position under 5% keeps no resume point and resets an existing one to the start, over 90% marks the title played, and a title shorter than five minutes is marked played instead of keeping a resume point.
 Emby applies its own per-library resume settings; its server is closed source, so Vivid hasn't checked exactly how they treat each position.
@@ -699,7 +700,7 @@ That keeps a load that never played from resetting a saved resume point.
 Recovery reloads, retries after an error, seeks that reload the stream and quality or track changes of an item that has already started keep reporting, because they reload at the real position, even after a Start Over.
 Jellyfin’s replacement barrier orders progress before retiring an adopted session, while unused PlaybackInfo negotiations are discarded locally.
 
-Offline playback records partial progress the same way, from the first frame, and each server applies its own resume rules when the next download sync sends the position.
+Offline playback records partial progress the same way, from the first frame and with the same exception, and each server applies its own resume rules when the next download sync sends the position.
 Silo receives it through its progress sync.
 Emby and Jellyfin receive a playback stop report (`/Sessions/Playing/Stopped` with only the item and position, no play session or media source) instead of a direct user-data write, so the server applies the resume settings it uses for the final stop of a streamed play.
 Jellyfin's source shows it handles a stop with no prior start this way, though that hasn't been checked against a live Jellyfin server.
@@ -780,10 +781,15 @@ Do not widen an advertised capability based only on a package upgrade or a succe
 [DownloadedCopies](../../iosApp/iosApp/Downloads/DownloadedCopies.swift) decides, for iPhone and iPad, whether a downloaded copy can play in place of a stream.
 A title page's Play and its error panel, Home's Play, the Resume widget, Siri and `vivid://play` links all use it.
 A copy counts only when it is finished, its video and manifest are still on the device, its movie or episode ID is exactly the one asked for, and it belongs to the server and profile in use.
-A title page's own Play uses its copy whichever edition is picked there, as it always has, and asks first while the server answers.
-The starts that move to a copy by themselves, from Home, the widget, Siri and links, never play another edition than the one that would stream: the version last streamed since Vivid opened, or that a failed start had already chosen, else the one a part-watched title was last played on, when Vivid has read the title's details.
+A title page's own Play uses its copy only when it's of the edition picked there, and asks first while the server answers; otherwise it streams the picked edition.
+A copy whose edition can't be told is used only while the server is away.
+With the server away the page opens on an edition that has a copy, keeping the usual one when it does.
+A copy starts from the beginning when the position it would resume from was made on another edition.
+An offline viewing still waiting to sync resumes at its own place when its edition is picked, whether the page then plays the copy or streams.
+The starts that move to a copy by themselves, from Home, the widget, Siri and links, never play another edition than the one that would stream: the version last streamed since Vivid opened, or that a failed start had already chosen, else the edition holding the saved position, else the one a part-watched title was last played on, when Vivid has read the title's details.
+An edition closed before its own position is reported, while another held the position, doesn't count as streamed.
 An offline viewing of the copy still waiting to sync comes before all of these, so the copy plays.
-Known limit: after a relaunch the edition last streamed isn't known on Emby and Jellyfin, which don't name it, so the copy plays as for any other title.
+Known limit: Emby and Jellyfin don't name the edition last streamed, so after a relaunch it's known only when the title's details have been read and Vivid on this device last reported its position; otherwise the copy plays as for any other title.
 A downloaded file the server no longer lists goes by the edition saved with the download.
 Without one it plays only when the title has a single edition, as the server may have replaced the file.
 Emby and Jellyfin downloads save their edition from this version on; Silo's download manifest names none.

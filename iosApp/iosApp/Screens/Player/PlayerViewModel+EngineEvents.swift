@@ -55,9 +55,12 @@ extension PlayerViewModel {
             switch phase {
             case .loading, .rebuffering, .stalled:
                 isLoading = true
-            case .playing, .paused, .seeking, .ended, .idle, .error:
+            case .ended:
                 isLoading = false
-                checkOutputRouteAfterReset()
+                checkDeferredOutputRoute(titleEnded: true)
+            case .playing, .paused, .seeking, .idle, .error:
+                isLoading = false
+                checkDeferredOutputRoute()
             }
             refreshPlaybackStats(force: true)
         case .playerTime(let playerSeconds):
@@ -147,6 +150,7 @@ extension PlayerViewModel {
             playing: isAdvancing,
             rate: prismEffectivePlaybackSpeed
         )
+        countCutPlay(until: movieTime)
         currentTime = movieTime
         observeHandoffPlayback()
         updatePlaybackCompletion(at: movieTime)
