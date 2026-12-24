@@ -528,7 +528,8 @@ extension PlayerViewModel {
             delivery: spec.delivery,
             container: currentSelectedVersion?.container,
             playbackRate: isHoldFastForwarding ? 2 : prismEffectivePlaybackSpeed,
-            secondarySubtitleLabel: secondaryLabel
+            secondarySubtitleLabel: secondaryLabel,
+            conversionReason: conversionReason?.displayText
         )
         playbackStats = VividPlaybackStatsProjection.make(
             snapshot: VividPlaybackStatsSnapshot(engine: vividPlaybackController.engine, telemetry: telemetry),

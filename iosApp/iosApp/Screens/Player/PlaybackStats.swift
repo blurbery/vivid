@@ -17,6 +17,8 @@ struct PlaybackStats: Equatable {
     var route: String?
     var source: String?
     var delivery: String?
+    /// Why the server converts the stream (`PlaybackConversionReason`).
+    var reason: String?
     var container: String?
 
     // The file and the selected tracks.
@@ -69,6 +71,7 @@ extension PlaybackStats {
         case "Route": return String(localized: "Route", comment: "Playback stats row")
         case "Source": return String(localized: "Source", comment: "Playback stats row")
         case "Delivery": return String(localized: "Delivery", comment: "Playback stats row")
+        case "Reason": return String(localized: "Reason", comment: "Playback stats row: why the server converts the stream")
         case "Container": return String(localized: "Container", comment: "Playback stats row")
         case "Video": return String(localized: "Video", comment: "Playback stats row")
         case "Audio": return String(localized: "Audio", comment: "Playback stats row")
@@ -103,6 +106,7 @@ extension PlaybackStats {
             ("Route", route),
             ("Source", source),
             ("Delivery", delivery),
+            ("Reason", reason),
             ("Container", container)
         ])
     }

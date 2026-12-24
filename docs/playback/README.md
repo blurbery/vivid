@@ -177,6 +177,7 @@ It starts again at 10 once it has faded or the direction changes, and above 10 i
 A skip that moves the title by less than 2 seconds, because it's already at the start or the end, repeats the total instead of adding to it.
 Sleep Timer is described under [Sleep timer](#sleep-timer).
 Stats shows the live readings Apple TV's Stats tab does (source, media, buffer, network and engine) in one column, and stays open while the video plays.
+Both name why the server converts a stream when Vivid knows; see [Why the server converts](#why-the-server-converts).
 Choosing a speed or a sleep timer closes the popover.
 Audio and Subtitles select available tracks directly, including Off and supported secondary subtitles.
 Under the tracks and a divider, the Audio popover holds the audio settings: Audio Delay, Volume Boost, Boost Level, Enhanced Dialogue and, when the engine has a compressor, Night Mode.
@@ -572,6 +573,16 @@ The position is the episode in progress, otherwise the first unwatched episode o
 A viewer who has watched every available episode is up to the season's next [upcoming episode](../cores/silo.md#upcoming-episodes-in-a-season) on Silo, so only the upcoming ones after it are covered.
 The softened preview is the still decoded at 64 by 36 points (multiplied by the screen scale) and blurred once in the image pipeline, then cached like any other decoded image, so no blur filter runs per frame and the full-size decode is skipped; if the blur cannot be produced the card shows its placeholder rather than the sharp still.
 Home rows, search, the player and Top Shelf are unchanged.
+
+### Why the server converts
+
+While the server converts a stream, Stats on iPhone, iPad and Apple TV adds a Reason row under Delivery, in the same style as the rows around it.
+It says one of Video format, Audio format, File format, Resolution, Subtitles, Selected quality, Server limit or Bitrate limit, and never shows a server's own text or codes.
+With several reasons, a cause in the video comes first, then a subtitle drawn into the picture, the audio and the file.
+Server limit appears only when Vivid can tell the limit is the server's, and Bitrate limit when it could be either's.
+Selected quality covers a quality Vivid stepped down to by itself as well as one the viewer picked.
+Direct play, downloads and reasons Vivid doesn't know show no row.
+The row belongs to the stream that's open, so it changes with a quality or track change and never describes the title before; see [the architecture](architecture.md#tracks-subtitles-and-previews) for where each server's reason comes from.
 
 ## Direct-stream recovery
 

@@ -184,6 +184,8 @@ Vivid plays that burn-in only when the transcode URL confirms it (`SubtitleMetho
 If Jellyfin answers without confirming it, or the burned-in stream itself won't open, playback carries on without subtitles, a notice says so and that track isn't offered again until another title plays.
 If the burn-in request fails (a dropped connection, a timeout or an HTTP error), or the stream fails for a network, sign-in or rate-limit reason, only that attempt is affected.
 Subtitle style and delay don't change a burned-in track, and direct play is unchanged.
+While Jellyfin transcodes, Stats gives a short reason read from `TranscodeReasons` in its transcode URL and the limits Vivid asked for; see [Why the server converts](../playback/README.md#why-the-server-converts).
+This is covered by request tests and hasn't been checked against a live Jellyfin server.
 This is covered by request tests only and hasn't been checked against a live Jellyfin server.
 The detail-page subtitle menus list the same files beside the embedded tracks, and a choice made there is applied when playback starts.
 A new item (or a Start Over) that never reaches its first frame is retired with Jellyfin's `Failed` stop flag so it does not reset resume progress or mark a title watched.

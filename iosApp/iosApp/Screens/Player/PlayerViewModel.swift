@@ -573,13 +573,12 @@ class PlayerViewModel {
             ),
         ]
     }
-    var routeDecisionSummary: String? {
-        activePreparedProtocolV3?.plan.decisionReason
-            .replacingOccurrences(of: "_", with: " ")
-            .capitalized
-    }
-    var routeWarnings: [String] {
-        activePreparedProtocolV3?.plan.degradationWarnings.map(\.message) ?? []
+    /// Why the server converts the stream that's open. Read from what the
+    /// controller's current load was opened with, so a plan still being
+    /// loaded, or the title before, never speaks for it.
+    var conversionReason: PlaybackConversionReason? {
+        guard let source = openedSource, source.epoch == vividPlaybackController.activeLoadEpoch else { return nil }
+        return source.prepared.conversionReason
     }
     var supportsSecondarySubtitles: Bool { backendCapabilities.supportsSecondarySubtitles }
     /// `subtitleTracks` grouped by language and sorted by preferred format,

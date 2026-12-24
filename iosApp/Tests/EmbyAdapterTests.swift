@@ -1191,6 +1191,7 @@ final class EmbyAdapterTests: XCTestCase {
         let items = try XCTUnwrap(URLComponents(url: playback.stream.url, resolvingAgainstBaseURL: false)?.queryItems)
         XCTAssertFalse(items.contains { StreamRequest.credentialQueryNames.contains($0.name.lowercased()) })
         XCTAssertEqual(prepared.transcodeSubtitles, ServerTranscodeSubtitles(burnedIndex: nil, failedIndex: 2, copiesVideo: true))
+        XCTAssertEqual(prepared.conversionReason, .fileFormat)
         XCTAssertEqual(prepared.session.subtitleUrls?.count, 0)
     }
 

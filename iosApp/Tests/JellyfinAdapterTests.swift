@@ -1378,6 +1378,7 @@ final class JellyfinAdapterTests: XCTestCase {
         let items = try XCTUnwrap(URLComponents(url: playback.stream.url, resolvingAgainstBaseURL: false)?.queryItems)
         XCTAssertFalse(items.contains { StreamRequest.credentialQueryNames.contains($0.name.lowercased()) })
         XCTAssertEqual(prepared.transcodeSubtitles, ServerTranscodeSubtitles(burnedIndex: 3, failedIndex: nil, copiesVideo: false))
+        XCTAssertEqual(prepared.conversionReason, .selectedQuality, "A 4K film at 720p")
         XCTAssertEqual(prepared.session.subtitleUrls?.map(\.index), [2], "Only text travels beside the transcode")
     }
 

@@ -1,27 +1,30 @@
 import Foundation
 
 /// The session's fixed source details that the engine can't infer from the
-/// media: where it streams from, how it's delivered, the container, the
-/// playback rate and the secondary subtitle's name.
+/// media: where it streams from, how it's delivered and why it's converted,
+/// the container, the playback rate and the secondary subtitle's name.
 struct VividPlaybackStatsSourceMetadata: Equatable {
     let source: String?
     let delivery: String?
     let container: String?
     let playbackRate: Double?
     let secondarySubtitleLabel: String?
+    let conversionReason: String?
 
     init(
         sourceURL: URL?,
         delivery: String?,
         container: String?,
         playbackRate: Double?,
-        secondarySubtitleLabel: String? = nil
+        secondarySubtitleLabel: String? = nil,
+        conversionReason: String? = nil
     ) {
         source = Self.sourceLabel(for: sourceURL)
         self.delivery = Self.deliveryLabel(delivery)
         self.container = Self.containerLabel(container)
         self.playbackRate = playbackRate
         self.secondarySubtitleLabel = secondarySubtitleLabel
+        self.conversionReason = conversionReason
     }
 
     private static func sourceLabel(for url: URL?) -> String? {
@@ -184,6 +187,7 @@ enum VividPlaybackStatsProjection {
             route: routeLabel(snapshot.route),
             source: source.source,
             delivery: source.delivery,
+            reason: source.conversionReason,
             container: source.container,
             video: videoStream(snapshot),
             audio: audioStream(track: activeAudio, decoder: snapshot.activeAudioDecoder, outputFormat: snapshot.audioOutputFormat),
