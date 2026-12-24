@@ -124,7 +124,7 @@ extension PlayerViewModel {
     /// so it is also where a media services reset that arrived during one is
     /// answered (`+MediaServicesReset`).
     func recoverPendingUnexpectedEnd() {
-        defer { checkOutputRouteAfterReset() }
+        defer { checkDeferredOutputRoute() }
         // The owner that has just settled may have left its load on an
         // engine a media services reset killed. That load's new engine comes
         // first, and an early end held meanwhile was the dead engine's.

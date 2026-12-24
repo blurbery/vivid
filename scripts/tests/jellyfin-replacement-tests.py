@@ -24,6 +24,8 @@ methods = '\n'.join(method(marker) for marker in [
     '    private func validateHandoffSource(', '    func resolvedStartPosition(',
     '    func stopSession(', '    func reportProgress(',
     '    func adoptSession(', '    private static func usableResumePosition(',
+    '    static func editions(of detail:', '    static func offeredVersions(',
+    '    static func startsOver(',
     '    private func initialVersion(', '    func adoptJellyfinPlayback('])
 rules = (player / 'PlaybackSessionBridge+Rules.swift').read_text()
 methods += '\n' + '\n'.join(method(marker, rules) for marker in [
@@ -66,6 +68,19 @@ struct FileVersion {
     let bitrate: Int? = nil
 }
 struct UserData { let durationSeconds: Double? = nil; let lastResolution: String? = nil; let positionSeconds: Double? = nil; let lastFileId: Int? = nil; var resumeFileId: Int? { lastFileId } }
+/// These titles have one file, so nothing about editions applies.
+struct EditionState {
+    struct Remembered: Equatable, Sendable {}
+    struct Edition { let id: String }
+    let versions: [FileVersion]
+    let editions: [Edition] = []
+    let positionEdition: String? = nil
+    let opening: String? = nil
+    init(versions: [FileVersion], userData: UserData?, remembered: Remembered?, seriesChoice: String?) { self.versions = versions }
+    func edition(of fileId: Int?) -> String? { nil }
+    func files(in edition: String?) -> [FileVersion] { versions }
+    func holdsPosition(_ fileId: Int?) -> Bool { true }
+}
 struct WatchDetail {
     let seriesId: String? = nil
     let contentId: String
@@ -115,7 +130,7 @@ struct VividAPI {
     static let shared = Self()
     func watchDetail(contentId: String) async throws -> WatchDetail { throw Failure.expected }
     func reportPlaybackProgress(sessionId: String, report: ProgressReport) async throws { throw Failure.expected }
-    func stopPlayback(sessionId: String) async throws { throw Failure.expected }
+    func stopPlayback(sessionId: String, withoutPosition: Bool = false) async throws { throw Failure.expected }
 }
 @MainActor final class Probe {
     static var all: [String: Probe] = [:]
@@ -213,7 +228,7 @@ actor Bridge {
     static let nearEndRestartWindow: Double = 5
     static let pastEndBackoff: Double = 0.25
     func requestedQualityPreference(preferredQuality: String?, selectedVersion: FileVersion, hasManualSelection: Bool) -> String? { preferredQuality }
-    func startProtocolV3(watchDetail: WatchDetail, selectedVersion: FileVersion, profileId: String, qualityPreference: String?, bandwidthCapKbps: Int?, startPosition: Double?, audioTrackIndex: Int?, subtitleTrackIndex: Int?, subtitleCombinedIndex: Int?, movieLimit: MoviePlaybackLimit?) async throws -> PreparedPlayback { throw Failure.expected }
+    func startSilo(_ plan: SiloStartPlan, for request: StartRequest) async throws -> PreparedPlayback { throw Failure.expected }
     func stopStaleSession(_ id: String) {}
     func emitProtocolV3Event(active: String, sessionId: String, event: String, classification: String?, fallbackReason: String?, diagnostics: [String: String]) async {}
     static func isPlaybackSessionMissing(_ error: Error) -> Bool { false }

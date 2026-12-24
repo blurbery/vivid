@@ -546,8 +546,13 @@ actor VividAPI {
         try await http.postVoid("/api/v1/sync/progress", body: SyncProgressRequest(items: [item]))
     }
 
-    func stopPlayback(sessionId: String) async throws {
-        try await http.delete("/api/v1/playback/\(sessionId)")
+    /// Silo saves a session's position when it stops, even one the session
+    /// only started from. `withoutPosition` stops it at zero, which Silo never
+    /// saves, so the title keeps the position it had.
+    func stopPlayback(sessionId: String, withoutPosition: Bool = false) async throws {
+        let path = "/api/v1/playback/\(sessionId)"
+        guard withoutPosition else { return try await http.delete(path) }
+        try await http.delete(path, body: ProgressReport(position: 0, isPaused: true))
     }
 
     // MARK: - Helpers

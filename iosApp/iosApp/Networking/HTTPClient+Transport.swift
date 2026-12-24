@@ -47,7 +47,12 @@ extension HTTPClient {
             throw HTTPError.network(underlying: error)
         }
         try ensureRequestDispatchAllowed(expectedRevision: dispatchRevision)
-        guard usesV2 else { return try await transport(request) }
+        guard usesV2 else {
+            if request.httpMethod == "DELETE", request.httpBody != nil, legacyPath.hasPrefix("/api/v1/playback/") {
+                return try await performV1Stop(request, transport: transport)
+            }
+            return try await transport(request)
+        }
         return try await performSiloV2(
             original: request, url: url, legacyPath: legacyPath, timeout: timeout,
             dispatchRevision: dispatchRevision, reportReachability: reportReachability, transport: transport
@@ -170,6 +175,7 @@ extension HTTPClient {
     /// at debug level and traced as `quiet`, never as an error.
     func ensureSuccess(_ data: Data, _ response: HTTPURLResponse, method: String, quietStatuses: Set<Int> = []) throws {
         guard !(200..<300).contains(response.statusCode) else { return }
+        let body = String(data: data, encoding: .utf8)
         let isQuiet = quietStatuses.contains(response.statusCode)
         if isQuiet {
             Self.logger.debug("HTTP \(response.statusCode, privacy: .public) \(method, privacy: .public)")
@@ -191,10 +197,10 @@ extension HTTPClient {
                 "path": .string(HTTPDiagnosticsPath.attribute(for: response.url)),
                 "status": .int(response.statusCode),
                 "outcome": .string(isQuiet ? HTTPDiagnosticsOutcome.quiet : HTTPDiagnosticsOutcome.httpError),
-                "error_code": .string(HTTPDiagnosticsErrorCode.http(status: response.statusCode)),
+                "error_code": .string(HTTPDiagnosticsErrorCode.http(status: response.statusCode, body: body)),
             ]
         )
         #endif
-        throw HTTPError.http(statusCode: response.statusCode, body: String(data: data, encoding: .utf8))
+        throw HTTPError.http(statusCode: response.statusCode, body: body)
     }
 }

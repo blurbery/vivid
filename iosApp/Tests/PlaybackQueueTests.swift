@@ -200,6 +200,28 @@ final class PlaybackQueueTests: XCTestCase {
         XCTAssertTrue(titles.allSatisfy { $0.contains("Extended") })
     }
 
+    #if os(iOS)
+    /// With Version on Auto no file is pinned, and the cut is still the
+    /// page's.
+    @MainActor
+    func testATitleQueuedOnAutoNamesItsCutOnlyWhenItHasSeveral() throws {
+        func title(_ versions: String) throws -> String {
+            let id = "queue-cut-\(UUID().uuidString)"
+            let detail = try JSONDecoder().decode(ItemDetail.self, from: Data(
+                #"{"contentId":"\#(id)","type":"episode","title":"Pilot","versions":\#(versions)}"#.utf8))
+            let episode = try JSONDecoder().decode(EpisodeListItem.self, from: Data(
+                #"{"contentId":"\#(id)","seasonNumber":1,"episodeNumber":1,"title":"Pilot"}"#.utf8))
+            let entry = MobileDetailSession().queueEntry(for: episode, in: detail)
+            XCTAssertNil(entry.preferredFileId)
+            return PlaybackQueue { .init(server: "s", profile: "p", account: "a") }.displayTitle(for: entry)
+        }
+        let extended = #"{"fileId":2,"editionRaw":"Extended","editionKey":"extended"}"#
+        let theatrical = #"{"fileId":1,"editionRaw":"Theatrical","editionKey":"theatrical"}"#
+        XCTAssertTrue(try title("[\(theatrical),\(extended)]").hasSuffix("Pilot · Theatrical"))
+        XCTAssertTrue(try title("[\(extended)]").hasSuffix("Pilot"))
+    }
+    #endif
+
     @MainActor
     func testMovieSleepChoiceRequiresQueuedSuccessorAndStopsAutoplay() throws {
         let model = try PlayerPolishFixture.make(in: self).model

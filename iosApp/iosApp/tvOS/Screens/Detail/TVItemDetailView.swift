@@ -179,6 +179,7 @@ struct TVItemDetailView: View {
             audio: pick.audio,
             subtitle: pick.subtitle,
             pickVersion: { pickNextUpVersion($0) },
+            pickEdition: { pickNextUpEdition($0, on: $1) },
             pickAudio: { pickNextUpAudio($0) },
             pickSubtitle: { pickNextUpSubtitle($0) }
         )
@@ -194,6 +195,7 @@ struct TVItemDetailView: View {
             actions: pageActions,
             play: { playMovie(fromBeginning: $0) },
             pickVersion: { pickMovieVersion($0) },
+            pickEdition: { pickMovieEdition($0) },
             pickAudio: { pickMovieAudio($0) },
             pickSubtitle: { pickMovieSubtitle($0) },
             selectEpisode: { id in
@@ -580,7 +582,9 @@ extension TVItemDetailView {
             audioTrackIndex: pick.audio,
             subtitleTrackIndex: pick.subtitle,
             subtitleChoice: choice, downloadedSubtitle: download,
-            editionName: file == nil ? nil : version.map { PlaybackEditions.displayLabel(for: $0) }
+            editionName: file == nil ? PlaybackEditions.name(ofFile: version?.fileId, in: matching?.versions ?? [])
+                : version.map { PlaybackEditions.displayLabel(for: $0) },
+            edition: PlaybackEditions.editionId(of: version, in: matching?.versions ?? [])
         )
         PlaybackQueue.shared.add(entry, next: next)
     }
@@ -589,17 +593,23 @@ extension TVItemDetailView {
 
     private func playMovie(fromBeginning: Bool) {
         guard let detail = viewModel.detail else { return }
+        let version = TVDetailPlaybackRules.effectiveVersion(of: detail, filePick: viewModel.preferredVersionFileId)
+        let fromBeginning = fromBeginning || TVDetailPlaybackRules.startsOver(
+            version, contentId: contentId, seriesId: detail.type == "episode" ? detail.seriesId : nil,
+            versions: detail.versions, userData: detail.userData
+        )
         let resume = fromBeginning
             ? nil
             : TVDetailPlaybackRules.resumePosition(detail.userData?.positionSeconds, duration: detail.userData?.durationSeconds)
-        let version = TVDetailPlaybackRules.effectiveVersion(of: detail, filePick: viewModel.preferredVersionFileId)
         let pick = playbackSelection(version: version, current: true)
         navigateToPlayer(contentId: contentId, fileId: pick.fileID, audio: pick.audio, subtitle: pick.subtitle,
-                         fromBeginning: fromBeginning, resume: resume)
+                         fromBeginning: fromBeginning, resume: resume,
+                         edition: PlaybackEditions.editionId(of: version, in: detail.versions ?? []))
     }
 
     private func pickMovieVersion(_ fileId: Int?) {
         viewModel.preferredVersionFileId = fileId
+        TVDetailPlaybackRules.rememberEdition(of: fileId, on: viewModel.detail)
         let version = TVDetailPlaybackRules.effectiveVersion(of: viewModel.detail, filePick: fileId)
         viewModel.preferredAudioTrackIndex = DetailVersionSelection.audioIndex(
             viewModel.preferredAudioTrackIndex, fileID: viewModel.preferredAudioFileID,
@@ -607,6 +617,10 @@ extension TVItemDetailView {
         )
         viewModel.preferredAudioFileID = viewModel.preferredAudioTrackIndex == nil ? nil : version?.fileId
         viewModel.preferredSubtitleTrackIndex = TVDetailPlaybackRules.sanitisedSubtitle(viewModel.preferredSubtitleTrackIndex, version: version)
+    }
+
+    private func pickMovieEdition(_ edition: String) {
+        TVDetailPlaybackRules.chooseEdition(edition, on: viewModel.detail) { pickMovieVersion($0) }
     }
 
     private func pickMovieAudio(_ index: Int?) {
@@ -641,6 +655,7 @@ extension TVItemDetailView {
 
     private func pickNextUpVersion(_ fileId: Int?) {
         viewModel.preferredNextUpFileId = fileId
+        TVDetailPlaybackRules.rememberEdition(of: fileId, on: nextUp.detail)
         let version = TVDetailPlaybackRules.effectiveVersion(of: nextUp.detail, filePick: fileId)
         viewModel.preferredNextUpAudioTrackIndex = DetailVersionSelection.audioIndex(
             viewModel.preferredNextUpAudioTrackIndex, fileID: viewModel.preferredNextUpAudioFileID,
@@ -648,6 +663,13 @@ extension TVItemDetailView {
         )
         viewModel.preferredNextUpAudioFileID = viewModel.preferredNextUpAudioTrackIndex == nil ? nil : version?.fileId
         viewModel.preferredNextUpSubtitleTrackIndex = sanitisedNextUpSubtitle(viewModel.preferredNextUpSubtitleTrackIndex, version: version)
+    }
+
+    /// The same as `pickMovieEdition`, for the whole series. `episode` is what
+    /// the page built its menu from, which can be a cached detail while
+    /// `nextUp` has none.
+    private func pickNextUpEdition(_ edition: String, on episode: ItemDetail?) {
+        TVDetailPlaybackRules.chooseEdition(edition, on: episode) { pickNextUpVersion($0) }
     }
 
     private func pickNextUpAudio(_ index: Int?) {
@@ -681,10 +703,14 @@ extension TVItemDetailView {
     private func playSeasonEpisode(_ episodeId: String, fromBeginning: Bool, pressedAt: ViewerStartStamp? = nil) {
         pendingCompletion = nil
         let episode = viewModel.episodes.first { $0.contentId == episodeId }
+        let version = nextUp.detail?.contentId == episodeId ? nextUpVersion : nil
+        let fromBeginning = fromBeginning || (version != nil && TVDetailPlaybackRules.startsOver(
+            version, contentId: episodeId, seriesId: nextUp.detail?.seriesId, versions: nextUp.detail?.versions,
+            userData: episode?.userData ?? nextUp.detail?.userData
+        ))
         let resume = fromBeginning
             ? nil
             : TVDetailPlaybackRules.resumePosition(episode?.userData?.positionSeconds, duration: episode?.userData?.durationSeconds)
-        let version = nextUp.detail?.contentId == episodeId ? nextUpVersion : nil
         let pick = playbackSelection(version: version, current: false)
         navigateToPlayer(
             contentId: episodeId,
@@ -763,22 +789,26 @@ extension TVItemDetailView {
         pendingCompletion = nil
         let episode = viewModel.episodes.first { $0.contentId == episodeId }
             ?? viewModel.episodesBySeason.values.lazy.compactMap { $0.first { $0.contentId == episodeId } }.first
-        let resume = fromBeginning
-            ? nil
-            : TVDetailPlaybackRules.resumePosition(episode?.userData?.positionSeconds, duration: episode?.userData?.durationSeconds)
         var version = nextUp.detail?.contentId == episodeId ? nextUpVersion : nil
+        var versions = nextUp.detail?.versions
         // When the catalogue has no files, Play uses the file shown from the
         // watch cache, and track picks are checked against it.
         if version == nil, nextUp.detail == nil || nextUp.detail?.contentId == episodeId,
            let watch: WatchDetail = ResponseCache.shared.get(CacheKey.itemWatchDetail(episodeId)),
            watch.contentId == episodeId, !watch.versions.isEmpty {
-            version = DetailVersionSelection.displayVersion(
-                versions: watch.versions,
-                selectedFileId: viewModel.preferredNextUpFileId,
-                lastFileId: nextUp.detail?.userData?.resumeFileId,
-                preferredQualityId: PlayerSettings.shared.preferredQuality
-            )
+            versions = watch.versions
+            version = EditionMemory.shared.state(
+                contentId: episodeId, seriesId: contentId, versions: watch.versions,
+                userData: nextUp.detail?.userData ?? watch.userData
+            ).version(picked: viewModel.preferredNextUpFileId, preferredQualityId: PlayerSettings.shared.preferredQuality)
         }
+        let fromBeginning = fromBeginning || (version != nil && TVDetailPlaybackRules.startsOver(
+            version, contentId: episodeId, seriesId: contentId, versions: versions,
+            userData: episode?.userData ?? nextUp.detail?.userData
+        ))
+        let resume = fromBeginning
+            ? nil
+            : TVDetailPlaybackRules.resumePosition(episode?.userData?.positionSeconds, duration: episode?.userData?.durationSeconds)
         let pick = playbackSelection(version: version, current: false)
         navigateToPlayer(
             contentId: episodeId,
@@ -921,6 +951,7 @@ extension TVItemDetailView {
         subtitle: Int?,
         fromBeginning: Bool,
         resume: Double?,
+        edition: String? = nil,
         pressedAt: ViewerStartStamp? = nil
     ) {
         // The viewer's press: this call, unless the caller took the stamp
@@ -937,7 +968,8 @@ extension TVItemDetailView {
             ), viewerStart: viewerStart)
         } else {
             router.navigate(
-                to: .player(contentId: contentId, startFromBeginning: fromBeginning, resumePosition: resume),
+                to: .player(contentId: contentId, startFromBeginning: fromBeginning, resumePosition: resume,
+                            edition: edition),
                 viewerStart: viewerStart)
         }
     }
@@ -958,6 +990,8 @@ struct TVDetailNextUpPicks {
     var audio: Int?
     var subtitle: Int?
     var pickVersion: (Int?) -> Void
+    /// Takes the ID of the edition chosen and the episode it was listed for.
+    var pickEdition: (String, ItemDetail?) -> Void
     var pickAudio: (Int?) -> Void
     var pickSubtitle: (Int?) -> Void
 }

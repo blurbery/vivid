@@ -16,14 +16,42 @@ enum TVDetailPlaybackRules {
     }
 
     /// The version a detail would play for a file pick.
-    static func effectiveVersion(of detail: ItemDetail?, filePick: Int?) -> FileVersion? {
+    static func effectiveVersion(of detail: ItemDetail?, filePick: Int?,
+                                 memory: EditionMemory = .shared) -> FileVersion? {
         guard let detail else { return nil }
-        return DetailVersionSelection.displayVersion(
-            versions: detail.versions ?? [],
-            selectedFileId: filePick,
-            lastFileId: detail.userData?.resumeFileId,
-            preferredQualityId: PlayerSettings.shared.preferredQuality
-        )
+        return memory.state(of: detail)
+            .version(picked: filePick, preferredQualityId: PlayerSettings.shared.preferredQuality)
+    }
+
+    /// Whether the saved position in `userData` was made on another cut than
+    /// `shown`, so Play starts it at its beginning. On series and season
+    /// pages `userData` is the episode list's, which is the newer.
+    static func startsOver(_ shown: FileVersion?, contentId: String, seriesId: String?, versions: [FileVersion]?,
+                           userData: LeafItemUserData?, memory: EditionMemory = .shared) -> Bool {
+        !memory.state(contentId: contentId, seriesId: seriesId, versions: versions ?? [], userData: userData)
+            .holdsPosition(shown?.fileId)
+    }
+
+    /// Keeps the cut of a file picked on `detail`'s selectors.
+    static func rememberEdition(of filePick: Int?, on detail: ItemDetail?, memory: EditionMemory = .shared) {
+        guard let detail else { return }
+        memory.pick(filePick, contentId: detail.contentId, seriesId: detail.type == "episode" ? detail.seriesId : nil,
+                    in: memory.state(of: detail))
+    }
+
+    /// Picks a cut on `detail`'s Edition button: keeps it, then hands `pick`
+    /// the file pick that shows it. That's none, which leaves the file inside
+    /// the cut to Auto, as on iPhone. With no saved profile to keep the cut
+    /// for, it's the file Auto plays inside it, so the page still changes.
+    static func chooseEdition(_ edition: String, on detail: ItemDetail?, memory: EditionMemory = .shared,
+                              pick: (Int?) -> Void) {
+        guard let detail else { return }
+        var state = memory.state(of: detail)
+        guard let file = state.file(of: edition) else { return }
+        rememberEdition(of: file, on: detail, memory: memory)
+        guard !memory.keepsPicks else { return pick(nil) }
+        state.opening = edition
+        pick(state.version(picked: nil, preferredQualityId: PlayerSettings.shared.preferredQuality)?.fileId)
     }
 
     /// The file Play asks for on a series or season page: the picked one,
@@ -113,7 +141,7 @@ enum TVDetailPlaybackRules {
 
     /// Focus prefetch can leave just the watch response for this episode.
     /// This is only for the selectors and never replaces the catalogue entry.
-    private static func cachedWatchEpisode(_ episodeId: String) -> ItemDetail? {
+    static func cachedWatchEpisode(_ episodeId: String) -> ItemDetail? {
         guard let watch: WatchDetail = ResponseCache.shared.get(CacheKey.itemWatchDetail(episodeId)),
               watch.contentId == episodeId, !watch.versions.isEmpty else { return nil }
         return ItemDetail(

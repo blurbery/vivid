@@ -115,9 +115,14 @@ enum HTTPDiagnosticsErrorCode {
         }
     }
 
-    /// `http_<status>`, so a report can be grouped by status.
-    static func http(status: Int) -> String {
-        "http_\(status)"
+    /// `http_<status>`, so a report can be grouped by status. For a playback
+    /// session Silo ended on purpose it's that reason's own code instead, one
+    /// of two fixed values. Nothing else in the body is ever used.
+    static func http(status: Int, body: String? = nil) -> String {
+        if let end = PlaybackSessionBridge.playbackSessionEnd(HTTPError.http(statusCode: status, body: body)) {
+            return end.reason.rawValue
+        }
+        return "http_\(status)"
     }
 }
 

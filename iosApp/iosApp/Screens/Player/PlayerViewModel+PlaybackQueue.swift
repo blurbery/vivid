@@ -151,6 +151,7 @@ extension PlayerViewModel {
             preferredSidecarSubtitleTrackId: nil,
             startFromBeginning: entry.contentId == lastLoadRequest?.contentId
         )
+        request.edition = entry.edition
         carryQualityToNextItem(&request)
         applyArtworkURLHints(posterURL: nil, backdropURL: nil)
         beginFreshLoad(

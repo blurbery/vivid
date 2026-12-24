@@ -81,18 +81,7 @@ extension PlaybackSessionBridge {
             // turns down every other `protocol_version`, so there's no older
             // path to fall back on. The audio is the viewer's pick or the
             // Settings language chosen above, never the server's remembered one.
-            return try await startProtocolV3(
-                watchDetail: plan.detail,
-                selectedVersion: plan.version,
-                profileId: plan.profileId,
-                qualityPreference: plan.quality,
-                bandwidthCapKbps: plan.bitrateKbps,
-                startPosition: plan.startPosition,
-                audioTrackIndex: plan.audioOrdinal,
-                subtitleTrackIndex: plan.subtitleIndex,
-                subtitleCombinedIndex: plan.subtitleCombinedIndex,
-                movieLimit: request.movieLimit
-            )
+            return try await startSilo(plan, for: request)
         }
     }
 
@@ -158,8 +147,10 @@ extension PlaybackSessionBridge {
             carriedCap: request.carriedBandwidthCap,
             fallbackBitrateKbps: settings.maxBitrateKbps
         )
+        let editions = Self.editions(of: detail, for: request)
         let version = initialVersion(
             in: detail,
+            offering: Self.offeredVersions(for: request, in: editions),
             preferredFileId: preferredFileId,
             prefersLastUsedVersion: prefersLastUsedVersion,
             preferredQuality: quality
@@ -223,7 +214,8 @@ extension PlaybackSessionBridge {
             trackSignature: subtitlePrefs?.trackSignature,
             currentAudioLanguage: startingAudioLanguage
         )
-        let startAt = resolvedStartPosition(
+        // Zero is sent as such: with no position Silo would resume by itself.
+        let startAt = Self.startsOver(version, for: request, in: editions) ? 0 : resolvedStartPosition(
             request, storedPosition: detail.userData?.positionSeconds,
             storedDuration: detail.userData?.durationSeconds, selectedDuration: version.duration,
             carriesProgress: metadata.carriesProgress
@@ -320,17 +312,42 @@ extension PlaybackSessionBridge {
         position.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
     }
 
+    static func editions(of detail: WatchDetail, for request: StartRequest) -> EditionState {
+        EditionState(
+            versions: detail.versions, userData: detail.userData, remembered: request.rememberedEdition,
+            seriesChoice: detail.type == "episode" ? detail.seriesId.flatMap { request.seriesEditions[$0] } : nil
+        )
+    }
+
+    /// The files a start chooses from: the cut asked for, else the one in
+    /// progress, else the one the title opens on. A file asked for by name
+    /// is found in any cut, and so are a hand-off's and a time-limited
+    /// choice's, which name one. All of them for a title with one cut.
+    static func offeredVersions(for request: StartRequest, in editions: EditionState) -> [FileVersion] {
+        guard request.handoff == nil, request.movieLimit == nil,
+              editions.edition(of: request.preferredFileId) == nil else { return editions.versions }
+        if editions.editions.contains(where: { $0.id == request.edition }) { return editions.files(in: request.edition) }
+        return editions.files(in: editions.positionEdition ?? editions.opening)
+    }
+
+    /// Whether a start begins at 0 because the saved position was made on
+    /// another cut, where it's a different scene. A start told where to begin
+    /// begins there.
+    static func startsOver(_ version: FileVersion, for request: StartRequest, in editions: EditionState) -> Bool {
+        request.handoff == nil && request.resumePosition == nil && !editions.holdsPosition(version.fileId)
+    }
+
     /// The version the request asks for: the file asked for, else the one
     /// used last time (when the caller wants that), else the best fit for
     /// the quality preference. Only a part-watched title has a file used
     /// last time.
     private func initialVersion(
         in detail: WatchDetail,
+        offering versions: [FileVersion],
         preferredFileId: Int?,
         prefersLastUsedVersion: Bool,
         preferredQuality: String?
     ) -> FileVersion {
-        let versions = detail.versions
         let lastFileId = detail.userData?.resumeFileId
         if let wanted = preferredFileId, let chosen = versions.first(where: { $0.fileId == wanted }) {
             logger.info("Using manually selected version fileId=\(chosen.fileId, privacy: .public)")

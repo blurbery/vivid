@@ -76,8 +76,14 @@ struct TVSeasonDetailPage: View {
         TVDetailPlaybackRules.effectiveVersion(of: nextUp.detail, filePick: picks.fileId)
     }
 
+    /// The position Play resumes `episode` from, when it belongs to the cut
+    /// shown.
     private func resumePosition(_ episode: EpisodeListItem) -> Double? {
-        TVDetailPlaybackRules.resumePosition(episode.userData?.positionSeconds, duration: episode.userData?.durationSeconds)
+        guard nextUp.detail?.contentId != episode.contentId || !TVDetailPlaybackRules.startsOver(
+            currentVersion, contentId: episode.contentId, seriesId: nextUp.detail?.seriesId, versions: versions,
+            userData: episode.userData ?? nextUp.detail?.userData
+        ) else { return nil }
+        return TVDetailPlaybackRules.resumePosition(episode.userData?.positionSeconds, duration: episode.userData?.durationSeconds)
     }
 
     private var playAction: TVDetailPlayAction {
@@ -140,6 +146,7 @@ struct TVSeasonDetailPage: View {
         } actions: {
             TVDetailActionRow(
                 play: playAction,
+                edition: TVDetailEditionInputs(versions: versions, current: currentVersion, onChoose: { picks.pickEdition($0, nextUp.detail) }),
                 selectors: TVDetailSelectorInputs(
                     seriesID: detail.seriesId,
                     version: currentVersion,
@@ -167,7 +174,7 @@ struct TVSeasonDetailPage: View {
 
     @ViewBuilder
     private var moreMenu: some View {
-        TVDetailVersionMenu(versions: versions, pick: picks.fileId, onPick: picks.pickVersion)
+        TVDetailVersionMenu(versions: versions, current: currentVersion, pick: picks.fileId, onPick: picks.pickVersion)
         if let episode = nextUpEpisode, resumePosition(episode) != nil {
             TVDetailMoreMenuRows.startOver { playEpisode(episode.contentId, true) }
         }

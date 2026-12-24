@@ -192,6 +192,14 @@ actor PlaybackSessionBridge {
     var emittedOrphanedSessionWarning = false
 
     var activeProtocolV3: SiloAttempt?
+    #if DEBUG
+    /// Stands in for Silo in tests: answers replans and takes the route
+    /// events, so neither reaches a server.
+    var debugReplanServer: (
+        replan: @MainActor @Sendable (PlaybackV3ReplanRequest) async throws -> PlaybackV3DecisionResponse,
+        event: @MainActor @Sendable (String) -> Void
+    )?
+    #endif
     /// Files of titles that left the direct path in this player: the file
     /// asked for, the one Silo chose, and any a later replan chose. A
     /// replacement session for one of them (a renewal after the server lost
@@ -214,6 +222,13 @@ actor PlaybackSessionBridge {
     // MARK: - Emby and Jellyfin sessions
 
     var embyPlayback: EmbyPlayback?
+    /// Where a Silo session's reports, replans and stops go. Tests give it a
+    /// stand-in server.
+    var playbackAPI = VividAPI.shared
+    /// The Silo sessions that have reported a position of their own. Any
+    /// other ends without one: Silo would save where it was asked to start,
+    /// or where a replan put it.
+    var positionedSiloSessions: Set<String> = []
     /// The plan of the Silo AirPlay receiver attempt, while one is live.
     var airPlayReceiverPlanId: String?
     #if os(iOS)

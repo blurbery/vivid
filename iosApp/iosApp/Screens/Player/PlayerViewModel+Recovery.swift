@@ -442,7 +442,7 @@ extension PlayerViewModel {
     /// zero-position request must wait until this player owns reporting.
     func recoveryReportPosition(_ position: Double) -> Double? {
         guard !suppressHandoffProgress else { return nil }
-        return progressIsEligible && position.isFinite ? max(0, position) : 0
+        return progressIsEligible(at: position) && position.isFinite ? max(0, position) : 0
     }
 
     /// The body of a same-route reload, run inside its task. Throws
@@ -842,7 +842,8 @@ extension PlayerViewModel {
                     qualityPreference: qualityPreference,
                     audioTrackIndex: audioIndex,
                     subtitleTrackIndex: subtitleIndex,
-                    outputRouteSnapshot: outputRouteSnapshot
+                    outputRouteSnapshot: outputRouteSnapshot,
+                    mayResend: self.resendAfterSuspension(generation: generation)
                 )
                 #if DEBUG
                 if resetSource != nil, answer == nil {
@@ -984,6 +985,49 @@ extension PlayerViewModel {
         return true
     }
 
+    /// Whether a replan sent now that gets no answer may be sent again, for
+    /// the bridge to ask if that happens. Only on Apple TV, and only when
+    /// Vivid was off screen for some of it.
+    ///
+    /// tvOS suspends Vivid when the Apple TV sleeps, so a request out then
+    /// times out hours later, and one made as it wakes can come before the
+    /// network does. Neither says anything about the stream or the server.
+    private func resendAfterSuspension(generation: UInt64) -> (@MainActor @Sendable () async throws -> Bool)? {
+        #if os(tvOS)
+        let startedAway = !isAppActive()
+        let entries = backgroundEntries
+        return { [weak self] in
+            guard let self else { throw CancellationError() }
+            guard startedAway || self.backgroundEntries != entries || !self.isAppActive() else { return false }
+            try await self.waitUntilActiveAndOnline(generation: generation)
+            return true
+        }
+        #else
+        return nil
+        #endif
+    }
+
+    #if os(tvOS)
+    /// Returns with Vivid active and the device on a network, or once Vivid
+    /// has been active without one for `directStreamReopenNetworkWaitSeconds`.
+    /// Going back to sleep starts that count again.
+    private func waitUntilActiveAndOnline(generation: UInt64) async throws {
+        var giveUpAt: TimeInterval?
+        while true {
+            try requireCurrentStreamLoad(generation)
+            if isAppActive() {
+                if directStreamNetworkIsAvailable() { return }
+                let now = ProcessInfo.processInfo.systemUptime
+                if let giveUpAt, now >= giveUpAt { return }
+                giveUpAt = giveUpAt ?? now + Self.directStreamReopenNetworkWaitSeconds
+            } else {
+                giveUpAt = nil
+            }
+            try await Task.sleep(nanoseconds: 250_000_000)
+        }
+    }
+    #endif
+
     func canKeepPickerStream(_ refusal: PlaybackSessionBridge.RefusedPickerChange,
                              epoch: VividPlaybackController.LoadEpoch,
                              state: PlaybackState, failure: PlaybackErrorInfo?) -> Bool {
@@ -996,9 +1040,9 @@ extension PlayerViewModel {
         case .playing, .paused, .seeking, .loading: break
         }
         return activePlaybackSessionId == refusal.sessionID && plan.plan.sessionId == refusal.sessionID &&
-            plan.plan.effectiveMediaFileId == refusal.limit.fileId &&
+            (refusal.limit.map { plan.plan.effectiveMediaFileId == $0.fileId } ?? true) &&
             plan.playbackAttemptId == refusal.stamp.playback && plan.planAttemptId == refusal.stamp.plan &&
-            plan.planAttemptKey == refusal.stamp.key && refusal.limit.allows(contentId: detail.contentId, version: version) &&
+            plan.planAttemptKey == refusal.stamp.key && refusal.limit?.allows(contentId: detail.contentId, version: version) != false &&
             activeVividLoadEpoch == epoch && startedVividLoadEpoch == epoch &&
             vividPlaybackController.activeLoadEpoch == epoch && error == nil &&
             !hasReachedEndOfFile && pendingUnexpectedEndEpoch == nil

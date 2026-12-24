@@ -147,9 +147,15 @@ extension PlaybackSessionBridge {
     /// can recover a failure here (the server reclaims idle sessions itself),
     /// but a lingering session holds one of the viewer's slots, so it's
     /// logged.
-    func retireAbandonedSession(_ abandonedSessionId: String, reason: String) async {
+    ///
+    /// Silo counts a session as being where it was asked to start, and saves
+    /// that when it stops. So one that never reported a position ends without
+    /// one, and so does one told to with `withoutPosition`.
+    func retireAbandonedSession(_ abandonedSessionId: String, reason: String, withoutPosition: Bool = false) async {
+        let hasPosition = positionedSiloSessions.remove(abandonedSessionId) != nil
         do {
-            try await VividAPI.shared.stopPlayback(sessionId: abandonedSessionId)
+            try await playbackAPI.stopPlayback(
+                sessionId: abandonedSessionId, withoutPosition: withoutPosition || !hasPosition)
         } catch {
             logger.error(
                 "abandoned-session stop failed for \(abandonedSessionId, privacy: .public) (\(reason, privacy: .public)); server-side session may linger until idle timeout: \(MediaLogRedactor.sanitize(error), privacy: .public)"

@@ -13,7 +13,7 @@ enum Route: Hashable {
     case libraryCollection(libraryId: Int, collectionId: String, title: String?, kind: LibraryCollectionKind?)
     case itemDetail(contentId: String, tvSeed: TVItemDetailRouteSeed? = nil)
     case personDetail(personId: Int)
-    case player(contentId: String, startFromBeginning: Bool, resumePosition: Double?, prefersLastUsedVersion: Bool = false)
+    case player(contentId: String, startFromBeginning: Bool, resumePosition: Double?, prefersLastUsedVersion: Bool = false, edition: String? = nil)
     case playerWithFile(contentId: String, fileId: Int, audioTrackIndex: Int?, subtitleTrackIndex: Int?, startFromBeginning: Bool, resumePosition: Double?)
     case settings
     case serverList

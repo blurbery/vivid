@@ -14,6 +14,8 @@ struct TVMovieDetailPage: View {
     /// Plays the item, from the beginning when true.
     let play: (Bool) -> Void
     let pickVersion: (Int?) -> Void
+    /// Takes the ID of the edition chosen.
+    let pickEdition: (String) -> Void
     let pickAudio: (Int?) -> Void
     let pickSubtitle: (Int?) -> Void
     let selectEpisode: (String) -> Void
@@ -50,12 +52,7 @@ struct TVMovieDetailPage: View {
     private var versions: [FileVersion] { detail.versions ?? [] }
 
     private var currentVersion: FileVersion? {
-        DetailVersionSelection.displayVersion(
-            versions: versions,
-            selectedFileId: viewModel.preferredVersionFileId,
-            lastFileId: detail.userData?.resumeFileId,
-            preferredQualityId: PlayerSettings.shared.preferredQuality
-        )
+        TVDetailPlaybackRules.effectiveVersion(of: detail, filePick: viewModel.preferredVersionFileId)
     }
 
     /// The shown version's runtime when the title's cuts differ in length.
@@ -85,9 +82,13 @@ struct TVMovieDetailPage: View {
     }
 
     /// The saved position behind Play's title, its progress label and
-    /// whether it offers Start Over. Play itself resumes from
-    /// `TVDetailPlaybackRules.resumePosition`.
+    /// whether it offers Start Over, when it belongs to the cut shown. Play
+    /// itself resumes from `TVDetailPlaybackRules.resumePosition`.
     private var resumePosition: Double? {
+        guard !TVDetailPlaybackRules.startsOver(
+            currentVersion, contentId: detail.contentId, seriesId: detail.type == "episode" ? detail.seriesId : nil,
+            versions: versions, userData: detail.userData
+        ) else { return nil }
         guard let position = detail.userData?.positionSeconds, position > 30 else { return nil }
         if let duration = detail.userData?.durationSeconds, duration > 0, position >= duration - 5 { return nil }
         return position
@@ -108,6 +109,7 @@ struct TVMovieDetailPage: View {
     private var actionRow: some View {
         TVDetailActionRow(
             play: playAction,
+            edition: TVDetailEditionInputs(versions: versions, current: currentVersion, onChoose: pickEdition),
             selectors: selectorInputs,
             inWatchlist: viewModel.inWatchlist,
             onToggleWatchlist: actions.toggleWatchlist,
@@ -121,7 +123,8 @@ struct TVMovieDetailPage: View {
 
     @ViewBuilder
     private var moreMenu: some View {
-        TVDetailVersionMenu(versions: versions, pick: viewModel.preferredVersionFileId, onPick: pickVersion)
+        TVDetailVersionMenu(versions: versions, current: currentVersion, pick: viewModel.preferredVersionFileId,
+                            onPick: pickVersion)
         if resumePosition != nil {
             TVDetailMoreMenuRows.startOver { play(true) }
         }

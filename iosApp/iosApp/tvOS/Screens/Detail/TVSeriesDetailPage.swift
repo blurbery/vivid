@@ -72,20 +72,21 @@ struct TVSeriesDetailPage: View {
     private struct PlaybackInputs {
         /// The Play target's playback detail, if loaded or cached.
         let matching: ItemDetail?
+        /// The detail `versions` came from, for choosing an edition.
+        let listed: ItemDetail?
         let versions: [FileVersion]
         let current: FileVersion?
     }
 
     private var playbackInputs: PlaybackInputs {
         let matching = matchingDetail
-        let versions = Self.versions(matching: matching, target: playTarget)
-        let current = DetailVersionSelection.displayVersion(
-            versions: versions,
-            selectedFileId: picks.fileId,
-            lastFileId: matching?.userData?.resumeFileId,
-            preferredQualityId: PlayerSettings.shared.preferredQuality
-        )
-        return PlaybackInputs(matching: matching, versions: versions, current: current)
+        let listed = Self.listedDetail(matching: matching, target: playTarget)
+        let versions = listed?.versions ?? []
+        let current = EditionMemory.shared.state(
+            contentId: playTarget?.contentId ?? "", seriesId: detail.contentId,
+            versions: versions, userData: matching?.userData ?? listed?.userData
+        ).version(picked: picks.fileId, preferredQualityId: PlayerSettings.shared.preferredQuality)
+        return PlaybackInputs(matching: matching, listed: listed, versions: versions, current: current)
     }
 
     private var matchingDetail: ItemDetail? {
@@ -94,16 +95,20 @@ struct TVSeriesDetailPage: View {
         return ResponseCache.shared.get(CacheKey.itemDetail(playTarget.contentId))
     }
 
-    private static func versions(matching: ItemDetail?, target: EpisodeListItem?) -> [FileVersion] {
-        if let versions = matching?.versions, !versions.isEmpty { return versions }
-        if let target, let watch: WatchDetail = ResponseCache.shared.get(CacheKey.itemWatchDetail(target.contentId)) {
-            return watch.versions
-        }
-        return []
+    private static func listedDetail(matching: ItemDetail?, target: EpisodeListItem?) -> ItemDetail? {
+        if let matching, matching.versions?.isEmpty == false { return matching }
+        return target.flatMap { TVDetailPlaybackRules.cachedWatchEpisode($0.contentId) }
     }
 
+    /// The position Play resumes `episode` from, when it belongs to the cut
+    /// shown.
     private func resumePosition(_ episode: EpisodeListItem) -> Double? {
-        TVDetailPlaybackRules.resumePosition(episode.userData?.positionSeconds, duration: episode.userData?.durationSeconds)
+        let inputs = playbackInputs
+        guard episode.contentId != playTarget?.contentId || !TVDetailPlaybackRules.startsOver(
+            inputs.current, contentId: episode.contentId, seriesId: detail.contentId, versions: inputs.versions,
+            userData: episode.userData ?? inputs.matching?.userData
+        ) else { return nil }
+        return TVDetailPlaybackRules.resumePosition(episode.userData?.positionSeconds, duration: episode.userData?.durationSeconds)
     }
 
     private var playAction: TVDetailPlayAction {
@@ -180,6 +185,8 @@ struct TVSeriesDetailPage: View {
         } actions: {
             TVDetailActionRow(
                 play: playAction,
+                edition: TVDetailEditionInputs(versions: playback.versions, current: playback.current,
+                                               onChoose: { picks.pickEdition($0, playback.listed) }),
                 selectors: TVDetailSelectorInputs(
                     seriesID: detail.contentId,
                     version: playback.current,
@@ -202,7 +209,8 @@ struct TVSeriesDetailPage: View {
 
     @ViewBuilder
     private func moreMenu(_ playback: PlaybackInputs) -> some View {
-        TVDetailVersionMenu(versions: playback.versions, pick: picks.fileId, onPick: picks.pickVersion)
+        TVDetailVersionMenu(versions: playback.versions, current: playback.current, pick: picks.fileId,
+                            onPick: picks.pickVersion)
         if let target = playTarget, resumePosition(target) != nil {
             TVDetailMoreMenuRows.startOver { playEpisode(target.contentId, true) }
         }

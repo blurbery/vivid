@@ -48,6 +48,9 @@ struct PlaybackQueueEntry: Identifiable, Equatable, Sendable {
     var subtitleChoice: LucidSubtitleInventory.Choice? = nil
     var downloadedSubtitle: QueuedOpenSubtitle? = nil
     var editionName: String? = nil
+    /// The cut the page showed, for a title with more than one, so the entry
+    /// keeps it when no file is pinned.
+    var edition: String? = nil
 
     var displayTitle: String {
         guard let seasonNumber, let episodeNumber else { return title }
@@ -179,6 +182,7 @@ final class PlaybackQueue {
               reserve(entry.id) else { return }
         router.presentPlayer(contentId: entry.contentId, queueEntryID: entry.id, fileId: entry.preferredFileId,
                              audioTrackIndex: entry.audioTrackIndex, subtitleTrackIndex: entry.subtitleTrackIndex,
+                             edition: entry.edition,
                              viewerStart: viewerStart ?? VividPlaybackHold.shared.viewerStamp())
         presenter = router
         presentationID = router.presentedPlayer?.id

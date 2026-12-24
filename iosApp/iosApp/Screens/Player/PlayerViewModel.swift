@@ -765,6 +765,25 @@ class PlayerViewModel {
     /// the player off it.
     @ObservationIgnored var resetRebuildSeek: ResetRebuildSeek?
     @ObservationIgnored var resetRouteCheckPending = false
+    #if os(tvOS)
+    /// The output changed and hasn't been compared yet: Vivid wasn't on
+    /// screen (the Apple TV going to sleep), there was no output or network,
+    /// or a load or replan was busy. Stays set until an output that exists
+    /// has been compared.
+    @ObservationIgnored var outputRouteCheckPending = false
+    /// Waits for a network to compare the output with.
+    @ObservationIgnored var outputRouteNetworkTask: Task<Void, Never>?
+    /// How many times Vivid has gone to the background, so a request can
+    /// tell that it did while the request was out.
+    @ObservationIgnored var backgroundEntries: UInt = 0
+    @ObservationIgnored var isAppActive: @MainActor () -> Bool = {
+        UIApplication.shared.applicationState == .active
+    }
+    #endif
+    /// Reads the output now. Tests stand in for it.
+    @ObservationIgnored var readOutputSnapshot: @MainActor () -> ApplePlaybackV3CapabilitySnapshot = {
+        ApplePlaybackV3Capabilities.snapshot()
+    }
     @ObservationIgnored var mediaServicesResetSessionID = 0
     /// Whether the device has a network path, read while a reopen waits.
     @ObservationIgnored var directStreamNetworkIsAvailable: @MainActor () -> Bool = {
@@ -844,7 +863,26 @@ class PlayerViewModel {
     /// Auto's inputs for the current item, applied once the engine lists its
     /// embedded tracks and cleared when the next load starts.
     var prefsForCurrentItem: PrefsSnapshot?
-    var seriesProfileID: String?
+    var seriesProfileID: String? {
+        didSet { editionOwner = editionMemory.owner(seriesProfileID) }
+    }
+    /// The saved profile a start is for. Tests replace it.
+    @ObservationIgnored var viewingProfile: @MainActor () -> String? = { TVSavedAccountStore.shared.activeID }
+    /// The cuts `seriesProfileID` picked. Tests replace it.
+    @ObservationIgnored var editionMemory = EditionMemory.shared
+    /// The cut playing, for a title with more than one. Nil without a saved
+    /// profile to keep its place for.
+    @ObservationIgnored var editionPlay: EditionMemory.Play?
+    @ObservationIgnored var editionOwner: EditionMemory.Owner?
+    /// How many seconds of this cut have been watched in this viewing.
+    @ObservationIgnored var cutWatched: Double = 0
+    /// The saved position belonged to another cut when this viewing began.
+    /// Only a position that would replace it is reported, from start to end:
+    /// see `mayReplaceSavedPlace(at:)`.
+    @ObservationIgnored var holdsOtherCutPlace = false
+    /// Whether a viewing that began that way has come far enough to be the
+    /// version last streamed.
+    @ObservationIgnored var heldCutHasPlayed = false
     /// The saved series subtitle choice read when the current item started.
     var seriesSubtitlePrefsForCurrentItem: PrefsSnapshot?
     struct PrefsSnapshot: Codable {
@@ -916,10 +954,17 @@ class PlayerViewModel {
     /// Beginning start of zero.
     @ObservationIgnored var hasStartedPlayback = false
     var completedPlaybackContentId: String?
-    /// A cinema intro is never eligible: nothing about it is reported.
-    var progressIsEligible: Bool {
-        !suppressHandoffProgress && !isPlayingCinemaIntro && (hasStartedPlayback || completedPlaybackContentId != nil)
+    var progressIsEligible: Bool { progressIsEligible(at: currentTime) }
+    /// Whether `position` may be reported. A cinema intro is never eligible:
+    /// nothing about it is reported. Nor is a position that would only cost
+    /// another cut its saved one.
+    func progressIsEligible(at position: Double) -> Bool {
+        !suppressHandoffProgress && !isPlayingCinemaIntro
+            && ((hasStartedPlayback && mayReplaceSavedPlace(at: position)) || completedPlaybackContentId != nil)
     }
+    /// The longest length known of the title as the player closed, for the
+    /// last word on whether its position may be reported.
+    @ObservationIgnored var closingDuration: Double?
     var lastLoadRequest: LoadRequest?
     static let nextUpCountdownDefaultSeconds = 10
     static let nextUpHUDCountdownThresholdSeconds: Double = 100
@@ -1113,7 +1158,12 @@ class PlayerViewModel {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            Task { @MainActor [weak self] in self?.systemCaptionSettingsDidChange() }
+            Task { @MainActor [weak self] in
+                self?.systemCaptionSettingsDidChange()
+                #if os(tvOS)
+                self?.checkDeferredOutputRoute()
+                #endif
+            }
         }
         #endif
         outputRouteObserverToken = center.addObserver(
@@ -1130,6 +1180,9 @@ class PlayerViewModel {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
+                #if os(tvOS)
+                self?.backgroundEntries &+= 1
+                #endif
                 self?.flushPlaybackProgressNow(reason: "foreground_exit")
             }
         }
@@ -1165,6 +1218,13 @@ class PlayerViewModel {
 
     /// Asks Silo for a new plan when the audio output the session was planned
     /// for has really changed (not just a notification for the same output).
+    ///
+    /// An Apple TV going to sleep loses its output just after Vivid goes to
+    /// the background, and tvOS suspends Vivid before Silo can answer. So on
+    /// Apple TV an output is compared only while Vivid can act on it
+    /// (`isReadyToCompareOutput`), and having none at all isn't a new one.
+    /// Until then the check stays pending. iPhone and iPad play in the
+    /// background, so nothing is put off there.
     func replanForOutputRouteIfNeeded() {
         if resetRebuildInFlight || (mediaServicesRebuildPending && activePreparedProtocolV3 != nil) {
             // Keep the sender's epoch, the dismissed PiP surface and the end
@@ -1172,8 +1232,16 @@ class PlayerViewModel {
             resetRouteCheckPending = true
             return
         }
+        #if os(tvOS)
+        outputRouteCheckPending = true
+        guard isReadyToCompareOutput() else { return }
+        #endif
         guard let activeProtocolV3 = activePreparedProtocolV3, !isDisposed, !isLoading else { return }
-        let observedSnapshot = ApplePlaybackV3Capabilities.snapshot()
+        let observedSnapshot = readOutputSnapshot()
+        #if os(tvOS)
+        guard observedSnapshot.context.output.sinkType != nil else { return }
+        outputRouteCheckPending = false
+        #endif
         guard PlaybackSessionBridge.isMaterialOutputRouteChange(
             activeOutputContextId: activeProtocolV3.outputContextId,
             observedOutputContextId: observedSnapshot.outputContextId
@@ -1190,14 +1258,57 @@ class PlayerViewModel {
         )
     }
 
-    func checkOutputRouteAfterReset() {
+    /// Compares the output now if a change was put off, by a media services
+    /// reset or because Apple TV couldn't act on it, and nothing still holds
+    /// it up. On Apple TV a title that has just ended needs no plan for a new
+    /// output; what plays next is planned for it.
+    func checkDeferredOutputRoute(titleEnded: Bool = false) {
         guard protocolV3ReplanTask == nil, !freshLoadOwnsFailureHandling else { return }
         resetRebuildInFlight = false
-        guard resetRouteCheckPending, !mediaServicesRebuildPending, !isLoading else { return }
-        defer { resetRouteCheckPending = false }
-        guard !isDisposed, !handoffRetired, !hasReachedEndOfFile, error == nil else { return }
+        var checkIsPending = resetRouteCheckPending
+        #if os(tvOS)
+        checkIsPending = checkIsPending || (outputRouteCheckPending && !titleEnded)
+        #endif
+        guard checkIsPending, !mediaServicesRebuildPending, !isLoading else { return }
+        #if os(tvOS)
+        guard isReadyToCompareOutput() else { return }
+        #endif
+        guard !isDisposed, !handoffRetired, !hasReachedEndOfFile, error == nil else {
+            resetRouteCheckPending = false
+            return
+        }
         audioOutputRouteDidChange()
+        #if os(tvOS)
+        // There was no output to compare yet. The replan for one that comes
+        // still has to know it follows a reset.
+        if outputRouteCheckPending { return }
+        #endif
+        resetRouteCheckPending = false
     }
+
+    #if os(tvOS)
+    /// Whether Vivid could ask Silo for a new plan now: active, with nothing
+    /// else loading, and on a network. Without a network the old stream
+    /// plays on, and the output is compared when one is back.
+    private func isReadyToCompareOutput() -> Bool {
+        guard !isDisposed, activePreparedProtocolV3 != nil, isAppActive(), !isLoading,
+              protocolV3ReplanTask == nil, !freshLoadOwnsFailureHandling else { return false }
+        if directStreamNetworkIsAvailable() { return true }
+        guard outputRouteNetworkTask == nil else { return false }
+        outputRouteNetworkTask = Task { @MainActor [weak self] in
+            // Asleep again: coming back to the screen compares the output.
+            // So does the end of the next load, if this one has gone.
+            while !Task.isCancelled, let self, !self.isDisposed, self.activePreparedProtocolV3 != nil, self.isAppActive(),
+                  !self.directStreamNetworkIsAvailable() {
+                try? await Task.sleep(nanoseconds: 250_000_000)
+            }
+            guard !Task.isCancelled, let self else { return }
+            self.outputRouteNetworkTask = nil
+            self.checkDeferredOutputRoute()
+        }
+        return false
+    }
+    #endif
 
     private func removeSystemObservers() {
         let center = NotificationCenter.default
@@ -1236,6 +1347,10 @@ class PlayerViewModel {
         shuffleQueue = nil
         cinemaIntroLookupTask?.cancel()
         cinemaIntroLookupTask = nil
+        #if os(tvOS)
+        outputRouteNetworkTask?.cancel()
+        outputRouteNetworkTask = nil
+        #endif
         #if os(iOS) || os(tvOS)
         AppHealthMonitor.playerClosed()
         #endif
@@ -1268,6 +1383,11 @@ class PlayerViewModel {
         DeviceHandoff.shared.closed(self)
         recordCurrentPlaybackMutation(markedCompleted: completedPlaybackContentId != nil, pendingSender: pendingSender)
         #if os(tvOS)
+        // The page shows this position before the server has it. Without its
+        // cut, a page still naming the last file would take it for that one's.
+        if progressIsEligible, let editionPlay, let position = playedPositions[editionPlay.contentId] {
+            editionMemory.notePlace(position, for: editionPlay)
+        }
         ItemDetailCache.shared.playbackDidClose(
             positions: playedPositions.filter { completedContentIdsNeedingDetailAdvance[$0.key] == nil })
         #endif
@@ -1294,6 +1414,8 @@ class PlayerViewModel {
         #endif
         activePlaybackSessionId = nil
         staleSessionRecoverySessionId = nil
+        // The final report below asks for it.
+        closingDuration = longestDuration
         currentWatchDetail = nil
         currentSelectedVersion = nil
         bufferedAheadSeconds = 0
@@ -1375,13 +1497,15 @@ class PlayerViewModel {
         // The real position is reported. Watched state is sent separately
         // after progress and Stop, with the same rule as offline playback.
         let finalPosition = senderPosition ?? completionProgressPositionForCurrentItem()
-        let finalProgressEligible = progressIsEligible || (pendingDecision != nil && hasStartedPlayback)
+        let finalProgressEligible = progressIsEligible(at: finalPosition)
+            || (pendingDecision != nil && hasStartedPlayback && mayReplaceSavedPlace(at: finalPosition))
         let finalCompletedContentId = completedPlaybackContentId
         let playbackMutationContentIds = contentIdsNeedingDetailRefresh
         let completions = completedContentIdsNeedingDetailAdvance
         #if os(iOS) || os(tvOS)
         let refreshHome = refreshHomeAfterPlaybackWrite
         #endif
+        let finalPlay = editionPlay
         let scrubPreviewShutdown = disposeVividPlayback()
 
         cleanupCompletionTask = Task {
@@ -1405,6 +1529,9 @@ class PlayerViewModel {
                     eligible: finalProgressEligible,
                     completedContentId: finalCompletedContentId
                 )
+                if progressResult == .success, let finalPlay {
+                    editionMemory.notePlace(finalPosition, for: finalPlay, isFinished: finalCompletedContentId != nil)
+                }
                 #if os(iOS) || os(tvOS)
                 if progressResult == .success {
                     refreshHome?()
@@ -1424,6 +1551,11 @@ class PlayerViewModel {
                     completedContentId: finalCompletedContentId,
                     finalProgressAlreadyReported: progressResult == .success
                 )
+                // The final report can be lost and Stop still arrive, with
+                // the same position.
+                if progressResult != .success, finalProgressEligible, stopProgressResult == .success, let finalPlay {
+                    editionMemory.notePlace(finalPosition, for: finalPlay, isFinished: finalCompletedContentId != nil)
+                }
                 #if os(iOS) || os(tvOS)
                 if progressResult != .success {
                     refreshHome?()

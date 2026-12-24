@@ -9,6 +9,8 @@ struct MobilePlayRequest: Equatable {
     let audioTrackIndex: Int?
     let startFromBeginning: Bool
     let resumePosition: Double?
+    /// The cut the page shows, for a title with more than one.
+    var edition: String? = nil
 }
 
 /// A downloaded copy the viewer can play instead of streaming.
@@ -29,6 +31,13 @@ final class MobileDetailSession {
     let model: ItemDetailViewModel
     /// The downloaded copies Play can use. Tests replace them.
     @ObservationIgnored var copies = DownloadedCopies.live
+    /// The cuts picked before. Tests replace it.
+    @ObservationIgnored var editionMemory = EditionMemory.shared
+    /// The cut the viewer picked on this page. It's kept in `editionMemory`
+    /// too, which every other page reads. This one is for what that can't
+    /// say: that it was picked here, so the page doesn't move off it for a
+    /// download, and the pick itself when there's no saved profile to keep it.
+    private var pickedEdition: String?
     // A series may still be fetching its seasons before episode loading begins.
     private var pageLoad: UUID?
     var waitingForEpisodes: Bool { pageLoad != nil || model.isLoadingEpisodes }
@@ -109,6 +118,7 @@ final class MobileDetailSession {
 
         if loadedContentId != contentId {
             loadedContentId = contentId
+            pickedEdition = nil
             continuation = nil
             hasMovedOn = false
             seriesStart = nil
@@ -220,26 +230,118 @@ final class MobileDetailSession {
     // MARK: Versions and audio
 
     func effectiveMovieVersion(_ detail: ItemDetail) -> FileVersion? {
-        DetailVersionSelection.displayVersion(
-            versions: detail.versions ?? [],
-            selectedFileId: movieVersionId,
-            lastFileId: detail.userData?.resumeFileId,
-            preferredQualityId: PlayerSettings.shared.preferredQuality
-        )
+        editions(of: detail)
+            .version(picked: movieVersionId, preferredQualityId: PlayerSettings.shared.preferredQuality)
     }
 
     var effectiveNextUpVersion: FileVersion? {
         guard let nextUpDetail else { return nil }
-        return DetailVersionSelection.displayVersion(
-            versions: nextUpDetail.versions,
-            selectedFileId: nextUpVersionId,
-            lastFileId: nextUpDetail.userData?.resumeFileId,
-            preferredQualityId: PlayerSettings.shared.preferredQuality
-        )
+        return editions(of: nextUpDetail)
+            .version(picked: nextUpVersionId, preferredQualityId: PlayerSettings.shared.preferredQuality)
+    }
+
+    /// The title's cuts, opening on the one to show.
+    private func editions(of detail: ItemDetail) -> EditionState {
+        opening(editionMemory.state(of: detail), contentId: detail.contentId)
+    }
+
+    private func editions(of detail: WatchDetail) -> EditionState {
+        opening(editionMemory.state(of: detail), contentId: detail.contentId)
+    }
+
+    /// With the server away the page opens on a cut that has a copy on the
+    /// device, keeping the usual one if that does. One picked here stays.
+    private func opening(_ state: EditionState, contentId: String) -> EditionState {
+        var state = state
+        if let pickedEdition, !editionMemory.keepsPicks, state.editions.contains(where: { $0.id == pickedEdition }) {
+            state.opening = pickedEdition
+        }
+        let isPickedHere = pickedEdition != nil && state.opening == pickedEdition
+        guard !state.editions.isEmpty, !isPickedHere, !copies.isServerReachable() else { return state }
+        let order = state.editions.filter { $0.id == state.opening } + state.editions
+        let held = order.first { edition in
+            edition.versions.first.map {
+                copies.copy(of: contentId, wanted: WantedVersion(fileId: $0.fileId, versions: state.versions)) != nil
+            } == true
+        }
+        if let held { state.opening = held.id }
+        return state
+    }
+
+    /// Where the shown cut resumes. The server's position counts unless it's
+    /// known to be another cut's. A download of this cut watched since, which
+    /// the server hasn't heard of, has its own place: that counts on its own
+    /// unless the server's is known to be this cut's too, and then the
+    /// further one does.
+    private func resumePosition(in state: EditionState, contentId: String, fileId: Int?,
+                                userData: LeafItemUserData?) -> Double? {
+        let server = state.holdsPosition(fileId) ? Self.displayResumePosition(userData) : nil
+        guard let shown = state.edition(of: fileId), copies.hasUnsentPosition(contentId),
+              let saved = copies.savedProgress(contentId),
+              editionMemory.edition(at: saved.position, contentId: contentId) == shown,
+              let unsent = LeafItemUserData.resumePosition(saved.position, duration: saved.duration) else { return server }
+        return state.positionEdition == shown ? max(unsent, server ?? 0) : unsent
+    }
+
+    /// The page's position for a downloaded copy, which `titlePageResumePosition`
+    /// weighs against the viewing the server hasn't heard of. `resume` can be
+    /// that viewing already, before it's known to be of this copy.
+    private func copyPosition(resume: Double?, in state: EditionState, fileId: Int?,
+                              userData: LeafItemUserData?) -> Double? {
+        guard let resume, state.holdsPosition(fileId),
+              let server = Self.displayResumePosition(userData) else { return resume }
+        return min(server, resume)
+    }
+
+    /// Where Play on a movie or episode page resumes, for the cut shown.
+    func resumePosition(_ detail: ItemDetail) -> Double? {
+        resumePosition(in: editions(of: detail), contentId: detail.contentId,
+                       fileId: effectiveMovieVersion(detail)?.fileId, userData: detail.userData)
+    }
+
+    /// The same for the episode on a series or season page's Play. The
+    /// episode list's progress is newer than the episode's own details.
+    func resumePosition(_ episode: EpisodeListItem?) -> Double? {
+        guard let episode else { return nil }
+        guard let nextUpDetail, nextUpDetail.contentId == episode.contentId else {
+            return Self.displayResumePosition(episode.userData)
+        }
+        let state = editionMemory.state(contentId: episode.contentId, seriesId: nextUpDetail.seriesId,
+                                        versions: nextUpDetail.versions,
+                                        userData: episode.userData ?? nextUpDetail.userData)
+        return resumePosition(in: state, contentId: episode.contentId, fileId: effectiveNextUpVersion?.fileId,
+                              userData: episode.userData)
+    }
+
+    /// The version Download Options starts on: the one picked, else, for a
+    /// title with more than one cut, the one the page shows, so the copy is
+    /// of the cut Play offers.
+    func downloadVersionId(_ detail: ItemDetail) -> Int? {
+        if let movieVersionId { return movieVersionId }
+        return editionMemory.state(of: detail).editions.isEmpty ? nil : effectiveMovieVersion(detail)?.fileId
+    }
+
+    private func pick(_ fileId: Int?, contentId: String, seriesId: String?, in state: EditionState) {
+        if let edition = state.edition(of: fileId) { pickedEdition = edition }
+        editionMemory.pick(fileId, contentId: contentId, seriesId: seriesId, in: state)
+    }
+
+    private func pickMovieFile(_ fileId: Int?, detail: ItemDetail) {
+        pick(fileId, contentId: detail.contentId, seriesId: detail.type == "episode" ? detail.seriesId : nil,
+             in: editionMemory.state(of: detail))
+    }
+
+    /// Picks a cut, and leaves the file in it to Auto. A file of that cut
+    /// only says which one it is.
+    func chooseMovieEdition(_ edition: String, detail: ItemDetail) {
+        guard let file = editionMemory.state(of: detail).file(of: edition) else { return }
+        pickMovieFile(file, detail: detail)
+        chooseMovieVersion(nil, detail: detail)
     }
 
     func chooseMovieVersion(_ fileId: Int?, detail: ItemDetail) {
         movieVersionId = fileId
+        pickMovieFile(fileId, detail: detail)
         let version = effectiveMovieVersion(detail)
         movieAudioIndex = DetailVersionSelection.audioIndex(
             movieAudioIndex, fileID: movieAudioFileID, versions: detail.versions, switchingTo: version
@@ -252,8 +354,22 @@ final class MobileDetailSession {
         movieAudioIndex = Self.checkedAudioIndex(index, in: effectiveMovieVersion(detail))
     }
 
+    private func pickNextUpFile(_ fileId: Int?) {
+        guard let nextUpDetail else { return }
+        pick(fileId, contentId: nextUpDetail.contentId, seriesId: nextUpDetail.seriesId,
+             in: editionMemory.state(of: nextUpDetail))
+    }
+
+    /// The same as `chooseMovieEdition`, for the whole series.
+    func chooseNextUpEdition(_ edition: String) {
+        guard let nextUpDetail, let file = editionMemory.state(of: nextUpDetail).file(of: edition) else { return }
+        pickNextUpFile(file)
+        chooseNextUpVersion(nil)
+    }
+
     func chooseNextUpVersion(_ fileId: Int?) {
         nextUpVersionId = fileId
+        pickNextUpFile(fileId)
         let version = effectiveNextUpVersion
         nextUpAudioIndex = DetailVersionSelection.audioIndex(
             nextUpAudioIndex, fileID: nextUpAudioFileID, versions: nextUpDetail?.versions, switchingTo: version
@@ -458,7 +574,9 @@ final class MobileDetailSession {
         let isSeries = detail.type == "series"
         let pick: QueueEditionSelection?
         let version: FileVersion?
+        var versions = nextUpDetail?.versions ?? []
         if detail.type == "episode", episode.contentId == detail.contentId {
+            versions = detail.versions ?? []
             version = effectiveMovieVersion(detail)
             pick = movieSelection(detail)
         } else if isSeries || detail.type == "season" {
@@ -483,7 +601,9 @@ final class MobileDetailSession {
             seasonNumber: episode.seasonNumber, episodeNumber: episode.episodeNumber,
             preferredFileId: fileId, audioTrackIndex: pick?.audio,
             subtitleChoice: choice, downloadedSubtitle: download,
-            editionName: fileId == nil ? nil : version.map { PlaybackEditions.displayLabel(for: $0) }
+            editionName: fileId == nil ? PlaybackEditions.name(ofFile: version?.fileId, in: versions)
+                : version.map { PlaybackEditions.displayLabel(for: $0) },
+            edition: PlaybackEditions.editionId(of: version, in: versions)
         )
     }
 
@@ -491,16 +611,36 @@ final class MobileDetailSession {
 
     func playMovie(contentId: String, detail: ItemDetail, fromBeginning: Bool, router: AppRouter) {
         let pick = movieSelection(detail)
+        let shown = effectiveMovieVersion(detail)
+        let resume = resumePosition(detail)
+        let startsOver = keepPlaceOfAnotherCut(detail.userData, shownResume: resume, contentId: contentId,
+                                               in: editionMemory.state(of: detail))
         play(
             MobilePlayRequest(
                 contentId: contentId,
                 fileId: pick.fileID,
                 audioTrackIndex: pick.audio,
-                startFromBeginning: fromBeginning,
-                resumePosition: fromBeginning ? nil : Self.playerResumePosition(detail.userData)
+                startFromBeginning: fromBeginning || startsOver,
+                resumePosition: fromBeginning ? nil : resume,
+                edition: PlaybackEditions.editionId(of: shown, in: detail.versions ?? [])
             ),
+            copyPosition: fromBeginning ? nil : copyPosition(
+                resume: resume, in: editionMemory.state(of: detail), fileId: shown?.fileId, userData: detail.userData
+            ),
+            wanted: shown.map { WantedVersion(fileId: $0.fileId, versions: detail.versions ?? []) },
             router: router
         )
+    }
+
+    /// Whether Play starts the shown cut at its beginning because the saved
+    /// position is another's. That cut is noted first, so it still has its
+    /// place if this one is only looked at, from a download too.
+    private func keepPlaceOfAnotherCut(_ userData: LeafItemUserData?, shownResume: Double?, contentId: String,
+                                       in state: EditionState) -> Bool {
+        guard shownResume == nil, let holder = state.positionEdition,
+              let position = Self.playerResumePosition(userData) else { return false }
+        editionMemory.keep(.init(edition: holder, position: position), contentId: contentId)
+        return true
     }
 
     /// Plays an episode from a series or season page. Only the episode whose
@@ -513,27 +653,58 @@ final class MobileDetailSession {
     ) {
         let live = model.episodes.first { $0.contentId == episodeId }
         let pick = episodeSelection(live, isSeries: isSeries)
+        let detail = pick == nil ? nil : nextUpDetail
+        let shown = detail == nil ? nil : effectiveNextUpVersion
+        let resume = resumePosition(live)
+        let state = detail.map {
+            editionMemory.state(contentId: episodeId, seriesId: $0.seriesId, versions: $0.versions, userData: live?.userData)
+        }
+        let startsOver = state.map {
+            keepPlaceOfAnotherCut(live?.userData, shownResume: resume, contentId: episodeId, in: $0)
+        } == true
         play(
             MobilePlayRequest(
                 contentId: episodeId,
                 fileId: pick?.fileID,
                 audioTrackIndex: pick?.audio,
-                startFromBeginning: fromBeginning,
-                resumePosition: fromBeginning ? nil : Self.playerResumePosition(live?.userData)
+                startFromBeginning: fromBeginning || startsOver,
+                resumePosition: fromBeginning ? nil : resume,
+                edition: PlaybackEditions.editionId(of: shown, in: detail?.versions ?? [])
             ),
+            copyPosition: fromBeginning ? nil : state.map {
+                copyPosition(resume: resume, in: $0, fileId: shown?.fileId, userData: live?.userData)
+            } ?? resume,
+            wanted: shown.map { WantedVersion(fileId: $0.fileId, versions: detail?.versions ?? []) },
             router: router,
             viewerStart: viewerStart
         )
     }
 
+    /// Whether this device has a copy of the cut that can play, for its mark
+    /// in the Edition menu. One whose cut can't be told marks none.
+    func hasCopy(of edition: PlaybackEditions.Edition, contentId: String?, versions: [FileVersion]?) -> Bool {
+        guard let contentId, let file = edition.versions.first else { return false }
+        return copies.copy(of: contentId, wanted: WantedVersion(fileId: file.fileId, versions: versions ?? [])) != nil
+    }
+
     /// Plays a downloaded copy directly when the server can't be reached,
-    /// asks when it can, and otherwise streams. `viewerStart` is as in
-    /// `stream`. The answer to either question is a press of its own, and
-    /// is stamped when it is given.
-    private func play(_ request: MobilePlayRequest, router: AppRouter, viewerStart: ViewerStartStamp? = nil) {
+    /// asks when it can, and otherwise streams. A copy of another cut than
+    /// `wanted` isn't used, and one that is starts from `copyPosition` or
+    /// further. `viewerStart` is as in `stream`. The answer to either question
+    /// is a press of its own, and is stamped when it is given.
+    private func play(_ request: MobilePlayRequest, copyPosition: Double?, wanted: WantedVersion?, router: AppRouter,
+                      viewerStart: ViewerStartStamp? = nil) {
         let isReachable = copies.isServerReachable()
-        if let record = copies.titlePageCopy(of: request.contentId) {
-            let resumePosition = copies.titlePageResumePosition(of: record, page: request.resumePosition)
+        if let record = copies.titlePageCopy(of: request.contentId, wanted: wanted) {
+            // The place saved with the title can be another cut's viewing.
+            let savedElsewhere = request.edition.flatMap { shown in
+                copies.savedProgress(record.leafMediaItemId)
+                    .flatMap { editionMemory.edition(at: $0.position, contentId: record.leafMediaItemId) }
+                    .map { $0 != shown }
+            } == true
+            let resumePosition = savedElsewhere && request.resumePosition != nil
+                ? request.resumePosition
+                : copies.titlePageResumePosition(of: record, page: copyPosition)
             if !isReachable {
                 refreshesWhenPlayerCloses = true
                 seriesStart = nil
@@ -607,6 +778,7 @@ final class MobileDetailSession {
             subtitleTrackIndex: nil,
             startFromBeginning: request.startFromBeginning,
             resumePosition: request.resumePosition,
+            edition: request.edition,
             posterURL: ownItem?.posterUrl,
             backdropURL: ownItem?.backdropUrl,
             viewerStart: viewerStart ?? VividPlaybackHold.shared.viewerStamp()

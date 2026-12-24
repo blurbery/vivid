@@ -750,6 +750,38 @@ final class AppHealthReportTests: XCTestCase {
         ]))
     }
 
+    func testASessionTheServerEndedOnPurposeIsNotAnAppError() throws {
+        func attributes(_ status: Int, _ body: String?) -> [String: DiagLogAttributeValue] {
+            ["status": .int(status), "outcome": .string("http_error"),
+             "error_code": .string(HTTPDiagnosticsErrorCode.http(status: status, body: body))]
+        }
+        let problem = "https://siloserver.org/docs/api/v2/problems/"
+        let ended = [
+            ("playback_session_paused_timeout", #"{"error":"playback_session_paused_timeout","message":"Server words"}"#),
+            ("playback_session_ended", #"{"error":"playback_session_ended","message":"Server words"}"#),
+            ("playback_session_ended", #"{"type":"\#(problem)playback_session_ended","status":410,"detail":"Server words"}"#),
+        ]
+        for (code, body) in ended {
+            let attrs = attributes(410, body)
+            XCTAssertFalse(AppHealthMonitor.isAppSideNetworkError(attrs), body)
+            // The recent-events line still says what happened, by code only.
+            let rendered = try XCTUnwrap(DiagLog.renderedLine(
+                level: .error, category: .network, tag: "HTTP", message: "http error", attrs: attrs, captureSessionID: "-"))
+            let line = try XCTUnwrap(AppHealthTrail.readableLine(fromRendered: rendered))
+            XCTAssertTrue(line.hasSuffix("error_code=\(code) outcome=http_error status=410"), line)
+        }
+        // Any other 410, and the same code on another status, still count.
+        let others: [(Int, String?)] = [
+            (410, nil), (410, ""), (410, "Gone"), (410, #"{"error":"some_other_code"}"#),
+            (410, #"{"type":"\#(problem)client_upgrade_required","status":410}"#),
+            (400, #"{"error":"playback_session_ended"}"#), (422, #"{"error":"playback_session_paused_timeout"}"#),
+        ]
+        for (status, body) in others {
+            XCTAssertTrue(AppHealthMonitor.isAppSideNetworkError(attributes(status, body)), "\(status) \(body ?? "nil")")
+            XCTAssertEqual(HTTPDiagnosticsErrorCode.http(status: status, body: body), "http_\(status)")
+        }
+    }
+
     func testPlaybackFailuresOutsideTheAppAreSkipped() {
         var context = AppHealthContextSnapshot(phase: "browsing", playerOpen: true)
         XCTAssertTrue(AppHealthMonitor.shouldReportPlaybackFailure(reason: "decode", context: context))

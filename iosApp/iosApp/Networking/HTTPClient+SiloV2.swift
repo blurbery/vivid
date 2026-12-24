@@ -83,8 +83,8 @@ extension HTTPClient {
     }
 
     /// Adds the installation (fetched once per server from the playback
-    /// capabilities) to a playback write, with the progress sequence, a route
-    /// event's ID or a stop's ID. Returns the capability response when it
+    /// capabilities) to a playback write, with the progress sequence (a stop's
+    /// final sample has one too), a route event's ID or a stop's ID. Returns the capability response when it
     /// isn't a 2xx.
     private func addPlaybackInstallation(
         to mapped: inout URLRequest,
@@ -113,7 +113,9 @@ extension HTTPClient {
         guard mapped.httpMethod != "GET" else { return nil }
 
         body["installation_id"] = installation
-        if legacyPath.hasSuffix("/progress"), let sessionKey {
+        // A stop can carry the final sample, numbered like any other report.
+        let isFinalSample = mapped.httpMethod == "DELETE" && body["position"] != nil
+        if legacyPath.hasSuffix("/progress") || isFinalSample, let sessionKey {
             let sequence = (siloPlaybackSessions[sessionKey]?.sequence ?? 0) + 1
             siloPlaybackSessions[sessionKey] = (installation, sequence)
             body["sequence"] = sequence
@@ -149,6 +151,27 @@ extension HTTPClient {
               let sessionID = Self.playbackSessionID(body: body, legacyPath: legacyPath),
               siloPlaybackSessions[sessionID]?.installation == installation else { return }
         siloPlaybackSessions[sessionID]?.installation = nil
+    }
+
+    /// A v1 server's stop takes no sample: it saves wherever the session is.
+    /// So the sample goes first, and the stop only once the server has it. A
+    /// session left open ends by itself, where its last report put it.
+    func performV1Stop(_ request: URLRequest, transport: Transport) async throws -> (Data, HTTPURLResponse) {
+        var sample = request
+        sample.httpMethod = "POST"
+        sample.url = request.url?.appendingPathComponent("progress")
+        var reply = try? await transport(sample)
+        if reply.map({ !(200..<300).contains($0.1.statusCode) && $0.1.statusCode != 404 }) ?? true {
+            try Task.checkCancellation()
+            reply = try await transport(sample)
+        }
+        guard let reply, (200..<300).contains(reply.1.statusCode) else {
+            guard let reply else { throw HTTPError.invalidResponse }
+            return reply
+        }
+        var stop = request
+        stop.httpBody = nil
+        return try await transport(stop)
     }
 
     private enum CatalogueWindow {
