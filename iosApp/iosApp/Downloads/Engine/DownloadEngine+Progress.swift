@@ -61,8 +61,21 @@ extension DownloadEngine.QueuedProgress {
 }
 
 extension DownloadManager {
-    func recordOfflineProgress(mediaItemId: String, position: Double, duration: Double, completed: Bool) {
+    /// `scope` is the one the download was opened in. A viewing that ends
+    /// after a switch is saved to that profile's own file.
+    func recordOfflineProgress(mediaItemId: String, position: Double, duration: Double, completed: Bool,
+                               scope: DownloadScope? = nil) {
         guard !mediaItemId.isEmpty, position.isFinite, position >= 0 else { return }
+        if let scope, scope != loadedScope {
+            Task {
+                await changeState(of: scope) { state in
+                    state.recordOfflineProgress(
+                        mediaItemId: mediaItemId, position: position, duration: duration, completed: completed
+                    )
+                }
+            }
+            return
+        }
         let newlyCompleted = file.recordOfflineProgress(
             mediaItemId: mediaItemId, position: position, duration: duration, completed: completed
         )

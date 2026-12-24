@@ -129,7 +129,8 @@ extension DownloadManager {
         if intentionalCancels.remove(task) != nil { return }
         guard let id = recordId(forTask: task, tag: tag), var record = file.records[id] else {
             if let other = belongsToAnotherScope(tag), let tag {
-                otherScopeFailed(task: task, resumeData: resumeData, tag: tag, scope: other)
+                otherScopeFailed(task: task, status: status, resumeData: resumeData, message: message,
+                                 urlErrorCode: urlErrorCode, tag: tag, scope: other)
             }
             return
         }
@@ -190,10 +191,14 @@ extension DownloadManager {
     // MARK: Another scope's transfers
 
     /// A transfer that finished after a server or profile switch is saved
-    /// into its own scope's file instead of being thrown away.
+    /// into its own scope's file instead of being thrown away. While that
+    /// file can't be read, the finished video stays in staging.
     private func otherScopeFinished(task: Int, staged: URL, status: Int, tag: DownloadTaskTag, scope: DownloadScope) {
         enqueueStoreChange { [self] in
-            var state = await DownloadEngine.Store.shared.load(scope)
+            guard var state = await store.loadForActivation(scope) else {
+                holdUntilReadable(.finished(task: task, staged: staged, status: status, tag: tag))
+                return
+            }
             if currentScope == scope {
                 redeliver(.finished(task: task, staged: staged, status: status, tag: tag))
                 return
@@ -219,14 +224,19 @@ extension DownloadManager {
                 record.localStatus = .queued
             }
             state.records[record.id] = record
-            await DownloadEngine.Store.shared.save(state, to: scope)
+            await store.save(state, to: scope)
             adoptIfBack(record, task: task, scope: scope)
         }
     }
 
-    private func otherScopeFailed(task: Int, resumeData: Data?, tag: DownloadTaskTag, scope: DownloadScope) {
+    private func otherScopeFailed(task: Int, status: Int?, resumeData: Data?, message: String, urlErrorCode: Int?,
+                                  tag: DownloadTaskTag, scope: DownloadScope) {
         enqueueStoreChange { [self] in
-            var state = await DownloadEngine.Store.shared.load(scope)
+            guard var state = await store.loadForActivation(scope) else {
+                holdUntilReadable(.failed(task: task, status: status, resumeData: resumeData, message: message,
+                                          urlErrorCode: urlErrorCode, tag: tag))
+                return
+            }
             // Back in that scope already: the next reconcile queues it again.
             guard currentScope != scope, var record = state.records[tag.recordId], record.taskIdentifier == task else { return }
             record.taskIdentifier = nil
@@ -238,7 +248,7 @@ extension DownloadManager {
                 }
             }
             state.records[record.id] = record
-            await DownloadEngine.Store.shared.save(state, to: scope)
+            await store.save(state, to: scope)
             adoptIfBack(record, task: task, scope: scope)
         }
     }

@@ -608,6 +608,7 @@ extension PlayerViewModel {
         PlaybackTrialTrace.sessionResolved(milliseconds: nil, prepared: "")
         // The position it would resume from can be another cut's.
         let copy = DownloadManager.shared.record(withId: downloadId)
+        let copyScope = DownloadManager.shared.loadedScope
         let startsOver = !allowNearEndResume && copyStartsOver(
             copy, from: resumePositionOverride
                 ?? copy.flatMap { DownloadManager.shared.savedProgress(for: $0.leafMediaItemId)?.position }
@@ -627,13 +628,15 @@ extension PlayerViewModel {
             seriesProfileID: seriesProfileID,
             audioLanguage: settings.audioLanguage
         )
-        return FreshPreparation(
+        var preparation = FreshPreparation(
             prepared: offline.prepared,
             offlineContext: OfflinePlaybackContext(downloadId: offline.downloadId, mediaItemId: offline.mediaItemId,
                                                    seriesKey: offline.seriesKey),
             offlineArtworkURL: offline.posterFileURL,
             acceptedOfflineAudioIndex: offline.acceptedAudioTrackIndex
         )
+        preparation.offlineContext?.scope = copyScope
+        return preparation
     }
 
     /// A rejected pick must not override the local file's audio after probing,

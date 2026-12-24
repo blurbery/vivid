@@ -838,6 +838,8 @@ class PlayerViewModel {
     /// it for the next sync, so nothing on this path reaches a server session
     /// or progress endpoint.
     struct OfflinePlaybackContext {
+        /// The server and profile the download belongs to.
+        var scope: DownloadScope? = nil
         let downloadId: String
         let mediaItemId: String
         /// The download's series, for a manifest that names none.

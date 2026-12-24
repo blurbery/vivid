@@ -106,7 +106,8 @@ extension PlayerViewModel {
             mediaItemId: context.mediaItemId,
             position: position,
             duration: duration,
-            completed: watched
+            completed: watched,
+            scope: context.scope
         )
     }
 
