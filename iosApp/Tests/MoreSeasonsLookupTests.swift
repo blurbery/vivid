@@ -99,6 +99,67 @@ final class MoreSeasonsLookupTests: XCTestCase {
         XCTAssertEqual(rest.seasonsToName(selected: [2]), [2])
     }
 
+    // MARK: Requesting
+
+    /// The request was accepted and the reload after it failed: the page
+    /// must not be ready to send the same seasons again.
+    func testAFailedReloadNeverOffersTheSameSeasonsAgain() async {
+        // Silo's own shape, then Seerr's, which rules on each season itself.
+        let silo = detail(seasons: [season(1, .available), season(2, .missing), season(3, .missing)])
+        let seerr = detail(availability: .missing, seasons: [
+            season(1, .available, requestable: false), season(2, .missing, requestable: true),
+            season(3, .missing, requestable: true),
+        ])
+        for title in [silo, seerr] {
+            var isReloadFailing = false
+            var sent: [CreateRequestInput] = []
+            let model = RequestDetailModel(mediaType: .series, tmdbId: 7, source: .init(
+                identity: { "test" },
+                detail: { _, _ in
+                    if isReloadFailing { throw URLError(.timedOut) }
+                    return title
+                },
+                create: { input in
+                    sent.append(input)
+                    isReloadFailing = true
+                    return MediaRequest(
+                        id: "r-1", mediaType: .series, tmdbId: 7, title: "Title", year: nil, overview: nil,
+                        posterPath: nil, backdropPath: nil, status: .pending, outcome: .active, targets: nil,
+                        libraryContentId: nil, lastError: nil, createdAt: Date(), updatedAt: Date(), completedAt: nil)
+                },
+                publish: { _ in },
+                keepAnswer: { _, _ in },
+                logo: { _, _ in nil }
+            ))
+            await model.load()
+            XCTAssertEqual(model.primaryAction, .request)
+            model.toggleSeason(3)
+            await model.submit()
+            XCTAssertEqual(sent.map(\.seasons), [[2]])
+            XCTAssertEqual(model.primaryAction, .status(.pending))
+            XCTAssertEqual(model.detail?.requestableSeasons, [3])
+            XCTAssertEqual(model.selectedSeasons, [3])
+            await model.submit()
+            XCTAssertEqual(sent.count, 1, "Nothing is sent twice")
+            // Fresh detail takes over.
+            isReloadFailing = false
+            await model.load()
+            XCTAssertEqual(model.primaryAction, .request)
+        }
+    }
+
+    /// With every season chosen the request names none, and covers them all.
+    func testAnAcceptedWholeSeriesRequestCoversEverySeason() {
+        let title = detail(availability: .missing, seasons: [season(1, .missing), season(2, .missing)])
+        let record = MediaRequest(
+            id: "r-1", mediaType: .series, tmdbId: 7, title: "Title", year: nil, overview: nil, posterPath: nil,
+            backdropPath: nil, status: .approved, outcome: .active, targets: nil, libraryContentId: nil,
+            lastError: nil, createdAt: Date(), updatedAt: Date(), completedAt: nil)
+        let accepted = title.accepting(record, naming: nil)
+        XCTAssertTrue(accepted.requestableSeasons.isEmpty)
+        XCTAssertEqual(accepted.requestBadge, .onTheWay)
+    }
+
     // MARK: The lookup
 
     @MainActor
@@ -136,13 +197,27 @@ final class MoreSeasonsLookupTests: XCTestCase {
         XCTAssertEqual(backend.requests, 2)
     }
 
+    /// An old yes isn't shown while, or after, asking again fails.
+    func testAnOldAnswerIsNotUsedWhenAskingAgainFails() async {
+        let backend = Backend(partlyOwned)
+        let lookup = backend.lookup()
+        let start = Date(timeIntervalSince1970: 1_000)
+        _ = await lookup.check(tmdbId: 7, now: start)
+        let later = start.addingTimeInterval(MoreSeasonsLookup.lifetime)
+        XCTAssertNil(lookup.recentAnswer(tmdbId: 7, now: later))
+        backend.answer = .failure(URLError(.timedOut))
+        let failed = await lookup.check(tmdbId: 7, now: later)
+        XCTAssertNil(failed)
+        XCTAssertNil(lookup.recentAnswer(tmdbId: 7, now: later))
+    }
+
     func testAnotherAccountOrProfileStartsAgain() async {
         let backend = Backend(partlyOwned)
         let lookup = backend.lookup()
         _ = await lookup.check(tmdbId: 7)
-        XCTAssertTrue(lookup.lastAnswer(tmdbId: 7))
+        XCTAssertEqual(lookup.recentAnswer(tmdbId: 7), true)
         backend.identity = "silo:2"
-        XCTAssertFalse(lookup.lastAnswer(tmdbId: 7))
+        XCTAssertNil(lookup.recentAnswer(tmdbId: 7))
         _ = await lookup.check(tmdbId: 7)
         XCTAssertEqual(backend.requests, 2)
     }
@@ -153,12 +228,12 @@ final class MoreSeasonsLookupTests: XCTestCase {
         backend.whileAsking = { backend.identity = "silo:2" }
         let switched = await lookup.check(tmdbId: 7)
         XCTAssertNil(switched)
-        XCTAssertFalse(lookup.lastAnswer(tmdbId: 7))
+        XCTAssertNil(lookup.recentAnswer(tmdbId: 7))
         // The series was requested while the check ran.
         backend.whileAsking = { lookup.forget(tmdbId: 7) }
         let requested = await lookup.check(tmdbId: 7)
         XCTAssertNil(requested)
-        XCTAssertFalse(lookup.lastAnswer(tmdbId: 7))
+        XCTAssertNil(lookup.recentAnswer(tmdbId: 7))
     }
 
     func testARequestForTheSeriesDropsItsAnswer() async {
@@ -166,7 +241,7 @@ final class MoreSeasonsLookupTests: XCTestCase {
         let lookup = backend.lookup()
         _ = await lookup.check(tmdbId: 7)
         lookup.forget(tmdbId: 7)
-        XCTAssertFalse(lookup.lastAnswer(tmdbId: 7))
+        XCTAssertNil(lookup.recentAnswer(tmdbId: 7))
         backend.answer = .success(detail(requestable: false, seasons: [season(1, .available)]))
         let offers = await lookup.check(tmdbId: 7)
         XCTAssertEqual(offers, false)
@@ -195,7 +270,7 @@ final class MoreSeasonsLookupTests: XCTestCase {
         backend.answer = .failure(URLError(.timedOut))
         let failed = await lookup.check(tmdbId: 7)
         XCTAssertNil(failed)
-        XCTAssertFalse(lookup.lastAnswer(tmdbId: 7))
+        XCTAssertNil(lookup.recentAnswer(tmdbId: 7))
         backend.answer = .success(partlyOwned)
         let offers = await lookup.check(tmdbId: 7)
         XCTAssertEqual(offers, true)

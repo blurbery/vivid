@@ -46,6 +46,24 @@ extension RequestMediaDetail {
            !(seasons ?? []).contains(where: \.requested) { return nil }
         return selected.intersection(requestable).sorted()
     }
+
+    /// This title once `record` was accepted for `named` seasons, or for
+    /// every requestable one when nil. Those seasons can't be asked for
+    /// again until the source sends fresh detail.
+    func accepting(_ record: MediaRequest, naming named: [Int]?) -> RequestMediaDetail {
+        let asked = named.map { Set($0) } ?? requestableSeasons
+        var title = self
+        title.request = RequestRecordPatch.state(for: record)
+        title.seasons = seasons?.map { season in
+            guard asked.contains(season.seasonNumber) else { return season }
+            var season = season
+            season.requested = true
+            season.requestable = false
+            season.requestApproved = record.status != .pending
+            return season
+        }
+        return title
+    }
 }
 
 /// Loads one title for its request page, from Silo's own requests or Seerr
@@ -53,6 +71,29 @@ extension RequestMediaDetail {
 @MainActor
 @Observable
 final class RequestDetailModel {
+    /// Where the title comes from and its request goes. Tests replace it.
+    struct Source {
+        var identity: @MainActor () -> String
+        var detail: @MainActor (RequestMediaType, Int) async throws -> RequestMediaDetail
+        var create: @MainActor (CreateRequestInput) async throws -> MediaRequest
+        var publish: @MainActor (MediaRequest) -> Void
+        /// Tells the series' page what this one just loaded.
+        var keepAnswer: @MainActor (RequestMediaDetail, Int) -> Void
+        var logo: @MainActor (_ media: String, _ id: Int) async throws -> URL?
+
+        @MainActor
+        static var live: Source {
+            Source(
+                identity: { MediaRequestsSource.identity },
+                detail: { try await MediaRequestsSource.detail(type: $0, id: $1) },
+                create: { try await MediaRequestsSource.create($0) },
+                publish: { RequestsEventBus.shared.publish($0) },
+                keepAnswer: { MoreSeasonsLookup.shared.keep($0, tmdbId: $1) },
+                logo: { try await TVTMDbStore.shared.titleLogoURL(media: $0, id: $1) }
+            )
+        }
+    }
+
     let mediaType: RequestMediaType
     let tmdbId: Int
 
@@ -70,11 +111,16 @@ final class RequestDetailModel {
 
     /// The request backend and account the shown detail was loaded through.
     @ObservationIgnored private var loadedIdentity: String?
+    /// Requests accepted from this page. A reload asked for before one is
+    /// out of date when it arrives.
+    @ObservationIgnored private var acceptedCount = 0
     @ObservationIgnored private var broadcastReload: Task<Void, Never>?
     /// When the page was opened.
     @ObservationIgnored private let opened: Date
+    @ObservationIgnored private let source: Source
 
-    init(mediaType: RequestMediaType, tmdbId: Int) {
+    init(mediaType: RequestMediaType, tmdbId: Int, source: Source? = nil) {
+        self.source = source ?? .live
         self.mediaType = mediaType
         self.tmdbId = tmdbId
         opened = Date()
@@ -125,20 +171,22 @@ final class RequestDetailModel {
     /// Fetches the title. A detail already shown stays until a fetch succeeds.
     func load() async {
         error = nil
-        let identity = MediaRequestsSource.identity
+        let identity = source.identity()
+        let accepted = acceptedCount
         do {
-            let loaded = try await MediaRequestsSource.detail(type: mediaType, id: tmdbId)
-            guard !Task.isCancelled else { return }
+            let loaded = try await source.detail(mediaType, tmdbId)
+            guard !Task.isCancelled, accepted == acceptedCount else { return }
             let before = requestableSeasons
             detail = loaded
             // Going back to the series' page finds the same answer in More.
-            if mediaType == .series { MoreSeasonsLookup.shared.keep(loaded, tmdbId: tmdbId) }
+            if mediaType == .series { source.keepAnswer(loaded, tmdbId) }
             if logoURL == nil, logoLookup == nil {
                 let media = mediaType == .series ? "tv" : "movie"
                 let id = tmdbId
+                let logo = source.logo
                 logoLookup = Task { [weak self] in
                     do {
-                        let url = try await TVTMDbStore.shared.titleLogoURL(media: media, id: id)
+                        let url = try await logo(media, id)
                         guard !Task.isCancelled else { return }
                         self?.logoURL = url
                     } catch {
@@ -227,10 +275,11 @@ final class RequestDetailModel {
         actionMessage = nil
         defer { isSubmitting = false }
 
-        guard MediaRequestsSource.identity == loadedIdentity else {
+        guard source.identity() == loadedIdentity else {
             actionMessage = Self.connectionChangedMessage
             return
         }
+        let named = detail.seasonsToName(selected: selectedSeasons)
         let input = CreateRequestInput(
             mediaType: detail.mediaType,
             tmdbId: detail.tmdbId,
@@ -241,11 +290,11 @@ final class RequestDetailModel {
             overview: detail.overview,
             posterPath: detail.posterPath,
             backdropPath: detail.backdropPath,
-            seasons: detail.seasonsToName(selected: selectedSeasons)
+            seasons: named
         )
         let record: MediaRequest
         do {
-            record = try await MediaRequestsSource.create(input)
+            record = try await source.create(input)
         } catch {
             actionMessage = Self.submitFailureMessage(for: error)
             // A conflict (already requested or in the library, or requests
@@ -253,7 +302,12 @@ final class RequestDetailModel {
             if case HTTPError.http(let status, _) = error, status == 409 || status == 429 { await load() }
             return
         }
-        RequestsEventBus.shared.publish(record)
+        // Shown straight away, so a reload that fails never leaves the button
+        // ready to send the same request again.
+        acceptedCount += 1
+        self.detail = detail.accepting(record, naming: named)
+        selectedSeasons = requestableSeasons
+        source.publish(record)
         await load()
     }
 

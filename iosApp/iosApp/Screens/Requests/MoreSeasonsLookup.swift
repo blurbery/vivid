@@ -28,20 +28,17 @@ final class MoreSeasonsLookup {
         self.detail = detail
     }
 
-    /// The last answer from the current source, however old. False without
-    /// one.
-    func lastAnswer(tmdbId: Int) -> Bool {
+    /// The current source's answer while it's recent, else nil.
+    func recentAnswer(tmdbId: Int, now: Date = Date()) -> Bool? {
         dropOtherSources()
-        return answers[tmdbId]?.offers ?? false
+        guard let answer = answers[tmdbId], abs(now.timeIntervalSince(answer.date)) < Self.lifetime else { return nil }
+        return answer.offers
     }
 
     /// A recent answer, or a new one. Nil when the request fails, or the
     /// account, the source or the series' requests changed while it ran.
     func check(tmdbId: Int, now: Date = Date()) async -> Bool? {
-        dropOtherSources()
-        if let answer = answers[tmdbId], abs(now.timeIntervalSince(answer.date)) < Self.lifetime {
-            return answer.offers
-        }
+        if let answer = recentAnswer(tmdbId: tmdbId, now: now) { return answer }
         let (asked, started) = (source, revision)
         guard let loaded = try? await detail(tmdbId), !Task.isCancelled,
               asked == identity(), started == revision else { return nil }
@@ -102,9 +99,13 @@ private struct MoreSeasonsCheck: ViewModifier {
                 priority: .utility
             ) {
                 guard hasLoaded, let tmdbId else { return }
-                offers = MoreSeasonsLookup.shared.lastAnswer(tmdbId: tmdbId)
-                guard let answer = await MoreSeasonsLookup.shared.check(tmdbId: tmdbId), !Task.isCancelled else { return }
-                offers = answer
+                let lookup = MoreSeasonsLookup.shared
+                offers = lookup.recentAnswer(tmdbId: tmdbId) ?? false
+                let answer = await lookup.check(tmdbId: tmdbId)
+                guard !Task.isCancelled else { return }
+                // Without an answer the item stays hidden, unless the
+                // request page left a newer one meanwhile.
+                offers = answer ?? lookup.recentAnswer(tmdbId: tmdbId) ?? false
             }
     }
 }
