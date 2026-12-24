@@ -241,11 +241,7 @@ struct MobileEpisodeCarousel: View {
     private func captionText(_ episode: EpisodeListItem, isCurrent: Bool, caption: CardCaptionStyle,
                              reservesTitleSpace: Bool) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            if MobileEpisodeText.hasOwnTitle(episode) {
-                Text("EPISODE \(String(episode.episodeNumber))")
-                    .vividFont(size: 12, weight: .regular)
-                    .foregroundStyle(Color.vividSecondaryText)
-            }
+            if MobileEpisodeText.hasOwnTitle(episode) { numberLabel(episode) }
             Text(verbatim: MobileEpisodeText.title(episode))
                 .vividFont(size: 14, weight: .semibold)
                 .foregroundStyle(isCurrent ? Color.vividTextPrimary : Color.vividTextStrong)
@@ -272,7 +268,17 @@ struct MobileEpisodeCarousel: View {
                         .foregroundStyle(Color.vividTextTertiary)
                 }
             }
+            // A hidden title shows the number in its place, so the number's
+            // own line would repeat it. Its space goes to the bottom, and the
+            // card keeps its height next to the others and on Reveal.
+            if episode.hidesTitle { numberLabel(episode).hidden() }
         }
+    }
+
+    private func numberLabel(_ episode: EpisodeListItem) -> some View {
+        Text("EPISODE \(String(episode.episodeNumber))")
+            .vividFont(size: 12, weight: .regular)
+            .foregroundStyle(Color.vividSecondaryText)
     }
 
     private func still(_ episode: EpisodeListItem, size: CGSize, isCurrent: Bool, showsAirDate: Bool) -> some View {

@@ -107,12 +107,14 @@ extension EnvironmentValues {
     }
 }
 
-/// A long-press menu on an episode card or row that flips its watched state.
+/// A long-press menu on an episode card or row that flips its watched state,
+/// and reveals an episode whose title is hidden.
 struct MobileEpisodeWatchedMenu: ViewModifier {
     let episode: EpisodeListItem
 
     @Environment(\.mobileEpisodeWatchedAction) private var setWatched
     @Environment(MobileDetailSession.self) private var session: MobileDetailSession?
+    @Environment(EpisodeReveals.self) private var reveals: EpisodeReveals?
 
     func body(content: Content) -> some View {
         if let setWatched, !episode.isUpcoming {
@@ -134,6 +136,7 @@ struct MobileEpisodeWatchedMenu: ViewModifier {
                         Label("Mark Episode as Watched", systemImage: "checkmark.circle")
                     }
                 }
+                EpisodeRevealButton(episode: episode, reveals: reveals)
             }
         } else {
             content

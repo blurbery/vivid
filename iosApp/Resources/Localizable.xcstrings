@@ -43914,6 +43914,47 @@
         }
       }
     },
+    "Hide Episode Titles Too" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auch Folgentitel ausblenden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ocultar también los títulos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masquer aussi les titres"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エピソードのタイトルも隠す"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verberg ook afleveringstitels"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同时隐藏分集标题"
+          }
+        }
+      }
+    },
     "Hide anime" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -74596,6 +74637,48 @@
         }
       }
     },
+    "Reveal" : {
+      "comment" : "Episode menu: shows the title, preview and description hidden as spoilers",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einblenden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afficher"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "表示"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toon"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示"
+          }
+        }
+      }
+    },
     "Review" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -82653,6 +82736,88 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "显示“接下来”"
+          }
+        }
+      }
+    },
+    "Show only the episode number in episode lists, Calendar and new episode alerts." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zeigt in Folgenlisten, im Kalender und in Hinweisen zu neuen Folgen nur die Folgennummer."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Muestra solo el número del episodio en las listas de episodios, en Calendario y en los avisos de episodios nuevos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "N’afficher que le numéro de l’épisode dans les listes d’épisodes, le Calendrier et les alertes de nouveaux épisodes."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エピソード一覧、カレンダー、新エピソードの通知に、エピソード番号だけを表示します。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toon alleen het afleveringsnummer in afleveringenlijsten, Kalender en meldingen voor nieuwe afleveringen."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在分集列表、日历和新剧集提醒中只显示集数。"
+          }
+        }
+      }
+    },
+    "Show only the episode number in episode lists and Calendar." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zeigt in Folgenlisten und im Kalender nur die Folgennummer."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Muestra solo el número del episodio en las listas de episodios y en Calendario."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "N’afficher que le numéro de l’épisode dans les listes d’épisodes et le Calendrier."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エピソード一覧とカレンダーに、エピソード番号だけを表示します。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toon alleen het afleveringsnummer in afleveringenlijsten en Kalender."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在分集列表和日历中只显示集数。"
           }
         }
       }

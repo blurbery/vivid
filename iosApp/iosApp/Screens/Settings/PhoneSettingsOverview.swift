@@ -567,6 +567,7 @@ enum SettingsSearchIndex {
                 Row(String(localized: "Auto-Skip Intros & Recaps"), autoSkip),
                 Row(String(localized: "Auto-Skip Credits"), autoSkip),
                 Row(String(localized: "Hide Episode Spoilers")),
+                Row(String(localized: "Hide Episode Titles Too")),
                 Row(String(localized: "Intro & Credit Skipper"), "skip markers"),
                 Row(String(localized: "Reset Playback Settings"))
             ]

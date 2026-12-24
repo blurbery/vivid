@@ -218,6 +218,15 @@ final class PlayerSettings {
         didSet { store(hideFutureEpisodeSpoilers, Keys.hideFutureEpisodeSpoilers) }
     }
 
+    /// Hide Episode Titles Too. Only counts while Hide Episode Spoilers is
+    /// on, so read `hidesEpisodeTitles` to decide what to show.
+    var hideFutureEpisodeTitles: Bool = false {
+        didSet { store(hideFutureEpisodeTitles, Keys.hideFutureEpisodeTitles) }
+    }
+
+    /// Whether an episode the viewer hasn't reached shows as its number.
+    var hidesEpisodeTitles: Bool { hideFutureEpisodeSpoilers && hideFutureEpisodeTitles }
+
     var nextUpPromptSeconds: Int = 30 {
         didSet { store(nextUpPromptSeconds, Keys.nextUpPromptSeconds) }
     }
@@ -410,6 +419,7 @@ final class PlayerSettings {
             Keys.playerOrientationMode: PlayerOrientationMode.landscapeLocked.rawValue,
             Keys.autoPlayNextEpisode: true,
             Keys.hideFutureEpisodeSpoilers: false,
+            Keys.hideFutureEpisodeTitles: false,
             Keys.nextUpPromptSeconds: 30,
             Keys.cinemaIntrosEnabled: false,
         ])
@@ -623,6 +633,7 @@ final class PlayerSettings {
         autoSkipCredits = savedBool(Keys.autoSkipCredits, default: false)
         autoPlayNextEpisode = savedBool(Keys.autoPlayNextEpisode, legacyKey: Keys.legacyAutoPlayNextEpisode, default: true)
         hideFutureEpisodeSpoilers = savedBool(Keys.hideFutureEpisodeSpoilers, default: false)
+        hideFutureEpisodeTitles = savedBool(Keys.hideFutureEpisodeTitles, default: false)
         nextUpPromptSeconds = Self.clampNextUpPromptSeconds(savedInt(Keys.nextUpPromptSeconds, default: 30))
         cinemaIntrosEnabled = savedBool(Keys.cinemaIntrosEnabled, default: false)
         backgroundPlaybackEnabled = savedBool(Keys.backgroundPlaybackEnabled, default: true)
@@ -663,6 +674,7 @@ final class PlayerSettings {
         defaults.set(false, forKey: key(Keys.autoSkipCredits))
         defaults.set(true, forKey: key(Keys.autoPlayNextEpisode))
         defaults.set(false, forKey: key(Keys.hideFutureEpisodeSpoilers))
+        defaults.set(false, forKey: key(Keys.hideFutureEpisodeTitles))
         defaults.set(30, forKey: key(Keys.nextUpPromptSeconds))
         defaults.set(false, forKey: key(Keys.cinemaIntrosEnabled))
         defaults.set(1.0, forKey: key(Keys.playbackSpeed))
@@ -796,6 +808,7 @@ final class PlayerSettings {
         static let legacyAutoPlayNextEpisode = "player.autoPlayNextEpisode"
         static let legacyMigrationOwner = "player.legacyMigrationOwner"
         static let hideFutureEpisodeSpoilers = "player.hideFutureEpisodeSpoilers"
+        static let hideFutureEpisodeTitles = "player.hideFutureEpisodeTitles"
         static let nextUpPromptSeconds = "player.nextUpPromptSeconds"
         static let cinemaIntrosEnabled = "player.cinemaIntrosEnabled"
     }
@@ -810,6 +823,15 @@ extension PlayerSettings {
         let deviceID = deviceID.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !serverURL.isEmpty, !profileID.isEmpty, !deviceID.isEmpty else { return nil }
         return Data("\(serverURL)|\(profileID)|\(deviceID)".utf8).base64EncodedString()
+    }
+
+    /// `hidesEpisodeTitles` as saved for one partition. New Episode Alerts
+    /// read it, since they can be planned after a profile switch and before
+    /// the values in memory are the new profile's.
+    static func savedHidesEpisodeTitles(scopeID: String?, defaults: UserDefaults = .standard) -> Bool {
+        [Keys.hideFutureEpisodeSpoilers, Keys.hideFutureEpisodeTitles].allSatisfy {
+            defaults.bool(forKey: cacheKey($0, scopeID: scopeID))
+        }
     }
 
     /// The Audio Language saved for one partition, which needn't be the one

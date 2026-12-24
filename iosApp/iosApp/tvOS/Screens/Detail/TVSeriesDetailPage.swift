@@ -32,6 +32,7 @@ struct TVSeriesDetailPage: View {
     @State private var tmdbRating: TMDbRatingResult?
     @State private var offersMoreSeasons = false
     @Environment(AppRouter.self) private var router
+    @Environment(EpisodeReveals.self) private var reveals: EpisodeReveals?
 
     var body: some View {
         let playback = playbackInputs
@@ -254,7 +255,10 @@ struct TVSeriesDetailPage: View {
             let position = EpisodeSpoilerPolicy.currentPosition(
                 seasons: viewModel.seasons, pages: loadedPages, upcoming: upcoming
             )
-            pages = EpisodeSpoilerPolicy.cover(pages, after: position)
+            pages = EpisodeSpoilerPolicy.cover(
+                pages, after: position, hidingTitles: PlayerSettings.shared.hidesEpisodeTitles,
+                revealed: reveals?.episodeIds ?? []
+            )
         }
         return pages
     }

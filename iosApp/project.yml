@@ -231,6 +231,8 @@ targets:
       - path: Tests/UpcomingEpisodesTests.swift
       # Which seasons' synopses the series page holds back as spoilers.
       - path: Tests/LaterSeasonSpoilerTests.swift
+      # Hide Episode Titles Too: which titles go, and what stands in for them.
+      - path: Tests/HiddenEpisodeTitleTests.swift
       # Loads and a Prism group during a hold. The cases for the iPhone and
       # iPad router, pages and queue sheet are compiled out on Apple TV.
       - path: Tests/PlayerLoadHoldTests.swift

@@ -16,6 +16,7 @@ struct TVItemDetailView: View {
 
     @State private var viewModel: ItemDetailViewModel
     @State private var nextUp = TVDetailNextUp()
+    @State private var reveals = EpisodeReveals()
     @State private var showsQueue = false
     @State private var queueSelection: PlaybackQueueSelection?
     /// The series page's Play target, pinned apart from browsing.
@@ -56,6 +57,7 @@ struct TVItemDetailView: View {
             // Episodes, cast and trailers ring in the colour the page was
             // opened in.
             .tvTitleFocusRing()
+            .environment(reveals)
             .environment(\.tvQueueActions, TVQueueActions(add: enqueue, show: { showsQueue = true }))
             .sheet(isPresented: $showsQueue, onDismiss: {
                 guard let selection = queueSelection else { return }
@@ -584,7 +586,8 @@ extension TVItemDetailView {
             subtitleChoice: choice, downloadedSubtitle: download,
             editionName: file == nil ? PlaybackEditions.name(ofFile: version?.fileId, in: matching?.versions ?? [])
                 : version.map { PlaybackEditions.displayLabel(for: $0) },
-            edition: PlaybackEditions.editionId(of: version, in: matching?.versions ?? [])
+            edition: PlaybackEditions.editionId(of: version, in: matching?.versions ?? []),
+            hidesTitle: episode?.hidesTitle ?? false
         )
         PlaybackQueue.shared.add(entry, next: next)
     }
