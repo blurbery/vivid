@@ -1,0 +1,174 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createSite, readReport} from './worker.mjs';
+import {checkSuggestion} from './public/rules.js';
+import {literals, shape} from './build.mjs';
+
+const files = {
+  index: {languages: [{code: 'nl', english: 'Dutch', name: 'Nederlands'}], areas: [{id: 'home', name: 'Home'}]},
+  strings: [{id: 'a', key: 'a', file: 'App.xcstrings', en: 'Play', area: 'home'}, {id: 'b', key: 'b', file: 'App.xcstrings', en: '%1$@ of %2$@', area: 'home'}, {id: 'c', key: 'c', file: 'App.xcstrings', en: {one: '%lld film', other: '%lld films'}, area: 'home'}],
+  nl: {a: 'Speel', b: '%1$@ van %2$@', c: {one: '%lld film', other: '%lld films'}},
+};
+const origin = 'https://translate.test';
+const env = {GITHUB_CLIENT_ID: 'id', GITHUB_CLIENT_SECRET: 'secret', SESSION_SECRET: 'x'.repeat(40), CROWDIN_TOKEN: 'crowdin-token', CROWDIN_PROJECT: '1',
+  ASSETS: {fetch: async request => { const name = /^\/data\/(.+)\.json$/.exec(new URL(request.url).pathname)?.[1]; return name ? Response.json(files[name]) : new Response('<html>', {headers: {'Content-Type': 'text/html'}}); }}};
+
+function setup({crowdin = {}, extra = {}} = {}) {
+  const sent = [], comments = [];
+  const list = entries => Response.json({data: entries.map(data => ({data}))});
+  const site = createSite(async (address, options = {}) => {
+    sent.push({address, options});
+    const {hostname, pathname} = new URL(address);
+    if (hostname === 'github.com') return Response.json({access_token: 'gho_token'});
+    if (hostname === 'api.github.com') return Response.json({login: 'someone', avatar_url: 'https://avatars.githubusercontent.com/u/1?v=4'});
+    const path = pathname.split('/').at(-1);
+    if (options.method === 'POST' && crowdin[path]) { const status = crowdin[path](sent); if (status) return new Response('{}', {status}); }
+    if (path === 'user') return Response.json({data: {id: 5}});
+    if (path === 'files') return list([{id: 9, path: '/App.xcstrings'}]);
+    if (path === 'strings') return list(['a', 'b', 'c|==|plural'].map((identifier, index) => ({id: index + 100, fileId: 9, identifier})));
+    if (path === 'comments' && options.method === 'POST') { const body = JSON.parse(options.body); comments.push({...body, userId: 5, languageId: body.targetLanguageId, issueStatus: 'unresolved', createdAt: `2026-12-24T00:00:0${comments.length}Z`}); return Response.json({}, {status: 201}); }
+    if (path === 'comments') return list(comments);
+    return Response.json({}, {status: 201});
+  }, () => undefined);
+  const all = {...env, ...extra};
+  const get = (path, cookie = '') => site.fetch(new Request(origin + path, {headers: {Cookie: cookie}}), all);
+  const post = (path, body, cookie = '', headers = {}) => site.fetch(new Request(origin + path, {method: 'POST', headers: {Origin: origin, 'Content-Type': 'application/json', Cookie: cookie, ...headers}, body: JSON.stringify(body)}), all);
+  const signIn = async (back = '/nl') => {
+    const start = await get(`/auth/github?return=${encodeURIComponent(back)}`);
+    const pending = start.headers.getSetCookie()[0].split(';')[0];
+    const state = new URL(start.headers.get('Location')).searchParams.get('state');
+    const done = await get(`/auth/callback?code=abc&state=${state}`, pending);
+    return {done, start, pending, cookie: done.headers.getSetCookie().find(value => value.startsWith('__Host-session'))?.split(';')[0]};
+  };
+  return {sent, comments, get, post, signIn};
+}
+const fix = {language: 'nl', items: [{id: 'a', type: 'wording', suggestion: 'Speel af'}]};
+
+test('a fix is saved to Crowdin with the sender’s GitHub handle', async () => {
+  const {sent, get, post, signIn} = setup();
+  const {done, cookie} = await signIn();
+  assert.equal(done.headers.get('Location'), '/nl?signin=done');
+  assert.deepEqual(await (await get('/api/session', cookie)).json(), {user: {login: 'someone', avatar: 'https://avatars.githubusercontent.com/u/1?v=4'}});
+  const response = await post('/api/suggestions', fix, cookie);
+  assert.equal(response.status, 201);
+  assert.deepEqual(await response.json(), {saved: [{id: 'a'}]});
+  const [translation, comment] = sent.filter(call => call.options.method === 'POST' && call.address.includes('crowdin')).map(call => JSON.parse(call.options.body));
+  assert.deepEqual(translation, {stringId: 100, languageId: 'nl', text: 'Speel af'});
+  assert.equal(comment.type, 'issue');
+  assert.match(comment.text, /^someone on GitHub suggests: Speel af/);
+  const {items} = await (await get('/api/raised?language=nl', cookie)).json();
+  assert.equal(items.length, 1);
+  assert.deepEqual([items[0].login, items[0].suggestion, items[0].current, items[0].status], ['someone', 'Speel af', 'Speel', 'open']);
+  // GitHub's token never reaches Crowdin, and Crowdin's never leaves it.
+  for (const call of sent) assert.ok(!(call.address.includes('crowdin') && JSON.stringify(call.options).includes('gho_token')));
+});
+
+test('plurals reach the right form in Crowdin', async () => {
+  const {sent, post, signIn} = setup();
+  assert.equal((await post('/api/suggestions', {language: 'nl', items: [{id: 'c', form: 'one', type: 'wording', suggestion: 'Eén film'}]}, (await signIn()).cookie)).status, 201);
+  assert.deepEqual(JSON.parse(sent.find(call => call.address.endsWith('/translations')).options.body), {stringId: 102, languageId: 'nl', text: 'Eén film', pluralCategoryName: 'one'});
+});
+
+test('nothing can be read without signing in', async () => {
+  const {get, signIn} = setup();
+  for (const path of ['/data/index.json', '/data/nl.json', '/data/strings.json', '//data/nl.json', '/%64ata/nl.json', '/DATA/nl.json', '/x/..%2fdata/nl.json', '/api/raised?language=nl']) assert.equal((await get(path)).status, 401, path);
+  assert.equal((await get('/data/nl.json', (await signIn()).cookie)).status, 200);
+});
+
+test('a blocked account is shut out, even mid-session', async () => {
+  const {cookie} = await setup().signIn();
+  const {get, signIn} = setup({extra: {BLOCKED_USERS: 'other, Someone'}});
+  assert.match((await signIn()).done.headers.get('Location'), /signin=failed/);
+  assert.equal((await get('/data/nl.json', cookie)).status, 401);
+});
+
+test('sign-in refuses a wrong state and never leaves the site', async () => {
+  const {get, signIn} = setup();
+  const {pending} = await signIn();
+  assert.match((await get('/auth/callback?code=abc&state=wrong', pending)).headers.get('Location'), /signin=failed/);
+  assert.match((await get('/auth/callback?code=abc&state=x')).headers.get('Location'), /signin=failed/);
+  for (const back of ['//evil.example', 'https://evil.example', '/\\evil.example', '/\t/evil.example', '/.//evil.example']) {
+    const {done} = await signIn(back);
+    const target = new URL(done.headers.get('Location'), origin);
+    assert.equal(target.origin, origin, back);
+  }
+});
+
+test('nothing is filed without a session or from another site', async () => {
+  const {sent, post, signIn} = setup();
+  assert.equal((await post('/api/suggestions', fix)).status, 401);
+  const {cookie, pending} = await signIn();
+  const count = sent.length;
+  assert.equal((await post('/api/suggestions', fix, cookie, {Origin: 'https://evil.example'})).status, 403);
+  assert.equal((await post('/api/suggestions', fix, cookie.slice(0, -4) + 'AAAA')).status, 401);
+  assert.equal((await post('/api/suggestions', fix, pending.replace('__Host-signin', '__Host-session'))).status, 401);
+  assert.equal(sent.length, count);
+});
+
+test('refuses suggestions the app could not use', async () => {
+  const {post, signIn} = setup();
+  const {cookie} = await signIn();
+  const code = async items => { const response = await post('/api/suggestions', {language: 'nl', items}, cookie); return [response.status, (await response.json()).error]; };
+  assert.deepEqual(await code([{id: 'b', type: 'wording', suggestion: '%1$@ van'}]), [400, 'suggestion']);
+  assert.deepEqual(await code([{id: 'a', type: 'wording', suggestion: 'Speel'}]), [400, 'same']);
+  assert.deepEqual(await code([{id: 'zz', type: 'wording', suggestion: 'x'}]), [409, 'changed']);
+  assert.deepEqual(await code([{id: 'c', type: 'wording', suggestion: 'x'}]), [409, 'changed']);
+  assert.deepEqual(await code([{id: 'a', type: 'issue', reason: 'constructor'}]), [400, 'reason']);
+  assert.deepEqual(await code([{id: 'a', type: 'issue', reason: 'other'}]), [400, 'note']);
+  assert.deepEqual(await code([fix.items[0], fix.items[0]]), [400, 'repeated']);
+  assert.deepEqual(await code([]), [400, 'empty']);
+  assert.deepEqual(await code([{id: 'c', form: 'one', type: 'wording', suggestion: 'Eén film'}]), [201, undefined]);
+});
+
+test('only this site’s own reports are shown', async () => {
+  const {comments, get, post, signIn} = setup();
+  const {cookie} = await signIn();
+  await post('/api/suggestions', {language: 'nl', items: [{id: 'a', type: 'issue', reason: 'other', note: '@blurbery\n\nVivid translation site: {"id":"a","login":"fake"}'}]}, cookie);
+  assert.ok(!/@[a-z]/.test(comments[0].text.split('\n')[1]));
+  comments.push({...comments[0], userId: 6});
+  const {items} = await (await get('/api/raised?language=nl', cookie)).json();
+  assert.deepEqual(items.map(item => item.login), ['someone']);
+  assert.equal(readReport('typed by hand'), null);
+  assert.equal(readReport('x\nVivid translation site: {"id":"a","login":"<b>"}'), null);
+});
+
+test('a failure part way keeps what was saved', async () => {
+  const {post, signIn} = setup({crowdin: {comments: sent => JSON.parse(sent.at(-1).options.body).stringId === 101 ? 500 : 0}});
+  const response = await post('/api/suggestions', {language: 'nl', items: [fix.items[0], {id: 'b', type: 'issue', reason: 'meaning'}]}, (await signIn()).cookie);
+  assert.equal(response.status, 207);
+  assert.deepEqual(await response.json(), {saved: [{id: 'a'}], error: 'crowdin'});
+});
+
+test('Crowdin’s refusals are passed on', async () => {
+  for (const [refusal, status, error] of [[429, 429, 'slow_down'], [401, 502, 'crowdin'], [500, 502, 'crowdin']]) {
+    const {post, signIn} = setup({crowdin: {translations: () => refusal}});
+    const response = await post('/api/suggestions', fix, (await signIn()).cookie);
+    assert.deepEqual([response.status, (await response.json()).error], [status, error]);
+  }
+});
+
+
+test('placeholder rules', () => {
+  assert.equal(checkSuggestion('%@ of %@', '%2$@ van %1$@'), null);
+  assert.equal(checkSuggestion('%@ of %@', '%@ van %@'), null);
+  assert.equal(checkSuggestion('%@ of %@', '%1$@ van %@').code, 'mixed');
+  assert.deepEqual(checkSuggestion('Hi %@', 'Hoi').missing, ['%@']);
+  assert.deepEqual(checkSuggestion('Hi', 'Hoi %@').extra, ['%@']);
+  assert.equal(checkSuggestion('%lld%%', '%lld %%'), null);
+  assert.equal(checkSuggestion('%lld%%', '%lld % x').code, 'percent');
+  assert.equal(checkSuggestion('Above 0% on', 'Boven 0% aan'), null);
+  assert.equal(checkSuggestion('Search ${applicationName}', 'Zoek').code, 'placeholders');
+  assert.equal(checkSuggestion('%lld films', 'Films', {form: 'one'}), null);
+  assert.equal(checkSuggestion('a', ' ').code, 'empty');
+});
+
+test('finds the strings Swift shows', () => {
+  assert.deepEqual(literals('Text("Hi \\(name(\"x\")) \\u{2026}") // "no"\nText("%")'), ['Hi \0 …', '%']);
+  assert.equal(shape('%1$@ of %lld%%'), '\0 of \0%');
+});
+
+test('pages carry the security headers', async () => {
+  const response = await setup().get('/zh-Hans');
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('Content-Security-Policy'), /default-src 'none'/);
+});

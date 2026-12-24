@@ -155,6 +155,11 @@ DOC_MAP = [
          ["docs/tmdb-relay.md"],
          "docs/tmdb-relay.md describes the TMDb relay Worker.",
          exclude=["tmdb-relay/*.test.mjs"]),
+    Rule("Translation site",
+         ["translate/**"],
+         ["docs/translation-site.md"],
+         "docs/translation-site.md describes the translation site Worker.",
+         exclude=["translate/*.test.mjs"]),
 ]
 
 EM_DASH = re.compile(r"\u2014|&mdash;|&#8212;|&#x2014;", re.IGNORECASE)

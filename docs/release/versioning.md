@@ -279,7 +279,7 @@ A failure that outlasts the retries still fails the job.
 PR checks (`pr-checks.yml`) runs on every pull request, and again whenever its title or description is edited, it moves between draft and ready, or a label is added or removed, on standard Ubuntu runners.
 `scripts/ci/check-pr.py` checks that the title is a Conventional Commit; that a PR changing nothing shipped in the app (nothing under `iosApp/` outside `iosApp/Tests/`, and nothing under `scripts/xcode/`, which holds the app targets' build phases) has `[skip release]` in its title; that a branch in this repository is named `<type>/<short-description>` (with `release/`, `experiment/` and GitHub's own `revert-<number>-` branches also allowed); and that the description completes every section of the PR template, with the documentation box ticked.
 Draft PRs get warnings for the description until they are marked ready, branches in forks are not checked, and bot PRs such as Dependabot's skip the branch and description checks but not the title check.
-The tooling tests run when the release tooling, either relay, the PR template, the PR, docs, action pin, translation or Silo upstream checker, `scripts/ci/prepare-round.py`, their tests, or the workflows `release.yml`, `player-regression.yml` or `pr-checks.yml` change.
+The tooling tests run when the release tooling, either relay, the translation site, the PR template, the PR, docs, action pin, translation or Silo upstream checker, `scripts/ci/prepare-round.py`, their tests, or the workflows `release.yml`, `player-regression.yml` or `pr-checks.yml` change.
 The job runs `npm run test:release`, `npm run test:relay`, `scripts/tests/check-pr-tests.py`, `scripts/tests/check-docs-tests.py`, `scripts/tests/check-action-pins-tests.py`, `scripts/tests/check-translations-tests.py`, `scripts/tests/check-silo-direct-upstream-tests.py` and `scripts/tests/prepare-round-tests.py` before merge.
 The release workflow runs only the release tests after merge.
 The `PR checks result` job always runs and fails when any of its other jobs failed or was cancelled.
@@ -351,6 +351,7 @@ Only people with triage access or above can add labels; Dependabot's pull reques
     <tr><td>A script added to, removed from or renamed in <code>scripts/ci/</code></td><td>This guide</td></tr>
     <tr><td><code>diagnostics-relay/</code> apart from its tests and fixtures</td><td><a href="../diagnostics-relay.md">Diagnostics relay</a></td></tr>
     <tr><td><code>tmdb-relay/</code> apart from its tests</td><td><a href="../tmdb-relay.md">TMDb relay</a></td></tr>
+    <tr><td><code>translate/</code> apart from its tests</td><td><a href="../translation-site.md">Translation site</a></td></tr>
   </tbody>
 </table>
 

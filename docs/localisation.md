@@ -152,6 +152,7 @@ The check can't see a string written in Swift that was never synced into a catal
    [The translation check](#the-translation-check) reads the new case and fails until every string has that language.
 3. Run the sync script so the catalogs match both apps.
 4. Check iPhone, iPad and Apple TV in that language, including long strings in buttons, tab bars and Apple TV menus.
+5. Add the language to Vivid's Crowdin project and deploy the [translation site](translation-site.md), so people can suggest fixes.
 
 Right-to-left languages such as Arabic and Hebrew mirror the layout.
 Treat adding one as a design change and get blurbery's approval first.

@@ -1,0 +1,25 @@
+{
+  "$schema": "https://raw.githubusercontent.com/cloudflare/workers-sdk/main/packages/wrangler/config-schema.json",
+  "name": "vivid-translate",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-09-05",
+  "workers_dev": false,
+  "preview_urls": false,
+  "build": {"command": "node build.mjs"},
+  "assets": {"directory": ".build/assets", "binding": "ASSETS", "run_worker_first": true},
+  "routes": [
+    {"pattern": "translate.vividapp.co", "custom_domain": true}
+  ],
+  // The Vivid App project on Crowdin.
+  "vars": {"CROWDIN_PROJECT": "965003"},
+  // Secrets, set with `npx wrangler secret put` and never committed:
+  // GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET for sign-in, SESSION_SECRET
+  // (32 characters or more), CROWDIN_TOKEN, and optionally BLOCKED_USERS,
+  // GitHub handles separated by commas.
+  // Fixes are sent 20 at a time, ten sends a minute from one account.
+  "ratelimits": [
+    {"name": "RATE_LIMITER", "namespace_id": "4802", "simple": {"limit": 10, "period": 60}}
+  ],
+  // Off so request details, including addresses, aren't retained in logs.
+  "observability": {"enabled": false}
+}

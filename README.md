@@ -105,6 +105,7 @@ Vivid is available in six languages on iPhone, iPad and Apple TV.
 Vivid follows your device's language, or you can pick one for Vivid in Settings > General > Language.
 Top Shelf, TMDb collection names and the Calendar's Trending list follow your choice too, while titles and descriptions from your server stay in its metadata language.
 The translations were made with AI help and haven't been reviewed by native speakers yet, so corrections are very welcome.
+You can read them as they look in the app and suggest fixes at [translate.vividapp.co](https://translate.vividapp.co).
 The [localisation guide](docs/localisation.md) covers how Vivid picks its language and how to add one.
 
 ## Plugins
