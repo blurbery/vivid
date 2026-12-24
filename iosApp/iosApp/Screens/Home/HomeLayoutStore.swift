@@ -329,7 +329,7 @@ final class HomeSectionPreferences {
         if !visible {
             TVHomeMetadataCache.shared.clear(sectionId)
         }
-        TVHomeMetadataCache.shared.reconcilePreferences()
+        TVHomeMetadataCache.shared.reconcilePreferences(turnedOn: visible ? [sectionId] : [])
         NotificationCenter.default.post(name: .homeSectionsShouldRefresh, object: nil)
     }
 
@@ -360,7 +360,7 @@ final class HomeSectionPreferences {
         hiddenSectionIds.subtract(ids)
         layoutRevision &+= 1
         save(layoutEdited: true)
-        TVHomeMetadataCache.shared.reconcilePreferences()
+        TVHomeMetadataCache.shared.reconcilePreferences(turnedOn: ids)
         NotificationCenter.default.post(name: .homeSectionsShouldRefresh, object: nil)
     }
 

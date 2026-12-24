@@ -184,6 +184,8 @@ targets:
       - path: Tests/TVPosterWallDriftTests.swift
       # The Spotlight choice is shared, and Apple TV checks it more often.
       - path: Tests/SpotlightRowChoiceTests.swift
+      # So is keeping a row turned back on without the server.
+      - path: Tests/SpotlightRowBackOnTests.swift
       - path: Tests/EpisodeShuffleTests.swift
       - path: Tests/MovieChoiceTests.swift
       - path: Tests/MovieChoiceEpisodeTests.swift

@@ -349,6 +349,7 @@ Each Home load also saves up to 40 small poster copies for Who's watching, from 
 A snapshot saved in another language isn't used, because it holds row titles Vivid named itself.
 Cached rows, libraries and spotlight details hydrate the existing response cache before network refresh.
 A hidden row that feeds the spotlight is rebuilt from its saved slides on Silo, Emby and Jellyfin, for the spotlight only.
+Turning a row back on saves the copy Home already has, so the row and a spotlight it feeds are still there on the next launch if the server can't be reached before then.
 Artwork uses the local `VividImagePipeline` cache with bounded prefetching.
 These are disposable caches: tvOS may reclaim them, and clearing them does not remove server media or watched history.
 

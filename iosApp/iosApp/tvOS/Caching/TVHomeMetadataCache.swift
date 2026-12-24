@@ -328,14 +328,23 @@ final class TVHomeMetadataCache {
     }
 
     /// Drops rows the person has hidden and, once the Spotlight choice has
-    /// changed, slides from rows it no longer uses.
-    func reconcilePreferences() {
+    /// changed, slides from rows it no longer uses. Rows just turned back on
+    /// are saved as Home holds them, so they and a Spotlight they feed are
+    /// there on the next launch even without the server.
+    func reconcilePreferences(turnedOn: [String] = []) {
         guard loadedScope != nil else { return }
         let home = HomeSectionPreferences.shared
         let spotlight = TVHomeSpotlightPreferences.shared
         home.refresh()
         spotlight.refresh()
         let previousArtwork = artworkURLs(in: snapshot)
+        // The response cache is emptied with this scope on every account,
+        // profile and server change.
+        if !turnedOn.isEmpty, loadedScope == activeScope,
+           let held: SectionsResponse = ResponseCache.shared.get(CacheKey.homeSections) {
+            snapshot.rows = Self.adding(turnedOn, from: held.sections, to: snapshot.rows,
+                                        updatedAt: snapshot.spotlightUpdatedAt ?? Date())
+        }
         snapshot.rows.removeAll { !home.isVisible($0.section.id) }
         if let ids = spotlight.selectedRowIDs, ids != snapshot.spotlightChoice {
             snapshot.spotlight.removeAll { !ids.contains($0.rowID) }
@@ -344,6 +353,22 @@ final class TVHomeMetadataCache {
         snapshot.details = snapshot.details.filter { slideIDs.contains($0.key) }
         replaceArtwork(previous: previousArtwork)
         save()
+    }
+
+    /// `rows` with the turned-on ones it lacks, each after the rows it
+    /// follows in `held`.
+    private static func adding(_ turnedOn: [String], from held: [ResolvedSection], to rows: [Row],
+                               updatedAt: Date) -> [Row] {
+        var rows = rows
+        var earlier = Set<String>()
+        for section in held {
+            if turnedOn.contains(section.id), !rows.contains(where: { $0.section.id == section.id }) {
+                let position = rows.lastIndex { earlier.contains($0.section.id) }.map { $0 + 1 } ?? 0
+                rows.insert(Row(section: section, updatedAt: updatedAt), at: position)
+            }
+            earlier.insert(section.id)
+        }
+        return rows
     }
 
     // MARK: Settings
