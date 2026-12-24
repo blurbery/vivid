@@ -128,7 +128,7 @@ It works with Silo, Emby and Jellyfin and leaves saved playlists unchanged.
 
 ## Shuffle
 
-Shuffle, on a series page's Play long-press menu and in its More menu (a button before Download on iPhone and the Duo), plays every episode of the regular seasons in a random order, each from its start.
+Shuffle, on a series page's Play long-press menu and in its More menu (its own button in the row under Play on iPhone and the Duo), plays every episode of the regular seasons in a random order, each from its start.
 Specials are left out, and so are episodes that are missing or haven't aired yet, even with a file.
 If any season fails to load, Shuffle doesn't start, rather than quietly leaving that season out.
 It always streams from the server: a download plays on in season order through Offline Next Up, not in the shuffled order.
