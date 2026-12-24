@@ -52,6 +52,9 @@ enum MediaServerProvider { case silo, emby, jellyfin; static func forServerID(_ 
     struct DeviceSignIn { let id = "session"; let userCode = "CODE"; let verificationURL = URL(string: "https://tracker.example/pin")!; let interval: TimeInterval = 1; let expiresAt = Date() }
     enum PollResult { case pending, slowDown, connected, expired, declined }
     var failRefresh = false
+    /// Keeps the next check waiting, then fails it once released.
+    var holdsRefresh = false
+    var isHoldingRefresh = false
     static func activeContext() async -> (scope: String, auth: CapturedOrdinaryRequestAuth)? {
         guard let account = VividCloudPreferences.matchingActiveAccount, let profile = account.profile?.id,
               let auth = await TokenStore.shared.captureOrdinaryRequestAuth(), auth.profileId == profile else { return nil }
@@ -61,6 +64,11 @@ enum MediaServerProvider { case silo, emby, jellyfin; static func forServerID(_ 
     func isConnected(_ tracker: ServerTracker, scope: String?) -> Bool { connected.contains(tracker) }
     func status(_ tracker: ServerTracker, scope: String?) -> String { "Your server syncs this for the profile." }
     func refresh(scope: String, auth: CapturedOrdinaryRequestAuth, force: Bool = false) async throws {
+        if holdsRefresh {
+            isHoldingRefresh = true
+            while holdsRefresh { try? await Task.sleep(for: .milliseconds(5)) }
+            throw ServerTrackerFailure.unavailable
+        }
         if failRefresh { throw ServerTrackerFailure.unavailable }
     }
     func connect(_ tracker: ServerTracker, apiKey: String, scope: String, auth: CapturedOrdinaryRequestAuth) async throws { connected.insert(tracker) }
@@ -568,6 +576,7 @@ final class FakeSimklProtocol: URLProtocol, @unchecked Sendable {
     var isConnected: Bool { get }
     var isSyncing: Bool { get }
     var signInMessage: String? { get }
+    var localStatus: String { get }
     func reload()
     func run() async
     func beginSignIn()
@@ -896,6 +905,51 @@ final class FakeSimklProtocol: URLProtocol, @unchecked Sendable {
         server.heldItem = "t-2"
         await during("the last watchlist title is looked up", waiting: ["t-1"], watchlist: ["t-1", "t-2"],
                      isHeld: { server.isHoldingItem }, release: { server.heldItem = nil })
+        await lateServerFailure()
+    }
+
+    /// The first profile's Silo server fails to say whether it syncs the
+    /// tracker, but only after the switch.
+    private func lateServerFailure() async {
+        print("\nAnother profile takes over while the server is asked about \(name)")
+        let trackers = SiloServerTrackers.shared
+        let otherKey = checkpointKey + "-other"
+        clearCache()
+        connect(VividCloudPreferences.testScope)
+        connect(VividCloudPreferences.testScope + "-other")
+        for key in [checkpointKey, otherKey] {
+            var state = checkpoint(attempts: 0)
+            state["pendingCompletions"] = (state["pendingCompletions"] as! [String: Any]).filter { $0.key == "t-1" }
+            save(state, key)
+        }
+        let store = open()
+        trackers.isHoldingRefresh = false
+        trackers.holdsRefresh = true
+        let sync = Task { await store.sync(force: true) }
+        check(await waitUntil(20) { trackers.isHoldingRefresh }, "the answer is on its way")
+        become("other")
+        store.reload()
+        let status = store.localStatus
+        trackers.holdsRefresh = false
+        await sync.value
+        check(store.localStatus == status, "the other profile's status stays (\(store.localStatus))")
+        let before = received()
+        await store.sync(force: false)
+        check(received() > before, "and its own check, already due, isn't put off")
+
+        // The profile that asked, still in use, does wait after a failure.
+        become("profile")
+        store.reload()
+        trackers.failRefresh = true
+        await store.sync(force: true)
+        trackers.failRefresh = false
+        check(store.localStatus != status, "a failure for the profile in use still shows (\(store.localStatus))")
+        let waiting = received()
+        await store.sync(force: false)
+        check(received() == waiting, "and its next check waits")
+        SharedKeychain.values = [:]
+        UserDefaults.standard.removeObject(forKey: checkpointKey)
+        UserDefaults.standard.removeObject(forKey: otherKey)
     }
 }
 

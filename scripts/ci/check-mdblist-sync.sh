@@ -93,6 +93,9 @@ struct CatalogResponse: Codable { var items: [BrowseItem] = []; var hasMore: Boo
     var paths: [String] = []; var played = true
     /// The server watchlist: "w-7" is "Title 7", a movie up to 10 and a series after.
     var watchlist = Set<String>()
+    /// The title whose details are being waited for, and answered 404 once released.
+    var heldItem: String?
+    var isHoldingItem = false
     struct Response { let data: Data }
     func requestData(method: String, path: String, query: [String:String] = [:], requestIdentity: HTTPRequestIdentity) async throws -> Response {
         paths.append(path)
@@ -109,6 +112,11 @@ struct CatalogResponse: Codable { var items: [BrowseItem] = []; var hasMore: Boo
             return Response(data: Data())
         }
         precondition(path.hasPrefix("/api/v1/catalog/items/"), "Unexpected historical scan")
+        if let heldItem, path.hasSuffix("/" + heldItem) {
+            isHoldingItem = true
+            while self.heldItem != nil { try? await Task.sleep(for: .milliseconds(5)) }
+            throw HTTPError.http(statusCode: 404, body: "")
+        }
         var detail = ItemDetail(); detail.userData?.played = played
         if path.hasSuffix("unmatched") { detail.tmdbId = "999" }
         if path.hasSuffix("next") { detail.tmdbId = "456" }
@@ -307,6 +315,45 @@ enum CacheKey { static let watchlist = "watchlist" }
         await pass()
         precondition(HTTPClient.shared.watchlist == all.subtracting(["w-1", "w-2", "w-3"]) && MDBListClient.reads == smallReads + 1,
                      "A small removal applies at once, without a second read")
+        // Another profile takes over while the last title is looked up, and
+        // the late 404 is about the first one. Nothing of it is kept for the
+        // second, whether the title came from Vivid's list or from MDBList's.
+        let otherScope = VividCloudPreferences.testScope + "other"
+        func become(_ profile: String) {
+            TokenStore.shared.auth.profileId = profile
+            VividCloudPreferences.matchingActiveAccount?.profile?.id = profile
+        }
+        func hold(_ condition: () -> Bool) async {
+            for _ in 0..<4000 where !condition() { try? await Task.sleep(for: .milliseconds(5)) }
+            precondition(condition(), "The answer is on its way")
+        }
+        SharedKeychain.values["vivid.mdblist.key.v1." + otherScope] = "other-key"
+        for listedInVivid in [true, false] {
+            let other = MDBListSyncStore.Checkpoint(userID: 1, acknowledged: ["movie:tmdb:7"], pendingCompletions: ["next": "2026-12-01T08:00:00Z"])
+            for (key, value) in [(checkpointKey, MDBListSyncStore.Checkpoint(userID: 1)), ("vivid.mdblist.history.v1." + otherScope, other)] {
+                UserDefaults.standard.set(try JSONEncoder().encode(value), forKey: key)
+            }
+            UserDefaults.standard.removeObject(forKey: watchlistKey)
+            HTTPClient.shared.watchlist = listedInVivid ? ["w-1"] : []
+            MDBListClient.remote = listedInVivid ? [] : titles([1])
+            HTTPClient.shared.isHoldingItem = false
+            HTTPClient.shared.heldItem = "w-1"
+            let switched = MDBListSyncStore()
+            let pass = Task { await switched.sync(force: true) }
+            await hold { HTTPClient.shared.isHoldingItem }
+            become("other")
+            switched.reload()
+            HTTPClient.shared.heldItem = nil
+            await pass.value
+            // Saves whatever the late answer left in memory, too.
+            await switched.completedWatch(contentID: "later", expected: TokenStore.shared.auth)
+            let after = try JSONDecoder().decode(MDBListSyncStore.Checkpoint.self,
+                                                 from: UserDefaults.standard.data(forKey: "vivid.mdblist.history.v1." + otherScope)!)
+            precondition(after.watchlistCheck == nil && after.unmatchedUntil == nil, "A late 404 leaves no watchlist check for the other profile")
+            precondition(after.lastSync == nil && after.acknowledged == other.acknowledged
+                         && Set(after.pendingCompletions!.keys) == ["next", "later"], "Nor does it touch the rest of what it saved")
+            become("profile")
+        }
         // A Silo server that doesn't answer the check holds Vivid's pass back,
         // and Vivid keeps its own connection.
         SiloServerTrackers.shared.failRefresh = true
@@ -327,7 +374,7 @@ enum CacheKey { static let watchlist = "watchlist" }
         precondition(!recovered.hasLocalConnection && recovered.isConnected && recovered.isServerManaged)
         try await recovered.disconnect()
         precondition(SiloServerTrackers.shared.disconnected == [.mdblist] && !recovered.isConnected, "Disconnect goes to the server")
-        print("MDBList checks passed: connect-only validation, no history scans, legacy checkpoint, retry/reload, timestamp preservation, duplicates, disconnect, unwatch, partial exports, watchlist drops and clears, account switching, persistent quota backoff/recovery, a Silo server that didn't answer and one that syncs MDBList itself")
+        print("MDBList checks passed: connect-only validation, no history scans, legacy checkpoint, retry/reload, timestamp preservation, duplicates, disconnect, unwatch, partial exports, watchlist drops and clears, account switching, a late 404 after a profile switch, persistent quota backoff/recovery, a Silo server that didn't answer and one that syncs MDBList itself")
     }
 }
 SWIFT

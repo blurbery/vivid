@@ -682,6 +682,8 @@ final class TraktSyncStore {
             } catch is CancellationError {
                 return
             } catch {
+                // A late failure is about the profile that asked, too.
+                guard self.scope == scope, revision == generation else { return }
                 nextSync = Date().addingTimeInterval(120)
                 if force { localStatus = ServerTrackerFailure.unavailable.localizedDescription }
                 return

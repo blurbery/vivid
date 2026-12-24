@@ -439,7 +439,12 @@ final class MDBListSyncStore {
                     title: item.title, tmdb: item.tmdbId, imdb: item.imdbId)
                 detailCache[contentID] = resolved
                 return resolved
-            } catch HTTPError.http(statusCode: 404, body: _) { missingDetails.insert(contentID); return nil }
+            } catch HTTPError.http(statusCode: 404, body: _) {
+                // A late 404 is about the profile that asked, too.
+                try await validateContext()
+                missingDetails.insert(contentID)
+                return nil
+            }
         }
         // On Emby and Jellyfin the watchlist is Vivid's own, shared through
         // iCloud. Take in other devices' changes first, so a title removed
