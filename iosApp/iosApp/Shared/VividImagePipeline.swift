@@ -897,13 +897,15 @@ final class VividImageCache: @unchecked Sendable {
     /// `URLCache` drops the entries written longest ago once a scope is full,
     /// however often they are read, so a profile's own posters would push
     /// out its picture. The entry keeps its age, so the server is asked
-    /// about it no later than before.
-    func renewSigned(_ copy: String, for request: VividImageRequest) {
+    /// about it no later than before. Nothing is written if the picture was
+    /// removed after `token` was taken.
+    func renewSigned(_ copy: String, for request: VividImageRequest, unlessRemovedSince token: WriteToken) {
         let storageURL = request.storageURL
         let key = Self.confirmationKey(storageURL, scope: request.cacheScope)
         writeLock.lock()
         defer { writeLock.unlock() }
-        guard !renewed.contains(key), let stored = current(at: storageURL, scope: request.cacheScope),
+        guard !renewed.contains(key), isCurrent(token, scope: request.cacheScope),
+              let stored = current(at: storageURL, scope: request.cacheScope),
               let response = stored.response as? HTTPURLResponse,
               response.value(forHTTPHeaderField: VividArtworkFreshness.copyHeader) == copy,
               let stamp = response.value(forHTTPHeaderField: VividArtworkFreshness.storedAtHeader).flatMap({ TimeInterval($0) }),
@@ -1216,6 +1218,13 @@ final class VividImagePipeline: @unchecked Sendable {
     /// gets the last copy.
     private func lastingData(for request: VividImageRequest, imagePriority: VividImagePriority?) async throws -> VividImageDataFlights.Answer {
         try Task.checkCancellation()
+        let token = cache.beginSignedDownload(at: request.storageURL, scope: request.cacheScope)
+        defer { cache.endSignedDownload(token) }
+        /// Every copy shown is kept from eviction, wherever it came from.
+        func renewed(_ answer: VividImageDataFlights.Answer) -> VividImageDataFlights.Answer {
+            if let copy = answer.copy { cache.renewSigned(copy, for: request, unlessRemovedSince: token) }
+            return answer
+        }
         func lastCopy() -> VividImageDataFlights.Answer? {
             cache.signedEntry(at: request.storageURL, scope: request.cacheScope).map { .init(data: $0.data, copy: $0.copy) }
         }
@@ -1223,11 +1232,9 @@ final class VividImagePipeline: @unchecked Sendable {
         func hasExpired() -> Bool { expiry.map { $0 <= cache.now() } ?? false }
         let saved = lastCopy()
         // The server can only refuse an expired link, so it isn't asked.
-        if let saved, hasExpired() { return saved }
+        if let saved, hasExpired() { return renewed(saved) }
         do {
-            let answer = try await checkedData(for: request, imagePriority: imagePriority)
-            if let copy = answer.copy { cache.renewSigned(copy, for: request) }
-            return answer
+            return renewed(try await checkedData(for: request, imagePriority: imagePriority))
         } catch let error as VividImageHTTPError
             where VividImageHTTPError.rejectedLinkStatuses.contains(error.statusCode) && !hasExpired() {
             // The link is still good, so a missing picture has been removed
@@ -1239,7 +1246,7 @@ final class VividImagePipeline: @unchecked Sendable {
             // Expired on the way, or no answer about the picture at all.
             try Task.checkCancellation()
             guard let last = lastCopy() else { throw error }
-            return last
+            return renewed(last)
         }
     }
 

@@ -331,6 +331,49 @@ final class LastProfilePictureTests: XCTestCase {
         XCTAssertEqual(try header(VividArtworkFreshness.revisionHeader, second), revision)
         XCTAssertEqual(PictureServer.requests.count, 1)
     }
+
+    /// The last copy, shown for an expired link or an unreachable server, is
+    /// written again too, and still only once a run.
+    func testTheLastPictureIsWrittenAgainOnceARun() async throws {
+        for (expiry, answer) in [(24, PictureServer.Answer.status(403)), (72, .status(503))] {
+            let link = request(expiresAfter: expiry, scope: Self.scopePrefix + UUID().uuidString)
+            func revision(_ pipeline: VividImagePipeline) -> String? {
+                (pipeline.cache.storedResponse(at: link.storageURL, scope: link.cacheScope)?.response as? HTTPURLResponse)?
+                    .value(forHTTPHeaderField: VividArtworkFreshness.revisionHeader)
+            }
+            try await save(as: link, in: makePipeline())
+            advance(hours: 25)
+            PictureServer.answer(answer)
+            let pipeline = makePipeline()
+            opened.append((pipeline, link.cacheScope))
+            XCTAssertNil(revision(pipeline))
+            _ = try await pipeline.data(for: link)
+            for _ in 0..<200 where revision(pipeline) == nil { try await Task.sleep(for: .milliseconds(5)) }
+            let first = try XCTUnwrap(revision(pipeline), "\(answer)")
+            let data = try await pipeline.data(for: link)
+            XCTAssertEqual(data, Data("picture".utf8))
+            try await Task.sleep(for: .milliseconds(100))
+            XCTAssertEqual(revision(pipeline), first)
+            clock.withLock { $0 = Date(timeIntervalSince1970: TimeInterval(Self.now)) }
+        }
+    }
+
+    /// `URLCache` can still answer for a moment after a removal, which a
+    /// rewrite mustn't turn into the picture coming back.
+    func testARemovedPictureIsNotWrittenAgain() async throws {
+        let link = request(expiresAfter: 24)
+        try await save(as: link, in: makePipeline())
+        advance(hours: 48)
+        let cache = makePipeline().cache
+        let copy = try XCTUnwrap(cache.signedEntry(at: link.storageURL, scope: scope)?.copy)
+        let token = cache.beginSignedDownload(at: link.storageURL, scope: scope)
+        defer { cache.endSignedDownload(token) }
+        cache.removeAllData(inScope: scope)
+        cache.renewSigned(copy, for: link, unlessRemovedSince: token)
+        try await waitForRelaunch(toFind: false, link)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertFalse(makePipeline().cache.containsData(for: link))
+    }
 }
 
 /// Synthetic answers only: no server, credentials or real network.
