@@ -168,7 +168,16 @@ struct MobileDetailPage: View {
             leadingSystemName: control?.systemName,
             leadingAccessibilityLabel: control?.label,
             onLeadingTap: control?.action ?? {}
-        )
+        ) {
+            // Only once the page has its details. The close or back control
+            // keeps its place either way.
+            if let detail = session.model.detail, MobileDetailDownloadControl.offers(type: detail.type) {
+                MobileDetailDownloadControl(detail: detail, session: session)
+                    // The page's tint, which the download sheets take from
+                    // the control that opens them.
+                    .tint(.white)
+            }
+        }
     }
 
     /// Close on the cover's first page, Back on pages pushed inside it.

@@ -116,20 +116,24 @@ Detail pages keep their credit, playback-readout and action rows at fixed baseli
 Long-pressing Play or Resume opens a native context menu: Start Over when there's something to resume, and Shuffle on a series page.
 This works on iPhone, iPad, the Duo and Apple TV.
 Resume on a movie, episode, series or season page starts from the saved position without asking first.
-On iPhone and the Duo's outer screen, the row under Play holds Favourite, Watchlist, Watched, Shuffle (series only) and Download as captioned 52-point circles over a hairline.
-On iPhone movie and episode pages whose actions include More, and on series pages, including the Duo’s outer screen, those five actions sit in one row of equal columns.
-On a movie page the order is Favourite, Watchlist, Watched, Download and More; on an episode page More comes before Download; on a series page Shuffle comes before Download.
-Other rows, such as a season page's four actions, are 14 points apart and centred.
+On iPhone, the Duo and narrow iPad windows, the row under Play holds Favourite, Watchlist, Watched, Shuffle (series only) and More as 52-point circles over a hairline, in that order.
+The circles have no captions, as in the iPad hero (blurbery's decision, 24 December 2026); VoiceOver still reads each action's name, state and hint.
+The row is 14 points apart, centred and always on one line: in a narrow window the gaps close, to 4 points at the least, and the circles keep their size.
 On movie and episode pages More opens the playback queue controls, with Start Over first when there's something to resume.
-Series and season pages show the same More, after Download on iPhone and the Duo's outer screen, only while it has something in it, such as Start Over.
-A season page's five actions then sit in equal columns, and a series page's six wrap onto a second centred line unless the screen is wide enough.
-On the Duo's inner screen, More stays before Download beside Play.
-If five circles cannot fit with six points between them, the controls wrap and leave room for their captions.
-When a series still has seasons to request, its page's More offers Request More Seasons, which opens the request page; on iPhone and the Duo that is a sixth action, and More goes when it has nothing in it.
-When fewer than five actions are available, the standard centred row leaves no empty slot.
+Series and season pages show the same More only while it has something in it, such as Start Over.
+When a series still has seasons to request, its page's More offers Request More Seasons, which opens the request page; More goes when it has nothing in it.
+When fewer actions are available, the centred row leaves no empty slot.
 Turning Favourite or Watchlist on or off gives a selection haptic, as does a movie's Watched (an episode's, series' or season's Watched is a menu); the state loading in doesn't.
-In other rows, a long caption widens its slot; when the row doesn't fit (a narrow window or long translations) the gaps close first, then the slots narrow, never below the circle, and captions scale down or, in very narrow windows, truncate.
-That applies at the default text size; once the text has grown, a centred row wraps instead, while the five-column row stays on one line until the accessibility sizes (see [Text size](#text-size)).
+Download is not in the row: it stands in the page's top chrome, opposite the X or Back button, on movie, episode, series and season pages (blurbery's decision, 24 December 2026).
+On iPhone and iPad, full width or narrow, that is the top trailing corner, as far in from its edge as the X or Back button is from the other.
+On the Duo it takes the place Search gives its My Requests shortcut: under the X or Back button in the side strip, moving down with it when widgets make the status area longer, and beside it in portrait on the inner screen, where the status icons have the far corner.
+It is the X or Back button's glass at the same size, 44 points and 50 on the Duo, and on iPhone its glass fades out with that button's as the title bar fades in.
+It shows only once the page has its details, and the X or Back button doesn't move for it.
+The button is a circle: an arrow to download, a turning arc while a download is being prepared or is waiting, a green tick when it is saved, an orange warning when it failed, and the crossed-out arrow when downloads are off for the account.
+While a transfer runs or is paused, it widens into a small capsule with a progress ring and the percentage, and the title in the iPhone bar keeps clear of it; in the Duo's side strip, which is barely wider than the circle, it stays a circle with the ring alone.
+A series, season or series episode page shows the arrow, a filled arrow circle while the series is monitored and the arc while any of its episodes are downloading.
+Tapping, the long press for Download Options, the menus for a running, saved or failed download and the series sheet all work as they did in the row.
+"Download started" and "Couldn't start download" show under the button for two seconds.
 Episode resume progress sits inside the native artwork button and moves with its focus effect.
 The button owns its focus binding, accessibility description and context actions.
 Media cards use native `.card` styling; playback readouts retain their existing equal-width icon layout.
@@ -190,11 +194,10 @@ It never draws smaller than its design size, so the default and smaller text siz
 Text sets its size with `vividFont(size:weight:design:)` or a type-scale token such as `vividFont(.body)` from `VividFonts.swift`; only the exceptions listed below keep a fixed `font(.system(size:))`.
 Each size, tokens included, grows along the iOS text style nearest it (11 points as Caption 2, 13 as Footnote, 15 as Subheadline, 17 as Body and so on), so small captions grow more than headings.
 Once the text is larger than the default, card and row titles on Home, the detail rails, Library and Collections take a second line instead of truncating, using `vividLineLimit(_:)`, and each rail reserves that line so its cards stay level.
-The detail page's metadata pills and the Home spotlight's pills wrap onto more lines instead of dropping pills, and the named actions under Play (Favourite, Watchlist, Watched, Download) wrap onto a second centred line when they no longer fit.
-The five-column row on iPhone movie and series pages, and on episode pages whose actions include More, is an exception: it stays on one row, with Download in its usual place.
-Their captions grow up to xLarge and long labels wrap within their columns so the first lines stay aligned.
-At accessibility sizes the actions return to the wrapping layout and captions use the usual xxxLarge limit.
-Beside Play on the iPhone Duo's inner screen each action is only its circle's width, so those captions stay at their design size.
+The detail page's metadata pills and the Home spotlight's pills wrap onto more lines instead of dropping pills.
+The actions under Play are circles without captions, so the row keeps its size and its one line at every text size.
+The Download button in a detail page's top chrome is a fixed-size control like the X or Back button, so its percentage keeps one size too.
+Choose for me keeps the captions under its own actions: beside Play on the iPhone Duo's inner screen each action is only its circle's width, so those captions stay at their design size.
 In the iPad hero, Play and the unlabelled circles beside it share Apple TV's look: one row of the same glass, which takes its colour from the artwork behind it (blurbery's decision, 22 December 2026).
 Play, the selectors and the action circles wrap onto another line once the text has grown, so a long Play label such as German's "Wiedergeben" moves onto its own line with the full width instead of truncating beside the circles.
 Play and the playback selector tiles keep their 52-point height as a minimum and grow taller with their text.
@@ -1141,7 +1144,8 @@ The minimised corner tab bar and the platter glass, both first made for the Duo,
 - **Grids:** Library-page, Search, Watchlist, Favourites and collection grids fit posters to the inner screen: six across in landscape and four in portrait.
   The cover keeps three.
 - **Detail pages:** the inner screen keeps the iPhone portrait design in both orientations, with its parallax and artwork glass, and no glass bar or title fading in while scrolling.
-  Play shares a row with Favourite, Watchlist, Watched, Shuffle and Download (Shuffle on series only), whose circles match Play's height with even gaps; the row, synopsis, credits and playback selectors sit in one 560-point column centred under the logo, and the season chips are centred.
+  Play shares a row with Favourite, Watchlist, Watched, Shuffle and More (Shuffle on series only, More while it has something in it), whose circles match Play's height with even gaps and have no captions; the row, synopsis, credits and playback selectors sit in one 560-point column centred under the logo, and the season chips are centred.
+  Download stands next to the X or Back button: under it in the side strip and beside it in portrait.
   In landscape a Studios & Networks logo is centred on the whole screen.
 - **Artwork across a fold:** folding or unfolding redraws artwork at the new screen's size.
   On iPhone and iPad, artwork that is already showing stays up while the new size loads and is swapped in once it is ready, so Home's spotlight stays sharp instead of dropping back to its blurred preview.
@@ -1449,7 +1453,8 @@ Sharp artwork stays fixed on screen while the page scrolls over it.
 In landscape the hero fills the screen; in portrait it ends about three quarters down so the seasons and the first row show.
 The logo, a heading (Movie, or Series and the season count, then genres and the outlined age rating; season pages show the episode count and genres), the synopsis, the credit and a technical row (year, runtime, the shown edition when there's more than one, quality badges such as 4K, DV P8.1 and CC, and the TMDb score) sit at the bottom left.
 For an episode, the technical row shows the abbreviated air date in place of the year when available.
-Below them, a glass Play sits beside icon-only glass circles for Audio and Subtitles (plus Version when there's a choice), Watchlist, Download and More.
+Below them, a glass Play sits beside icon-only glass circles for Audio and Subtitles (plus Version when there's a choice), Watchlist and More.
+Download is in the top trailing corner, opposite the X or Back button, as on iPhone.
 More holds Start Over first when there's something to resume, then the playback queue controls, Shuffle on a series, Favourite and the Watched actions.
 A blurred, darkened copy of the same fixed artwork eases in from just above the seasons, or the first supporting row, and is opaque just below them.
 It slides up over the sharp artwork as the page scrolls and covers the whole screen once its soft edge has passed the top.
@@ -1458,8 +1463,9 @@ With Reduce Transparency on, the blur is a solid dark fill, so the edge also dar
 The season tabs sit at the left edge.
 Actor pages use Back within the retained detail stack; dragging down does not navigate back.
 
-Detail controls sit inside the top safe area.
+Detail controls sit inside the top safe area: the X or Back button at the leading end and Download at the trailing end, on the same glass.
 On iPhone, the scroll-driven glass title background extends to the top screen edge; iPad and the iPhone Duo have no glass title bar.
+The title in that bar stays between the two controls, and gives up room when Download widens to show a transfer's percentage.
 The native top scroll-edge blur is hidden.
 Returning from an actor or nested detail preserves the iPhone title bar at the retained scroll position; opening another title starts fresh.
 Home pauses its spotlight and progress indicator until detail dismissal completes, then resumes the remaining slide time.

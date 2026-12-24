@@ -105,9 +105,7 @@ struct MobileSeasonPage: View {
                     nextUpSelectors
                 }
             } actions: {
-                // Five actions while More shows, in equal columns as on a
-                // movie page.
-                PhoneLabeledActionRow(evenlySpaceFive: usesEqualActionColumns && startOverAction != nil) {
+                PhoneLabeledActionRow(showsCaptions: false) {
                     actionRow
                 }
             }
@@ -131,16 +129,6 @@ struct MobileSeasonPage: View {
                 onChooseAudio: { session.chooseNextUpAudio($0) }
             )
         }
-    }
-
-    private var usesEqualActionColumns: Bool {
-        UIDevice.current.userInterfaceIdiom == .phone && !PhoneDuo.usesWideDetailLayout(horizontalSizeClass)
-    }
-
-    /// After Download under Play on iPhone and before it beside Play on the
-    /// Duo's inner screen, as on a movie page.
-    private var moreButton: some View {
-        MobilePageMoreButton(startOver: startOverAction)
     }
 
     @ViewBuilder
@@ -168,16 +156,7 @@ struct MobileSeasonPage: View {
             seasonWatchedButtons
         }
         .mobileMovesToMore()
-        if !usesEqualActionColumns { moreButton }
-        SeriesDownloadMenuButton(
-            detail: detail,
-            seasons: model.seasons,
-            selectedSeason: shownSeason,
-            episodes: model.episodes,
-            episodesBySeason: model.episodesBySeason,
-            style: .labeled
-        )
-        if usesEqualActionColumns { moreButton }
+        MobilePageMoreButton(startOver: startOverAction)
         MobileMoreMenu {
             MobileStartOverMenuButton(action: startOverAction)
             if let makeEntry = session.queueAction(for: nextUpEpisode, in: detail) {

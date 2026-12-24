@@ -11,7 +11,6 @@ struct MobileMoviePage: View {
     let scrollState: PhoneDetailScrollState
     let navigation: MobileDetailNavigation
 
-    @State private var showsDownloadOptions = false
     @State private var tmdbScore: TMDbRatingResult?
     @State private var collectionRow: MovieCollectionRowStore.Row?
     @State private var similarTitles = MobileSimilarTitles()
@@ -185,18 +184,6 @@ struct MobileMoviePage: View {
         )
     }
 
-    /// Five actions (with More) stay on one row of equal columns on
-    /// iPhone, on episodes as on movies.
-    private var usesEqualActionColumns: Bool {
-        (detail.type == "movie" || isEpisode) && UIDevice.current.userInterfaceIdiom == .phone
-            && !PhoneDuo.usesWideDetailLayout(horizontalSizeClass)
-    }
-
-    private var usesStackedMovieActions: Bool {
-        detail.type == "movie" && UIDevice.current.userInterfaceIdiom == .phone
-            && !PhoneDuo.usesWideDetailLayout(horizontalSizeClass)
-    }
-
     private var actions: some View {
         VStack(spacing: 14) {
             PhoneDetailPrimaryActions {
@@ -208,7 +195,7 @@ struct MobileMoviePage: View {
                     }
                 }
             } actions: {
-                PhoneLabeledActionRow(evenlySpaceFive: usesEqualActionColumns && canQueue) {
+                PhoneLabeledActionRow(showsCaptions: false) {
                     actionRow
                 }
             }
@@ -254,9 +241,7 @@ struct MobileMoviePage: View {
             }
             .mobileMovesToMore()
         }
-        if !usesStackedMovieActions { queueMenu }
-        downloadButton
-        if usesStackedMovieActions { queueMenu }
+        queueMenu
         MobileMoreMenu {
             MobileStartOverMenuButton(action: startOverAction)
             if canQueue {
@@ -283,32 +268,6 @@ struct MobileMoviePage: View {
                 MobileQueueActions(makeEntry: queueEntry)
             }
             .mobileMovesToMore()
-        }
-    }
-
-    @ViewBuilder
-    private var downloadButton: some View {
-        if detail.type == "movie" || isEpisode {
-            if isEpisode, detail.seriesId != nil {
-                SeriesDownloadMenuButton(
-                    detail: detail,
-                    seasons: model.seasons,
-                    selectedSeason: model.selectedSeason,
-                    episodes: model.episodes,
-                    episodesBySeason: model.episodesBySeason,
-                    episodeVersions: detail.versions ?? [],
-                    selectedVersionFileId: session.movieVersionId,
-                    style: .labeled
-                )
-            } else {
-                DownloadActionButton(
-                    detail: detail,
-                    versions: detail.versions ?? [],
-                    selectedVersionFileId: session.movieVersionId,
-                    showOptions: $showsDownloadOptions,
-                    style: .labeled
-                )
-            }
         }
     }
 

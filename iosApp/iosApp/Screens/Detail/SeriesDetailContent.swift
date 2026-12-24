@@ -217,9 +217,7 @@ struct MobileSeriesPage: View {
                     }
                 }
             } actions: {
-                // Five actions, as on a movie page: one row of equal columns
-                // on iPhone, so Download stays at the end as the text grows.
-                PhoneLabeledActionRow(evenlySpaceFive: usesEqualActionColumns) {
+                PhoneLabeledActionRow(showsCaptions: false) {
                     actionRow
                 }
             }
@@ -236,16 +234,6 @@ struct MobileSeriesPage: View {
         } message: { problem in
             Text(verbatim: problem.message)
         }
-    }
-
-    private var usesEqualActionColumns: Bool {
-        UIDevice.current.userInterfaceIdiom == .phone && !PhoneDuo.usesWideDetailLayout(horizontalSizeClass)
-    }
-
-    /// After Download under Play on iPhone and before it beside Play on the
-    /// Duo's inner screen, as on a movie page.
-    private var moreButton: some View {
-        MobilePageMoreButton(startOver: startOverAction)
     }
 
     @ViewBuilder
@@ -277,16 +265,7 @@ struct MobileSeriesPage: View {
             shuffleSeries()
         }
         .mobileMovesToMore()
-        if !usesEqualActionColumns { moreButton }
-        SeriesDownloadMenuButton(
-            detail: detail,
-            seasons: model.seasons,
-            selectedSeason: model.selectedSeason,
-            episodes: model.episodes,
-            episodesBySeason: model.episodesBySeason,
-            style: .labeled
-        )
-        if usesEqualActionColumns { moreButton }
+        MobilePageMoreButton(startOver: startOverAction)
         MobileMoreMenu {
             MobileStartOverMenuButton(action: startOverAction)
             if let makeEntry = session.queueAction(for: nextUpEpisode, in: detail) {

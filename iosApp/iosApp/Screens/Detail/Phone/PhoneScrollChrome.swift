@@ -67,17 +67,22 @@ extension View {
 #if os(iOS)
 /// The close or back control over a detail page, and on iPhone the glass
 /// bar and title that fade in as the page scrolls. On the Duo the control
-/// moves beside the status icons and the bar stays off.
-struct PhoneDetailTopChrome: View {
+/// moves beside the status icons and the bar stays off. A page can add one
+/// more control, which stands opposite the close or back control: top
+/// trailing on iPhone and iPad, and next to it on the Duo.
+struct PhoneDetailTopChrome<Accessory: View>: View {
     let title: String
     let isScrollGlassEnabled: Bool
     let scrollState: PhoneDetailScrollState
     let leadingSystemName: String?
     let leadingAccessibilityLabel: String?
     let onLeadingTap: () -> Void
+    let accessory: Accessory
 
     @State private var sideStrip: PhoneDuo.SideStrip?
     @State private var controlCorner: PhoneDuo.ControlCorner?
+    /// How wide the page's own control is now, so the title keeps clear.
+    @State private var accessoryWidth: CGFloat = 0
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     init(
@@ -86,7 +91,8 @@ struct PhoneDetailTopChrome: View {
         scrollState: PhoneDetailScrollState,
         leadingSystemName: String?,
         leadingAccessibilityLabel: String?,
-        onLeadingTap: @escaping () -> Void
+        onLeadingTap: @escaping () -> Void,
+        @ViewBuilder accessory: () -> Accessory
     ) {
         self.title = title
         self.isScrollGlassEnabled = isScrollGlassEnabled
@@ -94,6 +100,7 @@ struct PhoneDetailTopChrome: View {
         self.leadingSystemName = leadingSystemName
         self.leadingAccessibilityLabel = leadingAccessibilityLabel
         self.onLeadingTap = onLeadingTap
+        self.accessory = accessory()
     }
 
     private var showsScrollGlass: Bool {
@@ -137,6 +144,10 @@ struct PhoneDetailTopChrome: View {
                     )
                     .ignoresSafeArea()
             }
+            // Pages without a control of their own keep the chrome they had.
+            if Accessory.self != EmptyView.self {
+                accessoryLayer(glassShown: glassShown)
+            }
         }
         .onDuo { chrome in
             // Measured within the safe area, so the proxy reports the insets
@@ -166,9 +177,58 @@ struct PhoneDetailTopChrome: View {
             .foregroundStyle(.white)
             .lineLimit(1)
             .minimumScaleFactor(0.82)
-            .padding(.horizontal, 96)
+            // Clear of the controls at both ends, however wide the page's
+            // own control has grown.
+            .padding(.horizontal, max(96, accessoryWidth + Self.edgeInset + 8))
             .frame(maxWidth: .infinity, minHeight: VividTheme.topBarIconHitSize)
             .padding(.top, 9)
+    }
+
+    /// From the screen's edge to the close or back control, and to the
+    /// page's own control opposite it.
+    private static var edgeInset: CGFloat { 9 }
+
+    /// The page's own control. One view in every placement, so a fold, a
+    /// turn or a resized window moves it and an open menu or sheet stays
+    /// open. On iPhone and iPad it stands in the top trailing corner, as far
+    /// in as the close or back control is from its own. On the Duo it takes
+    /// the place Search gives its My Requests shortcut: under that control in
+    /// the side strip, moving down with it as the status area grows, and
+    /// beside it in portrait, where the status icons have the far corner.
+    private func accessoryLayer(glassShown: Bool) -> some View {
+        let corner = controlCorner
+        let inStrip = corner?.followsStatusArea == true
+        let size = corner == nil ? VividTheme.topBarIconHitSize : PhoneDuo.stripControlWidth
+        let step = PhoneDuo.stripControlWidth + PhoneDuo.ControlCorner.buttonSpacing
+        let edge: HorizontalEdge = corner?.edge ?? .trailing
+        let sideInset: CGFloat = corner.map { inStrip ? 0 : $0.inset + step - size / 2 } ?? Self.edgeInset
+        let top: CGFloat = corner.map { $0.top + (inStrip ? step : 0) } ?? 9
+        // In a stack of its own, so the chrome measures and places one view
+        // whether or not the page has its control yet.
+        return ZStack { accessory }
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                proxy.size.width
+            } action: { width in
+                if abs(width - accessoryWidth) > 0.5 { accessoryWidth = width }
+            }
+            .environment(\.mobileChromeControl, MobileChromeControlContext(
+                size: size,
+                edge: edge,
+                widens: !inStrip,
+                scrollState: scrollState,
+                fadesGlass: glassShown
+            ))
+            // Centred on the status icons' line in the strip, like the
+            // control above it.
+            .frame(width: inStrip ? corner.map { 2 * $0.inset } : nil)
+            .padding(edge == .trailing ? .trailing : .leading, sideInset)
+            .padding(.top, top)
+            .frame(
+                maxWidth: .infinity,
+                maxHeight: corner == nil ? nil : .infinity,
+                alignment: edge == .trailing ? .topTrailing : .topLeading
+            )
+            .ignoresSafeArea(.all, edges: corner == nil ? [] : .all)
     }
 
     /// The close or back button. On the Duo, where it stands under the
@@ -190,6 +250,82 @@ struct PhoneDetailTopChrome: View {
         }
         .plainOrDuoPressButtonStyle()
         .accessibilityLabel(leadingAccessibilityLabel ?? String(localized: "Back"))
+    }
+}
+
+extension PhoneDetailTopChrome where Accessory == EmptyView {
+    init(
+        title: String,
+        isScrollGlassEnabled: Bool,
+        scrollState: PhoneDetailScrollState,
+        leadingSystemName: String?,
+        leadingAccessibilityLabel: String?,
+        onLeadingTap: @escaping () -> Void
+    ) {
+        self.init(
+            title: title,
+            isScrollGlassEnabled: isScrollGlassEnabled,
+            scrollState: scrollState,
+            leadingSystemName: leadingSystemName,
+            leadingAccessibilityLabel: leadingAccessibilityLabel,
+            onLeadingTap: onLeadingTap,
+            accessory: { EmptyView() }
+        )
+    }
+}
+
+/// What a page's own control in the top chrome matches the close or back
+/// control with.
+struct MobileChromeControlContext: Equatable {
+    /// The control's height, and its width while it is a circle: the close
+    /// or back control's 44 points, or its 50 on the Duo.
+    let size: CGFloat
+    /// The side of the screen the control stands by. It widens, and shows
+    /// its messages, away from that side.
+    let edge: HorizontalEdge
+    /// False in the Duo's side strip, which is only a little wider than the
+    /// circle: there the control stays a circle.
+    let widens: Bool
+    fileprivate let scrollState: PhoneDetailScrollState
+    /// True on iPhone, where the glass fades out as the title bar fades in.
+    fileprivate let fadesGlass: Bool
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.size == rhs.size && lhs.edge == rhs.edge && lhs.widens == rhs.widens
+            && lhs.fadesGlass == rhs.fadesGlass && lhs.scrollState === rhs.scrollState
+    }
+}
+
+extension EnvironmentValues {
+    /// Set for the control a detail page adds to its top chrome.
+    @Entry var mobileChromeControl: MobileChromeControlContext? = nil
+}
+
+/// The face of a page's own control in the top chrome: its glyph on the
+/// close or back control's glass, at that control's size, and fading with
+/// the scroll exactly as it does. Content wider than the circle makes it a
+/// capsule of the same height.
+struct MobileChromeControlFace<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    @Environment(\.mobileChromeControl) private var context
+
+    var body: some View {
+        let size = context?.size ?? VividTheme.topBarIconHitSize
+        content
+            .frame(minWidth: size)
+            .frame(height: size)
+            .background {
+                if let context {
+                    MobileScrollFade(scrollState: context.scrollState, curve: context.fadesGlass ? .controlGlass : nil) {
+                        MobileChromeGlassCapsule()
+                            .equatable()
+                    }
+                }
+            }
+            .contentShape(Capsule())
+            // A long press lifts the control in its own shape.
+            .contentShape(.contextMenuPreview, Capsule())
     }
 }
 
@@ -258,6 +394,14 @@ private struct MobileChromeGlassCircle: View, Equatable {
         Color.clear
             .frame(width: size, height: size)
             .vividGlass(in: Circle(), interactive: true)
+    }
+}
+
+/// The same glass behind a page's own control, at whatever width it has.
+private struct MobileChromeGlassCapsule: View, Equatable {
+    var body: some View {
+        Color.clear
+            .vividGlass(in: Capsule(), interactive: true)
     }
 }
 
