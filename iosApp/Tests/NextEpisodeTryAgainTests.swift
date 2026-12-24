@@ -158,6 +158,27 @@ final class NextEpisodeTryAgainTests: XCTestCase {
         XCTAssertNil(pressed(model))
     }
 
+    func testAFailureAfterTheServerOrProfileChangedOffersNothing() async throws {
+        let model = try player()
+        var profile = "p"
+        let queue = PlaybackQueue { .init(server: "s", profile: profile, account: nil) }
+        model.playbackQueue = queue
+        model.attachPlaybackQueue(to: PlayerPolishFixture.contentId, offline: false)
+        // The change lands while the next episode is still starting.
+        model.testRecorder?.prepareFreshPlayback = { _ in
+            profile = "other"
+            queue.sessionChanged()
+            throw ServerDown()
+        }
+        model.showNextUpNow()
+        model.playNextEpisode(startOrigin: .automatic)
+        await model.freshLoadTask?.value
+
+        XCTAssertTrue(model.showNextUpScreen, "The failure still ends at Next Up")
+        XCTAssertNil(model.nextUpStartError)
+        XCTAssertNil(pressed(model))
+    }
+
     func testTheEndOfASeriesHasNothingToTryAgain() throws {
         let model = try player()
         model.nextUpEpisode = nil

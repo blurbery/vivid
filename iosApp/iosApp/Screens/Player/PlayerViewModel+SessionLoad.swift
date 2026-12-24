@@ -801,7 +801,8 @@ extension PlayerViewModel {
             // Drop the candidate episode so the panel shows its Finished state
             // with the start error, unless a shuffle offers the one after it.
             cancelNextUpFlow()
-            nextUpStartError = shown ?? message
+            // Not after a server or profile change, which took Next Up away.
+            nextUpStartError = playbackQueueScope == nil || playbackQueueScope == playbackQueue.scopeID ? shown ?? message : nil
             // A shuffle offers the episode after the one that failed, so one
             // unplayable episode doesn't end it. Autoplay stays off.
             nextUpEpisode = shuffleSuccessor(of: lastLoadRequest?.contentId)
