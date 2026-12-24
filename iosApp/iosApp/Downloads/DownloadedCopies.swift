@@ -107,7 +107,7 @@ struct DownloadedCopies: Sendable {
         guard let scope = loadedScope(), scope == activeScope() else { return nil }
         let record = records().first { record in
             (record.contentId == contentId || record.episodeId == contentId)
-                && (!record.isPlayableOffline || hasFiles(record))
+                && (record.isPlayableOffline ? hasFiles(record) : record.lastError != DownloadRecord.missingMedia)
         }
         return record?.isPlayableOffline == true ? record : nil
     }

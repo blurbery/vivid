@@ -114,6 +114,30 @@ extension DownloadEngine {
             return total
         }
 
+        /// The videos, by download id, that are certainly gone from a scope's
+        /// folder: the system says there is no such file, and the scope's
+        /// store, saved beside the downloads, can be read right now. Before
+        /// the device is unlocked, while storage isn't ready or in a folder
+        /// that can't be opened, one of the two fails and nothing counts.
+        static func missingMedia(_ videos: [String: String], in scopeFolder: URL) -> [String: String] {
+            let gone = videos.filter { id, name in
+                let video = scopeFolder.appendingPathComponent(folderName(id), isDirectory: true)
+                    .appendingPathComponent(name, isDirectory: false)
+                do {
+                    _ = try FileManager.default.attributesOfItem(atPath: video.path)
+                    return false
+                } catch CocoaError.fileReadNoSuchFile {
+                    return true
+                } catch {
+                    return false
+                }
+            }
+            guard !gone.isEmpty,
+                  let store = try? FileHandle(forReadingFrom: scopeFolder.appendingPathComponent(storeFileName)),
+                  let firstByte = try? store.read(upToCount: 1), !firstByte.isEmpty else { return [:] }
+            return gone
+        }
+
         /// Replaces whatever is at `destination` with the file at `source`.
         static func move(_ source: URL, to destination: URL) throws {
             let files = FileManager.default

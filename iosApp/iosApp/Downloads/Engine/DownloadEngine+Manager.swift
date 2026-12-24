@@ -530,7 +530,8 @@ final class DownloadManager {
     // MARK: Storage usage
 
     /// Walks the scope's folder off the main actor and publishes the total,
-    /// unless the scope changed or a newer scan started meanwhile.
+    /// unless the scope changed or a newer scan started meanwhile. Finished
+    /// downloads whose video is gone are noticed on the way.
     func refreshStorageUsage() {
         guard let scope = currentScope else {
             storageScans.invalidate()
@@ -538,15 +539,26 @@ final class DownloadManager {
             return
         }
         let scan = storageScans.begin(scope)
+        let videos = file.savedVideos
         Task.detached(priority: .utility) {
-            let total = DownloadEngine.Disk.bytesUnder(DownloadEngine.Disk.scopeDirectory(scope))
-            await DownloadManager.shared.publishStorage(total, scan: scan)
+            let folder = DownloadEngine.Disk.scopeDirectory(scope)
+            let total = DownloadEngine.Disk.bytesUnder(folder)
+            let missing = DownloadEngine.Disk.missingMedia(videos, in: folder)
+            await DownloadManager.shared.publishStorage(total, missing: missing, scan: scan)
         }
     }
 
-    private func publishStorage(_ total: Int64, scan: DownloadEngine.StorageScans.Scan) {
+    private func publishStorage(_ total: Int64, missing: [String: String], scan: DownloadEngine.StorageScans.Scan) {
         guard storageScans.accepts(scan, currentScope: currentScope) else { return }
         bytesOnDisk = total
+        // Files only move on this actor, together with their records, so the
+        // second look can't meet one halfway.
+        let state = file.markingMissingMedia(missing) {
+            DownloadEngine.Disk.missingMedia($0, in: DownloadEngine.Disk.scopeDirectory(scan.scope))
+        }
+        guard let state else { return }
+        file = state
+        persist()
     }
 
     // MARK: Background time

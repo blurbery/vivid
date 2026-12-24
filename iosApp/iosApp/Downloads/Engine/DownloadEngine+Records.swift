@@ -152,6 +152,18 @@ struct DownloadRecord: Codable, Identifiable, Hashable, Sendable {
         retryCount = 0
     }
 
+    /// The `lastError` of a finished download whose video is gone.
+    static let missingMedia = "media_missing"
+
+    /// The video is gone from the device, so the download failed and Retry
+    /// fetches it again. The rest of the record and its other files stay.
+    mutating func mediaWentMissing() {
+        mediaFilename = nil
+        bytesDownloaded = 0
+        localStatus = .failed
+        lastError = Self.missingMedia
+    }
+
     /// Follows the server's row, apart from a failed one. A reopened download
     /// never starts by itself: it shows what the server says, and waits for
     /// Retry once the file is ready.
@@ -382,6 +394,25 @@ struct DownloadStoreFile: Codable, Sendable {
         record.lastError = nil
         records[id] = record
         return true
+    }
+
+    /// Every finished download's video, by download id.
+    var savedVideos: [String: String] {
+        records.filter(\.value.isPlayableOffline).compactMapValues(\.mediaFilename)
+    }
+
+    /// The state with these videos' downloads failed, or nil when nothing
+    /// changes. Each must still be the record's video and still be gone.
+    func markingMissingMedia(_ videos: [String: String],
+                             stillMissing: ([String: String]) -> [String: String]) -> DownloadStoreFile? {
+        let saved = savedVideos
+        let current = videos.filter { saved[$0.key] == $0.value }
+        guard !current.isEmpty else { return nil }
+        let gone = stillMissing(current)
+        guard !gone.isEmpty else { return nil }
+        var state = self
+        for id in gone.keys { state.records[id]?.mediaWentMissing() }
+        return state
     }
 
     enum CodingKeys: String, CodingKey {
