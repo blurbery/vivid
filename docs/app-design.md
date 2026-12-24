@@ -121,6 +121,7 @@ On iPhone movie and episode pages whose actions include More, and on series page
 On a movie page the order is Favourite, Watchlist, Watched, Download and More; on an episode page More comes before Download; on a series page Shuffle comes before Download.
 Other rows, such as a season page's four actions, are 14 points apart and centred.
 On movie and episode pages More opens the playback queue controls, with Start Over first when there's something to resume.
+An episode that can be resumed but not queued, such as one played before its listed air date, has only Start Over there.
 Series and season pages show the same More, after Download on iPhone and the Duo's outer screen, only while it has something in it, such as Start Over.
 A season page's five actions then sit in equal columns, and a series page's six wrap onto a second centred line unless the screen is wide enough.
 On the Duo's inner screen, More stays before Download beside Play.
