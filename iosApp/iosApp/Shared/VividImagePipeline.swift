@@ -111,20 +111,28 @@ struct VividImageRequest: Hashable, Sendable {
         hasher.combine(keepsLastCopy)
     }
 
-    /// Another size or, on iPhone and iPad, another signature can stand
-    /// in while the new request loads. Never cross scopes or treatments.
+    /// Another size or another signature can stand in while the new request
+    /// loads. Never cross scopes or treatments.
     func isSameArtwork(as other: Self) -> Bool {
         guard cacheScope == other.cacheScope, softening == other.softening,
               trimsTransparentEdges == other.trimsTransparentEdges else { return false }
         if url == other.url || ServerArtworkSizing.identity(of: url) == ServerArtworkSizing.identity(of: other.url) {
             return true
         }
-        #if os(iOS)
+        return sharesSignedLink(with: other)
+    }
+
+    /// The same picture at the same size, asked for under a new signature.
+    /// Another path, version, size, scope or treatment is never a renewal.
+    func isRenewal(of other: Self) -> Bool {
+        cacheScope == other.cacheScope && thumbnail == other.thumbnail && softening == other.softening
+            && trimsTransparentEdges == other.trimsTransparentEdges && sharesSignedLink(with: other)
+    }
+
+    /// Whether both are signed links that differ in nothing but their signature.
+    private func sharesSignedLink(with other: Self) -> Bool {
         let stored = storageURL
         return stored != url && stored != other.url && stored == other.storageURL
-        #else
-        return false
-        #endif
     }
 
     /// The memory cache key. It keeps the whole link, signature included, so
@@ -2158,8 +2166,8 @@ struct VividLazyImage<Content: View>: View {
     let request: VividImageRequest?
     let transaction: Transaction
     var isLoadingEnabled = true
-    /// Keep the bitmap across size changes and renewed signatures while
-    /// the new request loads, or if it fails.
+    /// Keep the bitmap across size changes too while the new request loads,
+    /// or if it fails. A renewed signature alone always keeps it.
     var keepsImageAcrossSizes = false
     /// The request to make for `request` at the time of each try. The view
     /// doesn't observe the server's address, so a move redraws nothing.
@@ -2264,10 +2272,11 @@ struct VividLazyImage<Content: View>: View {
         retryGeneration &+= 1
     }
 
-    /// The bitmap held for the same artwork, if this view keeps one.
+    /// The bitmap held for the same artwork. The new one takes its place, so
+    /// a view never holds more than one.
     private func standIn(for request: VividImageRequest) -> UIImage? {
-        guard keepsImageAcrossSizes, let loaded, loaded.request != request,
-              loaded.request.isSameArtwork(as: request)
+        guard let loaded, loaded.request != request,
+              keepsImageAcrossSizes ? loaded.request.isSameArtwork(as: request) : request.isRenewal(of: loaded.request)
         else { return nil }
         return loaded.image
     }

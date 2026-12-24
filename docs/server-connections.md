@@ -609,7 +609,8 @@ When only the signature changes, Home drops the old decoded image from the cache
 On iPhone and iPad, a new signature alone doesn't make Vivid read the details of Home's spotlight titles again.
 It keeps the saved ones, which let those title pages open without waiting, and reads them again once the title changes, or once a signature has been renewed and one of their own links, cast and crew photos included, has under an hour left.
 A launch uses the saved details even when their links have expired, so the title page still opens without the server, with whatever artwork is on disk.
-On iPhone and iPad, a visible poster keeps showing its current picture while Vivid decodes the renewed link in the same profile with the same image treatment.
+A visible poster keeps showing its current picture while Vivid decodes the renewed link in the same profile with the same image treatment.
+On Apple TV that applies only at the same size, and each view lets go of the old picture as the new one arrives.
 
 Vivid uses `max-age`, then `Expires`, or four hours if neither gives a lifetime.
 It subtracts a non-negative `Age` in seconds, ignores a negative one and caps the remaining time at 30 days before checking again.

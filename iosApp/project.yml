@@ -155,6 +155,8 @@ targets:
       - path: Tests/LastProfilePictureTests.swift
       # Artwork and the Spotlight after an outage.
       - path: Tests/ArtworkAfterOutageTests.swift
+      # A picture stays up when only its signed link is renewed.
+      - path: Tests/KeepPosterOnNewLinkTests.swift
       # Emby and Jellyfin artwork widths, which Apple TV leaves as they are.
       - path: Tests/ServerArtworkSizingTests.swift
       - path: Tests/HomeRowPageTests.swift
