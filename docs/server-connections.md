@@ -131,9 +131,11 @@ Finding servers on the local network (Emby and Jellyfin's UDP discovery on port 
 The first-run marker belongs to the installation.
 Removing the app removes its sandbox, preferences, caches and downloads.
 Keychain can outlive an uninstall, so the next clean Vivid installation clears Vivid’s local Keychain audience before it restores anything from iCloud.
-It clears them only when it is sure the installation is new: the app's settings hold nothing of Vivid's, its settings file is missing or holds only the system's own entries, the App Group has no saved profiles or server, and a new marker reads back after it is saved.
-If the Keychain refuses, launch stops at the existing saved-login alert and the next launch tries once more.
-If that fails too, Vivid opens anyway and never tries again, so an old login can stay but a new one is never cleared.
+It clears them only when it is sure the installation is new: the app's settings hold nothing of Vivid's, its settings file is missing or holds only the system's own entries, the App Group has no saved profiles or server, and a new marker reads back in the same launch.
+The marker says the clean-up is pending until it succeeds.
+If the Keychain refuses, launch stops at the existing saved-login alert.
+The next launch after a refused or interrupted clean-up tries once more, unless a profile or server has been saved since, and then Vivid opens whatever the result and never tries again.
+An old login can then stay, but a new one is never cleared.
 On Apple TV this covers only the current user's Keychain: the device-wide Keychain, which other users share, is never cleared.
 A reinstall there keeps the device's random identifier and any server list an older version shared, which isn't shown without a saved profile that uses it.
 If the settings file holds Vivid's settings but they don't load, or the file can't be read, Vivid deletes nothing and writes no marker.

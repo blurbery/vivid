@@ -461,7 +461,8 @@ struct SharedKeychain {
 /// because the Keychain outlives the app.
 enum FreshInstallLocalData {
     private static let installationMarkerKey = "vivid.installationMarker.v1"
-    /// The marker while old Keychain items still have to be cleared.
+    /// The marker from before the first clear until it succeeds, so one that
+    /// failed or was cut off is tried again.
     private static let clearingPending = "clearing"
     private static let earlierInstallKeys: Set<String> = [
         "serverUrl", "activeServerId", "profileId", "vivid.accounts.v1", "vivid.didCompleteProviderSetup",
@@ -470,10 +471,10 @@ enum FreshInstallLocalData {
     /// Thrown to stop launch while the saved settings can't be read.
     struct SettingsUnreadable: Error {}
 
-    /// False when Vivid's settings are on disk but don't load or can't be
-    /// saved, or a new install couldn't clear old Keychain items. Worked out
-    /// once: everything that loaded its settings at launch holds empty ones
-    /// by then, so only opening Vivid again puts it right.
+    /// False when Vivid's settings are on disk but don't load, a new marker
+    /// doesn't read back, or a new install couldn't clear old Keychain items.
+    /// Worked out once: everything that loaded its settings at launch holds
+    /// empty ones by then, so only opening Vivid again puts it right.
     static let settingsAreReadable: Bool = {
         let library = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
         let file = "Preferences/\(Bundle.main.bundleIdentifier ?? "").plist"
@@ -498,29 +499,36 @@ enum FreshInstallLocalData {
     static func prepare(defaults: UserDefaults, appGroup: UserDefaults, settingsFile: URL, clearKeychain: () -> Bool) -> Bool {
         let saved = defaults.string(forKey: installationMarkerKey)
         guard saved == nil || saved == clearingPending else { return true }
-        var isNewInstall = saved == clearingPending
-        if !isNewInstall, !holdsVividSettings(defaults.dictionaryRepresentation()) {
+        let isRetry = saved == clearingPending
+        var isNewInstall = isRetry
+        if !isRetry, !holdsVividSettings(defaults.dictionaryRepresentation()) {
             guard fileHoldsNoVividSettings(settingsFile) else {
                 storageLog.error("The saved settings can't be read, so nothing is cleared")
                 return false
             }
-            // The Top Shelf can save its own status in the App Group before
-            // the app first opens. Only the app saves these.
-            isNewInstall = !earlierInstallKeys.contains { appGroup.object(forKey: $0) != nil }
+            isNewInstall = true
         }
-        let marker = UUID().uuidString
+        // The Top Shelf can save its own status in the App Group before the
+        // app first opens. Only the app saves these. Before a retry they mean
+        // that an older version let someone sign in, so nothing is cleared.
+        if earlierInstallKeys.contains(where: { defaults.object(forKey: $0) != nil || appGroup.object(forKey: $0) != nil }) {
+            isNewInstall = false
+        }
+        // The one retry is used up as it starts, so an old login that can't be
+        // deleted never keeps Vivid from opening.
+        let marker = isNewInstall && !isRetry ? clearingPending : UUID().uuidString
         defaults.set(marker, forKey: installationMarkerKey)
+        // Only this process's view: it doesn't show that the marker is on disk.
         guard defaults.string(forKey: installationMarkerKey) == marker else {
-            storageLog.error("Settings can't be saved, so nothing is cleared")
+            storageLog.error("The new marker doesn't read back, so nothing is cleared")
             return false
         }
-        // One following launch tries again, then the marker above stands. An
-        // old login that stays is better than Vivid never opening, and no
-        // later launch may clear the new ones.
-        guard isNewInstall, !clearKeychain(), saved == nil else { return true }
-        // Launch stops, so no one can sign in before that second try.
-        defaults.set(clearingPending, forKey: installationMarkerKey)
-        return false
+        guard isNewInstall else { return true }
+        let cleared = clearKeychain()
+        if isRetry { return true }
+        // When it failed launch stops, so no one signs in before the retry.
+        if cleared { defaults.set(UUID().uuidString, forKey: installationMarkerKey) }
+        return cleared
     }
 
     private static func holdsVividSettings(_ settings: [String: Any]) -> Bool {

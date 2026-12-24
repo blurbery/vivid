@@ -349,8 +349,10 @@ final class ServerRegistry {
         self.persistenceOverride = persistenceOverride
         self.snapshots = snapshots
         load()
-        do { try migrateLegacyProfileMappingsIfNeeded() }
-        catch { needsProfileMigrationRetry = true }
+        if FreshInstallLocalData.settingsAreReadable {
+            do { try migrateLegacyProfileMappingsIfNeeded() }
+            catch { needsProfileMigrationRetry = true }
+        }
         snapshots.writeActiveServerID(activeServerId)
         snapshots.write(entries)
     }
@@ -1236,8 +1238,10 @@ final class ServerRegistry {
         // actor never reads an active server that isn't in the list.
         entries = loadedEntries
         activeServerId = loadedActiveID
-        if savesLoadedList { persist() }
         Self.registerDiagnosticsSensitiveHosts(entries)
+        // Nothing is saved over settings that couldn't be read.
+        guard FreshInstallLocalData.settingsAreReadable else { return }
+        if savesLoadedList { persist() }
         mirrorActiveServer()
     }
     #endif
@@ -1257,6 +1261,8 @@ final class ServerRegistry {
             Self.logger.error("Registry decode failed: \(error.localizedDescription, privacy: .public). Starting empty.")
             return
         }
+        // Nothing is saved over settings that couldn't be read.
+        guard FreshInstallLocalData.settingsAreReadable else { return }
         // `SharedDefaults` reads fall back to the standard defaults, but Top
         // Shelf only sees the App Group suite, so the first launch after an
         // upgrade saves the registry there too.

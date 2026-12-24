@@ -17,6 +17,8 @@ final class FreshInstallTests: XCTestCase {
     private var file: URL!
     private var clears = 0
     private var clearSucceeds = true
+    /// The settings as a launch cut off during the last clear leaves them.
+    private var valuesDuringClear: [String: Any] = [:]
 
     override func setUpWithError() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("fresh-install-tests-\(UUID().uuidString)")
@@ -53,18 +55,47 @@ final class FreshInstallTests: XCTestCase {
             clearSucceeds = false
             XCTAssertFalse(prepare(), "Launch must not go on with an earlier install's logins")
             defaults.values["vivid.somethingNew"] = "saved"
-            defaults.values["serverUrl"] = "https://server.example"
 
             clearSucceeds = secondTrySucceeds
             XCTAssertTrue(prepare(), "A clear that keeps failing must not lock the person out")
             XCTAssertEqual(clears, 2)
 
             // The person has signed in by now.
+            defaults.values["serverUrl"] = "https://server.example"
             for succeeds in [true, false] {
                 clearSucceeds = succeeds
                 XCTAssertTrue(prepare())
             }
             XCTAssertEqual(clears, 2)
+        }
+    }
+
+    func testAClearThatWasCutOffIsTriedOnceMoreAndNeverAfterThat() {
+        XCTAssertTrue(prepare())
+        defaults.values = valuesDuringClear
+        clearSucceeds = false
+        XCTAssertTrue(prepare(), "A launch that was cut off must not lock the person out")
+        XCTAssertEqual(clears, 2)
+
+        defaults.values = valuesDuringClear
+        XCTAssertTrue(prepare())
+        XCTAssertEqual(clears, 2)
+    }
+
+    /// An older version takes the pending marker for an existing install.
+    func testLoginsSavedBeforeTheRetryAreKept() {
+        for store in [defaults, appGroup] {
+            defaults.values = [:]
+            clears = 0
+            clearSucceeds = false
+            XCTAssertFalse(prepare())
+            store.values[SharedStorage.savedAccountsKey] = Data()
+
+            clearSucceeds = true
+            XCTAssertTrue(prepare())
+            store.values[SharedStorage.savedAccountsKey] = nil
+            XCTAssertTrue(prepare())
+            XCTAssertEqual(clears, 1)
         }
     }
 
@@ -140,6 +171,7 @@ final class FreshInstallTests: XCTestCase {
     private func prepare() -> Bool {
         FreshInstallLocalData.prepare(defaults: defaults, appGroup: appGroup, settingsFile: file) {
             clears += 1
+            valuesDuringClear = defaults.values
             return clearSucceeds
         }
     }
