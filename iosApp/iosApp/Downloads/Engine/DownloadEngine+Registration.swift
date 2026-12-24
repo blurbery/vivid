@@ -365,6 +365,7 @@ extension DownloadManager {
             record.edition = nil
             record.bytesDownloaded = 0
             record.startOver(as: Self.initialStatus(row.status))
+            record.replacedAt = Date()
             record.downloadedAt = nil
             record.retryCount = 0
             record.taskIdentifier = nil

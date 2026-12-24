@@ -22,12 +22,13 @@ final class DownloadResumePositionTests: XCTestCase {
     private let duration = 6_000.0
 
     private func copies(isReachable: Bool, saved: Double?, isUnsent: Bool, state: DownloadStoreFile? = nil,
-                        registeredAt: Date = Date(timeIntervalSince1970: 0)) -> DownloadedCopies {
+                        registeredAt: Date = Date(timeIntervalSince1970: 0), replacedAt: Date? = nil) -> DownloadedCopies {
         let scope = DownloadScope(serverId: "server", profileId: "profile")
         let record = DownloadRecord(
             id: "copy", contentId: "film", episodeId: nil, mediaFileId: 42, format: "original", serverStatus: "ready",
             localStatus: .completed, fileSize: 100, bytesDownloaded: 100, mediaFilename: "media.mp4",
-            manifestFilename: "manifest.json", type: "movie", registeredAt: registeredAt
+            manifestFilename: "manifest.json", type: "movie", registeredAt: registeredAt,
+            replacedAt: replacedAt
         )
         let progress = saved.map {
             SavedProgress(position: $0, duration: duration, completed: false, updatedAt: Date(timeIntervalSince1970: 1_000))
@@ -46,12 +47,12 @@ final class DownloadResumePositionTests: XCTestCase {
     /// answer to the page's question.
     private func play(page: Double, saved: Double?, isUnsent: Bool, isReachable: Bool, fromBeginning: Bool = false,
                       syncsWhileAsking: Bool = false, state: DownloadStoreFile? = nil,
-                      registeredAt: Date = Date(timeIntervalSince1970: 0)) throws -> Start {
+                      registeredAt: Date = Date(timeIntervalSince1970: 0), replacedAt: Date? = nil) throws -> Start {
         let json = #"{"contentId":"film","type":"movie","title":"Film","userData":{"played":false,"isInProgress":true,"positionSeconds":\#(page),"durationSeconds":\#(duration)}}"#
         let detail = try JSONDecoder().decode(ItemDetail.self, from: Data(json.utf8))
         let session = MobileDetailSession(model: ItemDetailViewModel())
         session.copies = copies(isReachable: isReachable, saved: saved, isUnsent: isUnsent, state: state,
-                                registeredAt: registeredAt)
+                                registeredAt: registeredAt, replacedAt: replacedAt)
         let router = AppRouter()
         session.playMovie(contentId: "film", detail: detail, fromBeginning: fromBeginning, router: router)
         if isReachable {
@@ -122,6 +123,36 @@ final class DownloadResumePositionTests: XCTestCase {
             XCTAssertEqual(
                 try play(page: 1_200, saved: 2_700, isUnsent: true, isReachable: isReachable, registeredAt: later).position, 1_200
             )
+        }
+    }
+
+    func testAViewingFromBeforeTheServerReplacedTheFileIsNotThisCopys() throws {
+        for isReachable in [false, true] {
+            XCTAssertEqual(
+                try play(page: 1_200, saved: 2_700, isUnsent: true, isReachable: isReachable,
+                         replacedAt: Date(timeIntervalSince1970: 2_000)).position, 1_200
+            )
+            XCTAssertEqual(
+                try play(page: 1_200, saved: 2_700, isUnsent: true, isReachable: isReachable,
+                         replacedAt: Date(timeIntervalSince1970: 500)).position, 2_700, "watched since"
+            )
+        }
+    }
+
+    /// A record saved before replacements were dated still loads.
+    func testTheReplacementDateIsSavedAndOptional() throws {
+        var record = try XCTUnwrap(copies(isReachable: true, saved: nil, isUnsent: false).records().first)
+        XCTAssertNil(try JSONDecoder().decode(DownloadRecord.self, from: JSONEncoder().encode(record)).replacedAt)
+        record.replacedAt = Date(timeIntervalSince1970: 2_000)
+        XCTAssertEqual(try JSONDecoder().decode(DownloadRecord.self, from: JSONEncoder().encode(record)), record)
+    }
+
+    /// The player starts a position in the last five seconds from the
+    /// beginning, so Resume keeps the page's.
+    func testAViewingThatStoppedAtTheVeryEndDoesNotRestartTheTitle() throws {
+        for isReachable in [false, true] {
+            XCTAssertEqual(try play(page: 1_200, saved: 5_998, isUnsent: true, isReachable: isReachable).position, 1_200)
+            XCTAssertEqual(try play(page: 1_200, saved: 5_994, isUnsent: true, isReachable: isReachable).position, 5_994)
         }
     }
 

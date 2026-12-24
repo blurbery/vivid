@@ -116,6 +116,9 @@ struct DownloadRecord: Codable, Identifiable, Hashable, Sendable {
     /// Nil when it names none.
     var edition: String? = nil
     var registeredAt: Date
+    /// When the server last replaced the file under this download. Nil when it
+    /// never has, or did before this was saved.
+    var replacedAt: Date? = nil
     var downloadedAt: Date? = nil
     /// A token, an `HTTP <status>` text or an error description. Never sent.
     var lastError: String? = nil
