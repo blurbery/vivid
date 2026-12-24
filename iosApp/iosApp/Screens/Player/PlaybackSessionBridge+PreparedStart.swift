@@ -91,6 +91,9 @@ extension PlaybackSessionBridge {
         let audioOrdinal: Int?
         let subtitleIndex: Int?
         let subtitleCombinedIndex: Int?
+        /// `quality` says Original only because the chosen file's resolution
+        /// isn't known. The viewer is on Auto.
+        var standsInForAuto = false
     }
 
     /// How much of a start came from one prepared ahead.

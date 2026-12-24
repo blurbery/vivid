@@ -150,6 +150,7 @@ VP9 isn't probed: its VideoToolbox decoder is a supplemental one that reports no
 Apple TV HD, the simulators and downloads send their platform-attested list, which carries the same AV1 limits; since the AV1 entry lists 8-bit as well as 10-bit, an 8-bit AV1 file inside them can now play or download as the original there instead of being transcoded.
 These limits are covered by capability tests only; which devices report AV1 hardware hasn't been checked on hardware or against a live Silo server.
 Vivid’s capped quality modes translate into its existing resolution and bandwidth-cap fields; local mode identifiers are not sent as server quality names.
+A quality in a plan can come without a bitrate, when Silo doesn't know one; Vivid shows its name alone and sends no bandwidth cap for it.
 A buffering fallback uses the existing replan operation at the current position with the selected tracks.
 No production server deployment or configuration change is required for these client controls.
 Other server cores map their own APIs into Vivid’s inputs.

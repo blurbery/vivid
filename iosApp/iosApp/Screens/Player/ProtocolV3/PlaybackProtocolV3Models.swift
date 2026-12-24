@@ -534,7 +534,10 @@ struct PlaybackV3AvailableQuality: Codable, Equatable {
     let displayName: String?
     /// Audio-only quality rungs have no meaningful video height.
     let height: Int?
-    let bitrateKbps: Int
+    /// Nil when the server doesn't know it: Silo leaves a zero out, as for a
+    /// lower version it hasn't read a bitrate from. A required key here would
+    /// fail the whole plan.
+    let bitrateKbps: Int?
     let preservesSource: Bool
 }
 

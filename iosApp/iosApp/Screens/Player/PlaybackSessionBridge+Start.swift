@@ -235,6 +235,7 @@ extension PlaybackSessionBridge {
         let planningQuality = sendsQualityAsIs
             ? quality
             : requestedQualityPreference(preferredQuality: quality, selectedVersion: version, hasManualSelection: fileWasChosen)
+        let standsInForAuto = quality == nil && fileWasChosen && version.resolution == nil
 
         let profileId = await TokenStore.shared.getProfileId() ?? ""
         if profileId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -290,7 +291,8 @@ extension PlaybackSessionBridge {
                 route: .silo(SiloStartPlan(
                     detail: detail, version: version, profileId: profileId, quality: planningQuality,
                     bitrateKbps: bitrateCap, startPosition: startAt, audioOrdinal: audioOrdinal,
-                    subtitleIndex: subtitles.ffmpegStreamIndex, subtitleCombinedIndex: subtitles.combinedIndex
+                    subtitleIndex: subtitles.ffmpegStreamIndex, subtitleCombinedIndex: subtitles.combinedIndex,
+                    standsInForAuto: standsInForAuto
                 )),
                 preparedUse: preparedUse
             )

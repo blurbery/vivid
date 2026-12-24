@@ -225,7 +225,7 @@ enum ApplePlaybackQuality {
                 label: playbackLabel(serverDisplayName: quality.displayName, id: id,
                                      height: height, isOriginal: isOriginal),
                 resolution: isOriginal || height <= 0 ? "" : "\(height)p",
-                bitrateKbps: max(0, quality.bitrateKbps),
+                bitrateKbps: max(0, quality.bitrateKbps ?? 0),
                 isOriginal: isOriginal,
                 isAuto: false
             )
@@ -261,10 +261,11 @@ enum ApplePlaybackQuality {
         }
         if let offered = availableQualities.first(where: { protocolV3QualityId($0.label) == clientQualityId }) {
             let preservesSource = offered.preservesSource || clientQualityId == originalId
+            let bitrate = offered.bitrateKbps ?? 0
             return ApplePlaybackV3QualitySelection(
                 clientQualityId: clientQualityId,
                 serverPreference: clientQualityId,
-                bandwidthCapKbps: preservesSource || offered.bitrateKbps <= 0 ? nil : offered.bitrateKbps,
+                bandwidthCapKbps: preservesSource || bitrate <= 0 ? nil : bitrate,
                 isServerOwned: true
             )
         }
@@ -312,12 +313,17 @@ enum ApplePlaybackQuality {
     /// The id the menu marks as playing: the requested one when it's a
     /// fallback mode or the plan offers it (by id, or for a local rung by
     /// resolution), otherwise Auto.
+    ///
+    /// Silo v2 never offers Original, as it plans it as Auto, so there the
+    /// request alone marks it (`isSiloV2`).
     static func activeProtocolV3QualityId(
         requestedQualityId: String?,
-        availableQualities: [PlaybackV3AvailableQuality]
+        availableQualities: [PlaybackV3AvailableQuality],
+        isSiloV2: Bool = false
     ) -> String {
         let requested = protocolV3QualityId(requestedQualityId)
         guard requested != autoId else { return autoId }
+        if isSiloV2, requested == originalId { return originalId }
         if PlaybackFallbackMode.matching(requested) != nil { return requested }
         let requestedResolution = requestOptions.contains(where: { $0.id == requested })
             ? AppleQualityAxes.split(requested).resolution

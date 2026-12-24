@@ -344,6 +344,8 @@ targets:
       # for every way its requests can fail.
       - path: Tests/SiloPlaybackServerFixture.swift
       - path: Tests/SiloStopPositionTests.swift
+      # The quality choices in a Silo plan, as v1 and v2 servers write them.
+      - path: Tests/SiloQualityChoiceTests.swift
       - path: Tests/ServerTranscodingURLTests.swift
       - path: Tests/JellyfinAirPlayQueryTests.swift
       - path: Tests/OfflineStopReportSyncTests.swift
