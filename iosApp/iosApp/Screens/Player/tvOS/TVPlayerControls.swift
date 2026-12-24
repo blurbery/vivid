@@ -474,10 +474,10 @@ struct TVPlayerControls: View {
             // circle's focus first invites the focus engine to repair it with
             // a hop of its own.
             onMoveToScrubber: { timelineFocused = true },
-            // The circles leave the focus graph during a time selection, which
-            // is modal, and while the timeline holds focus. With no native
-            // target, Up from the timeline goes through onMoveUpToShortcuts
-            // instead of the focus engine's nearest-button guess.
+            // The circles leave the focus graph during a time selection and
+            // while the timeline holds focus. With no native target, Up from
+            // the timeline goes through onMoveUpToShortcuts instead of the
+            // focus engine's nearest-button guess.
             allowsFocus: !isSelectingTime && !timelineHoldsFocus,
             focusedButton: $focusedShortcut
         )
