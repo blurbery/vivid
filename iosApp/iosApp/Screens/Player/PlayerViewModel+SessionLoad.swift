@@ -628,6 +628,9 @@ extension PlayerViewModel {
         _ prepared: PreparedPlayback, request: LoadRequest, start: VividPlaybackController.PendingStart
     ) {
         let session = prepared.session
+        if request.offlineDownloadId == nil, request.cinemaIntro == nil {
+            ResponseCache.shared.remove(CacheKey.itemStartedVersion(request.contentId))
+        }
         activePlaybackSessionId = session.sessionId
         autoSkippedIntroKey = nil
         autoSkippedCreditsKey = nil

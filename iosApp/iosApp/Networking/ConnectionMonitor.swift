@@ -83,7 +83,7 @@ final class ConnectionMonitor {
     private(set) var hasInitialPath = false
     private var probeLoop: Task<Void, Never>?
     /// The check that follows a first failure, so only one runs at a time.
-    private var failureCheck: Task<Void, Never>?
+    private var failureCheck: Task<Bool, Never>?
     /// Stands in for the probe in tests, so one can't reach a real server
     /// and change the state behind the test.
     var probeOverride: (@MainActor () async -> Bool)?
@@ -173,9 +173,21 @@ final class ConnectionMonitor {
         guard failureCheck == nil, isDeviceOnline else { return }
         trace("first failure, asking again", outcome: "unconfirmed")
         failureCheck = Task { [weak self] in
-            await self?.probeServer()
+            let answered = await self?.probeServer() ?? false
             self?.failureCheck = nil
+            return answered
         }
+    }
+
+    /// Whether the server is away, for a request it has just not answered.
+    /// Known already when it is marked unreachable. Otherwise the check that
+    /// first failure started decides, or a new one when none is running. Any
+    /// reply in the meantime, an error status included, means it is up.
+    func isServerStillAway() async -> Bool {
+        guard isServerReachable else { return true }
+        let epoch = failureEpoch
+        let answered = if let failureCheck { await failureCheck.value } else { await probeServer() }
+        return !answered && failureEpoch == epoch
     }
 
     // MARK: - Probing

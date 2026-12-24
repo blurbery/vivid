@@ -6,14 +6,18 @@ struct WantedVersion {
     let fileId: Int
     let versions: [FileVersion]
 
-    /// The file itself, or another file of the same edition. A file that
-    /// can't be placed in an edition doesn't count, unless the title has only
-    /// one edition.
-    func allows(downloadedFileId: Int) -> Bool {
-        if downloadedFileId == fileId { return true }
+    /// The file itself, or another file of the same edition. A downloaded
+    /// file the server no longer lists goes by the edition saved with the
+    /// download. Without one it counts only when the title has a single
+    /// edition, as the server may have replaced the file.
+    func allows(_ record: DownloadRecord) -> Bool {
+        if record.mediaFileId == fileId { return true }
         guard let edition = PlaybackEditions.edition(owning: fileId, in: versions) else { return false }
-        return edition.versions.contains { $0.fileId == downloadedFileId }
-            || PlaybackEditions.editions(from: versions).count == 1
+        if versions.contains(where: { $0.fileId == record.mediaFileId }) {
+            return edition.versions.contains { $0.fileId == record.mediaFileId }
+        }
+        if let saved = record.edition { return saved == edition.id }
+        return PlaybackEditions.editions(from: versions).count == 1
     }
 }
 
@@ -37,7 +41,7 @@ struct DownloadStandIn: Equatable, Sendable {
 }
 
 /// Which downloaded copy can play when the server can't be reached. The one
-/// place this is decided: for a detail page's Play and its error panel, for
+/// place this is decided: for a title page's Play and its error panel, for
 /// Home and play links, and for a start the server never answered. The
 /// closures are the app's own state; tests pass theirs.
 struct DownloadedCopies: Sendable {
@@ -57,9 +61,13 @@ struct DownloadedCopies: Sendable {
     var records: @MainActor @Sendable () -> [DownloadRecord]
     var hasFiles: @MainActor @Sendable (DownloadRecord) -> Bool
     var savedProgress: @MainActor @Sendable (_ contentId: String) -> SavedProgress?
-    /// The version a part-watched title was last played on, when the app has
-    /// read its details.
+    /// The version a stream of the title would be of, as far as the app has
+    /// read: the one a start chose before it failed, else the one a
+    /// part-watched title was last played on.
     var lastWatchedVersion: @MainActor @Sendable (_ contentId: String) -> WantedVersion?
+    /// Keeps the version a failed start chose, so the next one from Home
+    /// doesn't play another edition's copy either.
+    var rememberVersion: @MainActor @Sendable (_ contentId: String, WantedVersion) -> Void
 
     /// The playable copy of exactly this movie or episode, belonging to the
     /// server and profile in use, with its files still on the device. A
@@ -70,7 +78,7 @@ struct DownloadedCopies: Sendable {
         guard let scope = loadedScope(), scope == activeScope() else { return nil }
         let copies = records().filter { record in
             record.isPlayableOffline && record.leafMediaItemId == contentId
-                && wanted?.allows(downloadedFileId: record.mediaFileId) != false
+                && wanted?.allows(record) != false
         }
         let newestFirst = DownloadEngine.Shelf.newestFirst(copies)
         let ordered = newestFirst.filter { $0.mediaFileId == wanted?.fileId }
@@ -79,9 +87,23 @@ struct DownloadedCopies: Sendable {
     }
 
     /// The copy for a start that names no version, from Home or a play link.
+    /// None while Who's watching is due.
     @MainActor
     func copyForStart(of contentId: String) -> DownloadRecord? {
-        copy(of: contentId, wanted: lastWatchedVersion(contentId))
+        isLocked() ? nil : copy(of: contentId, wanted: lastWatchedVersion(contentId))
+    }
+
+    /// The copy a title page's own Play uses, whichever edition is picked
+    /// there: the first record of the title, passing over any whose files
+    /// are gone.
+    @MainActor
+    func titlePageCopy(of contentId: String) -> DownloadRecord? {
+        guard let scope = loadedScope(), scope == activeScope() else { return nil }
+        let record = records().first { record in
+            (record.contentId == contentId || record.episodeId == contentId)
+                && (!record.isPlayableOffline || hasFiles(record))
+        }
+        return record?.isPlayableOffline == true ? record : nil
     }
 
     /// Where a copy started from a Home card resumes. Nil leaves it to the
@@ -98,15 +120,7 @@ struct DownloadedCopies: Sendable {
 
     static let live = DownloadedCopies(
         isServerReachable: { ConnectionMonitor.shared.isServerReachable },
-        isServerStillAway: {
-            let monitor = ConnectionMonitor.shared
-            guard monitor.isServerReachable else { return true }
-            // Any reply in the meantime, an error status included, moves the
-            // epoch on: the server is up.
-            let epoch = monitor.failureEpoch
-            let answered = await monitor.probeServer()
-            return !answered && monitor.failureEpoch == epoch
-        },
+        isServerStillAway: { await ConnectionMonitor.shared.isServerStillAway() },
         activeScope: { DownloadScope.activeNow() },
         loadedScope: { DownloadManager.shared.loadedScope },
         load: { await DownloadManager.shared.activateScopeIfNeeded() },
@@ -125,6 +139,7 @@ struct DownloadedCopies: Sendable {
             // The copy itself was watched last, and the server doesn't know yet.
             if DownloadManager.shared.file.progressQueue.contains(where: { $0.mediaItemId == contentId }) { return nil }
             let cache = ResponseCache.shared
+            if let started = cache.get(CacheKey.itemStartedVersion(contentId), as: WantedVersion.self) { return started }
             if let detail = cache.get(CacheKey.itemWatchDetail(contentId), as: WatchDetail.self),
                let fileId = detail.userData?.resumeFileId {
                 return WantedVersion(fileId: fileId, versions: detail.versions)
@@ -134,7 +149,8 @@ struct DownloadedCopies: Sendable {
                 return WantedVersion(fileId: fileId, versions: detail.versions ?? [])
             }
             return nil
-        }
+        },
+        rememberVersion: { ResponseCache.shared.set($1, for: CacheKey.itemStartedVersion($0)) }
     )
 }
 
@@ -158,16 +174,20 @@ extension AppRouter {
         hasLoadedCopies: Bool = false
     ) {
         let scope = copies.activeScope()
+        let start = UUID()
+        let root = appRouter ?? self
+        root.newestDownloadStart = start
         if let scope, !copies.isServerReachable() {
             if copies.loadedScope() != scope, !hasLoadedCopies {
                 // Just opened or switched, with this profile's downloads still
-                // being read from the device. A switch, a lock or another
-                // player meanwhile ends this start.
+                // being read from the device. A newer start, a switch, a lock
+                // or another player meanwhile ends this one.
                 let playerBefore = presentedPlayer?.id
                 Task {
                     await copies.load()
-                    guard (appRouter ?? self).authState == .authenticated, copies.activeScope() == scope,
-                          !copies.isLocked(), presentedPlayer?.id == playerBefore else { return }
+                    guard root.newestDownloadStart == start, root.authState == .authenticated,
+                          copies.activeScope() == scope, !copies.isLocked(),
+                          presentedPlayer?.id == playerBefore else { return }
                     presentPlayerOrDownload(
                         contentId: contentId, cardPosition: cardPosition, cardSavedAt: cardSavedAt,
                         prefersLastUsedVersion: prefersLastUsedVersion, posterURL: posterURL, backdropURL: backdropURL,
@@ -203,15 +223,31 @@ extension PlayerViewModel {
     /// The copy that takes over a start from Home or a play link the server
     /// never answered. The app can still believe a server that has just gone,
     /// or not know yet, as when a widget opens it. Nil for any reply from the
-    /// server, a refusal included, once the title has played, and after the
-    /// server or profile that asked was left.
+    /// server, a refusal included, once the title has played, while Who's
+    /// watching is due and after the server or profile that asked was left.
     func downloadedCopy(for request: LoadRequest, after error: Error) async -> DownloadRecord? {
         guard let standIn = request.downloadStandIn, request.offlineDownloadId == nil, !hasStartedPlayback,
-              ErrorState(error).gotNoReply, downloadedCopies.activeScope() == standIn.scope,
-              await downloadedCopies.isServerStillAway() else { return nil }
-        if downloadedCopies.loadedScope() != standIn.scope { await downloadedCopies.load() }
+              ErrorState(error).gotNoReply else { return nil }
+        // The version this start chose, when only the stream then failed.
+        var chosen: WantedVersion?
+        if let resolved = await sessionBridge.lastResolvedVersion, resolved.detail.contentId == request.contentId {
+            chosen = WantedVersion(fileId: resolved.fileId, versions: resolved.detail.versions)
+        }
         guard downloadedCopies.activeScope() == standIn.scope else { return nil }
-        return downloadedCopies.copyForStart(of: request.contentId)
+        if let chosen { downloadedCopies.rememberVersion(request.contentId, chosen) }
+        if downloadedCopies.loadedScope() != standIn.scope { await downloadedCopies.load() }
+        let wanted = chosen
+        func candidate() -> DownloadRecord? {
+            guard !isDisposed, !downloadedCopies.isLocked(), downloadedCopies.activeScope() == standIn.scope else { return nil }
+            guard let wanted else { return downloadedCopies.copyForStart(of: request.contentId) }
+            return downloadedCopies.copy(of: request.contentId, wanted: wanted)
+        }
+        // Without a copy the failure shows at once. The server is asked only
+        // when the answer matters.
+        guard candidate() != nil else { return nil }
+        guard await downloadedCopies.isServerStillAway() else { return nil }
+        // Everything can have changed meanwhile, the files included.
+        return candidate()
     }
 
     /// Plays `copy` in place of the start that failed, as if it had been

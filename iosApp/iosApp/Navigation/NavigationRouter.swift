@@ -99,6 +99,9 @@ final class AppRouter {
     /// is pushed. Nil pushes it the usual way.
     @ObservationIgnored var requestZoomSourceID: String?
     var presentedPlayer: PlayerPresentation?
+    /// The newest start from Home or a play link, kept on the app's own
+    /// router. One still waiting for its downloads gives way to it.
+    @ObservationIgnored var newestDownloadStart: UUID?
     /// A page `navigate(to:)` pushed on the main stack, and when the viewer
     /// asked for it if they did.
     private struct PushedPage {

@@ -52,6 +52,7 @@ The signed-in account's requests report whether they got a reply to Vivid's [con
 For a server with [extra addresses](../server-connections.md#extra-server-addresses), an account request to the address in use that gets no reply has Vivid ask that address again and move to another that answers as the same server; the check reads `/System/Info/Public` without following redirects.
 Jellyfin answers 401 when the user can't see the library or collection a listing asks for (`ItemsController.GetItems`, read in its 10.11.6 source).
 Vivid shows "No access" for that and keeps the sign-in: a 401 ends the session only once Jellyfin has [confirmed it](../server-connections.md#refused-requests-on-emby-and-jellyfin).
+One that can't be confirmed reads as a server that can't be reached, but never lets a downloaded copy play in its place.
 
 ### Quick Connect
 
@@ -350,6 +351,7 @@ More Like This uses Jellyfin’s similar-items endpoint on iOS and tvOS.
 
 Downloads respect the account's download permission.
 For a movie or single episode on Auto at Original quality, Vivid requests the media source shown in Download Options, even when Jellyfin lists another source first.
+The download keeps the edition Jellyfin names for that source, which [Downloaded copies when the server is away](../playback/architecture.md#downloaded-copies-when-the-server-is-away) uses.
 An account that may also transcode playback (`EnableVideoPlaybackTranscoding`) can download movies, episodes, seasons and whole series at 20, 10, 5, 2 or 1 Mbps: Vivid saves the server's playback transcode of `/Videos/{Id}/stream.mp4` (H.264 with its video bitrate capped to the chosen preset, stereo AAC on top, in MP4, up to 4K at 20 Mbps, 1080p at 10 and 5 Mbps, 720p at 2 Mbps and 480p at 1 Mbps, with embedded text subtitles saved as separate files) through the background session, so it keeps downloading with the app closed.
 The smaller file holds one audio track, in the series' remembered language or Settings > Playback > Audio Language, as [the playback architecture](../playback/architecture.md) describes.
 Progress uses a size estimate when the runtime gives a valid byte count, then the actual size when the file finishes.

@@ -535,7 +535,7 @@ actor EmbyDownloads {
         manifest["mediaFileId"] = EmbyAdapter.numberID(sourceID)
         manifest["revision"] = 1
         manifest["manifestVersion"] = 1
-        for key in ["container", "codecVideo", "codecAudio", "resolution", "hdr", "fileSize", "audioTracks", "chapters"] {
+        for key in ["container", "codecVideo", "codecAudio", "resolution", "hdr", "editionRaw", "editionKey", "fileSize", "audioTracks", "chapters"] {
             manifest[key] = version[key]
         }
         manifest["durationSeconds"] = version["duration"]

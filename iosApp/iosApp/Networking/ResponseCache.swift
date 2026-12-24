@@ -119,6 +119,10 @@ enum CacheKey {
     static func itemUserState(_ contentId: String) -> String { "item:\(contentId):userState" }
     static func itemWatchDetail(_ contentId: String) -> String { "item:\(contentId):watchDetail" }
 
+    /// The version a start chose before the server stopped answering
+    /// (`WantedVersion`), until the title next streams.
+    static func itemStartedVersion(_ contentId: String) -> String { "item:\(contentId):startedVersion" }
+
     /// First page of a browse grid, keyed by the whole filter and sort state
     /// (`CatalogFilterState.cacheKeyFragment`) so filter combinations never
     /// share an entry.

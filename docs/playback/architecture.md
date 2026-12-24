@@ -766,14 +766,20 @@ Do not widen an advertised capability based only on a package upgrade or a succe
 [DownloadedCopies](../../iosApp/iosApp/Downloads/DownloadedCopies.swift) decides, for iPhone and iPad, whether a downloaded copy can play in place of a stream.
 A title page's Play and its error panel, Home's Play, the Resume widget, Siri and `vivid://play` links all use it.
 A copy counts only when it is finished, its video and manifest are still on the device, its movie or episode ID is exactly the one asked for, and it belongs to the server and profile in use.
-A copy of another edition than the one picked on the title page never plays by itself; from Home and links the edition is the one a part-watched title was last played on, when Vivid has read the title's details.
+A title page's own Play uses its copy whichever edition is picked there, as it always has, and asks first while the server answers.
+The starts that move to a copy by themselves, from Home, the widget, Siri and links, never play another edition than the one that would stream: the version the failed start had already chosen, or the one a part-watched title was last played on, when Vivid has read the title's details.
+A downloaded file the server no longer lists goes by the edition saved with the download.
+Without one it plays only when the title has a single edition, as the server may have replaced the file.
+Emby and Jellyfin downloads save their edition from this version on; Silo's download manifest names none.
 
 Home and links read what `ConnectionMonitor` already knows and ask nothing first, so a start on a reachable server is unchanged.
 When the server is marked unreachable, the copy opens straight away.
-If that profile's downloads are still being read from the device, the start waits for them, and a profile or server switch, a due Who's watching or another player ends it.
+If that profile's downloads are still being read from the device, the start waits for them, and a newer start, a profile or server switch, a due Who's watching or another player ends it.
 When Vivid still believes a server that has gone, or knows nothing yet because a widget has just opened it, the stream starts as usual.
-If that start gets no reply, the server is asked once more unless it is already marked unreachable, and the player then moves to the copy instead of showing Retry (`LoadRequest.downloadStandIn`).
-Any reply, a refusal included, ends the start as before, and so does a server or profile switch meanwhile.
+If that start gets no reply and there is no copy, Retry shows at once.
+With a copy, the player waits for the monitor's own check, or asks the server once more, unless it is already marked unreachable, and then moves to the copy instead of showing Retry (`LoadRequest.downloadStandIn`).
+Any reply, a refusal included, ends the start as before, and so does a server or profile switch, a due Who's watching or a closed player meanwhile.
+A 401 from Emby or Jellyfin that Vivid couldn't confirm still reads as a server that can't be reached, but counts as a refusal here (`URLError.unconfirmedRefusal`).
 A server still marked unreachable just after it came back plays the copy; the regular checks correct that within 15 seconds.
 
 A copy started this way resumes from the position saved with the download, which includes offline viewings not sent yet.

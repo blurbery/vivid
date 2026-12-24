@@ -64,6 +64,7 @@ This is covered by `ServerTypeDetectionTests` and hasn't been checked against a 
 An explicitly entered HTTPS address keeps HTTPS during Emby discovery.
 Saved sessions retain the native Emby user ID.
 A 401 ends the session only once Emby has [confirmed it](../server-connections.md#refused-requests-on-emby-and-jellyfin).
+One that can't be confirmed reads as a server that can't be reached, but never lets a downloaded copy play in its place.
 Outside the hours an account's access schedule allows, Emby [documents](https://dev.emby.media/doc/restapi/Parental-Control.html) a 401 with `X-Application-Error-Code: ParentalControl`: Vivid keeps the sign-in and shows "This account can’t be used right now. Your server limits when it can be used." where the error would appear.
 That the same token works again once the schedule allows it hasn't been checked against a live Emby server.
 The current user's details come from `/Users/{userId}`, and its `Policy.IsAdministrator` becomes the Admin or User shown on the profile in Settings.
@@ -308,6 +309,7 @@ Live Emby playback with these integrations still needs verification.
 Original-file downloads use the existing download manager with native Emby authentication and the server's download policy.
 Their detail-page progress ring, poster artwork and Downloads cards use the shared mobile presentation.
 For a movie or single episode on Auto at Original quality, Vivid requests the media source shown in Download Options, even when Emby lists another source first.
+The download keeps the edition Emby names for that source, which [Downloaded copies when the server is away](../playback/architecture.md#downloaded-copies-when-the-server-is-away) uses.
 On iPhone and iPad, an account allowed to download and to transcode playback (`EnableVideoPlaybackTranscoding`, on by default) can also download a smaller file: Vivid saves the server's playback transcode of `/Videos/{Id}/stream.mp4` (H.264 with its video bitrate capped to the chosen preset, stereo AAC at 128 or 192 kbps on top, in MP4, with a height cap) through the background session, so it keeps downloading with the app closed and needs no Emby Premiere.
 The smaller file holds one audio track, in the series' remembered language or Settings > Playback > Audio Language, as [the playback architecture](../playback/architecture.md) describes; a conversion job uses the track Emby chooses.
 An account that may only use sync transcoding falls back to Emby's native conversion jobs, when the service advertises conversion options for this device.

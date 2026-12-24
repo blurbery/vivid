@@ -520,7 +520,7 @@ private final class SignInCheckSetup: Sendable {
             return .identityChanged
         } catch is CancellationError {
             return .cancelled
-        } catch let error as URLError where error.code == .cannotConnectToHost {
+        } catch let error as URLError where error.code == .cannotConnectToHost && error.isUnconfirmedRefusal {
             return .unreachable
         } catch {
             return .other(String(describing: error))

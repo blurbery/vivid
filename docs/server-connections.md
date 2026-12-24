@@ -478,7 +478,7 @@ Requests made before sign-in or to another saved server, token refresh, artwork,
 A request that got no reply shows one of four messages in the error panel: the device is offline, the server can't be reached, a secure connection couldn't be made (TLS or its certificate), or the server took too long to respond.
 Emby and Jellyfin failures show the same messages as Silo's.
 On iPhone and iPad, a title page that can't load because the server is away or failing (a 5xx) also offers Play Downloaded under Try Again when the title, or the episode Continue Watching opened its series at, has a playable copy on the device.
-A refusal never offers it, including Emby's outside an account's allowed hours.
+A refusal never offers it, including Emby's outside an account's allowed hours and a [401 that couldn't be confirmed](#refused-requests-on-emby-and-jellyfin).
 A 403 shows "No access" with Try Again, or Go Back where the page can't retry; "Session expired" and Sign In Again are kept for a 401.
 
 ### Refused requests on Emby and Jellyfin

@@ -530,9 +530,7 @@ final class MobileDetailSession {
     /// is stamped when it is given.
     private func play(_ request: MobilePlayRequest, router: AppRouter, viewerStart: ViewerStartStamp? = nil) {
         let isReachable = copies.isServerReachable()
-        // The alert leaves the choice to the viewer. Without it, another
-        // edition than the one picked never plays by itself.
-        if let record = copies.copy(of: request.contentId, wanted: isReachable ? nil : wantedVersion(for: request)) {
+        if let record = copies.titlePageCopy(of: request.contentId) {
             if !isReachable {
                 refreshesWhenPlayerCloses = true
                 seriesStart = nil
@@ -559,18 +557,6 @@ final class MobileDetailSession {
             return
         }
         stream(request, router: router, viewerStart: viewerStart)
-    }
-
-    /// The version picked on this page, with the title's others.
-    private func wantedVersion(for request: MobilePlayRequest) -> WantedVersion? {
-        guard let fileId = request.fileId else { return nil }
-        var versions: [FileVersion]?
-        if let nextUpDetail, nextUpDetail.contentId == request.contentId {
-            versions = nextUpDetail.versions
-        } else if let detail = model.detail, detail.contentId == request.contentId {
-            versions = detail.versions
-        }
-        return WantedVersion(fileId: fileId, versions: versions ?? [])
     }
 
     /// The copy a page that couldn't load offers: this title's, or the

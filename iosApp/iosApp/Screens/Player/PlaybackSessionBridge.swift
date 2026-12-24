@@ -233,6 +233,19 @@ actor PlaybackSessionBridge {
     /// The playback being replaced or stopped, so a terminal watched write
     /// that waited for the transition still reaches the item it was for.
     var jellyfinTransitionPlayback: JellyfinPlayback?
+
+    /// The details the last start read and the file it chose from them, kept
+    /// when the start then fails. Never cleared: a Retry can fail before it
+    /// reads them again.
+    private(set) var lastResolvedVersion: ResolvedVersion?
+    struct ResolvedVersion: Sendable {
+        let detail: WatchDetail
+        let fileId: Int
+    }
+
+    func noteResolvedVersion(detail: WatchDetail, fileId: Int) {
+        lastResolvedVersion = ResolvedVersion(detail: detail, fileId: fileId)
+    }
     private var jellyfinTransitionWaiters: [CheckedContinuation<Void, Never>] = []
     /// The Jellyfin playback a progress report has gone out for, which is
     /// the one with a play session to stop at a position. One that never

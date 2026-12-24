@@ -358,6 +358,10 @@ struct OfflineManifest: Codable, Hashable, Sendable {
     let codecAudio: String?
     let resolution: String?
     let hdr: Bool?
+    /// The file's edition, as `FileVersion` has them. Emby and Jellyfin
+    /// only, and only for downloads made since they were saved.
+    let editionRaw: String?
+    let editionKey: String?
     let durationSeconds: Double?
     let selectedAudioTrackIndex: Int?
     let audioTracks: [AudioEntry]?
@@ -378,7 +382,7 @@ extension OfflineManifest {
         case downloadId, contentId, episodeId, type, revision, quality, format, effectiveQuality, deliveryFormat
         case targetBitrateKbps, mediaFileId, fileSize, title, year, overview, runtime, contentRating, genres
         case seriesId, seriesTitle, seasonNumber, episodeNumber, posterThumbhash, backdropThumbhash, artworkUrls
-        case container, codecVideo, codecAudio, resolution, hdr, durationSeconds, selectedAudioTrackIndex
+        case container, codecVideo, codecAudio, resolution, hdr, editionRaw, editionKey, durationSeconds, selectedAudioTrackIndex
         case audioTracks, chapters, intro, credits, recap, preview, subtitles, stableIdentity, integrity
         case manifestVersion, generatedAt
     }
@@ -416,6 +420,8 @@ extension OfflineManifest {
         codecAudio = try c.decodeIfPresent(String.self, forKey: .codecAudio)
         resolution = try c.decodeIfPresent(String.self, forKey: .resolution)
         hdr = try c.decodeIfPresent(Bool.self, forKey: .hdr)
+        editionRaw = try c.decodeIfPresent(String.self, forKey: .editionRaw)
+        editionKey = try c.decodeIfPresent(String.self, forKey: .editionKey)
         durationSeconds = try c.decodeIfPresent(Double.self, forKey: .durationSeconds)
         selectedAudioTrackIndex = try c.decodeIfPresent(Int.self, forKey: .selectedAudioTrackIndex)
         audioTracks = try c.decodeIfPresent([AudioEntry].self, forKey: .audioTracks)
@@ -462,6 +468,8 @@ extension OfflineManifest {
         try c.encodeIfPresent(codecAudio, forKey: .codecAudio)
         try c.encodeIfPresent(resolution, forKey: .resolution)
         try c.encodeIfPresent(hdr, forKey: .hdr)
+        try c.encodeIfPresent(editionRaw, forKey: .editionRaw)
+        try c.encodeIfPresent(editionKey, forKey: .editionKey)
         try c.encodeIfPresent(durationSeconds, forKey: .durationSeconds)
         try c.encodeIfPresent(selectedAudioTrackIndex, forKey: .selectedAudioTrackIndex)
         try c.encodeIfPresent(audioTracks, forKey: .audioTracks)
