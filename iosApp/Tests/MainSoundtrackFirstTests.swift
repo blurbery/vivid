@@ -74,7 +74,7 @@ final class MainSoundtrackFirstTests: XCTestCase {
 
     func testLabelsAreReadConservatively() {
         let descriptions = ["AD", "English (AD)", "AD 5.1", "English AD", "AD English 2.0", "Deutsch AD", "GER AD", "Anglais AD",
-                            "British English AD", "AD - English - AAC", "AC3-AD", "DVS Stereo", "Audio-Description",
+                            "British English AD", "AD - English - AAC", "AC3-AD", "AAC-LC AD", "E-AC-3 AD", "English_AD", "DVS Stereo", "Audio-Description",
                             "For the Visually Impaired", "Audiodeskription", "Hörfilmfassung", "Audiodescripción",
                             "Français (audiodescription)", "日本語音声ガイド", "口述影像"]
         for title in descriptions { XCTAssertEqual(AudioTrackPurpose(titles: [title]), .description, title) }
@@ -86,7 +86,7 @@ final class MainSoundtrackFirstTests: XCTestCase {
         }
         let main = ["", "English", "Stereo", "AAC", "English (AD Vision Dub)", "AD-Vision", "Pompeii 79 AD", "ad", "ADR Mix",
                     "Loaded", "No Commentary", "Without Audio Description", "Ohne Audiodeskription", "音声ガイドなし",
-                    "Main Audio", "Original", "Kids", "No AD", "without AD", "Babylon AD", "Babylon A.D.", "NO AD 5.1",
+                    "Main Audio", "Original", "Kids", "No AD", "No_AD", "without AD", "Ohne_Kommentar", "Babylon AD", "Babylon A.D.", "NO AD 5.1",
                     "Ohne Kommentar", "Sans commentaire audio", "Sin comentarios", "コメンタリーなし", "无导演评论",
                     "Kommentar zur Lage der Nation"]
         for title in main { XCTAssertEqual(AudioTrackPurpose(titles: [title]), .main, title) }
@@ -255,8 +255,9 @@ final class MainSoundtrackFirstTests: XCTestCase {
     /// A smaller download carries one track for good, so the server's own
     /// default isn't kept when it's a description or a commentary.
     func testASmallerDownloadCarriesTheMainSoundtrack() throws {
-        func stream(_ index: Int, _ language: String, _ title: String? = nil, isDefault: Bool = false) -> [String: Any] {
-            var stream: [String: Any] = ["Type": "Audio", "Index": index, "Codec": "aac", "Language": language, "IsDefault": isDefault]
+        func stream(_ index: Int, _ language: String?, _ title: String? = nil, isDefault: Bool = false) -> [String: Any] {
+            var stream: [String: Any] = ["Type": "Audio", "Index": index, "Codec": "aac", "IsDefault": isDefault]
+            stream["Language"] = language
             stream["Title"] = title
             return stream
         }
@@ -282,6 +283,12 @@ final class MainSoundtrackFirstTests: XCTestCase {
         for settings in ["en", ""] {
             XCTAssertEqual(try requested(onlyDescribed, serverDefault: 1, settings: settings), 1, settings)
         }
+        // No track is in the chosen language: the kept one's normal track, and
+        // the file's default among several. Untagged tracks are one language.
+        XCTAssertEqual(try requested([stream(1, nil, "Audio Description", isDefault: true), stream(4, nil)],
+                                     serverDefault: 1, settings: "de"), 4)
+        XCTAssertEqual(try requested([stream(1, "fre"), stream(4, "fre", "Audio Description"), stream(6, "fre", isDefault: true)],
+                                     serverDefault: 4, settings: "de"), 6)
     }
     #endif
 }

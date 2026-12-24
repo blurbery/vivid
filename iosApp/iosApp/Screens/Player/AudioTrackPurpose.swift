@@ -98,9 +98,9 @@ enum AudioTrackPurpose: Equatable {
     /// or the track's format: "AD", "English (AD)" or "AD 5.1", but not
     /// "Babylon AD", "AD Vision Dub" or "No AD".
     private static func standsAlone(in title: String, _ isLabel: (String) -> Bool) -> Bool {
-        let separators = CharacterSet(charactersIn: "()[]{}|/,;:·•+_–—")
+        let separators = CharacterSet(charactersIn: "()[]{}|/,;:·•+–—")
         return title.replacingOccurrences(of: " - ", with: "|").components(separatedBy: separators).contains { part in
-            let words = part.split { $0.isWhitespace || $0 == "-" }.map(String.init)
+            let words = part.split { $0.isWhitespace || $0 == "-" || $0 == "_" }.map(String.init)
             guard let index = words.firstIndex(where: isLabel), !isNegated(at: index, in: words.map(folded)) else { return false }
             return words.indices.allSatisfy { $0 == index || isLanguageOrFormat(folded(words[$0])) }
         }
@@ -114,7 +114,7 @@ enum AudioTrackPurpose: Equatable {
 
     private static let formatWords: Set<String> = [
         "audio", "track", "mix", "stereo", "mono", "surround", "dolby", "digital", "plus", "atmos", "truehd",
-        "aac", "dts", "hd", "ma", "dd", "ddp", "flac", "opus", "pcm", "vf", "vff", "vfq", "vo",
+        "aac", "lc", "ac", "e", "dts", "hd", "ma", "dd", "ddp", "flac", "opus", "pcm", "vf", "vff", "vfq", "vo",
         "us", "uk", "british", "american", "latin", "brazilian", "canadian", "castilian", "european",
     ]
 

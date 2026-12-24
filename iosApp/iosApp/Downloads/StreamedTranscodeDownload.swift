@@ -131,11 +131,17 @@ enum StreamedTranscodeDownload {
         // follow a language set for the user there.
         let isOriginal = language == PlaybackPrefSentinel.originalLanguage && tracks.contains { $0.isDefault == true }
         if !isWanted, !isOriginal, let serverDefault {
-            guard AudioTrackPurpose(tracks[serverDefault]) != .main, let kept = tracks[serverDefault].language,
-                  let main = tracks.firstIndex(where: { track in
-                      AudioTrackPurpose(track) == .main
-                          && track.language.map { SubtitleAutoResolver.languagesMatch($0, kept) } == true
-                  }), let mainIndex = streams[main]["Index"] as? Int else { return fallback }
+            // The file's default first, as streaming picks. Untagged tracks
+            // count as one language.
+            let kept = tracks[serverDefault].language ?? ""
+            let mains = tracks.indices.filter { index in
+                let language = tracks[index].language ?? ""
+                return AudioTrackPurpose(tracks[index]) == .main
+                    && (kept.isEmpty ? language.isEmpty : SubtitleAutoResolver.languagesMatch(language, kept))
+            }
+            guard AudioTrackPurpose(tracks[serverDefault]) != .main,
+                  let main = mains.first(where: { tracks[$0].isDefault == true }) ?? mains.first,
+                  let mainIndex = streams[main]["Index"] as? Int else { return fallback }
             return (ordinal: main, streamIndex: mainIndex)
         }
         if !isOriginal, let serverDefault, let chosen = tracks[ordinal].language, let kept = tracks[serverDefault].language,
