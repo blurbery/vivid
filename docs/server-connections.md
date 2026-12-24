@@ -828,10 +828,18 @@ A query of five to eight letters and digits can have one typo (a wrong, missing,
 A query of several words also finds titles holding each word in any order, where each word of five letters or more can have its own typo (`harry poter goblet`).
 A word typed without the title's punctuation can run on past it from the start of a word, but not past a space, so `its sunny` finds It's Always Sunny in Philadelphia and `xmen past` finds X-Men: Days of Future Past.
 When the words are matched in any order like this, one with a typo has to match within one word of the title.
-It only checks the title Vivid shows, not original or alternative titles, adds at most the 100 best matches, and reads a title's first 64 letters and digits for typos, so a word starting after that only matches without one.
+A four-digit year at the start or end of a query also finds that year's titles matching the rest, so `dune 2021` finds the 2021 Dune and not the 1984 one.
+The query is always matched as typed too, and a title with the number in its name comes first, as Blade Runner 2049 does for `blade runner 2049`.
+The year has to be the one the server gives the title.
+A single word of three to eight letters is also tried as initials, so `lotr` and `tlotr` find The Lord of the Rings and `got` finds Game of Thrones.
+It has to spell the first letters of a whole title, or of a part set off by punctuation such as a colon (`rotk`), and with four letters or more it can stop partway (`gotg`).
+Numbers and small words such as "the", "of", "de", "la" and "und" can be typed or left out.
+It only checks the title Vivid shows, not original or alternative titles, adds at most the 100 best matches as typed, 100 more by year and 20 by initials, and reads a title's first 64 letters and digits for typos, so a word starting after that only matches without one.
 
 Titles that read as the query show first: the same title, one starting with it, one with a word starting with it, or one with every word.
+Titles found by their year show next, or with the weaker matches when the rest of the query has a typo.
 The server's results for the query as typed follow, then titles that only contain the query or match it with a typo.
+Titles found by their initials come after all of those and after the pieces' finds below.
 A server card replaces the index's card for the same title where it stands, for current artwork and watched state, and titles are only ever added after those shown, so nothing moves under focus.
 If Silo posters from the index have expired, Vivid searches up to three of those titles again after the server has answered and the search has finished, and uses the fresh cards.
 If the first server search fails, Search keeps any saved matches, labels them as saved and offers Try Again.
@@ -839,7 +847,8 @@ If a later page fails, Try Again below the grid retries that page without cleari
 The index is as old as the last library read, normally under a day.
 A newer title shows when the server matches the query as typed, but while the index finds other titles the pieces below don't run, so until the next read `spiderman` can miss a newly added Spider-Man film.
 A removed title can show until the next read.
-The index loads when Search opens and is kept for the session; a search before it has loaded, or one it finds nothing for, falls back to the pieces below.
+The index loads when Search opens and is kept for the session; a search before it has loaded, or one it finds nothing for as typed, falls back to the pieces below.
+A title found only by its year or initials doesn't stop the pieces, so a newer title that matches as typed still shows.
 
 ### Without the index
 
@@ -847,6 +856,9 @@ The server answers the query as typed, and those results come first in the serve
 Vivid also asks the server for one or two pieces of the query: the first half of its longest word, plus that whole word when the query has more than one.
 From those results it adds the titles whose letters and digits, ignoring case and accents, contain the query's, with titles that start with the query first.
 Only the first page adds them.
+The server gets a query with a year as typed, because Silo reads the year itself and the number can be part of a title.
+Emby and Jellyfin only look for it in titles, so Vivid also keeps that year's titles from the pieces' results that match the rest of the query.
+When the year is the query's longest word, as in `it 2017`, the rest of the query is one more piece.
 Later pages are the server's own, and when one holds a title already shown, the server's card replaces it where it stands.
 Until every page has loaded, the result count is the server's total or the number of titles shown, whichever is more.
 Emby and Jellyfin send each piece as their own `SearchTerm`, the same as the query.
@@ -874,9 +886,10 @@ A search that already found a match skips this step.
 > Each piece returns at most 100 titles, so a piece matching much of a large library can miss some.
 > A piece that fails adds nothing and leaves the server's own results.
 
-The index's matching is in [LibrarySearchIndex](../iosApp/iosApp/Screens/Search/LibrarySearchIndex.swift), the pieces in [SearchMatching](../iosApp/iosApp/Screens/Search/SearchMatching.swift), the result order in [SearchResultList](../iosApp/iosApp/Screens/Search/SearchResultList.swift) and the flow in [SearchViewModel](../iosApp/iosApp/Screens/Search/SearchPageModel.swift).
+The index's matching is in [LibrarySearchIndex](../iosApp/iosApp/Screens/Search/LibrarySearchIndex.swift), years in [SearchYear](../iosApp/iosApp/Screens/Search/SearchYear.swift), initials in [SearchInitials](../iosApp/iosApp/Screens/Search/SearchInitials.swift), the pieces in [SearchMatching](../iosApp/iosApp/Screens/Search/SearchMatching.swift), the result order in [SearchResultList](../iosApp/iosApp/Screens/Search/SearchResultList.swift) and the flow in [SearchViewModel](../iosApp/iosApp/Screens/Search/SearchPageModel.swift).
 `LibrarySearchIndexTests` cover the index's matching and ranking.
 `LibrarySearchJoinedWordsTests` cover words that run on past a title's punctuation.
+`SearchYearAndInitialsTests` cover years and initials, titles with a number in their name, and where Search shows each.
 `SearchPageModelTests` cover the flow with a stand-in catalogue: which answer is shown when queries overlap, the wait while typing, paging, the type filter and failures.
 `SearchMatchingTests` cover the pieces, the hyphen splits and the matching, and an Emby and a Jellyfin adapter test each check that a piece goes out as that server's `SearchTerm` and that its results are matched.
 On an Emby 4.10.2 library, read-only checks of its search index found no movie or series matching `spiderman` or `walle`, while `spide`, `oce`, `wal` and `ant` reached Spider-Man, Ocean's Eight, WALL·E and Ant-Man, each with under 100 movies and series.

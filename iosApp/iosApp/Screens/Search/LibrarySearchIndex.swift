@@ -11,6 +11,10 @@ import Foundation
 /// in the title the match starts, then shorter titles, older ones, and title
 /// order.
 ///
+/// A query can also hold the title's year (`SearchYear`) or be its initials
+/// (`SearchInitials`). Those only add titles: whatever the query finds as
+/// typed is always kept, and a title the query reads as comes first.
+///
 /// Everything a search needs is worked out once in `init`, and a search only
 /// walks flat arrays of scalar values, so it can run on every keystroke over
 /// hundreds of thousands of titles. It keeps each title's name and content ID
@@ -32,8 +36,14 @@ struct LibrarySearchIndex: Sendable {
         /// title's punctuation but not its spaces, as `its sunny` for It's
         /// Always Sunny. Words of 5 or more allow typos.
         case allWords
+        /// The query has a year at one end, the title came out that year, and
+        /// the rest of the query matches it at any tier above, or as a typo,
+        /// as `dune 2021`.
+        case year
         /// The query starts a word of the title, give or take a typo or two.
         case typo
+        /// The query is the title's initials, as `lotr`.
+        case initials
 
         static func < (lhs: Tier, rhs: Tier) -> Bool { lhs.rawValue < rhs.rawValue }
     }
@@ -43,16 +53,24 @@ struct LibrarySearchIndex: Sendable {
         let contentId: String
         let title: String
         let tier: Tier
-        /// The typo's edits, and 0 for every other tier.
+        /// The edits of a typo tier match, or of a year match's title. 0 for
+        /// every other tier.
         let distance: Int
 
-        /// Exact, prefix, word start or all words: the query reads as this title.
+        /// Exact, prefix, word start or all words, or a year match without a
+        /// typo: the query reads as this title.
         var isStrong: Bool {
             switch tier {
             case .exact, .prefix, .wordStart, .allWords: true
-            case .contains, .typo: false
+            case .year: distance == 0
+            case .contains, .typo, .initials: false
             }
         }
+
+        /// Whether the title holds the query as typed, or nearly. False when
+        /// only the year or the initials found it, so Search still looks for
+        /// titles the index doesn't hold yet.
+        var matchesAsTyped: Bool { tier != .year && tier != .initials }
     }
 
     /// The content IDs, one per title, in the order they were given.
@@ -70,6 +88,9 @@ struct LibrarySearchIndex: Sendable {
     /// Where the unspaced run each word is in ends, at the same index as
     /// `wordStarts` and as offsets into that form.
     private let runEnds: [Int]
+    /// What matching initials needs of each word, at the same index as
+    /// `wordStarts`.
+    private let initialWords: [SearchInitials.Word]
     /// The item types, indexed by `IndexedTitle.type`.
     private let types: [String]
 
@@ -97,6 +118,7 @@ struct LibrarySearchIndex: Sendable {
         var text: [UInt32] = []
         var wordStarts: [Int] = []
         var runEnds: [Int] = []
+        var initialWords: [SearchInitials.Word] = []
         var types: [String] = []
         var typeIndex: [String: Int] = [:]
         titles.reserveCapacity(kept.count)
@@ -121,6 +143,7 @@ struct LibrarySearchIndex: Sendable {
                 text += words.scalars
                 wordStarts += words.starts
                 runEnds += words.runEnds
+                initialWords += Self.initialWords(of: words)
             }
             titles.append(IndexedTitle(
                 type: type, year: item.year ?? .max, titleOrder: titleOrder[index], forms: firstForm..<forms.count
@@ -134,35 +157,104 @@ struct LibrarySearchIndex: Sendable {
         self.text = text
         self.wordStarts = wordStarts
         self.runEnds = runEnds
+        self.initialWords = initialWords
         self.types = types
     }
 
+    /// How many titles found only by their initials a search adds.
+    static let initialsLimit = 20
+
     /// The titles that match `query`, best first. `types` nil means every
-    /// type; otherwise only items whose type it holds.
+    /// type; otherwise only items whose type it holds. `limit` counts the
+    /// titles that match as typed. Those found only by year have the same
+    /// limit of their own, and those found only by initials `initialsLimit`,
+    /// so neither takes the place of a title that matches as typed.
     func search(_ query: String, types wanted: Set<String>? = nil, limit: Int = 100) -> [Match] {
         let folded = Self.fold(query)
         // A query of only "&" would find every title with "and" in it, so the
         // query needs letters or digits of its own.
         guard limit > 0, !Self.words(in: folded, ampersandAsAnd: false).scalars.isEmpty else { return [] }
         let queryWords = Self.words(in: folded, ampersandAsAnd: true)
+        let yearReadings = SearchYear.readings(of: folded).filter {
+            !Self.words(in: $0.title, ampersandAsAnd: false).scalars.isEmpty
+        }
+        let initials = queryWords.starts.count == 1 ? SearchInitials(word: queryWords.scalars) : nil
         let allowedTypes = types.map { wanted?.contains($0) ?? true }
 
         var hits: [Hit] = []
+        var yearHits: [Hit] = []
+        var initialsHits: [Hit] = []
         text.withUnsafeBufferPointer { text in
             wordStarts.withUnsafeBufferPointer { wordStarts in
                 runEnds.withUnsafeBufferPointer { runEnds in
-                    let matcher = Matcher(query: queryWords, text: text, wordStarts: wordStarts, runEnds: runEnds)
-                    defer { matcher.release() }
-                    for (index, title) in titles.enumerated() where allowedTypes[title.type] {
-                        guard let score = matcher.bestScore(of: title.forms, in: forms) else { continue }
-                        hits.append(Hit(title: index, score: score, year: title.year, titleOrder: title.titleOrder))
+                    initialWords.withUnsafeBufferPointer { initialWords in
+                        func matcher(_ words: Words) -> Matcher {
+                            Matcher(query: words, text: text, wordStarts: wordStarts, runEnds: runEnds)
+                        }
+                        let asTyped = matcher(queryWords)
+                        let byYear = yearReadings.map {
+                            (year: $0.year, title: matcher(Self.words(in: $0.title, ampersandAsAnd: true)))
+                        }
+                        defer {
+                            asTyped.release()
+                            for reading in byYear { reading.title.release() }
+                        }
+                        for (index, title) in titles.enumerated() where allowedTypes[title.type] {
+                            func hit(_ score: Score) -> Hit {
+                                Hit(title: index, score: score, year: title.year, titleOrder: title.titleOrder)
+                            }
+                            let score = asTyped.bestScore(of: title.forms, in: forms)
+                            var yearScore: Score?
+                            for reading in byYear where reading.year == title.year {
+                                guard let found = reading.title.bestScore(of: title.forms, in: forms)?.asYear,
+                                      found.beats(yearScore) else { continue }
+                                yearScore = found
+                            }
+                            if let yearScore, yearScore.beats(score) {
+                                yearHits.append(hit(yearScore))
+                            } else if let score {
+                                hits.append(hit(score))
+                            } else if let initials, !title.forms.isEmpty {
+                                // The first form has every word, with "&" as "and".
+                                let form = forms[title.forms.lowerBound]
+                                guard let rank = initials.rank(
+                                    in: UnsafeBufferPointer(rebasing: text[form.text]),
+                                    starts: UnsafeBufferPointer(rebasing: wordStarts[form.wordStarts]),
+                                    words: UnsafeBufferPointer(rebasing: initialWords[form.wordStarts])
+                                ) else { continue }
+                                initialsHits.append(hit(Score(tier: .initials, distance: 0, position: rank, length: 0)))
+                            }
+                        }
                     }
                 }
             }
         }
-        hits.sort { $0.rank < $1.rank }
-        return hits.prefix(limit).map {
-            Match(contentId: ids[$0.title], title: names[$0.title], tier: $0.score.tier, distance: $0.score.distance)
+        if !yearHits.isEmpty {
+            // The number is part of these titles' names, so even with a typo
+            // they stay ahead of titles that only came out that year.
+            for index in hits.indices where [.contains, .typo].contains(hits[index].score.tier)
+                && yearReadings.contains(where: { holds(year: $0.year, title: hits[index].title) }) {
+                hits[index].score = hits[index].score.asAllWords
+            }
+        }
+        let ranked = Self.best(hits, limit) + Self.best(yearHits, limit) + Self.best(initialsHits, Self.initialsLimit)
+        return ranked.sorted { $0.rank < $1.rank }.map {
+            Match(
+                contentId: ids[$0.title], title: names[$0.title], tier: $0.score.tier,
+                distance: $0.score.tier == .allWords ? 0 : $0.score.distance
+            )
+        }
+    }
+
+    private static func best(_ hits: [Hit], _ limit: Int) -> ArraySlice<Hit> {
+        hits.sorted { $0.rank < $1.rank }.prefix(limit)
+    }
+
+    /// Whether one of the title's words starts with `year`.
+    private func holds(year: Int, title: Int) -> Bool {
+        let digits = String(year).unicodeScalars.map(\.value)
+        return forms[titles[title].forms].contains { form in
+            wordStarts[form.wordStarts].contains { text[form.text].dropFirst($0).starts(with: digits) }
         }
     }
 }
@@ -204,6 +296,15 @@ private extension LibrarySearchIndex {
         /// with only punctuation between them, so "It's" is one run of two
         /// words, and a space ends the run.
         var runEnds: [Int] = []
+        /// What stands before each word.
+        var gaps: [SearchInitials.Gap] = []
+
+        /// Starts a word after `gap`, and a new gap for the next one.
+        mutating func startWord(after gap: inout SearchInitials.Gap) {
+            starts.append(scalars.count)
+            gaps.append(gap)
+            gap = SearchInitials.Gap()
+        }
 
         /// Ends the run the last words are in.
         mutating func endRun() {
@@ -227,12 +328,24 @@ private extension LibrarySearchIndex {
             guard let other else { return true }
             return rank < other.rank
         }
+
+        /// This match of a query's title, for an item from the query's year.
+        /// Letters from the middle of a word say too little with only a year
+        /// to back them, so those don't count.
+        var asYear: Score? {
+            tier == .contains ? nil : Score(tier: .year, distance: distance, position: position, length: length)
+        }
+
+        /// This match, ranked just after those with every word.
+        var asAllWords: Score {
+            Score(tier: .allWords, distance: max(distance, 1), position: position, length: length)
+        }
     }
 
     /// A matching title and everything it's ranked by.
     struct Hit {
         let title: Int
-        let score: Score
+        var score: Score
         let year: Int
         let titleOrder: Int
 
@@ -270,23 +383,37 @@ private extension LibrarySearchIndex {
     /// starts and its run ends. "&" is a word of its own, "and", or else a gap.
     static func words(in folded: String, ampersandAsAnd: Bool) -> Words {
         var words = Words()
+        var gap = SearchInitials.Gap()
         var inWord = false
         for scalar in folded.unicodeScalars {
             if ampersandAsAnd, scalar == "&" {
-                words.starts.append(words.scalars.count)
+                words.startWord(after: &gap)
                 words.scalars += and
                 inWord = false
             } else if alphanumerics.contains(scalar) {
-                if !inWord { words.starts.append(words.scalars.count) }
+                if !inWord { words.startWord(after: &gap) }
                 words.scalars.append(scalar.value)
                 inWord = true
             } else {
                 inWord = false
-                if spaces.contains(scalar) { words.endRun() }
+                let isSpace = spaces.contains(scalar)
+                if isSpace { words.endRun() }
+                gap.add(scalar, isSpace: isSpace)
             }
         }
         words.endRun()
         return words
+    }
+
+    /// What matching initials needs of each of a title's words.
+    static func initialWords(of words: Words) -> [SearchInitials.Word] {
+        words.starts.indices.map { index in
+            let isLast = index + 1 == words.starts.count
+            let end = isLast ? words.scalars.count : words.starts[index + 1]
+            var word = SearchInitials.word(words.scalars[words.starts[index]..<end], after: words.gaps[index])
+            if isLast || words.gaps[index + 1].isPart { word.insert(.endsPart) }
+            return word
+        }
     }
 
     /// A bit for `scalar`: one each for a to z and 0 to 9, and the rest share
