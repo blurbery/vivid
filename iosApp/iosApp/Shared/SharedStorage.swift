@@ -220,6 +220,7 @@ struct SharedKeychain {
     let audience: KeychainAudience
     let usesUserIndependentKeychain: Bool
     let allowsAppLocalFallback: Bool
+    private let addItem: (([String: Any]) -> OSStatus)?
     private let readAttributes: (([String: Any]) -> (OSStatus, [String: Any]?))?
     private let readItem: (([String: Any]) -> (OSStatus, Data?))?
     private let removeItem: (([String: Any]) -> OSStatus)?
@@ -231,6 +232,7 @@ struct SharedKeychain {
         audience: KeychainAudience = .currentUser,
         usesUserIndependentKeychain: Bool = SharedStorage.usesUserIndependentKeychain,
         allowsAppLocalFallback: Bool = SharedStorage.allowsAppLocalFallback,
+        addItem: (([String: Any]) -> OSStatus)? = nil,
         readAttributes: (([String: Any]) -> (OSStatus, [String: Any]?))? = nil,
         readItem: (([String: Any]) -> (OSStatus, Data?))? = nil,
         removeItem: (([String: Any]) -> OSStatus)? = nil,
@@ -241,6 +243,7 @@ struct SharedKeychain {
         self.audience = audience
         self.usesUserIndependentKeychain = usesUserIndependentKeychain
         self.allowsAppLocalFallback = allowsAppLocalFallback
+        self.addItem = addItem
         self.readAttributes = readAttributes
         self.readItem = readItem
         self.removeItem = removeItem
@@ -254,6 +257,7 @@ struct SharedKeychain {
             audience: audience,
             usesUserIndependentKeychain: usesUserIndependentKeychain,
             allowsAppLocalFallback: allowsAppLocalFallback,
+            addItem: addItem,
             readAttributes: readAttributes,
             readItem: readItem,
             removeItem: removeItem,
@@ -371,8 +375,9 @@ struct SharedKeychain {
         if audience == .userIndependent, usesUserIndependentKeychain {
             let personal = withAudience(.currentUser)
             if let value = try personal.getChecked(account) {
-                if set(value, for: account) { personal.delete(account) }
-                return value
+                let moved = try addMoved(value, for: account)
+                if moved.isSaved { personal.delete(account) }
+                return moved.value
             }
         }
         #endif
@@ -381,16 +386,38 @@ struct SharedKeychain {
             let (status, value, oldGroup) = readOlderCopy(account, group: group)
             if status == errSecItemNotFound { continue }
             guard status == errSecSuccess, let value else { throw KeychainReadFailure(status: status) }
+            // Another process finished the move first. Writing the value back
+            // could undo a change it has made since.
+            if oldGroup == accessGroup { return value }
+            let moved = try addMoved(value, for: account)
             // Only the old copy may go, by the group it is really in. A delete
             // without a group would also remove the copy just written. An old
             // copy left behind is never read while the new one exists, and
             // `delete` removes both.
-            if set(value, for: account), let oldGroup, oldGroup != accessGroup {
-                _ = deleteItem(account, group: oldGroup)
-            }
-            return value
+            if moved.isSaved, let oldGroup { _ = deleteItem(account, group: oldGroup) }
+            return moved.value
         }
         return nil
+    }
+
+    /// Saves a value from an older place without ever replacing one: another
+    /// process may have saved a newer one since. Returns the value to use and
+    /// whether the item's own place now holds it.
+    private func addMoved(_ value: String, for account: String) throws -> (value: String?, isSaved: Bool) {
+        var item = itemQuery(account, group: accessGroup)
+        item[kSecValueData as String] = Data(value.utf8)
+        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+        let status = (addItem ?? writeItem)?(item) ?? SecItemAdd(item as CFDictionary, nil)
+        if status == errSecDuplicateItem {
+            let (newerStatus, newer) = read(account, group: accessGroup)
+            if newerStatus == errSecItemNotFound { return (nil, false) }
+            guard newerStatus == errSecSuccess else { throw KeychainReadFailure(status: newerStatus) }
+            return (newer, true)
+        }
+        if status != errSecSuccess {
+            storageLog.error("Keychain move of \(account, privacy: .public) failed: \(status, privacy: .public)")
+        }
+        return (value, status == errSecSuccess)
     }
 
     private func baseQuery(group: String?) -> [String: Any] {

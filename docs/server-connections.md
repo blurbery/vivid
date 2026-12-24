@@ -134,7 +134,7 @@ Keychain can outlive an uninstall, so the next clean Vivid installation clears V
 An ordinary app update keeps the existing Keychain data.
 This cleanup is limited to Vivid’s storage identity.
 
-When Vivid finds a sign-in or PIN that an older version saved in another of its Keychain access groups, it copies the item to the shared group.
+When Vivid finds a sign-in or PIN that an older version saved in another of its Keychain access groups, it copies the item to the shared group unless a newer one is already there.
 It then deletes the old copy by the access group the Keychain reports for it, and leaves it alone if that group is unknown or is the shared one.
 Signing out or removing a PIN deletes the item from every Keychain access group Vivid can use, so an old copy can’t come back.
 

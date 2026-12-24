@@ -44,6 +44,33 @@ final class SharedKeychainMoveTests: XCTestCase {
         XCTAssertEqual(fake.deletes, 0)
     }
 
+    /// The other process then signs out, or saves a newer sign-in, before this
+    /// read finishes.
+    func testAChangeMadeAfterAnotherProcessMovedTheItemIsKept() throws {
+        for change in [nil, "newer"] {
+            let fake = FakeKeychain()
+            fake.put("saved", account, in: FakeKeychain.shared)
+            fake.missesNextSharedRead = true
+            fake.afterOlderRead = { fake.put(change, self.account, in: FakeKeychain.shared) }
+
+            XCTAssertEqual(try fake.keychain().getChecked(account), "saved")
+            XCTAssertEqual(fake.value(account, in: FakeKeychain.shared), change)
+        }
+    }
+
+    func testAMoveNeverReplacesANewerSignIn() throws {
+        for reportsGroups in [true, false] {
+            let fake = FakeKeychain()
+            fake.put("saved", account, in: FakeKeychain.appID)
+            fake.reportsGroups = reportsGroups
+            fake.afterOlderRead = { fake.put("newer", self.account, in: FakeKeychain.shared) }
+
+            XCTAssertEqual(try fake.keychain().getChecked(account), "newer")
+            XCTAssertEqual(fake.value(account, in: FakeKeychain.shared), "newer")
+            XCTAssertEqual(fake.value(account, in: FakeKeychain.appID), reportsGroups ? nil : "saved")
+        }
+    }
+
     func testAnOldCopyWhoseGroupIsUnknownIsLeftAlone() throws {
         let fake = FakeKeychain()
         fake.put("saved", account, in: FakeKeychain.appID)
@@ -206,6 +233,8 @@ private final class FakeKeychain {
     var groups = [shared, appID, appGroup]
     var reportsGroups = true
     var missesNextSharedRead = false
+    /// Runs once, as another process would, after an older copy is read.
+    var afterOlderRead: (() -> Void)?
     var refusesDeletes = false
     var failsDeletesAfterTheFirst = false
     var writeStatus = errSecSuccess
@@ -220,7 +249,13 @@ private final class FakeKeychain {
         SharedKeychain(
             service: "shared-keychain-move-tests", accessGroup: Self.shared, audience: audience,
             usesUserIndependentKeychain: usesUserIndependentKeychain, allowsAppLocalFallback: allowsAppLocalFallback,
-            readAttributes: { self.read($0) },
+            addItem: { self.matches($0).isEmpty ? self.write($0) : errSecDuplicateItem },
+            readAttributes: { query in
+                let found = self.read(query)
+                self.afterOlderRead?()
+                self.afterOlderRead = nil
+                return found
+            },
             readItem: { query in
                 let (status, item) = self.read(query)
                 return (status, item?[kSecValueData as String] as? Data)
@@ -230,8 +265,8 @@ private final class FakeKeychain {
         )
     }
 
-    func put(_ value: String, _ account: String, in group: String) {
-        items[Place(deviceWide: false, group: group, account: account)] = Data(value.utf8)
+    func put(_ value: String?, _ account: String, in group: String) {
+        items[Place(deviceWide: false, group: group, account: account)] = value.map { Data($0.utf8) }
     }
 
     func value(_ account: String, in group: String, deviceWide: Bool = false) -> String? {
