@@ -822,7 +822,7 @@ final class FakeSimklProtocol: URLProtocol, @unchecked Sendable {
     let connect: (_ scope: String) -> Void
     /// How many watches and watchlist changes the service has received.
     let received: () -> Int
-    /// Removes the first profile's saved library or watchlist.
+    /// Removes both profiles' saved library or watchlist.
     let clearCache: () -> Void
 
     private func checkpoint(attempts: Int) -> [String: Any] {
@@ -994,18 +994,21 @@ extension SimklSyncStore: TrackerStore {}
     static let scope = VividCloudPreferences.testScope
     static let checkpointKey = "vivid.simkl.state.v1." + scope
     static let tokenKey = "vivid.simkl.tokens.v1." + scope
-    static var cacheFile: URL? {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
-            .appendingPathComponent("Simkl", isDirectory: true).appendingPathComponent("library-v1-\(scope).json")
+    /// The first profile's and the other one's.
+    static var cacheFiles: [URL] {
+        guard let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return [] }
+        return [scope, scope + "-other"].map {
+            caches.appendingPathComponent("Simkl", isDirectory: true).appendingPathComponent("library-v1-\($0).json")
+        }
     }
+    static func removeCacheFiles() { for file in cacheFiles { try? FileManager.default.removeItem(at: file) } }
 
     @MainActor static func main() async {
         do { try await CommandLine.arguments.contains("ended") ? ended() : run() } catch { check(false, "the simulation stopped: \(error)") }
         UserDefaults.standard.removeObject(forKey: checkpointKey)
         UserDefaults.standard.removePersistentDomain(forName: ProcessInfo.processInfo.processName)
-        if let cacheFile {
-            try? FileManager.default.removeItem(at: cacheFile)
-            let folder = cacheFile.deletingLastPathComponent()
+        removeCacheFiles()
+        if let folder = cacheFiles.first?.deletingLastPathComponent() {
             if (try? FileManager.default.contentsOfDirectory(atPath: folder.path))?.isEmpty == true {
                 try? FileManager.default.removeItem(at: folder)
             }
@@ -1085,7 +1088,7 @@ extension SimklSyncStore: TrackerStore {}
                 check(SimklSyncStore.writeTokens(tokens, key: "vivid.simkl.tokens.v1." + scope, SharedKeychain(audience: .currentUser)), "signed in")
             },
             received: { fake.lock.withLock { fake.plays.count + fake.watches.count + fake.planAdds.count + fake.removals.count } },
-            clearCache: { if let cacheFile { try? FileManager.default.removeItem(at: cacheFile) } })
+            clearCache: { removeCacheFiles() })
         fake.lock.withLock { fake.library = [:] }
         await profiles.run()
         fake.lock.withLock { fake.library = [:]; fake.holdsLookup = true }
@@ -1385,7 +1388,7 @@ extension SimklSyncStore: TrackerStore {}
                                              name: "Title \(number - 1000)", animeType: number > 1032 ? "tv" : nil)
             }
         }
-        func clearCache() { if let cacheFile { try? FileManager.default.removeItem(at: cacheFile) } }
+        func clearCache() { removeCacheFiles() }
         func pass() async throws { store = try relaunch(fresh); await store.sync() }
         /// Both lists hold all forty, and a sync has confirmed it.
         func matched() async throws {
