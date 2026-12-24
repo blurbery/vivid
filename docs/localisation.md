@@ -16,6 +16,25 @@ English is the source language and the fallback: anything without a translation 
 > The French, German, Spanish, Japanese and Simplified Chinese translations were made with AI assistance and haven't been reviewed by native speakers yet.
 > Corrections are welcome.
 
+## Supported languages
+
+<table width="100%">
+  <thead>
+    <tr><th align="left">Language</th><th align="left" width="10000">Shown in Settings as</th><th align="left">Translation</th></tr>
+  </thead>
+  <tbody>
+    <tr><td nowrap><strong>English</strong></td><td>English</td><td nowrap>Original language</td></tr>
+    <tr><td nowrap><strong>French</strong></td><td>Français</td><td nowrap>AI draft</td></tr>
+    <tr><td nowrap><strong>German</strong></td><td>Deutsch</td><td nowrap>AI draft</td></tr>
+    <tr><td nowrap><strong>Spanish</strong></td><td>Español</td><td nowrap>AI draft</td></tr>
+    <tr><td nowrap><strong>Japanese</strong></td><td>日本語</td><td nowrap>AI draft</td></tr>
+    <tr><td nowrap><strong>Simplified Chinese</strong></td><td>简体中文</td><td nowrap>AI draft</td></tr>
+  </tbody>
+</table>
+
+All of them work on iPhone, iPad and Apple TV.
+**[Help translate Vivid](https://translate.vividapp.co)** to fix wording that sounds wrong, or to request a language that isn't here.
+
 ## How the language is chosen
 
 <table width="100%">

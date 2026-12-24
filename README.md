@@ -87,7 +87,7 @@ See the [playback guide](docs/playback/README.md) for audio preferences and curr
 ## Languages
 
 Vivid follows your device's language, or you can pick one for Vivid in Settings > General > Language.
-See the [supported languages](docs/localisation.md) and how they work with your server's own text.
+See the [supported languages](docs/localisation.md#supported-languages) and how they work with your server's own text.
 
 **[Help translate Vivid](https://translate.vividapp.co)**: sign in with GitHub, look through Vivid's screens in your language and fix anything that sounds wrong.
 The translations were made with AI help and haven't been reviewed by native speakers yet, so corrections are very welcome.
