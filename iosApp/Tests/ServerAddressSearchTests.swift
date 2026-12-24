@@ -272,7 +272,11 @@ final class ServerAddressSearchTests: XCTestCase {
         let search = Task {
             let found = await ServerAddressSearch.first(of: [https, http], overlaps: true,
                                                         pause: { await pauses.pause($0) }) { address in
-                if address == http { await stubborn.value }
+                if address == http {
+                    // Ends after the test, so it mustn't use the session.
+                    await stubborn.value
+                    return address
+                }
                 _ = try await JellyfinConnection.probe(serverURL: address, session: session)
                 return address
             }
