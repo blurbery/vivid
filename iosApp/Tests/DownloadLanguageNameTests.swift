@@ -43,7 +43,7 @@ final class DownloadLanguageNameTests: XCTestCase {
         // An account language must not hide the server's default.
         let settings = ["playback.audio_language": "en"]
         let item = try JSONDecoder().decode(ItemDetail.self, from: Data(#"{"contentId":"one","type":"episode","title":"one"}"#.utf8))
-        func merged(_ watch: WatchDetail) -> [FileVersion] { DetailModel.merging(watch, into: item).versions ?? [] }
+        func merged(_ watch: WatchDetail) -> [FileVersion] { ItemDetailViewModel.merging(watch, into: item).versions ?? [] }
         let results = [
             (try emby.typedVersion(JSONDecoder().decode(EmbyMediaSourceDTO.self, from: data)),
              merged(try EmbyAdapter.decode(emby.watch(episode, preferences: settings))),
