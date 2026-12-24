@@ -22,7 +22,7 @@ final class CloudSyncKeychainReadTests: XCTestCase {
         let account = makeAccount()
         let store = try makeStore(account, fake)
         let preferences = VividCloudPreferences(keychain: fake.keychain)
-        let older = FakeKeychain.olderPlaces.count
+        let older = FakeKeychain.olderSearches
 
         // The same steps, in the same order, as VividCloudAccountSync.
         let baseline = try preferences.capture(accounts: [account])
@@ -68,12 +68,11 @@ final class CloudSyncKeychainReadTests: XCTestCase {
         let known = try XCTUnwrap(
             preferences.capture(accounts: [account]).entries["keychain|" + names.openSubtitles])
 
-        // One item can't be read, and another can't be looked for in the last
-        // older place, which holds it.
-        let last = try XCTUnwrap(FakeKeychain.olderPlaces.last)
-        fake.items[.init(group: last, account: names.mdblist)] = Data("mdblist".utf8)
+        // One item can't be read, and another can't be read in the older
+        // group that holds it.
+        fake.items[.init(group: FakeKeychain.appID, account: names.mdblist)] = Data("mdblist".utf8)
         fake.failing = [.init(group: FakeKeychain.group, account: names.openSubtitles),
-                        .init(group: last, account: names.mdblist)]
+                        .init(group: FakeKeychain.appID, account: names.mdblist)]
         let baseline = try preferences.capture(accounts: [account])
         XCTAssertEqual(baseline.entries["keychain|" + names.openSubtitles], known)
         XCTAssertNil(baseline.entries["keychain|" + names.mdblist])
@@ -85,11 +84,12 @@ final class CloudSyncKeychainReadTests: XCTestCase {
         let captured = try preferences.capture(accounts: [account], baseline: baseline)
         XCTAssertEqual(captured.entries["keychain|" + names.openSubtitles], known)
         XCTAssertEqual(captured.entries["keychain|" + names.mdblist]?.value, Data("mdblist".utf8))
-        XCTAssertEqual(fake.value(names.mdblist), "mdblist")
     }
 
-    func testAnItemThatTurnsUpInAnOlderPlaceIsMovedByTheNextSync() throws {
-        for place in FakeKeychain.olderPlaces {
+    /// Only that the next sync finds the item. Keeping its new copy is the
+    /// Keychain's own job, whichever sync reads it.
+    func testAnItemThatTurnsUpInAnOlderPlaceIsFoundByTheNextSync() throws {
+        for place in FakeKeychain.olderGroups {
             let fake = FakeKeychain()
             let account = makeAccount()
             let preferences = VividCloudPreferences(keychain: fake.keychain)
@@ -103,9 +103,35 @@ final class CloudSyncKeychainReadTests: XCTestCase {
 
             XCTAssertEqual(next.entries["keychain|" + names.mdblist]?.value, Data("mdblist".utf8))
             XCTAssertEqual(next.entries["keychain|" + names.seerr]?.value, Data("seerr".utf8))
-            XCTAssertEqual(fake.value(names.mdblist), "mdblist")
             XCTAssertEqual(fake.value(names.seerr), "seerr")
-            XCTAssertNil(fake.items[.init(group: place, account: names.mdblist)])
+        }
+    }
+
+    /// An item that turns up in an older place once this sync has searched
+    /// there waits for the next one, so iCloud's value is saved over it.
+    func testICloudsValueWinsOverAnOlderItemThatArrivesDuringASync() throws {
+        for place in FakeKeychain.olderGroups {
+            let fake = FakeKeychain()
+            let account = makeAccount()
+            let preferences = VividCloudPreferences(keychain: fake.keychain)
+            let names = Names(account)
+            let name = "keychain|" + names.mdblist
+            let remote = VividCloudPreference(value: Data("icloud".utf8), modifiedAt: Date(timeIntervalSince1970: 200),
+                                              writer: "other")
+
+            let baseline = try preferences.capture(accounts: [account])
+            fake.items[.init(group: place, account: names.mdblist)] = Data("older".utf8)
+            let captured = try preferences.capture(accounts: [account], baseline: baseline)
+            XCTAssertNil(captured.entries[name])
+            // Refusing the ledger stops reconcile after it saves the item and
+            // before it reloads the app's shared stores, which this test must
+            // not reach.
+            fake.refusesLedger = true
+            XCTAssertThrowsError(try preferences.reconcile([name: remote], accounts: [account], captured: captured))
+            fake.refusesLedger = false
+
+            XCTAssertEqual(fake.value(names.mdblist), "icloud")
+            XCTAssertEqual(try preferences.capture(accounts: [account]).entries[name], remote)
         }
     }
 
@@ -160,24 +186,33 @@ final class CloudSyncKeychainReadTests: XCTestCase {
     }
 }
 
-/// A Keychain in memory that counts reads. Each access group is a place of
-/// its own, and so is a query without one.
+/// A Keychain in memory that counts reads. As Apple documents, a query that
+/// names no access group covers every group the app can use.
 private final class FakeKeychain {
     struct Place: Hashable {
-        let group: String?
+        let group: String
         let account: String
     }
 
+    static let ledger = "vivid.cloud.preferences.ledger.v1"
     static let group = "TEST.com.blurbery.vivid.shared"
-    /// Where SharedKeychain looks for an item its own group doesn't have.
-    static var olderPlaces: [String?] {
-        guard let prefix = SharedStorage.legacyTeamPrefix, let bundleID = Bundle.main.bundleIdentifier else { return [nil] }
-        return [nil, prefix + bundleID]
+    /// The group older versions used. Without a team prefix, SharedKeychain
+    /// looks there only through the query without a group.
+    static let appID = olderGroup ?? "TEST.com.blurbery.vivid.older"
+    static let olderGroups = [appID, "group.com.blurbery.vivid.test"]
+    /// How many reads SharedKeychain makes for an item its own group doesn't
+    /// have: one without a group, then one in the older group.
+    static let olderSearches = olderGroup == nil ? 1 : 2
+
+    private static var olderGroup: String? {
+        guard let prefix = SharedStorage.legacyTeamPrefix, let bundleID = Bundle.main.bundleIdentifier else { return nil }
+        return prefix + bundleID
     }
 
     var items: [Place: Data] = [:]
     /// Places that answer as a locked Keychain does.
     var failing: Set<Place> = []
+    var refusesLedger = false
     private var reads = 0
 
     var keychain: SharedKeychain {
@@ -185,17 +220,23 @@ private final class FakeKeychain {
             service: "cloud-sync-keychain-read-tests", accessGroup: Self.group, usesUserIndependentKeychain: false,
             allowsAppLocalFallback: false,
             readItem: { query in
-                let place = Self.place(query)
+                let places = Self.places(query)
                 // The sync ledger is one item, however many profiles there are.
-                if place.account != "vivid.cloud.preferences.ledger.v1" { self.reads += 1 }
-                if self.failing.contains(place) { return (errSecInteractionNotAllowed, nil) }
-                return self.items[place].map { (errSecSuccess, $0) } ?? (errSecItemNotFound, nil)
+                if Self.account(query) != Self.ledger { self.reads += 1 }
+                if places.contains(where: self.failing.contains) { return (errSecInteractionNotAllowed, nil) }
+                guard let data = places.lazy.compactMap({ self.items[$0] }).first else { return (errSecItemNotFound, nil) }
+                return (errSecSuccess, data)
             },
             removeItem: { query in
-                self.items.removeValue(forKey: Self.place(query)) == nil ? errSecItemNotFound : errSecSuccess
+                let found = Self.places(query).filter { self.items[$0] != nil }
+                for place in found { self.items[place] = nil }
+                return found.isEmpty ? errSecItemNotFound : errSecSuccess
             },
             writeItem: { query in
-                self.items[Self.place(query)] = query[kSecValueData as String] as? Data
+                if self.refusesLedger, Self.account(query) == Self.ledger { return errSecInteractionNotAllowed }
+                // Vivid always names the group it writes to here.
+                guard let place = Self.places(query).first else { return errSecMissingEntitlement }
+                self.items[place] = query[kSecValueData as String] as? Data
                 return errSecSuccess
             }
         )
@@ -211,7 +252,14 @@ private final class FakeKeychain {
         items[Place(group: Self.group, account: account)].map { String(decoding: $0, as: UTF8.self) }
     }
 
-    private static func place(_ query: [String: Any]) -> Place {
-        Place(group: query[kSecAttrAccessGroup as String] as? String, account: query[kSecAttrAccount as String] as? String ?? "")
+    private static func account(_ query: [String: Any]) -> String {
+        query[kSecAttrAccount as String] as? String ?? ""
+    }
+
+    private static func places(_ query: [String: Any]) -> [Place] {
+        let named = query[kSecAttrAccessGroup as String] as? String
+        return ([group] + olderGroups).filter { named == nil || $0 == named }.map {
+            Place(group: $0, account: account(query))
+        }
     }
 }
