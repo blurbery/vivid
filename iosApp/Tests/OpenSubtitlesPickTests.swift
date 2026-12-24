@@ -42,7 +42,7 @@ final class OpenSubtitlesPickTests: XCTestCase {
         let picks = model.subtitlePickCount
         model.disableSubtitles()
         let log = ParseLog()
-        VividSubtitleLoader.$debugParsingStarted.withValue({ log.parsingStarted() }) {
+        try VividSubtitleLoader.$debugParsingStarted.withValue({ log.parsingStarted() }) {
             XCTAssertThrowsError(try model.useOpenSubtitle(result, data: data, expected: context, pickCount: picks)) {
                 XCTAssertTrue($0 is CancellationError, "dropped quietly")
             }
