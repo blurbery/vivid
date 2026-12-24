@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Whether a series page offers Request More Seasons: asks for the series'
 /// request detail and applies the request page's own rule to it.
-@MainActor
+@Observable @MainActor
 final class MoreSeasonsLookup {
     static let shared = MoreSeasonsLookup(
         identity: { MediaRequestsSource.identity },
@@ -12,15 +12,19 @@ final class MoreSeasonsLookup {
     /// How long an answer is used before the series is asked about again.
     static let lifetime: TimeInterval = 5 * 60
 
-    private let identity: @MainActor () -> String
-    private let detail: @MainActor (Int) async throws -> RequestMediaDetail
+    @ObservationIgnored private let identity: @MainActor () -> String
+    @ObservationIgnored private let detail: @MainActor (Int) async throws -> RequestMediaDetail
     /// Answers by TMDb ID, all from `source`: one account, profile and
     /// request connection.
-    private var answers: [Int: (offers: Bool, date: Date)] = [:]
-    private var source = ""
+    @ObservationIgnored private var answers: [Int: (offers: Bool, date: Date)] = [:]
+    @ObservationIgnored private var source = ""
     /// How often each series' requests changed, by TMDb ID. A change for one
     /// series leaves another's lookup alone.
     private var revisions: [Int: Int] = [:]
+
+    /// Changes when the series is requested or its request page loads, so an
+    /// open series page looks again.
+    func revision(of tmdbId: Int?) -> Int { tmdbId.flatMap { revisions[$0] } ?? 0 }
 
     init(
         identity: @escaping @MainActor () -> String,
@@ -101,6 +105,7 @@ private struct MoreSeasonsCheck: ViewModifier {
         let source: String
         let hasLoaded: Bool
         let isCovered: Bool
+        let revision: Int
     }
 
     let tmdbId: Int?
@@ -117,7 +122,8 @@ private struct MoreSeasonsCheck: ViewModifier {
             }
             .task(
                 id: Trigger(
-                    tmdbId: tmdbId, source: MediaRequestsSource.identity, hasLoaded: hasLoaded, isCovered: isCovered),
+                    tmdbId: tmdbId, source: MediaRequestsSource.identity, hasLoaded: hasLoaded, isCovered: isCovered,
+                    revision: MoreSeasonsLookup.shared.revision(of: tmdbId)),
                 priority: .utility
             ) {
                 guard hasLoaded, !isCovered, let tmdbId else { return }
