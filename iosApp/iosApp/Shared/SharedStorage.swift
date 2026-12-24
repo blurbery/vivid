@@ -220,8 +220,10 @@ struct SharedKeychain {
     let audience: KeychainAudience
     let usesUserIndependentKeychain: Bool
     let allowsAppLocalFallback: Bool
+    private let readAttributes: (([String: Any]) -> (OSStatus, [String: Any]?))?
     private let readItem: (([String: Any]) -> (OSStatus, Data?))?
     private let removeItem: (([String: Any]) -> OSStatus)?
+    private let writeItem: (([String: Any]) -> OSStatus)?
 
     init(
         service: String = SharedStorage.keychainService,
@@ -229,16 +231,20 @@ struct SharedKeychain {
         audience: KeychainAudience = .currentUser,
         usesUserIndependentKeychain: Bool = SharedStorage.usesUserIndependentKeychain,
         allowsAppLocalFallback: Bool = SharedStorage.allowsAppLocalFallback,
+        readAttributes: (([String: Any]) -> (OSStatus, [String: Any]?))? = nil,
         readItem: (([String: Any]) -> (OSStatus, Data?))? = nil,
-        removeItem: (([String: Any]) -> OSStatus)? = nil
+        removeItem: (([String: Any]) -> OSStatus)? = nil,
+        writeItem: (([String: Any]) -> OSStatus)? = nil
     ) {
         self.service = service
         self.accessGroup = accessGroup
         self.audience = audience
         self.usesUserIndependentKeychain = usesUserIndependentKeychain
         self.allowsAppLocalFallback = allowsAppLocalFallback
+        self.readAttributes = readAttributes
         self.readItem = readItem
         self.removeItem = removeItem
+        self.writeItem = writeItem
     }
 
     func withAudience(_ audience: KeychainAudience) -> SharedKeychain {
@@ -248,8 +254,10 @@ struct SharedKeychain {
             audience: audience,
             usesUserIndependentKeychain: usesUserIndependentKeychain,
             allowsAppLocalFallback: allowsAppLocalFallback,
+            readAttributes: readAttributes,
             readItem: readItem,
-            removeItem: removeItem
+            removeItem: removeItem,
+            writeItem: writeItem
         )
     }
 
@@ -304,22 +312,14 @@ struct SharedKeychain {
 
     @discardableResult
     func delete(_ account: String) -> Bool {
-        let status = deleteItem(account, group: accessGroup)
+        // Without a group, a delete covers every group the app can use, so no
+        // older copy is left to come back at a later read. It runs first: if it
+        // fails, the current copy stays for the caller to find and try again.
+        var status = deleteItem(account, group: nil)
         if status == errSecSuccess || status == errSecItemNotFound {
-            guard allowsAppLocalFallback, accessGroup != nil else { return true }
-            let local = deleteItem(account, group: nil)
-            if local == errSecSuccess || local == errSecItemNotFound { return true }
-            storageLog.error("App Keychain delete failed: \(local, privacy: .public)")
-            return false
-        }
-        if fallbackApplies(to: status) {
-            let local = deleteItem(account, group: nil)
-            if local == errSecSuccess || local == errSecItemNotFound {
-                storageLog.notice("Deleted an item from the app's own Keychain")
-                return true
-            }
-            storageLog.error("App Keychain delete failed: \(local, privacy: .public)")
-            return false
+            guard accessGroup != nil else { return true }
+            status = deleteItem(account, group: accessGroup)
+            if status == errSecSuccess || status == errSecItemNotFound || fallbackApplies(to: status) { return true }
         }
         storageLog.error("Keychain delete for \(account, privacy: .public) failed: \(status, privacy: .public)")
         return false
@@ -364,7 +364,9 @@ struct SharedKeychain {
 
     private func migrateFromLegacyLocation(_ account: String) throws -> String? {
         #if os(tvOS)
-        if audience == .userIndependent {
+        // Without the user-independent Keychain, both audiences are one place
+        // and there is nothing to move between them.
+        if audience == .userIndependent, usesUserIndependentKeychain {
             let personal = withAudience(.currentUser)
             if let value = try personal.getChecked(account) {
                 if set(value, for: account) { personal.delete(account) }
@@ -374,10 +376,16 @@ struct SharedKeychain {
         #endif
         guard accessGroup != nil else { return nil }
         for group in legacyGroups {
-            let (status, value) = read(account, group: group)
+            let (status, value, oldGroup) = readOlderCopy(account, group: group)
             if status == errSecItemNotFound { continue }
             guard status == errSecSuccess, let value else { throw KeychainReadFailure(status: status) }
-            if set(value, for: account) { _ = deleteItem(account, group: group) }
+            // Only the old copy may go, by the group it is really in. A delete
+            // without a group would also remove the copy just written. An old
+            // copy left behind is never read while the new one exists, and
+            // `delete` removes both.
+            if set(value, for: account), let oldGroup, oldGroup != accessGroup {
+                _ = deleteItem(account, group: oldGroup)
+            }
             return value
         }
         return nil
@@ -421,6 +429,33 @@ struct SharedKeychain {
         return (errSecSuccess, value)
     }
 
+    /// Reads an item with the group it is really in, which a read without a
+    /// group doesn't otherwise tell. Both come from one read, so they always
+    /// belong to the same item.
+    private func readOlderCopy(_ account: String, group: String?) -> (OSStatus, String?, group: String?) {
+        var query = itemQuery(account, group: group)
+        query[kSecReturnData as String] = true
+        query[kSecReturnAttributes as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        let status: OSStatus
+        let item: [String: Any]?
+        if let readAttributes {
+            (status, item) = readAttributes(query)
+        } else if let readItem {
+            let (readStatus, data) = readItem(query)
+            (status, item) = (readStatus, data.map { [kSecValueData as String: $0] })
+        } else {
+            var result: CFTypeRef?
+            status = SecItemCopyMatching(query as CFDictionary, &result)
+            item = result as? [String: Any]
+        }
+        guard status == errSecSuccess else { return (status, nil, nil) }
+        guard let data = item?[kSecValueData as String] as? Data, let value = String(data: data, encoding: .utf8) else {
+            return (errSecDecode, nil, nil)
+        }
+        return (errSecSuccess, value, item?[kSecAttrAccessGroup as String] as? String ?? group)
+    }
+
     func matchesReplacement(_ retirement: String, for account: String) throws -> Bool {
         func attributes(group: String?) -> (OSStatus, Data?) {
             var query = itemQuery(account, group: group)
@@ -446,6 +481,7 @@ struct SharedKeychain {
         if let retirement {
             attributes[kSecAttrGeneric as String] = Data(("vivid.replacement." + retirement).utf8)
         }
+        if let writeItem { return writeItem(query.merging(attributes) { _, new in new }) }
         let status = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
         guard status == errSecItemNotFound else { return status }
         return SecItemAdd(query.merging(attributes) { _, new in new } as CFDictionary, nil)
