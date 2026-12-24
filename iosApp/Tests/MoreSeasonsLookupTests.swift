@@ -110,7 +110,13 @@ final class MoreSeasonsLookupTests: XCTestCase {
             season(1, .available, requestable: false), season(2, .missing, requestable: true),
             season(3, .missing, requestable: true),
         ])
-        for title in [silo, seerr] {
+        // Seerr takes a second request for the rest, which iPhone and iPad offer.
+        #if os(tvOS)
+        let offersRest = [false, false]
+        #else
+        let offersRest = [false, true]
+        #endif
+        for (title, offersRest) in zip([silo, seerr], offersRest) {
             var isReloadFailing = false
             var sent: [CreateRequestInput] = []
             let model = RequestDetailModel(mediaType: .series, tmdbId: 7, source: .init(
@@ -136,11 +142,11 @@ final class MoreSeasonsLookupTests: XCTestCase {
             model.toggleSeason(3)
             await model.submit()
             XCTAssertEqual(sent.map(\.seasons), [[2]])
-            XCTAssertEqual(model.primaryAction, .status(.pending))
+            XCTAssertEqual(model.primaryAction, offersRest ? .request : .status(.pending))
             XCTAssertEqual(model.detail?.requestableSeasons, [3])
             XCTAssertEqual(model.selectedSeasons, [3])
             await model.submit()
-            XCTAssertEqual(sent.count, 1, "Nothing is sent twice")
+            XCTAssertEqual(sent.map(\.seasons), offersRest ? [[2], [3]] : [[2]], "No season is sent twice")
             // Fresh detail takes over.
             isReloadFailing = false
             await model.load()
@@ -205,6 +211,10 @@ final class MoreSeasonsLookupTests: XCTestCase {
         _ = await lookup.check(tmdbId: 7, now: start)
         let later = start.addingTimeInterval(MoreSeasonsLookup.lifetime)
         XCTAssertNil(lookup.recentAnswer(tmdbId: 7, now: later))
+        XCTAssertTrue(lookup.hasAnswer(tmdbId: 7))
+        // An open page asks again exactly then.
+        XCTAssertEqual(lookup.timeLeft(tmdbId: 7, now: start.addingTimeInterval(60)), MoreSeasonsLookup.lifetime - 60)
+        XCTAssertEqual(lookup.timeLeft(tmdbId: 7, now: later), 0)
         backend.answer = .failure(URLError(.timedOut))
         let failed = await lookup.check(tmdbId: 7, now: later)
         XCTAssertNil(failed)
@@ -242,6 +252,7 @@ final class MoreSeasonsLookupTests: XCTestCase {
         _ = await lookup.check(tmdbId: 7)
         lookup.forget(tmdbId: 7)
         XCTAssertNil(lookup.recentAnswer(tmdbId: 7))
+        XCTAssertFalse(lookup.hasAnswer(tmdbId: 7), "Never shown again on the old answer")
         backend.answer = .success(detail(requestable: false, seasons: [season(1, .available)]))
         let offers = await lookup.check(tmdbId: 7)
         XCTAssertEqual(offers, false)

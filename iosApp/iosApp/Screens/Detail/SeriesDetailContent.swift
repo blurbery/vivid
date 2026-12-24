@@ -97,6 +97,7 @@ struct MobileSeriesPage: View {
         .checksForMoreSeasons(
             tmdbId: detail.tmdbId.flatMap(Int.init),
             isPageLoaded: !model.episodes.isEmpty || model.isEpisodePageConfirmed,
+            isCovered: router.presentedPlayer != nil,
             offers: $offersMoreSeasons
         )
     }

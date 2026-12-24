@@ -62,6 +62,11 @@ extension RequestMediaDetail {
             season.requestApproved = record.status != .pending
             return season
         }
+        #if !os(tvOS)
+        // Seerr, which rules on each season itself, takes another request
+        // for the seasons left, as its fresh detail would say.
+        if title.seasons?.contains(where: { $0.requestable == true }) == true { title.request = request }
+        #endif
         return title
     }
 }
