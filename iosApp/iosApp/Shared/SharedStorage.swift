@@ -403,7 +403,12 @@ struct SharedKeychain {
             // replaced or deleted the item.
             let (currentStatus, current) = read(account, group: accessGroup)
             if currentStatus == errSecItemNotFound { return nil }
-            guard currentStatus == errSecSuccess else { throw KeychainReadFailure(status: currentStatus) }
+            guard currentStatus == errSecSuccess else {
+                // The value was read and moved, so it's known. Failing here
+                // would make a PIN look like no PIN.
+                if moved == errSecSuccess { return value }
+                throw KeychainReadFailure(status: currentStatus)
+            }
             return current
         }
         return nil

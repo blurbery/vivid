@@ -116,6 +116,20 @@ final class SharedKeychainMoveTests: XCTestCase {
         XCTAssertEqual(fake.deletes, 0)
     }
 
+    /// Vivid had the value before it moved, so a Keychain that fails at the
+    /// check afterwards can't make a saved PIN look like no PIN.
+    func testAFailedCheckAfterTheMoveStillGivesTheValue() throws {
+        for name in [account, pin] {
+            let fake = FakeKeychain()
+            fake.put("saved", name, in: FakeKeychain.appID)
+            // The shared group, the older copy, then the shared group again.
+            fake.beginLockedReads([2])
+
+            XCTAssertEqual(try fake.keychain().getChecked(name), "saved")
+            XCTAssertEqual(fake.value(name, in: FakeKeychain.shared), "saved")
+        }
+    }
+
     // MARK: Deleting
 
     func testADeletedItemDoesNotComeBackFromAnOldCopy() throws {
