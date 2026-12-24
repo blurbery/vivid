@@ -104,7 +104,7 @@ struct SubtitleAutoResolver {
 
         // A remembered full-dialogue track doesn't turn into a signs-only one.
         if let signature = inputs.trackSignature,
-           let match = bestSignatureMatch(signature, in: signature.forced ? tracks : readable) {
+           let match = bestSignatureMatch(signature, in: wasForced(signature) ? tracks : readable) {
             return .select(match)
         }
 
@@ -239,18 +239,60 @@ struct SubtitleAutoResolver {
     /// its title says so ("English Forced", "Forced (Signs)"): plenty of
     /// files name the track without setting the forced disposition.
     static func isForced(_ track: PlayerTrack) -> Bool {
-        track.isForced || titleIndicatesForced(track.title)
+        track.isForced || titleIndicatesForced(track.title, language: track.lang)
+    }
+
+    /// Whether a carried pick was a forced track. One saved before Vivid read
+    /// the word in the track's language says it wasn't, so its label counts.
+    private static func wasForced(_ signature: SubtitleTrackSignature) -> Bool {
+        signature.forced || titleIndicatesForced(signature.label, language: signature.language)
     }
 
     /// "forced" must be a whole word, and "Non-Forced", "Not Forced" or
-    /// "No Forced" names a full track.
-    static func titleIndicatesForced(_ title: String?) -> Bool {
+    /// "No Forced" names a full track. In another language the word has to be
+    /// a label: see `isForcedLabel`. `language` is the track's, which the
+    /// title may repeat.
+    static func titleIndicatesForced(_ title: String?, language: String? = nil) -> Bool {
         guard let title, !title.isEmpty else { return false }
         let tokens = words(in: title)
         return tokens.indices.contains { index in
             tokens[index] == "forced"
                 && (index == tokens.startIndex || !["non", "not", "no"].contains(tokens[index - 1]))
-        }
+        } || (tokens.contains(where: forcedWords.contains) && isForcedLabel(title, tokens: tokens, language: language))
+    }
+
+    /// "Forced" as tracks are labelled in other languages. Accents count:
+    /// "Forces" isn't "Forcés".
+    private static let forcedWords: Set<Substring> = [
+        "forcé", "forcés", "forcée", "forcées", "forzado", "forzados", "forzada", "forzadas",
+        "forçado", "forçados", "forçada", "forçadas", "forzato", "forzati", "forzata", "forzate",
+        "erzwungen", "erzwungene", "geforceerd", "geforceerde", "wymuszone", "zorunlu",
+        "форсированные", "форсированный", "форсовані", "强制", "强制字幕", "強制", "強制字幕", "강제",
+    ]
+    /// "Subtitles" and the usual dub names, which may sit beside those words.
+    private static let forcedCompanionWords: Set<Substring> = [
+        "sous", "titre", "titres", "st", "vf", "vff", "vfq", "subtítulo", "subtítulos", "castellano", "latino",
+        "legenda", "legendas", "brasil", "sottotitoli", "untertitel", "ondertitels", "ondertiteling",
+        "napisy", "altyazı", "субтитры", "субтитри", "字幕", "자막",
+    ]
+
+    /// Whether a title in another language labels a forced track. The word
+    /// has to stand alone in brackets or between dashes ("Français (Forcés)"),
+    /// or beside nothing but the language and the words above ("Sous-titres
+    /// forcés"), so "Le Mariage forcé" doesn't count. Nor does a file's name,
+    /// or a title that says it's the full track.
+    private static func isForcedLabel(_ title: String, tokens: [Substring], language: String?) -> Bool {
+        guard !namesFullTrack(tokens),
+              !plainLabelWords.contains(Substring((title as NSString).pathExtension.lowercased())) else { return false }
+        return title.components(separatedBy: " - ")
+            .flatMap { $0.split(whereSeparator: { "()[]（）［］【】".contains($0) }) }
+            .contains { part in
+                let tokens = words(in: String(part))
+                return tokens.contains(where: forcedWords.contains) && tokens.allSatisfy {
+                    forcedWords.contains($0) || forcedCompanionWords.contains($0) || plainLabelWords.contains($0)
+                        || names($0, language: language)
+                }
+            }
     }
 
     /// CC/SDH from the title, for files that label the track ("English (CC)",
@@ -294,9 +336,7 @@ struct SubtitleAutoResolver {
         guard let title, !title.isEmpty else { return false }
         let tokens = words(in: title)
         guard tokens.contains(where: { signWords.contains($0) || songWords.contains($0) }),
-              !tokens.contains(where: { token in
-                  fullTrackWords.contains(token) || fullTrackPrefixes.contains { token.hasPrefix($0) }
-              }) else { return false }
+              !namesFullTrack(tokens) else { return false }
         // Jellyfin adds its own details after the name: "Signs - English - ASS".
         return title.components(separatedBy: " - ").contains { isSignsLabel($0, language: language) }
     }
@@ -309,6 +349,11 @@ struct SubtitleAutoResolver {
         "full", "all", "everything", "with", "without", "w", "no", "non", "not",
     ]
     private static let fullTrackPrefixes = ["dialog", "diálog", "complet", "incl", "contain"]
+    private static func namesFullTrack(_ tokens: [Substring]) -> Bool {
+        tokens.contains { token in
+            fullTrackWords.contains(token) || fullTrackPrefixes.contains { token.hasPrefix($0) }
+        }
+    }
     /// Words that add nothing to a label of signs or songs alone.
     private static let plainLabelWords: Set<Substring> = [
         "only", "track", "sub", "subs", "subtitle", "subtitles", "default", "external",
@@ -402,7 +447,8 @@ struct SubtitleAutoResolver {
     private static func bestSignatureMatch(_ signature: SubtitleTrackSignature,
                                            in tracks: [PlayerTrack]) -> PlayerTrack? {
         var best: (track: PlayerTrack, score: Int, titleRank: Int)?
-        let pickedSigns = signature.forced
+        let pickedForced = wasForced(signature)
+        let pickedSigns = pickedForced
             || signature.signsOnly ?? titleIndicatesSignsOnly(signature.label, language: signature.language)
         // Older versions saved a subtitle file as not hearing impaired even
         // when it was, so there a file with the very same title keeps the
@@ -419,7 +465,7 @@ struct SubtitleAutoResolver {
                 score += 5
                 strongSignal = true
             }
-            if signature.forced == isForced(track) { score += 1 }
+            if pickedForced == isForced(track) { score += 1 }
             var titleRank = 0
             if flagMayBeWrong, track.isExternal, let label = signature.label, let title = usableText(track.title),
                title.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare(label) == .orderedSame {
@@ -462,9 +508,8 @@ struct SubtitleAutoResolver {
     ) -> PlayerTrack? {
         for predicate in trackClassPredicates(preferForced: preferForced, preferAccessibility: preferAccessibility) {
             for language in languages {
-                let normalized = normalizedLanguageIdentifier(language)
                 if let exact = tracks.first(where: {
-                    predicate($0) && $0.lang.map(normalizedLanguageIdentifier) == normalized
+                    predicate($0) && $0.lang.map { isExactMatch($0, language) } == true
                 }) {
                     return preferringDialogue(over: exact, in: tracks) { sameLanguage($0.lang, exact.lang) }
                 }
@@ -533,6 +578,15 @@ struct SubtitleAutoResolver {
     private static func sameLanguage(_ a: String?, _ b: String?) -> Bool {
         usableLanguage(a).map(PlaybackLanguageOption.languageIdentity)
             == usableLanguage(b).map(PlaybackLanguageOption.languageIdentity)
+    }
+
+    /// The same tag, or the same region with the language written another way:
+    /// `por-BR` is `pt-BR`. Without a region, `en` and `eng` still aren't
+    /// exact, so which of two such tracks is picked stays as it was.
+    private static func isExactMatch(_ trackLanguage: String, _ language: String) -> Bool {
+        let wanted = normalizedLanguageIdentifier(language)
+        return normalizedLanguageIdentifier(trackLanguage) == wanted
+            || (wanted.contains("-") && sameLanguage(trackLanguage, language))
     }
 
     private static func normalizedLanguageIdentifier(_ identifier: String) -> String {

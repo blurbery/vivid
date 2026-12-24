@@ -768,9 +768,12 @@ Settings → Subtitles owns subtitle language, behaviour and appearance; the men
 With Auto, the full subtitles in the chosen language play when the audio is in another language, or when its language can't be told.
 When the audio is already in that language, only that language's forced track plays (if Show Forced Subtitles is on), so subtitles appear just for foreign dialogue and signs.
 A track counts as forced when the file flags it as forced, when the server marks its subtitle file as forced, or when its name says Forced.
+The name can say it in another common track language, such as Français (Forcés), Español (Forzados) or 中文（强制）.
+There the word has to be a label, in brackets, between dashes or beside only the language and words like Sous-titres, so a title such as Le Mariage forcé isn't a forced track.
 With Show Forced Subtitles off, a forced track is never picked automatically, even when it's the language's only track.
 A track named only for its signs and songs, such as Signs & Songs or English Signs, isn't forced, but Vivid picks a track with the dialogue ahead of it when the two match your settings equally well.
 Language order, an exact region and the SDH preference still come first.
+A region counts however the language is written, so `por-BR` is the same as `pt-BR`.
 A name that adds them to the dialogue, such as Dialogue + Signs, Full + Karaoke or English (Signs & Songs included), counts as a full track.
 On Emby and Jellyfin the file's own name for the track decides this, even when the server's name leaves it out, including on a transcode and in a smaller download.
 A smaller download saved by 1.36.0 or earlier has only the server's name.
@@ -800,6 +803,7 @@ They apply to every subtitle Vivid draws, including image-based ones (PGS and Vo
 Subtitles a server has burnt into a transcoded picture are part of the video, so they don't change.
 Choosing an embedded track, a server subtitle file or Off, in the player or on the detail page before playing, applies to that viewing, including next episodes that play on, and leaves the Subtitles settings unchanged.
 An OpenSubtitles file stays with its own title.
+On Emby and Jellyfin, a quality change keeps the subtitle that's on, not a server subtitle file chosen before it.
 With Show Subtitles on Skip Back on in Settings → Subtitles (the default), skipping back up to a minute while subtitles are off shows them until two seconds after playback is back where the skip started, then turns them off again.
 It also takes over from a forced track, which goes back on afterwards.
 It applies to the skip-back controls and double-tap on iPhone and iPad and to Left on the Apple TV remote.

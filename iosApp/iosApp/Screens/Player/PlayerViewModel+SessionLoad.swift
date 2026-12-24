@@ -1291,6 +1291,11 @@ extension PlayerViewModel {
         if let selectedSubtitleId, SubtitleTrackIdSpace.isSidecar(selectedSubtitleId) {
             return selectedSubtitleId
         }
+        // Emby and Jellyfin: another subtitle has replaced the file this load
+        // began with, which would otherwise be put back over it. While the
+        // file is still waiting to be shown, what's selected is only the
+        // stream's own default.
+        if activePreparedProtocolV3 == nil, selectedSubtitleId != nil, pendingSidecarSubtitleTrackId == nil { return nil }
         return lastLoadRequest?.preferredSidecarSubtitleTrackId
     }
 

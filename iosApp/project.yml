@@ -356,6 +356,7 @@ targets:
       - path: Tests/SubtitleAutoSelectionTests.swift
       - path: Tests/FullDialogueSubtitleTests.swift
       - path: Tests/SubtitleChoiceAgreementTests.swift
+      - path: Tests/SubtitleChoiceLeftoverTests.swift
       - path: Tests/ServerSubtitleTitleTests.swift
       - path: Tests/ReplaySubtitlesTests.swift
       # Bitmap subtitles that Emby and Jellyfin transcodes draw in.
