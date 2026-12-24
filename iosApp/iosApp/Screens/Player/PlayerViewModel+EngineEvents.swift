@@ -55,7 +55,10 @@ extension PlayerViewModel {
             switch phase {
             case .loading, .rebuffering, .stalled:
                 isLoading = true
-            case .playing, .paused, .seeking, .ended, .idle, .error:
+            case .ended:
+                isLoading = false
+                checkDeferredOutputRoute(titleEnded: true)
+            case .playing, .paused, .seeking, .idle, .error:
                 isLoading = false
                 checkDeferredOutputRoute()
             }

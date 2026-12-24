@@ -1260,13 +1260,14 @@ class PlayerViewModel {
 
     /// Compares the output now if a change was put off, by a media services
     /// reset or because Apple TV couldn't act on it, and nothing still holds
-    /// it up.
-    func checkDeferredOutputRoute() {
+    /// it up. On Apple TV a title that has just ended needs no plan for a new
+    /// output; what plays next is planned for it.
+    func checkDeferredOutputRoute(titleEnded: Bool = false) {
         guard protocolV3ReplanTask == nil, !freshLoadOwnsFailureHandling else { return }
         resetRebuildInFlight = false
         var checkIsPending = resetRouteCheckPending
         #if os(tvOS)
-        checkIsPending = checkIsPending || outputRouteCheckPending
+        checkIsPending = checkIsPending || (outputRouteCheckPending && !titleEnded)
         #endif
         guard checkIsPending, !mediaServicesRebuildPending, !isLoading else { return }
         #if os(tvOS)
