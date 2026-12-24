@@ -71,6 +71,9 @@ struct DownloadedCopies: Sendable {
     var rememberVersion: @MainActor @Sendable (_ contentId: String, WantedVersion, _ replacing: Bool) -> Void
     /// The copy was watched since, and the server doesn't know yet.
     var hasUnsentViewing: @MainActor @Sendable (_ contentId: String) -> Bool
+    /// The server hasn't taken the position of that viewing. False once it
+    /// has, even while the viewing's watched mark still waits.
+    var hasUnsentPosition: @MainActor @Sendable (_ contentId: String) -> Bool = { _ in false }
 
     /// The playable copy of exactly this movie or episode, belonging to the
     /// server and profile in use, with its files still on the device. A
@@ -100,16 +103,16 @@ struct DownloadedCopies: Sendable {
     }
 
     /// The copy a title page's own Play uses, whichever edition is picked
-    /// there: the first record of the title, passing over any whose files
-    /// are gone.
+    /// there: the title's first record that can play. One that is failed,
+    /// waiting or downloading again, or whose files are gone, never hides
+    /// another copy.
     @MainActor
     func titlePageCopy(of contentId: String) -> DownloadRecord? {
         guard let scope = loadedScope(), scope == activeScope() else { return nil }
-        let record = records().first { record in
+        return records().first { record in
             (record.contentId == contentId || record.episodeId == contentId)
-                && (!record.isPlayableOffline || hasFiles(record))
+                && record.isPlayableOffline && hasFiles(record)
         }
-        return record?.isPlayableOffline == true ? record : nil
     }
 
     /// Where a copy started from a Home card resumes. Nil leaves it to the
@@ -122,6 +125,29 @@ struct DownloadedCopies: Sendable {
         guard let saved = savedProgress(contentId) else { return card }
         guard let cardSavedAt, cardSavedAt > saved.updatedAt else { return nil }
         return card
+    }
+
+    /// Where a title page's own Play starts the copy: the position itself,
+    /// so a sync while the page asks its question can't change it. Nil, with
+    /// no position on the page, leaves it to the one saved with the download.
+    /// The page's position counts
+    /// unless a viewing whose position the server lacks got as far. Unlike a
+    /// Home card's it has no date, so the further one is taken as the newer. A
+    /// viewing from before this copy was asked for or replaced was of an
+    /// earlier one, perhaps of another edition, and one in the last seconds
+    /// of this copy, or past its end, would start the title over.
+    @MainActor
+    func titlePageResumePosition(of copy: DownloadRecord, page: Double?) -> Double? {
+        let contentId = copy.leafMediaItemId
+        guard let page, hasUnsentPosition(contentId), let saved = savedProgress(contentId),
+              saved.updatedAt >= copy.replacedAt ?? copy.registeredAt,
+              // The player goes by the copy's own length, and the viewing can
+              // have been of a longer cut. Until that length has been read
+              // the page's position stands.
+              let length = copy.duration,
+              let resumable = LeafItemUserData.resumePosition(saved.position, duration: length > 0 ? length : saved.duration),
+              resumable >= page else { return page }
+        return resumable
     }
 
     static let live = DownloadedCopies(
@@ -160,7 +186,8 @@ struct DownloadedCopies: Sendable {
         },
         hasUnsentViewing: { contentId in
             DownloadManager.shared.file.progressQueue.contains { $0.mediaItemId == contentId }
-        }
+        },
+        hasUnsentPosition: { DownloadManager.shared.file.hasUnsentPosition(for: $0) }
     )
 }
 

@@ -13,6 +13,7 @@ final class RequestsEventBus {
     private init() {}
 
     func publish(_ record: MediaRequest) {
+        if record.mediaType == .series { MoreSeasonsLookup.shared.forget(tmdbId: record.tmdbId) }
         latest = record
     }
 

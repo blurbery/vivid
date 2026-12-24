@@ -105,11 +105,13 @@ extension DownloadManager {
         return await DownloadEngine.Store.shared.readManifest(at: url)
     }
 
-    /// Season, episode and series title from the saved manifests of episodes
-    /// that lack them (records saved before these fields were kept).
-    func fillMissingEpisodeDetails() async {
+    /// The length of every copy, and an episode's season, number and series
+    /// title, from the saved manifests of records that lack them (saved
+    /// before these fields were kept).
+    func fillMissingDetails() async {
         let lacking = file.records.values.filter {
-            $0.seriesId != nil && $0.manifestFilename != nil && ($0.seasonNumber == nil || $0.seriesTitle == nil)
+            $0.manifestFilename != nil
+                && ($0.duration == nil || $0.seriesId != nil && ($0.seasonNumber == nil || $0.seriesTitle == nil))
         }
         guard !lacking.isEmpty else { return }
         var readAny = false
@@ -117,6 +119,14 @@ extension DownloadManager {
             guard let manifest = await readManifest(for: record), var current = file.records[record.id] else { continue }
             readAny = true
             let before = current
+            // The server may have replaced the file while this read.
+            if current.mediaFileId == record.mediaFileId, current.revision == record.revision {
+                current.duration = current.duration ?? manifest.durationSeconds ?? 0
+            }
+            guard current.seriesId != nil else {
+                if current != before { file.records[record.id] = current }
+                continue
+            }
             current.seasonNumber = current.seasonNumber ?? manifest.seasonNumber
             current.episodeNumber = current.episodeNumber ?? manifest.episodeNumber
             current.seriesTitle = current.seriesTitle ?? manifest.seriesTitle

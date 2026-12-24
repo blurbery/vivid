@@ -77,6 +77,7 @@ struct TVMainTabView: View {
     @State private var barFocused = false
     @State private var barSuppressed = true
     @State private var homeAllowsBarFocus = false
+    @State private var homeIsEmpty = false
     @State private var barOwnsFocusAfterPop = false
     @State private var heldSearchRequest: AppRouter.SearchRequest?
     @State private var siriSearchNeedsFocus = false
@@ -144,6 +145,16 @@ struct TVMainTabView: View {
         .ignoresSafeArea(edges: [.top, .horizontal])
         .tint(Color.vividOnSurface)
         .onPreferenceChange(TVHomeTopMenuAvailabilityKey.self) { homeAllowsBarFocus = $0 }
+        .onPreferenceChange(TVHomeIsEmptyKey.self) { homeIsEmpty = $0 }
+        .modifier(EmptyHomeFocus(
+            isEmpty: homeIsEmpty && selectedRoot == .home,
+            canFocusBar: barIsUncovered,
+            contentFocusRequest: contentFocusRequest,
+            detailReturnFocusRequest: detailReturnFocusRequest,
+            barFocused: $barFocused,
+            barSuppressed: $barSuppressed,
+            focusBar: { focusBar() }
+        ))
         .fullScreenCover(item: $router.presentedPlayer) { playerCover($0) }
         .environment(router)
         .modifier(FocusWatchdog(
@@ -447,6 +458,11 @@ struct TVMainTabView: View {
 
     // MARK: Focus hand-offs
 
+    /// Nothing is over the bar: no startup screen, pushed page or player.
+    private var barIsUncovered: Bool {
+        isEnabled && scenePhase == .active && router.path.isEmpty && router.presentedPlayer == nil
+    }
+
     private func selectRoot(_ root: Root, animated: Bool = true) {
         let wasSelected = root == selectedRoot
         router.popToRoot()
@@ -570,6 +586,42 @@ struct TVMainTabView: View {
             contentFocusRequest += 1
         } else {
             FocusWatchdog.reResolveFocus()
+        }
+    }
+}
+
+extension TVMainTabView {
+    /// An empty Home has nothing to focus, so the top bar takes focus
+    /// wherever the shell would have handed it to Home's rows. Rows that
+    /// arrive later leave a viewer in the bar where they are.
+    struct EmptyHomeFocus: ViewModifier {
+        /// Home is the page on show and has settled with nothing on it.
+        let isEmpty: Bool
+        let canFocusBar: Bool
+        let contentFocusRequest: Int
+        let detailReturnFocusRequest: Int
+        /// Live state; read again when a change arrives.
+        @Binding var barFocused: Bool
+        @Binding var barSuppressed: Bool
+        let focusBar: () -> Void
+
+        func body(content: Content) -> some View {
+            content
+                .onChange(of: isEmpty && canFocusBar) { _, needsBar in
+                    if needsBar, !barFocused { focusBar() }
+                }
+                .onChange(of: contentFocusRequest) { takeContentFocus() }
+                .onChange(of: detailReturnFocusRequest) { takeContentFocus() }
+                // Focus can also reach the bar on its own here. The bar then
+                // has to stay open once rows arrive and Home stops holding it
+                // open, or it would close under the viewer.
+                .onChange(of: isEmpty && barFocused) { _, inBar in
+                    if inBar { barSuppressed = false }
+                }
+        }
+
+        private func takeContentFocus() {
+            if isEmpty, canFocusBar { focusBar() }
         }
     }
 }

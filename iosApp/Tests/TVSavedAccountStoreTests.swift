@@ -73,6 +73,23 @@ final class TVSavedAccountStoreTests: XCTestCase {
         XCTAssertEqual(Set(try savedChangeDates(older).keys), [dated.id, undated.id])
     }
 
+    /// The App Group can load the saved profiles when the app's own settings
+    /// don't load. Launch stops then, so the store must not save anything.
+    func testNothingIsSavedWhileTheSettingsCannotBeRead() throws {
+        let rig = try makeRig()
+        let undated = account("undated", serverID: Self.siloServerID())
+        let pending = try JSONEncoder().encode(["vivid.tests.gone": "unreadable:test"])
+        rig.defaults.suite.set(try JSONEncoder().encode([undated]), forKey: SharedStorage.savedAccountsKey)
+        rig.defaults.suite.set(pending, forKey: PendingCredentialDeletions.defaultsKey)
+
+        let store = TVSavedAccountStore(defaults: rig.defaults, keychain: rig.keychain,
+                                        collaborators: rig.fakes.collaborators, settingsAreReadable: false)
+
+        XCTAssertEqual(store.accounts, [undated])
+        XCTAssertNil(rig.defaults.data(forKey: Self.changeDatesKey))
+        XCTAssertEqual(rig.defaults.data(forKey: PendingCredentialDeletions.defaultsKey), pending)
+    }
+
     func testSessionsAreReadFromTheKeychain() throws {
         let rig = try makeRig()
         let server = Self.siloServerID()

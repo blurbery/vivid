@@ -168,6 +168,7 @@ Keep looking continues a search that paused after a batch, and Start Over repeat
   Without a signed-in account and profile, or when no brand has enough matches, the row is absent and the spotlight hands focus straight to the first row as before.
 - Down from the spotlight lands on the row, returning to the last tile used; Up, Down and swipes out of the row use native focus, as between other Home rows: Down lands on the card below in the first media row and Up returns to the spotlight.
   With the spotlight turned off, Up from the row returns to the top menu.
+  When Home has nothing at all to show, [focus rests in the top menu](apple-tv-focus.md#current-tab-and-settings-ownership).
   Returning from a brand page puts focus back on the tile that opened it.
   An earlier manual Down handler raced native focus on Siri Remote swipes and pulled focus to the remembered Continue Watching card, so the row no longer claims focus for vertical moves.
   It is not a Home section: it is excluded from the 12-row limit, the Home Sections editor, Spotlight sources and Top Shelf.
@@ -349,6 +350,7 @@ Each Home load also saves up to 40 small poster copies for Who's watching, from 
 A snapshot saved in another language isn't used, because it holds row titles Vivid named itself.
 Cached rows, libraries and spotlight details hydrate the existing response cache before network refresh.
 A hidden row that feeds the spotlight is rebuilt from its saved slides on Silo, Emby and Jellyfin, for the spotlight only.
+Turning a row back on, on this device or through iCloud, saves the copy Home already has, so the row and a spotlight it feeds are still there on the next launch if the server can't be reached before then.
 Artwork uses the local `VividImagePipeline` cache with bounded prefetching.
 These are disposable caches: tvOS may reclaim them, and clearing them does not remove server media or watched history.
 
@@ -471,6 +473,8 @@ Each sub-tab has an independent native A–Z menu; choosing All restores the unf
 Collections has A–Z too: a name is filed by the same sort key that orders the grid, so a leading The, A or An is ignored, and "#" takes names that don't start with A to Z.
 Watchlist and Favourites also have a native Filter menu left of A–Z (Show, Original Language and Anime), and Silo Collections has one in the same place (Source; Emby and Jellyfin have none), as described in [App Design](app-design.md).
 Each sub-tab keeps its own filter and shows "Filter · n" when filters are on.
+If a later page of Watchlist, Favourites, a collection or a playlist fails, the posters stay and Try Again below the grid asks for that page, as on a library page; moving through the posters doesn't ask again until it's pressed.
+A collection or playlist the server says isn't there or isn't allowed clears instead and shows the error.
 When Watchlist or Favourites has nothing to show and a filter or an A–Z letter is chosen, it says "No titles match these filters"; with neither, it says "Your watchlist is empty" or "Your favourites are empty".
 Playlists, only on Emby and Jellyfin, shows the server's video playlists on the Collections cards in one Playlists group, A to Z, skipping a leading The, A or An, with A–Z and no Filter; audio playlists are left out.
 Selecting one opens the collection page with the playlist's titles in its own order.
@@ -725,9 +729,17 @@ Moving between seasons keeps each completed batch and any saved changes, so retu
 Returning to the detail page from another screen checks the shown season again, keeping the existing flags visible until the answers arrive.
 A change saved during that check takes precedence over the server's earlier answer.
 
-The route warms remaining season metadata sequentially in nearby-season order, with only six stills per warmed season.
+The route warms remaining season metadata sequentially in nearby-season order.
+It warms the first six stills of the two seasons either side of the shown one, at low priority with two requests at a time.
+Changing season drops the stills still waiting and warms the new neighbours'; leaving the page stops the rest, except any a card on screen is also loading.
 Missing pages retain a Load Season action.
 While that button has focus the header shows the season it would load, without selecting it.
+It is only for a season that hasn't been fetched yet; one the server says is empty has neither a button nor a message.
+A season whose episodes failed to load says “Couldn’t load episodes” over a Try Again button in its place in the row, and picking it in the selector moves the row there.
+While that message shows, other seasons that haven't been fetched leave the row, so no Load Season button stands beside it; they stay in the selector and come back once the failed season has loaded and a season has been picked there.
+If the season list itself fails and none is kept, the same message and Try Again stand where the season selector goes.
+Pressing either button again while it loads does nothing more, and a season chosen meanwhile wins.
+The separate season and episode pages show the same message and Try Again in place of their episode rail when its episodes couldn't be read.
 Native `.card` buttons provide episode artwork focus; cards include the episode's number, title, summary and date, with watched/resume and context actions retained.
 Under each 400 by 225 still, the caption is set like Home's Continue Watching captions.
 The first line is the episode number and name together, as in “3 · The Long Way Home”, in the 24-point card title style on one line, with the number in the Secondary level and the name brightening with focus.
@@ -925,6 +937,7 @@ Their text is sized for the couch too: cast names are 24 points with 21-point ro
 
 The season selector's menu ends with Mark Season Watched or Unwatched for the shown season.
 The series More menu has Shuffle after Start Over, and orders watched actions as Episode, Season, then Series, targeting the Play/Resume episode.
+It ends with Request More Seasons when the account's request source still takes a request for one of the series' seasons (see [Silo's own requests](server-connections.md#silos-own-requests-on-apple-tv-iphone-and-ipad)).
 Its season action changes that episode's season even while another season is selected; with no Play target it changes the selected season.
 Saving a favourite, watchlist or watched change reloads the page without changing its season.
 The main series Play button retains its initial resume/next episode while browsing other episodes or seasons; explicitly playing a card and playback completion can update that target.

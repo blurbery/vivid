@@ -367,6 +367,9 @@ class PlayerViewModel {
     @ObservationIgnored var playbackQueueChanges: AnyCancellable?
     @ObservationIgnored var observingQueueAvailability = false
     var playbackQueueScope: UUID?
+    /// The server and profile the last load began under. Unlike
+    /// `playbackQueueScope`, a download has one too.
+    var loadScope: UUID?
     var queuedNextUpEntry: PlaybackQueueEntry?
     /// Keep a queued start's selection independent of later detail picks,
     /// including recovery and quality reloads after its reservation is gone.
@@ -661,6 +664,10 @@ class PlayerViewModel {
     /// that load must come up paused. Cleared by the load that reads it and
     /// by the next fresh load.
     @ObservationIgnored var sleepTimerHoldsPendingLoad = false
+    /// The item being reloaded is an episode. A reload clears
+    /// `currentWatchDetail` until its replacement is prepared, and moving on
+    /// before then still leaves an episode. Cleared by a new item.
+    var reloadsEpisode = false
     let nowPlaying = VividVideoNowPlayingCoordinator()
     /// Apple TV withdraws Now Playing when a video ends, so tvOS doesn't
     /// badge a finished item. True until something plays again.
@@ -814,6 +821,8 @@ class PlayerViewModel {
     struct OfflinePlaybackContext {
         let downloadId: String
         let mediaItemId: String
+        /// The download's series, for a manifest that names none.
+        var seriesKey: String? = nil
     }
     var offlinePlaybackContext: OfflinePlaybackContext?
     /// Track picks held for this load (FFmpeg stream indexes; -1 for subtitles
@@ -867,6 +876,9 @@ class PlayerViewModel {
     /// The series, or the title outside one, the pick was made on. A picked
     /// description or commentary isn't carried anywhere else.
     @ObservationIgnored private(set) var viewingAudioSource: String?
+    /// The series, or the title outside one, that opened last in this
+    /// viewing, so the subtitle delay goes no further than it.
+    @ObservationIgnored var subtitleDelaySource: String?
     /// A detail-page audio pick whose language is read once its file is
     /// known, at the start of the load.
     var viewingAudioSeedOrdinal: Int?

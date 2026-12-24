@@ -61,7 +61,8 @@ Check [Apple’s submission requirements](https://developer.apple.com/app-store/
    Install maintainer device updates in place, preserving accounts, Keychain and app data.
    Do not uninstall, reset, change identifiers or clean retained incremental caches as an update step.
    A clean install removes local preferences, metadata caches and download storage.
-   On its first launch it clears any surviving Vivid Keychain entries, then can restore saved accounts and sessions from the user’s private iCloud vault.
+   On its first launch it clears the current user's surviving Vivid Keychain entries once it is sure the install is new (see [Server connections](../server-connections.md)); Apple TV's device-wide entries stay.
+   It then can restore saved accounts and sessions from the user’s private iCloud vault.
    Watch history saved on the media server stays there.
 4. Keep the approved Apple marketing version (`1.1`) for routine TestFlight updates until Apple approves `1.1` for the App Store (after that, the next upload needs a higher version that blurbery approves; see [Versioning & Releases](versioning.md)), and set each platform’s build number to its latest `1.1` upload in App Store Connect plus exactly 1, ignoring local test numbers.
    Paired uploads can use different build numbers when the platforms have different upload histories; every embedded extension must match its app.

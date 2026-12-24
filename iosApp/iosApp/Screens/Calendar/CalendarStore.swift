@@ -614,9 +614,13 @@ final class CalendarStore {
         case .jellyfin:
             let connection = try await JellyfinConnection.current()
             let adapter = JellyfinAdapter(connection: connection)
-            resume = try JellyfinAdapter.decode(await adapter.items("/UserItems/Resume", query: resumeQuery), as: WatchingPage.self).items
+            // Only the rows are read, so Jellyfin needn't count every one.
+            resume = try JellyfinAdapter.decode(await adapter.items(
+                "/UserItems/Resume", query: resumeQuery.merging(["EnableTotalRecordCount": "false"]) { _, new in new }
+            ), as: WatchingPage.self).items
             nextUp = try JellyfinAdapter.decode(await adapter.items(
-                "/Shows/NextUp", query: nextUpQuery.merging(["EnableResumable": "false"]) { _, new in new }
+                "/Shows/NextUp",
+                query: nextUpQuery.merging(["EnableResumable": "false", "EnableTotalRecordCount": "false"]) { _, new in new }
             ), as: WatchingPage.self).items
             try await connection.validate()
         case .emby:

@@ -45,6 +45,9 @@ enum MediaServerProvider { case silo, emby, jellyfin; static func forServerID(_ 
     struct DeviceSignIn { let id = "session"; let userCode = "CODE"; let verificationURL = URL(string: "https://tracker.example/pin")!; let interval: TimeInterval = 1; let expiresAt = Date() }
     enum PollResult { case pending, slowDown, connected, expired, declined }
     var failRefresh = false
+    /// Keeps the next check waiting, then fails it once released.
+    var holdsRefresh = false
+    var isHoldingRefresh = false
     static func activeContext() async -> (scope: String, auth: CapturedOrdinaryRequestAuth)? {
         guard let account = VividCloudPreferences.matchingActiveAccount, let profile = account.profile?.id,
               let auth = await TokenStore.shared.captureOrdinaryRequestAuth(), auth.profileId == profile else { return nil }
@@ -54,6 +57,11 @@ enum MediaServerProvider { case silo, emby, jellyfin; static func forServerID(_ 
     func isConnected(_ tracker: ServerTracker, scope: String?) -> Bool { connected.contains(tracker) }
     func status(_ tracker: ServerTracker, scope: String?) -> String { "Your server syncs this for the profile." }
     func refresh(scope: String, auth: CapturedOrdinaryRequestAuth, force: Bool = false) async throws {
+        if holdsRefresh {
+            isHoldingRefresh = true
+            while holdsRefresh { try? await Task.sleep(for: .milliseconds(5)) }
+            throw ServerTrackerFailure.unavailable
+        }
         if failRefresh { throw ServerTrackerFailure.unavailable }
     }
     func connect(_ tracker: ServerTracker, apiKey: String, scope: String, auth: CapturedOrdinaryRequestAuth) async throws { connected.insert(tracker) }
@@ -90,25 +98,46 @@ struct BrowseItem: Codable { var contentId: String }
 struct CatalogResponse: Codable { var items: [BrowseItem] = []; var hasMore: Bool? = false; var total: Int? = 0; var snapshot: String? }
 @MainActor final class HTTPClient {
     static let shared = HTTPClient()
+    /// How many titles a search finds, as "c-1", "c-2" and so on (TMDb 5001, 5002).
+    var crowds: [String: Int] = [:]
+    /// Accepts watchlist changes without making them.
+    var ignoresWrites = false
+    /// How many pages of the watchlist and of each title search were read.
+    var pagesRead: [String: Int] = [:]
     var paths: [String] = []; var played = true
     /// The server watchlist: "w-7" is "Title 7", a movie up to 10 and a series after.
     var watchlist = Set<String>()
+    /// The title whose details are being waited for, and answered 404 once released.
+    var heldItem: String?
+    var isHoldingItem = false
     struct Response { let data: Data }
     func requestData(method: String, path: String, query: [String:String] = [:], requestIdentity: HTTPRequestIdentity) async throws -> Response {
         paths.append(path)
-        if path == "/api/v1/watchlist" {
-            return Response(data: try JSONEncoder().encode(CatalogResponse(items: watchlist.sorted().map { BrowseItem(contentId: $0) })))
+        func page(_ ids: [String]) throws -> Response {
+            pagesRead[query["q"] ?? path, default: 0] += 1
+            let offset = Int(query["offset"] ?? "") ?? 0
+            let part = ids.dropFirst(offset).prefix(Int(query["limit"] ?? "") ?? ids.count)
+            return Response(data: try JSONEncoder().encode(CatalogResponse(items: part.map { BrowseItem(contentId: $0) },
+                                                                           hasMore: offset + part.count < ids.count, total: ids.count)))
         }
+        if path == "/api/v1/watchlist" { return try page(watchlist.sorted()) }
+        if path == "/api/v1/catalog", let results = crowds[query["q"] ?? ""] { return try page((1...results).map { "c-\($0)" }) }
         if path == "/api/v1/catalog" {
             let id = (query["q"] ?? "").replacingOccurrences(of: "Title ", with: "w-")
             return Response(data: try JSONEncoder().encode(CatalogResponse(items: [BrowseItem(contentId: id)])))
         }
         if path.hasPrefix("/api/v1/watchlist/") {
             let id = String(path.dropFirst("/api/v1/watchlist/".count))
+            if ignoresWrites { return Response(data: Data()) }
             if method == "PUT" { watchlist.insert(id) } else { watchlist.remove(id) }
             return Response(data: Data())
         }
         precondition(path.hasPrefix("/api/v1/catalog/items/"), "Unexpected historical scan")
+        if let heldItem, path.hasSuffix("/" + heldItem) {
+            isHoldingItem = true
+            while self.heldItem != nil { try? await Task.sleep(for: .milliseconds(5)) }
+            throw HTTPError.http(statusCode: 404, body: "")
+        }
         var detail = ItemDetail(); detail.userData?.played = played
         if path.hasSuffix("unmatched") { detail.tmdbId = "999" }
         if path.hasSuffix("next") { detail.tmdbId = "456" }
@@ -116,6 +145,7 @@ struct CatalogResponse: Codable { var items: [BrowseItem] = []; var hasMore: Boo
             detail.title = "Title \(number)"; detail.tmdbId = String(1000 + number)
             if number > 10 { detail.type = "series" }
         }
+        if let number = path.components(separatedBy: "/c-").last.flatMap(Int.init) { detail.tmdbId = String(5000 + number) }
         return Response(data: try JSONEncoder().encode(detail))
     }
 }
@@ -257,6 +287,56 @@ enum CacheKey { static let watchlist = "watchlist" }
                                                     from: UserDefaults.standard.data(forKey: watchlistKey)!)
             precondition(baseline.count == 40 && baseline.values.allSatisfy { $0.local && $0.remote })
         }
+        // A title search stops once it has more results than the hundred a
+        // match can be chosen from. One with a hundred is still searched in
+        // full, and so is a watchlist of any length.
+        func crowded(_ title: String, _ results: Int) -> MDBListWatchlistItem {
+            HTTPClient.shared.crowds[title] = results
+            return MDBListWatchlistItem(type: "movie", title: title, tmdb: String(5000 + results), imdb: nil)!
+        }
+        let long = Set((1...150).map { "w-\($0)" })
+        UserDefaults.standard.set(try JSONEncoder().encode(MDBListSyncStore.Checkpoint(userID: 1)), forKey: checkpointKey)
+        UserDefaults.standard.removeObject(forKey: watchlistKey)
+        HTTPClient.shared.watchlist = long
+        MDBListClient.remote = titles(Array(1...150)) + [crowded("Hundred", 100), crowded("Hundred and one", 101), crowded("Crowd", 1050)]
+        HTTPClient.shared.pagesRead = [:]
+        await pass()
+        func pages(_ title: String) -> Int { HTTPClient.shared.pagesRead[title] ?? 0 }
+        precondition(pages("Crowd") == 2, "1,050 results are given up after 2 pages, not 11: \(pages("Crowd"))")
+        precondition(pages("Hundred and one") == 2 && pages("Hundred") == 1)
+        precondition(HTTPClient.shared.watchlist == long.union(["c-100"]), "The one with a hundred is still matched, and only that one")
+        let whole = try JSONDecoder().decode([String: MDBListSyncStore.WatchlistEntry].self, from: UserDefaults.standard.data(forKey: watchlistKey)!)
+        precondition(Set(whole.keys) == long.union(["c-100"]) && pages("/api/v1/watchlist") == 4, "A watchlist of 150 is read to its end")
+        // The checks after that import wait an hour before searching for the
+        // skipped titles again, the second with another change to make. Sync
+        // now doesn't wait.
+        let settled = pages("Crowd")
+        let imported = try JSONDecoder().decode(MDBListSyncStore.Checkpoint.self, from: UserDefaults.standard.data(forKey: checkpointKey)!)
+        precondition(imported.watchlistCheck == nil && imported.unmatchedUntil?.count == 2, "The next check still compares the whole lists")
+        await MDBListSyncStore().sync()
+        precondition(pages("Crowd") == settled && pages("Hundred and one") == settled, "but doesn't search for the skipped titles again")
+        HTTPClient.shared.watchlist.remove("w-150")
+        await MDBListSyncStore().sync()
+        precondition(!MDBListClient.remote.contains { $0.title == "Title 150" }, "The change goes through")
+        precondition(pages("Crowd") == settled && pages("Hundred and one") == settled, "Skipped titles aren't searched for again straight away")
+        await pass()
+        precondition(pages("Crowd") == settled + 2)
+        // A title the server doesn't add is tried again, without searching
+        // for the skipped one again.
+        UserDefaults.standard.set(try JSONEncoder().encode(MDBListSyncStore.Checkpoint(userID: 1)), forKey: checkpointKey)
+        UserDefaults.standard.removeObject(forKey: watchlistKey)
+        HTTPClient.shared.watchlist = []
+        MDBListClient.remote = titles([1]) + [crowded("Crowd", 1050)]
+        HTTPClient.shared.pagesRead = [:]
+        HTTPClient.shared.ignoresWrites = true
+        await MDBListSyncStore().sync()
+        HTTPClient.shared.ignoresWrites = false
+        let refused = try JSONDecoder().decode(MDBListSyncStore.Checkpoint.self, from: UserDefaults.standard.data(forKey: checkpointKey)!)
+        precondition(pages("Crowd") == 2 && refused.lastSync == nil && refused.watchlistCheck == nil, "The change isn't confirmed")
+        await MDBListSyncStore().sync()
+        precondition(HTTPClient.shared.watchlist == ["w-1"], "The next check makes it")
+        precondition(pages("Crowd") == 2, "Without searching for the skipped title again")
+        HTTPClient.shared.crowds = [:]
         let everything: Set<String> = ["movie", "show"]
         try await matched()
         MDBListClient.lost = [everything]
@@ -307,6 +387,61 @@ enum CacheKey { static let watchlist = "watchlist" }
         await pass()
         precondition(HTTPClient.shared.watchlist == all.subtracting(["w-1", "w-2", "w-3"]) && MDBListClient.reads == smallReads + 1,
                      "A small removal applies at once, without a second read")
+        // Another profile takes over while the last title is looked up, and
+        // the late 404 is about the first one. Nothing of it is kept for the
+        // second, whether the title came from Vivid's list or from MDBList's.
+        let otherScope = VividCloudPreferences.testScope + "other"
+        func become(_ profile: String) {
+            TokenStore.shared.auth.profileId = profile
+            VividCloudPreferences.matchingActiveAccount?.profile?.id = profile
+        }
+        func hold(_ condition: () -> Bool) async {
+            for _ in 0..<4000 where !condition() { try? await Task.sleep(for: .milliseconds(5)) }
+            precondition(condition(), "The answer is on its way")
+        }
+        SharedKeychain.values["vivid.mdblist.key.v1." + otherScope] = "other-key"
+        for listedInVivid in [true, false] {
+            let other = MDBListSyncStore.Checkpoint(userID: 1, acknowledged: ["movie:tmdb:7"], pendingCompletions: ["next": "2026-12-01T08:00:00Z"])
+            for (key, value) in [(checkpointKey, MDBListSyncStore.Checkpoint(userID: 1)), ("vivid.mdblist.history.v1." + otherScope, other)] {
+                UserDefaults.standard.set(try JSONEncoder().encode(value), forKey: key)
+            }
+            UserDefaults.standard.removeObject(forKey: watchlistKey)
+            HTTPClient.shared.watchlist = listedInVivid ? ["w-1"] : []
+            MDBListClient.remote = listedInVivid ? [] : titles([1])
+            HTTPClient.shared.isHoldingItem = false
+            HTTPClient.shared.heldItem = "w-1"
+            let switched = MDBListSyncStore()
+            let pass = Task { await switched.sync(force: true) }
+            await hold { HTTPClient.shared.isHoldingItem }
+            become("other")
+            switched.reload()
+            HTTPClient.shared.heldItem = nil
+            await pass.value
+            // Saves whatever the late answer left in memory, too.
+            await switched.completedWatch(contentID: "later", expected: TokenStore.shared.auth)
+            let after = try JSONDecoder().decode(MDBListSyncStore.Checkpoint.self,
+                                                 from: UserDefaults.standard.data(forKey: "vivid.mdblist.history.v1." + otherScope)!)
+            precondition(after.watchlistCheck == nil && after.unmatchedUntil == nil, "A late 404 leaves no watchlist check for the other profile")
+            precondition(after.lastSync == nil && after.acknowledged == other.acknowledged
+                         && Set(after.pendingCompletions!.keys) == ["next", "later"], "Nor does it touch the rest of what it saved")
+            become("profile")
+        }
+        // The same while the server is asked who syncs MDBList: its late
+        // failure is the first profile's, not the second's.
+        SiloServerTrackers.shared.holdsRefresh = true
+        let asked = MDBListSyncStore()
+        let asking = Task { await asked.sync(force: true) }
+        await hold { SiloServerTrackers.shared.isHoldingRefresh }
+        become("other")
+        asked.reload()
+        let otherStatus = asked.localStatus
+        SiloServerTrackers.shared.holdsRefresh = false
+        await asking.value
+        precondition(asked.localStatus == otherStatus, "A late failure doesn't show for the other profile")
+        let beforeOther = MDBListClient.validations
+        await asked.sync()
+        precondition(MDBListClient.validations == beforeOther + 1, "Nor does it put its next check off")
+        become("profile")
         // A Silo server that doesn't answer the check holds Vivid's pass back,
         // and Vivid keeps its own connection.
         SiloServerTrackers.shared.failRefresh = true
@@ -327,7 +462,7 @@ enum CacheKey { static let watchlist = "watchlist" }
         precondition(!recovered.hasLocalConnection && recovered.isConnected && recovered.isServerManaged)
         try await recovered.disconnect()
         precondition(SiloServerTrackers.shared.disconnected == [.mdblist] && !recovered.isConnected, "Disconnect goes to the server")
-        print("MDBList checks passed: connect-only validation, no history scans, legacy checkpoint, retry/reload, timestamp preservation, duplicates, disconnect, unwatch, partial exports, watchlist drops and clears, account switching, persistent quota backoff/recovery, a Silo server that didn't answer and one that syncs MDBList itself")
+        print("MDBList checks passed: connect-only validation, no history scans, legacy checkpoint, retry/reload, timestamp preservation, duplicates, disconnect, unwatch, partial exports, watchlist drops and clears, account switching, a late 404 and a late server failure after a profile switch, persistent quota backoff/recovery, a Silo server that didn't answer and one that syncs MDBList itself")
     }
 }
 SWIFT

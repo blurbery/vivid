@@ -17,8 +17,22 @@ enum VividSubtitleLoader {
     private static let maximumCues = 100_000
 
     static func load(_ track: ExternalSubtitleTrack) async throws -> Document {
-        document(try await text(of: track), track: track)
+        try await contents(of: track).document
     }
+
+    /// The file's text and what it holds. A long film's file takes a while
+    /// to parse and a title can have dozens of them, so this isn't isolated:
+    /// called from the main actor, the parsing runs off it too.
+    static func contents(of track: ExternalSubtitleTrack) async throws -> (text: String, document: Document) {
+        let text = try await text(of: track)
+        try Task.checkCancellation()
+        return (text, document(text, track: track))
+    }
+
+    #if DEBUG
+    /// Runs as a file's parsing starts, on the thread it runs on, for tests.
+    @TaskLocal static var debugParsingStarted: (@Sendable () -> Void)?
+    #endif
 
     /// The file's text, as downloaded or read, in UTF-8 or UTF-16.
     static func text(of track: ExternalSubtitleTrack) async throws -> String {
@@ -81,6 +95,9 @@ enum VividSubtitleLoader {
     /// A script with an `[Script Info]` first line, or named as ASS or SSA,
     /// goes to Lucid whole; anything else is parsed into cues.
     static func document(_ text: String, track: ExternalSubtitleTrack) -> Document {
+        #if DEBUG
+        debugParsingStarted?()
+        #endif
         let leadingWhitespace = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{FEFF}"))
         let firstLine = text.trimmingCharacters(in: leadingWhitespace)
             .components(separatedBy: .newlines).first?.trimmingCharacters(in: .whitespaces)

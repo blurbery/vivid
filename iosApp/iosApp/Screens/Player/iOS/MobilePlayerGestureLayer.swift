@@ -7,7 +7,8 @@ import SwiftUI
 ///
 /// - Tap: show or hide the controls.
 /// - Double tap in the outer 35% on either side: 10 seconds back or forward,
-///   with a badge on that side. Double tap in the middle: play or pause.
+///   with a badge on that side that adds up repeated skips. Double tap in the
+///   middle: play or pause.
 /// - Touch and hold: 2x speed until released, with a chip at the top.
 /// - Pinch out: Fit, then Fill, then Stretch. Pinch in steps back. A short
 ///   label at the top names the new mode.
@@ -40,9 +41,33 @@ struct MobilePlayerGestureLayer: View {
 
     /// The badge a double-tap skip shows. A new token per skip restarts the
     /// fade even for a repeat on the same side.
-    private struct SkipBadge: Equatable {
+    struct SkipBadge: Equatable {
         let isForward: Bool
+        /// What the skips add up to while the badge stays up.
+        let seconds: Int
         let token = UUID()
+
+        /// Playback moves on between double taps, so a skip pressed against
+        /// the start still moves by a moment. That isn't a skip to count.
+        static let smallestCountedMove: Double = 2
+
+        /// The badge for a skip made while `previous` is showing. It counts
+        /// up in one direction and starts again at 10 in the other. A skip
+        /// with nowhere left to go repeats the total rather than adding to it.
+        init(forward: Bool, movedBy distance: Double, after previous: SkipBadge?) {
+            isForward = forward
+            if let previous, previous.isForward == forward {
+                seconds = previous.seconds + (abs(distance) >= Self.smallestCountedMove ? 10 : 0)
+            } else {
+                seconds = 10
+            }
+        }
+
+        /// The numbered symbols say 10, so a higher total uses the plain ones.
+        var symbol: String {
+            let plain = isForward ? "goforward" : "gobackward"
+            return seconds == 10 ? plain + ".10" : plain
+        }
     }
 
     @State private var skipBadge: SkipBadge?
@@ -106,16 +131,23 @@ struct MobilePlayerGestureLayer: View {
         if viewModel.showControls { return }
         // The badge is the feedback. Showing the controls would put their
         // scrim over this surface and eat the next double tap.
+        let start = skipPosition
         switch zone {
         case .back:
             viewModel.skipBackward(10, revealingControls: false)
-            flashSkip(forward: false)
+            flashSkip(forward: false, movedBy: skipPosition - start)
         case .forward:
             viewModel.skipForward(10, revealingControls: false)
-            flashSkip(forward: true)
+            flashSkip(forward: true, movedBy: skipPosition - start)
         case .middle:
             viewModel.togglePlayPause(revealedBy: .doubleTapPlayPause)
         }
+    }
+
+    /// Where the next skip starts from: the last one's target while it waits
+    /// to be sent, otherwise the playhead.
+    private var skipPosition: Double {
+        viewModel.isScrubbing ? viewModel.scrubPreviewTime : viewModel.currentTime
     }
 
     private func handlePinch(endingAt scale: CGFloat) {
@@ -142,8 +174,8 @@ struct MobilePlayerGestureLayer: View {
 
     // MARK: - Feedback
 
-    private func flashSkip(forward: Bool) {
-        skipBadge = SkipBadge(isForward: forward)
+    private func flashSkip(forward: Bool, movedBy distance: Double) {
+        skipBadge = SkipBadge(forward: forward, movedBy: distance, after: skipBadge)
         skipBadgeTimer?.cancel()
         skipBadgeTimer = Task {
             try? await Task.sleep(for: .milliseconds(700))
@@ -167,7 +199,7 @@ struct MobilePlayerGestureLayer: View {
         let topCentre = CGPoint(x: size.width / 2, y: 46)
 
         if let badge = skipBadge {
-            skipBadgeView(forward: badge.isForward)
+            skipBadgeView(badge)
                 .position(x: size.width * (badge.isForward ? 0.82 : 0.18), y: size.height / 2)
                 .transition(.opacity)
                 .id(badge.token)
@@ -199,11 +231,11 @@ struct MobilePlayerGestureLayer: View {
         }
     }
 
-    private func skipBadgeView(forward: Bool) -> some View {
+    private func skipBadgeView(_ badge: SkipBadge) -> some View {
         VStack(spacing: 3) {
-            Image(systemName: forward ? "goforward.10" : "gobackward.10")
+            Image(systemName: badge.symbol)
                 .font(.system(size: 26, weight: .semibold))
-            Text(forward ? "+10s" : "−10s")
+            Text(badge.isForward ? "+\(badge.seconds)s" : "−\(badge.seconds)s")
                 .font(.system(size: 11, weight: .bold))
         }
         .foregroundStyle(.white)

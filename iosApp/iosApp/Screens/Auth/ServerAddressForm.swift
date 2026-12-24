@@ -24,7 +24,8 @@ enum ServerProtocolChoice: CaseIterable, Hashable {
 }
 
 /// The server address form on iPhone, iPad and Apple TV: turns what was
-/// typed into the addresses to try, then tries them in order.
+/// typed into the addresses to try, then finds the one to use (see
+/// ``ServerAddressSearch``).
 @MainActor @Observable
 final class ServerAddressForm {
     enum AddressProblem: Error {
@@ -65,8 +66,31 @@ final class ServerAddressForm {
 
     private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.vivid.app", category: "ServerSetup")
 
-    /// First run: saves and activates the first address that answers, then
-    /// moves on to sign-in.
+    typealias Locate = @MainActor @Sendable (String, MediaServerProvider) async throws -> ServerProbe
+    typealias Use = @MainActor @Sendable (ServerProbe) async throws -> SetupStatus
+
+    /// Finds a server without saving anything, and saves the one to use.
+    @ObservationIgnored private let locate: Locate
+    @ObservationIgnored private let use: Use
+    /// Whether the address is one of a saved server's.
+    @ObservationIgnored private let isSaved: @MainActor (String, MediaServerProvider) -> Bool
+    @ObservationIgnored private let pause: ServerAddressSearch.Pause
+
+    /// The arguments are for tests.
+    init(locate: @escaping Locate = { try await AuthService.shared.locateServer(at: $0, provider: $1) },
+         use: @escaping Use = { try await AuthService.shared.useServer($0) },
+         isSaved: @escaping @MainActor (String, MediaServerProvider) -> Bool = {
+             ServerRegistry.shared.savedServer(atAddress: $0, provider: $1) != nil
+         },
+         pause: @escaping ServerAddressSearch.Pause = { try? await Task.sleep(for: $0) }) {
+        self.locate = locate
+        self.use = use
+        self.isSaved = isSaved
+        self.pause = pause
+    }
+
+    /// First run: finds the server, saves and activates it, then moves on to
+    /// sign-in.
     func connect(router: AppRouter) {
         guard !isBusy, let candidates = checkedCandidates() else { return }
         startConnect(router: router, candidates: candidates, provider: provider)
@@ -85,17 +109,11 @@ final class ServerAddressForm {
         message = nil
         detectedServer = nil
         attempt = Task {
-            var saved: SetupStatus?
-            let answer = await firstAnswer(from: candidates, provider: provider) { candidate in
-                let status = try await AuthService.shared.checkServer(url: candidate, provider: provider)
-                saved = status
-                return status
-            }
+            let status = await savedAnswer(from: candidates, provider: provider)
             // Making the server active rebuilds the screens, which closes this
             // page and cancels the attempt. Once the server is saved and active
             // sign-in has to follow anyway, or the app is left on the server
             // choice until it's opened again.
-            let status = answer ?? saved
             // An attempt cancelled before that leaves the page as Cancel left it.
             guard status != nil || !Task.isCancelled else { return }
             if let status {
@@ -131,9 +149,7 @@ final class ServerAddressForm {
         message = nil
         detectedServer = nil
         attempt = Task {
-            let server = await firstAnswer(from: candidates, provider: provider) { candidate in
-                try await AuthService.shared.locateServer(at: candidate, provider: provider)
-            }
+            let server = await firstAnswer(from: candidates, provider: provider)
             guard !Task.isCancelled else { return }
             if let server {
                 if server.needsSetup {
@@ -179,45 +195,45 @@ final class ServerAddressForm {
         }
     }
 
-    /// Tries each address in turn. A server that answered but couldn't be
-    /// saved stops the search with that error rather than counting as
-    /// unreachable. When no address answers as the chosen type, the first
-    /// that answered as another type, or was found to be one, is offered
-    /// to carry on as that type, unless the address, port or protocol was
-    /// edited meanwhile. Once cancelled it tries no more addresses and sets
-    /// no message.
-    private func firstAnswer<Answer>(
-        from candidates: [String], provider: MediaServerProvider,
-        check: (String) async throws -> Answer
-    ) async -> Answer? {
+    /// Finds the server, then saves it and makes it the active one. Only the
+    /// address the search settled on is saved, and nothing is once the search
+    /// is cancelled. A server that answered but couldn't be saved shows that
+    /// error rather than counting as unreachable.
+    func savedAnswer(from candidates: [String], provider: MediaServerProvider) async -> SetupStatus? {
+        guard let server = await firstAnswer(from: candidates, provider: provider) else { return nil }
+        do {
+            return try await use(server)
+        } catch {
+            if !Task.isCancelled { message = error.localizedDescription }
+            return nil
+        }
+    }
+
+    /// Finds the server without saving anything. When no address answers as
+    /// the chosen type, the first in order that answered as another type, or
+    /// was found to be one, is offered to carry on as that type, unless the
+    /// address, port or protocol was edited meanwhile. Once cancelled it
+    /// tries no more addresses and sets no message.
+    func firstAnswer(from candidates: [String], provider: MediaServerProvider) async -> ServerProbe? {
         let choice = protocolChoice, typed = address, typedPort = port
-        var errors: [Error] = []
-        var answered: [String] = []
-        var mismatch: DetectedServer?
         // The offer is for what was typed when the search started.
         func offer(_ detected: DetectedServer) {
             guard address == typed, port == typedPort, protocolChoice == choice else { return }
             detectedServer = detected
         }
-        for candidate in candidates {
-            guard !Task.isCancelled else { return nil }
-            do {
-                let answer = try await check(candidate)
-                guard !Task.isCancelled else { return nil }
-                return answer
-            } catch let error as ServerRegistryError {
-                guard !Task.isCancelled else { return nil }
-                message = error.localizedDescription
-                return nil
-            } catch let error as ServerTypeMismatch {
-                guard !Task.isCancelled else { return nil }
-                // A later address may still answer as the chosen type.
+        // Checking a saved server's address can save the identity its main
+        // address reports, so those are asked only once the ones before fail.
+        let overlaps = !candidates.contains { isSaved($0, provider) }
+        let search = await ServerAddressSearch.first(of: candidates, overlaps: overlaps, pause: pause) { [locate] in try await locate($0, provider) }
+        guard !Task.isCancelled else { return nil }
+        if let server = search.answer { return server }
+        var answered: [String] = []
+        var mismatch: DetectedServer?
+        for (candidate, error) in search.failures {
+            if let error = error as? ServerTypeMismatch {
                 if mismatch == nil { mismatch = DetectedServer(provider: error.detected, address: candidate) }
-                errors.append(error)
-            } catch {
-                guard !Task.isCancelled else { return nil }
-                errors.append(error)
-                if Self.hostAnswered(error) { answered.append(candidate) }
+            } else if Self.hostAnswered(error) {
+                answered.append(candidate)
             }
         }
         if let mismatch {
@@ -236,7 +252,7 @@ final class ServerAddressForm {
             }
         }
         let tried = candidates.joined(separator: ", ")
-        let reason = errors.last?.localizedDescription ?? ""
+        let reason = search.failures.last?.error.localizedDescription ?? ""
         Self.log.error("No server answered at \(tried, privacy: .private): \(reason, privacy: .private)")
         if Self.autoSkippedPlainHTTP(candidates: candidates, choice: choice, typed: typed) {
             message = String(localized: "Could not reach a \(provider.name) server at that address. If it uses plain HTTP, choose HTTP or type the address with http://.")

@@ -87,6 +87,10 @@ final class TVHomeMetadataCache {
     @ObservationIgnored private let writer: HomeMetadataWriter
     @ObservationIgnored private let snapshotDirectory: URL?
     @ObservationIgnored private let currentScope: () -> String?
+    @ObservationIgnored private let homePreferences: @MainActor () -> HomeSectionPreferences
+    @ObservationIgnored private let spotlightPreferences: @MainActor () -> TVHomeSpotlightPreferences
+    /// The rows Home holds in memory, hidden ones included.
+    @ObservationIgnored private let heldSections: @MainActor () -> [ResolvedSection]?
     /// Bumped on every save, so only the latest save reports its outcome.
     @ObservationIgnored private var saveRevision: UInt64 = 0
     @ObservationIgnored private var preparedSnapshot: (scope: String, value: Snapshot?)?
@@ -96,10 +100,18 @@ final class TVHomeMetadataCache {
     )
 
     init(writer: HomeMetadataWriter = HomeMetadataWriter(), snapshotDirectory: URL? = nil,
-         currentScope: @escaping () -> String? = { VividCacheScope.current }) {
+         currentScope: @escaping () -> String? = { VividCacheScope.current },
+         homePreferences: @escaping @MainActor () -> HomeSectionPreferences = { HomeSectionPreferences.shared },
+         spotlightPreferences: @escaping @MainActor () -> TVHomeSpotlightPreferences = { TVHomeSpotlightPreferences.shared },
+         heldSections: @escaping @MainActor () -> [ResolvedSection]? = {
+             ResponseCache.shared.get(CacheKey.homeSections, as: SectionsResponse.self)?.sections
+         }) {
         self.writer = writer
         self.snapshotDirectory = snapshotDirectory
         self.currentScope = currentScope
+        self.homePreferences = homePreferences
+        self.spotlightPreferences = spotlightPreferences
+        self.heldSections = heldSections
     }
 
     private var activeScope: String? { currentScope() }
@@ -211,7 +223,7 @@ final class TVHomeMetadataCache {
         let responses = ResponseCache.shared
         if responses.get(CacheKey.homeSections, as: SectionsResponse.self) == nil,
            !snapshot.rows.isEmpty || snapshot.spotlightUpdatedAt != nil {
-            let home = HomeSectionPreferences.shared
+            let home = homePreferences()
             home.refresh()
             let sections = Self.rebuildingHiddenRows(from: snapshot.spotlight, into: snapshot.rows.map(\.section), home: home)
             responses.set(SectionsResponse(sections: sections), for: CacheKey.homeSections)
@@ -272,20 +284,29 @@ final class TVHomeMetadataCache {
         activate()
         guard let loadedScope else { return }
         let previousArtwork = artworkURLs(in: snapshot)
-        #if os(iOS)
-        let previousSlideItems = Dictionary(snapshot.spotlight.map { ($0.id, $0.item) }, uniquingKeysWith: { first, _ in first })
-        #endif
         let now = Date()
         let limited = Self.capped(response)
-        let home = HomeSectionPreferences.shared
-        let spotlight = TVHomeSpotlightPreferences.shared
+        let home = homePreferences()
+        let spotlight = spotlightPreferences()
         home.refresh()
         spotlight.initializeIfNeeded(from: limited.sections)
         let rows = limited.sections.filter { home.isVisible($0.id) }
         // Only the rows this profile shows on Home feed Who's watching.
         TVPosterWallStore.capture(rows, scope: loadedScope)
         let slides = spotlight.slides(from: limited.sections)
-        if snapshot.rows.map(\.section) == rows, snapshot.spotlight == slides,
+        #if os(iOS)
+        // A slide whose item changed needs its details read again.
+        let outdated = Self.outdatedDetailIDs(from: snapshot.spotlight, to: slides, now: now) {
+            ResponseCache.shared.get(CacheKey.itemDetail($0)) ?? snapshot.details[$0]
+        }
+        for id in outdated {
+            snapshot.details.removeValue(forKey: id)
+            ResponseCache.shared.remove(CacheKey.itemDetail(id))
+        }
+        #else
+        let outdated: [String] = []
+        #endif
+        if outdated.isEmpty, snapshot.rows.map(\.section) == rows, snapshot.spotlight == slides,
            snapshot.spotlightChoice == spotlight.selectedRowIDs,
            snapshot.spotlightUpdatedAt != nil, storageError == nil {
             // Failed or evicted artwork and missing details stay retryable
@@ -301,14 +322,6 @@ final class TVHomeMetadataCache {
         #if os(iOS)
         let slideIDs = spotlightDetailIDs
         snapshot.details = snapshot.details.filter { slideIDs.contains($0.key) }
-        // A slide whose item changed needs its details read again.
-        for slide in snapshot.spotlight {
-            guard let previous = previousSlideItems[slide.id], previous != slide.item else { continue }
-            for id in Self.detailContentIDs(for: slide.item) {
-                snapshot.details.removeValue(forKey: id)
-                ResponseCache.shared.remove(CacheKey.itemDetail(id))
-            }
-        }
         for id in slideIDs {
             if let detail: ItemDetail = ResponseCache.shared.get(CacheKey.itemDetail(id)) {
                 snapshot.details[id] = detail
@@ -328,14 +341,23 @@ final class TVHomeMetadataCache {
     }
 
     /// Drops rows the person has hidden and, once the Spotlight choice has
-    /// changed, slides from rows it no longer uses.
-    func reconcilePreferences() {
+    /// changed, slides from rows it no longer uses. Rows just turned back on
+    /// are saved as Home holds them, so they and a Spotlight they feed are
+    /// there on the next launch even without the server. `held` is for a
+    /// caller that has just dropped those rows from memory.
+    func reconcilePreferences(turnedOn: [String] = [], held: [ResolvedSection]? = nil) {
         guard loadedScope != nil else { return }
-        let home = HomeSectionPreferences.shared
-        let spotlight = TVHomeSpotlightPreferences.shared
+        let home = homePreferences()
+        let spotlight = spotlightPreferences()
         home.refresh()
         spotlight.refresh()
         let previousArtwork = artworkURLs(in: snapshot)
+        // The response cache is emptied with this scope on every account,
+        // profile and server change.
+        if !turnedOn.isEmpty, loadedScope == activeScope, let held = held ?? heldSections() {
+            snapshot.rows = Self.adding(turnedOn, from: held, to: snapshot.rows,
+                                        updatedAt: snapshot.spotlightUpdatedAt ?? Date())
+        }
         snapshot.rows.removeAll { !home.isVisible($0.section.id) }
         if let ids = spotlight.selectedRowIDs, ids != snapshot.spotlightChoice {
             snapshot.spotlight.removeAll { !ids.contains($0.rowID) }
@@ -346,15 +368,30 @@ final class TVHomeMetadataCache {
         save()
     }
 
+    /// `rows` with the turned-on ones it lacks, each after the rows it
+    /// follows in `held`.
+    private static func adding(_ turnedOn: [String], from held: [ResolvedSection], to rows: [Row],
+                               updatedAt: Date) -> [Row] {
+        var rows = rows
+        var earlier = Set<String>()
+        for section in held {
+            if turnedOn.contains(section.id), !rows.contains(where: { $0.section.id == section.id }) {
+                let position = rows.lastIndex { earlier.contains($0.section.id) }.map { $0 + 1 } ?? 0
+                rows.insert(Row(section: section, updatedAt: updatedAt), at: position)
+            }
+            earlier.insert(section.id)
+        }
+        return rows
+    }
+
     // MARK: Settings
 
     /// Spotlight first, then the enabled rows in Home's order.
     var statuses: [Status] {
-        let home = HomeSectionPreferences.shared
+        let home = homePreferences()
         var statuses = [Status(id: Self.spotlightID, title: String(localized: "Spotlight"),
                                count: snapshot.spotlight.count, updatedAt: snapshot.spotlightUpdatedAt)]
-        let live: SectionsResponse? = ResponseCache.shared.get(CacheKey.homeSections)
-        let sourceRows = live?.sections ?? snapshot.rows.map(\.section)
+        let sourceRows = heldSections() ?? snapshot.rows.map(\.section)
         let sections = home.arrangedSections(sourceRows)
             + sourceRows.filter { $0.items.isEmpty && home.isVisible($0.id) }
         for section in sections {
@@ -574,6 +611,69 @@ final class TVHomeMetadataCache {
         #endif
         return [item.contentId]
     }
+
+    #if os(iOS)
+    /// The details to read again for slides whose item changed. Silo signs
+    /// the links to the same artwork again every so often, so when only the
+    /// signatures changed the `saved` details stay until one of their own
+    /// links has under an hour left. That is checked on every save: the slides
+    /// can keep the same links for days after a renewal.
+    static func outdatedDetailIDs(from previous: [TVHomeSpotlightSlide], to current: [TVHomeSpotlightSlide],
+                                  now: Date, saved: (String) -> ItemDetail?) -> [String] {
+        let items = Dictionary(previous.map { ($0.id, $0.item) }, uniquingKeysWith: { first, _ in first })
+        return current.flatMap { slide -> [String] in
+            guard let item = items[slide.id] else { return [] }
+            let ids = detailContentIDs(for: slide.item)
+            if item != slide.item, withoutSignatures(item) != withoutSignatures(slide.item) { return ids }
+            return ids.filter { id in
+                saved(id).map {
+                    (item != slide.item || wasSigned($0, before: slide.item)) && expires($0, by: now.addingTimeInterval(60 * 60))
+                } ?? false
+            }
+        }
+    }
+
+    /// Whether the slide's artwork links were renewed after the details were
+    /// read. Details with no signed artwork to compare go by their photos.
+    private static func wasSigned(_ detail: ItemDetail, before item: SectionItem) -> Bool {
+        func expiry(_ link: String?) -> Date? { link.flatMap(SiloAPICompatibility.artworkExpiry) }
+        let slide = [item.posterUrl, item.backdropUrl, item.logoUrl].map(expiry)
+        let own = [detail.posterUrl, detail.backdropUrl, detail.logoUrl].map(expiry)
+        let pairs = zip(own, slide).compactMap { old, new in old.flatMap { old in new.map { (old, $0) } } }
+        if !pairs.isEmpty { return pairs.contains { $0.0 < $0.1 } }
+        guard let earliest = links(of: detail).compactMap(expiry).min(), let latest = slide.compactMap({ $0 }).max() else { return false }
+        return earliest < latest
+    }
+
+    private static func expires(_ detail: ItemDetail, by date: Date) -> Bool {
+        hasLink(links(of: detail), expiringBy: date)
+    }
+
+    /// The links the title page draws from these details. People's photos
+    /// can expire on their own.
+    private static func links(of detail: ItemDetail) -> [String?] {
+        [detail.posterUrl, detail.backdropUrl, detail.logoUrl]
+            + (detail.cast ?? []).map(\.photoUrl) + (detail.crew ?? []).map(\.photoUrl)
+    }
+
+    private static func hasLink(_ links: [String?], expiringBy date: Date) -> Bool {
+        links.contains { link in
+            link.flatMap(SiloAPICompatibility.artworkExpiry).map { $0 <= date } ?? false
+        }
+    }
+
+    private static func withoutSignatures(_ item: SectionItem) -> SectionItem {
+        func unsigned(_ link: String?) -> String? {
+            link.map { URL(string: $0).map { VividSignedArtwork.storageURL(for: $0).absoluteString } ?? $0 }
+        }
+        var item = item
+        item.posterUrl = unsigned(item.posterUrl)
+        item.backdropUrl = unsigned(item.backdropUrl)
+        item.logoUrl = unsigned(item.logoUrl)
+        item.seriesBackdropUrl = unsigned(item.seriesBackdropUrl)
+        return item
+    }
+    #endif
 
     func spotlightMetadata(for item: SectionItem) -> ItemDetail? {
         guard MediaServerProvider.active.usesNativeUser,

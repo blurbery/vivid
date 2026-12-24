@@ -85,6 +85,13 @@ private struct ItemDetailCoverContent: View {
             ItemDetailView(contentId: contentId)
         case .personDetail(let personId):
             PersonDetailView(personId: personId)
+        case .requestDetail(let mediaType, let tmdbId):
+            // From a series page's Request More Seasons.
+            RequestDetailView(mediaType: mediaType, tmdbId: tmdbId)
+                .duoStripBackButton()
+                // The cover stands outside the tab shell, so the Duo's corner
+                // is measured here.
+                .duoStripEnvironment()
         default:
             EmptyView()
         }

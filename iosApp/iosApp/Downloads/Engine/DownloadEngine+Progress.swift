@@ -22,6 +22,11 @@ extension DownloadStoreFile {
         }
     }
 
+    /// An event the server took stays queued while its watched mark is owed.
+    func hasUnsentPosition(for mediaItemId: String) -> Bool {
+        progressQueue.contains { $0.mediaItemId == mediaItemId && $0.positionSent != true }
+    }
+
     /// Replace the position, but keep an unsent completion until the server accepts it.
     /// Returns whether the title became watched locally.
     @discardableResult

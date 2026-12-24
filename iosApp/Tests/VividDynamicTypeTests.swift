@@ -120,24 +120,5 @@ final class VividDynamicTypeTests: XCTestCase {
         XCTAssertTrue(VividTextStyle.textIsGrown(.xLarge))
         XCTAssertTrue(VividTextStyle.textIsGrown(.accessibility5))
     }
-
-    // MARK: Detail action row
-
-    /// Wrapped actions fill each line in order, and a line always holds at
-    /// least one action, even one wider than the row.
-    func testActionRowWrapsInOrder() {
-        let five = Array(repeating: CGFloat(80), count: 5)
-        XCTAssertEqual(MobileActionRowLayout.wrappedLines(widths: five, available: 370, spacing: 14),
-                       [[0, 1, 2, 3], [4]])
-        XCTAssertEqual(MobileActionRowLayout.wrappedLines(widths: five, available: 200, spacing: 14),
-                       [[0, 1], [2, 3], [4]])
-        XCTAssertEqual(MobileActionRowLayout.wrappedLines(widths: [52, 400, 52], available: 300, spacing: 14),
-                       [[0], [1], [2]])
-        XCTAssertEqual(MobileActionRowLayout.wrappedLines(widths: [], available: 300, spacing: 14), [])
-        XCTAssertEqual(MobileActionRowLayout.wrappedLines(widths: [52, 52], available: 118, spacing: 14),
-                       [[0, 1]], "Exactly full still fits")
-        XCTAssertEqual(MobileActionRowLayout.wrappedLines(widths: [52.3, 52.3], available: 118.4, spacing: 14),
-                       [[0, 1]], "Rounding never moves an action to another line")
-    }
     #endif
 }

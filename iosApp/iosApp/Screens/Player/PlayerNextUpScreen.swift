@@ -34,6 +34,11 @@ struct PlayerNextUpScreen: View {
 
     var nextEpisode: PlayerNextUpEpisode? { player.nextUpEpisode }
     var hasNextEpisode: Bool { nextEpisode != nil }
+    /// The next episode failed to start, so Try Again takes Play Now's place.
+    var triesAgain: Bool { player.canTryNextEpisodeAgain }
+    var hasPlayButton: Bool { hasNextEpisode || triesAgain }
+    var playIcon: String { triesAgain ? "arrow.clockwise" : "play.fill" }
+    var playTitle: LocalizedStringKey { triesAgain ? "Try Again" : "Play Now" }
     var isFindingEpisode: Bool { player.isLoadingNextUpEpisode }
     var videoEnded: Bool { player.nextUpScreenVideoEnded }
     var isMovie: Bool {

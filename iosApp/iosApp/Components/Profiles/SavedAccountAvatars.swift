@@ -31,7 +31,8 @@ struct SavedAccountAvatar: View {
                           cacheScope: profile.map {
                               VividCacheScope.key(serverID: account.serverID, accountID: account.userID,
                                                   profileID: String($0.id))
-                          })
+                          },
+                          keepsLastPicture: !account.requiresLogin)
     }
 
     private var displayedProfile: UserProfile? {

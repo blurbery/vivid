@@ -33,6 +33,10 @@ struct TVItemDetailView: View {
     @State private var failedRedirectId: String?
     @State private var seasonSelectionTask: Task<Void, Never>?
     @State private var selectionGeneration = 0
+    /// Warms stills of the seasons near the shown one, for this page only.
+    @State private var seasonStills = VividImagePrefetcher(
+        pipeline: VividImagePipeline.shared, destination: .memoryCache, maxConcurrentRequestCount: 2
+    )
     @State private var allowsRemoteTrailers = false
     @State private var tmdbVideos: [ItemVideo] = []
     @State private var tmdbVideosContext: String?
@@ -216,6 +220,7 @@ struct TVItemDetailView: View {
             trailerEntries: trailerEntries,
             actions: pageActions,
             selectSeason: { selectSeriesSeason($0) },
+            retrySeasons: retrySeriesSeasons,
             waitingForPlay: pendingPlay != nil,
             waitForPlay: waitForPlay,
             playEpisode: { id, fromBeginning in
@@ -239,6 +244,7 @@ struct TVItemDetailView: View {
         .onDisappear {
             shuffleTask?.task.cancel()
             shuffleTask = nil
+            seasonStills.stopPrefetching()
         }
         .onChange(of: target?.contentId) { resolvePlay($1, series: true) }
         .onChange(of: waitingForEpisodes) { _, _ in resolvePlay(target?.contentId, series: true) }
@@ -246,7 +252,7 @@ struct TVItemDetailView: View {
             await loadSeriesNextUp(target?.contentId)
         }
         .task(id: viewModel.selectedSeason?.contentId, priority: .background) {
-            await TVDetailPlaybackRules.warmNeighbourSeasons(of: viewModel)
+            await TVDetailPlaybackRules.warmNeighbourSeasons(of: viewModel, stills: seasonStills)
         }
     }
 
@@ -816,6 +822,8 @@ extension TVItemDetailView {
     /// Selects a season from the shelf. A newer request always wins, and a
     /// superseded one never starts after it.
     private func selectSeriesSeason(_ season: Season) {
+        // Load Season pressed again while that season is still loading.
+        if viewModel.isLoadingEpisodes, viewModel.selectedSeason?.contentId == season.contentId { return }
         pendingPlay = nil
         pendingContext = nil
         viewModel.initialResumeSeasonNumber = nil
@@ -827,6 +835,25 @@ extension TVItemDetailView {
             await viewModel.selectSeason(season)
             guard !Task.isCancelled, generation == selectionGeneration else { return }
             seasonSelectionTask = nil
+        }
+    }
+
+    /// Asks again for a season list that failed. The page still opens on the
+    /// episode it was opened at.
+    private func retrySeriesSeasons() {
+        guard !viewModel.isLoadingEpisodes else { return }
+        seasonSelectionTask?.cancel()
+        selectionGeneration += 1
+        let generation = selectionGeneration
+        seasonSelectionTask = Task { @MainActor in
+            guard !Task.isCancelled, generation == selectionGeneration else { return }
+            await viewModel.retryEpisodes()
+            guard !Task.isCancelled, generation == selectionGeneration else { return }
+            seasonSelectionTask = nil
+            if let context = pendingContext, isResolved(context) {
+                pendingContext = nil
+                viewModel.initialResumeSeasonNumber = nil
+            }
         }
     }
 

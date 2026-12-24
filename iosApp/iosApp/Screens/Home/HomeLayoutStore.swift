@@ -72,6 +72,16 @@ final class HomeSectionPreferences {
 
     func smartStatus(_ id: String) -> String? { smartMessages[id] }
 
+    /// Whether a shown saved library row is still waiting for its first
+    /// results.
+    var awaitsSmartRows: Bool {
+        tvHomeAwaitsSavedRows(
+            shown: Array(smartRows.map(\.id).filter(isVisible).prefix(Self.maximumVisibleRows)),
+            withResults: Set(smartItems.keys),
+            withMessages: Set(smartMessages.keys)
+        )
+    }
+
     private var smartSections: [ResolvedSection] {
         smartRows.map { row in
             let items = smartItems[row.id] ?? []
@@ -238,6 +248,15 @@ final class HomeSectionPreferences {
         }
     }
 
+    /// Reloads a layout iCloud may have changed. Returns the rows it turned
+    /// back on for the profile already loaded, none after a profile change.
+    func reloadAfterSync() -> [String] {
+        refresh()
+        let hidden = hiddenSectionIds
+        refresh(force: true)
+        return hidden.subtracting(hiddenSectionIds).sorted()
+    }
+
     func arrangedSections(_ sections: [ResolvedSection], includingHidden: Bool = false) -> [ResolvedSection] {
         let provider = MediaServerProvider.active
         let combines = combinesNextUp(for: provider)
@@ -329,7 +348,7 @@ final class HomeSectionPreferences {
         if !visible {
             TVHomeMetadataCache.shared.clear(sectionId)
         }
-        TVHomeMetadataCache.shared.reconcilePreferences()
+        TVHomeMetadataCache.shared.reconcilePreferences(turnedOn: visible ? [sectionId] : [])
         NotificationCenter.default.post(name: .homeSectionsShouldRefresh, object: nil)
     }
 
@@ -360,7 +379,7 @@ final class HomeSectionPreferences {
         hiddenSectionIds.subtract(ids)
         layoutRevision &+= 1
         save(layoutEdited: true)
-        TVHomeMetadataCache.shared.reconcilePreferences()
+        TVHomeMetadataCache.shared.reconcilePreferences(turnedOn: ids)
         NotificationCenter.default.post(name: .homeSectionsShouldRefresh, object: nil)
     }
 

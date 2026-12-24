@@ -459,6 +459,28 @@ final class AppRootFirstRouteTests: XCTestCase {
         XCTAssertFalse(model.showsCredentialAlert)
     }
 
+    /// Only opening Vivid again helps, so there is nothing to retry. OK runs
+    /// the check again, which brings the alert back.
+    func testALaunchStopShowsItsOwnAlertAndComesBack() async throws {
+        for stop in [FreshInstallLocalData.LaunchStop.settingsUnreadable, .oldLoginsNotCleared] {
+            let world = signedInWorld()
+            world.registryReadFailures = [stop, stop]
+            let model = try makeModel(world)
+            model.splashDidFinish()
+            for _ in 0..<2 {
+                await runCheck(model)
+                XCTAssertTrue(model.showsLaunchStop)
+                XCTAssertEqual(model.launchStop, stop)
+                XCTAssertFalse(model.showsCredentialAlert)
+                assertNothingRouted(model)
+                model.showsLaunchStop = false
+                model.retryStartup()
+            }
+            XCTAssertEqual(world.keychainWaits, 0)
+            XCTAssertEqual(world.count(of: .registryRead), 2)
+        }
+    }
+
     func testTemporaryKeychainFailureIsRetriedTwice() async throws {
         let world = signedInWorld()
         world.registryReadFailures = [

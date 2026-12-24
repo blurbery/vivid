@@ -221,11 +221,11 @@ struct SectionItem: Codable, Identifiable, Hashable {
     let positionSeconds: Double?
     let durationSeconds: Double?
     let progressUpdatedAt: String?
-    let posterUrl: String?
+    var posterUrl: String?
     let posterThumbhash: String?
-    let backdropUrl: String?
+    var backdropUrl: String?
     let backdropThumbhash: String?
-    let logoUrl: String?
+    var logoUrl: String?
     let userState: MediaItemUserState?
     let overlaySummary: OverlaySummary?
     /// An episode's series background, when the row sends it apart from

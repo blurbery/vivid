@@ -11,8 +11,6 @@ struct MobileMoviePage: View {
     let scrollState: PhoneDetailScrollState
     let navigation: MobileDetailNavigation
 
-    @State private var showsResumeAlert = false
-    @State private var showsDownloadOptions = false
     @State private var tmdbScore: TMDbRatingResult?
     @State private var collectionRow: MovieCollectionRowStore.Row?
     @State private var similarTitles = MobileSimilarTitles()
@@ -57,12 +55,6 @@ struct MobileMoviePage: View {
             .detailScrollDismissal()
             .reportsDetailScroll(to: scrollState)
         }
-        .vividResumePlaybackAlert(
-            isPresented: $showsResumeAlert,
-            stoppedAt: MobileDetailControls.stoppedAt(resumePosition),
-            onResume: { play(fromBeginning: false) },
-            onRestart: { play(fromBeginning: true) }
-        )
         .task(id: ScoreKey(contentId: contentId, context: TVTMDbStore.shared.contextKey), priority: .utility) {
             await loadScore()
         }
@@ -173,30 +165,23 @@ struct MobileMoviePage: View {
         return String(localized: "Play")
     }
 
+    /// Start Over in Play's long-press menu and in More, when the title is
+    /// part-way.
+    private var startOverAction: (() -> Void)? {
+        resumePosition == nil ? nil : { play(fromBeginning: true) }
+    }
+
     private var primaryPlayButton: PhonePrimaryPillButton {
-        let startOver: (() -> Void)? = resumePosition == nil ? nil : { play(fromBeginning: true) }
         let makeEntry: (() -> PlaybackQueueEntry)? = canQueue ? { queueEntry() } : nil
         return PhonePrimaryPillButton(
             icon: "play.fill",
             title: playTitle,
-            action: playTapped,
+            action: { play(fromBeginning: false) },
             fullWidth: true,
             resumeProgress: ResumePresentation(position: resumePosition, duration: detail.userData?.durationSeconds),
-            startOver: startOver,
+            startOver: startOverAction,
             queueEntry: makeEntry
         )
-    }
-
-    /// Five actions (with More) stay on one row of equal columns on
-    /// iPhone, on episodes as on movies.
-    private var usesEqualActionColumns: Bool {
-        (detail.type == "movie" || isEpisode) && UIDevice.current.userInterfaceIdiom == .phone
-            && !PhoneDuo.usesWideDetailLayout(horizontalSizeClass)
-    }
-
-    private var usesStackedMovieActions: Bool {
-        detail.type == "movie" && UIDevice.current.userInterfaceIdiom == .phone
-            && !PhoneDuo.usesWideDetailLayout(horizontalSizeClass)
     }
 
     private var actions: some View {
@@ -210,7 +195,7 @@ struct MobileMoviePage: View {
                     }
                 }
             } actions: {
-                PhoneLabeledActionRow(evenlySpaceFive: usesEqualActionColumns && canQueue) {
+                PhoneLabeledActionRow(showsCaptions: false) {
                     actionRow
                 }
             }
@@ -256,19 +241,11 @@ struct MobileMoviePage: View {
             }
             .mobileMovesToMore()
         }
-        if !usesStackedMovieActions { queueMenu }
-        downloadButton
-        if usesStackedMovieActions { queueMenu }
+        queueMenu
         MobileMoreMenu {
+            MobileStartOverMenuButton(action: startOverAction)
             if canQueue {
                 MobileQueueActions(makeEntry: queueEntry)
-            }
-            if resumePosition != nil {
-                Button {
-                    play(fromBeginning: true)
-                } label: {
-                    Label("Start Over", systemImage: "backward.end.fill")
-                }
             }
             MobileFavoriteMenuButton(isFavorite: model.isFavorite) {
                 Task { await model.toggleFavorite() }
@@ -283,39 +260,20 @@ struct MobileMoviePage: View {
         }
     }
 
-    @ViewBuilder
-    private var queueMenu: some View {
-        if canQueue {
-            MobileNamedMenu(caption: "More") {
-                MobileQueueActions(makeEntry: queueEntry)
-            }
-            .mobileMovesToMore()
-        }
-    }
+    /// An episode with progress before its listed air date can be resumed
+    /// but not queued, so More then holds only Start Over.
+    private var showsMore: Bool { canQueue || resumePosition != nil }
 
     @ViewBuilder
-    private var downloadButton: some View {
-        if detail.type == "movie" || isEpisode {
-            if isEpisode, detail.seriesId != nil {
-                SeriesDownloadMenuButton(
-                    detail: detail,
-                    seasons: model.seasons,
-                    selectedSeason: model.selectedSeason,
-                    episodes: model.episodes,
-                    episodesBySeason: model.episodesBySeason,
-                    episodeVersions: detail.versions ?? [],
-                    selectedVersionFileId: session.movieVersionId,
-                    style: .labeled
-                )
-            } else {
-                DownloadActionButton(
-                    detail: detail,
-                    versions: detail.versions ?? [],
-                    selectedVersionFileId: session.movieVersionId,
-                    showOptions: $showsDownloadOptions,
-                    style: .labeled
-                )
+    private var queueMenu: some View {
+        if showsMore {
+            MobileNamedMenu(caption: "More") {
+                MobileStartOverMenuButton(action: startOverAction)
+                if canQueue {
+                    MobileQueueActions(makeEntry: queueEntry)
+                }
             }
+            .mobileMovesToMore()
         }
     }
 
@@ -362,14 +320,7 @@ struct MobileMoviePage: View {
         )
     }
 
-    private func playTapped() {
-        if resumePosition != nil {
-            showsResumeAlert = true
-        } else {
-            play(fromBeginning: false)
-        }
-    }
-
+    /// Resumes from the saved position when there is one.
     private func play(fromBeginning: Bool) {
         session.playMovie(contentId: contentId, detail: detail, fromBeginning: fromBeginning, router: router)
     }
@@ -378,7 +329,8 @@ struct MobileMoviePage: View {
 
     private var belowFold: some View {
         VStack(alignment: .leading, spacing: 36) {
-            if isEpisode, !model.seasons.isEmpty || !model.episodes.isEmpty || model.isLoadingEpisodes {
+            if isEpisode, !model.seasons.isEmpty || !model.episodes.isEmpty || model.isLoadingEpisodes
+                || model.couldNotLoadEpisodes {
                 episodesSection
             }
             MobileTrailersSection(contentId: contentId)
@@ -432,7 +384,8 @@ struct MobileMoviePage: View {
                 onSelectEpisode: { episode in
                     navigation.openItem(episode.contentId)
                 },
-                currentEpisodeId: detail.contentId
+                currentEpisodeId: detail.contentId,
+                onRetry: model.couldNotLoadEpisodes ? { Task { await model.retryEpisodes() } } : nil
             )
         }
     }

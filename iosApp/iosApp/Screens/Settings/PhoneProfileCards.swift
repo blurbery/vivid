@@ -380,7 +380,8 @@ extension PhoneSavedProfilesScreen {
                                      name: account.displayName, size: size,
                                      cacheScope: profile.map {
                                          VividCacheScope.key(serverID: account.serverID, accountID: account.userID, profileID: $0.id)
-                                     })
+                                     },
+                                     keepsLastPicture: !account.requiresLogin)
         }
 
         /// A server-relative image path is joined to the address in use for

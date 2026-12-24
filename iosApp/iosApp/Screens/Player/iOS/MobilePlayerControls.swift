@@ -38,8 +38,8 @@ struct MobilePlayerControls: View {
     @State private var safeArea = EdgeInsets()
     @Environment(\.layoutDirection) private var layoutDirection
     @State private var bottomControlsHeight: CGFloat = 112
-    /// The trailing time label shows the time left when true and the total
-    /// duration otherwise. Tapping the label flips it.
+    /// The trailing time label shows the finish time and time left when true
+    /// and the total duration otherwise. Tapping the label flips it.
     @State private var showsRemainingTime = true
     @State var pictureInPicture = PictureInPictureCoordinator.shared
     @State private var brightness = MobilePlayerBrightness()
@@ -397,7 +397,16 @@ struct MobilePlayerControls: View {
         }
     }
 
+    /// The finish time shows only where the whole row fits. A narrow screen
+    /// with the sleep timer and Prism chips up keeps just the time left.
     var timeRow: some View {
+        ViewThatFits(in: .horizontal) {
+            timeRow(showingFinish: showsRemainingTime)
+            timeRow(showingFinish: false)
+        }
+    }
+
+    private func timeRow(showingFinish: Bool) -> some View {
         HStack {
             Image(systemName: "pause.fill")
                 .font(.caption).foregroundStyle(.white)
@@ -420,17 +429,23 @@ struct MobilePlayerControls: View {
 
             Spacer()
 
-            Button {
-                showsRemainingTime.toggle()
-            } label: {
-                Text(trailingTimeText)
-                    .font(.caption2)
-                    .foregroundStyle(.white.opacity(0.6))
-                    .monospacedDigit()
+            // Paused, the finish time moves with the clock. Only this label
+            // redraws for that.
+            TimelineView(.periodic(from: .now, by: 1)) { tick in
+                let finish = showingFinish ? viewModel.finishAndTimeLeft(at: tick.date) : nil
+                Button {
+                    showsRemainingTime.toggle()
+                } label: {
+                    Text(finish ?? trailingTimeText)
+                        .font(.caption2)
+                        .foregroundStyle(.white.opacity(0.6))
+                        .monospacedDigit()
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(showsRemainingTime ? "Time Remaining" : "Duration")
+                .accessibilityValue(finish ?? trailingTimeText)
+                .accessibilityHint("Switches between time remaining and total duration")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(showsRemainingTime ? "Time Remaining" : "Duration")
-            .accessibilityHint("Switches between time remaining and total duration")
         }
     }
 
@@ -446,10 +461,7 @@ struct MobilePlayerControls: View {
         HStack(spacing: 5) {
             Image(systemName: "moon.zzz.fill")
                 .vividFont(size: 10, weight: .semibold)
-            // End of Episode has no clock to show.
-            Text(viewModel.sleepTimer.stopsAtEndOfItem
-                ? viewModel.sleepTimerLabel(.endOfEpisode)
-                : PlayerTimeFormatter.formatCountdown(viewModel.sleepTimer.remainingSeconds))
+            Text(viewModel.sleepTimerChipText)
                 .vividFont(size: 11, weight: .bold)
                 .monospacedDigit()
                 .lineLimit(1)
@@ -492,7 +504,8 @@ struct MobilePlayerControls: View {
 
     /// A thumbless capsule: the whole bar is the handle.
     var progressSlider: some View {
-        GeometryReader { geo in
+        let touch = MobileTimelineTouch(isDeck: tabletop != nil)
+        return GeometryReader { geo in
             let width = geo.size.width
             let progress = viewModel.duration > 0
                 ? min(max(displayTime / viewModel.duration, 0), 1)
@@ -519,23 +532,8 @@ struct MobilePlayerControls: View {
                     .frame(width: max(width * progress, barHeight), height: barHeight)
                     .shadow(color: .white.opacity(viewModel.isScrubbing ? 0.35 : 0), radius: 8)
             }
-            .frame(height: 20, alignment: .center)
+            .frame(height: MobileTimelineTouch.barHeight, alignment: .center)
             .animation(.snappy(duration: 0.22), value: viewModel.isScrubbing)
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { value in
-                        let fraction = min(max(value.location.x / width, 0), 1)
-                        if viewModel.isScrubbing {
-                            viewModel.updateScrub(fraction: fraction)
-                        } else {
-                            viewModel.beginScrub(fraction: fraction)
-                        }
-                    }
-                    .onEnded { _ in
-                        viewModel.endScrub()
-                    }
-            )
             .overlay(alignment: .topLeading) {
                 if viewModel.isScrubbing {
                     let previewInset: CGFloat = viewModel.scrubPreviewImage == nil ? 80 : 102
@@ -565,8 +563,12 @@ struct MobilePlayerControls: View {
                 @unknown default: break
                 }
             }
+            .modifier(MobileTimelineDrag(viewModel: viewModel, touch: touch, width: width))
         }
-        .frame(height: 20)
+        .frame(height: touch.height)
+        // The added touch area takes no room in the layout.
+        .padding(.top, -touch.above)
+        .padding(.bottom, -touch.below)
     }
 
     private var bufferedFraction: Double? {

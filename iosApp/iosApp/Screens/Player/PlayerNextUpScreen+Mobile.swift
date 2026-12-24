@@ -89,15 +89,15 @@ extension PlayerNextUpScreen {
     private var mobileActions: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
-                if hasNextEpisode {
+                if hasPlayButton {
                     // The Apple TV detail pages' glass Play pill.
                     Button {
                         player.playNextEpisodeNow()
                     } label: {
                         HStack(spacing: 10) {
-                            Image(systemName: "play.fill")
+                            Image(systemName: playIcon)
                                 .vividFont(size: 17, weight: .bold)
-                            Text("Play Now")
+                            Text(playTitle)
                                 .vividFont(size: 17, weight: .semibold)
                                 .lineLimit(1)
                         }
@@ -109,7 +109,7 @@ extension PlayerNextUpScreen {
                     }
                     .plainOrDuoPressButtonStyle()
                     .disabled(player.isNextUpTransitioning)
-                    .accessibilityIdentifier("next-up-play-now")
+                    .accessibilityIdentifier(triesAgain ? "next-up-try-again" : "next-up-play-now")
                 }
                 countdown
                 Button(action: onClose) {

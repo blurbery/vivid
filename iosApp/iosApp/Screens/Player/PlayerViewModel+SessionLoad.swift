@@ -42,6 +42,7 @@ extension PlayerViewModel {
             // title is announced to a Prism group.
             VividPlaybackHold.shared.acceptViewerStart(startOrigin)
             seriesProfileID = TVSavedAccountStore.shared.activeID
+            clearSubtitleDelay()
             viewingAudioSeedOrdinal = transfer.audioTrackIndex
             let request = LoadRequest(
                 contentId: contentId, preferredFileId: transfer.fileId,
@@ -83,6 +84,7 @@ extension PlayerViewModel {
         shuffleQueue = EpisodeShuffleHandoff.shared.take(for: contentId)
         seriesProfileID = TVSavedAccountStore.shared.activeID
         viewingSubtitlePrefs = nil
+        clearSubtitleDelay()
         viewingAudioLanguage = nil
         viewingAudioSeedOrdinal = preferredAudioTrackIndex
         // With Cinema Intros on, a movie's first load waits for the server's
@@ -222,9 +224,11 @@ extension PlayerViewModel {
         let priorCompletedContentId = skipPriorProgress ? nil : completedPlaybackContentId
         let isNewItem = lastLoadRequest?.contentId != request.contentId
             || (pendingQueueEntry != nil && request.startFromBeginning && request.cinemaIntro == nil)
+        reloadsEpisode = !isNewItem && currentItemIsEpisode
         if isNewItem {
             hasStartedPlayback = false
             completedPlaybackContentId = nil
+            sleepTimer.itemChanged()
         } else if request.startFromBeginning {
             // Play from Beginning of the same item restarts at 0, which isn't
             // a watched position until its first frame. Other reloads of an
@@ -253,6 +257,7 @@ extension PlayerViewModel {
             allowsNearEndResume: allowNearEndResume
         )
         lastLoadRequest = kept
+        loadScope = playbackQueue.scopeID
         offlinePlaybackContext = nil
         // The download about to open is held from now, not once it's
         // prepared, so monitoring can't delete it in between. A load that
@@ -604,7 +609,8 @@ extension PlayerViewModel {
         )
         return FreshPreparation(
             prepared: offline.prepared,
-            offlineContext: OfflinePlaybackContext(downloadId: offline.downloadId, mediaItemId: offline.mediaItemId),
+            offlineContext: OfflinePlaybackContext(downloadId: offline.downloadId, mediaItemId: offline.mediaItemId,
+                                                   seriesKey: offline.seriesKey),
             offlineArtworkURL: offline.posterFileURL,
             acceptedOfflineAudioIndex: offline.acceptedAudioTrackIndex
         )
@@ -659,6 +665,7 @@ extension PlayerViewModel {
         title = prepared.displayTitle
         metadata = prepared.playerMetadata()
         currentWatchDetail = prepared.watchDetail
+        carrySubtitleDelay(to: prepared.watchDetail)
         currentSelectedVersion = prepared.selectedVersion
         activePreparedProtocolV3 = prepared.protocolV3
         // A Prism group never shares an intro: a session that arrives during
@@ -769,9 +776,9 @@ extension PlayerViewModel {
 
     /// Shows a failed load according to what started it. A viewer's own pick
     /// gets the full-screen Retry. Autoplay goes back to the Next Up postroll
-    /// with `nextUpStartError`, so the viewer can choose something else or go
-    /// back. A failed recovery ends at Retry too: its load has already
-    /// disposed the old engine, so there's nothing left to play.
+    /// with `nextUpStartError`, so the viewer can try again or go back. A
+    /// failed recovery ends at Retry too: its load has already disposed the
+    /// old engine, so there's nothing left to play.
     private func handleBeginFreshLoadFailure(error: Error, origin: LoadOrigin) {
         isNextUpTransitioning = false
         let (message, shown) = PlaybackFailureText.describe(error)
@@ -801,10 +808,13 @@ extension PlayerViewModel {
             // Drop the candidate episode so the panel shows its Finished state
             // with the start error, unless a shuffle offers the one after it.
             cancelNextUpFlow()
-            nextUpStartError = shown ?? message
+            // Neither is offered after a server or profile change, which
+            // took Next Up away.
+            let offersMore = loadScope == playbackQueue.scopeID
+            nextUpStartError = offersMore ? shown ?? message : nil
             // A shuffle offers the episode after the one that failed, so one
             // unplayable episode doesn't end it. Autoplay stays off.
-            nextUpEpisode = shuffleSuccessor(of: lastLoadRequest?.contentId)
+            nextUpEpisode = offersMore ? shuffleSuccessor(of: lastLoadRequest?.contentId) : nil
             nextUpAutoplayCancelled = true
             isLoadingNextUpEpisode = false
             showNextUpScreen = true

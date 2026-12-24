@@ -25,13 +25,13 @@ struct MobileSeriesPage: View {
     }
 
     @State private var pendingPlay: PendingPlay?
-    @State private var resumeEpisode: EpisodeListItem?
     /// Gathering a shuffle order. A second Shuffle press is ignored until it
     /// finishes; leaving the page or pressing Play cancels it.
     @State private var shuffleTask: (task: Task<Void, Never>, start: ViewerStartStamp)?
     @State private var shuffleProblem: EpisodeShuffleProblem?
     @State private var tmdbScore: TMDbRatingResult?
     @State private var similarTitles = MobileSimilarTitles()
+    @State private var offersMoreSeasons = false
     @Environment(AppRouter.self) private var router
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
@@ -64,21 +64,6 @@ struct MobileSeriesPage: View {
             .detailScrollDismissal()
             .reportsDetailScroll(to: scrollState)
         }
-        .vividResumePlaybackAlert(
-            isPresented: Binding(
-                get: { resumeEpisode != nil },
-                set: { if !$0 { resumeEpisode = nil } }
-            ),
-            stoppedAt: MobileDetailControls.stoppedAt(
-                MobileDetailSession.displayResumePosition(resumeEpisode?.userData)
-            ),
-            onResume: {
-                if let resumeEpisode { play(resumeEpisode, fromBeginning: false) }
-            },
-            onRestart: {
-                if let resumeEpisode { play(resumeEpisode, fromBeginning: true) }
-            }
-        )
         .onDisappear {
             pendingPlay = nil
             shuffleTask?.task.cancel()
@@ -99,13 +84,22 @@ struct MobileSeriesPage: View {
                 chosenAtPress: pending.chosenEpisodeId, chosenNow: session.selectedEpisodeId,
                 arrived: episode.contentId
             ) else { return }
-            playOrAskToResume(episode, pressedAt: pending.pressedAt)
+            play(episode, fromBeginning: false, viewerStart: pending.pressedAt)
         }
         .onChange(of: session.waitingForEpisodes) { _, isLoading in
             if !isLoading, nextUpEpisode == nil {
                 pendingPlay = nil
             }
         }
+        .environment(\.mobileMoreAction, requestMoreSeasons.map {
+            MobileMoreAction(title: "Request More Seasons", icon: "plus", action: $0)
+        })
+        .checksForMoreSeasons(
+            tmdbId: detail.tmdbId.flatMap(Int.init),
+            isPageLoaded: !model.episodes.isEmpty || model.isEpisodePageConfirmed,
+            isCovered: router.presentedPlayer != nil,
+            offers: $offersMoreSeasons
+        )
     }
 
     // MARK: Hero
@@ -224,16 +218,14 @@ struct MobileSeriesPage: View {
                     }
                 }
             } actions: {
-                // Five actions, as on a movie page: one row of equal columns
-                // on iPhone, so Download stays at the end as the text grows.
-                PhoneLabeledActionRow(evenlySpaceFive: usesEqualActionColumns) {
+                PhoneLabeledActionRow(showsCaptions: false) {
                     actionRow
                 }
             }
         }
         .frame(maxWidth: .infinity)
         // On the buttons rather than the page, so it never competes with the
-        // page's Continue Watching alert.
+        // page's Downloaded on This Device alert.
         .alert(
             shuffleProblem?.title ?? "",
             isPresented: Binding(get: { shuffleProblem != nil }, set: { if !$0 { shuffleProblem = nil } }),
@@ -243,10 +235,6 @@ struct MobileSeriesPage: View {
         } message: { problem in
             Text(verbatim: problem.message)
         }
-    }
-
-    private var usesEqualActionColumns: Bool {
-        UIDevice.current.userInterfaceIdiom == .phone && !PhoneDuo.usesWideDetailLayout(horizontalSizeClass)
     }
 
     @ViewBuilder
@@ -278,15 +266,9 @@ struct MobileSeriesPage: View {
             shuffleSeries()
         }
         .mobileMovesToMore()
-        SeriesDownloadMenuButton(
-            detail: detail,
-            seasons: model.seasons,
-            selectedSeason: model.selectedSeason,
-            episodes: model.episodes,
-            episodesBySeason: model.episodesBySeason,
-            style: .labeled
-        )
+        MobilePageMoreButton(startOver: startOverAction)
         MobileMoreMenu {
+            MobileStartOverMenuButton(action: startOverAction)
             if let makeEntry = session.queueAction(for: nextUpEpisode, in: detail) {
                 MobileQueueActions(makeEntry: makeEntry)
             }
@@ -295,7 +277,18 @@ struct MobileSeriesPage: View {
                 Task { await model.toggleFavorite() }
             }
             seriesWatchedButtons
+            if let requestMoreSeasons {
+                Button(action: requestMoreSeasons) {
+                    Label("Request More Seasons", systemImage: "plus")
+                }
+            }
         }
+    }
+
+    /// Opens the series' request page, while it has a season to ask for.
+    private var requestMoreSeasons: (() -> Void)? {
+        guard offersMoreSeasons, let tmdbId = detail.tmdbId.flatMap(Int.init) else { return nil }
+        return { router.navigate(to: .requestDetail(mediaType: .series, tmdbId: tmdbId)) }
     }
 
     /// The next episode, the season that's showing and the whole series.
@@ -325,7 +318,8 @@ struct MobileSeriesPage: View {
         }
     }
 
-    /// Start Over in Play's long-press menu, when the next episode is part-way.
+    /// Start Over in Play's long-press menu and in More, when the next
+    /// episode is part-way.
     private var startOverAction: (() -> Void)? {
         guard let episode = nextUpEpisode, MobileDetailSession.displayResumePosition(episode.userData) != nil else { return nil }
         return { play(episode, fromBeginning: true) }
@@ -375,20 +369,12 @@ struct MobileSeriesPage: View {
                                       chosenEpisodeId: session.selectedEpisodeId, pressedAt: pressedAt)
             return
         }
-        playOrAskToResume(episode, pressedAt: VividPlaybackHold.shared.viewerStamp())
+        play(episode, fromBeginning: false)
     }
 
-    /// `pressedAt` is the Play press that led here. Resume or Start Over in
-    /// the alert is a press of its own.
-    private func playOrAskToResume(_ episode: EpisodeListItem, pressedAt: ViewerStartStamp) {
-        if MobileDetailSession.displayResumePosition(episode.userData) != nil {
-            resumeEpisode = episode
-        } else {
-            play(episode, fromBeginning: false, viewerStart: pressedAt)
-        }
-    }
-
-    /// `viewerStart` nil is a press happening now.
+    /// Resumes from the saved position when there is one, unless
+    /// `fromBeginning`. `viewerStart` is the Play press that had to wait for
+    /// the episode, and nil is a press happening now.
     private func play(_ episode: EpisodeListItem, fromBeginning: Bool, viewerStart: ViewerStartStamp? = nil) {
         // Any play, including Start Over from Play's menu, ends a gather.
         shuffleTask?.task.cancel()
@@ -449,13 +435,14 @@ struct MobileSeriesPage: View {
                 onSelectEpisode: chooseEpisode,
                 onPlayEpisode: { card in
                     if let episode = model.episodes.first(where: { $0.contentId == card.contentId }) {
-                        playOrAskToResume(episode, pressedAt: VividPlaybackHold.shared.viewerStamp())
+                        play(episode, fromBeginning: false)
                     }
                 },
                 currentEpisodeId: nextUpEpisode?.contentId,
                 selectsCentredCard: true,
                 forcesCarousel: true,
-                captionOverride: .titleMetadata
+                captionOverride: .titleMetadata,
+                onRetry: model.couldNotLoadEpisodes ? { Task { await model.retryEpisodes() } } : nil
             )
         }
     }

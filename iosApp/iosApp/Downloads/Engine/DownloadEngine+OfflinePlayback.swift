@@ -13,6 +13,8 @@ struct OfflinePreparedPlayback {
     let downloadId: String
     /// The leaf id: the episode, else the item itself.
     let mediaItemId: String
+    /// The record's series, as offline Next Up finds it. A manifest can lack one.
+    let seriesKey: String?
     let posterFileURL: URL?
 }
 
@@ -64,9 +66,17 @@ enum OfflinePlaybackBuilder {
                                      audioLanguage: String? = nil) async throws -> OfflinePreparedPlayback {
         let manager = DownloadManager.shared
         guard let record = manager.record(withId: downloadId), record.isPlayableOffline else { throw LoadError.recordMissing }
-        guard let manifest = await manager.readManifest(for: record) else { throw LoadError.manifestMissing }
+        // When a file isn't found, the scan decides whether the video is gone or
+        // only out of reach.
+        guard let manifest = await manager.readManifest(for: record) else {
+            manager.refreshStorageUsage()
+            throw LoadError.manifestMissing
+        }
         guard let mediaURL = manager.mediaFileURL(for: record),
-              FileManager.default.fileExists(atPath: mediaURL.path) else { throw LoadError.mediaMissing }
+              FileManager.default.fileExists(atPath: mediaURL.path) else {
+            manager.refreshStorageUsage()
+            throw LoadError.mediaMissing
+        }
         let leafId = record.leafMediaItemId
 
         let position = startPosition(
@@ -143,7 +153,7 @@ enum OfflinePlaybackBuilder {
         return OfflinePreparedPlayback(
             prepared: PreparedPlayback(watchDetail: detail, selectedVersion: version, session: session),
             acceptedAudioTrackIndex: acceptedAudioTrackIndex, downloadId: record.id, mediaItemId: leafId,
-            posterFileURL: posterFileURL
+            seriesKey: OfflineNextUp.seriesKey(record), posterFileURL: posterFileURL
         )
     }
 

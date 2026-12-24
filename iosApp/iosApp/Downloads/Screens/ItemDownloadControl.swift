@@ -1,14 +1,12 @@
 #if os(iOS)
 import SwiftUI
 
-/// The download button on a movie page (and on an episode page without a
-/// series). It shows the download's state live, and every download starts
-/// from the options sheet.
+/// The download button in the top chrome of a movie page (and of an episode
+/// page without a series), opposite the close or back control and on the
+/// same glass. It shows the download's state live, and every download starts
+/// from the options sheet. A circle, except while a transfer has a
+/// percentage to show, when it widens into a capsule where there's room.
 struct DownloadActionButton: View {
-    enum Style {
-        case labeled
-    }
-
     private let contentId: String
     private let isEpisode: Bool
     private let seriesId: String?
@@ -19,11 +17,9 @@ struct DownloadActionButton: View {
     private let versions: [FileVersion]
     private let selectedVersionFileId: Int?
     private let lastVersionFileId: Int?
-    private let style: Style
     @Binding private var showOptions: Bool
 
-    @Environment(\.phoneDetailActionsShareRow) private var sharesActionRow
-    @Environment(\.phoneDetailUsesTVStyle) private var usesTVStyle
+    @Environment(\.mobileChromeControl) private var chrome
     @State private var showsUnavailable = false
     @State private var showsCancelConfirmation = false
     @State private var caption: String?
@@ -34,8 +30,7 @@ struct DownloadActionButton: View {
         detail: ItemDetail,
         versions: [FileVersion],
         selectedVersionFileId: Int?,
-        showOptions: Binding<Bool>,
-        style: Style = .labeled
+        showOptions: Binding<Bool>
     ) {
         contentId = detail.contentId
         isEpisode = detail.type == "episode"
@@ -51,19 +46,23 @@ struct DownloadActionButton: View {
         self.versions = versions
         self.selectedVersionFileId = selectedVersionFileId
         lastVersionFileId = detail.userData?.resumeFileId
-        self.style = style
         _showOptions = showOptions
     }
 
     private var manager: DownloadManager { .shared }
 
-    private var metrics: PhoneLabeledActionMetrics {
-        PhoneLabeledActionMetrics(sharesRow: sharesActionRow, tvStyle: usesTVStyle)
+    /// The glyphs match the close or back control's weight.
+    private static let glyphSize: CGFloat = 17
+
+    /// Messages show under the button, towards the middle of the screen.
+    private var captionAlignment: Alignment {
+        chrome?.edge == .leading ? .bottomLeading : .bottomTrailing
     }
 
     var body: some View {
         control
-            .overlay(alignment: .top) { startCaption }
+            .animation(.snappy(duration: 0.3), value: showsPercentage)
+            .overlay(alignment: captionAlignment) { startCaption }
             .sensoryFeedback(.success, trigger: startedCount)
             .sensoryFeedback(.error, trigger: failedCount)
             .modifier(DownloadScreens.UnavailableAlert(isPresented: $showsUnavailable))
@@ -98,32 +97,37 @@ struct DownloadActionButton: View {
         record == nil && manager.downloadsOffForAccount
     }
 
+    /// True while the button is a capsule: a transfer that's running or
+    /// paused, anywhere but the Duo's side strip.
+    private var showsPercentage: Bool {
+        guard chrome?.widens != false, !isRegistering, let record else { return false }
+        return record.localStatus == .downloading || record.localStatus == .paused
+    }
+
     // MARK: Control
 
     @ViewBuilder
     private var control: some View {
         if isRegistering {
-            labelled(glyph: spinner, active: true, caption: String(localized: "Preparing"), captionColour: .white.opacity(0.6))
+            MobileChromeControlFace { spinner }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Registering download")
         } else if isOffForAccount {
             Button {
                 showsUnavailable = true
             } label: {
-                labelled(glyph: DownloadScreens.CrossedOutGlyph(size: metrics.iconSize), active: false,
-                         caption: String(localized: "Unavailable"), captionColour: .white.opacity(0.6))
+                MobileChromeControlFace { DownloadScreens.CrossedOutGlyph(size: Self.glyphSize) }
             }
-            .buttonStyle(.plain)
+            .plainOrDuoPressButtonStyle()
             .accessibilityLabel("Download unavailable")
             .accessibilityHint("Downloads aren't enabled for this account")
         } else if let record {
             recordControl(record)
         } else {
             Button(action: downloadTapped) {
-                labelled(glyph: symbol("arrow.down.to.line", colour: .white), active: false,
-                         caption: String(localized: "Download"), captionColour: .white.opacity(0.6))
+                MobileChromeControlFace { symbol("arrow.down.to.line", colour: .white) }
             }
-            .buttonStyle(.plain)
+            .plainOrDuoPressButtonStyle()
             .contextMenu {
                 Button("Download Options…", systemImage: "slider.horizontal.3") { showOptions = true }
             }
@@ -144,9 +148,7 @@ struct DownloadActionButton: View {
                 }
                 cancelItem
             } label: {
-                labelled(glyph: ring(fraction: record.progressFraction, paused: paused), active: true,
-                         caption: paused ? String(localized: "Paused") : String(localized: "Downloading"),
-                         captionColour: .white.opacity(0.85))
+                MobileChromeControlFace { progress(fraction: record.progressFraction, paused: paused) }
             }
             .accessibilityLabel(paused ? Text("Download paused") : Text("Downloading"))
             .accessibilityValue(Text(verbatim: String(localized: "\(Self.percent(record.progressFraction)) percent")))
@@ -154,8 +156,7 @@ struct DownloadActionButton: View {
             Menu {
                 cancelItem
             } label: {
-                labelled(glyph: spinner, active: true,
-                         caption: String(localized: "Preparing"), captionColour: .white.opacity(0.85))
+                MobileChromeControlFace { spinner }
             }
             .accessibilityLabel("Preparing download")
         case .completed, .revoked:
@@ -165,14 +166,13 @@ struct DownloadActionButton: View {
                     manager.remove(recordId: record.id)
                 }
             } label: {
-                labelled(
-                    glyph: revoked
-                        ? symbol("checkmark.circle", colour: .yellow)
-                        : symbol("checkmark.circle.fill", colour: .green),
-                    active: true,
-                    caption: String(localized: "Downloaded"),
-                    captionColour: .green.opacity(0.9)
-                )
+                MobileChromeControlFace {
+                    if revoked {
+                        symbol("checkmark.circle", colour: .yellow)
+                    } else {
+                        symbol("checkmark.circle.fill", colour: .green)
+                    }
+                }
             }
             .accessibilityLabel(revoked ? Text("Downloaded (re-download no longer allowed)") : Text("Downloaded"))
         case .failed:
@@ -182,8 +182,7 @@ struct DownloadActionButton: View {
                     manager.remove(recordId: record.id)
                 }
             } label: {
-                labelled(glyph: symbol("exclamationmark.triangle", colour: .orange), active: true,
-                         caption: String(localized: "Failed"), captionColour: .orange.opacity(0.9))
+                MobileChromeControlFace { symbol("exclamationmark.triangle", colour: .orange) }
             }
             .accessibilityLabel("Download failed")
         }
@@ -204,29 +203,9 @@ struct DownloadActionButton: View {
 
     // MARK: Drawing
 
-    /// The glyph in its circle, with the caption under it when the layout
-    /// shows captions.
-    private func labelled<Glyph: View>(glyph: Glyph, active: Bool, caption: String, captionColour: Color) -> some View {
-        VStack(spacing: 6) {
-            ZStack {
-                MobileActionCircleSurface(isActive: active)
-                glyph
-            }
-            .frame(width: metrics.circle, height: metrics.circle)
-            if metrics.showsCaption {
-                Text(verbatim: caption)
-                    .foregroundStyle(captionColour)
-                    .mobileActionCaption(sharesRow: sharesActionRow)
-            }
-        }
-        .frame(width: metrics.slotWidth)
-        .frame(minWidth: metrics.slotWidth == nil ? metrics.circle : nil, minHeight: metrics.minHeight)
-        .contentShape(Rectangle())
-    }
-
     private func symbol(_ name: String, colour: Color) -> some View {
         Image(systemName: name)
-            .font(.system(size: metrics.iconSize, weight: .regular))
+            .font(.system(size: Self.glyphSize, weight: .semibold))
             .foregroundStyle(colour)
             .contentTransition(.symbolEffect(.replace.magic(fallback: .replace)))
     }
@@ -240,32 +219,46 @@ struct DownloadActionButton: View {
         }
     }
 
-    private func ring(fraction: Double, paused: Bool) -> some View {
-        ZStack {
+    /// A transfer's ring, with its percentage beside it in the capsule. A
+    /// paused one is dimmer, with a pause mark in its ring. The text keeps
+    /// the width of three digits, so the capsule holds still as it counts.
+    /// In the Duo's side strip the ring stands alone in the circle.
+    private func progress(fraction: Double, paused: Bool) -> some View {
+        let showsPercentage = showsPercentage
+        let ring: CGFloat = showsPercentage ? 18 : 22
+        return HStack(spacing: 6) {
             ZStack {
                 Circle()
-                    .stroke(Color.white.opacity(0.22), lineWidth: 2)
+                    .stroke(Color.white.opacity(0.22), lineWidth: 2.5)
                 Circle()
                     .trim(from: 0, to: min(max(fraction, 0.02), 1))
                     .stroke(paused ? Color.white.opacity(0.55) : Color.white,
-                            style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                            style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
                     .rotationEffect(.degrees(-90))
                 if paused {
-                    Image(systemName: "play.fill")
-                        .font(.system(size: 8, weight: .bold))
-                        .foregroundStyle(Color.white)
-                } else {
-                    Text("\(Self.percent(fraction))")
-                        .font(.system(size: 8, weight: .bold, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundStyle(Color.white)
+                    Image(systemName: "pause.fill")
+                        .font(.system(size: 7, weight: .bold))
+                        .foregroundStyle(Color.white.opacity(0.8))
                 }
             }
-            .frame(width: 21, height: 21)
-            if !paused {
-                DownloadScreens.ActivityArc(diameter: 27, lineWidth: 2)
+            .frame(width: ring, height: ring)
+            if showsPercentage {
+                Text(verbatim: Self.percentText(1))
+                    .hidden()
+                    .overlay(alignment: .trailing) {
+                        Text(verbatim: Self.percentText(fraction))
+                            .contentTransition(.numericText(value: fraction))
+                    }
+                    .font(.system(size: 15, weight: .semibold))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .fixedSize()
+                    .foregroundStyle(Color.white.opacity(paused ? 0.6 : 1))
             }
         }
+        .padding(.leading, showsPercentage ? 11 : 0)
+        .padding(.trailing, showsPercentage ? 13 : 0)
+        .animation(.snappy(duration: 0.3), value: Self.percent(fraction))
     }
 
     @ViewBuilder
@@ -278,14 +271,19 @@ struct DownloadActionButton: View {
                 .padding(.vertical, 6)
                 .background(.ultraThinMaterial, in: Capsule())
                 .fixedSize()
-                .offset(y: -36)
-                .transition(.opacity.combined(with: .move(edge: .bottom)))
+                .offset(y: 36)
+                .transition(.opacity.combined(with: .move(edge: .top)))
                 .allowsHitTesting(false)
         }
     }
 
     private static func percent(_ fraction: Double) -> Int {
         Int((min(max(fraction, 0), 1) * 100).rounded())
+    }
+
+    /// "42%", written the way the user's region writes a percentage.
+    private static func percentText(_ fraction: Double) -> String {
+        (Double(percent(fraction)) / 100).formatted(.percent.precision(.fractionLength(0)))
     }
 
     // MARK: Actions

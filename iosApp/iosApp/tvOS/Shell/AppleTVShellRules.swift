@@ -22,6 +22,25 @@ func tvVisibleRootsFocusRearm(
     return selectedRootWasRemoved ? .content : .none
 }
 
+/// Whether a Home with nothing to show is settled that way, so the top bar
+/// may take focus. Until then rows are still on their way, and a normal
+/// launch must land on Home's content.
+func tvEmptyHomeIsSettled(hasAnswer: Bool, isLoading: Bool, hasError: Bool, awaitsSavedRows: Bool) -> Bool {
+    hasAnswer && !isLoading && !hasError && !awaitsSavedRows
+}
+
+/// Whether a failed Home refresh still answers what Home shows: the rows it
+/// already has stay. A cancelled one says nothing about the server.
+func tvHomeFailureIsAnswer(_ error: Error, keepsRows: Bool, taskIsCancelled: Bool) -> Bool {
+    keepsRows && !taskIsCancelled && !(error is CancellationError)
+}
+
+/// Whether a shown saved library row still waits for its first results. A row
+/// that came back empty, or failed and has a message, isn't waiting.
+func tvHomeAwaitsSavedRows(shown: [String], withResults: Set<String>, withMessages: Set<String>) -> Bool {
+    shown.contains { !withResults.contains($0) && !withMessages.contains($0) }
+}
+
 /// A tab bar edit is allowed when editing is, unless it changes the family
 /// menu while this device overrides it.
 func tvCustomizationMutationIsEnabled(

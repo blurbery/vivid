@@ -52,6 +52,9 @@ enum MediaServerProvider { case silo, emby, jellyfin; static func forServerID(_ 
     struct DeviceSignIn { let id = "session"; let userCode = "CODE"; let verificationURL = URL(string: "https://tracker.example/pin")!; let interval: TimeInterval = 1; let expiresAt = Date() }
     enum PollResult { case pending, slowDown, connected, expired, declined }
     var failRefresh = false
+    /// Keeps the next check waiting, then fails it once released.
+    var holdsRefresh = false
+    var isHoldingRefresh = false
     static func activeContext() async -> (scope: String, auth: CapturedOrdinaryRequestAuth)? {
         guard let account = VividCloudPreferences.matchingActiveAccount, let profile = account.profile?.id,
               let auth = await TokenStore.shared.captureOrdinaryRequestAuth(), auth.profileId == profile else { return nil }
@@ -61,6 +64,11 @@ enum MediaServerProvider { case silo, emby, jellyfin; static func forServerID(_ 
     func isConnected(_ tracker: ServerTracker, scope: String?) -> Bool { connected.contains(tracker) }
     func status(_ tracker: ServerTracker, scope: String?) -> String { "Your server syncs this for the profile." }
     func refresh(scope: String, auth: CapturedOrdinaryRequestAuth, force: Bool = false) async throws {
+        if holdsRefresh {
+            isHoldingRefresh = true
+            while holdsRefresh { try? await Task.sleep(for: .milliseconds(5)) }
+            throw ServerTrackerFailure.unavailable
+        }
         if failRefresh { throw ServerTrackerFailure.unavailable }
     }
     func connect(_ tracker: ServerTracker, apiKey: String, scope: String, auth: CapturedOrdinaryRequestAuth) async throws { connected.insert(tracker) }
@@ -141,14 +149,19 @@ enum CacheKey { static let watchlist = "watchlist" }
     var hidden: Set<String> = []
     /// Watchlist writes, as "PUT id" or "DELETE id".
     var writes: [String] = []
+    /// How many pages of the watchlist and of each title search were read.
+    var pagesRead: [String: Int] = [:]
 
     func requestData(method: String, path: String, query: [String: String] = [:],
                      requestIdentity: HTTPRequestIdentity) async throws -> Response {
         let encoder = JSONEncoder()
         encoder.keyEncodingStrategy = .convertToSnakeCase
         func page(_ ids: [String]) throws -> Response {
-            Response(data: try encoder.encode(CatalogResponse(items: ids.map { BrowseItem(contentId: $0) },
-                                                              hasMore: false, total: ids.count, snapshot: "snapshot")))
+            pagesRead[query["q"] ?? path, default: 0] += 1
+            let offset = Int(query["offset"] ?? "") ?? 0
+            let part = ids.dropFirst(offset).prefix(Int(query["limit"] ?? "") ?? ids.count)
+            return Response(data: try encoder.encode(CatalogResponse(items: part.map { BrowseItem(contentId: $0) },
+                                                                     hasMore: offset + part.count < ids.count, total: ids.count, snapshot: "snapshot")))
         }
         if method == "GET" && path == "/api/v1/watchlist" { return try page(watchlist.filter { !hidden.contains($0) }) }
         if method == "GET" && path == "/api/v1/catalog" {
@@ -568,6 +581,7 @@ final class FakeSimklProtocol: URLProtocol, @unchecked Sendable {
     var isConnected: Bool { get }
     var isSyncing: Bool { get }
     var signInMessage: String? { get }
+    var localStatus: String { get }
     func reload()
     func run() async
     func beginSignIn()
@@ -801,6 +815,53 @@ final class FakeSimklProtocol: URLProtocol, @unchecked Sendable {
     }
 }
 
+/// A title search stops once it has more results than the hundred a match can
+/// be chosen from. One with a hundred is still searched in full, and so is a
+/// watchlist of any length.
+@MainActor struct SearchLimitCheck {
+    let checkpointKey: String
+    let open: () -> any TrackerStore
+    /// Puts Title 5, Title 6 and Title 7 (films) and the numbered series on the
+    /// tracker's list, and nothing else.
+    let list: (_ series: ClosedRange<Int>) -> Void
+
+    func run() async {
+        print("\nTitles that match many others on the server")
+        let server = HTTPClient.shared
+        let series = 11...160
+        server.items = [:]
+        // The right film is the last result each time.
+        for (number, results) in [(5, 1050), (6, 100), (7, 101)] {
+            for index in 1...results {
+                let id = String(format: "f%d-%04d", number, index)
+                server.items[id] = ItemDetail(contentId: id, type: "movie", title: "Title \(number)",
+                                              tmdbId: index == results ? String(1000 + number) : nil, userData: UserData(played: false))
+            }
+        }
+        for number in series {
+            server.items["s-\(number)"] = ItemDetail(contentId: "s-\(number)", type: "series", title: "Title \(number)",
+                                                     tmdbId: String(1000 + number), userData: UserData(played: false))
+        }
+        server.watchlist = series.map { "s-\($0)" }
+        server.writes = []
+        server.pagesRead = [:]
+        UserDefaults.standard.removeObject(forKey: checkpointKey)
+        list(series)
+        await open().sync(force: true)
+        let read = server.pagesRead
+        check(read["Title 5"] == 2, "a film with 1,050 results is given up after 2 pages, not 11 (\(read["Title 5"] ?? 0))")
+        check(read["Title 7"] == 2, "one with 101 needs both of its pages (\(read["Title 7"] ?? 0))")
+        check(read["Title 6"] == 1 && server.writes == ["PUT f6-0100"], "one with 100 is still matched, and only that one (\(server.writes))")
+        let saved = UserDefaults.standard.data(forKey: checkpointKey)
+            .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+        let baseline = saved["watchlist"] as? [String: Any] ?? [:]
+        check(Set(baseline.keys) == Set(server.watchlist) && baseline.count == 151, "a watchlist of 150 is read to its end (\(baseline.count))")
+        check(read["/api/v1/watchlist"] == 4, "twice, with the read-back after the new film (\(read["/api/v1/watchlist"] ?? 0) pages)")
+        check((saved["unmatched"] as? [String: Any])?.count == 2, "the two others wait a day for another search")
+        UserDefaults.standard.removeObject(forKey: checkpointKey)
+    }
+}
+
 /// The viewer switches profile while the last answer a sync needs is still on
 /// its way. That answer is about the first profile, so it changes nothing for
 /// the second one, and both keep every watch that waits.
@@ -813,7 +874,7 @@ final class FakeSimklProtocol: URLProtocol, @unchecked Sendable {
     let connect: (_ scope: String) -> Void
     /// How many watches and watchlist changes the service has received.
     let received: () -> Int
-    /// Removes the first profile's saved library or watchlist.
+    /// Removes both profiles' saved library or watchlist.
     let clearCache: () -> Void
 
     private func checkpoint(attempts: Int) -> [String: Any] {
@@ -896,6 +957,51 @@ final class FakeSimklProtocol: URLProtocol, @unchecked Sendable {
         server.heldItem = "t-2"
         await during("the last watchlist title is looked up", waiting: ["t-1"], watchlist: ["t-1", "t-2"],
                      isHeld: { server.isHoldingItem }, release: { server.heldItem = nil })
+        await lateServerFailure()
+    }
+
+    /// The first profile's Silo server fails to say whether it syncs the
+    /// tracker, but only after the switch.
+    private func lateServerFailure() async {
+        print("\nAnother profile takes over while the server is asked about \(name)")
+        let trackers = SiloServerTrackers.shared
+        let otherKey = checkpointKey + "-other"
+        clearCache()
+        connect(VividCloudPreferences.testScope)
+        connect(VividCloudPreferences.testScope + "-other")
+        for key in [checkpointKey, otherKey] {
+            var state = checkpoint(attempts: 0)
+            state["pendingCompletions"] = (state["pendingCompletions"] as! [String: Any]).filter { $0.key == "t-1" }
+            save(state, key)
+        }
+        let store = open()
+        trackers.isHoldingRefresh = false
+        trackers.holdsRefresh = true
+        let sync = Task { await store.sync(force: true) }
+        check(await waitUntil(20) { trackers.isHoldingRefresh }, "the answer is on its way")
+        become("other")
+        store.reload()
+        let status = store.localStatus
+        trackers.holdsRefresh = false
+        await sync.value
+        check(store.localStatus == status, "the other profile's status stays (\(store.localStatus))")
+        let before = received()
+        await store.sync(force: false)
+        check(received() > before, "and its own check, already due, isn't put off")
+
+        // The profile that asked, still in use, does wait after a failure.
+        become("profile")
+        store.reload()
+        trackers.failRefresh = true
+        await store.sync(force: true)
+        trackers.failRefresh = false
+        check(store.localStatus != status, "a failure for the profile in use still shows (\(store.localStatus))")
+        let waiting = received()
+        await store.sync(force: false)
+        check(received() == waiting, "and its next check waits")
+        SharedKeychain.values = [:]
+        UserDefaults.standard.removeObject(forKey: checkpointKey)
+        UserDefaults.standard.removeObject(forKey: otherKey)
     }
 }
 
@@ -940,18 +1046,21 @@ extension SimklSyncStore: TrackerStore {}
     static let scope = VividCloudPreferences.testScope
     static let checkpointKey = "vivid.simkl.state.v1." + scope
     static let tokenKey = "vivid.simkl.tokens.v1." + scope
-    static var cacheFile: URL? {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
-            .appendingPathComponent("Simkl", isDirectory: true).appendingPathComponent("library-v1-\(scope).json")
+    /// The first profile's and the other one's.
+    static var cacheFiles: [URL] {
+        guard let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return [] }
+        return [scope, scope + "-other"].map {
+            caches.appendingPathComponent("Simkl", isDirectory: true).appendingPathComponent("library-v1-\($0).json")
+        }
     }
+    static func removeCacheFiles() { for file in cacheFiles { try? FileManager.default.removeItem(at: file) } }
 
     @MainActor static func main() async {
         do { try await CommandLine.arguments.contains("ended") ? ended() : run() } catch { check(false, "the simulation stopped: \(error)") }
         UserDefaults.standard.removeObject(forKey: checkpointKey)
         UserDefaults.standard.removePersistentDomain(forName: ProcessInfo.processInfo.processName)
-        if let cacheFile {
-            try? FileManager.default.removeItem(at: cacheFile)
-            let folder = cacheFile.deletingLastPathComponent()
+        removeCacheFiles()
+        if let folder = cacheFiles.first?.deletingLastPathComponent() {
             if (try? FileManager.default.contentsOfDirectory(atPath: folder.path))?.isEmpty == true {
                 try? FileManager.default.removeItem(at: folder)
             }
@@ -1031,13 +1140,26 @@ extension SimklSyncStore: TrackerStore {}
                 check(SimklSyncStore.writeTokens(tokens, key: "vivid.simkl.tokens.v1." + scope, SharedKeychain(audience: .currentUser)), "signed in")
             },
             received: { fake.lock.withLock { fake.plays.count + fake.watches.count + fake.planAdds.count + fake.removals.count } },
-            clearCache: { if let cacheFile { try? FileManager.default.removeItem(at: cacheFile) } })
+            clearCache: { removeCacheFiles() })
         fake.lock.withLock { fake.library = [:] }
         await profiles.run()
         fake.lock.withLock { fake.library = [:]; fake.holdsLookup = true }
         await profiles.during("Simkl looks up the last watchlist title, and fails", waiting: ["t-1"], watchlist: ["t-1"],
                               isHeld: { fake.lock.withLock { fake.isHoldingLookup } },
                               release: { fake.lock.withLock { fake.holdsLookup = false } })
+
+        profiles.connect(scope)
+        profiles.clearCache()
+        await SearchLimitCheck(checkpointKey: checkpointKey, open: { SimklSyncStore(client: client) }, list: { series in
+            fake.lock.withLock {
+                fake.library = [:]
+                for number in series {
+                    let ids: [String: Any] = ["simkl": 1000 + number, "tmdb": String(1000 + number)]
+                    fake.titles[1000 + number] = .init(simkl: 1000 + number, type: "shows", ids: ids, listed: ids, name: "Title \(number)", animeType: nil)
+                }
+                for number in [5, 6, 7] + Array(series) { fake.put(1000 + number, "plantowatch") }
+            }
+        }).run()
 
         let problems = fake.lock.withLock { fake.problems }
         check(problems.isEmpty, "nothing Simkl asks apps not to do: \(problems.joined(separator: "; "))")
@@ -1331,7 +1453,7 @@ extension SimklSyncStore: TrackerStore {}
                                              name: "Title \(number - 1000)", animeType: number > 1032 ? "tv" : nil)
             }
         }
-        func clearCache() { if let cacheFile { try? FileManager.default.removeItem(at: cacheFile) } }
+        func clearCache() { removeCacheFiles() }
         func pass() async throws { store = try relaunch(fresh); await store.sync() }
         /// Both lists hold all forty, and a sync has confirmed it.
         func matched() async throws {

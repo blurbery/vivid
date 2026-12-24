@@ -163,10 +163,14 @@ extension TraktSyncStore: TrackerStore {}
 @main @MainActor struct TraktSimulation {
     static let scope = VividCloudPreferences.testScope
     static let checkpointKey = "vivid.trakt.state.v1." + scope
-    static var cacheFile: URL? {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
-            .appendingPathComponent("Trakt", isDirectory: true).appendingPathComponent("watchlist-v1-\(scope).json")
+    /// The first profile's and the other one's.
+    static var cacheFiles: [URL] {
+        guard let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return [] }
+        return [scope, scope + "-other"].map {
+            caches.appendingPathComponent("Trakt", isDirectory: true).appendingPathComponent("watchlist-v1-\($0).json")
+        }
     }
+    static func removeCacheFiles() { for file in cacheFiles { try? FileManager.default.removeItem(at: file) } }
 
     static func main() async {
         do {
@@ -175,9 +179,8 @@ extension TraktSyncStore: TrackerStore {}
         } catch { check(false, "the simulation stopped: \(error)") }
         UserDefaults.standard.removeObject(forKey: checkpointKey)
         UserDefaults.standard.removePersistentDomain(forName: "vivid-trakt-simulation")
-        if let cacheFile {
-            try? FileManager.default.removeItem(at: cacheFile)
-            let folder = cacheFile.deletingLastPathComponent()
+        removeCacheFiles()
+        if let folder = cacheFiles.first?.deletingLastPathComponent() {
             if (try? FileManager.default.contentsOfDirectory(atPath: folder.path))?.isEmpty == true {
                 try? FileManager.default.removeItem(at: folder)
             }
@@ -248,7 +251,7 @@ extension TraktSyncStore: TrackerStore {}
                 check(TraktTokenVault().write(tokens, scope: scope), "signed in")
             },
             received: { fake.lock.withLock { fake.plays.count + fake.changes } },
-            clearCache: { if let cacheFile { try? FileManager.default.removeItem(at: cacheFile) } })
+            clearCache: { removeCacheFiles() })
         await profiles.run()
         // Taken off Trakt, so its seasons say whether that's because it was started.
         let server = HTTPClient.shared
@@ -258,6 +261,11 @@ extension TraktSyncStore: TrackerStore {}
         await profiles.during("a series' seasons are read", waiting: ["t-1"],
                               baseline: ["s-1": try JSONSerialization.jsonObject(with: JSONEncoder().encode(series))],
                               watchlist: ["s-1", "t-1"], isHeld: { server.isHoldingItem }, release: { server.heldSeasons = nil })
+
+        profiles.connect(scope)
+        profiles.clearCache()
+        await SearchLimitCheck(checkpointKey: checkpointKey, open: { TraktSyncStore(client: client) },
+                               list: { series in fake.set([5, 6, 7] + Array(series)) }).run()
     }
 
     static func run() async throws {
@@ -276,7 +284,7 @@ extension TraktSyncStore: TrackerStore {}
         func state() throws -> TraktSyncStore.Checkpoint {
             try JSONDecoder().decode(TraktSyncStore.Checkpoint.self, from: UserDefaults.standard.data(forKey: checkpointKey)!)
         }
-        func clearCache() { if let cacheFile { try? FileManager.default.removeItem(at: cacheFile) } }
+        func clearCache() { removeCacheFiles() }
         /// A check just after Vivid is opened again, with the next one due.
         func reopened() throws -> TraktSyncStore {
             var saved = try state()

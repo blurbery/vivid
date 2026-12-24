@@ -35,6 +35,7 @@ import CryptoKit
 import Foundation
 enum KeychainAudience: Hashable { case currentUser, userIndependent }
 enum ReadError: Error { case unavailable }
+enum FreshInstallLocalData { static let settingsAreReadable = true }
 @MainActor final class Storage {
     var user = "a"
     var items: [String: String] = [:]

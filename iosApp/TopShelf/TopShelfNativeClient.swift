@@ -43,8 +43,9 @@ struct TopShelfNativeClient {
             nextUpQuery = ["LegacyNextUp": "true"]
         case .jellyfin:
             // Older Jellyfin servers only have the per-user route.
-            resumeRoute = ("/UserItems/Resume", [:], userResumePath)
-            nextUpQuery = ["EnableResumable": "false"]
+            // The totals aren't read, and counting Next Up's can be slow.
+            resumeRoute = ("/UserItems/Resume", ["EnableTotalRecordCount": "false"], userResumePath)
+            nextUpQuery = ["EnableResumable": "false", "EnableTotalRecordCount": "false"]
         }
         async let resume = entries(resumeRoute.path, query: resumeRoute.query, fallback: resumeRoute.fallback)
         async let next = entries("/Shows/NextUp", query: nextUpQuery)

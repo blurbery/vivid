@@ -395,11 +395,7 @@ struct TVPlayerControls: View {
     private var sleepTimerChip: some View {
         VStack(alignment: .trailing, spacing: 10) {
             if viewModel.sleepTimer.isActive {
-                // End of Episode has no clock to show.
-                let remaining = viewModel.sleepTimer.stopsAtEndOfItem
-                    ? viewModel.sleepTimerLabel(.endOfEpisode)
-                    : PlayerTimeFormatter.formatCountdown(viewModel.sleepTimer.remainingSeconds)
-                Label(remaining, systemImage: "moon.zzz.fill")
+                Label(viewModel.sleepTimerChipText, systemImage: "moon.zzz.fill")
                     .font(.vividSmall.weight(.medium))
                     .foregroundStyle(.white.opacity(0.85))
                     .monospacedDigit()
@@ -474,10 +470,10 @@ struct TVPlayerControls: View {
             // circle's focus first invites the focus engine to repair it with
             // a hop of its own.
             onMoveToScrubber: { timelineFocused = true },
-            // The circles leave the focus graph during a time selection, which
-            // is modal, and while the timeline holds focus. With no native
-            // target, Up from the timeline goes through onMoveUpToShortcuts
-            // instead of the focus engine's nearest-button guess.
+            // The circles leave the focus graph during a time selection and
+            // while the timeline holds focus. With no native target, Up from
+            // the timeline goes through onMoveUpToShortcuts instead of the
+            // focus engine's nearest-button guess.
             allowsFocus: !isSelectingTime && !timelineHoldsFocus,
             focusedButton: $focusedShortcut
         )
@@ -522,10 +518,8 @@ struct TVPlayerControls: View {
                     pausedGlyph
                     clockLabel(clockTime(tick.date))
                     Spacer()
-                    if hasKnownLength {
-                        let finish = clockTime(finishDate(from: tick.date))
-                        let remaining = PlayerTimeFormatter.formatHMS(timeLeft)
-                        clockLabel(String(localized: "\(finish) · \(remaining) left", comment: "Finish time and time remaining, for example 9:41 PM · 1:02:03 left"))
+                    if let finishAndTimeLeft = viewModel.finishAndTimeLeft(at: tick.date) {
+                        clockLabel(finishAndTimeLeft)
                     }
                 }
             }
@@ -571,12 +565,6 @@ struct TVPlayerControls: View {
 
     private var timeLeft: Double {
         max(0, viewModel.duration - shownTime)
-    }
-
-    /// When the title will end at the current speed, counting from `now`.
-    private func finishDate(from now: Date) -> Date {
-        let playbackRate = max(viewModel.prismEffectivePlaybackSpeed, 0.1)
-        return now.addingTimeInterval(timeLeft / playbackRate)
     }
 
     private func clockTime(_ date: Date) -> String {

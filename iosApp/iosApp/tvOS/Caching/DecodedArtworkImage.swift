@@ -33,6 +33,8 @@ struct CachedAsyncImage: View {
     var cacheScope: String?
     var softening: Float?
     var isArtworkResident: Bool
+    /// For profile pictures only (``VividImageRequest/keepsLastCopy``).
+    var keepsLastCopy: Bool
 
     @Environment(\.displayScale) private var displayScale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -58,7 +60,8 @@ struct CachedAsyncImage: View {
         onImageLoaded: (() -> Void)? = nil,
         cacheScope: String? = nil,
         softening: Float? = nil,
-        isArtworkResident: Bool = true
+        isArtworkResident: Bool = true,
+        keepsLastCopy: Bool = false
     ) {
         self.url = url
         self.targetSize = targetSize
@@ -70,6 +73,7 @@ struct CachedAsyncImage: View {
         self.cacheScope = cacheScope
         self.softening = softening
         self.isArtworkResident = isArtworkResident
+        self.keepsLastCopy = keepsLastCopy
     }
 
     /// Everything that doesn't depend on the drawn size, worked out once
@@ -134,13 +138,15 @@ struct CachedAsyncImage: View {
         }
         let cardImage = softening == nil ? display?.warmed : nil
         let _ = savedCopyRevision
-        let drawn = display?.url.map {
-            PosterImageCache.displayRequest(
-                url: $0,
+        let drawn = display?.url.map { url in
+            var request = PosterImageCache.displayRequest(
+                url: url,
                 pixelSize: pixelSize,
                 cacheScope: source.scope,
                 softening: softening
             )
+            request.keepsLastCopy = keepsLastCopy
+            return request
         }
         // A wider copy saved on disk loads instead of the drawn width. The
         // drawn width waits for that check, once per artwork and width.

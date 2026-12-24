@@ -172,6 +172,8 @@ final class VividCloudAccountSync {
     private func synchronizeOnce(router: AppRouter?) async {
         // A Silo profile choice owns the live session; the commit syncs after it.
         guard store.pendingProfileChoice == nil else { return }
+        // The saved profiles look empty, and an import would save over them.
+        guard FreshInstallLocalData.settingsAreReadable else { return }
         do {
             bootstrapFailed = false
             let status = try await container.accountStatus()

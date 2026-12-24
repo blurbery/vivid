@@ -315,7 +315,8 @@ It doesn't import watched history or resume points.
 When [Silo manages the connection](../server-connections.md#trackers-a-silo-server-syncs-itself), it keeps the credentials and uses the viewing profile's sync settings.
 
 Fresh-install detection uses an app-container marker.
-A missing marker with no existing Vivid defaults clears the local Vivid Keychain audience before cloud restoration; an upgrade seeds the marker without clearing the current session.
+A missing marker clears the local Vivid Keychain audience before cloud restoration only when the settings and the settings file on disk both show no earlier install; an upgrade seeds the marker without clearing the current session.
+Settings that are on disk but don't load clear nothing and [stop launch with an alert](../server-connections.md).
 Account sync is best effort when iCloud is unavailable and must not block a working local account.
 
 ## Tracks, subtitles and previews
@@ -663,6 +664,15 @@ Silo's Stop Monitoring deletes the subscription on the server first and keeps th
 Emby and Jellyfin rules never reach a server; see [Series monitoring on Emby and Jellyfin](#series-monitoring-on-emby-and-jellyfin).
 A completed download the server still lists as pending is reported again on the next reconcile.
 
+The scan behind the Downloads page's storage total also checks that each finished download's video is still on the device.
+It runs when a profile's downloads are loaded, after a download finishes or is deleted, and when a download can't be played because its video or manifest isn't found.
+A download whose video is gone shows as Failed, so Retry fetches it again; its record, watch progress and other files stay, and nothing is fetched until the person asks.
+Retry also fetches its saved subtitle files that are gone with it, but not the ones still there.
+A video only counts as gone when the system says there is no such file while the profile's `store.json`, in the same folder, can be read, and a second look on the main actor agrees.
+Any other error, as before the device is first unlocked or in a folder that can't be opened, changes nothing.
+On an Emby account that uses sync conversion the server may have cleaned up the converted file, and then Retry can fail too; Retry With Options on the title's page asks for a new one.
+A missing manifest alone isn't covered: the download still shows as Downloaded, and playing it says to delete it and download it again.
+
 Downloads retain the configured server's HTTP or HTTPS scheme; an HTTPS configuration cannot be downgraded by the initial destination.
 Background transfers are managed by Apple's networking service, which follows redirects without calling the app's redirect delegate.
 Initial-origin checks therefore do not enforce redirect isolation.
@@ -683,10 +693,10 @@ Once a movie or episode reaches its first frame (or, for an audio-only load, sta
 Silo keeps no position under its minimum resume percentage (an admin setting, 5% by default) and still answers the request successfully, so a short re-watch of a finished title doesn't return to Continue Watching until it passes that point.
 Jellyfin applies its server resume settings: by default a position under 5% keeps no resume point and resets an existing one to the start, over 90% marks the title played, and a title shorter than five minutes is marked played instead of keeping a resume point.
 Emby applies its own per-library resume settings; its server is closed source, so Vivid hasn't checked exactly how they treat each position.
-Until a new item (or a Play from Beginning) reaches its first frame, the player's position is only the requested start, so nothing is saved: Silo receives position zero, which its server ignores, and Emby and Jellyfin keep the session alive with their playback Ping endpoint.
+Until a new item (or a Start Over) reaches its first frame, the player's position is only the requested start, so nothing is saved: Silo receives position zero, which its server ignores, and Emby and Jellyfin keep the session alive with their playback Ping endpoint.
 If that load fails or is closed, Jellyfin gets a stop with its `Failed` flag and no position, and Emby gets no stop at all (Vivid only clears any transcode).
 That keeps a load that never played from resetting a saved resume point.
-Recovery reloads, retries after an error, seeks that reload the stream and quality or track changes of an item that has already started keep reporting, because they reload at the real position, even after a Play from Beginning.
+Recovery reloads, retries after an error, seeks that reload the stream and quality or track changes of an item that has already started keep reporting, because they reload at the real position, even after a Start Over.
 Jellyfin’s replacement barrier orders progress before retiring an adopted session, while unused PlaybackInfo negotiations are discarded locally.
 
 Offline playback records partial progress the same way, from the first frame, and each server applies its own resume rules when the next download sync sends the position.
@@ -740,6 +750,7 @@ Resume progress stays inside the artwork button and moves with the native effect
 The pill's inset from the bottom edge is at least 3 points more than the bar's height on every platform, so they cannot overlap, and each card clips the row with its artwork so the bar's ends follow the rounded corners.
 
 Long-pressing a detail page's Play button offers Start Over when there's something to resume, using the existing restart action, and Shuffle on a series (see [Shuffle](README.md#shuffle)).
+On iPhone and iPad, Resume starts from the saved position without asking, and Start Over is also first in More on the pages that have it (see [App Design](../app-design.md)).
 Version selection is under the detail options menu, retaining Auto and individual files; on tvOS series pages this menu uses the three-dot More trigger.
 Audio and subtitle controls stay in the action row.
 Readout and selector layouts are described in [Apple TV detail pages](../apple-tv-browsing.md#detail-pages) and [mobile detail pages](../app-design.md#detail-pages-and-validation).
@@ -789,8 +800,11 @@ A server still marked unreachable just after it came back plays the copy; the re
 
 A copy started this way resumes from the position saved with the download, which includes offline viewings not sent yet.
 A Home card's position is used only when nothing is saved or the card's progress is newer.
+A title page's own Play, and its Play Downloaded, start from the page's position, unless an offline viewing whose position the server hasn't taken yet got at least as far.
+A viewing from before that copy was registered, or replaced by the server, doesn't count, and neither does one with only its watched mark left to send, or one that stopped in the last five seconds of this copy or past its end, as a longer cut's can.
+The page's position has no date, so while a position is waiting to sync, the further of the two is used: a title started again offline and left before that point still resumes at the page's position.
 Prism, device handoff, the playback queue, Choose for me and Stream from Server never move to a copy.
-`DownloadedCopyStartTests` covers these rules with stand-in state; no live server or device has been tested.
+`DownloadedCopyStartTests` and `DownloadResumePositionTests` cover these rules with stand-in state; no live server or device has been tested.
 
 ### Offline Next Up
 

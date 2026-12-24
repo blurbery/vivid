@@ -10,9 +10,12 @@ struct ProfileAvatarView: View {
     var backgroundColor: Color
     var textColor: Color
     var cacheScope: String?
+    /// Whether an expired link, or a server that can't be reached, still
+    /// shows the last copy of this picture. Off for a signed-out profile.
+    var keepsLastPicture: Bool
 
-    /// The URL of the last image that appeared.
-    @State private var shownURL: String?
+    /// The last picture that appeared, as `pictureID` names it.
+    @State private var shownPicture: String?
 
     init(
         avatar: String?,
@@ -21,7 +24,8 @@ struct ProfileAvatarView: View {
         size: CGFloat,
         backgroundColor: Color = .vividSurfaceVariant,
         textColor: Color = .vividOnSurface,
-        cacheScope: String? = nil
+        cacheScope: String? = nil,
+        keepsLastPicture: Bool = true
     ) {
         self.avatar = avatar
         self.imageUrl = imageUrl
@@ -30,6 +34,7 @@ struct ProfileAvatarView: View {
         self.backgroundColor = backgroundColor
         self.textColor = textColor
         self.cacheScope = cacheScope
+        self.keepsLastPicture = keepsLastPicture
     }
 
     private var trimmedAvatar: String {
@@ -60,13 +65,19 @@ struct ProfileAvatarView: View {
         return value
     }
 
+    /// A picture shown from its last copy goes, and the emoji or initial
+    /// comes back, when the profile signs out and may no longer use it.
+    private func pictureID(_ url: String) -> String {
+        keepsLastPicture ? url : url + "|signed-out"
+    }
+
     var body: some View {
         let url = resolvedImageURL
         ZStack {
             Circle()
                 .fill(backgroundColor)
                 .frame(width: size, height: size)
-            if url == nil || shownURL != url {
+            if url == nil || shownPicture != url.map(pictureID) {
                 fallback
             }
             if let url {
@@ -74,12 +85,13 @@ struct ProfileAvatarView: View {
                     url: url,
                     contentMode: .fill,
                     placeholderStyle: .clear,
-                    onImageLoaded: { shownURL = url },
-                    cacheScope: cacheScope
+                    onImageLoaded: { shownPicture = pictureID(url) },
+                    cacheScope: cacheScope,
+                    keepsLastCopy: keepsLastPicture
                 )
                 .frame(width: size, height: size)
                 .clipShape(Circle())
-                .id((cacheScope ?? VividCacheScope.artwork) + url)
+                .id((cacheScope ?? VividCacheScope.artwork) + pictureID(url))
             }
         }
         .frame(width: size, height: size)

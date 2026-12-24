@@ -69,6 +69,11 @@ After the end the count runs whether or not anything is playing.
 The fixed timer during credits or after the end stops even if a call begins and ends between ticks.
 Ending the hold or finding the next episode late cannot restart the postroll timer.
 The viewer can turn autoplay back on after the hold, choose Play Now or return with Keep Watching.
+When the next episode can't be started, Next Up says so and shows Try Again in Play Now's place, and Play/Pause on the Siri Remote does the same.
+Try Again starts that episode as the viewer's own pick, with no countdown before it.
+It plays from the episode's own saved place, except that a shuffled episode and a download already watched on this device start from the beginning, as they do with Play Now.
+If it fails again, the player shows Unable to Play with Retry, as for any title the viewer picked.
+A shuffle offers the episode after the failed one with Play Now instead, unless it was the last, and a queued title that fails goes to Retry with its place in the queue kept.
 Vivid prepares the next streamed episode in advance for normal series playback and Shuffle.
 Queued titles wait until Play Now or the end of the countdown so each can use its own edition and track choices.
 Vivid opens no stream and reports nothing as playing until the episode starts.
@@ -80,7 +85,7 @@ A gap goes straight on to the next downloaded episode (S01E01 then S01E03 when S
 A download whose video or manifest is missing is passed over for the one after it, and another download of the episode playing (from another library, say) never comes next.
 On the last downloaded episode there is no Next Up prompt, and the end shows "No next episode is available."
 Next Up looks again as it opens and again before Play Now, so a next download deleted mid-playback (from Downloads in Picture in Picture, or by series monitoring) is never started.
-A file that is there but can't be opened shows "Couldn't start the next episode", as a failed streamed autoplay does.
+A file that is there but can't be opened shows "Couldn't start the next episode" with Try Again, as a failed streamed autoplay does.
 The episode left saves its position, and its watched state once it has reached the completion point, to the offline queue that the next download sync sends.
 The next episode resumes from its own saved offline position (or starts from the beginning when it was already watched on this device, rather than in its credits), starts with the audio the usual rule picks from its own tracks, carries this viewing's audio language and subtitle choice as streaming does, and uses the intro, credits and recap markers saved with it.
 Offline Next Up has no backdrop, logo or On Deck, because those come from the server: the name shows as text over black.
@@ -128,7 +133,7 @@ It works with Silo, Emby and Jellyfin and leaves saved playlists unchanged.
 
 ## Shuffle
 
-Shuffle, on a series page's Play long-press menu and in its More menu (a button before Download on iPhone and the Duo), plays every episode of the regular seasons in a random order, each from its start.
+Shuffle, on a series page's Play long-press menu and in its More menu (its own button in the row under Play on iPhone and the Duo), plays every episode of the regular seasons in a random order, each from its start.
 Specials are left out, and so are episodes that are missing or haven't aired yet, even with a file.
 If any season fails to load, Shuffle doesn't start, rather than quietly leaving that season out.
 It always streams from the server: a download plays on in season order through Offline Next Up, not in the shuffled order.
@@ -145,10 +150,19 @@ The series' own Play target keeps to the series order, moving on only when the e
 ## iPhone and iPad controls
 
 Mobile playback retains Vivid’s controls, remaining time and pause indicator.
+The time on the right shows when the title finishes and how much is left, such as "10:42 PM · 1:02:03 left", with the wording and calculation Apple TV uses; tapping it switches to the full length and back.
+The finish time follows the playback speed (the group's during a [Prism](#prism) session) and the position being scrubbed to, moves with the clock while paused, and isn't shown until the length is known.
+Where the whole row doesn't fit, as on a narrow iPhone in portrait with the sleep timer and Prism chips both up, only the time left shows.
 While playing, controls dismiss after five seconds without interaction.
 Holding a control suspends dismissal and releasing it restarts the five seconds.
 A tap on the dimmed background hides the controls, except within 1.5 seconds of them appearing: then it restarts the five seconds, so a finger that just misses a centre button, or a quick second tap, doesn't hide them before play or pause can be reached.
 Back 10 seconds, play or pause and forward 10 seconds each take taps across an 80-point square around their 44-point circle, so the three targets meet and a tap between or just beside the circles still presses the nearest one instead of hiding the controls.
+The progress bar takes touches above and below its 20-point row as well: 10 points above it over the video, 12 above it in the half-folded iPhone Duo's deck, and 12 below it.
+That makes the area 42 points tall over the video, where the round buttons end 10 points above the row, and 44 in the deck.
+A touch on the row scrubs as soon as it lands.
+A touch in the added area scrubs once it has moved 10 points, more sideways than up or down; a tap there restarts the five seconds, so a finger that just misses a button beside the bar neither jumps to another part of the title nor hides the controls.
+If the system interrupts a scrub (an alert, a system gesture or the iPhone Duo folding), the preview closes and playback stays where it was.
+The time button below the bar is drawn over the added area and keeps its own taps.
 Paused playback keeps controls visible until the viewer dismisses them.
 Six separate round glass buttons open scrollable anchored Quality, Audio, Subtitles, Song, Chapters and More popovers.
 Song starts listening as it opens and shows the song Shazam finds, with Save to Shazam and Apple Music; see [Song identification](architecture.md#song-identification).
@@ -158,6 +172,9 @@ Chapters show names and start times; selection seeks and closes the popover, wit
 More opens a short list: Speed, Sleep Timer, Watch with Prism and Stats; see [Prism](#prism).
 Speed offers Apple TV's 0.75×, 1.0×, 1.25×, 1.5× and 2.0×, plus the saved speed when it is another value, and is saved like the other playback preferences; holding the video still plays at 2× until released and then returns to the chosen speed, except during a Prism session.
 On iPhone, a double-tap skip on the video and the start of that 2× hold each give a light haptic.
+The skip's badge adds up double taps on the same side while it's showing: +10s, +20s, +30s.
+It starts again at 10 once it has faded or the direction changes, and above 10 its symbol is the arrow without a number.
+A skip that moves the title by less than 2 seconds, because it's already at the start or the end, repeats the total instead of adding to it.
 Sleep Timer is described under [Sleep timer](#sleep-timer).
 Stats shows the live readings Apple TV's Stats tab does (source, media, buffer, network and engine) in one column, and stays open while the video plays.
 Choosing a speed or a sleep timer closes the popover.
@@ -170,7 +187,11 @@ Choosing a track still closes the popover; changing a setting doesn't, and the c
 The iPhone Duo's deck uses the same popover.
 With OpenSubtitles connected in Plugins, the subtitle picker also offers manual title/language search and temporary subtitle downloads.
 While a subtitle is on, the Subtitles popover starts with a Subtitle Delay stepper that moves it in 100 ms steps, up to 10 seconds either way, the same delay Apple TV's Subtitle delay sets.
-The delay is saved for the device and profile, and an OpenSubtitles file keeps its own remembered offset instead, as described in [OpenSubtitles](../plugins.md).
+The delay stays for the title you're watching and the next episodes of its series in the same viewing (autoplay, Play Now, Shuffle and the queue), then goes back to 0 for the next thing you open, even the same title again.
+Retry, a quality change, another version, AirPlay and a restart of the device's media services keep it.
+A queued title or a Prism group's title from another film or series starts at 0, and so does a film after its cinema intros.
+Vivid doesn't save the delay: a value saved by an earlier version stays on the device unread, and Reset Playback Settings on iPhone and iPad clears it.
+An OpenSubtitles file keeps its own remembered offset instead, as described in [OpenSubtitles](../plugins.md).
 On a Silo server with subtitle translation turned on, the Subtitles popover also has Translate Subtitles under Find on OpenSubtitles.
 It opens a sheet with the language (Translate to, which starts as the Subtitles language setting, or Vivid's language) and the text tracks that can be translated; tapping a track starts the translation and closes the sheet and the popover.
 The translated track appears as its own ticked row, named by its language, with "Translating… 42%" under the name until the server finishes, and a notice says that lines near where you're watching appear first.
@@ -199,7 +220,7 @@ If brightness changes externally, the next player adjustment uses that newer lev
 Volume adjusts the system output through Apple's native volume control and follows the physical volume buttons and Control Centre.
 Audio outputs without volume control disable the slider.
 System-volume changes require a physical device; Simulator cannot verify them.
-The existing hidden-controls gestures, transport buttons and timeline retain their behaviour.
+The existing hidden-controls gestures, transport buttons and timeline retain their behaviour, apart from the timeline's touch area and the skip badge's count described above.
 
 With VoiceOver on, the controls stay up once they're showing instead of hiding after five seconds, including when VoiceOver is turned on while they're up; the auto-hide starts again when it's turned off.
 While they're hidden, and while a title loads, the picture is one element named Player controls, and a double tap shows them.
@@ -269,6 +290,7 @@ If a request expires or the edition is unavailable, keep watching on the origina
 The devices need a connection to iCloud and the server, which must allow both streams during the switch.
 Downloads, local-only or secondary subtitles, Picture in Picture, AirPlay video, Prism sessions, time-limited Choose for me picks and queues do not transfer.
 After a successful transfer, Next Up uses the receiving device’s own queue.
+Subtitle Delay starts at 0 there.
 
 ## Cinema intros
 
@@ -283,7 +305,7 @@ Vivid doesn't know what kind of title it is until the item answers, so every suc
 A movie with intros plays them in the server's order, at most ten, and then starts as it was asked to, with the file, audio and subtitle picks from its detail page.
 No answer in time, an error or an empty list goes straight to the title.
 Nothing is asked, and no intros play, before a start at a given position (Continue Watching), a download, a shuffle, a Prism session, a title started while an AirPlay route is chosen, or a title reached through Next Up or On Deck inside the player.
-A movie with a saved resume point plays without intros unless Play from Beginning was chosen.
+A movie with a saved resume point plays without intros unless Start Over was chosen.
 
 While an intro plays, a badge sits bottom right where Skip Intro does, reading "Trailer 1 of 2" or "Pre-roll 2 of 2" (just "Trailer" or "Pre-roll" for a single intro) and "Up next:" with the movie's title.
 Skip moves to the next intro, or to the movie after the last one, and Skip All, shown while another intro follows, goes straight to the movie.
@@ -303,13 +325,20 @@ Cinema Intros hasn't been played against a live Emby or Jellyfin server with int
 
 ## Sleep timer
 
-The sleep timer is in More on iPhone and iPad and in the Video tab on Apple TV, with Off, 15, 30, 45 and 60 minutes, and End of Episode while an episode plays, streamed or downloaded.
+The sleep timer is in More on iPhone and iPad and in the Video tab on Apple TV, with Off, 15, 30, 45 and 60 minutes, and End of Episode, After 2 Episodes and After 3 Episodes while an episode plays, streamed or downloaded.
 A timed choice pauses playback when it runs out, stops a Next Up countdown that was about to start the next episode, and keeps a next episode that was still loading paused until Play is pressed; it keeps counting across episodes and while paused.
 End of Episode lets the episode play to its end and then stops there, and credits that would have opened Next Up play through; credits that Auto-Skip Credits skips are still skipped, as that setting is left alone: Next Up shows with no countdown, and Play Now still starts the next episode.
 It turns itself off when the episode ends, or when Play Now moves on before that, so it never carries over to the next episode.
+After 2 Episodes and After 3 Episodes count the episode playing as the first.
+Each episode counts once, when it plays to its end or when Play Now, autoplay or a pick from the queue moves on from it.
+Reloading an episode or changing its quality doesn't count, and neither does a next episode that failed to start.
+Until the last episode, Next Up counts down and plays on as usual; the last one stops exactly as End of Episode does.
+A movie played from the queue isn't counted and doesn't stop the timer, which waits for the next episode.
+Choosing an episode count again, or another one, starts over from the episode playing.
+In a Prism group, the group moving to another title also counts as finishing an episode, except on the last one, where the group's move leaves the timer on as it does End of Episode.
 Auto-play next itself is left as the viewer set it.
 A hold on playback after a call or lost headphones doesn't change the timer, and the timer never ends a hold.
-While a timer runs, a moon chip shows the time left, "End of Episode" or "End of Movie" in the time row on iPhone and iPad and at the top right of the transport on Apple TV.
+While a timer runs, a moon chip shows the time left, "End of Episode", "End of Movie" or the episodes left, such as "2 episodes left", in the time row on iPhone and iPad and at the top right of the transport on Apple TV.
 The timer lasts until the player closes, carrying on while Picture in Picture plays after the player has closed for it, and is never saved.
 When a movie has a queued successor, End of Movie stops autoplay at the end of the film.
 Without another queued title, a movie stops on its own.
@@ -422,7 +451,7 @@ While a session runs the group's speed applies without replacing the viewer's sa
 When the session ends, Vivid restores the speed from handoff if present, otherwise the saved speed.
 During the session, choosing a speed then changes the group's speed and not the saved one, and the hold for 2× on iPhone and iPad is off.
 When the group moves to another episode, the session's SharePlay activity moves with it, so someone who joins after that is offered the episode the group is on.
-When the Sleep Timer stops playback, timed or at the end of the episode, this device leaves the session, so the group's next action or episode can't start it playing again; everyone else watches on.
+When the Sleep Timer stops playback, timed or at the end of an episode, this device leaves the session, so the group's next action or episode can't start it playing again; everyone else watches on.
 Without a session none of this runs, and playback, the Sleep Timer, AirPlay, Picture in Picture, external displays, skip markers, subtitle and audio delays and progress reporting behave exactly as before.
 
 SharePlay needs the `com.apple.developer.group-session` entitlement, which `iosApp/Vivid.entitlements` and `iosApp/VividTV.entitlements` (and their personal variants) hold, so a signed build needs the Group Activities capability on its App ID.
@@ -649,9 +678,12 @@ The playhead is a horizontal oval with a thicker centre.
 Next-up artwork is a background layer constrained to the viewport so it cannot push Play Now or the countdown below the screen.
 
 Select the timeline and swipe left or right to preview the target time.
+While the film is paused, a clear sideways swipe on the focused timeline does the same without Select, and the rest of that swipe moves the target; Select or Play/Pause then plays from there, and Back leaves the film paused where it was.
+Only a fairly straight, mostly horizontal swipe across about a third of the clickpad within a second counts, so a resting thumb, a swipe up, a click or a circle on the ring doesn't start one, and nothing changes while the film plays.
 When the server has seek-bar previews for the file (Silo, Jellyfin and Emby), a still of the target appears above the playhead, and in the hold-to-seek panel.
 Without server previews, Vivid makes the still itself from the file's own keyframes when the file is played as stored; transcodes and a few other cases show the target time only, as does a hot device or one in Low Power Mode.
 Repeated swipes move farther through the item; Select confirms and Back cancels.
+Before the target has moved, Up also cancels, going to the Subtitles and Options buttons with the film still paused.
 Play/Pause also confirms, and always plays from the chosen time, even if the film was paused when the selection began.
 It does the same in a hold-to-seek session.
 Directional button seeking remains available, and during a selection each click of Left moves the target back 10 seconds and each click of Right moves it forward 30.

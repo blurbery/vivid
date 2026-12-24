@@ -63,8 +63,8 @@ final class PhoneDuoSafeguardTests: XCTestCase {
     }
 
     /// The row under Play uses the Duo's larger circles (blurbery's change,
-    /// 10 November 2026). Its slots grow for a long caption; Play's shared
-    /// row keeps fixed slots.
+    /// 10 November 2026). A captioned slot grows for a long caption; Play's
+    /// shared row and the detail pages' circles keep fixed slots.
     func testActionMetricsUseTheLargerCircles() throws {
         try skipOnDuo()
         let stacked = PhoneLabeledActionMetrics(sharesRow: false)
@@ -72,6 +72,7 @@ final class PhoneDuoSafeguardTests: XCTestCase {
         XCTAssertEqual(stacked.iconSize, 21)
         XCTAssertNil(stacked.slotWidth)
         XCTAssertEqual(PhoneLabeledActionMetrics(sharesRow: true).slotWidth, 52)
+        XCTAssertEqual(PhoneLabeledActionMetrics(sharesRow: false, showsCaption: false).slotWidth, 52)
     }
 
     /// Five actions keep 14-point gaps where they fit, close the gaps first

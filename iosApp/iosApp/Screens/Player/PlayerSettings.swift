@@ -364,9 +364,11 @@ final class PlayerSettings {
         return appearance
     }
 
-    var subtitleSyncMs: Int = 0 {
-        didSet { store(subtitleSyncMs, Keys.subtitleSyncMs) }
-    }
+    /// The normal subtitle delay of what is playing. Kept in memory only: it
+    /// lasts for the title and the next episodes that play on from it, and
+    /// the player puts it back to 0 for anything else. See
+    /// `PlayerViewModel.carrySubtitleDelay(to:)`.
+    var subtitleSyncMs: Int = 0
 
     // MARK: - Lifecycle
 
@@ -402,7 +404,6 @@ final class PlayerSettings {
             Keys.subtitleSDRBrightness: 100,
             Keys.subtitleHDRBrightness: 100,
             Keys.subtitleDolbyVisionBrightness: 100,
-            Keys.subtitleSyncMs: 0,
             Keys.replaySubtitlesOnSkipBack: true,
             Keys.playbackSpeed: 1.0,
             Keys.videoGravity: VideoGravity.fit.rawValue,
@@ -557,6 +558,7 @@ final class PlayerSettings {
         enhancedDialogueEnabled = false
         nightModeEnabled = false
         audioDelayMs = 0
+        subtitleSyncMs = 0
         themeMusicEnabled = true
         themeMusicVolumePercent = Self.defaultThemeMusicVolumePercent
         subtitleMatchesSystemAppearance = false
@@ -638,7 +640,6 @@ final class PlayerSettings {
             savedInt(Keys.themeMusicVolumePercent, default: Self.defaultThemeMusicVolumePercent)
         )
         playbackSpeed = Self.clampPlaybackSpeed(savedDouble(Keys.playbackSpeed, default: 1.0))
-        subtitleSyncMs = defaults.integer(forKey: cacheKey(Keys.subtitleSyncMs))
         videoGravity = VideoGravity(rawValue: savedString(Keys.videoGravity) ?? "") ?? .fit
         playerOrientationMode = PlayerOrientationMode(rawValue: savedString(Keys.playerOrientationMode) ?? "")
             ?? .landscapeLocked
@@ -784,6 +785,8 @@ final class PlayerSettings {
         static let subtitleSDRBrightness = "player.subtitleSDRBrightness"
         static let subtitleHDRBrightness = "player.subtitleHDRBrightness"
         static let subtitleDolbyVisionBrightness = "player.subtitleDolbyVisionBrightness"
+        /// Where earlier versions saved the subtitle delay. No longer read,
+        /// and left as it is for them; only a reset still writes it.
         static let subtitleSyncMs = "player.subtitleSyncMs"
         static let replaySubtitlesOnSkipBack = "player.replaySubtitlesOnSkipBack"
         static let playbackSpeed = "player.playbackSpeed"

@@ -127,16 +127,16 @@ final class SleepTimerTests: XCTestCase {
         let timed: [SleepTimer.Choice] = [.off, .minutes(15), .minutes(30), .minutes(45), .minutes(60)]
 
         let episode = try PlayerPolishFixture.make(in: self).model
-        XCTAssertEqual(episode.sleepTimerChoices, timed + [.endOfEpisode])
+        XCTAssertEqual(episode.sleepTimerChoices, timed + [.endOfEpisode, .episodes(2), .episodes(3)])
 
         let movie = try PlayerPolishFixture.make(in: self).model
         movie.currentWatchDetail = try PlayerPolishFixture.watchDetail(type: "movie")
         XCTAssertEqual(movie.sleepTimerChoices, timed)
 
         // A downloaded episode plays on to the next download, so it offers
-        // End of Episode too.
+        // End of Episode and the episode counts too.
         let download = try PlayerPolishFixture.make(in: self, offline: true).model
-        XCTAssertEqual(download.sleepTimerChoices, timed + [.endOfEpisode])
+        XCTAssertEqual(download.sleepTimerChoices, timed + [.endOfEpisode, .episodes(2), .episodes(3)])
     }
 
     // MARK: End of Episode and Next Up

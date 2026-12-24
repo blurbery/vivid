@@ -17,6 +17,8 @@ struct MobileOfflineChoice: Equatable {
     let leafContentId: String
     let label: String
     let request: MobilePlayRequest
+    /// Where the copy starts, which can be past the request's position.
+    let resumePosition: Double?
 }
 
 /// What a detail page remembers while it's open: the viewer's version and
@@ -531,6 +533,7 @@ final class MobileDetailSession {
     private func play(_ request: MobilePlayRequest, router: AppRouter, viewerStart: ViewerStartStamp? = nil) {
         let isReachable = copies.isServerReachable()
         if let record = copies.titlePageCopy(of: request.contentId) {
+            let resumePosition = copies.titlePageResumePosition(of: record, page: request.resumePosition)
             if !isReachable {
                 refreshesWhenPlayerCloses = true
                 seriesStart = nil
@@ -539,7 +542,7 @@ final class MobileDetailSession {
                     contentId: record.leafMediaItemId,
                     audioTrackIndex: offlineAudioIndex(request, record: record),
                     startFromBeginning: request.startFromBeginning,
-                    resumePosition: request.resumePosition,
+                    resumePosition: resumePosition,
                     viewerStart: viewerStart ?? VividPlaybackHold.shared.viewerStamp()
                 )
             } else {
@@ -547,7 +550,8 @@ final class MobileDetailSession {
                     downloadId: record.id,
                     leafContentId: record.leafMediaItemId,
                     label: Self.offlineLabel(record),
-                    request: request
+                    request: request,
+                    resumePosition: resumePosition
                 )
             }
             return
@@ -635,7 +639,7 @@ final class MobileDetailSession {
                 choice.request, record: DownloadManager.shared.record(withId: choice.downloadId)
             ),
             startFromBeginning: choice.request.startFromBeginning,
-            resumePosition: choice.request.resumePosition,
+            resumePosition: choice.resumePosition,
             viewerStart: VividPlaybackHold.shared.viewerStamp()
         )
     }

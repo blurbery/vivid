@@ -44,6 +44,7 @@ Credentials are not placed in generated image, subtitle or media URLs, and API r
 Credential query parameters such as `ApiKey` and `api_key` are removed from server-provided transcode URLs, because Vivid sends credentials in request headers.
 AirPlay video receivers are the exception: a receiver can't send request headers, so the stream address Vivid gives one carries the account's access token as `ApiKey` (see [Playback and limits](#playback-and-limits)).
 Custom server base paths are preserved without adding `/emby` or `/jellyfin`.
+A plus sign in a query Vivid builds, such as the MA15+ rating or a search for Romeo + Juliet, goes out as `%2B` ([why](../server-connections.md#existing-connection-code)); that hasn't been checked against a live Jellyfin server.
 That includes the server's transcode address (`TranscodingUrl`).
 Jellyfin's server builds it as `/videos/...` without the base path (`StreamInfo.ToUrl` is given no base URL), and its web client joins it to the server address, so Vivid does the same: a server behind `/jellyfin` transcodes at `/jellyfin/videos/...`.
 An address that already starts with the base path is used as sent, so the base path is never doubled (`ServerTranscodingURLTests`).
@@ -185,7 +186,7 @@ If the burn-in request fails (a dropped connection, a timeout or an HTTP error),
 Subtitle style and delay don't change a burned-in track, and direct play is unchanged.
 This is covered by request tests only and hasn't been checked against a live Jellyfin server.
 The detail-page subtitle menus list the same files beside the embedded tracks, and a choice made there is applied when playback starts.
-A new item (or a Play from Beginning) that never reaches its first frame is retired with Jellyfin's `Failed` stop flag so it does not reset resume progress or mark a title watched.
+A new item (or a Start Over) that never reaches its first frame is retired with Jellyfin's `Failed` stop flag so it does not reset resume progress or mark a title watched.
 Recovery reloads, retries, seeks that reload the stream and quality or track changes of an item that has already started keep reporting its real position.
 From the first frame Vivid reports start, progress and stop normally with the real position, and Jellyfin's resume settings decide what is kept, as for Jellyfin's own apps: by default a play that stays under 5% resets the resume point to the start, over 90% marks the title played, and a title shorter than five minutes is marked played instead of keeping a resume point.
 Vivid's separate completion policy still marks a title played at 90%, at a credits marker or on a natural end.
@@ -342,6 +343,10 @@ Updates still depend on the Jellyfin server completing its library scan and retu
 [See All](../server-connections.md#see-all-on-home) opens a Latest row's parent library in date added order, newest first.
 It pages separate Continue Watching and Next Up rows through `/UserItems/Resume` and `/Shows/NextUp` with `StartIndex` and `Limit`.
 Both keep Home's video filter and fields, and Next Up keeps `EnableResumable=false`.
+See All asks for the total, which tells it whether more titles follow.
+Home's own Continue Watching and Next Up rows, the Calendar and Top Shelf never read it, so they send `EnableTotalRecordCount=false`.
+Jellyfin 10.11 finds each started series' next episode in turn and stops at the limit, but looks up every one when the total is wanted (`TVSeriesManager.GetResult`, read in its 10.11.6 source); the titles it returns are the same.
+Home's time to load hasn't been measured with and without it.
 The combined Continue Watching row pages Continue Watching to its end, then Next Up from its start, skipping titles already shown.
 
 Home supports a Jellyfin-specific option to combine Continue Watching and Next Up.

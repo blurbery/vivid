@@ -220,8 +220,12 @@ struct SharedKeychain {
     let audience: KeychainAudience
     let usesUserIndependentKeychain: Bool
     let allowsAppLocalFallback: Bool
+    private let addItem: (([String: Any]) -> OSStatus)?
+    private let moveItem: (([String: Any], [String: Any]) -> OSStatus)?
+    private let readAttributes: (([String: Any]) -> (OSStatus, [String: Any]?))?
     private let readItem: (([String: Any]) -> (OSStatus, Data?))?
     private let removeItem: (([String: Any]) -> OSStatus)?
+    private let writeItem: (([String: Any]) -> OSStatus)?
 
     init(
         service: String = SharedStorage.keychainService,
@@ -229,16 +233,24 @@ struct SharedKeychain {
         audience: KeychainAudience = .currentUser,
         usesUserIndependentKeychain: Bool = SharedStorage.usesUserIndependentKeychain,
         allowsAppLocalFallback: Bool = SharedStorage.allowsAppLocalFallback,
+        addItem: (([String: Any]) -> OSStatus)? = nil,
+        moveItem: (([String: Any], [String: Any]) -> OSStatus)? = nil,
+        readAttributes: (([String: Any]) -> (OSStatus, [String: Any]?))? = nil,
         readItem: (([String: Any]) -> (OSStatus, Data?))? = nil,
-        removeItem: (([String: Any]) -> OSStatus)? = nil
+        removeItem: (([String: Any]) -> OSStatus)? = nil,
+        writeItem: (([String: Any]) -> OSStatus)? = nil
     ) {
         self.service = service
         self.accessGroup = accessGroup
         self.audience = audience
         self.usesUserIndependentKeychain = usesUserIndependentKeychain
         self.allowsAppLocalFallback = allowsAppLocalFallback
+        self.addItem = addItem
+        self.moveItem = moveItem
+        self.readAttributes = readAttributes
         self.readItem = readItem
         self.removeItem = removeItem
+        self.writeItem = writeItem
     }
 
     func withAudience(_ audience: KeychainAudience) -> SharedKeychain {
@@ -248,8 +260,12 @@ struct SharedKeychain {
             audience: audience,
             usesUserIndependentKeychain: usesUserIndependentKeychain,
             allowsAppLocalFallback: allowsAppLocalFallback,
+            addItem: addItem,
+            moveItem: moveItem,
+            readAttributes: readAttributes,
             readItem: readItem,
-            removeItem: removeItem
+            removeItem: removeItem,
+            writeItem: writeItem
         )
     }
 
@@ -286,6 +302,17 @@ struct SharedKeychain {
 
     /// Nil only when the item doesn't exist. Every other failure throws.
     func getChecked(_ account: String) throws -> String? {
+        var searched = Set<String>()
+        return try getChecked(account, searched: &searched)
+    }
+
+    /// The same read, for work that asks for one item several times.
+    /// `searched` names the items whose older places were all searched and
+    /// held nothing, so that work doesn't search them again. The item's own
+    /// place is always read, and a failed search is never recorded. Start
+    /// with an empty set each time, so an item that turns up in an older
+    /// place later is still found.
+    func getChecked(_ account: String, searched: inout Set<String>) throws -> String? {
         let (status, value) = read(account, group: accessGroup)
         if status == errSecSuccess { return value }
         if fallbackApplies(to: status) {
@@ -299,34 +326,32 @@ struct SharedKeychain {
             }
         }
         guard status == errSecItemNotFound else { throw KeychainReadFailure(status: status) }
-        return try migrateFromLegacyLocation(account)
+        guard !searched.contains(account) else { return nil }
+        let migrated = try migrateFromLegacyLocation(account)
+        if migrated == nil { searched.insert(account) }
+        return migrated
     }
 
     @discardableResult
     func delete(_ account: String) -> Bool {
-        let status = deleteItem(account, group: accessGroup)
-        if status == errSecSuccess || status == errSecItemNotFound {
-            guard allowsAppLocalFallback, accessGroup != nil else { return true }
-            let local = deleteItem(account, group: nil)
-            if local == errSecSuccess || local == errSecItemNotFound { return true }
-            storageLog.error("App Keychain delete failed: \(local, privacy: .public)")
+        // The delete below can't tell when the app may not use the shared group,
+        // where a copy could remain. Find that out before removing anything.
+        if accessGroup != nil, !allowsAppLocalFallback, read(account, group: accessGroup).0 == errSecMissingEntitlement {
+            storageLog.error("Keychain delete for \(account, privacy: .public) can't use the shared group")
             return false
         }
-        if fallbackApplies(to: status) {
-            let local = deleteItem(account, group: nil)
-            if local == errSecSuccess || local == errSecItemNotFound {
-                storageLog.notice("Deleted an item from the app's own Keychain")
-                return true
-            }
-            storageLog.error("App Keychain delete failed: \(local, privacy: .public)")
-            return false
-        }
+        // Without a group, one delete covers every group the app can use, so no
+        // older copy is left to come back at a later read. There is no second
+        // step to fail once the item is gone.
+        let status = deleteItem(account, group: nil)
+        if status == errSecSuccess || status == errSecItemNotFound { return true }
         storageLog.error("Keychain delete for \(account, privacy: .public) failed: \(status, privacy: .public)")
         return false
     }
 
     /// Removes every item of this service from each place this keychain may
-    /// have used. False when any of them failed.
+    /// have used. False when any of them failed. A group the app can't use
+    /// isn't a failure: nothing in it can be read either.
     @discardableResult
     func deleteAllItems() -> Bool {
         var groups: [String?] = [accessGroup]
@@ -335,11 +360,9 @@ struct SharedKeychain {
         var visited: [String?] = []
         var succeeded = true
         for group in groups where !visited.contains(group) {
-            let isConfigured = visited.isEmpty
             visited.append(group)
             let status = SecItemDelete(baseQuery(group: group) as CFDictionary)
-            if status == errSecSuccess || status == errSecItemNotFound { continue }
-            if isConfigured, fallbackApplies(to: status) { continue }
+            if [errSecSuccess, errSecItemNotFound, errSecMissingEntitlement].contains(status) { continue }
             storageLog.error("Keychain clean-up failed: \(status, privacy: .public)")
             succeeded = false
         }
@@ -364,24 +387,80 @@ struct SharedKeychain {
 
     private func migrateFromLegacyLocation(_ account: String) throws -> String? {
         #if os(tvOS)
-        if audience == .userIndependent {
+        // Without the user-independent Keychain, both audiences are one place
+        // and there is nothing to move between them.
+        if audience == .userIndependent, usesUserIndependentKeychain {
             let personal = withAudience(.currentUser)
             if let value = try personal.getChecked(account) {
-                if set(value, for: account) { personal.delete(account) }
-                return value
+                let moved = try addMoved(value, for: account)
+                if moved.isSaved { personal.delete(account) }
+                return moved.value
             }
         }
         #endif
         guard accessGroup != nil else { return nil }
         for group in legacyGroups {
-            let (status, value) = read(account, group: group)
+            let (status, value, oldGroup) = readOlderCopy(account, group: group)
             if status == errSecItemNotFound { continue }
             guard status == errSecSuccess, let value else { throw KeychainReadFailure(status: status) }
-            if set(value, for: account) { _ = deleteItem(account, group: group) }
-            return value
+            // Already moved, or in a group Vivid can't name: nothing to write.
+            guard let oldGroup, oldGroup != accessGroup else { return value }
+            // One step, so an item another process deletes meanwhile can't be
+            // written back, nor a newer one replaced.
+            let moved = moveToOwnGroup(account, from: oldGroup)
+            guard [errSecSuccess, errSecItemNotFound, errSecDuplicateItem].contains(moved) else {
+                storageLog.error("Keychain move of \(account, privacy: .public) failed: \(moved, privacy: .public)")
+                return value
+            }
+            // The shared group has the answer now, whichever process moved,
+            // replaced or deleted the item.
+            let (currentStatus, current) = read(account, group: accessGroup)
+            if currentStatus == errSecItemNotFound { return nil }
+            guard currentStatus == errSecSuccess else {
+                // The value was read and moved, so it's known. Failing here
+                // would make a PIN look like no PIN.
+                if moved == errSecSuccess { return value }
+                throw KeychainReadFailure(status: currentStatus)
+            }
+            return current
         }
         return nil
     }
+
+    private func moveToOwnGroup(_ account: String, from group: String) -> OSStatus {
+        guard let accessGroup else { return errSecParam }
+        let query = itemQuery(account, group: group)
+        let changes: [String: Any] = [
+            kSecAttrAccessGroup as String: accessGroup,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock,
+        ]
+        if let moveItem { return moveItem(query, changes) }
+        return SecItemUpdate(query as CFDictionary, changes as CFDictionary)
+    }
+
+    #if os(tvOS)
+    /// Saves a value from the current user's Keychain in the device-wide one,
+    /// which an update can't do, without ever replacing one: another process
+    /// may have saved a newer one since. Returns the value to use and
+    /// whether the item's own place now holds it.
+    private func addMoved(_ value: String, for account: String) throws -> (value: String?, isSaved: Bool) {
+        var item = itemQuery(account, group: accessGroup)
+        item[kSecValueData as String] = Data(value.utf8)
+        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+        let status = (addItem ?? writeItem)?(item) ?? SecItemAdd(item as CFDictionary, nil)
+        if status == errSecDuplicateItem {
+            let (newerStatus, newer) = read(account, group: accessGroup)
+            if newerStatus == errSecItemNotFound { return (nil, false) }
+            guard newerStatus == errSecSuccess else { throw KeychainReadFailure(status: newerStatus) }
+            return (newer, true)
+        }
+        if status != errSecSuccess {
+            storageLog.error("Keychain move of \(account, privacy: .public) failed: \(status, privacy: .public)")
+        }
+        return (value, status == errSecSuccess)
+    }
+    #endif
+
 
     private func baseQuery(group: String?) -> [String: Any] {
         var query: [String: Any] = [
@@ -421,6 +500,33 @@ struct SharedKeychain {
         return (errSecSuccess, value)
     }
 
+    /// Reads an item with the group it is really in, which a read without a
+    /// group doesn't otherwise tell. Both come from one read, so they always
+    /// belong to the same item.
+    private func readOlderCopy(_ account: String, group: String?) -> (OSStatus, String?, group: String?) {
+        var query = itemQuery(account, group: group)
+        query[kSecReturnData as String] = true
+        query[kSecReturnAttributes as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        let status: OSStatus
+        let item: [String: Any]?
+        if let readAttributes {
+            (status, item) = readAttributes(query)
+        } else if let readItem {
+            let (readStatus, data) = readItem(query)
+            (status, item) = (readStatus, data.map { [kSecValueData as String: $0] })
+        } else {
+            var result: CFTypeRef?
+            status = SecItemCopyMatching(query as CFDictionary, &result)
+            item = result as? [String: Any]
+        }
+        guard status == errSecSuccess else { return (status, nil, nil) }
+        guard let data = item?[kSecValueData as String] as? Data, let value = String(data: data, encoding: .utf8) else {
+            return (errSecDecode, nil, nil)
+        }
+        return (errSecSuccess, value, item?[kSecAttrAccessGroup as String] as? String ?? group)
+    }
+
     func matchesReplacement(_ retirement: String, for account: String) throws -> Bool {
         func attributes(group: String?) -> (OSStatus, Data?) {
             var query = itemQuery(account, group: group)
@@ -446,6 +552,7 @@ struct SharedKeychain {
         if let retirement {
             attributes[kSecAttrGeneric as String] = Data(("vivid.replacement." + retirement).utf8)
         }
+        if let writeItem { return writeItem(query.merging(attributes) { _, new in new }) }
         let status = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
         guard status == errSecItemNotFound else { return status }
         return SecItemAdd(query.merging(attributes) { _, new in new } as CFDictionary, nil)
@@ -462,23 +569,94 @@ struct SharedKeychain {
 /// because the Keychain outlives the app.
 enum FreshInstallLocalData {
     private static let installationMarkerKey = "vivid.installationMarker.v1"
+    /// The marker from before the first clear until it succeeds, so one that
+    /// failed or was cut off is tried again.
+    private static let clearingPending = "clearing"
     private static let earlierInstallKeys: Set<String> = [
         "serverUrl", "activeServerId", "profileId", "vivid.accounts.v1", "vivid.didCompleteProviderSetup",
     ]
 
-    /// Call before anything reads a credential.
-    static func prepare() {
-        let defaults = UserDefaults.standard
-        guard defaults.string(forKey: installationMarkerKey) == nil else { return }
-        let hasEarlierInstall = defaults.dictionaryRepresentation().keys.contains { key in
-            key.hasPrefix("vivid.") || earlierInstallKeys.contains(key)
-        }
-        if !hasEarlierInstall {
+    /// Why launch has to stop. Opening Vivid again is the way on from both.
+    enum LaunchStop: Error {
+        /// Vivid's settings are on disk but don't load, or a new marker
+        /// doesn't read back. Nothing was cleared.
+        case settingsUnreadable
+        /// A new install couldn't clear an earlier one's Keychain items.
+        case oldLoginsNotCleared
+    }
+
+    /// Nil when launch can go on. Worked out once: everything that loaded its settings at launch holds
+    /// empty ones by then, so only opening Vivid again puts it right.
+    private static let launchStop: LaunchStop? = {
+        let library = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
+        let file = "Preferences/\(Bundle.main.bundleIdentifier ?? "").plist"
+        return prepare(defaults: .standard, appGroup: SharedStorage.suite, settingsFile: library.appendingPathComponent(file)) {
+            // Never Apple TV's device-wide Keychain. Its other users may still
+            // need it, and one user's settings can't show that they don't.
             SharedKeychain(audience: .currentUser).deleteAllItems()
-            #if os(tvOS)
-            SharedKeychain(audience: .userIndependent).deleteAllItems()
-            #endif
         }
-        defaults.set(UUID().uuidString, forKey: installationMarkerKey)
+    }()
+
+    static var settingsAreReadable: Bool { launchStop == nil }
+
+    /// Call before anything reads a credential.
+    static func prepare() { _ = launchStop }
+
+    static func requireReadableSettings() throws {
+        if let launchStop { throw launchStop }
+    }
+
+    /// Clears the Keychain only for an install that is certainly new. Settings
+    /// that read as empty are not proof, because the system can fail to load
+    /// them, so the file itself is checked too. When in doubt nothing is
+    /// deleted, and no marker is written over settings that couldn't be read.
+    static func prepare(defaults: UserDefaults, appGroup: UserDefaults, settingsFile: URL, clearKeychain: () -> Bool) -> LaunchStop? {
+        let saved = defaults.string(forKey: installationMarkerKey)
+        guard saved == nil || saved == clearingPending else { return nil }
+        let isRetry = saved == clearingPending
+        var isNewInstall = isRetry
+        if !isRetry, !holdsVividSettings(defaults.dictionaryRepresentation()) {
+            guard fileHoldsNoVividSettings(settingsFile) else {
+                storageLog.error("The saved settings can't be read, so nothing is cleared")
+                return .settingsUnreadable
+            }
+            isNewInstall = true
+        }
+        // The Top Shelf can save its own status in the App Group before the
+        // app first opens. Only the app saves these. Before a retry they mean
+        // that an older version let someone sign in, so nothing is cleared.
+        if earlierInstallKeys.contains(where: { defaults.object(forKey: $0) != nil || appGroup.object(forKey: $0) != nil }) {
+            isNewInstall = false
+        }
+        // The one retry is used up as it starts, so an old login that can't be
+        // deleted never keeps Vivid from opening.
+        let marker = isNewInstall && !isRetry ? clearingPending : UUID().uuidString
+        defaults.set(marker, forKey: installationMarkerKey)
+        // Only this process's view: it doesn't show that the marker is on disk.
+        guard defaults.string(forKey: installationMarkerKey) == marker else {
+            storageLog.error("The new marker doesn't read back, so nothing is cleared")
+            return .settingsUnreadable
+        }
+        guard isNewInstall else { return nil }
+        let cleared = clearKeychain()
+        if isRetry { return nil }
+        // When it failed launch stops, so no one signs in before the retry.
+        if cleared { defaults.set(UUID().uuidString, forKey: installationMarkerKey) }
+        return cleared ? nil : .oldLoginsNotCleared
+    }
+
+    private static func holdsVividSettings(_ settings: [String: Any]) -> Bool {
+        settings.keys.contains { $0.hasPrefix("vivid.") || earlierInstallKeys.contains($0) }
+    }
+
+    /// True when there is no file, or one the system made with only its own
+    /// settings. A file that can't be read might hold anything.
+    private static func fileHoldsNoVividSettings(_ file: URL) -> Bool {
+        do {
+            let settings = try PropertyListSerialization.propertyList(from: Data(contentsOf: file), format: nil)
+            return (settings as? [String: Any]).map { !holdsVividSettings($0) } ?? false
+        } catch {
+            return (error as? CocoaError)?.code == .fileReadNoSuchFile
+        }
     }
 }

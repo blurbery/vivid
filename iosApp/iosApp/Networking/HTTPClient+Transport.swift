@@ -19,8 +19,8 @@ extension HTTPClient {
     ) async throws -> (Data, HTTPURLResponse) {
         try ensureRequestDispatchAllowed(expectedRevision: dispatchRevision)
         let transport = { (request: URLRequest) in
-            try await self.performTransport(request: request, timeout: timeout, dispatchRevision: dispatchRevision,
-                                            reportReachability: reportReachability, keepsFinishedReply: keepsFinishedReply)
+            try await self.performTransport(request: Self.escapingPlusSigns(in: request), timeout: timeout,
+                                            dispatchRevision: dispatchRevision, reportReachability: reportReachability, keepsFinishedReply: keepsFinishedReply)
         }
         guard let url = request.url, let legacyPath = SiloAPICompatibility.legacyPath(url) else {
             return try await transport(request)

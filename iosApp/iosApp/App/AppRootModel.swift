@@ -14,6 +14,9 @@ final class AppRootModel {
     var startupAttempt = 0
     private(set) var isStartupCheckRunning = false
     var showsCredentialAlert = false
+    /// Why launch stopped for good, and whether its alert is up.
+    private(set) var launchStop: FreshInstallLocalData.LaunchStop?
+    var showsLaunchStop = false
     private(set) var splashFinished = false
     private(set) var showsSplashOverlay = true
     private(set) var pendingInitialState: AppRouter.AuthState?
@@ -96,7 +99,10 @@ final class AppRootModel {
             },
             // The same pause `KeychainReadFailure.retryTemporaryRead` takes by default.
             keychainRetryWait: { try await Task.sleep(for: .milliseconds(250)) },
-            retryInitialRegistryRead: { try ServerRegistry.shared.retryInitialRegistryReadIfNeeded() },
+            retryInitialRegistryRead: {
+                try FreshInstallLocalData.requireReadableSettings()
+                try ServerRegistry.shared.retryInitialRegistryReadIfNeeded()
+            },
             restoreLocalSessionForLaunch: { try await TVSavedAccountStore.shared.restoreLocalSessionForLaunch() },
             savedAccountsAreEmpty: { TVSavedAccountStore.shared.accounts.isEmpty },
             registryIsEmpty: { ServerRegistry.shared.entries.isEmpty },
@@ -190,7 +196,9 @@ final class AppRootModel {
             }
         } catch {
             isStartupCheckRunning = false
-            if !Task.isCancelled { showsCredentialAlert = true }
+            guard !Task.isCancelled else { return }
+            launchStop = error as? FreshInstallLocalData.LaunchStop
+            if launchStop == nil { showsCredentialAlert = true } else { showsLaunchStop = true }
             return
         }
 
