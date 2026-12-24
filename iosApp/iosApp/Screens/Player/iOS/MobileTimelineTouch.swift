@@ -46,6 +46,9 @@ struct MobileTimelineDrag: ViewModifier {
     let width: CGFloat
 
     @GestureState private var isDragging = false
+    /// Whether a finger is down on the area. It holds the controls up, as on
+    /// a button, before the touch is a scrub too.
+    @State private var isHeld = false
     /// Whether this drag is scrubbing and hasn't been released.
     @State private var hasOpenScrub = false
 
@@ -58,12 +61,17 @@ struct MobileTimelineDrag: ViewModifier {
                 DragGesture(minimumDistance: 0)
                     .updating($isDragging) { _, dragging, _ in dragging = true }
                     .onChanged { value in
+                        if !isHeld {
+                            isHeld = true
+                            viewModel.touchControlPressChanged(true)
+                        }
                         guard viewModel.isTimelineScrubbing || touch.startsScrub(value) else { return }
                         hasOpenScrub = true
                         viewModel.dragTimeline(to: min(max(value.location.x / width, 0), 1))
                     }
                     .onEnded { value in
                         hasOpenScrub = false
+                        endHold()
                         if viewModel.isTimelineScrubbing || touch.startsScrub(value) {
                             viewModel.endScrub()
                         } else {
@@ -77,15 +85,23 @@ struct MobileTimelineDrag: ViewModifier {
             // folding) gets no `onEnded`, but GestureState still resets. A
             // release has closed its scrub by the time this runs.
             .onChange(of: isDragging) { _, dragging in
-                if !dragging { abandonOpenScrub() }
+                if !dragging { endInterruptedDrag() }
             }
-            .onDisappear { abandonOpenScrub() }
+            .onDisappear { endInterruptedDrag() }
     }
 
-    private func abandonOpenScrub() {
-        guard hasOpenScrub else { return }
-        hasOpenScrub = false
-        viewModel.abandonTimelineDrag()
+    private func endInterruptedDrag() {
+        if hasOpenScrub {
+            hasOpenScrub = false
+            viewModel.abandonTimelineDrag()
+        }
+        endHold()
+    }
+
+    private func endHold() {
+        guard isHeld else { return }
+        isHeld = false
+        viewModel.touchControlPressChanged(false)
     }
 }
 #endif
