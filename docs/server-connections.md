@@ -782,7 +782,8 @@ When an older version reorders Home, a row with rules follows the row it was aft
 If an older version turns on a row that takes Home past the limit, a row with rules is hidden before a row that was already showing.
 A row that gains its first rule or loses its last moves between the two with a new ID, keeping its place and visibility.
 Vivid leaves the list alone if it can't read it.
-A list missing from a device is installed from iCloud or the device's own sync record, and never counts as deleted; only deleting the profile does that.
+A layout or list missing from a device, such as after updating from Vivid 1.0.2, is installed from iCloud or the device's own sync record.
+It never counts as deleted; only deleting the profile does that.
 A rule added in a later version needs another list, for the same reason.
 After profile cleanup, Vivid checks for local Home changes again before applying incoming preferences.
 A deleted profile awaiting a cleanup retry cannot upload Home changes made during cleanup.

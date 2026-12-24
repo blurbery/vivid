@@ -31,7 +31,7 @@ final class HomeRowRulesTests: XCTestCase {
         let row = try XCTUnwrap(store.smartRows.first)
         XCTAssertFalse(row.filters.hasHomeRules)
         XCTAssertEqual(row.filters.genres, ["Horror"])
-        store.enforceVisibleRowLimit(in: device.server, provider: .emby)
+        store.enforceVisibleRowLimit(in: Device.server, provider: .emby)
         XCTAssertEqual(device.layout, Data(Self.earlierLayout.utf8), "Nothing changed, so nothing is written")
 
         var renamed = row
@@ -63,7 +63,7 @@ final class HomeRowRulesTests: XCTestCase {
     func testAnOlderVersionNeitherSeesNorChangesARuleRow() throws {
         let device = try Device()
         let store = device.store()
-        store.enforceVisibleRowLimit(in: device.server, provider: .emby)
+        store.enforceVisibleRowLimit(in: Device.server, provider: .emby)
         let plain = Self.row("smart:plain"), rule = Self.row("smart:rule", score: 7)
         XCTAssertNil(store.saveSmartRow(plain, expectedKey: Self.key))
         XCTAssertNil(store.saveSmartRow(rule, expectedKey: Self.key))
@@ -99,7 +99,7 @@ final class HomeRowRulesTests: XCTestCase {
     func testAHiddenRuleRowStaysHiddenWhileAnOlderVersionEdits() throws {
         let device = try Device()
         let store = device.store()
-        store.enforceVisibleRowLimit(in: device.server, provider: .emby)
+        store.enforceVisibleRowLimit(in: Device.server, provider: .emby)
         let rule = Self.row("smart:rule", score: 7)
         XCTAssertNil(store.saveSmartRow(rule, expectedKey: Self.key))
         store.setVisible(false, sectionId: rule.id)
@@ -107,7 +107,7 @@ final class HomeRowRulesTests: XCTestCase {
         device.layout = try EarlierVersion.edit(XCTUnwrap(device.layout)) { $0.hiddenSectionIds = ["a"] }
         let reopened = device.store()
         XCTAssertEqual(reopened.hiddenSectionIds, ["a", rule.id])
-        reopened.enforceVisibleRowLimit(in: device.server, provider: .emby)
+        reopened.enforceVisibleRowLimit(in: Device.server, provider: .emby)
         XCTAssertFalse(reopened.isVisible(rule.id))
         reopened.setVisible(true, sectionId: rule.id)
         XCTAssertTrue(device.store().isVisible(rule.id))
@@ -173,7 +173,7 @@ final class HomeRowRulesTests: XCTestCase {
             let device = try Device()
             device.rules = unreadable
             let store = device.store()
-            store.enforceVisibleRowLimit(in: device.server, provider: .emby)
+            store.enforceVisibleRowLimit(in: Device.server, provider: .emby)
             XCTAssertTrue(store.smartRows.isEmpty)
             XCTAssertNotNil(store.saveSmartRow(Self.row("smart:rule", score: 7), expectedKey: Self.key))
             XCTAssertNil(store.saveSmartRow(Self.row("smart:plain"), expectedKey: Self.key))
@@ -187,7 +187,7 @@ final class HomeRowRulesTests: XCTestCase {
     func testARowKeepsItsPlaceAndVisibilityWhenItGainsAndLosesARule() throws {
         let device = try Device()
         let store = device.store()
-        store.enforceVisibleRowLimit(in: device.server, provider: .emby)
+        store.enforceVisibleRowLimit(in: Device.server, provider: .emby)
         let plain = Self.row("smart:row")
         XCTAssertNil(store.saveSmartRow(plain, expectedKey: Self.key))
         store.setOrder(["a", plain.id, "b"])
@@ -233,7 +233,7 @@ final class HomeRowRulesTests: XCTestCase {
         let phone = try Device(), tv = try Device()
         for (device, id) in [(phone, "smart:phone"), (tv, "smart:tv")] {
             let store = device.store()
-            store.enforceVisibleRowLimit(in: device.server, provider: .emby)
+            store.enforceVisibleRowLimit(in: Device.server, provider: .emby)
             XCTAssertNil(store.saveSmartRow(Self.row(id, score: 7), expectedKey: Self.key))
         }
         var remote = try phone.ledger(at: 1, writer: "phone")
@@ -296,59 +296,114 @@ final class HomeRowRulesTests: XCTestCase {
     }
 
     /// Vivid 1.0.2 kept every iCloud entry in its ledger but wrote only the
-    /// defaults it knew. After its update the list is in the ledger and
-    /// nowhere else, which must not read as the person removing it.
-    func testAListOnlyTheLedgerHoldsIsInstalledRatherThanDeleted() throws {
+    /// defaults it knew, which didn't include today's layout or the rows with
+    /// rules. After its update they are in the ledger and nowhere else, which
+    /// must not read as the person removing them.
+    func testALayoutOnlyTheLedgerHoldsIsInstalledRatherThanDeleted() throws {
         let sync = try SyncedDevice()
-        let list = try sync.list("smart:rule", at: 100)
-        for remote in [
-            [sync.rulesName: list], // iCloud still has the copy the ledger has
-            [sync.rulesName: try sync.list("smart:other", at: 200)], // changed elsewhere since
-            [:], // iCloud's copy is gone, so the ledger's is the only one
+        let held = try sync.home("one", at: 100)
+        let newer = try sync.home("two", at: 200, moves: 3)
+        for (remote, rows, first) in [
+            (held, ["smart:one", "smart:one-rule"], "smart:one-rule"), // iCloud has the copy the ledger has
+            (newer, ["smart:one", "smart:one-rule", "smart:two", "smart:two-rule"], "smart:two-rule"), // changed since
+            ([:], ["smart:one", "smart:one-rule"], "smart:one-rule"), // the ledger has the only copy
         ] {
-            sync.reset(ledger: [sync.rulesName: list])
-            XCTAssertEqual(try sync.capture().entries[sync.rulesName], list, "Missing here isn't a deletion")
+            sync.reset(ledger: held)
+            let captured = try sync.capture().entries
+            XCTAssertEqual(captured[sync.layoutName], held[sync.layoutName], "Missing here isn't a deletion")
+            XCTAssertEqual(captured[sync.rulesName], held[sync.rulesName])
+
             let uploaded = try sync.synchronize(with: remote)
-            let expected = Set([list, remote[sync.rulesName]].compactMap { $0 }.flatMap { (try? Self.ruleIDs($0)) ?? [] })
-            XCTAssertEqual(try Self.ruleIDs(XCTUnwrap(uploaded[sync.rulesName])), expected)
-            XCTAssertEqual(Set(sync.store().smartRows.map(\.id)), expected)
-            // Settled: another sync changes nothing.
-            XCTAssertEqual(try sync.synchronize(with: uploaded)[sync.rulesName], uploaded[sync.rulesName])
+            let store = sync.store()
+            XCTAssertEqual(store.smartRows.map(\.id).sorted(), rows)
+            XCTAssertEqual(store.orderedSectionIds.first, first)
+            XCTAssertEqual(store.hiddenSectionIds, ["a"])
+            XCTAssertEqual(try Self.rowIDs(XCTUnwrap(uploaded[sync.layoutName])).union(Self.rowIDs(XCTUnwrap(uploaded[sync.rulesName]))), Set(rows))
+
+            // Settled: the next two syncs change nothing, here or in iCloud.
+            let stored = sync.stored
+            for _ in 0..<2 {
+                XCTAssertEqual(try sync.synchronize(with: uploaded), uploaded)
+                XCTAssertEqual(sync.stored, stored)
+            }
         }
     }
 
-    func testDeletingAProfileStillRemovesTheList() throws {
+    /// The layout 1.0.2 kept has an older name, which is only ever read.
+    func testADeviceWithOnlyTheOlderLayoutKeepsItAndTakesTheNewerOne() throws {
         let sync = try SyncedDevice()
-        let list = try sync.list("smart:rule", at: 100)
+        let older = Data(#"{"hiddenSectionIds":["b"],"orderedSectionIds":["b","a"],"seenSectionIds":["a","b"]}"#.utf8)
+        let olderEntry = VividCloudPreference(value: try Self.envelope(older), modifiedAt: Date(timeIntervalSince1970: 50), writer: "tv")
+        let phone = try sync.home("one", at: 100)
+
+        // No newer layout anywhere: nothing is recorded for one, and the
+        // older one is taken over when Home opens.
+        sync.reset(ledger: [sync.olderName: olderEntry])
+        sync.older = older
+        var uploaded = try sync.synchronize(with: [sync.olderName: olderEntry])
+        XCTAssertEqual(uploaded, [sync.olderName: olderEntry])
+        sync.openHome()
+        XCTAssertEqual(sync.store().orderedSectionIds, ["b", "a"])
+        uploaded = try sync.synchronize(with: uploaded)
+        XCTAssertEqual(uploaded[sync.olderName], olderEntry)
+        XCTAssertNotNil(uploaded[sync.layoutName]?.value)
+        XCTAssertEqual(try sync.synchronize(with: uploaded), uploaded)
+
+        // A newer one from the phone wins, whether Home or sync comes first.
+        for opensHomeFirst in [false, true] {
+            sync.reset(ledger: phone.merging([sync.olderName: olderEntry]) { old, _ in old })
+            sync.older = older
+            if opensHomeFirst { sync.openHome() }
+            uploaded = try sync.synchronize(with: phone.merging([sync.olderName: olderEntry]) { old, _ in old })
+            let store = sync.store()
+            XCTAssertEqual(store.smartRows.map(\.id).sorted(), ["smart:one", "smart:one-rule"])
+            XCTAssertEqual(store.orderedSectionIds.first, "smart:one-rule")
+            XCTAssertEqual(store.hiddenSectionIds, ["a"])
+            XCTAssertEqual(sync.older, older)
+            XCTAssertEqual(try sync.synchronize(with: uploaded), uploaded)
+        }
+    }
+
+    func testDeletingAProfileStillRemovesItsHome() throws {
+        let sync = try SyncedDevice()
+        let home = try sync.home("one", at: 100)
+        let names = [sync.layoutName, sync.rulesName]
         let deletion = VividCloudPreference.homeDeletion(at: Date(timeIntervalSince1970: 200), writer: "tv")
-        // Deleted here, with iCloud still holding the list.
-        sync.reset(ledger: [sync.rulesName: deletion])
-        XCTAssertEqual(try sync.capture().entries[sync.rulesName], deletion)
-        XCTAssertEqual(try sync.synchronize(with: [sync.rulesName: list])[sync.rulesName], deletion)
-        XCTAssertNil(sync.rules)
-        // Deleted on another device, whether or not the list reached this one.
-        // An older device resets its layout and leaves the list in iCloud.
+        let deleted = Dictionary(uniqueKeysWithValues: names.map { ($0, deletion) })
+        // Deleted here, which records it before anything is removed, while
+        // iCloud still holds the layout.
+        sync.reset(ledger: deleted)
+        XCTAssertEqual(try sync.capture().entries[sync.layoutName], deletion)
+        XCTAssertEqual(try sync.synchronize(with: home), deleted)
+        XCTAssertTrue(sync.stored.isEmpty)
+        // Deleted on another device, whether or not the layout reached this
+        // one. An older device resets its layout and leaves the list with rules.
         let byOlderDevice = try VividHomeScope.applyingResets(
-            to: [sync.layoutName: deletion, sync.rulesName: list], local: [sync.rulesName: list],
+            to: [sync.layoutName: deletion, sync.rulesName: XCTUnwrap(home[sync.rulesName])], local: home,
             accounts: [sync.account], profiles: [:], servers: [:], writer: "phone")
-        for remote in [[sync.rulesName: deletion], byOlderDevice] {
+        for remote in [deleted, byOlderDevice] {
             for installed in [true, false] {
-                sync.reset(ledger: [sync.rulesName: list])
-                if installed { sync.rules = try Self.opened(list) }
+                sync.reset(ledger: home)
+                if installed { try sync.install(home) }
                 let uploaded = try sync.synchronize(with: remote)
-                XCTAssertNotNil(uploaded[sync.rulesName])
-                XCTAssertNil(uploaded[sync.rulesName]?.value)
-                XCTAssertNil(sync.rules)
+                for name in names {
+                    XCTAssertNotNil(uploaded[name], name)
+                    XCTAssertNil(uploaded[name]?.value, name)
+                }
+                XCTAssertTrue(sync.stored.isEmpty)
+                XCTAssertEqual(try sync.synchronize(with: uploaded), uploaded)
+                XCTAssertTrue(sync.stored.isEmpty)
             }
         }
-        // The last row removed by hand: an empty list, which is not missing.
-        sync.reset(ledger: [sync.rulesName: list])
-        sync.rules = try Self.opened(list)
+        // The last saved rows removed by hand: empty lists, which aren't missing.
+        sync.reset(ledger: home)
+        try sync.install(home)
         let store = sync.store()
-        let row = try XCTUnwrap(store.smartRows.first)
-        XCTAssertTrue(store.removeSmartRow(row, expectedKey: sync.key, revision: store.smartRevision(row.id)))
-        let uploaded = try sync.synchronize(with: [sync.rulesName: list])
-        XCTAssertEqual(try Self.ruleIDs(XCTUnwrap(uploaded[sync.rulesName])), [])
+        for row in store.smartRows {
+            XCTAssertTrue(store.removeSmartRow(row, expectedKey: sync.key, revision: store.smartRevision(row.id)))
+        }
+        let uploaded = try sync.synchronize(with: home)
+        for name in names { XCTAssertEqual(try Self.rowIDs(XCTUnwrap(uploaded[name])), []) }
     }
 
     // MARK: - Each server's rules
@@ -460,7 +515,7 @@ final class HomeRowRulesTests: XCTestCase {
     /// One installation's own defaults, away from the simulator's.
     private final class Device {
         let defaults: SharedDefaults
-        let server = ["a", "b"].map { id in
+        static let server = ["a", "b"].map { id in
             ResolvedSection(id: id, sectionType: "latest", title: id, featured: false, itemLimit: nil,
                             totalCount: 0, isCustom: false, customized: false, items: [])
         }
@@ -511,32 +566,50 @@ final class HomeRowRulesTests: XCTestCase {
             id: "account-\(UUID().uuidString)", serverID: "emby-\(UUID().uuidString.lowercased())", userID: "1", username: "viewer",
             profile: UserProfile(id: "profile", name: "Viewer", avatarEmoji: nil, hasPin: false, isChild: false),
             requiresLogin: false)
-        let key: String, rulesKey: String, layoutName: String, rulesName: String
+        let key: String, layoutName: String, rulesName: String, olderName: String
+        private let keys: [String]
         private let items = MemoryKeychain()
         private var preferences: VividCloudPreferences
 
         init() throws {
             key = "tvos.homeSections.v2.\(account.serverID).profile"
-            rulesKey = HomeSectionPreferences.rulesKey(for: key)
-            layoutName = "defaults|" + key
-            rulesName = "defaults|" + rulesKey
+            keys = [key, HomeSectionPreferences.rulesKey(for: key), "tvos.homeSections.v1.\(account.serverID).profile"]
+            layoutName = "defaults|" + keys[0]
+            rulesName = "defaults|" + keys[1]
+            olderName = "defaults|" + keys[2]
             preferences = VividCloudPreferences(keychain: items.keychain)
         }
 
         deinit {
-            for name in [key, rulesKey] { SharedDefaults.shared.removeObject(forKey: name) }
+            for name in keys { SharedDefaults.shared.removeObject(forKey: name) }
         }
 
-        /// The app opening for the first time with this ledger and no list.
+        /// The app opening for the first time with this ledger and nothing
+        /// of Home in its defaults.
         func reset(ledger: [String: VividCloudPreference]) {
-            for name in [key, rulesKey] { SharedDefaults.shared.removeObject(forKey: name) }
+            for name in keys { SharedDefaults.shared.removeObject(forKey: name) }
             items.ledger = try? JSONEncoder().encode(ledger)
             preferences = VividCloudPreferences(keychain: items.keychain)
         }
 
-        var rules: Data? {
-            get { SharedDefaults.shared.data(forKey: rulesKey) }
-            set { newValue.map { SharedDefaults.shared.set($0, forKey: rulesKey) } }
+        /// What the defaults hold of Home.
+        var stored: [String: Data] {
+            Dictionary(uniqueKeysWithValues: keys.compactMap { key in SharedDefaults.shared.data(forKey: key).map { (key, $0) } })
+        }
+
+        var older: Data? {
+            get { SharedDefaults.shared.data(forKey: keys[2]) }
+            set { newValue.map { SharedDefaults.shared.set($0, forKey: keys[2]) } }
+        }
+
+        func install(_ home: [String: VividCloudPreference]) throws {
+            for (name, entry) in home {
+                SharedDefaults.shared.set(try HomeRowRulesTests.opened(entry), forKey: String(name.dropFirst("defaults|".count)))
+            }
+        }
+
+        func openHome() {
+            store().enforceVisibleRowLimit(in: Device.server, provider: .emby)
         }
 
         func capture() throws -> VividCloudPreferencePolicy.Capture { try preferences.capture(accounts: [account]) }
@@ -552,7 +625,7 @@ final class HomeRowRulesTests: XCTestCase {
             items.refusesLedger = true
             XCTAssertThrowsError(try preferences.reconcile(remote, accounts: [account], captured: captured))
             items.refusesLedger = false
-            return try capture().entries.filter { $0.key == rulesName || $0.key == layoutName }
+            return try capture().entries.filter { [layoutName, rulesName, olderName].contains($0.key) }
         }
 
         func store() -> HomeSectionPreferences {
@@ -560,17 +633,27 @@ final class HomeRowRulesTests: XCTestCase {
             return HomeSectionPreferences(defaults: .shared, storageKey: { key })
         }
 
-        /// A list with one row, as another device would have sent it.
-        func list(_ id: String, at time: Double) throws -> VividCloudPreference {
+        /// A Home with an ordinary saved row, one with a rule leading it and
+        /// the server's "a" hidden, as another device would have sent it.
+        func home(_ id: String, at time: Double, moves: Int = 1) throws -> [String: VividCloudPreference] {
             let device = try Device()
             let store = device.store()
-            store.enforceVisibleRowLimit(in: device.server, provider: .emby)
-            XCTAssertNil(store.saveSmartRow(HomeRowRulesTests.row(id, score: 7), expectedKey: HomeRowRulesTests.key))
-            return try XCTUnwrap(device.ledger(at: time, writer: id)[HomeRowRulesTests.rulesName])
+            store.enforceVisibleRowLimit(in: Device.server, provider: .emby)
+            let plain = "smart:" + id, rule = plain + "-rule"
+            XCTAssertNil(store.saveSmartRow(HomeRowRulesTests.row(plain), expectedKey: HomeRowRulesTests.key))
+            XCTAssertNil(store.saveSmartRow(HomeRowRulesTests.row(rule, score: 7), expectedKey: HomeRowRulesTests.key))
+            store.setVisible(false, sectionId: "a")
+            // Each move is one more edit, and the most edited layout wins.
+            for move in 0..<moves {
+                store.setOrder(move.isMultiple(of: 2) ? [rule, "b", plain, "a"] : ["b", rule, plain, "a"])
+            }
+            let sent = try device.ledger(at: time, writer: id)
+            return [layoutName: try XCTUnwrap(sent[HomeRowRulesTests.layoutName]),
+                    rulesName: try XCTUnwrap(sent[HomeRowRulesTests.rulesName])]
         }
     }
 
-    private static func ruleIDs(_ entry: VividCloudPreference) throws -> Set<String> {
+    private static func rowIDs(_ entry: VividCloudPreference) throws -> Set<String> {
         Set((try json(opened(entry))["smartRows"] as? [[String: Any]] ?? []).compactMap { $0["id"] as? String })
     }
 

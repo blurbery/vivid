@@ -1033,12 +1033,12 @@ final class VividCloudPreferences {
                 if entries[key] != observation { entries[key] = observation; changed = true }
                 continue
             }
-            // Vivid never clears the rows with rules: removing the last one
-            // still stores a list, and deleting a profile records that itself.
-            // So a missing list is one this device was never given, such as
-            // after 1.0.2, which kept every entry in its ledger and wrote only
-            // the ones it knew. `reconcile` installs it.
-            if value == nil, HomeLayoutSync.layoutName(forRules: key) != nil { continue }
+            // Vivid never clears a Home layout or its rows with rules by hand:
+            // an emptied one is still stored, and deleting a profile records
+            // that itself. So a missing one was never given to this device,
+            // such as after 1.0.2, which kept every entry in its ledger and
+            // wrote only the ones it knew. `reconcile` installs it.
+            if value == nil, HomeLayoutSync.matches(key) { continue }
             let observation = VividCloudPreferencePolicy.capturedDefault(
                 value, previous: entries[key], isHomeLayout: HomeLayoutSync.matches(key), bootstrap: !capturedOnce,
                 writer: VividCloudPreferencePolicy.newEntryWriter(key, entries: entries, writer: writer))
@@ -1153,8 +1153,8 @@ final class VividCloudPreferences {
             if name.hasPrefix("defaults|"), keys.contains(String(name.dropFirst(9))) {
                 let key = String(name.dropFirst(9))
                 // Only a profile that arrived during this sync needs the read,
-                // and the rows with rules, which `capture` can leave missing.
-                let newlyEligible = !captured.keys.contains(key) || HomeLayoutSync.layoutName(forRules: name) != nil
+                // and a Home layout, which `capture` can leave missing.
+                let newlyEligible = !captured.keys.contains(key) || HomeLayoutSync.matches(name)
                 guard VividCloudPreferencePolicy.installsDefault(
                     entry, ledger: local[name], newlyEligible: newlyEligible,
                     stored: newlyEligible && local[name] == entry ? try encodedDefault(key) : nil
