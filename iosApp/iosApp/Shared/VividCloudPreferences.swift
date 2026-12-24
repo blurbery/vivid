@@ -1202,8 +1202,9 @@ final class VividCloudPreferences {
         }
         if entries != ledger { entries = ledger; try persist() }
         if changed {
-            HomeSectionPreferences.shared.refresh(force: true)
+            let turnedOn = HomeSectionPreferences.shared.reloadAfterSync()
             TVHomeSpotlightPreferences.shared.refresh(force: true)
+            if !turnedOn.isEmpty { TVHomeMetadataCache.shared.reconcilePreferences(turnedOn: turnedOn) }
             StudiosNetworksStore.shared.refresh(force: true)
             HomeCollectionsStore.shared.refresh(force: true)
             TVHomeCardPreferences.shared.cloudPreferencesChanged()

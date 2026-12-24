@@ -87,6 +87,10 @@ final class TVHomeMetadataCache {
     @ObservationIgnored private let writer: HomeMetadataWriter
     @ObservationIgnored private let snapshotDirectory: URL?
     @ObservationIgnored private let currentScope: () -> String?
+    @ObservationIgnored private let homePreferences: @MainActor () -> HomeSectionPreferences
+    @ObservationIgnored private let spotlightPreferences: @MainActor () -> TVHomeSpotlightPreferences
+    /// The rows Home holds in memory, hidden ones included.
+    @ObservationIgnored private let heldSections: @MainActor () -> [ResolvedSection]?
     /// Bumped on every save, so only the latest save reports its outcome.
     @ObservationIgnored private var saveRevision: UInt64 = 0
     @ObservationIgnored private var preparedSnapshot: (scope: String, value: Snapshot?)?
@@ -96,10 +100,18 @@ final class TVHomeMetadataCache {
     )
 
     init(writer: HomeMetadataWriter = HomeMetadataWriter(), snapshotDirectory: URL? = nil,
-         currentScope: @escaping () -> String? = { VividCacheScope.current }) {
+         currentScope: @escaping () -> String? = { VividCacheScope.current },
+         homePreferences: @escaping @MainActor () -> HomeSectionPreferences = { HomeSectionPreferences.shared },
+         spotlightPreferences: @escaping @MainActor () -> TVHomeSpotlightPreferences = { TVHomeSpotlightPreferences.shared },
+         heldSections: @escaping @MainActor () -> [ResolvedSection]? = {
+             ResponseCache.shared.get(CacheKey.homeSections, as: SectionsResponse.self)?.sections
+         }) {
         self.writer = writer
         self.snapshotDirectory = snapshotDirectory
         self.currentScope = currentScope
+        self.homePreferences = homePreferences
+        self.spotlightPreferences = spotlightPreferences
+        self.heldSections = heldSections
     }
 
     private var activeScope: String? { currentScope() }
@@ -211,7 +223,7 @@ final class TVHomeMetadataCache {
         let responses = ResponseCache.shared
         if responses.get(CacheKey.homeSections, as: SectionsResponse.self) == nil,
            !snapshot.rows.isEmpty || snapshot.spotlightUpdatedAt != nil {
-            let home = HomeSectionPreferences.shared
+            let home = homePreferences()
             home.refresh()
             let sections = Self.rebuildingHiddenRows(from: snapshot.spotlight, into: snapshot.rows.map(\.section), home: home)
             responses.set(SectionsResponse(sections: sections), for: CacheKey.homeSections)
@@ -277,8 +289,8 @@ final class TVHomeMetadataCache {
         #endif
         let now = Date()
         let limited = Self.capped(response)
-        let home = HomeSectionPreferences.shared
-        let spotlight = TVHomeSpotlightPreferences.shared
+        let home = homePreferences()
+        let spotlight = spotlightPreferences()
         home.refresh()
         spotlight.initializeIfNeeded(from: limited.sections)
         let rows = limited.sections.filter { home.isVisible($0.id) }
@@ -333,16 +345,15 @@ final class TVHomeMetadataCache {
     /// there on the next launch even without the server.
     func reconcilePreferences(turnedOn: [String] = []) {
         guard loadedScope != nil else { return }
-        let home = HomeSectionPreferences.shared
-        let spotlight = TVHomeSpotlightPreferences.shared
+        let home = homePreferences()
+        let spotlight = spotlightPreferences()
         home.refresh()
         spotlight.refresh()
         let previousArtwork = artworkURLs(in: snapshot)
         // The response cache is emptied with this scope on every account,
         // profile and server change.
-        if !turnedOn.isEmpty, loadedScope == activeScope,
-           let held: SectionsResponse = ResponseCache.shared.get(CacheKey.homeSections) {
-            snapshot.rows = Self.adding(turnedOn, from: held.sections, to: snapshot.rows,
+        if !turnedOn.isEmpty, loadedScope == activeScope, let held = heldSections() {
+            snapshot.rows = Self.adding(turnedOn, from: held, to: snapshot.rows,
                                         updatedAt: snapshot.spotlightUpdatedAt ?? Date())
         }
         snapshot.rows.removeAll { !home.isVisible($0.section.id) }
@@ -375,11 +386,10 @@ final class TVHomeMetadataCache {
 
     /// Spotlight first, then the enabled rows in Home's order.
     var statuses: [Status] {
-        let home = HomeSectionPreferences.shared
+        let home = homePreferences()
         var statuses = [Status(id: Self.spotlightID, title: String(localized: "Spotlight"),
                                count: snapshot.spotlight.count, updatedAt: snapshot.spotlightUpdatedAt)]
-        let live: SectionsResponse? = ResponseCache.shared.get(CacheKey.homeSections)
-        let sourceRows = live?.sections ?? snapshot.rows.map(\.section)
+        let sourceRows = heldSections() ?? snapshot.rows.map(\.section)
         let sections = home.arrangedSections(sourceRows)
             + sourceRows.filter { $0.items.isEmpty && home.isVisible($0.id) }
         for section in sections {

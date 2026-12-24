@@ -6,97 +6,138 @@ import XCTest
 #endif
 
 /// A hidden row turned back on without the server is still there, with the
-/// Spotlight it feeds, on the next launch. Row IDs are made up for each test,
-/// so the simulator's own layout never hides them.
+/// Spotlight it feeds, on the next launch. Each test has its own layout,
+/// Spotlight choice, held rows and folder.
 @MainActor
 final class SpotlightRowBackOnTests: XCTestCase {
-    private let a = "a-\(UUID().uuidString)"
-    private let hidden = "hidden-\(UUID().uuidString)"
-    private let c = "c-\(UUID().uuidString)"
-
     func testARowTurnedBackOnOfflineFeedsTheSpotlightAfterARelaunch() async throws {
-        let directory = try temporaryDirectory()
-        let rows = [try row(a), try row(c)]
-        let held = [rows[0], try row(hidden, items: 3), rows[1]]
-        // What Home saved while the row was hidden: its slides, not the row.
-        let slides = held[1].items.map { TVHomeSpotlightSlide(item: $0, rowID: hidden, rowTitle: hidden) }
-        try save(rows, spotlight: slides, scope: "test", in: directory)
-        let spotlight = try makeSpotlight(choice: [hidden])
-        let home = try makeHome()
-        func slidesAtLaunch(_ saved: [ResolvedSection]) -> [TVHomeSpotlightSlide] {
-            spotlight.slides(from: TVHomeMetadataCache.rebuildingHiddenRows(from: slides, into: saved, home: home))
-        }
-        // Without the row the first Home rows stand in.
-        XCTAssertEqual(slidesAtLaunch(rows).map(\.rowID), [a, c])
-
-        let writer = HomeMetadataWriter()
-        let cache = TVHomeMetadataCache(writer: writer, snapshotDirectory: directory, currentScope: { "test" })
+        let rig = try makeRig(hidden: ["b"], choice: ["b"])
+        let rows = [try row("a"), try row("c")]
+        rig.held.sections = [rows[0], try row("b", items: 3), rows[1]]
+        let slides = rig.held.sections[1].items.map { TVHomeSpotlightSlide(item: $0, rowID: "b", rowTitle: "b") }
+        // Home saved the hidden row's slides, not the row.
+        try rig.save(rows, spotlight: slides)
+        let cache = rig.open()
         cache.activate()
-        holding(held) { cache.reconcilePreferences(turnedOn: [hidden]) }
-        _ = await writer.read { @Sendable in true }
+
+        // As an edit here or on another device leaves the layout.
+        rig.hide([])
+        XCTAssertEqual(rig.home.reloadAfterSync(), ["b"])
+        XCTAssertEqual(rig.slidesAtLaunch(cache).map(\.rowID), ["a", "c"], "Without the row, the first Home rows stand in")
+        cache.reconcilePreferences(turnedOn: ["b"])
+        _ = await rig.writer.read { @Sendable in true }
         cache.deactivate()
 
-        let relaunched = TVHomeMetadataCache(writer: writer, snapshotDirectory: directory, currentScope: { "test" })
+        let relaunched = rig.open()
         relaunched.activate()
         // The whole row, where Home had it.
-        let saved = relaunched.snapshot.rows.map(\.section)
-        XCTAssertEqual(saved, held)
-        XCTAssertEqual(slidesAtLaunch(saved), slides)
+        XCTAssertEqual(relaunched.snapshot.rows.map(\.section), rig.held.sections)
+        XCTAssertEqual(rig.slidesAtLaunch(relaunched), slides)
         relaunched.deactivate()
-        _ = await writer.read { @Sendable in true }
+        _ = await rig.writer.read { @Sendable in true }
+    }
+
+    func testASyncedLayoutReportsOnlyRowsItTurnedOnForTheSameProfile() throws {
+        let rig = try makeRig(hidden: ["b", "c"], choice: [])
+        XCTAssertEqual(rig.home.reloadAfterSync(), [])
+        rig.hide(["a", "c"])
+        XCTAssertEqual(rig.home.reloadAfterSync(), ["b"])
+        // Another profile hides nothing, which isn't a row turned on.
+        rig.held.layoutKey = "other"
+        XCTAssertEqual(rig.home.reloadAfterSync(), [])
+        XCTAssertTrue(rig.home.hiddenSectionIds.isEmpty)
     }
 
     func testOnlyTheRowTurnedOnIsAdded() async throws {
-        let directory = try temporaryDirectory()
-        let saved = [try row(c)]
-        try save(saved, scope: "test", in: directory)
-        let writer = HomeMetadataWriter()
-        let cache = TVHomeMetadataCache(writer: writer, snapshotDirectory: directory, currentScope: { "test" })
+        let rig = try makeRig(hidden: [], choice: [])
+        let saved = [try row("c")]
+        try rig.save(saved)
+        let cache = rig.open()
         cache.activate()
         // Row a was cleared in Home Cache, so it stays out. A row Home doesn't
         // hold can't be added, and one already saved is left as it is.
-        let held = [try row(a), try row(c, items: 2)]
-        holding(held) {
-            cache.reconcilePreferences(turnedOn: [hidden, c])
-            XCTAssertEqual(cache.snapshot.rows.map(\.section), saved)
-            cache.reconcilePreferences()
-            XCTAssertEqual(cache.snapshot.rows.map(\.section), saved)
-        }
+        rig.held.sections = [try row("a"), try row("c", items: 2)]
+        cache.reconcilePreferences(turnedOn: ["b", "c"])
+        XCTAssertEqual(cache.snapshot.rows.map(\.section), saved)
+        cache.reconcilePreferences()
+        XCTAssertEqual(cache.snapshot.rows.map(\.section), saved)
         cache.deactivate()
-        _ = await writer.read { @Sendable in true }
+        _ = await rig.writer.read { @Sendable in true }
     }
 
     func testAnotherProfilesRowsAreNeverSaved() async throws {
-        let directory = try temporaryDirectory()
-        try save([try row(a)], scope: "first", in: directory)
-        var scope = "first"
-        let writer = HomeMetadataWriter()
-        let cache = TVHomeMetadataCache(writer: writer, snapshotDirectory: directory, currentScope: { scope })
+        let rig = try makeRig(hidden: [], choice: [])
+        try rig.save([try row("a")])
+        let cache = rig.open()
         cache.activate()
-        scope = "second"
-        let held = [try row(a), try row(hidden)]
-        holding(held) { cache.reconcilePreferences(turnedOn: [hidden]) }
-        XCTAssertEqual(cache.snapshot.rows.map(\.section.id), [a])
+        rig.held.scope = "second"
+        rig.held.sections = [try row("a"), try row("b")]
+        cache.reconcilePreferences(turnedOn: ["b"])
+        XCTAssertEqual(cache.snapshot.rows.map(\.section.id), ["a"])
         cache.deactivate()
-        _ = await writer.read { @Sendable in true }
+        _ = await rig.writer.read { @Sendable in true }
     }
 
     // MARK: Fixture
 
-    /// Runs `body` with these as the rows Home holds, then puts back the
-    /// app's own.
-    private func holding(_ sections: [ResolvedSection], _ body: () -> Void) {
-        let cache = ResponseCache.shared
-        let own = cache.get(CacheKey.homeSections, as: SectionsResponse.self)
-        cache.set(SectionsResponse(sections: sections), for: CacheKey.homeSections)
-        defer {
-            if let own {
-                cache.set(own, for: CacheKey.homeSections)
-            } else {
-                cache.remove(CacheKey.homeSections)
-            }
+    @MainActor
+    private final class Held {
+        var sections: [ResolvedSection] = []
+        var scope = "first"
+        var layoutKey = "layout"
+    }
+
+    @MainActor
+    private struct Rig {
+        let directory: URL
+        let defaults: SharedDefaults
+        let held: Held
+        let home: HomeSectionPreferences
+        let spotlight: TVHomeSpotlightPreferences
+        let writer = HomeMetadataWriter()
+
+        func open() -> TVHomeMetadataCache {
+            TVHomeMetadataCache(writer: writer, snapshotDirectory: directory, currentScope: { [held] in held.scope },
+                                homePreferences: { [home] in home }, spotlightPreferences: { [spotlight] in spotlight },
+                                heldSections: { [held] in held.sections })
         }
-        body()
+
+        func save(_ rows: [ResolvedSection], spotlight slides: [TVHomeSpotlightSlide] = []) throws {
+            let date = Date(timeIntervalSince1970: 1_791_000_000)
+            var snapshot = TVHomeMetadataCache.Snapshot()
+            snapshot.rows = rows.map { TVHomeMetadataCache.Row(section: $0, updatedAt: date) }
+            snapshot.spotlight = slides
+            snapshot.spotlightUpdatedAt = date
+            try JSONEncoder().encode(snapshot).write(to: directory.appendingPathComponent(held.scope + ".json"))
+        }
+
+        func hide(_ ids: [String]) {
+            SpotlightRowBackOnTests.hide(ids, in: defaults)
+        }
+
+        /// The Spotlight as `hydrate()` gives it to Home.
+        func slidesAtLaunch(_ cache: TVHomeMetadataCache) -> [TVHomeSpotlightSlide] {
+            spotlight.slides(from: TVHomeMetadataCache.rebuildingHiddenRows(
+                from: cache.snapshot.spotlight, into: cache.snapshot.rows.map(\.section), home: home))
+        }
+    }
+
+    private static func hide(_ ids: [String], in defaults: SharedDefaults) {
+        let layout = #"{"orderedSectionIds":[],"hiddenSectionIds":\#(ids),"seenSectionIds":["a","b","c"]}"#
+        defaults.set(Data(layout.utf8), forKey: "layout")
+    }
+
+    private func makeRig(hidden: [String], choice: [String]) throws -> Rig {
+        let suiteName = "spotlight-row-back-on-tests.\(UUID().uuidString)"
+        let suite = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        addTeardownBlock { UserDefaults().removePersistentDomain(forName: suiteName) }
+        let defaults = SharedDefaults(suite: suite, standard: suite)
+        Self.hide(hidden, in: defaults)
+        defaults.set(try JSONEncoder().encode(choice), forKey: "choice")
+        let held = Held()
+        let home = HomeSectionPreferences(defaults: defaults, storageKey: { held.layoutKey })
+        let spotlight = TVHomeSpotlightPreferences(defaults: defaults, home: { home }, provider: { .silo }, storageKey: { "choice" })
+        return Rig(directory: try temporaryDirectory(), defaults: defaults, held: held, home: home, spotlight: spotlight)
     }
 
     private func temporaryDirectory() throws -> URL {
@@ -104,33 +145,6 @@ final class SpotlightRowBackOnTests: XCTestCase {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
         return directory
-    }
-
-    private func save(_ rows: [ResolvedSection], spotlight: [TVHomeSpotlightSlide] = [], scope: String, in directory: URL) throws {
-        let date = Date(timeIntervalSince1970: 1_791_000_000)
-        var snapshot = TVHomeMetadataCache.Snapshot()
-        snapshot.rows = rows.map { TVHomeMetadataCache.Row(section: $0, updatedAt: date) }
-        snapshot.spotlight = spotlight
-        snapshot.spotlightUpdatedAt = date
-        try JSONEncoder().encode(snapshot).write(to: directory.appendingPathComponent(scope + ".json"))
-    }
-
-    private func makeDefaults() throws -> SharedDefaults {
-        let suiteName = "spotlight-row-back-on-tests.\(UUID().uuidString)"
-        let suite = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        addTeardownBlock { UserDefaults().removePersistentDomain(forName: suiteName) }
-        return SharedDefaults(suite: suite, standard: suite)
-    }
-
-    private func makeHome() throws -> HomeSectionPreferences {
-        HomeSectionPreferences(defaults: try makeDefaults(), storageKey: { "layout" })
-    }
-
-    private func makeSpotlight(choice: [String]) throws -> TVHomeSpotlightPreferences {
-        let defaults = try makeDefaults()
-        let home = try makeHome()
-        defaults.set(try JSONEncoder().encode(choice), forKey: "choice")
-        return TVHomeSpotlightPreferences(defaults: defaults, home: { home }, provider: { .silo }, storageKey: { "choice" })
     }
 
     private func row(_ id: String, items count: Int = 1) throws -> ResolvedSection {

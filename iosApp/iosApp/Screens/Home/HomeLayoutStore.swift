@@ -238,6 +238,15 @@ final class HomeSectionPreferences {
         }
     }
 
+    /// Reloads a layout iCloud may have changed. Returns the rows it turned
+    /// back on for the profile already loaded, none after a profile change.
+    func reloadAfterSync() -> [String] {
+        refresh()
+        let hidden = hiddenSectionIds
+        refresh(force: true)
+        return hidden.subtracting(hiddenSectionIds).sorted()
+    }
+
     func arrangedSections(_ sections: [ResolvedSection], includingHidden: Bool = false) -> [ResolvedSection] {
         let provider = MediaServerProvider.active
         let combines = combinesNextUp(for: provider)
