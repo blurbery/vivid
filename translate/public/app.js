@@ -611,6 +611,22 @@ function when(at) {
   }
   return e('time', {dateTime: date.toISOString(), title: date.toLocaleString('en-AU')}, text);
 }
+const statusNames = {open: 'Open', accepted: 'Accepted', fixed: 'Fixed', declined: 'Declined', checked: 'Checked'};
+const statusMeaning = {accepted: 'Coming in an update', fixed: 'In Vivid now', declined: 'Not changed', checked: 'Looked at'};
+const statusOf = report => Object.hasOwn(statusNames, report.status) ? report.status : 'open';
+const stateChip = report => e(`span.state.state-${statusOf(report)}`, statusNames[statusOf(report)]);
+// What was decided, in a line: the wording used when it isn't theirs, or why not.
+function outcome(report, names, code) {
+  const status = statusOf(report);
+  if (status === 'open') return null;
+  const wording = report.decision?.wording;
+  const different = typeof wording === 'string' && wording && wording !== report.suggestion;
+  return [
+    e('span.outcome', statusMeaning[status], different ? ' as' : report.decision?.reason ? ':' : ''),
+    different ? e('span.item-new', {lang: code}, chipped(wording, names)) : null,
+    status === 'declined' && report.decision?.reason ? e('span.item-note', String(report.decision.reason)) : null,
+  ];
+}
 async function loadRaised() {
   const language = state.language;
   if (!language) return;
@@ -646,18 +662,22 @@ function raisedFor(id) {
   if (!reports.length) return [];
   const string = state.byId.get(id);
   return [e('p.label', 'Already raised'), e('ul.raised-mini', reports.slice(0, 4).map(report => e('li',
-    e('p.report-by', avatar(report, 18), handle(report.login), when(report.at), e(`span.state.state-${report.status === 'checked' ? 'checked' : 'open'}`, report.status === 'checked' ? 'Checked' : 'Open')),
+    e('p.report-by', avatar(report, 18), handle(report.login), when(report.at), stateChip(report)),
     report.type === 'wording' ? e('p.item-new', {lang: state.language.code}, chipped(String(report.suggestion ?? ''), fillNames(englishOf(string, report.form)))) : e('p.item-reason', reasonNames.get(report.reason) ?? 'Something’s off'),
-    report.note ? e('p.item-note', String(report.note)) : null))),
+    report.note ? e('p.item-note', String(report.note)) : null,
+    outcome(report, fillNames(englishOf(string, report.form)), state.language.code)))),
   reports.length > 4 ? e('p.where', `And ${reports.length - 4} more in Raised.`) : null];
 }
 function renderRaised() {
   const code = state.language.code;
-  const counts = {all: state.raised.length, open: state.raised.filter(item => item.status !== 'checked').length};
-  counts.checked = counts.all - counts.open;
-  $('raised-tabs').replaceChildren(...[['all', 'Everything'], ['open', 'Open'], ['checked', 'Checked']].map(([value, label]) =>
-    e('button', {type: 'button', data: {show: value}, 'aria-pressed': String(state.raisedShow === value)}, label, e('span', counts[value].toLocaleString('en-AU')))));
-  const shown = state.raised.filter(item => state.raisedShow === 'all' || (item.status === 'checked') === (state.raisedShow === 'checked'));
+  const shelfOf = item => item.status === 'checked' ? 'fixed' : statusOf(item);
+  const filters = [['all', 'Everything'], ...['open', 'accepted', 'fixed', 'declined'].map(status => [status, statusNames[status]])]
+    .map(([value, label]) => [value, label, value === 'all' ? state.raised.length : state.raised.filter(item => shelfOf(item) === value).length])
+    .filter(([value, , number]) => value === 'all' || number);
+  if (!filters.some(([value]) => value === state.raisedShow)) state.raisedShow = 'all';
+  $('raised-tabs').replaceChildren(...filters.map(([value, label, number]) =>
+    e('button', {type: 'button', data: {show: value}, 'aria-pressed': String(state.raisedShow === value)}, label, e('span', number.toLocaleString('en-AU')))));
+  const shown = state.raised.filter(item => state.raisedShow === 'all' || shelfOf(item) === state.raisedShow);
   if (!shown.length) {
     $('raised').replaceChildren(e('p.list-empty', state.raisedFailed ? 'What’s been raised didn’t load. ' : state.raised.length ? 'Nothing here.' : `Nothing has been raised for ${state.language.name} yet.`,
       state.raisedFailed ? e('button.text-button', {type: 'button', on: {click: loadRaised}}, 'Try again') : null));
@@ -666,13 +686,13 @@ function renderRaised() {
   $('raised').replaceChildren(...shown.map(report => {
     const string = state.byId.get(report.id);
     const names = fillNames(englishOf(string, report.form));
-    const checked = report.status === 'checked';
     return e('article.report',
       avatar(report, 32),
       e('div.report-main',
-        e('p.report-by', handle(report.login), when(report.at), e(`span.state.state-${checked ? 'checked' : 'open'}`, checked ? 'Checked' : 'Open')),
+        e('p.report-by', handle(report.login), when(report.at), stateChip(report)),
         e('button.report-en', {type: 'button', title: 'Fix this text', on: {click: event => openEditor(report.id, report.form, event.currentTarget)}}, chipped(englishOf(string, report.form), names)),
-        reportBody(report, names, code)));
+        reportBody(report, names, code),
+        outcome(report, names, code)));
   }));
 }
 
@@ -820,6 +840,296 @@ function renderReview(message, sent) {
       e('div.dialog-actions', message?.removable ? e('button.pill.pill-quiet', {type: 'button', on: {click() { changeFixes(() => { for (const [slot, fix] of [...state.fixes]) if (fix.id === message.id) state.fixes.delete(slot); }); renderReview(); }}}, 'Remove it') : null, send)));
 }
 
+// ---------------------------------------------------------------- review
+
+// The owner's view: everything people raised, in every language, settled here.
+const review = {items: [], failed: false, loaded: false, status: 'open', language: 'all', selected: null, choice: null, wording: '', reason: '', last: null, message: '', busy: false, order: [], used: null, visit: 0};
+const reviewText = {
+  suggestion: 'That wording can’t be used as it is.',
+  same: 'Vivid already says exactly that. Change the wording, or decline this one.',
+  conflict: 'Different wording is already accepted for this text. Reopen that one first, or decline this one.',
+  decided: 'This was settled in another window. The list has been refreshed.',
+  gone: 'This report isn’t there any more. The list has been refreshed.',
+  changed: 'This text isn’t in Vivid any more, so there’s nothing to change. Decline it.',
+  refused: 'That wording was refused when it was saved. Try different wording.',
+  note: 'That reason is too long or has characters that can’t be saved. Keep it under 500 characters.',
+  slow_down: 'That’s a lot in a short time. Wait a moment, then try again.',
+  crowdin: 'That didn’t go through just now. Try again in a moment.',
+  unavailable: 'Deciding isn’t available just now. Try again in a moment.',
+  offline: 'That didn’t reach us. Check your connection and try again.',
+};
+const groupKey = item => `${item.language}\n${item.id}\n${item.form ?? ''}`;
+const isOpen = item => item.status === 'open';
+const shelf = item => item.status === 'checked' ? 'fixed' : statusOf(item);
+const languageOf = code => state.index.languages.find(language => language.code === code);
+function reviewGroups() {
+  const groups = new Map();
+  for (const item of review.items) {
+    if (!groups.has(groupKey(item))) groups.set(groupKey(item), []);
+    groups.get(groupKey(item)).push(item);
+  }
+  return groups;
+}
+const chosenReport = () => review.items.find(item => item.report === review.choice) ?? null;
+function chooseReport(item) {
+  review.choice = item?.report ?? null;
+  review.selected = item ? groupKey(item) : null;
+  review.wording = item ? item.decision?.wording ?? (item.type === 'wording' ? String(item.suggestion ?? '') : String(item.current ?? '')) : '';
+  review.reason = '';
+}
+function selectGroup(key, {keep = false} = {}) {
+  const items = reviewGroups().get(key);
+  if (!items) { chooseReport(null); return; }
+  if (keep && items.some(item => item.report === review.choice)) return;
+  chooseReport(items.find(isOpen) ?? items[0]);
+}
+// Which screen shows a piece of text, worked out once by drawing each screen
+// with stand-in text and artwork.
+function screensUsing(id) {
+  if (!review.used) {
+    review.used = new Map();
+    for (const device of ['phone', 'tv']) {
+      for (const page of pages) {
+        if (!page[device]) continue;
+        const stand = {e, icon, img: () => e('span'), t: (key, {file = mainFile} = {}) => {
+          const string = state.byKey.get(`${file}\0${key}`);
+          if (string && !review.used.has(string.id)) review.used.set(string.id, {page, device});
+          return e('span');
+        }};
+        try { page[device](stand); } catch { /* a screen that can't be drawn this way is left out */ }
+      }
+    }
+  }
+  return review.used.get(id);
+}
+async function loadReview() {
+  let items = null;
+  try {
+    const response = await fetch('/api/review');
+    if (response.status === 401) { sessionEnded(); return false; }
+    if (response.status === 403) { state.user.admin = false; renderAccount(); return false; }
+    if (response.ok) items = (await response.json()).items;
+  } catch { /* shown as not loaded */ }
+  review.failed = !Array.isArray(items);
+  review.loaded = true;
+  if (!review.failed) review.items = items.filter(item => item && Number.isSafeInteger(item.report) && typeof item.id === 'string' && isLogin(item.login) && state.byId.has(item.id) && languageOf(item.language));
+  renderAccount();
+  return !review.failed;
+}
+function reviewRow(key, items) {
+  const first = items[0];
+  const string = state.byId.get(first.id);
+  const names = fillNames(englishOf(string, first.form));
+  const open = items.filter(isOpen);
+  const shown = (open.length ? open : items);
+  const one = shown.length === 1 ? shown[0] : null;
+  return e('button.review-row', {type: 'button', data: {key}, 'aria-current': String(review.selected === key)},
+    e('span.review-en', chipped(englishOf(string, first.form), names), first.form && isForms(string.en) ? e('span.item-form', formNames[first.form] ?? first.form) : null),
+    one
+      ? one.type === 'wording'
+        ? [e('span.item-was', {lang: first.language}, chipped(String(one.current ?? ''), names)), e('span.item-new', {lang: first.language}, chipped(String(one.decision?.wording ?? one.suggestion ?? ''), names))]
+        : [e('span.item-now', {lang: first.language}, chipped(String(one.current ?? ''), names)), e('span.item-reason', reasonNames.get(one.reason) ?? 'Something’s off')]
+      : [e('span.item-now', {lang: first.language}, chipped(String(first.current ?? ''), names)), e('span.review-many', `${shown.length} people raised this`)],
+    e('span.review-meta', e('span', languageOf(first.language).english), e('span', [...new Set(items.map(item => `@${item.login}`))].join(', ')), when(first.at),
+      [...new Set(items.map(shelf))].map(status => e(`span.state.state-${status}`, statusNames[status]))));
+}
+function renderReviewPage() {
+  renderAccount();
+  const groups = reviewGroups();
+  const inLanguage = items => review.language === 'all' || items[0].language === review.language;
+  const tab = (group, value, label, number) => e('button', {type: 'button', data: {[group]: value}, 'aria-pressed': String(review[group] === value)}, label, e('span', number.toLocaleString('en-AU')));
+  const counted = status => [...groups.values()].filter(items => inLanguage(items) && items.some(item => shelf(item) === status)).length;
+  const languages = [...new Set(review.items.map(item => item.language))].map(languageOf);
+  $('review-tabs').replaceChildren(
+    ...['open', 'accepted', 'fixed', 'declined'].map(status => tab('status', status, statusNames[status], counted(status))),
+    e('span.rail-group', 'Language'),
+    tab('language', 'all', 'All languages', [...groups.values()].filter(items => items.some(item => shelf(item) === review.status)).length),
+    ...languages.map(language => tab('language', language.code, language.english, [...groups.values()].filter(items => items[0].language === language.code && items.some(item => shelf(item) === review.status)).length)));
+  const shown = [...groups].filter(([, items]) => inLanguage(items) && items.some(item => shelf(item) === review.status));
+  review.order = shown.map(([key]) => key);
+  if (review.selected && !groups.has(review.selected)) chooseReport(null);
+  if (!review.selected && shown.length && wide.matches) selectGroup(shown[0][0]);
+  const accepted = review.items.filter(item => item.status === 'accepted').length;
+  $('review-next').textContent = accepted ? `${count(accepted, 'accepted fix', 'accepted fixes')} will go into the next update.` : '';
+  const undoBar = $('review-undo');
+  undoBar.hidden = !review.last;
+  undoBar.replaceChildren(...(review.last ? [e('span', review.last.text), e('button.text-button', {type: 'button', disabled: review.busy, on: {click: undoDecision}}, 'Undo')] : []));
+  const empty = review.failed ? 'The reports didn’t load.' : !review.loaded ? 'Loading…'
+    : review.status === 'open' ? review.items.some(isOpen) ? 'Nothing open in this language.' : 'Nothing is open. You’re all caught up.' : 'Nothing here.';
+  $('review-list').replaceChildren(...(shown.length ? shown.map(([key, items]) => reviewRow(key, items))
+    : [e('p.list-empty', empty, ' ', review.failed ? e('button.text-button', {type: 'button', on: {async click() { await loadReview(); renderReviewPage(); }}}, 'Try again') : null)]));
+  renderDecide();
+}
+function renderDecide() {
+  const panel = $('decide');
+  const item = chosenReport();
+  document.body.classList.toggle('is-editing', Boolean(item));
+  if (!item) {
+    panel.removeAttribute('tabindex');
+    panel.replaceChildren(e('div.editor-empty', e('h2', 'Nothing chosen'), e('p', review.items.some(isOpen) ? 'Choose a report to settle it.' : 'Nothing is open. You’re all caught up.')));
+    return;
+  }
+  panel.tabIndex = -1;
+  const items = reviewGroups().get(review.selected) ?? [item];
+  const string = state.byId.get(item.id);
+  const english = englishOf(string, item.form);
+  const names = fillNames(english);
+  const code = item.language;
+  const fills = placeholders(english);
+  const open = isOpen(item);
+  const taken = items.find(other => other.report !== item.report && other.status === 'accepted');
+  const problem = e('p.problem', {id: 'decide-problem', role: 'status', 'aria-live': 'polite'});
+  const accept = e('button.pill', {type: 'button', on: {click: () => decide('accept')}}, 'Accept');
+  const decline = e('button.pill.pill-quiet', {type: 'button', disabled: review.busy, on: {click: () => decide('decline')}}, 'Decline');
+  const field = e('textarea', {id: 'decide-text', lang: code, rows: 1, value: review.wording, spellcheck: true, autocapitalize: 'off', maxLength: limits.suggestion + 200, 'aria-describedby': 'decide-problem',
+    on: {input() { review.wording = field.value; grow(field); changed(); }}});
+  const look = e('div.decide-look');
+  const changed = () => {
+    const text = review.wording.replace(/\r\n?/g, '\n').trim();
+    const trouble = checkSuggestion(english, text, {form: item.form});
+    const clash = taken && taken.decision?.wording !== text;
+    problem.textContent = trouble ? problemText(trouble, english) : clash ? reviewText.conflict : '';
+    accept.disabled = review.busy || Boolean(trouble) || Boolean(clash);
+    for (const span of look.querySelectorAll('.tx.is-open')) span.textContent = fill(text || String(item.current ?? ''), span.fillWith);
+  };
+  const reasonField = e('input', {type: 'text', value: review.reason, maxLength: limits.note, placeholder: 'Reason for declining (optional, anyone can read it)', 'aria-label': 'Reason for declining (optional, anyone can read it)', on: {input() { review.reason = reasonField.value; }}});
+  const choice = other => e('button.choice', {type: 'button', 'aria-pressed': String(other.report === item.report), disabled: review.busy, on: {click() { chooseReport(other); review.message = ''; renderDecide(); }}},
+    e('span.report-by', avatar(other, 20), e('span.handle', `@${other.login}`), when(other.at), stateChip(other)),
+    other.type === 'wording' ? e('span.item-new', {lang: code}, chipped(String(other.suggestion ?? ''), names)) : e('span.item-reason', reasonNames.get(other.reason) ?? 'Something’s off'),
+    other.note ? e('span.item-note', String(other.note)) : null,
+    outcome(other, names, code));
+  const others = items.filter(other => other.report !== item.report && isOpen(other)).length;
+  panel.replaceChildren(
+    e('div.editor-head', e('span', `${languageOf(code).english} · ${state.areaNames.get(string.area) ?? ''}`), e('button.icon-button', {type: 'button', 'aria-label': 'Close', on: {click() { chooseReport(null); review.message = ''; renderReviewPage(); }}}, icon('xmark'))),
+    e('div.editor-body',
+      review.message ? e('p.dialog-status', {role: 'alert'}, review.message) : null,
+      e('p.label', 'English'),
+      e('p.english', {lang: 'en'}, chipped(english, names)),
+      string.note ? [e('p.label', 'Where it’s used'), e('p.where', string.note)] : null,
+      e('p.label', 'In Vivid now'),
+      e('p.now', {lang: code}, chipped(String(item.current ?? ''), names)),
+      e('p.label', items.length > 1 ? `${items.length} people raised this. Choose one.` : 'Raised by'),
+      e('div.choices', items.map(choice)),
+      open ? [
+        e('label.label', {for: 'decide-text'}, 'Wording to use'),
+        field,
+        fills.length ? e('div.fills', e('span', 'Vivid fills these in. Keep them in the wording.'), e('div', fills.map(fillItem => e('span.fill-button', e('code', fillItem.text), names.get(fillItem.id))))) : null,
+        problem,
+        reasonField,
+        taken && others >= 0 ? e('p.where', `“${taken.decision?.wording ?? ''}” is already accepted for this text.`) : null,
+      ] : null,
+      look),
+    e('div.editor-foot', open ? [decline, accept] : e('button.pill.pill-quiet', {type: 'button', disabled: review.busy, on: {click: () => decide('reopen')}}, 'Reopen')));
+  if (open) { changed(); requestAnimationFrame(() => grow(field)); }
+  showLook(item, look, changed);
+}
+// A small live look at the text on a screen that uses it.
+async function showLook(item, slot, refresh) {
+  const used = screensUsing(item.id);
+  if (!used) return;
+  let translations;
+  try { translations = await getJSON(`/data/${item.language}.json`); } catch { return; }
+  if (!slot.isConnected) return;
+  const device = drawScreen(used.device, used.page[used.device], translations, item.language, false);
+  device.setAttribute('aria-hidden', 'true');
+  slot.classList.add(`decide-look-${used.device}`);
+  slot.replaceChildren(e('p.label', `On ${used.device === 'tv' ? 'Apple TV' : 'iPhone'}, ${used.page.name}`), device);
+  const spans = [...device.querySelectorAll('.tx')].filter(span => span.dataset.slot.split('/')[0] === item.id && (span.dataset.slot.split('/')[1] ?? item.form ?? '') === (item.form ?? ''));
+  for (const span of spans) span.classList.add('is-open');
+  if (isOpen(item)) refresh();
+  else for (const span of spans) span.textContent = fill(item.decision?.wording ?? String(item.current ?? ''), span.fillWith);
+  setTimeout(() => {
+    const span = spans[0];
+    const scroller = span?.closest('.scroll, .popover-list, .tvs-pane');
+    if (scroller) scroller.scrollTop += (span.getBoundingClientRect().top - scroller.getBoundingClientRect().top - scroller.getBoundingClientRect().height * 0.4) / (Number(span.closest('.app')?.style.zoom) || 1);
+  }, 120);
+}
+async function decide(action) {
+  const item = chosenReport();
+  if (!item || review.busy || (action === 'reopen') === isOpen(item)) return;
+  const wording = review.wording.replace(/\r\n?/g, '\n').trim();
+  review.busy = true;
+  review.message = '';
+  for (const control of $('decide').querySelectorAll('button, textarea, input')) control.disabled = true;
+  const result = await post('/api/review', {report: item.report, action, ...(action === 'accept' ? {wording} : {}), ...(action === 'decline' && review.reason.trim() ? {reason: review.reason.trim()} : {})});
+  review.busy = false;
+  if ($('review-page').hidden) return;
+  if (result.status === 401) return sessionEnded();
+  if (result.status === 403) { state.user.admin = false; renderAccount(); history.replaceState(null, '', '/'); return route(); }
+  if (!result.ok || !result.data?.item) {
+    const code = result.data?.error;
+    review.message = code === 'suggestion' && result.data.problem ? problemText(result.data.problem, englishOf(state.byId.get(item.id), item.form))
+      : code === 'conflict' && result.data.wording ? `“${result.data.wording}” is already accepted for this text. Reopen that one first, or decline this one.` : reviewText[code] ?? fallbackError.replace('Everything is still here, so try', 'Try');
+    if (code === 'decided' || code === 'gone') { await loadReview(); selectGroup(review.selected); }
+    return renderReviewPage();
+  }
+  const order = review.order;
+  const at = order.indexOf(review.selected);
+  review.items = review.items.map(other => other.report === item.report ? {...other, ...result.data.item} : other);
+  if (action === 'reopen') {
+    if (review.last?.report === item.report) review.last = null;
+    chooseReport(review.items.find(other => other.report === item.report));
+    return renderReviewPage();
+  }
+  review.last = {report: item.report, text: action === 'accept' ? `Accepted “${wording}”.` : 'Declined.'};
+  const groups = reviewGroups();
+  const left = (groups.get(review.selected) ?? []).filter(isOpen);
+  if (left.length) {
+    chooseReport(left[0]);
+    if (action === 'accept') review.message = `${left.length === 1 ? 'One other report' : `${left.length} other reports`} for this text ${left.length === 1 ? 'is' : 'are'} still open. Decline ${left.length === 1 ? 'it' : 'them'} if this settles it.`;
+  } else {
+    const next = [...order.slice(at + 1), ...order.slice(0, Math.max(at, 0))].find(key => groups.get(key)?.some(isOpen));
+    if (next) selectGroup(next); else chooseReport(null);
+  }
+  renderReviewPage();
+  if (review.choice) (wide.matches ? document.querySelector('#review-list [aria-current=true]') : $('decide'))?.focus({preventScroll: !wide.matches});
+}
+async function undoDecision() {
+  const last = review.last;
+  const item = last && review.items.find(other => other.report === last.report);
+  if (!item || review.busy) return;
+  chooseReport(item);
+  await decide('reopen');
+  if (!review.message) review.last = null;
+  renderReviewPage();
+}
+function moveReview(step) {
+  if (!review.order.length) return;
+  const at = review.order.indexOf(review.selected);
+  const key = review.order[Math.min(review.order.length - 1, Math.max(0, at < 0 ? 0 : at + step))];
+  review.message = '';
+  selectGroup(key, {keep: true});
+  renderReviewPage();
+  const row = document.querySelector('#review-list [aria-current=true]');
+  row?.focus();
+  row?.scrollIntoView({block: 'nearest'});
+}
+async function showReviewPage() {
+  const visit = ++state.visit;
+  if (state.open) closeEditor({focus: false});
+  for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
+  state.language = null;
+  state.translations = null;
+  notice('');
+  document.title = 'Review · Vivid translations';
+  $('gate').hidden = true;
+  $('choose').hidden = true;
+  $('language').hidden = true;
+  $('review-page').hidden = false;
+  document.body.classList.add('is-language');
+  document.body.classList.remove('is-editing');
+  renderTray();
+  renderReviewPage();
+  try { await loadStrings(); } catch (error) { if (error.status === 401) sessionEnded(); else notice('The translations didn’t load. Check your connection and reload.'); return false; }
+  const ok = await loadReview();
+  if (visit !== state.visit) return false;
+  if (!state.user?.admin) { history.replaceState(null, '', '/'); route(); return false; }
+  if (ok) selectGroup(review.selected, {keep: true});
+  renderReviewPage();
+  scrollTo(0, 0);
+  return false;
+}
+
 // ---------------------------------------------------------------- pages
 
 function notice(text) {
@@ -829,7 +1139,7 @@ function notice(text) {
 function renderAccount() {
   const slot = $('account');
   if (!state.user) { slot.replaceChildren(); return; }
-  slot.replaceChildren(avatar(state.user, 26), isLogin(state.user.login) ? handle(state.user.login) : e('span.handle', state.user.login),
+  slot.replaceChildren(...(state.user.admin ? [e('a.nav-link.review-link', {href: '/review', data: {link: ''}}, 'Review', review.items.some(isOpen) ? e('span', String(new Set(review.items.filter(isOpen).map(groupKey)).size)) : null)] : []), avatar(state.user, 26), isLogin(state.user.login) ? handle(state.user.login) : e('span.handle', state.user.login),
     e('button.nav-link', {type: 'button', on: {async click() { if (!(await post('/api/sign-out', {})).ok) return notice('You’re still signed in, because that didn’t reach us. Try again.'); state.user = null; state.stashed = null; renderAccount(); showGate(); }}}, 'Sign out'));
 }
 // The only page someone signed out sees. Nothing typed is thrown away.
@@ -842,6 +1152,8 @@ function showGate(message) {
   document.title = 'Vivid translations';
   $('choose').hidden = true;
   $('language').hidden = true;
+  $('review-page').hidden = true;
+  document.body.classList.remove('is-editing');
   $('gate').hidden = false;
   document.body.classList.remove('is-language');
   $('gate-copy').textContent = sending.gate;
@@ -932,6 +1244,8 @@ async function showLanguage(language, {restore = true} = {}) {
 }
 async function route(options) {
   const code = decodeURIComponent(location.pathname.replace(/^\/|\/$/g, ''));
+  if (code === 'review' && state.user?.admin) return showReviewPage();
+  $('review-page').hidden = true;
   const language = state.index.languages.find(item => item.code === code);
   if (code && !language) history.replaceState(null, '', '/');
   if (language) return showLanguage(language, options);
@@ -980,6 +1294,16 @@ document.addEventListener('click', event => {
     renderScreen();
     return;
   }
+  const reviewTab = event.target.closest?.('#review-tabs button');
+  if (reviewTab) {
+    if (reviewTab.dataset.status) review.status = reviewTab.dataset.status; else review.language = reviewTab.dataset.language;
+    review.message = '';
+    chooseReport(null);
+    renderReviewPage();
+    return;
+  }
+  const reviewRowHit = event.target.closest?.('#review-list .review-row');
+  if (reviewRowHit) { review.message = ''; selectGroup(reviewRowHit.dataset.key, {keep: true}); renderReviewPage(); if (!wide.matches) $('decide').focus({preventScroll: true}); return; }
   const show = event.target.closest?.('#raised-tabs button');
   if (show) { state.raisedShow = show.dataset.show; renderRaised(); return; }
   const area = event.target.closest?.('#area-tabs button');
@@ -993,6 +1317,13 @@ document.addEventListener('click', event => {
   }
 });
 document.addEventListener('keydown', event => {
+  if (!$('review-page').hidden) {
+    const typing = event.target.matches?.('textarea, input');
+    if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && $('decide').contains(event.target)) { event.preventDefault(); if (!$('decide').querySelector('.editor-foot .pill:not(.pill-quiet)')?.disabled) decide('accept'); return; }
+    if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && !typing && !event.metaKey && !event.ctrlKey && !event.altKey) { event.preventDefault(); moveReview(event.key === 'ArrowDown' ? 1 : -1); return; }
+    if (event.key === 'Escape' && review.choice && !wide.matches) { chooseReport(null); renderReviewPage(); }
+    return;
+  }
   if (event.key === 'Escape' && state.open && !document.querySelector('dialog[open]')) { event.preventDefault(); closeEditor(); return; }
   if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && state.open && $('editor').contains(event.target)) { event.preventDefault(); keepDrafts(); return; }
   if ((event.key === 'Enter' || event.key === ' ') && event.target.matches?.('#device .tx')) { event.preventDefault(); event.target.click(); }
@@ -1050,6 +1381,7 @@ async function start() {
     notice('The translations didn’t load. Check your connection and reload.');
     return;
   }
+  if (state.user.admin && location.pathname !== '/review') loadStrings().then(loadReview).catch(() => {});
   const ready = await route({restore: true});
   const pending = saved.read('pending', null);
   if (!ready) return;

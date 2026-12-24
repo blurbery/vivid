@@ -10,8 +10,9 @@
   "routes": [
     {"pattern": "translate.vividapp.co", "custom_domain": true}
   ],
-  // The Vivid App project on Crowdin.
-  "vars": {"CROWDIN_PROJECT": "965003"},
+  // The Vivid App project on Crowdin, and blurbery's GitHub account number,
+  // the only account that can review reports. Both are public.
+  "vars": {"CROWDIN_PROJECT": "965003", "ADMIN_GITHUB_ID": "271863866"},
   // Secrets, set with `npx wrangler secret put` and never committed:
   // GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET for sign-in, SESSION_SECRET
   // (32 characters or more), CROWDIN_TOKEN, and optionally BLOCKED_USERS,

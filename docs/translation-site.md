@@ -21,7 +21,20 @@ Fixes are saved to Vivid's [Crowdin project](https://crowdin.com/project/vivid-a
 4. Keep as many fixes as you like, then review and send them together.
    Unsent fixes stay in your browser.
 
-**Raised** lists what people have sent for that language with their GitHub name, and whether it's still open.
+**Raised** lists what people have sent for that language with their GitHub name, and where each one stands:
+
+<table width="100%">
+  <thead>
+    <tr><th align="left">Status</th><th align="left" width="10000">Meaning</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Open</td><td>Nobody has looked at it yet</td></tr>
+    <tr><td>Accepted</td><td>The wording is approved and coming in an update</td></tr>
+    <tr><td>Fixed</td><td>The site's copy of Vivid has the accepted wording</td></tr>
+    <tr><td>Declined</td><td>It isn't changing, with a reason when there is one</td></tr>
+  </tbody>
+</table>
+
 iPhone, iPad and Apple TV share the same translations, so one fix covers every device that shows those words.
 
 ## How it works
@@ -35,12 +48,13 @@ iPhone, iPad and Apple TV share the same translations, so one fix covers every d
     <tr><td><code>translate/worker.mjs</code></td><td>Serves the pages, signs people in and saves fixes to Crowdin</td></tr>
     <tr><td><code>translate/public/rules.js</code></td><td>Checks that a suggestion keeps what the app fills in, such as <code>%@</code>, in the page and again in the Worker</td></tr>
     <tr><td><code>translate/public/screens.js</code></td><td>The iPhone and Apple TV screens under In the app, which name strings by their catalog key; a key that no longer exists is skipped</td></tr>
+    <tr><td><code>translate/apply.mjs</code></td><td>Puts accepted wording into the String Catalogs</td></tr>
     <tr><td><code>translate/preview.mjs</code></td><td>Runs the site locally with a pretend GitHub and Crowdin</td></tr>
   </tbody>
 </table>
 
 A fix with new wording becomes an unapproved Crowdin suggestion.
-Every fix or problem also becomes a Crowdin issue on that string, which carries the person's GitHub name and stays Open under Raised until the issue is resolved in Crowdin.
+Every fix or problem also becomes a Crowdin issue on that string, which carries the person's GitHub name and stays open until blurbery accepts or declines it under Review.
 The site saves both with its own Crowdin token, so they appear in Crowdin under blurbery's account.
 Raised shows only issues from the Crowdin account that owns the token, so nobody else's comment can pass for someone's GitHub account.
 A token from a different account would hide earlier reports.
@@ -53,17 +67,35 @@ A token from a different account would hide earlier reports.
   GitHub's token is used once to read the username and picture, then dropped.
 - The session is an encrypted, `HttpOnly` cookie that lasts seven days.
 - One account can send 20 fixes at a time, ten times a minute.
+- Review is only for the GitHub account whose number is in `ADMIN_GITHUB_ID` in `translate/wrangler.jsonc`.
+  The Worker checks it on every request, by number because a username can change hands.
 - `BLOCKED_USERS` shuts out accounts by GitHub username, including anyone already signed in.
 - The site has [its own privacy page](https://translate.vividapp.co/privacy) (`translate/public/privacy.html`).
   Update it when what the site keeps or sends changes.
 
-## Bringing fixes into the app
+## Reviewing reports
 
-1. In Crowdin, approve the right suggestion for each string and resolve its issue.
-2. Copy the approved wording into the catalogs by key.
+blurbery reviews every report under **Review**, which nobody else can open.
+A report can be accepted as it is, edited and accepted, or declined with an optional reason that everyone can see.
+Accepting adds the wording to Crowdin if it isn't there and approves it.
+Two different wordings can't both be accepted for the same text, and any decision can be reopened.
+
+The decision is stored in the Crowdin issue's text, because Crowdin can't reopen a resolved issue.
+An issue resolved by hand in Crowdin shows as Checked instead.
+
+## Bringing accepted wording into the app
+
+1. From `translate/`, on a branch from an up-to-date `main`, list the changes and then make them.
+   The token is the one described under [Setup](#setup):
+   ```sh
+   CROWDIN_TOKEN=... node apply.mjs
+   CROWDIN_TOKEN=... node apply.mjs --write
+   ```
+   It changes only the accepted text, and skips anything whose English has since changed in a way the wording no longer fits.
    Don't replace a catalog with Crowdin's export: Crowdin leaves out text that is the same as English, and the project doesn't hold strings the app no longer uses.
-3. Run [the translation check](localisation.md#the-translation-check) and open a pull request.
-4. Deploy the site again so it shows the new wording.
+2. Run [the translation check](localisation.md#the-translation-check) and open a pull request.
+3. Deploy the site after it merges.
+   Accepted reports then show as Fixed.
 
 New or changed app strings also have to be uploaded to the Crowdin project before anyone can send fixes for them.
 Until then the site refuses fixes for a new string.
@@ -115,10 +147,11 @@ node preview.mjs
 ```
 
 Then open `http://localhost:4173`.
-Sign-in is pretend, fixes are kept in memory until it stops, and nothing is sent anywhere.
+Sign-in is pretend, the reports it starts with are made up, everything is kept in memory until it stops, and nothing is sent anywhere.
+You're signed in as the admin, or as anyone else with `PREVIEW_ADMIN=no`.
 
 ## Tests
 
 `npm run test:relay` from the repository root runs the site's tests with the relays'.
 The PR checks workflow runs them on every pull request that changes `translate/`, and its Docs check fails one that changes the site, apart from its tests, without updating this guide.
-They cover sign-in, reading without a session, requests from other sites, blocked accounts, placeholders and plurals, partly saved batches, Crowdin's refusals and forged reports.
+They cover sign-in, reading without a session, requests from other sites, blocked accounts, placeholders and plurals, partly saved batches, Crowdin's refusals, forged reports, who can review, each decision and writing to a catalog.

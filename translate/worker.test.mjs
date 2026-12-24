@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {createSite, readReport} from './worker.mjs';
 import {checkSuggestion} from './public/rules.js';
 import {literals, shape} from './build.mjs';
+import {applyTo, format} from './apply.mjs';
 
 const files = {
   index: {languages: [{code: 'nl', english: 'Dutch', name: 'Nederlands'}], areas: [{id: 'home', name: 'Home'}]},
@@ -10,24 +11,33 @@ const files = {
   nl: {a: 'Speel', b: '%1$@ van %2$@', c: {one: '%lld film', other: '%lld films'}},
 };
 const origin = 'https://translate.test';
-const env = {GITHUB_CLIENT_ID: 'id', GITHUB_CLIENT_SECRET: 'secret', SESSION_SECRET: 'x'.repeat(40), CROWDIN_TOKEN: 'crowdin-token', CROWDIN_PROJECT: '1',
+const env = {GITHUB_CLIENT_ID: 'id', GITHUB_CLIENT_SECRET: 'secret', SESSION_SECRET: 'x'.repeat(40), CROWDIN_TOKEN: 'crowdin-token', CROWDIN_PROJECT: '1', ADMIN_GITHUB_ID: '42',
   ASSETS: {fetch: async request => { const name = /^\/data\/(.+)\.json$/.exec(new URL(request.url).pathname)?.[1]; return name ? Response.json(files[name]) : new Response('<html>', {headers: {'Content-Type': 'text/html'}}); }}};
 
-function setup({crowdin = {}, extra = {}} = {}) {
-  const sent = [], comments = [];
+function setup({crowdin = {}, extra = {}, who = 1, comments = [], approvals = []} = {}) {
+  const sent = [];
   const list = entries => Response.json({data: entries.map(data => ({data}))});
   const site = createSite(async (address, options = {}) => {
     sent.push({address, options});
     const {hostname, pathname} = new URL(address);
     if (hostname === 'github.com') return Response.json({access_token: 'gho_token'});
-    if (hostname === 'api.github.com') return Response.json({login: 'someone', avatar_url: 'https://avatars.githubusercontent.com/u/1?v=4'});
+    if (hostname === 'api.github.com') return Response.json({id: who, login: 'someone', avatar_url: 'https://avatars.githubusercontent.com/u/1?v=4'});
     const path = pathname.split('/').at(-1);
     if (options.method === 'POST' && crowdin[path]) { const status = crowdin[path](sent); if (status) return status instanceof Response ? status : new Response('{}', {status}); }
     if (path === 'user') return Response.json({data: {id: 5}});
     if (path === 'files') return list([{id: 9, path: '/App.xcstrings'}]);
     if (path === 'strings') return list(['a', 'b', 'c|==|plural'].map((identifier, index) => ({id: index + 100, fileId: 9, identifier})));
-    if (path === 'comments' && options.method === 'POST') { const body = JSON.parse(options.body); comments.push({...body, userId: 5, languageId: body.targetLanguageId, issueStatus: 'unresolved', createdAt: `2026-12-24T00:00:0${comments.length}Z`}); return Response.json({}, {status: 201}); }
+    if (path === 'comments' && options.method === 'POST') { const body = JSON.parse(options.body); comments.push({...body, id: comments.length + 1, userId: 5, languageId: body.targetLanguageId, issueStatus: 'unresolved', createdAt: `2026-12-24T00:00:0${comments.length}Z`}); return Response.json({}, {status: 201}); }
     if (path === 'comments') return list(comments);
+    if (/\/comments\/\d+$/.test(pathname)) {
+      const comment = comments.find(entry => entry.id === Number(path));
+      if (!comment) return Response.json({}, {status: 404});
+      if (options.method === 'PATCH') for (const change of JSON.parse(options.body)) comment[change.path.slice(1)] = change.value;
+      return Response.json({data: comment});
+    }
+    if (path === 'approvals') { approvals.push(JSON.parse(options.body).translationId); return Response.json({data: {id: 70 + approvals.length}}, {status: 201}); }
+    if (/\/approvals\/\d+$/.test(pathname)) { approvals.pop(); return new Response(null, {status: 204}); }
+    if (path === 'translations') return Response.json({data: {id: 900}}, {status: 201});
     return Response.json({}, {status: 201});
   }, () => undefined);
   const all = {...env, ...extra};
@@ -40,7 +50,7 @@ function setup({crowdin = {}, extra = {}} = {}) {
     const done = await get(`/auth/callback?code=abc&state=${state}`, pending);
     return {done, start, pending, cookie: done.headers.getSetCookie().find(value => value.startsWith('__Host-session'))?.split(';')[0]};
   };
-  return {sent, comments, get, post, signIn};
+  return {sent, comments, approvals, get, post, signIn};
 }
 const fix = {language: 'nl', as: 'someone', items: [{id: 'a', type: 'wording', suggestion: 'Speel af'}]};
 
@@ -165,6 +175,73 @@ test('Crowdin’s refusals are passed on', async () => {
 });
 
 
+test('only the admin can review', async () => {
+  const everyone = setup();
+  const {cookie} = await everyone.signIn();
+  await everyone.post('/api/suggestions', fix, cookie);
+  assert.equal((await (await everyone.get('/api/session', cookie)).json()).user.admin, undefined);
+  const before = JSON.stringify(everyone.comments);
+  for (const [who, status] of [[cookie, 403], ['', 401]]) {
+    assert.equal((await everyone.get('/api/review', who)).status, status);
+    assert.equal((await everyone.post('/api/review', {report: 1, action: 'accept', wording: 'Speel af'}, who)).status, status);
+  }
+  assert.equal(JSON.stringify(everyone.comments), before);
+  const noAdmin = setup({who: undefined, extra: {ADMIN_GITHUB_ID: undefined}});
+  assert.equal((await noAdmin.get('/api/review', (await noAdmin.signIn()).cookie)).status, 403);
+});
+
+test('accepting, declining and reopening', async () => {
+  const comments = [], approvals = [];
+  const person = setup({comments, approvals}), admin = setup({who: 42, comments, approvals});
+  await person.post('/api/suggestions', {...fix, items: [fix.items[0], {id: 'a', type: 'issue', reason: 'unnatural'}].slice(0, 1)}, (await person.signIn()).cookie);
+  await person.post('/api/suggestions', {...fix, items: [{id: 'a', type: 'issue', reason: 'unnatural'}]}, (await person.signIn()).cookie);
+  const {cookie} = await admin.signIn();
+  assert.equal((await (await admin.get('/api/session', cookie)).json()).user.admin, true);
+  const act = async body => { const response = await admin.post('/api/review', body, cookie); return [response.status, await response.json()]; };
+  const seen = async () => (await (await admin.get('/api/raised?language=nl', cookie)).json()).items.map(item => item.status).sort();
+  assert.equal((await act({report: 1, action: 'accept', wording: '%@'}))[1].error, 'suggestion');
+  assert.equal((await act({report: 1, action: 'accept', wording: 'Speel'}))[1].error, 'same');
+  assert.equal((await act({report: 99, action: 'decline'}))[1].error, 'gone');
+  assert.equal((await act({report: 1, action: 'reopen'}))[1].error, 'decided');
+  const [status, {item}] = await act({report: 1, action: 'accept', wording: 'Speel af'});
+  assert.deepEqual([status, item.status, item.decision.wording, item.login, approvals], [200, 'accepted', 'Speel af', 'someone', [900]]);
+  assert.equal((await act({report: 1, action: 'decline'}))[1].error, 'decided');
+  assert.deepEqual((await act({report: 2, action: 'accept', wording: 'Start'})), [409, {error: 'conflict', wording: 'Speel af'}]);
+  assert.equal((await act({report: 2, action: 'decline', reason: 'Fine as it is'}))[1].item.decision.reason, 'Fine as it is');
+  assert.deepEqual(await seen(), ['accepted', 'declined']);
+  // Crowdin keeps a reopened issue resolved.
+  assert.equal((await act({report: 1, action: 'reopen'}))[1].item.status, 'open');
+  assert.deepEqual([comments[0].issueStatus, approvals, await seen()], ['resolved', [], ['declined', 'open']]);
+  assert.equal((await act({report: 1, action: 'accept', wording: 'Speel af'}))[0], 200);
+  // Fixed once the app has the wording.
+  files.nl.a = 'Speel af';
+  try { assert.deepEqual(await seen(), ['declined', 'fixed']); } finally { files.nl.a = 'Speel'; }
+  // Nothing internal reaches everyone else.
+  const [shown] = (await (await admin.get('/api/raised?language=nl', cookie)).json()).items;
+  for (const name of ['report', 'stringId', 'language']) assert.equal(shown[name], undefined);
+});
+
+test('a report made by someone else can’t be decided', async () => {
+  const comments = [];
+  const {post, signIn} = setup({who: 42, comments});
+  const {cookie} = await signIn();
+  await post('/api/suggestions', fix, cookie);
+  comments[0].userId = 6;
+  assert.equal((await post('/api/review', {report: 1, action: 'decline'}, cookie)).status, 404);
+  assert.equal(comments[0].issueStatus, 'unresolved');
+});
+
+test('accepted wording changes only its own text in a catalog', () => {
+  const unit = value => ({stringUnit: {state: 'translated', value}});
+  const text = format({sourceLanguage: 'en', strings: {Play: {localizations: {de: unit('Los: "a": b'), nl: unit('Speel')}}, '%lld films': {localizations: {nl: {variations: {plural: {one: unit('%lld film'), other: unit('%lld films')}}}}}}, version: '1.0'});
+  assert.match(text, /"sourceLanguage" : "en"/);
+  assert.equal(applyTo(text, [{key: 'Play', language: 'nl', wording: 'Speel af'}]), text.replace('"Speel"', '"Speel af"'));
+  assert.equal(applyTo(text, [{key: '%lld films', language: 'nl', form: 'one', wording: 'Eén film'}]), text.replace('"%lld film"', '"Eén film"'));
+  assert.equal(applyTo(text, [{key: 'Play', language: 'nl', wording: 'Speel'}]), null);
+  assert.throws(() => applyTo(text, [{key: 'Gone', language: 'nl', wording: 'x'}]));
+  assert.throws(() => applyTo(JSON.stringify(JSON.parse(text)), []));
+});
+
 test('placeholder rules', () => {
   assert.equal(checkSuggestion('%@ of %@', '%2$@ van %1$@'), null);
   assert.equal(checkSuggestion('%@ of %@', '%@ van %@'), null);
@@ -188,6 +265,7 @@ test('finds the strings Swift shows', () => {
 });
 
 test('pages carry the security headers', async () => {
+  assert.equal((await setup().get('/review')).status, 200);
   const response = await setup().get('/zh-Hans');
   assert.equal(response.status, 200);
   assert.match(response.headers.get('Content-Security-Policy'), /default-src 'none'/);
