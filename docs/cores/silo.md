@@ -458,6 +458,7 @@ A failed start is read from `vdc_last_start_error` with the failed session's own
   Two devices that share a device ID (a phone restored from another's backup) each take the path from the other with every enrolment, and a ticket refused at every start would otherwise cost two enrolments and an engine start for every detail page opened; the count stops both.
   During the wait nothing is asked and nothing more is written.
 - Before an engine is stopped for any reason, its status and unread events are read into diagnostics once more, because stopping discards them and they say why: a path that never came, a stream cut off, a refused ticket.
+  Every address in the engine's own words is replaced as a whole before they're kept (see [diagnostics reports](../app-design.md#diagnostics-reports)).
   That includes a start that ends before the regular five-second reads have begun.
 - A gateway that stopped listening (`gateway_closed`, which the system can do to a suspended app's sockets) is never handed out again: the engine is stopped and started afresh after five seconds.
   The first restart costs nothing, and a second within ten minutes counts as a failure of the path.

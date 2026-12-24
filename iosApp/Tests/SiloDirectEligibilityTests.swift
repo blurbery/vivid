@@ -397,6 +397,43 @@ final class SiloDirectEligibilityTests: XCTestCase {
         }
     }
 
+    func testNoPartOfAnAddressSurvivesHoweverItIsWritten() {
+        let addresses = [
+            "192.0.2.1", "2001:db8::1", "2001:db8::", "2001:db8:1:2:3:4:5:6", "::ffff:192.0.2.1", "2001:db8::192.0.2.1",
+            "fe80::1%en0",
+        ]
+        let shapes = [
+            "dial tcp @: refused", "write tcp @->@: write: broken pipe", "lookup on @", "at @.", "closed.@", "...@...",
+            "@:443", "@:443: refused", "@:443:x", "@.443", "[@]", "[@]:443", "[@]:443: refused", "write tcp [@]:5->[@]:443: write",
+            "@,@", "@:443,@:443: refused", "[@ @:443]", "@:443:@:443", "@|@:443|", "@:443-@:443",
+            "/@/", "//@/a", "@/24", "(@)", "<@>", "{@:443}", "\"@:443\"", "addr=@",
+            "peer:@", "udp6:@", "peer3:@:443", "3:1:@:443", "tcp @:reset", "12:34:56 @:443: refused",
+        ]
+        for shape in shapes {
+            for address in addresses {
+                let raw = shape.replacingOccurrences(of: "@", with: address)
+                let scrubbed = SiloDirectRedactor.scrub(raw, maxLength: 1_000)
+                XCTAssertTrue(scrubbed.contains("[ip"), "\(raw) became \(scrubbed)")
+                for part in ["192", "0.2", ".2.1", "2001", "db8", "ffff", "fe80", "::", "5:6"] {
+                    XCTAssertFalse(scrubbed.contains(part), "\(part) of \(raw) survived in: \(scrubbed)")
+                }
+            }
+        }
+        XCTAssertEqual(
+            SiloDirectRedactor.scrub("write tcp 192.0.2.1:50000->192.0.2.2:443: write: broken pipe"),
+            "write tcp [ip]->[ip]: write: broken pipe")
+    }
+
+    func testOrdinaryEngineTextStaysReadable() {
+        for text in [
+            "at 12:34:56 done", "[12:34:56] done", "12:34:56.789 retry", "9:05:07: retry", "2026-12-24T12:34:56Z",
+            "engine 1.2.3 build 45", "go1.24.1", "v1.98.0-t123", "libmpv 0.41.0", "line:12:34: failed",
+            "coordination_unreachable op=registration ms=999", "error 401: refused",
+        ] {
+            XCTAssertEqual(SiloDirectRedactor.scrub(text), text)
+        }
+    }
+
     func testEngineTextIsScrubbedOfKeysAddressesAndHosts() {
         let secret = "0123456789abcdef0123456789abcdef"
         let ticket = "eyJhY2NvdW50IjoiYSIsImRldmljZSI6ImQifQ.c2lnbmF0dXJlLXZhbHVlLWhlcmU"

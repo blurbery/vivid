@@ -22,6 +22,12 @@ enum SiloDirectRedactor {
         }
     }
 
+    /// Keeps an IPv6 rule from taking the last part of an IPv4 address with
+    /// its port (`192.0.2.1:443:`), which would hide the rest from the IPv4 rule.
+    private static let notInsideIPv4 = "(?<!(?:\\d{1,3}\\.){3})"
+    /// Leaves a time of day such as `12:34:56` readable.
+    private static let notClockTime = "(?!(?:[01]?\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?![0-9a-f]|:[0-9a-f:]))"
+
     /// Applied after the app's own diagnostics redactor, in this order.
     private static let rules: [Rule] = [
         Rule("\\b(?:nodekey|discokey|privkey|mkey|nlpub):[0-9a-f]+", "[key]"),
@@ -30,12 +36,20 @@ enum SiloDirectRedactor {
         Rule("\\bhttps?://[^\\s\"']+", "[url]"),
         Rule("\\b(?:authorization\\s*[:=]\\s*)?bearer\\s+\\S+", "[credential]"),
         Rule("\\b(?:ticket|token|secret|private_key|authorization)\\b\\s*[=:]?\\s*\\S+", "[credential]"),
-        // Bracketed and bare IPv6, then IPv4, each with an optional port.
-        // Both take compressed forms (`2a02::1234`), an embedded IPv4 tail
-        // (`::ffff:192.0.2.1`) and a scope (`fe80::1%en0`).
-        Rule("\\[[0-9a-f:.]*:[0-9a-f:.]*(?:%[0-9a-z._-]+)?\\](?::\\d{1,5})?", "[ip6]"),
-        Rule("(?<![0-9a-z:])(?:[0-9a-f]{0,4}:){2,8}(?:(?:\\d{1,3}\\.){3}\\d{1,3}|[0-9a-f]{0,4})(?:%[0-9a-z._-]+)?(?![0-9a-z:])", "[ip6]"),
-        Rule("(?<![0-9.])(?:\\d{1,3}\\.){3}\\d{1,3}(?::\\d{1,5})?(?![0-9])", "[ip]"),
+        // Bracketed IPv6 with an optional port. Every IPv6 rule comes before
+        // the IPv4 one, so an embedded IPv4 tail (`::ffff:192.0.2.1`) goes
+        // with the rest of its address.
+        Rule("\\[" + notClockTime + "[0-9a-f:.]*:[0-9a-f:.]*(?:%[0-9a-z._-]+)?\\](?::\\d{1,5})?", "[ip6]"),
+        // Bare text that can only be an address: it has a `::` or at least
+        // five groups. It may follow a word and a colon (`peer:2001:db8::1`)
+        // or have more text after one (`2001:db8::1:443: refused`).
+        Rule("(?<![0-9a-z])" + notInsideIPv4 + "(?=[0-9a-f:]*::|(?:[0-9a-f]{1,4}:){4})(?:[0-9a-f]{0,4}:){2,}"
+             + "(?:(?:\\d{1,3}\\.){3}\\d{1,3}(?!\\d)|[0-9a-f]{0,4}(?![0-9a-z]))(?:%[0-9a-z._-]+)?", "[ip6]"),
+        // Shorter runs of groups, which may be a cut-off address.
+        Rule("(?<![0-9a-z:])" + notInsideIPv4 + notClockTime + "(?:[0-9a-f]{0,4}:){2,}[0-9a-f]{0,4}(?![0-9a-z:]|\\.\\d)",
+             "[ip6]"),
+        // IPv4 with an optional port. A longer dotted number goes whole.
+        Rule("(?<!\\d)(?:\\d{1,3}\\.){3,}\\d{1,3}(?::\\d{1,5})?(?!\\d)", "[ip]"),
         // A port named in words, as in "gateway on port 49152".
         Rule("(?<=\\bport )\\d{2,5}\\b", "[port]"),
         Rule("\\b[0-9a-f]{16,}\\b", "[hex]"),

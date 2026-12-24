@@ -1432,6 +1432,8 @@ Earlier versions kept an eight-digit fingerprint of the node key.
 Vivid removes it when it reads a latest playback record or problem report they saved, so it is never shown, exported or sent.
 An endpoint is reduced to its class (`public_ipv4`, `private_ipv4`, `cgnat_ipv4`, `ipv6`, `private_ipv6` or `loopback`) where it is read, so the address is never held.
 Engine text goes through the diagnostics redactor and then has keys, IPv4 and IPv6 addresses, host names, credentials and long hex or opaque runs replaced.
+An address is replaced whole however the engine writes it: with a port or a scope, in brackets or a list, or as an IPv4 address inside an IPv6 one.
+Times and three-part version numbers stay readable; a four-part version number reads as an address and is replaced.
 A device that has never touched the direct path (every Emby and Jellyfin account, every account in a build without the engine, and a Silo one before its first check) has no record, and its reports are unchanged.
 A build without the engine writes no trail line and no context value either, so nothing about direct connections is recorded for any account in such a build.
 The relay accepts the record without change, because it sits inside sections the relay doesn't inspect.
