@@ -5,10 +5,10 @@ import XCTest
 @testable import Vivid
 #endif
 
-/// Finding the server behind what was typed: a silent address no longer
-/// holds up the others, HTTPS still wins over a faster plain HTTP reply, and
-/// only the address chosen is saved. The checks are Jellyfin's real ones on
-/// a stubbed transport, and every pause ends when the test says so.
+/// Finding the server behind what was typed: the waits for silent addresses
+/// overlap, HTTPS that works wins however slow it is, and only the address
+/// chosen is saved. The checks are Jellyfin's real ones on a stubbed
+/// transport, and every pause ends when the test says so.
 @MainActor
 final class ServerAddressSearchTests: XCTestCase {
     private static let https = "https://192.168.1.20"
@@ -18,6 +18,10 @@ final class ServerAddressSearchTests: XCTestCase {
 
     private var session: URLSession!
     private var pauses: HeldPauses!
+    /// The addresses whose check started, those that answered it and those
+    /// saved, in order.
+    private var checked: [String] = []
+    private var answered: [String] = []
     private var saved: [String] = []
 
     override func setUp() async throws {
@@ -27,6 +31,8 @@ final class ServerAddressSearchTests: XCTestCase {
         configuration.timeoutIntervalForRequest = 10
         session = URLSession(configuration: configuration)
         pauses = HeldPauses()
+        checked = []
+        answered = []
         saved = []
     }
 
@@ -39,22 +45,20 @@ final class ServerAddressSearchTests: XCTestCase {
 
     // MARK: Silent, refused and untrusted addresses
 
-    func testASilentPortDoesntHoldUpTheOneThatWorks() async {
+    func testTheWaitsForSilentPortsOverlap() async {
         AddressStub.set(Self.usual, .server)
         let search = connect(makeForm())
         await waitForRequests([Self.https])
         await endPause(ServerAddressSearch.headStart)
         await waitForRequests([Self.https, Self.http])
         await endPause(ServerAddressSearch.headStart)
-        await waitForRequests(Self.all)
-        await waitForPause(ServerAddressSearch.grace)
-        XCTAssertEqual(saved, [], "The earlier addresses still have their chance")
-        await endPause(ServerAddressSearch.grace)
-
+        await waitForAnswers([Self.usual])
+        XCTAssertEqual(AddressStub.requested, Self.all, "All three are asked while the first two are silent")
+        AddressStub.answer(Self.http, .fails(.timedOut))
+        AddressStub.answer(Self.https, .fails(.timedOut))
         let status = await search.value
         XCTAssertNotNil(status)
         XCTAssertEqual(saved, [Self.usual])
-        await waitForStopped([Self.https, Self.http])
     }
 
     func testRefusedAddressesAreFollowedAtOnce() async {
@@ -74,9 +78,9 @@ final class ServerAddressSearchTests: XCTestCase {
         let search = connect(makeForm())
         await waitForRequests([Self.https])
         await endPause(ServerAddressSearch.headStart)
-        await waitForRequests(Self.all)
-        await waitForPause(ServerAddressSearch.grace)
-        await endPause(ServerAddressSearch.grace)
+        await waitForAnswers([Self.usual])
+        XCTAssertEqual(AddressStub.requested, Self.all)
+        AddressStub.answer(Self.https, .fails(.timedOut))
         _ = await search.value
         XCTAssertEqual(saved, [Self.usual])
     }
@@ -99,13 +103,17 @@ final class ServerAddressSearchTests: XCTestCase {
         XCTAssertEqual(saved, [Self.https])
     }
 
-    func testSlowHTTPSBeatsAFasterPlainHTTPReply() async {
+    func testHTTPSBeatsAFasterPlainHTTPReplyHoweverSlowItIs() async {
         AddressStub.set(Self.http, .server)
         let search = connect(makeForm())
         await waitForRequests([Self.https])
         await endPause(ServerAddressSearch.headStart)
-        // Plain HTTP has answered once the grace starts.
-        await waitForPause(ServerAddressSearch.grace)
+        await waitForAnswers([Self.http])
+        // Time passes: no pause of any length may settle it.
+        for _ in 0..<20 {
+            pauses.endAll()
+            try? await Task.sleep(for: .milliseconds(5))
+        }
         XCTAssertEqual(saved, [], "Plain HTTP isn't chosen for replying first")
         AddressStub.answer(Self.https, .server)
 
@@ -114,12 +122,23 @@ final class ServerAddressSearchTests: XCTestCase {
         XCTAssertEqual(AddressStub.requested, [Self.https, Self.http], "Nothing is asked after an answer")
     }
 
+    func testHTTPSThatAnswersStopsTheAddressAskedAfterIt() async {
+        let search = connect(makeForm())
+        await waitForRequests([Self.https])
+        await endPause(ServerAddressSearch.headStart)
+        await waitForRequests([Self.https, Self.http])
+        AddressStub.answer(Self.https, .server)
+        _ = await search.value
+        XCTAssertEqual(saved, [Self.https])
+        await waitForStopped([Self.http])
+    }
+
     func testPlainHTTPWinsAsSoonAsSlowHTTPSFails() async {
         AddressStub.set(Self.http, .server)
         let search = connect(makeForm())
         await waitForRequests([Self.https])
         await endPause(ServerAddressSearch.headStart)
-        await waitForPause(ServerAddressSearch.grace)
+        await waitForAnswers([Self.http])
         AddressStub.answer(Self.https, .fails(.serverCertificateUntrusted))
         _ = await search.value
         XCTAssertEqual(saved, [Self.http])
@@ -136,6 +155,23 @@ final class ServerAddressSearchTests: XCTestCase {
         let status = await search.value
         XCTAssertNil(status)
         XCTAssertEqual(AddressStub.requested, ["https://media.example.test"])
+    }
+
+    // MARK: Saved servers
+
+    /// Checking a saved server's address can save the identity its main
+    /// address reports, so none is checked while an earlier one may win.
+    func testASavedServersAddressesAreAskedOneAtATime() async {
+        AddressStub.set(Self.usual, .server)
+        let search = connect(makeForm(savedAddress: Self.usual))
+        await waitForRequests([Self.https])
+        XCTAssertEqual(pauses.count(ServerAddressSearch.headStart), 0, "No address is asked early")
+        AddressStub.answer(Self.https, .fails(.timedOut))
+        await waitForRequests([Self.https, Self.http])
+        XCTAssertEqual(pauses.count(ServerAddressSearch.headStart), 0)
+        AddressStub.answer(Self.http, .fails(.timedOut))
+        _ = await search.value
+        XCTAssertEqual(saved, [Self.usual])
     }
 
     // MARK: Nothing answering
@@ -186,6 +222,15 @@ final class ServerAddressSearchTests: XCTestCase {
 
     // MARK: Cancelling
 
+    func testCancellingBeforeItStartsChecksNothing() async {
+        let search = connect(makeForm())
+        // Nothing else has run on the main actor since.
+        search.cancel()
+        let status = await search.value
+        XCTAssertNil(status)
+        XCTAssertEqual(checked, [])
+    }
+
     func testCancellingStopsEveryAddressAndSavesNothing() async {
         let form = makeForm()
         let search = connect(form)
@@ -207,7 +252,7 @@ final class ServerAddressSearchTests: XCTestCase {
         let search = connect(makeForm())
         await waitForRequests([Self.https])
         await endPause(ServerAddressSearch.headStart)
-        await waitForPause(ServerAddressSearch.grace)
+        await waitForAnswers([Self.http])
         search.cancel()
         let status = await search.value
         XCTAssertNil(status)
@@ -215,47 +260,51 @@ final class ServerAddressSearchTests: XCTestCase {
         XCTAssertEqual(saved, [])
     }
 
-    /// Silo's shared version check carries on after a cancellation, so
-    /// neither the winner nor Cancel may wait for a check like it.
+    /// Silo's shared version check carries on after a cancellation, so the
+    /// winner may not wait for a check like it.
     func testACheckThatCantBeCancelledHoldsNothingUp() async {
         let (stuck, release) = AsyncStream.makeStream(of: Never.self)
         defer { release.finish() }
         let stubborn = Task { for await _ in stuck {} }
-        let https = Self.https
-        let pauses = pauses!
+        let https = Self.https, http = Self.http
+        let session = session!, pauses = pauses!
         let finished = expectation(description: "The search returned")
         let search = Task {
-            let found = await ServerAddressSearch.first(of: [https, Self.http], pause: { await pauses.pause($0) }) { address in
-                if address == https { await stubborn.value }
+            let found = await ServerAddressSearch.first(of: [https, http], overlaps: true,
+                                                        pause: { await pauses.pause($0) }) { address in
+                if address == http { await stubborn.value }
+                _ = try await JellyfinConnection.probe(serverURL: address, session: session)
                 return address
             }
             finished.fulfill()
             return found.answer
         }
-        await waitForPause(ServerAddressSearch.headStart)
+        await waitForRequests([https])
         await endPause(ServerAddressSearch.headStart)
-        await waitForPause(ServerAddressSearch.grace)
-        await endPause(ServerAddressSearch.grace)
+        AddressStub.answer(https, .server)
         await fulfillment(of: [finished], timeout: 5)
         release.finish()
         let answer = await search.value
-        XCTAssertEqual(answer, Self.http)
+        XCTAssertEqual(answer, https)
     }
 
     // MARK: Helpers
 
     /// A form whose checks go to the stub and whose saves are only noted.
-    private func makeForm(use: ServerAddressForm.Use? = nil) -> ServerAddressForm {
+    private func makeForm(savedAddress: String? = nil, use: ServerAddressForm.Use? = nil) -> ServerAddressForm {
         let session = session!, pauses = pauses!
         return ServerAddressForm(
-            locate: { address, provider in
+            locate: { [weak self] address, provider in
+                self?.checked.append(address)
                 let name = try await JellyfinConnection.probe(serverURL: address, session: session)
+                self?.answered.append(address)
                 return ServerProbe(provider: provider, url: address, id: "jellyfin:" + address, fetchedName: name, needsSetup: false)
             },
             use: use ?? { [weak self] server in
                 self?.saved.append(server.url)
                 return SetupStatus(needsSetup: false)
             },
+            isSaved: { address, _ in address == savedAddress },
             pause: { await pauses.pause($0) }
         )
     }
@@ -272,9 +321,8 @@ final class ServerAddressSearchTests: XCTestCase {
         await wait("\(addresses) to stop", file: file, line: line) { AddressStub.abandoned == addresses }
     }
 
-    private func waitForPause(_ duration: Duration, file: StaticString = #filePath, line: UInt = #line) async {
-        let pauses = pauses!
-        await wait("a pause of \(duration)", file: file, line: line) { pauses.count(duration) > 0 }
+    private func waitForAnswers(_ addresses: [String], file: StaticString = #filePath, line: UInt = #line) async {
+        await wait("answers from \(addresses)", file: file, line: line) { answered == addresses }
     }
 
     private func endPause(_ duration: Duration, file: StaticString = #filePath, line: UInt = #line) async {
@@ -316,6 +364,11 @@ private final class HeldPauses: @unchecked Sendable {
             guard let index = started.lastIndex(of: duration) else { return false }
             return ended.insert(index).inserted
         }
+    }
+
+    /// Ends every pause running now.
+    func endAll() {
+        lock.withLock { ended.formUnion(started.indices) }
     }
 
     func count(_ duration: Duration) -> Int {

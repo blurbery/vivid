@@ -72,14 +72,20 @@ final class ServerAddressForm {
     /// Finds a server without saving anything, and saves the one to use.
     @ObservationIgnored private let locate: Locate
     @ObservationIgnored private let use: Use
+    /// Whether the address is one of a saved server's.
+    @ObservationIgnored private let isSaved: @MainActor (String, MediaServerProvider) -> Bool
     @ObservationIgnored private let pause: ServerAddressSearch.Pause
 
     /// The arguments are for tests.
     init(locate: @escaping Locate = { try await AuthService.shared.locateServer(at: $0, provider: $1) },
          use: @escaping Use = { try await AuthService.shared.useServer($0) },
+         isSaved: @escaping @MainActor (String, MediaServerProvider) -> Bool = {
+             ServerRegistry.shared.savedServer(atAddress: $0, provider: $1) != nil
+         },
          pause: @escaping ServerAddressSearch.Pause = { try? await Task.sleep(for: $0) }) {
         self.locate = locate
         self.use = use
+        self.isSaved = isSaved
         self.pause = pause
     }
 
@@ -215,7 +221,10 @@ final class ServerAddressForm {
             guard address == typed, port == typedPort, protocolChoice == choice else { return }
             detectedServer = detected
         }
-        let search = await ServerAddressSearch.first(of: candidates, pause: pause) { [locate] in try await locate($0, provider) }
+        // Checking a saved server's address can save the identity its main
+        // address reports, so those are asked only once the ones before fail.
+        let overlaps = !candidates.contains { isSaved($0, provider) }
+        let search = await ServerAddressSearch.first(of: candidates, overlaps: overlaps, pause: pause) { [locate] in try await locate($0, provider) }
         guard !Task.isCancelled else { return nil }
         if let server = search.answer { return server }
         var answered: [String] = []
