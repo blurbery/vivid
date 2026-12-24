@@ -528,6 +528,32 @@ final class TVRemotePressSinkView: UIView {
 
     override var canBecomeFocused: Bool { true }
 
+    /// Whether this view has yet to check that something has focus.
+    private var checksFocus = false
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        checksFocus = window != nil
+        setNeedsLayout()
+    }
+
+    /// The player has nothing to focus while it loads, and tvOS doesn't focus
+    /// a view just because it appears. Without this, a picture that comes
+    /// after the focus watchdog's last repair leaves every press unheard.
+    /// Focus that something else holds is never taken.
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard checksFocus, !bounds.isEmpty else { return }
+        checksFocus = false
+        // After this layout pass, when the focus engine can see the view.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.window != nil, let system = UIFocusSystem.focusSystem(for: self),
+                  system.focusedItem == nil else { return }
+            system.requestFocusUpdate(to: self)
+            system.updateFocusIfNeeded()
+        }
+    }
+
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         let hadContact = !clickpadFingers.isEmpty
         clickpadFingers.formUnion(Self.clickpadIDs(in: touches))
