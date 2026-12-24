@@ -86,27 +86,12 @@ See the [playback guide](docs/playback/README.md) for audio preferences and curr
 
 ## Languages
 
-Vivid is available in six languages on iPhone, iPad and Apple TV.
-
-<table width="100%">
-  <thead>
-    <tr><th align="left">Language</th><th align="left" width="10000">Shown in Settings as</th><th align="left">Status</th></tr>
-  </thead>
-  <tbody>
-    <tr><td><strong>English</strong></td><td>English</td><td><a href="docs/localisation.md">Available</a></td></tr>
-    <tr><td><strong>French</strong></td><td>Français</td><td><a href="docs/localisation.md">Available</a></td></tr>
-    <tr><td><strong>German</strong></td><td>Deutsch</td><td><a href="docs/localisation.md">Available</a></td></tr>
-    <tr><td><strong>Spanish</strong></td><td>Español</td><td><a href="docs/localisation.md">Available</a></td></tr>
-    <tr><td><strong>Japanese</strong></td><td>日本語</td><td><a href="docs/localisation.md">Available</a></td></tr>
-    <tr><td><strong>Simplified Chinese</strong></td><td>简体中文</td><td><a href="docs/localisation.md">Available</a></td></tr>
-  </tbody>
-</table>
-
 Vivid follows your device's language, or you can pick one for Vivid in Settings > General > Language.
-Top Shelf, TMDb collection names and the Calendar's Trending list follow your choice too, while titles and descriptions from your server stay in its metadata language.
+See the [supported languages](docs/localisation.md) and how they work with your server's own text.
+
+**[Help translate Vivid](https://translate.vividapp.co)**: sign in with GitHub, look through Vivid's screens in your language and fix anything that sounds wrong.
 The translations were made with AI help and haven't been reviewed by native speakers yet, so corrections are very welcome.
-You can read them as they look in the app and suggest fixes at [translate.vividapp.co](https://translate.vividapp.co).
-The [localisation guide](docs/localisation.md) covers how Vivid picks its language and how to add one.
+You can request a new language there too.
 
 ## Plugins
 

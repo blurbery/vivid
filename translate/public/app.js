@@ -763,6 +763,14 @@ function clearSent(code, sent) {
   repaintAll(before);
   renderTray();
 }
+function takeStoredFixes() {
+  const before = state.fixes;
+  state.changedElsewhere = false;
+  loadFixes();
+  state.undo = null;
+  repaintAll(before);
+  renderTray();
+}
 async function sendAll() {
   const total = state.fixes.size;
   const {code} = state.language;
@@ -778,6 +786,7 @@ async function sendAll() {
   status.setAttribute('role', 'status');
   status.replaceChildren(e('span', sending.progress(0, total)), bar);
   state.sendingNow = true;
+  state.changedElsewhere = false;
   let done = 0;
   let failure = null;
   while (state.fixes.size) {
@@ -795,6 +804,7 @@ async function sendAll() {
   }
   state.sendingNow = false;
   if (!isHere()) return;
+  if (state.changedElsewhere) takeStoredFixes();
   if (done) loadRaised();
   if (!failure) return renderReview(null, {count: done});
   if (failure.status === 401) { state.user = null; renderAccount(); }
@@ -1339,12 +1349,10 @@ $('review').addEventListener('click', event => { if (event.target === $('review'
 addEventListener('popstate', () => { if (!state.index || !state.user) return; for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close(); route({restore: true}); });
 // Another tab changed this language's fixes.
 addEventListener('storage', event => {
-  if (!state.language || state.sendingNow || event.key !== `vivid-translate:fixes:${state.language.code}`) return;
-  const before = state.fixes;
-  loadFixes();
-  state.undo = null;
-  repaintAll(before);
-  renderTray();
+  if (!state.language || event.key !== `vivid-translate:fixes:${state.language.code}`) return;
+  // A send works through the fixes it started with, then takes these.
+  if (state.sendingNow) { state.changedElsewhere = true; return; }
+  takeStoredFixes();
   if ($('review').open) renderReview();
 });
 wide.addEventListener('change', () => { if (state.index && state.user && !$('choose').hidden) previewLanguage(state.index.languages[0].code); });
