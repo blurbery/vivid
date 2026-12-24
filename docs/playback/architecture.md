@@ -709,6 +709,7 @@ Because the stop is reported at sync time, Jellyfin treats it as a play that has
 Emby is expected to do the same.
 A stop isn't safe to repeat, so the sync never resends one the server has acknowledged: when a completed item's watched write fails, only that write is retried, a batch that fails part-way keeps the acknowledgements it already has, and only one sync sends at a time.
 A stop the server refuses outright (a 4xx other than 401, 408 or 429) counts as a rejection, so it no longer holds up the items behind it, and after the usual retries it leaves the queue.
+Silo reports each title's failure inside a successful reply, and one it calls temporary stays queued without using up a retry.
 The exception is an item watched to the end: completed entries are kept so their watched state isn't lost, and are tried again at each sync.
 A sync asked for while another is sending runs once straight afterwards.
 An acknowledgement only counts once the queue has been saved: a stop whose answer never arrived, because the response was lost or the app closed before the queue was saved, stays queued and can be sent again.
@@ -726,7 +727,8 @@ Silo, Emby and Jellyfin receive the actual playback position and a separate watc
 Each download keeps its latest position and any watched change still waiting for the server.
 When an offline viewing finishes, Vivid sends the position before marking the title watched.
 If a rewatch starts before the first viewing syncs, Vivid sends the outstanding watched change first so it cannot clear the newer position.
-Silo compares event times, so it still keeps the title watched without that position when both reach it in the same sync.
+Silo compares event times, so when it needs that watched change it still keeps the title watched without that position when both reach it in the same sync.
+Vivid asks a v2 Silo server first whether it already has the watch, and sends no watched change it doesn't need; see [Watching offline on Silo](../cores/silo.md#watching-offline-on-silo).
 If that change fails, both stay queued.
 Once the server accepts that change, a partial rewatch sends only the position.
 For older queued positions without a pending watched flag, Vivid checks the saved completion state.

@@ -166,6 +166,35 @@ extension VividAPI {
         return results
     }
 
+    /// The titles whose owed watched mark must not be sent, because Silo
+    /// already has them watched. Reads Silo v2's completed list, newest change
+    /// first, only as far back as the oldest event: a row no newer than its
+    /// event has no other device's position to protect. Empty, with nothing
+    /// read, for Emby, Jellyfin and a v1 Silo server, whose marks don't count
+    /// rewatches.
+    func watchedOnServer(_ owed: [DownloadEngine.QueuedProgress],
+                         auth: CapturedOrdinaryRequestAuth) async throws -> Set<String> {
+        let server = auth.account.serverURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard let oldest = owed.map(\.updatedAt).min(),
+              MediaServerProvider.forServerID(auth.account.serverId) == .silo,
+              let probe = URL(string: server + "/api/v1/progress"),
+              try await http.apiDiscovery.usesV2(for: probe, session: http.session) else { return [] }
+        var missing = Set(owed.map(\.mediaItemId))
+        var rows: [ProgressPullItem] = []
+        var query = ["status": "completed", "limit": "200"]
+        for _ in 0..<100 {
+            let list: DownloadEngine.ProgressListPage = try await http.get("/api/v2/progress", query: query, expectedAuth: auth)
+            rows += list.items.filter { missing.contains($0.mediaItemId) }
+            missing.subtract(list.items.map(\.mediaItemId))
+            guard !missing.isEmpty, let cursor = list.page?.nextCursor, !cursor.isEmpty,
+                  let last = list.items.last?.updatedAt, last >= oldest else {
+                return DownloadEngine.ProgressRules.watchedOnServer(owed, completed: rows)
+            }
+            query["cursor"] = cursor
+        }
+        throw HTTPError.invalidResponse
+    }
+
     func pullProgressDeltas(since cursor: String?, auth: CapturedOrdinaryRequestAuth) async throws -> ProgressPullResponse {
         var query: [String: String] = [:]
         if let cursor, !cursor.isEmpty { query["since"] = cursor }

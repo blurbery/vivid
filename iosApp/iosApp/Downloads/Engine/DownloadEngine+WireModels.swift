@@ -515,8 +515,21 @@ struct SyncProgressResult: Codable, Sendable {
     let mediaItemId: String
     let status: String
     let error: String?
+    /// Silo v2 says why an item failed. Nil from v1, Emby and Jellyfin.
+    var failure: Failure? = nil
+
+    struct Failure: Codable, Sendable {
+        let status: Int?
+    }
 
     var isOK: Bool { status == "ok" }
+
+    /// The server couldn't save the item this time (a 5xx, 408 or 429),
+    /// which says nothing about the title.
+    var isTemporaryFailure: Bool {
+        guard !isOK, let status = failure?.status else { return false }
+        return !HTTPError.http(statusCode: status, body: nil).isPermanentRejection
+    }
 }
 
 // MARK: - Requests the endpoints take

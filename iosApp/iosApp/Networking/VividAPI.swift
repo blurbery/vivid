@@ -424,11 +424,7 @@ actor VividAPI {
             path: "/api/v1/watched/\(contentId)",
             requestIdentity: identity
         )
-        if played {
-            await MDBListSyncStore.shared.completedWatch(contentID: contentId, expected: auth)
-            await SimklSyncStore.shared.completedWatch(contentID: contentId, expected: auth)
-            await TraktSyncStore.shared.completedWatch(contentID: contentId, expected: auth)
-        }
+        if played { await sendWatchToTrackers(contentId: contentId, auth: auth) }
         #endif
         #if os(iOS)
         // Emby and Jellyfin series monitoring keeps the next unwatched
@@ -437,6 +433,26 @@ actor VividAPI {
         await DownloadManager.shared.noteWatchedStateChanged()
         #endif
     }
+
+    /// An offline watch Silo already recorded from its position: it goes on
+    /// to MDBList, Simkl and Trakt as a confirmed mark does, with nothing
+    /// sent to the server.
+    func noteServerHasWatch(contentId: String, expectedAuth: CapturedOrdinaryRequestAuth) async throws {
+        #if os(iOS) || os(tvOS)
+        guard let auth = await tokenStore.currentOrdinaryRequestAuth(matchingIdentityOf: expectedAuth) else {
+            throw HTTPError.requestIdentityChanged
+        }
+        await sendWatchToTrackers(contentId: contentId, auth: auth)
+        #endif
+    }
+
+    #if os(iOS) || os(tvOS)
+    private func sendWatchToTrackers(contentId: String, auth: CapturedOrdinaryRequestAuth) async {
+        await MDBListSyncStore.shared.completedWatch(contentID: contentId, expected: auth)
+        await SimklSyncStore.shared.completedWatch(contentID: contentId, expected: auth)
+        await TraktSyncStore.shared.completedWatch(contentID: contentId, expected: auth)
+    }
+    #endif
 
     // --- Collections ---
 

@@ -301,6 +301,34 @@ Downloads an earlier version marked revoked without a file reopen as failed and 
 The download sync shows one as preparing while the server prepares it and as failed again once its file is ready, and Retry starts it.
 A download revoked while its transfer is running is left to that transfer: it keeps the file if the transfer finishes, and shows a failure if Silo refuses it.
 
+## Watching offline on Silo
+
+A download watched offline sends its position with the time it was watched (`POST /api/v2/sync/progress`), and Silo keeps whichever viewing is newer.
+A finish that arrives after a newer viewing on another device still marks the title watched, and the newer position stays.
+Vivid counts reaching the credits as finishing, which Silo can't tell from a position, so an offline finish also owes a watched mark.
+Silo v2 takes a watched mark on a title that is already watched and has a position as a rewatch being finished: it records another play and clears the position.
+
+So before sending an owed mark to a v2 server, Vivid reads the profile's completed titles (`GET /api/v2/progress?status=completed`).
+One read covers every title that owes a mark, 200 rows to a page, newest change first, and it stops once all of them are found or the rows are older than the offline viewings.
+Nothing is read when no mark is owed.
+
+| What Silo has | What Vivid does |
+|---|---|
+| Watched, with no position | Sends no mark. |
+| Watched, with a position newer than the offline viewing | Sends no mark, so the other device's place stays. |
+| Watched, with the offline viewing's own position | Sends the mark: a rewatch that reached only the credits. |
+| Not watched | Sends the mark, as before. |
+| No answer | Keeps the mark for the next sync and sends nothing that could clear a position. |
+
+A watch Silo already has still goes on to the trackers Vivid syncs itself.
+A v1 server gets every mark as before, because it doesn't count rewatches, and so do Emby and Jellyfin.
+Known limits: when a finish reaches only the credits of a title Silo doesn't have as watched, its mark still clears a newer position from another device, and a viewing that starts elsewhere between the read and the mark can lose its place.
+
+Silo can answer `200` for a batch and still fail single titles, each with its own status.
+A title it couldn't save this time (a 5xx, 408 or 429) stays queued as it was, one entry for the title, and goes with the next sync.
+A title it refuses (another 4xx, such as a `404` for one that's gone), or a failure with no status, leaves the queue after the usual retries unless it was finished.
+`SiloOfflineProgressTests` cover these rules with a stand-in server that follows Silo's; no live server has been tested.
+
 ## Direct connections
 
 A Silo server can let a signed-in device reach it directly over UDP instead of through its HTTPS address, which Silo calls direct connections.

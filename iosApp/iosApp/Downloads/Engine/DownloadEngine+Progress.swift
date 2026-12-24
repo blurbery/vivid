@@ -105,6 +105,8 @@ extension DownloadManager {
             batch, completed: completed, isCurrent: { generation == self.generation },
             readQueue: { self.file.progressQueue },
             saveQueue: { self.file.progressQueue = $0; self.persist() },
+            watchedOnServer: { try await VividAPI.shared.watchedOnServer($0, auth: identity) },
+            noteWatched: { try await VividAPI.shared.noteServerHasWatch(contentId: $0, expectedAuth: identity) },
             markWatched: { try await VividAPI.shared.setWatched(contentId: $0, played: true, expectedAuth: identity) },
             sendPositions: { try await VividAPI.shared.syncProgressBatch(items: $0, auth: identity) }
         )
@@ -115,6 +117,8 @@ extension DownloadManager {
         isCurrent: @MainActor () -> Bool,
         readQueue: @MainActor () -> [DownloadEngine.QueuedProgress],
         saveQueue: @MainActor ([DownloadEngine.QueuedProgress]) -> Void,
+        watchedOnServer: @MainActor ([DownloadEngine.QueuedProgress]) async throws -> Set<String> = { _ in [] },
+        noteWatched: @MainActor (String) async throws -> Void = { _ in },
         markWatched: @MainActor (String) async throws -> Void,
         sendPositions: @MainActor ([SyncProgressItem]) async throws -> [SyncProgressResult]
     ) async {
@@ -122,11 +126,28 @@ extension DownloadManager {
         // viewing first, including legacy events whose viewing is unknown.
         var blocked = Set<String>()
         var remaining = completed
-        for event in batch where event.finishedThisViewing != true && event.positionSent != true
-            && completed.contains(event.mediaItemId) {
+        let earlier = batch.filter {
+            $0.finishedThisViewing != true && $0.positionSent != true && completed.contains($0.mediaItemId)
+        }
+        // A mark can also clear a newer position from another device, so one
+        // the server doesn't need isn't sent. When it can't say, the event
+        // waits whole for the next flush: nothing is cleared and nothing lost.
+        var settled = Set<String>()
+        if !earlier.isEmpty {
+            do {
+                settled = try await watchedOnServer(earlier)
+            } catch {
+                blocked = Set(earlier.map(\.mediaItemId))
+            }
+        }
+        for event in earlier where !blocked.contains(event.mediaItemId) {
             guard isCurrent() else { return }
             do {
-                try await markWatched(event.mediaItemId)
+                if settled.contains(event.mediaItemId) {
+                    try await noteWatched(event.mediaItemId)
+                } else {
+                    try await markWatched(event.mediaItemId)
+                }
             } catch {
                 blocked.insert(event.mediaItemId)
                 continue
@@ -161,12 +182,22 @@ extension DownloadManager {
         var resultsById: [String: SyncProgressResult] = [:]
         for result in results where resultsById[result.mediaItemId] == nil { resultsById[result.mediaItemId] = result }
         let acknowledged = Set(batch.filter { $0.positionSent == true || resultsById[$0.mediaItemId]?.isOK == true }.map(\.mediaItemId))
-        // Position sync alone can't say the credits were reached.
+        // Position sync alone can't say the credits were reached. It can have
+        // finished the title though, so what the server has is read after it.
         var watchedFailed: Set<String> = []
-        for id in remaining.sorted() where acknowledged.contains(id) {
+        let owed = batch.filter { remaining.contains($0.mediaItemId) && acknowledged.contains($0.mediaItemId) }
+        settled = []
+        if !owed.isEmpty {
+            do {
+                settled = try await watchedOnServer(owed)
+            } catch {
+                watchedFailed = Set(owed.map(\.mediaItemId))
+            }
+        }
+        for id in owed.map(\.mediaItemId).sorted() where !watchedFailed.contains(id) {
             guard isCurrent() else { return }
             do {
-                try await markWatched(id)
+                if settled.contains(id) { try await noteWatched(id) } else { try await markWatched(id) }
             } catch {
                 watchedFailed.insert(id)
             }
@@ -200,7 +231,8 @@ extension DownloadManager {
     private func performPull() async throws {
         // Only under this scope's own sign-in and profile, so another
         // profile's progress never lands in this scope.
-        guard let identity = await scopeIdentity() else { return }
+        let generation = self.generation
+        guard let identity = await scopeIdentity(), generation == self.generation else { return }
         let provider = MediaServerProvider.forServerID(identity.account.serverId)
         if provider == .silo {
             let server = identity.account.serverURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
@@ -209,6 +241,9 @@ extension DownloadManager {
                 try await pullSiloSnapshot(identity)
                 return
             }
+            // Leaving the profile and coming back during that wait makes the
+            // identity valid again before its own list is back in memory.
+            guard generation == self.generation else { return }
         } else if DownloadEngine.ProgressRules.readsCurrentState(provider) {
             try await pullCurrentState(identity)
             return
@@ -398,6 +433,12 @@ extension DownloadEngine {
         let generation: SnapshotGeneration?
     }
 
+    /// One page of Silo v2's progress list, newest change first.
+    struct ProgressListPage: Decodable, Sendable {
+        let items: [ProgressPullItem]
+        let page: SnapshotPage.Paging?
+    }
+
     struct SnapshotRequest: Encodable, Sendable {
         let requestId: String
         let limit: Int
@@ -440,11 +481,28 @@ extension DownloadEngine {
             })
         }
 
+        /// The titles that owe a watched mark Silo doesn't need: it has them
+        /// completed, with no position or one newer than the event. Silo takes
+        /// a mark on a completed title with a position as a rewatch being
+        /// finished, so it adds a play and clears the position. A position
+        /// that isn't newer is this event's own, from a rewatch that reached
+        /// only the credits, and still needs its mark.
+        static func watchedOnServer(_ owed: [QueuedProgress], completed: [ProgressPullItem]) -> Set<String> {
+            let rows = Dictionary(completed.map { ($0.mediaItemId, $0) }, uniquingKeysWith: { newest, _ in newest })
+            return Set(owed.compactMap { event in
+                guard let row = rows[event.mediaItemId], row.completed,
+                      row.positionSeconds <= 0 || (row.updatedAt ?? .distantPast) > event.updatedAt else { return nil }
+                return event.mediaItemId
+            })
+        }
+
         /// The queue after a flush. A replacement keeps its newer position
         /// but no longer owes a watched write just acknowledged for the item.
         /// An acknowledged entry leaves
         /// unless marking it watched failed; a rejected one gets another try
         /// until the limit, except a completed item, which is never dropped.
+        /// A failure the server calls temporary isn't an attempt: the entry
+        /// waits, as it was, for the next flush.
         static func queueAfterFlush(_ queue: [QueuedProgress], sent: [QueuedProgress],
                                     results: [String: SyncProgressResult], watchedFailed: Set<String>,
                                     completed: Set<String>, retryLimit: Int) -> [QueuedProgress] {
@@ -473,7 +531,7 @@ extension DownloadEngine {
                     entry.attempts += 1
                     return entry
                 }
-                guard result != nil else { return entry }
+                guard let refusal = result, !refusal.isTemporaryFailure else { return entry }
                 if entry.attempts >= retryLimit, !completed.contains(entry.mediaItemId) { return nil }
                 entry.attempts += 1
                 return entry
