@@ -586,6 +586,8 @@ Home removes old decoded images on the main thread and checks and removes saved 
 A newer refresh checks outstanding removals against its own links, and switching profiles cancels the old work.
 Home's saved rows keep their full links.
 When only the signature changes, Home drops the old decoded image from the cache but keeps the bytes on disk.
+On iPhone and iPad, a new signature alone doesn't make Vivid read the details of Home's spotlight titles again.
+It keeps the saved ones, which let those title pages open without waiting, and replaces them once their own artwork links expire or the title changes.
 On iPhone and iPad, a visible poster keeps showing its current picture while Vivid decodes the renewed link in the same profile with the same image treatment.
 
 Vivid uses `max-age`, then `Expires`, or four hours if neither gives a lifetime.
