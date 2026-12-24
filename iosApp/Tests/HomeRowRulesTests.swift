@@ -201,6 +201,8 @@ final class HomeRowRulesTests: XCTestCase {
         let rule = try XCTUnwrap(reopened.smartRows.first)
         XCTAssertEqual(reopened.smartRows.count, 1)
         XCTAssertEqual(rule.filters.minimumScore, 7)
+        XCTAssertNotEqual(rule.id, plain.id)
+        XCTAssertEqual(store.screenID(rule.id), plain.id, "The open editor still knows its row")
         XCTAssertEqual(reopened.orderedSectionIds, ["a", rule.id, "b"])
         XCTAssertEqual(reopened.hiddenSectionIds, [rule.id])
         XCTAssertNil(try EarlierVersion.decode(XCTUnwrap(device.layout)).smartRows)
@@ -214,6 +216,7 @@ final class HomeRowRulesTests: XCTestCase {
         var cleared = rule
         cleared.filters.minimumScore = nil
         XCTAssertNil(reopened.saveSmartRow(cleared, expectedKey: Self.key, original: rule, revision: reopened.smartRevision(rule.id)))
+        XCTAssertEqual(reopened.screenID(try XCTUnwrap(reopened.smartRows.first).id), rule.id)
         reopened = device.store()
         let last = try XCTUnwrap(reopened.smartRows.first)
         XCTAssertEqual(reopened.smartRows.count, 1)

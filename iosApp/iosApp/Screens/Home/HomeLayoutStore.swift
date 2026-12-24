@@ -158,6 +158,13 @@ final class HomeSectionPreferences {
         return nil
     }
 
+    /// The ID a row had before `moveSmartRow` gave it a new one, kept until
+    /// the app closes. The Apple TV editor names its rows by it, so the button
+    /// that opened a row is still there for focus to come back to.
+    @ObservationIgnored private var originalRowIDs: [String: String] = [:]
+
+    func screenID(_ id: String) -> String { originalRowIDs[id] ?? id }
+
     private func recordEdit(_ row: SmartHomeRow, creating: Bool) {
         let writer = VividCloudPreferences.shared.writer
         if row.filters.hasHomeRules {
@@ -179,6 +186,7 @@ final class HomeSectionPreferences {
             id: "smart:" + UUID().uuidString, name: edited.name, libraryId: edited.libraryId,
             libraryName: edited.libraryName, filters: edited.filters, mediaType: edited.mediaType
         )
+        originalRowIDs[row.id] = screenID(original.id)
         smartRows = smartRows.map { $0.id == original.id ? row : $0 }
         orderedSectionIds = orderedSectionIds.map { $0 == original.id ? row.id : $0 }
         if hiddenSectionIds.remove(original.id) != nil { hiddenSectionIds.insert(row.id) }

@@ -490,6 +490,9 @@ Each has one white page heading; Spotlight and Home Sections retain their Done b
 [Saved library rows](server-connections.md#saved-library-rows) open in a glass panel from the library filter menu or the pencil in Home Sections.
 The Filter menu keeps **Save to Home** available while filter options load and offers **Retry filters** if they fail.
 Back dismisses the editor without saving.
+A saved row that gains its first rule or loses its last gets a new ID while its page is open.
+Home Sections keeps naming its buttons by the old ID, so the pencil that opened the page is still there when it closes.
+This has not been checked on an Apple TV or its simulator.
 On Home, saved rows use the same media row views and focus memory as server rows.
 Results arrive together after the queries finish.
 Moving focus does not start catalogue requests.
