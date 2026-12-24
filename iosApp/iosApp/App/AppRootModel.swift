@@ -24,7 +24,10 @@ final class AppRootModel {
 
     /// One link waits at a time; the latest wins.
     @ObservationIgnored var pendingDeepLink: URL? {
-        didSet { pendingLinkStart = nil }
+        didSet {
+            pendingLinkStart = nil
+            pendingDeepLinkAccountID = nil
+        }
     }
     @ObservationIgnored var pendingLinkStart: ViewerStartStamp?
     #if os(iOS)
@@ -42,7 +45,9 @@ final class AppRootModel {
     /// Asked for when needed, so the model doesn't create them at launch.
     @ObservationIgnored var playerSettings: @MainActor () -> PlayerSettings = { .shared }
     /// The saved profile that was active when a link was queued behind the
-    /// saved-profile picker. The link opens only if that profile is chosen.
+    /// saved-profile picker or an open player, empty when a search behind a
+    /// player had none. The link opens only for that profile. Set after
+    /// `pendingDeepLink`, which clears it.
     @ObservationIgnored var pendingDeepLinkAccountID: String?
     @ObservationIgnored var isApplyingReturnLock = false
     @ObservationIgnored private var didAppear = false

@@ -119,10 +119,11 @@ extension AppRootModel {
             #if os(iOS)
             // Search opens on the tab shell, under any cover. A playing video
             // isn't stopped for it: the search waits until the player closes.
-            // An item's details close so Search shows.
+            // It belongs to whoever is watching, so another profile chosen
+            // meanwhile drops it. An item's details close so Search shows.
             if router.presentedPlayer != nil {
                 pendingDeepLink = url
-                pendingDeepLinkAccountID = nil
+                pendingDeepLinkAccountID = selectedAccount() ?? ""
                 return
             }
             router.dismissItemDetail()
@@ -174,8 +175,8 @@ extension AppRootModel {
     }
 
     /// Opens the queued link once someone is signed in with a profile. A link
-    /// queued behind the saved-profile picker is dropped when another
-    /// profile was chosen.
+    /// queued behind the saved-profile picker or a player is dropped when
+    /// another profile was chosen.
     func openPendingDeepLink() {
         guard let url = pendingDeepLink else { return }
         let viewerStart = pendingLinkStart
@@ -183,7 +184,7 @@ extension AppRootModel {
         pendingDeepLink = nil
         pendingDeepLinkAccountID = nil
         #if os(iOS)
-        if let account, selectedAccount() != account { return }
+        if let account, (selectedAccount() ?? "") != account { return }
         #else
         if let account, TVSavedAccountStore.shared.activeAccount?.id != account { return }
         #endif
