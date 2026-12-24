@@ -38,6 +38,10 @@ final class DownloadedCopyStartTests: XCTestCase {
         var missing: Set<String> = []
         var progress: [String: SavedProgress] = [:]
         var lastWatched: WantedVersion?
+        /// The saved store, for the versions streamed.
+        var file = DownloadStoreFile.empty
+        var notedFor: [DownloadScope] = []
+        var details: ReadDetails?
         var onLoad: @MainActor () -> Void = {}
         var onAsk: @MainActor () -> Void = {}
 
@@ -57,7 +61,13 @@ final class DownloadedCopyStartTests: XCTestCase {
                 hasFiles: { !self.missing.contains($0.id) },
                 savedProgress: { self.progress[$0] },
                 lastWatchedVersion: { _ in self.lastWatched },
-                rememberVersion: { self.lastWatched = $1 }
+                rememberVersion: { self.lastWatched = $1 },
+                streamed: { self.file.streamedVersions?[$0] },
+                noteStreamed: { scope, contentId, version in
+                    self.notedFor.append(scope)
+                    self.file.noteStreamed(version, contentId: contentId)
+                },
+                details: { _ in self.details }
             )
         }
     }
@@ -562,6 +572,145 @@ final class DownloadedCopyStartTests: XCTestCase {
         XCTAssertNil(recovery.downloadStandIn)
     }
 
+    // MARK: The edition last streamed
+
+    private func streamed(_ file: Int, at date: Date = Date()) throws -> StreamedVersion {
+        StreamedVersion(version: WantedVersion(fileId: file, versions: try versions()), at: date)
+    }
+
+    /// A player streaming "film" for the first profile, at its first picture.
+    private func streaming(_ file: Int, on device: Device) throws -> PlayerViewModel {
+        let fixture = try PlayerPolishFixture.make(in: self)
+        let model = fixture.model
+        model.downloadedCopies = device.copies
+        model.streamScope = Self.mine
+        model.currentWatchDetail = try watchDetail("film")
+        model.currentSelectedVersion = try versions().first { $0.fileId == file }
+        model.startedVividLoadEpoch = nil
+        model.handleVividEvent(.init(epoch: fixture.epoch, event: .firstFrame))
+        return model
+    }
+
+    /// Emby and Jellyfin never name the file, and no details were read.
+    func testLeavingOneEditionPartWayNeverResumesAnothersCopy() async throws {
+        let device = Device()
+        device.records = [movie("film", file: 42)]
+        let model = try streaming(50, on: device)
+        XCTAssertNil(play("film", on: device, card: 2_400)?.offlineDownloadId, "from the first picture on")
+        // The quality rule would stream the theatrical file, which says
+        // nothing about where the viewer is.
+        let unanswered = try await start(failingWith: URLError(.timedOut), on: device, chosen: 42)
+        XCTAssertTrue(unanswered.copyLoads.isEmpty)
+
+        // Switched to the theatrical file in the player, then closed.
+        model.currentSelectedVersion = try versions().first { $0.fileId == 43 }
+        model.cleanup()
+        XCTAssertEqual(play("film", on: device)?.offlineDownloadId, "download-film")
+        XCTAssertEqual(Set(device.notedFor.map(\.profileId)), ["mine"], "saved for the profile that streamed it")
+    }
+
+    func testAStreamIsNotedForTheProfileItOpenedFor() async throws {
+        let device = Device()
+        let detail = try watchDetail("film")
+        let model = try PlayerPolishFixture.make(in: self).model
+        model.downloadedCopies = device.copies
+        // It names no stream, so it fails to open once it's prepared.
+        let prepared = PreparedPlayback(
+            watchDetail: detail, selectedVersion: detail.versions[0],
+            session: PlaybackSessionResponse(
+                sessionId: "session", userId: nil, profileId: nil, mediaFileId: 42, playMethod: "DirectPlay",
+                position: 0, isPaused: false, streamUrl: "", audioTrackIndex: nil, durationSeconds: 6_000,
+                subtitleUrls: nil, playbackInfo: nil))
+        model.testRecorder?.prepareFreshPlayback = { _ in prepared }
+        model.beginFreshLoad(request: PlayerViewModel.LoadRequest(
+            contentId: "film", preferredFileId: nil, preferredAudioTrackIndex: nil,
+            preferredSubtitleTrackIndex: nil, preferredSidecarSubtitleTrackId: nil, startFromBeginning: false
+        ), progressPosition: nil)
+        await model.freshLoadTask?.value
+        XCTAssertEqual(model.streamScope, Self.mine)
+        XCTAssertTrue(device.notedFor.isEmpty, "it never played")
+    }
+
+    func testATitleStreamedToItsEndIsForgotten() throws {
+        let device = Device()
+        device.records = [movie("film", file: 42)]
+        let model = try streaming(50, on: device)
+        model.completedPlaybackContentId = "film"
+        model.currentTime = 1_200
+        model.noteStreamedVersion()
+        XCTAssertNotNil(device.file.streamedVersions?["film"], "gone back to after its end")
+        model.hasReachedEndOfFile = true
+        model.cleanup()
+        XCTAssertNil(device.file.streamedVersions)
+        XCTAssertEqual(play("film", on: device)?.offlineDownloadId, "download-film")
+    }
+
+    func testNewerDetailsOrProgressReplaceTheVersionStreamed() throws {
+        let device = Device()
+        device.records = [movie("film", file: 42)]
+        let stopped = Date(timeIntervalSince1970: 10_000)
+        device.file.noteStreamed(try streamed(50, at: stopped), contentId: "film")
+        func plays() -> Bool { play("film", on: device)?.offlineDownloadId != nil }
+        func read(_ userData: String, after seconds: TimeInterval) throws -> ReadDetails {
+            let json = #"{"contentId":"film","type":"movie","title":"Film","versions":\#(Self.versionsJSON),"userData":\#(userData)}"#
+            return ReadDetails(try JSONDecoder().decode(WatchDetail.self, from: Data(json.utf8)),
+                               readAt: stopped.addingTimeInterval(seconds))
+        }
+        let theatrical = #"{"played":false,"positionSeconds":900,"durationSeconds":6000,"lastFileId":42}"#
+        let unnamed = #"{"played":false,"positionSeconds":900,"durationSeconds":6000}"#
+        let nothingLeft = #"{"played":true,"positionSeconds":0}"#
+        for (userData, seconds, expected) in [
+            (theatrical, -60, false), (theatrical, 5, false), (theatrical, 600, true),
+            (unnamed, 600, false), (nothingLeft, 5, false), (nothingLeft, 600, true),
+        ] as [(String, TimeInterval, Bool)] {
+            device.details = try read(userData, after: seconds)
+            XCTAssertEqual(plays(), expected, "\(userData) after \(seconds)")
+        }
+
+        device.details = nil
+        for (position, seconds, expected) in [(0, 5, false), (0, 600, true), (900, 600, false)] as [(Double, TimeInterval, Bool)] {
+            device.progress["film"] = SavedProgress(position: position, duration: 6_000, completed: false,
+                                                    updatedAt: stopped.addingTimeInterval(seconds))
+            XCTAssertEqual(plays(), expected, "saved at \(position) after \(seconds)")
+        }
+    }
+
+    func testTheStoreKeepsOnlyWhatCouldBeConfusedAndForgetsItOnceReplaced() throws {
+        var file = DownloadStoreFile.empty
+        let single = StreamedVersion(
+            version: WantedVersion(fileId: 50, versions: try versions().filter { $0.fileId == 50 }), at: Date())
+        XCTAssertFalse(file.noteStreamed(single, contentId: "film"), "one edition")
+        var saved = movie("film", file: 99)
+        saved.edition = "theatrical"
+        file.records = [saved.id: saved]
+        XCTAssertTrue(file.noteStreamed(single, contentId: "film"), "the copy is of one the server no longer lists")
+
+        let extended = StreamedVersion(version: try streamed(50).version, at: Date(timeIntervalSince1970: 10_000))
+        let changes: [(String, (inout DownloadStoreFile) -> Void)] = [
+            ("the copy was watched", { $0.recordOfflineProgress(mediaItemId: "film", position: 60, duration: 6_000, completed: false) }),
+            ("marked watched", { $0.applyWatchedChange(.init(contentId: "film", seriesId: nil, seasonNumber: nil), played: true) }),
+            ("marked unwatched", { $0.applyWatchedChange(.init(contentId: "film", seriesId: nil, seasonNumber: nil), played: false) }),
+        ]
+        for (name, change) in changes {
+            file.noteStreamed(extended, contentId: "film")
+            file.noteStreamed(extended, contentId: "other")
+            // Relaunched, with only the saved file to go by.
+            file = try JSONDecoder().decode(DownloadStoreFile.self, from: JSONEncoder().encode(file))
+            XCTAssertEqual(file.streamedVersions?["film"], extended)
+            change(&file)
+            XCTAssertNil(file.streamedVersions?["film"], name)
+            XCTAssertEqual(file.streamedVersions?["other"], extended, name)
+        }
+
+        let pilot = episode("pilot", series: "show")
+        file.records[pilot.id] = pilot
+        file.noteStreamed(extended, contentId: "pilot")
+        file.applyWatchedChange(.init(contentId: "show-s2", seriesId: "show", seasonNumber: 2), played: true)
+        XCTAssertNotNil(file.streamedVersions?["pilot"])
+        file.applyWatchedChange(.init(contentId: "show", seriesId: "show", seasonNumber: nil), played: true)
+        XCTAssertNil(file.streamedVersions?["pilot"])
+    }
+
     // MARK: Title pages
 
     private func requests(detail: @escaping @Sendable () throws -> ItemDetail) -> ItemDetailRequests {
@@ -682,60 +831,49 @@ final class DownloadedCopyStartTests: XCTestCase {
     }
 }
 
-/// What the connection monitor says after a request got no reply.
+/// What the connection monitor decides after a request got no reply. The
+/// rule alone, as a monitor could reach the signed-in server.
 @MainActor
 final class ServerStillAwayTests: XCTestCase {
-    private var monitor: ConnectionMonitor { .shared }
-    private final class Count { var value = 0 }
-
-    override func setUp() async throws {
-        try await super.setUp()
-        // No test here may reach a real server through the probe.
-        ConnectionMonitor.shared.probeOverride = { false }
-        ConnectionMonitor.shared.noteServerResponded()
+    private final class Server {
+        var epoch = 0
+        var probes = 0
     }
 
-    override func tearDown() async throws {
-        ConnectionMonitor.shared.noteServerResponded()
-        ConnectionMonitor.shared.probeOverride = nil
-        try await super.tearDown()
-    }
-
-    func testTheCheckAFirstFailureStartedIsShared() async throws {
-        try XCTSkipUnless(monitor.isDeviceOnline, "The check only runs while the device is online")
-        for replies in [true, false] {
-            monitor.noteServerResponded()
-            let probes = Count()
-            monitor.probeOverride = {
-                probes.value += 1
-                try? await Task.sleep(for: .milliseconds(100))
-                return replies
+    private func isStillAway(_ server: Server, isReachable: Bool = true, runningCheck: Task<Bool, Never>? = nil,
+                             probe: @escaping () -> Bool = { false }) async -> Bool {
+        await ConnectionMonitor.isStillAway(
+            isReachable: isReachable, runningCheck: runningCheck, epoch: { server.epoch },
+            probe: {
+                server.probes += 1
+                return probe()
             }
-            monitor.noteServerUnreachable()
-            let isAway = await monitor.isServerStillAway()
-            XCTAssertEqual(isAway, !replies)
-            XCTAssertEqual(probes.value, 1)
-        }
+        )
     }
 
-    func testAServerMarkedUnreachableIsNotAskedAndAnyReplyMeansItIsUp() async throws {
-        try XCTSkipUnless(monitor.isDeviceOnline, "The device is offline")
-        // An error status is a reply, though the probe itself failed.
-        monitor.probeOverride = {
-            ConnectionMonitor.shared.noteServerResponded()
-            return false
+    func testARunningCheckIsSharedAndAKnownOutageNeedsNone() async {
+        let server = Server()
+        for replies in [true, false] {
+            let isAway = await isStillAway(server, runningCheck: Task { replies })
+            XCTAssertEqual(isAway, !replies)
         }
-        let answered = await monitor.isServerStillAway()
-        XCTAssertFalse(answered)
+        let known = await isStillAway(server, isReachable: false)
+        XCTAssertTrue(known)
+        XCTAssertEqual(server.probes, 0)
+    }
 
-        let probes = Count()
-        monitor.probeOverride = {
-            probes.value += 1
-            return true
-        }
-        monitor.noteServerUnreachable(askedTwiceSince: monitor.failureEpoch)
-        let isAway = await monitor.isServerStillAway()
-        XCTAssertTrue(isAway)
-        XCTAssertEqual(probes.value, 0)
+    func testAnyReplyMeansTheServerIsUp() async {
+        let server = Server()
+        let silent = await isStillAway(server)
+        XCTAssertTrue(silent)
+        let answered = await isStillAway(server, probe: { true })
+        XCTAssertFalse(answered)
+        // An error status is a reply, though the probe itself failed.
+        let refused = await isStillAway(server, probe: {
+            server.epoch += 1
+            return false
+        })
+        XCTAssertFalse(refused)
+        XCTAssertEqual(server.probes, 3)
     }
 }

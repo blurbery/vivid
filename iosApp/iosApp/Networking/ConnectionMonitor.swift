@@ -184,10 +184,16 @@ final class ConnectionMonitor {
     /// first failure started decides, or a new one when none is running. Any
     /// reply in the meantime, an error status included, means it is up.
     func isServerStillAway() async -> Bool {
-        guard isServerReachable else { return true }
-        let epoch = failureEpoch
-        let answered = if let failureCheck { await failureCheck.value } else { await probeServer() }
-        return !answered && failureEpoch == epoch
+        await Self.isStillAway(isReachable: isServerReachable, runningCheck: failureCheck,
+                               epoch: { self.failureEpoch }, probe: { await self.probeServer() })
+    }
+
+    static func isStillAway(isReachable: Bool, runningCheck: Task<Bool, Never>?, epoch: () -> Int,
+                            probe: () async -> Bool) async -> Bool {
+        guard isReachable else { return true }
+        let before = epoch()
+        let answered = if let runningCheck { await runningCheck.value } else { await probe() }
+        return !answered && epoch() == before
     }
 
     // MARK: - Probing

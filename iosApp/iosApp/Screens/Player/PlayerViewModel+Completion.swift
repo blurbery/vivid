@@ -74,6 +74,7 @@ extension PlayerViewModel {
     /// series page loaded while its episode plays.
     func recordCurrentPlaybackMutation(markedCompleted: Bool, pendingSender: Bool = false) {
         guard progressIsEligible || pendingSender else { return }
+        noteStreamedVersion()
         let currentContentId = currentWatchDetail?.contentId ?? lastLoadRequest?.contentId
         if let currentContentId, !currentContentId.isEmpty {
             contentIdsNeedingDetailRefresh.insert(currentContentId)

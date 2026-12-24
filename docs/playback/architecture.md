@@ -767,7 +767,12 @@ Do not widen an advertised capability based only on a package upgrade or a succe
 A title page's Play and its error panel, Home's Play, the Resume widget, Siri and `vivid://play` links all use it.
 A copy counts only when it is finished, its video and manifest are still on the device, its movie or episode ID is exactly the one asked for, and it belongs to the server and profile in use.
 A title page's own Play uses its copy whichever edition is picked there, as it always has, and asks first while the server answers.
-The starts that move to a copy by themselves, from Home, the widget, Siri and links, never play another edition than the one that would stream: the version the failed start had already chosen, or the one a part-watched title was last played on, when Vivid has read the title's details.
+The starts that move to a copy by themselves, from Home, the widget, Siri and links, never play another edition than the one the viewer was in: the version last streamed on this device, else the one the failed start had already chosen, else the one the title's details say a part-watched title was last played on.
+The version streamed is saved with the profile's downloads (`DownloadStoreFile.streamedVersions`), at its first picture and as it's left, so it includes a switch in the player and survives a relaunch.
+It is kept only for a title with several editions, or when the copy is of one the server no longer lists.
+Playing the title to its end, marking it watched or unwatched on its page, or watching the copy offline forgets it.
+Details that name another file, or details or saved progress with nothing left to resume, replace it when they are more than two minutes newer, as an answer sooner than that may not include the stream yet.
+Vivid can't tell when another device played another edition and the server doesn't name the file, as Emby and Jellyfin don't: with nothing streamed here, the copy plays.
 A downloaded file the server no longer lists goes by the edition saved with the download.
 Without one it plays only when the title has a single edition, as the server may have replaced the file.
 Emby and Jellyfin downloads save their edition from this version on; Silo's download manifest names none.

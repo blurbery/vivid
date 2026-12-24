@@ -349,6 +349,7 @@ extension PlayerViewModel {
             incomingHandoff?.clock = HandoffPlaybackClock(startedAt: ProcessInfo.processInfo.systemUptime)
         }
         hasStartedPlayback = true
+        noteStreamedVersion()
         // From here the title has a real position, so an old Home card's
         // must not come back with a later reload.
         if lastLoadRequest?.cardPosition != nil { lastLoadRequest?.cardPosition = nil }

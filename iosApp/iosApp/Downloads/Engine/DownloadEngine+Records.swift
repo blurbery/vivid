@@ -359,6 +359,10 @@ struct DownloadStoreFile: Codable, Sendable {
     var progressBootstrap: DownloadEngine.SnapshotStage?
     var pendingServerDeletes: [String]?
     var waitingDownloads: [WaitingDownload]? = nil
+    /// The version last streamed here of each part-watched title with more
+    /// than one edition, by content ID, so its copy of another edition
+    /// doesn't play by itself while the server is away.
+    var streamedVersions: [String: StreamedVersion]? = nil
 
     /// Keep the rows so reconciliation cannot rediscover them as new
     /// downloads. Only an explicit resume should start them again.
@@ -386,7 +390,7 @@ struct DownloadStoreFile: Codable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case version, records, subscriptions, capability, capabilityFetchedAt, progressQueue, progressCursor
-        case localProgress, progressBootstrap, pendingServerDeletes, waitingDownloads
+        case localProgress, progressBootstrap, pendingServerDeletes, waitingDownloads, streamedVersions
     }
 
     static let empty = DownloadStoreFile(
@@ -422,6 +426,8 @@ extension DownloadStoreFile {
         progressBootstrap = try container.decodeIfPresent(DownloadEngine.SnapshotStage.self, forKey: .progressBootstrap)
         pendingServerDeletes = try container.decodeIfPresent([String].self, forKey: .pendingServerDeletes)
         waitingDownloads = try container.decodeIfPresent([WaitingDownload].self, forKey: .waitingDownloads)
+        // Only a hint: one that can't be read never costs the rest.
+        streamedVersions = try? container.decodeIfPresent([String: StreamedVersion].self, forKey: .streamedVersions)
     }
 }
 
