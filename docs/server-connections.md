@@ -1695,6 +1695,7 @@ Servers read a bare `+` in a query as a space, so Vivid sends one in a search or
 Silo's is escaped as each request leaves, after the v2 adapter and its paging have rebuilt the query.
 Query values Vivid takes from an artwork address the server sent keep their meaning: a bare `+` there stays a space, and `%2B` stays a plus sign.
 `QueryPlusSignTests` covers all three servers.
+OpenSubtitles searches, MDBList's cursor and key, and the date Simkl is sent are escaped the same way, and an Emby or Jellyfin address given to an AirPlay receiver keeps the server's own encoding, with only the credential replaced; `OutsideServicePlusSignTests` covers these.
 Silo v2 returns the resolution, audio language and subtitle language filter values inside `technical`, and Vivid reads them from there; replies that list them beside the other filters still work.
 Older Silo requests retain their v1 routes, including `/api/v1/auth/setup`, `/api/v1/auth/login` and `/api/v1/theme/branding`.
 Emby continues through its separate adapter.

@@ -144,10 +144,22 @@ final class OpenSubtitlesClient: @unchecked Sendable {
         return text.contains("-->") && !text.lowercased().contains("<html")
     }
 
+    /// Whether the file holds at least one subtitle Vivid can show.
+    static func isReadable(_ data: Data) -> Bool {
+        guard isSubtitle(data), let text = String(data: data, encoding: .utf8) else { return false }
+        return !VividSubtitleLoader.parse(text).isEmpty
+    }
+
+    /// `isReadable` for a file just chosen. A long film's file takes a while
+    /// to parse, so this isn't isolated: called from the main actor, it runs
+    /// off it.
+    static func checkReadable(_ data: Data) async -> Bool { isReadable(data) }
+
     private func request(_ path: String, key: String, query: [String: String] = [:], body: [String: Any]? = nil) async throws -> [String: Any] {
         guard !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw OpenSubtitlesError.notConfigured }
         var url = URLComponents(string: "https://api.opensubtitles.com/api/v1" + path)!
         url.queryItems = query.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) }
+        url.escapePlusSigns()
         var request = URLRequest(url: url.url!)
         request.setValue(key, forHTTPHeaderField: "Api-Key")
         request.setValue("Vivid v\(AppleDeviceIdentity.bundleAppVersion)", forHTTPHeaderField: "User-Agent")

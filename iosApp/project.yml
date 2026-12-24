@@ -237,6 +237,7 @@ targets:
       - path: Tests/PrismHoldTests.swift
       - path: Tests/VividSubtitleCueCursorTests.swift
       - path: Tests/SubtitleParsingOffMainTests.swift
+      - path: Tests/OpenSubtitlesPickTests.swift
       - path: Tests/TVDetailScrollMaterialMaskTests.swift
       - path: Tests/VividDynamicTypeTests.swift
       - path: Tests/TVCatalogGridIndexTests.swift
@@ -471,6 +472,7 @@ targets:
       - path: Tests/OtherProfileSearchTests.swift
       # A plus sign in a search or filter, on all three servers.
       - path: Tests/QueryPlusSignTests.swift
+      - path: Tests/OutsideServicePlusSignTests.swift
       - path: Tests/RecentSearchesTests.swift
       # Silo's device sign-in, which Apple TV shows as a QR code.
       - path: Tests/SiloDeviceSignInTests.swift

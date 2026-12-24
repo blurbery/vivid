@@ -556,6 +556,7 @@ This works with Silo, Emby and Jellyfin on iPhone, iPad and Apple TV.
   They don't match your exact file, so choose a release that matches yours.
   If the timing is still off, use **Subtitle Delay**: in the player settings on Apple TV, or at the top of the Subtitles popover on iPhone and iPad.
   It moves that subtitle up to 10 seconds either way and remembers the setting.
+- If you pick another subtitle or Off in the player while a file is still downloading, your newer choice stays.
 - Downloaded subtitles stay on your device.
   Nothing is uploaded to your server.
 - Disconnecting removes the key for this server and profile and forgets the subtitle Vivid remembered for each title.

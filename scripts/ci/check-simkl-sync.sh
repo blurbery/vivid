@@ -19,7 +19,11 @@ assert 'init(client: SimklClient = SimklClient())' in store
 (temporary/'Store.swift').write_text(store.removeprefix('#if os(iOS) || os(tvOS)\n').removesuffix('#endif\n'))
 pending = (root/'iosApp/iosApp/tvOS/Profiles/PendingCredentialDeletions.swift').read_text()
 (temporary/'Pending.swift').write_text(pending.removeprefix('#if os(tvOS) || os(iOS)\n').removesuffix('#endif\n'))
-(temporary/'Client.swift').write_text((root/'iosApp/iosApp/Plugins/SimklClient.swift').read_text())
+# The client escapes plus signs with the helper the media servers use.
+request = (root/'iosApp/iosApp/Networking/HTTPClient+RequestBuilding.swift').read_text()
+start = request.index('extension URLComponents {')
+end = request.index('\n}\n', start) + 3
+(temporary/'Client.swift').write_text((root/'iosApp/iosApp/Plugins/SimklClient.swift').read_text() + request[start:end])
 trackers = (root/'iosApp/iosApp/Plugins/SiloServerTrackers.swift').read_text()
 start = trackers.index('@MainActor\nfinal class TrackerSyncWakeup {')
 end = trackers.index('\n}\n', start) + 3

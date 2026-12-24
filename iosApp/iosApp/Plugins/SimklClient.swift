@@ -423,6 +423,7 @@ final class SimklClient: @unchecked Sendable {
         let required = ["client_id": clientID, "app-name": SimklApp.name, "app-version": SimklApp.version]
         components.queryItems = query.merging(required) { _, required in required }.sorted { $0.key < $1.key }
             .map { URLQueryItem(name: $0.key, value: $0.value) }
+        components.escapePlusSigns()
         var request = URLRequest(url: components.url!)
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Accept")

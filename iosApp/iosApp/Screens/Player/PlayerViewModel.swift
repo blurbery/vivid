@@ -1027,6 +1027,9 @@ class PlayerViewModel {
     #if os(iOS) || os(tvOS)
     var openSubtitleFiles = OpenSubtitleSessionFiles()
     #endif
+    /// Goes up each time the viewer picks a subtitle or Off, so a download
+    /// chosen before a newer pick can't replace it.
+    @ObservationIgnored var subtitlePickCount = 0
     /// Silo subtitle files for the current load, by sidecar track ID: text
     /// files beside the media, and text subtitles Silo stores (downloaded,
     /// uploaded or AI-made). They're fetched only when chosen, because each

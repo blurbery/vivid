@@ -282,7 +282,10 @@ extension PlayerViewModel {
         }
         let trackID = row.trackId
         if vividPlaybackController.hasLoadedExternalSubtitle(appTrackID: trackID) {
+            // The same translation from its stored file, not a new pick.
+            let picks = subtitlePickCount
             selectSubtitle(row)
+            subtitlePickCount = picks
             endSiloTranslation()
             return
         }
@@ -365,7 +368,9 @@ extension PlayerViewModel {
             row = subtitleTracks.first { $0.trackId == trackID }
         }
         guard let row, isServerBurnInRow(row.trackId) || isSelectableSubtitle(row) else { return }
+        let picks = subtitlePickCount
         selectSubtitle(row)
+        subtitlePickCount = picks
     }
 
     /// Forgets the translation and takes its live track away. The job, if

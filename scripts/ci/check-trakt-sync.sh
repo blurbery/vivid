@@ -21,6 +21,12 @@ pending = (root/'iosApp/iosApp/tvOS/Profiles/PendingCredentialDeletions.swift').
 (temporary/'Pending.swift').write_text(pending.removeprefix('#if os(tvOS) || os(iOS)\n').removesuffix('#endif\n'))
 for name in ['TraktClient.swift', 'SimklClient.swift']:
     (temporary/name).write_text((plugins/name).read_text())
+# The Simkl client escapes plus signs with the helper the media servers use.
+request = (root/'iosApp/iosApp/Networking/HTTPClient+RequestBuilding.swift').read_text()
+start = request.index('extension URLComponents {')
+end = request.index('\n}\n', start) + 3
+with (temporary/'SimklClient.swift').open('a') as client:
+    client.write(request[start:end])
 # Trakt stays off without a client ID, which only the app's build settings have.
 client = (temporary/'TraktClient.swift').read_text()
 unset = 'static let credentials = parse(info: Bundle.main.infoDictionary ?? [:])'

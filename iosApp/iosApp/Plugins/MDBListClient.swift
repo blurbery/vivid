@@ -249,6 +249,7 @@ final class MDBListClient: @unchecked Sendable {
         var components = URLComponents(string: "https://api.mdblist.com" + path)!
         components.queryItems = (query.merging(["apikey": key]) { _, key in key }).sorted { $0.key < $1.key }
             .map { URLQueryItem(name: $0.key, value: $0.value) }
+        components.escapePlusSigns()
         var request = URLRequest(url: components.url!)
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Accept")

@@ -458,7 +458,7 @@ extension PlayerViewModel {
 
     private func mountDownloadedSubtitle(_ result: OpenSubtitleResult, data: Data, context: OpenSubtitlePlaybackContext) {
         do {
-            try useOpenSubtitle(result, data: data, expected: context)
+            try useSavedOpenSubtitle(result, data: data, expected: context)
         } catch {
             showNotice(title: String(localized: "Subtitles"),
                        message: String(localized: "Unable to load the downloaded subtitle"),
@@ -467,6 +467,9 @@ extension PlayerViewModel {
     }
 
     private func restoreSubtitleChoicesAfterLoad(prepared: PreparedPlayback) {
+        // Putting a choice back isn't the viewer making a new one.
+        let picks = subtitlePickCount
+        defer { subtitlePickCount = picks }
         if let choice = queuedSubtitleChoice(contentID: prepared.watchDetail.contentId,
                                              fileID: prepared.selectedVersion.fileId) {
             // A repeated edition may still have a sidecar from its last

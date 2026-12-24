@@ -410,6 +410,7 @@ Silo's v2 list gives languages as canonical tags and leaves out rows whose langu
 
 The optional OpenSubtitles plugin downloads user-selected SRT files to temporary device storage and registers only those files as selectable external tracks.
 The API key is never forwarded to subtitle download hosts.
+A chosen file is checked off the main thread before it's used, and it's dropped if the viewer has picked another subtitle or Off, or the item has changed or closed, since it was chosen.
 Downloads are capped at 5 MiB, guarded by playback generation and connection scope, and retained with their selection across successful replacement loads for the same item, including quality changes.
 They are removed on final player disposal or when another item loads.
 These temporary track IDs are not persisted as server subtitle preferences.

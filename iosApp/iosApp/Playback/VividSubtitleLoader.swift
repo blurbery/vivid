@@ -95,9 +95,6 @@ enum VividSubtitleLoader {
     /// A script with an `[Script Info]` first line, or named as ASS or SSA,
     /// goes to Lucid whole; anything else is parsed into cues.
     static func document(_ text: String, track: ExternalSubtitleTrack) -> Document {
-        #if DEBUG
-        debugParsingStarted?()
-        #endif
         let leadingWhitespace = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{FEFF}"))
         let firstLine = text.trimmingCharacters(in: leadingWhitespace)
             .components(separatedBy: .newlines).first?.trimmingCharacters(in: .whitespaces)
@@ -113,6 +110,9 @@ enum VividSubtitleLoader {
     /// SubRip and WebVTT cue blocks, plus ASS `Dialogue:` lines as plain text,
     /// in file order. Cue ids count up from 0.
     static func parse(_ text: String) -> [SubtitleCue] {
+        #if DEBUG
+        debugParsingStarted?()
+        #endif
         let lines = text.replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: "\r", with: "\n")
             .components(separatedBy: "\n")

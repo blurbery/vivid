@@ -29,12 +29,15 @@ extension PlayerViewModel {
         )
     }
 
-    /// Mounts a downloaded file and selects it. Throws when playback moved on
-    /// since the download started, or the data isn't a usable subtitle.
-    func useOpenSubtitle(_ result: OpenSubtitleResult, data: Data, expected: OpenSubtitlePlaybackContext) throws {
+    /// Mounts a file from `OpenSubtitlesStore.download`, which has checked
+    /// it, and selects it. Throws when playback moved on since the download
+    /// started. `pickCount` is `subtitlePickCount` from when the file was
+    /// chosen: if the viewer has picked another subtitle or Off since, that
+    /// stands and this throws `CancellationError`.
+    func useOpenSubtitle(_ result: OpenSubtitleResult, data: Data, expected: OpenSubtitlePlaybackContext,
+                         pickCount: Int? = nil) throws {
         guard openSubtitleContext == expected else { throw OpenSubtitlesError.context }
-        guard OpenSubtitlesClient.isSubtitle(data), let text = String(data: data, encoding: .utf8),
-              !VividSubtitleLoader.parse(text).isEmpty else { throw OpenSubtitlesError.file }
+        if let pickCount, pickCount != subtitlePickCount { throw CancellationError() }
         let id = Self.openSubtitleTrackIDBase + Int64(result.id)
         // Already mounted: just select it again.
         if openSubtitleIDs.contains(id), let track = subtitleTracks.first(where: { $0.trackId == id }),
@@ -58,6 +61,13 @@ extension PlayerViewModel {
             appTrackID: id)
         adoptVividInventory()
         if let track = subtitleTracks.first(where: { $0.trackId == id }) { selectSubtitle(track) }
+    }
+
+    /// Mounts a file kept from an earlier choice as a load starts, once it
+    /// still reads as subtitles.
+    func useSavedOpenSubtitle(_ result: OpenSubtitleResult, data: Data, expected: OpenSubtitlePlaybackContext) throws {
+        guard OpenSubtitlesClient.isReadable(data) else { throw OpenSubtitlesError.file }
+        try useOpenSubtitle(result, data: data, expected: expected)
     }
 
     /// The OpenSubtitles file shown as the main subtitle, if one is.
@@ -113,7 +123,7 @@ extension PlayerViewModel {
         let fileID = currentSelectedVersion?.fileId
         guard let saved = OpenSubtitlesStore.shared.rememberedSelection(contentID: context.contentID, fileID: fileID) else { return }
         do {
-            try useOpenSubtitle(saved.result, data: saved.data, expected: context)
+            try useSavedOpenSubtitle(saved.result, data: saved.data, expected: context)
         } catch {
             OpenSubtitlesStore.shared.forgetSelection(contentID: context.contentID, fileID: fileID)
         }
