@@ -131,6 +131,9 @@ extension AppRootModel {
     // MARK: Scene phase
 
     func scenePhaseChanged(to phase: ScenePhase) {
+        // Launch has stopped, and closing Vivid is what its alert asks for.
+        // Anything saved here would pass for real settings the next time.
+        guard FreshInstallLocalData.settingsAreReadable else { return }
         let refresh = foregroundRefresh.shouldRefresh(on: phase)
         LaunchTimeline.recordScenePhase(phase.timelineToken)
         let savedAccounts = TVSavedAccountStore.shared
