@@ -233,19 +233,20 @@ final class TVHomeMetadataCache {
     static func rebuildingHiddenRows(from slides: [TVHomeSpotlightSlide], into rows: [ResolvedSection],
                                      home: HomeSectionPreferences) -> [ResolvedSection] {
         var sections = rows
-        // A hidden combined row can still be made from its Next Up half.
-        let arranged = home.arrangedSections(rows, includingHidden: true)
-        var filled = Set((rows + arranged).filter { !$0.items.isEmpty }.map(\.id))
-        for slide in slides where !home.isVisible(slide.rowID) && filled.insert(slide.rowID).inserted {
-            if arranged.contains(where: { $0.id == slide.rowID }) {
-                // An empty half would make a second row with the same ID.
-                sections.removeAll { $0.sectionType == "next_up" && $0.items.isEmpty }
-            }
+        // Hiding the combined row leaves its Next Up half in the snapshot. Give
+        // back only the Continue Watching half: merging the two again makes
+        // one row, with the slides in their saved order.
+        let combinedID = home.arrangedSections(rows, includingHidden: true)
+            .first { $0.mergedFrom != nil && $0.mergedFrom?.resume == nil }?.id
+        let nextUp = Set(rows.filter { $0.sectionType == "next_up" }.flatMap(\.items).map(\.contentId))
+        var present = Set(rows.map(\.id))
+        for slide in slides where !home.isVisible(slide.rowID) && present.insert(slide.rowID).inserted {
+            let isCombined = slide.rowID == combinedID
             sections.append(ResolvedSection(
-                id: slide.rowID, sectionType: TVHomeSpotlightPreferences.rebuiltRowType, title: slide.rowTitle,
-                featured: false, itemLimit: 20, totalCount: nil,
+                id: slide.rowID, sectionType: isCombined ? "continue_watching" : TVHomeSpotlightPreferences.rebuiltRowType,
+                title: slide.rowTitle, featured: false, itemLimit: 20, totalCount: nil,
                 isCustom: nil, customized: nil,
-                items: slides.filter { $0.rowID == slide.rowID }.map(\.item)
+                items: slides.filter { $0.rowID == slide.rowID && !(isCombined && nextUp.contains($0.id)) }.map(\.item)
             ))
         }
         return sections

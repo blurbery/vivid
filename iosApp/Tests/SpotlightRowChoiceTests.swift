@@ -124,23 +124,24 @@ final class SpotlightRowChoiceTests: XCTestCase {
 
     // MARK: The saved Home
 
-    func testAHiddenCombinedRowIsRebuiltBesideAnEmptyNextUp() throws {
+    func testAHiddenCombinedRowKeepsItsSavedSlides() throws {
         let home = try makeHome(hidden: ["continue_watching"], combined: true)
-        let slides = try row("continue_watching", items: 2).items.map {
-            TVHomeSpotlightSlide(item: $0, rowID: "continue_watching", rowTitle: "Continue Watching")
-        }
-        let saved = [try row("next_up", type: "next_up", items: 0), try row("a")]
-        let sections = TVHomeMetadataCache.rebuildingHiddenRows(from: slides, into: saved, home: home)
-
-        let rebuilt = sections.filter { $0.id == "continue_watching" }
-        XCTAssertEqual(rebuilt.flatMap(\.items).map(\.contentId), ["continue_watching-0", "continue_watching-1"])
-        XCTAssertEqual(home.arrangedSections(sections).map(\.id), ["a"])
-        // Home Sections lists each row once.
-        let listed = home.arrangedSections(sections, includingHidden: true).map(\.id)
-        XCTAssertEqual(listed.count, Set(listed).count)
-
         let rig = try makeRig(.jellyfin, choice: ["continue_watching"], combined: true)
-        XCTAssertEqual(rig.spotlight.slides(from: sections).map(\.rowID), ["continue_watching", "continue_watching"])
+        let resume = try row("continue_watching", type: "continue_watching", items: 3)
+        // Next Up came back empty, or with titles of its own.
+        for count in [0, 2] {
+            let nextUp = try row("next_up", type: "next_up", items: count)
+            let other = try row("a")
+            let slides = rig.spotlight.slides(from: [resume, nextUp, other])
+            XCTAssertEqual(slides.count, 3 + count)
+
+            // Home saved the rows it shows, and Next Up isn't hidden itself.
+            let sections = TVHomeMetadataCache.rebuildingHiddenRows(from: slides, into: [nextUp, other], home: home)
+            XCTAssertEqual(rig.spotlight.slides(from: sections), slides)
+            XCTAssertEqual(home.arrangedSections(sections).map(\.id), ["a"])
+            // Home Sections lists each row once.
+            XCTAssertEqual(home.arrangedSections(sections, includingHidden: true).map(\.id).sorted(), ["a", "continue_watching"])
+        }
     }
 
     // MARK: Emby's hidden rows
