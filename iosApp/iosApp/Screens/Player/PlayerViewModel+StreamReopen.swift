@@ -217,7 +217,7 @@ extension PlayerViewModel {
     /// Waits, up to `directStreamReopenNetworkWaitSeconds`, while the device
     /// has no network path. The reopen goes ahead either way: with no path
     /// it fails and takes the normal failure path.
-    private func waitForDirectStreamNetwork(generation: UInt64) async throws {
+    func waitForDirectStreamNetwork(generation: UInt64) async throws {
         let giveUpAt = ProcessInfo.processInfo.systemUptime + Self.directStreamReopenNetworkWaitSeconds
         while !directStreamNetworkIsAvailable(), ProcessInfo.processInfo.systemUptime < giveUpAt {
             try requireCurrentStreamLoad(generation)

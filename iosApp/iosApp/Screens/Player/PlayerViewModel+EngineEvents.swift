@@ -57,7 +57,7 @@ extension PlayerViewModel {
                 isLoading = true
             case .playing, .paused, .seeking, .ended, .idle, .error:
                 isLoading = false
-                checkOutputRouteAfterReset()
+                checkDeferredOutputRoute()
             }
             refreshPlaybackStats(force: true)
         case .playerTime(let playerSeconds):

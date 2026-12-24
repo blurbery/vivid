@@ -582,6 +582,142 @@ final class MediaServicesResetTests: XCTestCase {
         XCTAssertFalse(model.resetRebuildInFlight)
     }
 
+    #if os(tvOS)
+    // MARK: Apple TV sleep
+
+    func testOutputLostAsTheTVSleepsIsComparedOnlyOnceVividIsBack() async throws {
+        let player = try await openSiloPlayer(canSeekAnywhere: true, reanchors: true)
+        let model = player.model
+        let epoch = model.activeVividLoadEpoch
+        let connected = ApplePlaybackV3Capabilities.snapshot()
+        var active = false
+        model.isAppActive = { active }
+        model.readOutputSnapshot = { Self.output(connected, sinkType: nil, contextId: "asleep") }
+
+        NotificationCenter.default.post(name: AVAudioSession.routeChangeNotification, object: nil)
+        try await settle()
+        XCTAssertTrue(model.foregroundRouteCheckPending)
+        XCTAssertEqual(replanClassifications(player.recorder), [], "nothing is asked for on the way to sleep")
+        XCTAssertFalse(model.isLoading)
+
+        // Awake again, with the same TV.
+        model.readOutputSnapshot = { connected }
+        active = true
+        NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+        try await wait("the output is compared") { !model.foregroundRouteCheckPending }
+        XCTAssertEqual(replanClassifications(player.recorder), [])
+        XCTAssertEqual(model.activeVividLoadEpoch, epoch)
+        XCTAssertNil(model.error)
+        XCTAssertFalse(player.controller.shouldPlayWhenReady, "and nothing plays by itself")
+    }
+
+    func testAnotherOutputFoundOnReturnReplansOnce() async throws {
+        let player = try await openSiloPlayer(canSeekAnywhere: true, reanchors: true, oldOutput: true)
+        let model = player.model
+        let connected = ApplePlaybackV3Capabilities.snapshot()
+        var active = false
+        model.isAppActive = { active }
+        model.readOutputSnapshot = { Self.output(connected, sinkType: "HDMIOutput", contextId: "another") }
+
+        for _ in 0..<2 {
+            NotificationCenter.default.post(name: AVAudioSession.routeChangeNotification, object: nil)
+        }
+        try await settle()
+        XCTAssertEqual(replanClassifications(player.recorder), [])
+
+        active = true
+        NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+        try await wait("the new output is planned for") { !self.replanClassifications(player.recorder).isEmpty }
+        await settleRebuild(model)
+        try await settle()
+        XCTAssertEqual(replanClassifications(player.recorder), ["output_route_changed"])
+        XCTAssertEqual(try XCTUnwrap(player.recorder.replanPosition), 10, accuracy: 0.01)
+    }
+
+    func testHavingNoOutputIsNotANewOutput() async throws {
+        let player = try await openSiloPlayer(canSeekAnywhere: true, reanchors: true)
+        let model = player.model
+        let connected = ApplePlaybackV3Capabilities.snapshot()
+        model.isAppActive = { true }
+        // The output can go before Vivid hears that it's leaving the screen.
+        model.readOutputSnapshot = { Self.output(connected, sinkType: nil, contextId: "none") }
+        model.replanForOutputRouteIfNeeded()
+        XCTAssertNil(model.protocolV3ReplanTask)
+        XCTAssertFalse(model.isLoading)
+
+        model.readOutputSnapshot = { Self.output(connected, sinkType: "AirPlay", contextId: "speaker") }
+        model.replanForOutputRouteIfNeeded()
+        XCTAssertNotNil(model.protocolV3ReplanTask, "a real output still replans")
+        await settleRebuild(model)
+        XCTAssertEqual(replanClassifications(player.recorder), ["output_route_changed"])
+    }
+
+    func testAReplanCutOffBySleepIsAskedAgainAndHearsTheSessionEnded() async throws {
+        let player = try await openSiloPlayer(canSeekAnywhere: true, reanchors: true)
+        let model = player.model
+        var active = true
+        var asked = 0
+        model.isAppActive = { active }
+        model.directStreamNetworkIsAvailable = { true }
+        player.recorder.replanAnswer = {
+            asked += 1
+            if asked == 1 {
+                active = false
+                throw HTTPError.network(underlying: URLError(.timedOut))
+            }
+            throw HTTPError.http(
+                statusCode: 410, body: #"{"error":"playback_session_ended","message":"Playback ended."}"#)
+        }
+        XCTAssertTrue(model.attemptProtocolV3Replan(position: 10, classification: "audio_track_changed", message: "test"))
+        try await settle()
+        XCTAssertEqual(asked, 1, "nothing more is asked for until Vivid is back")
+        XCTAssertNil(model.error)
+
+        active = true
+        await settleRebuild(model)
+        XCTAssertEqual(asked, 2)
+        XCTAssertTrue(player.recorder.entries.contains(.serverEndedSession("playback_session_ended")))
+        XCTAssertFalse(player.recorder.entries.contains { if case .terminalError = $0 { true } else { false } },
+                       "the timeout is never shown")
+        XCTAssertEqual(model.currentTime, 10, accuracy: 0.01, "Retry resumes there")
+    }
+
+    func testATimeoutWithVividOnScreenIsAskedOnlyOnce() async throws {
+        let player = try await openSiloPlayer(canSeekAnywhere: true, reanchors: true)
+        let model = player.model
+        var asked = 0
+        model.isAppActive = { true }
+        player.recorder.replanAnswer = {
+            asked += 1
+            throw HTTPError.network(underlying: URLError(.timedOut))
+        }
+        XCTAssertTrue(model.attemptProtocolV3Replan(position: 10, classification: "audio_track_changed", message: "test"))
+        await settleRebuild(model)
+        XCTAssertEqual(asked, 1)
+        XCTAssertNotNil(model.error)
+    }
+
+    private static func output(
+        _ snapshot: ApplePlaybackV3CapabilitySnapshot, sinkType: String?, contextId: String
+    ) -> ApplePlaybackV3CapabilitySnapshot {
+        let context = snapshot.context
+        return ApplePlaybackV3CapabilitySnapshot(
+            capabilities: snapshot.capabilities,
+            context: PlaybackV3ClientContext(
+                protocolVersion: context.protocolVersion, formFactor: context.formFactor,
+                appVersion: context.appVersion, appBuild: context.appBuild, appChannel: context.appChannel,
+                device: context.device,
+                output: PlaybackV3OutputContext(
+                    hdrDetails: context.output.hdrDetails, audioPassthrough: nil,
+                    currentSink: sinkType, sinkType: sinkType, outputContextId: contextId
+                ),
+                deliveries: context.deliveries
+            ),
+            hdrAvailability: snapshot.hdrAvailability
+        )
+    }
+    #endif
+
     private func supplyResetReanchor(_ player: Player) throws {
         let model = player.model
         let old = try XCTUnwrap(model.openedSource)

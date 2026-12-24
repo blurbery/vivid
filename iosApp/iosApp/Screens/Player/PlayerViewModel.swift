@@ -765,6 +765,21 @@ class PlayerViewModel {
     /// the player off it.
     @ObservationIgnored var resetRebuildSeek: ResetRebuildSeek?
     @ObservationIgnored var resetRouteCheckPending = false
+    #if os(tvOS)
+    /// An output change arrived while Vivid wasn't on screen, as when the
+    /// Apple TV goes to sleep. The output is compared once Vivid is back.
+    @ObservationIgnored var foregroundRouteCheckPending = false
+    /// How many times Vivid has gone to the background, so a request can
+    /// tell that it did while the request was out.
+    @ObservationIgnored var backgroundEntries: UInt = 0
+    @ObservationIgnored var isAppActive: @MainActor () -> Bool = {
+        UIApplication.shared.applicationState == .active
+    }
+    #endif
+    /// Reads the output now. Tests stand in for it.
+    @ObservationIgnored var readOutputSnapshot: @MainActor () -> ApplePlaybackV3CapabilitySnapshot = {
+        ApplePlaybackV3Capabilities.snapshot()
+    }
     @ObservationIgnored var mediaServicesResetSessionID = 0
     /// Whether the device has a network path, read while a reopen waits.
     @ObservationIgnored var directStreamNetworkIsAvailable: @MainActor () -> Bool = {
@@ -1113,7 +1128,12 @@ class PlayerViewModel {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            Task { @MainActor [weak self] in self?.systemCaptionSettingsDidChange() }
+            Task { @MainActor [weak self] in
+                self?.systemCaptionSettingsDidChange()
+                #if os(tvOS)
+                self?.checkDeferredOutputRoute()
+                #endif
+            }
         }
         #endif
         outputRouteObserverToken = center.addObserver(
@@ -1130,6 +1150,9 @@ class PlayerViewModel {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
+                #if os(tvOS)
+                self?.backgroundEntries &+= 1
+                #endif
                 self?.flushPlaybackProgressNow(reason: "foreground_exit")
             }
         }
@@ -1165,6 +1188,12 @@ class PlayerViewModel {
 
     /// Asks Silo for a new plan when the audio output the session was planned
     /// for has really changed (not just a notification for the same output).
+    ///
+    /// An Apple TV going to sleep loses its output just after Vivid goes to
+    /// the background, and tvOS suspends Vivid before Silo can answer. So on
+    /// Apple TV nothing is asked for while Vivid isn't active, or for having
+    /// no output at all. The output is compared again when Vivid is active,
+    /// and when an output comes back. iPhone and iPad play in the background.
     func replanForOutputRouteIfNeeded() {
         if resetRebuildInFlight || (mediaServicesRebuildPending && activePreparedProtocolV3 != nil) {
             // Keep the sender's epoch, the dismissed PiP surface and the end
@@ -1172,8 +1201,17 @@ class PlayerViewModel {
             resetRouteCheckPending = true
             return
         }
+        #if os(tvOS)
+        guard isAppActive() else {
+            foregroundRouteCheckPending = true
+            return
+        }
+        #endif
         guard let activeProtocolV3 = activePreparedProtocolV3, !isDisposed, !isLoading else { return }
-        let observedSnapshot = ApplePlaybackV3Capabilities.snapshot()
+        let observedSnapshot = readOutputSnapshot()
+        #if os(tvOS)
+        guard observedSnapshot.context.output.sinkType != nil else { return }
+        #endif
         guard PlaybackSessionBridge.isMaterialOutputRouteChange(
             activeOutputContextId: activeProtocolV3.outputContextId,
             observedOutputContextId: observedSnapshot.outputContextId
@@ -1190,10 +1228,19 @@ class PlayerViewModel {
         )
     }
 
-    func checkOutputRouteAfterReset() {
+    /// Compares the output now if a change was put off, by a media services
+    /// reset or by Vivid not being on screen, and nothing still holds it up.
+    func checkDeferredOutputRoute() {
         guard protocolV3ReplanTask == nil, !freshLoadOwnsFailureHandling else { return }
         resetRebuildInFlight = false
-        guard resetRouteCheckPending, !mediaServicesRebuildPending, !isLoading else { return }
+        var checkIsPending = resetRouteCheckPending
+        #if os(tvOS)
+        checkIsPending = (checkIsPending || foregroundRouteCheckPending) && isAppActive()
+        #endif
+        guard checkIsPending, !mediaServicesRebuildPending, !isLoading else { return }
+        #if os(tvOS)
+        foregroundRouteCheckPending = false
+        #endif
         defer { resetRouteCheckPending = false }
         guard !isDisposed, !handoffRetired, !hasReachedEndOfFile, error == nil else { return }
         audioOutputRouteDidChange()
