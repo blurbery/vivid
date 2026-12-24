@@ -19,6 +19,11 @@ extension PlaybackSessionBridge {
     /// with no Silo session, or for a seek re-anchor the server doesn't
     /// offer. Throws `CancellationError` when a newer load or a stop took
     /// over while the request was out.
+    ///
+    /// `mayResend` is asked when the request got no answer. If it says yes,
+    /// the same request goes out once more: Silo knows it by its ID, so if
+    /// it handled the first one it sends that answer again. Were the first
+    /// still running, Silo would hold the second until it's done.
     func replanProtocolV3(
         watchDetail: WatchDetail,
         position: Double,
@@ -28,7 +33,8 @@ extension PlaybackSessionBridge {
         qualityPreference: String? = nil,
         audioTrackIndex: Int? = nil,
         subtitleTrackIndex: Int? = nil,
-        outputRouteSnapshot: ApplePlaybackV3CapabilitySnapshot? = nil
+        outputRouteSnapshot: ApplePlaybackV3CapabilitySnapshot? = nil,
+        mayResend: (@MainActor @Sendable () async throws -> Bool)? = nil
     ) async throws -> PreparedPlayback? {
         guard var attempt = activeProtocolV3, let liveSessionId = sessionId else { return nil }
         // Settled only now, because the operation depends on what the server
@@ -279,7 +285,17 @@ extension PlaybackSessionBridge {
             activeProtocolV3?.directUnprovenFailures += 1
             attempt.directUnprovenFailures += 1
         }
-        let response = try await VividAPI.shared.replanPlaybackV3(sessionId: liveSessionId, request: request)
+        let response: PlaybackV3DecisionResponse
+        do {
+            response = try await sendReplan(request, sessionId: liveSessionId)
+        } catch HTTPError.network(let underlying) {
+            guard (underlying as? URLError)?.code != .cancelled, let mayResend, try await mayResend() else {
+                throw HTTPError.network(underlying: underlying)
+            }
+            guard isStillCurrent(stamp, sessionId: liveSessionId) else { throw CancellationError() }
+            logger.info("Protocol V3 replan got no answer while Vivid was away; sending it again")
+            response = try await sendReplan(request, sessionId: liveSessionId)
+        }
         let decision = response.validatedForApple()
         guard isStillCurrent(stamp, sessionId: liveSessionId) else {
             retireSupersededAllocation(decision)
@@ -466,6 +482,13 @@ extension PlaybackSessionBridge {
         activeProtocolV3 = attempt
         adoptSession(nextSession)
         return Self.preparedPlayback(from: attempt, detail: watchDetail, version: nextVersion, session: nextSession)
+    }
+
+    private func sendReplan(_ request: PlaybackV3ReplanRequest, sessionId: String) async throws -> PlaybackV3DecisionResponse {
+        #if DEBUG
+        if let debugReplanServer { return try await debugReplanServer.replan(request) }
+        #endif
+        return try await VividAPI.shared.replanPlaybackV3(sessionId: sessionId, request: request)
     }
 
     /// True when a re-anchor's plan keeps the route and intent of the plan

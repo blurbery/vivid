@@ -766,9 +766,13 @@ class PlayerViewModel {
     @ObservationIgnored var resetRebuildSeek: ResetRebuildSeek?
     @ObservationIgnored var resetRouteCheckPending = false
     #if os(tvOS)
-    /// An output change arrived while Vivid wasn't on screen, as when the
-    /// Apple TV goes to sleep. The output is compared once Vivid is back.
-    @ObservationIgnored var foregroundRouteCheckPending = false
+    /// The output changed and hasn't been compared yet: Vivid wasn't on
+    /// screen (the Apple TV going to sleep), there was no output or network,
+    /// or a load or replan was busy. Stays set until an output that exists
+    /// has been compared.
+    @ObservationIgnored var outputRouteCheckPending = false
+    /// Waits for a network to compare the output with.
+    @ObservationIgnored var outputRouteNetworkTask: Task<Void, Never>?
     /// How many times Vivid has gone to the background, so a request can
     /// tell that it did while the request was out.
     @ObservationIgnored var backgroundEntries: UInt = 0
@@ -1191,9 +1195,10 @@ class PlayerViewModel {
     ///
     /// An Apple TV going to sleep loses its output just after Vivid goes to
     /// the background, and tvOS suspends Vivid before Silo can answer. So on
-    /// Apple TV nothing is asked for while Vivid isn't active, or for having
-    /// no output at all. The output is compared again when Vivid is active,
-    /// and when an output comes back. iPhone and iPad play in the background.
+    /// Apple TV an output is compared only while Vivid can act on it
+    /// (`isReadyToCompareOutput`), and having none at all isn't a new one.
+    /// Until then the check stays pending. iPhone and iPad play in the
+    /// background, so nothing is put off there.
     func replanForOutputRouteIfNeeded() {
         if resetRebuildInFlight || (mediaServicesRebuildPending && activePreparedProtocolV3 != nil) {
             // Keep the sender's epoch, the dismissed PiP surface and the end
@@ -1202,15 +1207,14 @@ class PlayerViewModel {
             return
         }
         #if os(tvOS)
-        guard isAppActive() else {
-            foregroundRouteCheckPending = true
-            return
-        }
+        outputRouteCheckPending = true
+        guard isReadyToCompareOutput() else { return }
         #endif
         guard let activeProtocolV3 = activePreparedProtocolV3, !isDisposed, !isLoading else { return }
         let observedSnapshot = readOutputSnapshot()
         #if os(tvOS)
         guard observedSnapshot.context.output.sinkType != nil else { return }
+        outputRouteCheckPending = false
         #endif
         guard PlaybackSessionBridge.isMaterialOutputRouteChange(
             activeOutputContextId: activeProtocolV3.outputContextId,
@@ -1229,22 +1233,46 @@ class PlayerViewModel {
     }
 
     /// Compares the output now if a change was put off, by a media services
-    /// reset or by Vivid not being on screen, and nothing still holds it up.
+    /// reset or because Apple TV couldn't act on it, and nothing still holds
+    /// it up.
     func checkDeferredOutputRoute() {
         guard protocolV3ReplanTask == nil, !freshLoadOwnsFailureHandling else { return }
         resetRebuildInFlight = false
         var checkIsPending = resetRouteCheckPending
         #if os(tvOS)
-        checkIsPending = (checkIsPending || foregroundRouteCheckPending) && isAppActive()
+        checkIsPending = checkIsPending || outputRouteCheckPending
         #endif
         guard checkIsPending, !mediaServicesRebuildPending, !isLoading else { return }
         #if os(tvOS)
-        foregroundRouteCheckPending = false
+        guard isReadyToCompareOutput() else { return }
         #endif
         defer { resetRouteCheckPending = false }
         guard !isDisposed, !handoffRetired, !hasReachedEndOfFile, error == nil else { return }
         audioOutputRouteDidChange()
     }
+
+    #if os(tvOS)
+    /// Whether Vivid could ask Silo for a new plan now: active, with nothing
+    /// else loading, and on a network. Without a network the old stream
+    /// plays on, and the output is compared when one is back.
+    private func isReadyToCompareOutput() -> Bool {
+        guard !isDisposed, activePreparedProtocolV3 != nil, isAppActive(), !isLoading,
+              protocolV3ReplanTask == nil, !freshLoadOwnsFailureHandling else { return false }
+        if directStreamNetworkIsAvailable() { return true }
+        guard outputRouteNetworkTask == nil else { return false }
+        outputRouteNetworkTask = Task { @MainActor [weak self] in
+            // Asleep again: coming back to the screen compares the output.
+            while !Task.isCancelled, let self, !self.isDisposed, self.isAppActive(),
+                  !self.directStreamNetworkIsAvailable() {
+                try? await Task.sleep(nanoseconds: 250_000_000)
+            }
+            guard !Task.isCancelled, let self else { return }
+            self.outputRouteNetworkTask = nil
+            self.checkDeferredOutputRoute()
+        }
+        return false
+    }
+    #endif
 
     private func removeSystemObservers() {
         let center = NotificationCenter.default
@@ -1283,6 +1311,10 @@ class PlayerViewModel {
         shuffleQueue = nil
         cinemaIntroLookupTask?.cancel()
         cinemaIntroLookupTask = nil
+        #if os(tvOS)
+        outputRouteNetworkTask?.cancel()
+        outputRouteNetworkTask = nil
+        #endif
         #if os(iOS) || os(tvOS)
         AppHealthMonitor.playerClosed()
         #endif

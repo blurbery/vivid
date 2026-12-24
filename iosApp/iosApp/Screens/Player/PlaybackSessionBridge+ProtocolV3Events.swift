@@ -86,6 +86,12 @@ extension PlaybackSessionBridge {
             outputContextId: attempt.snapshot.outputContextId,
             diagnostics: diagnostics
         )
+        #if DEBUG
+        if let debugReplanServer {
+            await debugReplanServer.event(routeEvent.event)
+            return
+        }
+        #endif
         do {
             try await VividAPI.shared.reportPlaybackRouteEventV3(routeEvent)
         } catch {

@@ -833,22 +833,18 @@ extension PlayerViewModel {
                 self.testRecorder?.replanPosition = position
                 self.testRecorder?.record(.serverReplan(classification: classification, audioTrackIndex: audioIndex))
                 #endif
-                var answer = try await self.askingAgainAfterSuspension(generation: generation) {
-                    #if DEBUG
-                    if let answer = self.testRecorder?.replanAnswer { return try await answer() }
-                    #endif
-                    return try await self.sessionBridge.replanProtocolV3(
-                        watchDetail: detail,
-                        position: position,
-                        classification: classification,
-                        message: message,
-                        operation: operation,
-                        qualityPreference: qualityPreference,
-                        audioTrackIndex: audioIndex,
-                        subtitleTrackIndex: subtitleIndex,
-                        outputRouteSnapshot: outputRouteSnapshot
-                    )
-                }
+                var answer = try await self.sessionBridge.replanProtocolV3(
+                    watchDetail: detail,
+                    position: position,
+                    classification: classification,
+                    message: message,
+                    operation: operation,
+                    qualityPreference: qualityPreference,
+                    audioTrackIndex: audioIndex,
+                    subtitleTrackIndex: subtitleIndex,
+                    outputRouteSnapshot: outputRouteSnapshot,
+                    mayResend: self.resendAfterSuspension(generation: generation)
+                )
                 #if DEBUG
                 if resetSource != nil, answer == nil {
                     if let error = self.testRecorder?.resetReplanError { throw error }
@@ -989,39 +985,48 @@ extension PlayerViewModel {
         return true
     }
 
-    /// Makes a replan request, and on Apple TV makes it once more if it got
-    /// no answer because Vivid wasn't on screen for some of it.
+    /// Whether a replan sent now that gets no answer may be sent again, for
+    /// the bridge to ask if that happens. Only on Apple TV, and only when
+    /// Vivid was off screen for some of it.
     ///
     /// tvOS suspends Vivid when the Apple TV sleeps, so a request out then
     /// times out hours later, and one made as it wakes can come before the
     /// network does. Neither says anything about the stream or the server.
-    /// The second request waits for Vivid to be active, and Silo's answer to
-    /// it decides what happens, a session it has since ended included.
-    private func askingAgainAfterSuspension(
-        generation: UInt64, _ request: @MainActor () async throws -> PreparedPlayback?
-    ) async throws -> PreparedPlayback? {
+    private func resendAfterSuspension(generation: UInt64) -> (@MainActor @Sendable () async throws -> Bool)? {
         #if os(tvOS)
         let startedAway = !isAppActive()
         let entries = backgroundEntries
-        do {
-            return try await request()
-        } catch HTTPError.network(let underlying) {
-            guard (underlying as? URLError)?.code != .cancelled,
-                  startedAway || backgroundEntries != entries || !isAppActive() else {
-                throw HTTPError.network(underlying: underlying)
-            }
-            while !isAppActive() {
-                try requireCurrentStreamLoad(generation)
-                try await Task.sleep(nanoseconds: 250_000_000)
-            }
-            try await waitForDirectStreamNetwork(generation: generation)
-            Self.logger.info("Protocol V3 replan got no answer while Vivid was away; asking again")
-            return try await request()
+        return { [weak self] in
+            guard let self else { throw CancellationError() }
+            guard startedAway || self.backgroundEntries != entries || !self.isAppActive() else { return false }
+            try await self.waitUntilActiveAndOnline(generation: generation)
+            return true
         }
         #else
-        return try await request()
+        return nil
         #endif
     }
+
+    #if os(tvOS)
+    /// Returns with Vivid active and the device on a network, or once Vivid
+    /// has been active without one for `directStreamReopenNetworkWaitSeconds`.
+    /// Going back to sleep starts that count again.
+    private func waitUntilActiveAndOnline(generation: UInt64) async throws {
+        var giveUpAt: TimeInterval?
+        while true {
+            try requireCurrentStreamLoad(generation)
+            if isAppActive() {
+                if directStreamNetworkIsAvailable() { return }
+                let now = ProcessInfo.processInfo.systemUptime
+                if let giveUpAt, now >= giveUpAt { return }
+                giveUpAt = giveUpAt ?? now + Self.directStreamReopenNetworkWaitSeconds
+            } else {
+                giveUpAt = nil
+            }
+            try await Task.sleep(nanoseconds: 250_000_000)
+        }
+    }
+    #endif
 
     func canKeepPickerStream(_ refusal: PlaybackSessionBridge.RefusedPickerChange,
                              epoch: VividPlaybackController.LoadEpoch,
