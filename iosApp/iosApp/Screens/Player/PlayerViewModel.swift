@@ -664,6 +664,11 @@ class PlayerViewModel {
     /// that load must come up paused. Cleared by the load that reads it and
     /// by the next fresh load.
     @ObservationIgnored var sleepTimerHoldsPendingLoad = false
+    /// A timed sleep timer ran out and nothing has been asked for since, so
+    /// Apple TV may sleep (`allowsDeviceSleep`). Playing, a seek, a start the
+    /// viewer asked for or another item clears it; a recovery that reopens
+    /// the paused item doesn't.
+    var sleepTimerStoppedPlayback = false
     /// The item being reloaded is an episode. A reload clears
     /// `currentWatchDetail` until its replacement is prepared, and moving on
     /// before then still leaves an episode. Cleared by a new item.

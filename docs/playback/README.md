@@ -337,6 +337,7 @@ A movie played from the queue isn't counted and doesn't stop the timer, which wa
 Choosing an episode count again, or another one, starts over from the episode playing.
 In a Prism group, the group moving to another title also counts as finishing an episode, except on the last one, where the group's move leaves the timer on as it does End of Episode.
 Auto-play next itself is left as the viewer set it.
+Once the timer has stopped playback Apple TV can go to sleep by itself, while an ordinary pause keeps it awake; see [Player engine](../cores/player-engine.md#video-and-presentation).
 A hold on playback after a call or lost headphones doesn't change the timer, and the timer never ends a hold.
 While a timer runs, a moon chip shows the time left, "End of Episode", "End of Movie" or the episodes left, such as "2 episodes left", in the time row on iPhone and iPad and at the top right of the transport on Apple TV.
 The timer lasts until the player closes, carrying on while Picture in Picture plays after the player has closed for it, and is never saved.

@@ -26,6 +26,8 @@ extension PlayerViewModel {
             switch state {
             case .playing:
                 isPlaying = true
+                // Not for a report from before the sleep timer's pause.
+                if vividPlaybackController.isPlaybackWanted { sleepTimerStoppedPlayback = false }
                 restoreNowPlayingAfterEndIfNeeded()
                 pushNowPlayingSnapshot()
                 // An audio-only load has no picture, so the `.firstFrame`

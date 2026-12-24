@@ -151,7 +151,11 @@ struct PlayerView: View {
         #if os(tvOS)
         .onChange(of: scenePhase) { _, phase in
             guard isOnScreen else { return }
-            UIApplication.shared.isIdleTimerDisabled = phase == .active
+            updateIdleTimer(for: phase)
+        }
+        .onChange(of: player.allowsDeviceSleep) { _, _ in
+            guard isOnScreen else { return }
+            updateIdleTimer(for: scenePhase)
         }
         .onChange(of: player.showControls) { _, shown in
             controlsVisibilityChanged(shown)

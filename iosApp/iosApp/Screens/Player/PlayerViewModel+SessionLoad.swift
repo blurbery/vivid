@@ -316,6 +316,7 @@ extension PlayerViewModel {
         // A new load is a new request to play; an earlier hold was for the
         // load this one replaces.
         sleepTimerHoldsPendingLoad = false
+        if isNewItem || !startOrigin.isAutomatic { sleepTimerStoppedPlayback = false }
         transientRecoveryBudget.cancel()
         transientRecoveryBudget = VividTransientRecoveryBudget()
         prematureEndRecoveryGate = VividPrematureEndRecoveryGate()

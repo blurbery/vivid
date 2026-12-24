@@ -295,6 +295,8 @@ targets:
       - path: Tests/QueueSubtitleTests.swift
       - path: Tests/SleepTimerTests.swift
       - path: Tests/SleepAfterEpisodesTests.swift
+      # When Apple TV may sleep with the player open.
+      - path: Tests/PlayerDeviceSleepTests.swift
       # Cinema intros: the lookup on Emby and Jellyfin, and the player's
       # side, which Apple TV shares with iPhone and iPad.
       - path: Tests/CinemaIntrosTests.swift
