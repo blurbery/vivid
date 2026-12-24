@@ -228,6 +228,7 @@ targets:
       - path: Tests/PlayerLoadHoldTests.swift
       - path: Tests/PrismHoldTests.swift
       - path: Tests/VividSubtitleCueCursorTests.swift
+      - path: Tests/SubtitleParsingOffMainTests.swift
       - path: Tests/TVDetailScrollMaterialMaskTests.swift
       - path: Tests/VividDynamicTypeTests.swift
       - path: Tests/TVCatalogGridIndexTests.swift
