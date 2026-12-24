@@ -533,7 +533,7 @@ Before loading, Vivid uses track metadata already supplied by the provider to pr
 AAC, AC-3, E-AC-3, MP3, ALAC, FLAC and PCM are eligible.
 A track labelled as an audio description or a commentary starts by itself only when its language has no normal track, even when the file marks it as the default.
 Vivid never leaves a chosen language, or the language of the file's default, to avoid one.
-With neither to go by, such as Original Language in a file that marks no default, the first normal track starts, so an English commentary listed before the Japanese soundtrack doesn't.
+With neither to go by, such as Original Language in a file that marks no default, the first normal track sets the language, so an English commentary listed before the Japanese soundtrack doesn't.
 The label is read from the track's titles (`AudioTrackPurpose`), because none of the servers flags these tracks: clear labels in English, German, Spanish, French, Japanese and Simplified Chinese, or AD or DVS in capitals with nothing beside it but a language or the track's format.
 An unlabelled track counts as a normal one, whatever its channel count.
 An unavailable preferred audio language falls back to English, then the file default when English is absent.
