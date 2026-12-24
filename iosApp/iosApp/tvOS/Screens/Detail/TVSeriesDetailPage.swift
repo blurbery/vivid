@@ -185,6 +185,8 @@ struct TVSeriesDetailPage: View {
         } actions: {
             TVDetailActionRow(
                 play: playAction,
+                edition: TVDetailEditionInputs(versions: playback.versions, current: playback.current,
+                                               onChoose: picks.pickEdition),
                 selectors: TVDetailSelectorInputs(
                     seriesID: detail.contentId,
                     version: playback.current,
@@ -207,7 +209,8 @@ struct TVSeriesDetailPage: View {
 
     @ViewBuilder
     private func moreMenu(_ playback: PlaybackInputs) -> some View {
-        TVDetailVersionMenu(versions: playback.versions, pick: picks.fileId, onPick: picks.pickVersion)
+        TVDetailVersionMenu(versions: playback.versions, current: playback.current, pick: picks.fileId,
+                            onPick: picks.pickVersion)
         if let target = playTarget, resumePosition(target) != nil {
             TVDetailMoreMenuRows.startOver { playEpisode(target.contentId, true) }
         }

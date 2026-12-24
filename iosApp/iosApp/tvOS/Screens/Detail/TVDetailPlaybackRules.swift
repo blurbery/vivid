@@ -39,6 +39,21 @@ enum TVDetailPlaybackRules {
                     in: memory.state(of: detail))
     }
 
+    /// Picks a cut on `detail`'s Edition button: keeps it, then hands `pick`
+    /// the file pick that shows it. That's none, which leaves the file inside
+    /// the cut to Auto, as on iPhone. With no saved profile to keep the cut
+    /// for, it's the file Auto plays inside it, so the page still changes.
+    static func chooseEdition(_ edition: String, on detail: ItemDetail?, memory: EditionMemory = .shared,
+                              pick: (Int?) -> Void) {
+        guard let detail else { return }
+        var state = memory.state(of: detail)
+        guard let file = state.file(of: edition) else { return }
+        rememberEdition(of: file, on: detail, memory: memory)
+        guard !memory.keepsPicks else { return pick(nil) }
+        state.opening = edition
+        pick(state.version(picked: nil, preferredQualityId: PlayerSettings.shared.preferredQuality)?.fileId)
+    }
+
     /// The file Play asks for on a series or season page: the picked one,
     /// else the one the page shows. The player would otherwise choose by the
     /// quality setting, which can differ from the file being resumed.

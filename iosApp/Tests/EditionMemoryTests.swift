@@ -293,6 +293,44 @@ final class EditionMemoryTests: XCTestCase {
         XCTAssertEqual(shown(1), "extended")
         XCTAssertEqual(shown(), "extended", "after a relaunch")
     }
+
+    func testTheEditionButtonKeepsTheCutAndLeavesTheFileToAuto() throws {
+        let (memory, _) = try store()
+        let film = try item("film")
+        var picks: [Int?] = []
+        TVDetailPlaybackRules.chooseEdition("extended", on: film, memory: memory) { picks.append($0) }
+        XCTAssertEqual(picks, [nil])
+        XCTAssertEqual(memory.state(of: film).opening, "extended")
+        XCTAssertEqual(TVDetailPlaybackRules.effectiveVersion(of: film, filePick: nil, memory: memory)?.fileId, 1)
+
+        TVDetailPlaybackRules.chooseEdition("theatrical", on: film, memory: memory) { picks.append($0) }
+        XCTAssertEqual(picks, [nil, nil])
+        XCTAssertEqual(TVDetailPlaybackRules.effectiveVersion(of: film, filePick: nil, memory: memory)?.fileId, 2,
+                       "the best file inside the cut")
+
+        TVDetailPlaybackRules.chooseEdition("imax", on: film, memory: memory) { picks.append($0) }
+        XCTAssertEqual(picks, [nil, nil], "a cut the title doesn't have picks nothing")
+        XCTAssertEqual(memory.state(of: film).opening, "theatrical")
+    }
+
+    func testTheEditionButtonPicksAFileWhenNoProfileKeepsTheCut() throws {
+        let (memory, _) = try store(nil)
+        let film = try item("film")
+        var picks: [Int?] = []
+        TVDetailPlaybackRules.chooseEdition("extended", on: film, memory: memory) { picks.append($0) }
+        XCTAssertEqual(picks, [1])
+        TVDetailPlaybackRules.chooseEdition("theatrical", on: film, memory: memory) { picks.append($0) }
+        XCTAssertEqual(picks, [1, 2])
+        XCTAssertEqual(memory.state(of: film).opening, "theatrical", "nothing is kept")
+    }
+
+    func testTheEditionButtonOnAnEpisodeKeepsTheCutForItsSeries() throws {
+        let (memory, _) = try store()
+        let episode = try item("e1", type: "episode")
+        TVDetailPlaybackRules.chooseEdition("extended", on: episode, memory: memory) { _ in }
+        XCTAssertEqual(memory.state(of: try item("e2", type: "episode")).opening, "extended")
+        XCTAssertEqual(memory.state(of: try item("film")).opening, "theatrical")
+    }
     #else
     private func session(_ memory: EditionMemory) -> MobileDetailSession {
         let session = MobileDetailSession(model: ItemDetailViewModel())

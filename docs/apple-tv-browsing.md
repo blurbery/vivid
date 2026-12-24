@@ -803,6 +803,10 @@ An episode's skeleton reserves the two metadata rows an episode under its series
 Other detail pages retain twelve-point gaps between credits, readouts and actions.
 Plots wrap within the hero's text column (900 points on movie and series pages, 750 on the older layout); Read more opens a separate scrollable Description panel.
 Version selection lives in the detail options menu, with Auto and individual files.
+A title with more than one edition (Theatrical and Extended, say) has an Edition button right after Play on movie, series and season pages, in the same glass circle as the other controls.
+Its menu lists each edition with its running time and ticks the one shown; choosing one keeps it for the title, or for the whole series on an episode, and leaves the file inside it to Auto.
+Version then lists Auto and only that edition's files.
+Without a saved profile to keep the edition for, choosing one picks the file Auto plays inside it instead.
 On series pages this is the three-dot More menu, with Favourites followed by Episode, Season and Series watched actions.
 Long-pressing the primary movie or series action opens a native menu with Start Over when it says Resume, and Shuffle on a series.
 It uses the existing playback action and selected file without adding another button to the row.

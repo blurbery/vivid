@@ -917,7 +917,10 @@ A title with one edition keeps the Version, Audio and Subtitles tiles as they we
 On a full-width iPad, Edition is a circle of its own beside Play, in front of Version and in the same glass and size (blurbery's decision, 24 December 2026).
 Its menu lists the editions with their running times and a tick on the current one, and the Version circle lists Auto and only the chosen edition's files.
 A title with one edition keeps the circles it had.
-On Apple TV the Version menu in More lists the files under each edition.
+On Apple TV an Edition button sits right after Play, a glass circle like Audio and Subtitles that widens to its name while it has focus.
+Its menu lists the editions, each with its running time, such as "Theatrical · 2h 47m", with a tick on the current one.
+The Version menu in More then lists Auto and only the chosen edition's files, and choosing an edition plays the file Auto picks inside it.
+A title with one edition has no Edition button on Apple TV, and its row and Version menu are as they were.
 The page opens on the edition picked before, then the one in progress, then Standard, then Theatrical, then the server's first; see [playback](playback/README.md) for the full order.
 Play, its progress and Start Over follow the edition shown: they offer Resume only on the edition the saved position was made on, or on every edition when that isn't known.
 Series and season pages show the next-up episode's edition.

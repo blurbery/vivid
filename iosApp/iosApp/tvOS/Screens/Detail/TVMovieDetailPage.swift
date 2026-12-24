@@ -14,6 +14,8 @@ struct TVMovieDetailPage: View {
     /// Plays the item, from the beginning when true.
     let play: (Bool) -> Void
     let pickVersion: (Int?) -> Void
+    /// Takes the ID of the edition chosen.
+    let pickEdition: (String) -> Void
     let pickAudio: (Int?) -> Void
     let pickSubtitle: (Int?) -> Void
     let selectEpisode: (String) -> Void
@@ -107,6 +109,7 @@ struct TVMovieDetailPage: View {
     private var actionRow: some View {
         TVDetailActionRow(
             play: playAction,
+            edition: TVDetailEditionInputs(versions: versions, current: currentVersion, onChoose: pickEdition),
             selectors: selectorInputs,
             inWatchlist: viewModel.inWatchlist,
             onToggleWatchlist: actions.toggleWatchlist,
@@ -120,7 +123,8 @@ struct TVMovieDetailPage: View {
 
     @ViewBuilder
     private var moreMenu: some View {
-        TVDetailVersionMenu(versions: versions, pick: viewModel.preferredVersionFileId, onPick: pickVersion)
+        TVDetailVersionMenu(versions: versions, current: currentVersion, pick: viewModel.preferredVersionFileId,
+                            onPick: pickVersion)
         if resumePosition != nil {
             TVDetailMoreMenuRows.startOver { play(true) }
         }

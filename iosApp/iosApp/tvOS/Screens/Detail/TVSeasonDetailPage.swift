@@ -146,6 +146,7 @@ struct TVSeasonDetailPage: View {
         } actions: {
             TVDetailActionRow(
                 play: playAction,
+                edition: TVDetailEditionInputs(versions: versions, current: currentVersion, onChoose: picks.pickEdition),
                 selectors: TVDetailSelectorInputs(
                     seriesID: detail.seriesId,
                     version: currentVersion,
@@ -173,7 +174,7 @@ struct TVSeasonDetailPage: View {
 
     @ViewBuilder
     private var moreMenu: some View {
-        TVDetailVersionMenu(versions: versions, pick: picks.fileId, onPick: picks.pickVersion)
+        TVDetailVersionMenu(versions: versions, current: currentVersion, pick: picks.fileId, onPick: picks.pickVersion)
         if let episode = nextUpEpisode, resumePosition(episode) != nil {
             TVDetailMoreMenuRows.startOver { playEpisode(episode.contentId, true) }
         }

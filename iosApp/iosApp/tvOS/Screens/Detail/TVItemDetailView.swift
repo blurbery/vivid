@@ -179,6 +179,7 @@ struct TVItemDetailView: View {
             audio: pick.audio,
             subtitle: pick.subtitle,
             pickVersion: { pickNextUpVersion($0) },
+            pickEdition: { pickNextUpEdition($0) },
             pickAudio: { pickNextUpAudio($0) },
             pickSubtitle: { pickNextUpSubtitle($0) }
         )
@@ -194,6 +195,7 @@ struct TVItemDetailView: View {
             actions: pageActions,
             play: { playMovie(fromBeginning: $0) },
             pickVersion: { pickMovieVersion($0) },
+            pickEdition: { pickMovieEdition($0) },
             pickAudio: { pickMovieAudio($0) },
             pickSubtitle: { pickMovieSubtitle($0) },
             selectEpisode: { id in
@@ -617,6 +619,10 @@ extension TVItemDetailView {
         viewModel.preferredSubtitleTrackIndex = TVDetailPlaybackRules.sanitisedSubtitle(viewModel.preferredSubtitleTrackIndex, version: version)
     }
 
+    private func pickMovieEdition(_ edition: String) {
+        TVDetailPlaybackRules.chooseEdition(edition, on: viewModel.detail) { pickMovieVersion($0) }
+    }
+
     private func pickMovieAudio(_ index: Int?) {
         let version = TVDetailPlaybackRules.effectiveVersion(of: viewModel.detail, filePick: viewModel.preferredVersionFileId)
         viewModel.preferredAudioFileID = version?.fileId
@@ -657,6 +663,11 @@ extension TVItemDetailView {
         )
         viewModel.preferredNextUpAudioFileID = viewModel.preferredNextUpAudioTrackIndex == nil ? nil : version?.fileId
         viewModel.preferredNextUpSubtitleTrackIndex = sanitisedNextUpSubtitle(viewModel.preferredNextUpSubtitleTrackIndex, version: version)
+    }
+
+    /// The same as `pickMovieEdition`, for the whole series.
+    private func pickNextUpEdition(_ edition: String) {
+        TVDetailPlaybackRules.chooseEdition(edition, on: nextUp.detail) { pickNextUpVersion($0) }
     }
 
     private func pickNextUpAudio(_ index: Int?) {
@@ -977,6 +988,8 @@ struct TVDetailNextUpPicks {
     var audio: Int?
     var subtitle: Int?
     var pickVersion: (Int?) -> Void
+    /// Takes the ID of the edition chosen.
+    var pickEdition: (String) -> Void
     var pickAudio: (Int?) -> Void
     var pickSubtitle: (Int?) -> Void
 }
