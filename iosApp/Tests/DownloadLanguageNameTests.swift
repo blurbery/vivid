@@ -40,16 +40,25 @@ final class DownloadLanguageNameTests: XCTestCase {
         let emby = EmbyAdapter(connection: EmbyConnection(serverURL: "https://media.example.test", token: nil, userID: "user-1", identity: nil))
         let jellyfin = JellyfinAdapter(connection: JellyfinConnection(serverURL: "https://media.example.test", token: nil,
                                                                       userID: "user-1", identity: nil))
+        // An account language must not hide the server's default.
+        let settings = ["playback.audio_language": "en"]
+        let item = try JSONDecoder().decode(ItemDetail.self, from: Data(#"{"contentId":"one","type":"episode","title":"one"}"#.utf8))
+        func merged(_ watch: WatchDetail) -> [FileVersion] { DetailModel.merging(watch, into: item).versions ?? [] }
         let results = [
             (try emby.typedVersion(JSONDecoder().decode(EmbyMediaSourceDTO.self, from: data)),
+             merged(try EmbyAdapter.decode(emby.watch(episode, preferences: settings))),
              try EmbyDownloads.batchEpisodes([episode], body: body, format: .fiveMbps, audio: preference, adapter: emby).first?.entry),
             (try jellyfin.typedVersion(JSONDecoder().decode(JellyfinMediaSourceDTO.self, from: data)),
+             merged(try JellyfinAdapter.decode(jellyfin.watch(episode, preferences: settings))),
              try JellyfinDownloads.batchEpisodes([episode], body: body, format: .fiveMbps, audio: preference, adapter: jellyfin).first?.entry),
         ]
-        for (version, entry) in results {
-            for chosen in [nil, version.fileId] {
-                XCTAssertEqual(DownloadScreens.smallerDownloadAudio(versions: [version], chosenFileId: chosen, seriesId: "series-1",
-                                                                    audio: preference), row(language), message, line: line)
+        for (version, merged, entry) in results {
+            // The page opens with the first, then takes the watch detail's.
+            for versions in [[version], merged] {
+                for chosen in [nil, version.fileId] {
+                    XCTAssertEqual(DownloadScreens.smallerDownloadAudio(versions: versions, chosenFileId: chosen, seriesId: "series-1",
+                                                                        audio: preference), row(language), message, line: line)
+                }
             }
             let manifest = try XCTUnwrap(entry?["manifest"] as? [String: Any], line: line)
             let track = (manifest["audioTracks"] as? [[String: Any]])?.first
