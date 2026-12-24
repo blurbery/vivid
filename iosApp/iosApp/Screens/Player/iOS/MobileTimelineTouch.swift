@@ -38,4 +38,59 @@ struct MobileTimelineTouch: Equatable {
             && abs(translation.width) > abs(translation.height)
     }
 }
+
+/// The drag that scrubs the progress bar, over its whole touch area.
+struct MobileTimelineDrag: ViewModifier {
+    let viewModel: PlayerViewModel
+    let touch: MobileTimelineTouch
+    let width: CGFloat
+
+    @GestureState private var isDragging = false
+    /// Whether this drag is scrubbing and hasn't been released.
+    @State private var hasOpenScrub = false
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.top, touch.above)
+            .padding(.bottom, touch.below)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .updating($isDragging) { _, dragging, _ in dragging = true }
+                    .onChanged { value in
+                        guard viewModel.isTimelineScrubbing || touch.startsScrub(value) else { return }
+                        hasOpenScrub = true
+                        let fraction = min(max(value.location.x / width, 0), 1)
+                        if viewModel.isScrubbing {
+                            viewModel.updateScrub(fraction: fraction)
+                        } else {
+                            viewModel.beginScrub(fraction: fraction)
+                        }
+                    }
+                    .onEnded { value in
+                        hasOpenScrub = false
+                        if viewModel.isTimelineScrubbing || touch.startsScrub(value) {
+                            viewModel.endScrub()
+                        } else {
+                            // A tap that just missed the bar or a button
+                            // beside it keeps the controls up.
+                            viewModel.revealControls()
+                        }
+                    }
+            )
+            // An interrupted drag (a system gesture, an alert, the iPhone Duo
+            // folding) gets no `onEnded`, but GestureState still resets. A
+            // release has closed its scrub by the time this runs.
+            .onChange(of: isDragging) { _, dragging in
+                if !dragging { abandonOpenScrub() }
+            }
+            .onDisappear { abandonOpenScrub() }
+    }
+
+    private func abandonOpenScrub() {
+        guard hasOpenScrub else { return }
+        hasOpenScrub = false
+        viewModel.abandonTimelineDrag()
+    }
+}
 #endif

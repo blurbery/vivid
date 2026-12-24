@@ -551,30 +551,7 @@ struct MobilePlayerControls: View {
                 @unknown default: break
                 }
             }
-            .padding(.top, touch.above)
-            .padding(.bottom, touch.below)
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { value in
-                        guard viewModel.isTimelineScrubbing || touch.startsScrub(value) else { return }
-                        let fraction = min(max(value.location.x / width, 0), 1)
-                        if viewModel.isScrubbing {
-                            viewModel.updateScrub(fraction: fraction)
-                        } else {
-                            viewModel.beginScrub(fraction: fraction)
-                        }
-                    }
-                    .onEnded { value in
-                        if viewModel.isTimelineScrubbing || touch.startsScrub(value) {
-                            viewModel.endScrub()
-                        } else {
-                            // A tap that just missed the bar or a button
-                            // beside it keeps the controls up.
-                            viewModel.revealControls()
-                        }
-                    }
-            )
+            .modifier(MobileTimelineDrag(viewModel: viewModel, touch: touch, width: width))
         }
         .frame(height: touch.height)
         // The added touch area takes no room in the layout.

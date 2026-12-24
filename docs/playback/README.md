@@ -153,6 +153,7 @@ The progress bar takes touches above and below its 20-point row as well: 10 poin
 That makes the area 42 points tall over the video, where the round buttons end 10 points above the row, and 44 in the deck.
 A touch on the row scrubs as soon as it lands.
 A touch in the added area scrubs once it has moved 10 points, more sideways than up or down; a tap there restarts the five seconds, so a finger that just misses a button beside the bar neither jumps to another part of the title nor hides the controls.
+If the system interrupts a scrub (an alert, a system gesture or the iPhone Duo folding), the preview closes and playback stays where it was.
 The time button below the bar is drawn over the added area and keeps its own taps.
 Paused playback keeps controls visible until the viewer dismisses them.
 Six separate round glass buttons open scrollable anchored Quality, Audio, Subtitles, Song, Chapters and More popovers.

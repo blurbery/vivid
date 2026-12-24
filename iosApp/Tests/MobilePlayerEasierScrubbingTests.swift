@@ -45,6 +45,43 @@ final class MobilePlayerEasierScrubbingTests: XCTestCase {
         }
     }
 
+    // MARK: Interrupted drag
+
+    func testAnInterruptedDragEndsTheScrubWithoutSeeking() throws {
+        let model = try PlayerPolishFixture.make(in: self).model
+        model.beginScrub(fraction: 0.75)
+        model.updateScrub(fraction: 0.5)
+
+        model.abandonTimelineDrag()
+
+        XCTAssertFalse(model.isScrubbing)
+        XCTAssertEqual(model.currentTime, 1_200)
+        XCTAssertEqual(model.scrubPreviewTime, 1_200)
+        XCTAssertNil(model.seekTargetTime)
+    }
+
+    func testAnInterruptedDragLeavesAWaitingSkipAlone() throws {
+        let model = try PlayerPolishFixture.make(in: self).model
+        model.skipForward(10, revealingControls: false)
+
+        model.abandonTimelineDrag()
+
+        XCTAssertNotNil(model.skipDebounceTask)
+        XCTAssertTrue(model.isScrubbing)
+        XCTAssertEqual(model.scrubPreviewTime, 1_210)
+    }
+
+    func testAnInterruptionAfterAReleaseKeepsItsSeek() throws {
+        let model = try PlayerPolishFixture.make(in: self).model
+        model.beginScrub(fraction: 0.25)
+        model.endScrub()
+
+        model.abandonTimelineDrag()
+
+        XCTAssertEqual(model.currentTime, 900)
+        XCTAssertEqual(model.seekTargetTime, 900)
+    }
+
     // MARK: Skip badge
 
     func testRepeatedSkipsAddUp() {

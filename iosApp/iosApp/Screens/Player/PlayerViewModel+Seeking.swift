@@ -490,6 +490,17 @@ extension PlayerViewModel {
         scrubPreviewProvider.endInteraction()
     }
 
+    #if os(iOS)
+    /// A drag on the progress bar was interrupted, so the scrub ends where
+    /// playback is, without a seek, and the auto-hide starts again. A skip
+    /// still waiting to be sent has taken the scrub over and lands as usual.
+    func abandonTimelineDrag() {
+        guard isTimelineScrubbing else { return }
+        cancelScrub()
+        if showControls { scheduleHideControls() }
+    }
+    #endif
+
     #if os(tvOS)
     /// Play/Pause while the viewer is choosing a time, on the timeline or in
     /// a hold-to-seek session: lands on that time as Select does, and always
