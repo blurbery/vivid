@@ -912,7 +912,10 @@ An edition's name stays on one line, up to 15% smaller if that makes it fit; a l
 The three or four tiles always share one height, so a two-line name makes the whole row taller.
 The full name is always in the menu and is what VoiceOver reads.
 A title with one edition keeps the Version, Audio and Subtitles tiles as they were.
-On a full-width iPad the Version circle beside Play lists the files under each edition, and on Apple TV the Version menu in More does.
+On a full-width iPad, Edition is a circle of its own beside Play, in front of Version and in the same glass and size (blurbery's decision, 24 December 2026).
+Its menu lists the editions with their running times and a tick on the current one, and the Version circle lists Auto and only the chosen edition's files.
+A title with one edition keeps the circles it had.
+On Apple TV the Version menu in More lists the files under each edition.
 The page opens on the edition picked before, then the one in progress, then Standard, then Theatrical, then the server's first; see [playback](playback/README.md) for the full order.
 Play, its progress and Start Over follow the edition shown: they offer Resume only on the edition the saved position was made on, or on every edition when that isn't known.
 Series and season pages show the next-up episode's edition.

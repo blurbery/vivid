@@ -8,8 +8,8 @@ import SwiftUI
 /// row is wide enough (the Duo, a wide iPad window) Edition is a tile of its
 /// own in front of Version. Elsewhere the first tile holds both: the cut's
 /// name over the version, with Version a submenu of its menu. Either way
-/// Version lists only the chosen cut's files. The iPad hero keeps one
-/// Version circle, whose menu lists the files under each edition.
+/// Version lists only the chosen cut's files. The iPad hero has room beside
+/// Play, so Edition is a circle of its own in front of Version there.
 struct MobilePlaybackSelectors: View {
     var seriesID: String? = nil
     let versions: [FileVersion]
@@ -99,8 +99,12 @@ struct MobilePlaybackSelectors: View {
     private func row(kinds: [Kind], version: FileVersion) -> some View {
         if usesTVStyle {
             HStack(spacing: 14) {
+                if editions.count > 1 {
+                    editionControl(.edition, version: version, combined: false)
+                    editionControl(.version, version: version, combined: false)
+                }
                 ForEach(kinds.filter { kind in
-                    !(kind == .version && !canChange(kind, version: version))
+                    !(kind == .version && (editions.count > 1 || !canChange(kind, version: version)))
                 }, id: \.self) { kind in
                     control(kind, version: version)
                 }
@@ -224,15 +228,7 @@ struct MobilePlaybackSelectors: View {
             ) {
                 onChooseVersion(nil)
             }
-            if editions.count > 1 {
-                ForEach(editions) { edition in
-                    Section(edition.label) {
-                        ForEach(edition.versions, content: versionEntry)
-                    }
-                }
-            } else {
-                ForEach(versions, content: versionEntry)
-            }
+            ForEach(versions, content: versionEntry)
         case .audio:
             MobileSelectorMenuEntry(
                 title: String(localized: "Auto"),
@@ -273,9 +269,9 @@ extension MobilePlaybackSelectors {
         DetailPlaybackFormatting.currentEdition(versions: versions, currentVersion: version)
     }
 
-    /// Edition, or Version, as a tile of a title with more than one edition.
-    /// `combined` puts both in the first tile: the cut's name over the
-    /// version, and Version as a submenu.
+    /// Edition, or Version, as a tile of a title with more than one edition,
+    /// or as a circle in the iPad hero. `combined` puts both in the first
+    /// tile: the cut's name over the version, and Version as a submenu.
     @ViewBuilder
     private func editionControl(_ kind: Kind, version: FileVersion, combined: Bool) -> some View {
         let edition = currentEdition(of: version)
@@ -299,7 +295,7 @@ extension MobilePlaybackSelectors {
         } label: {
             if combined {
                 MobileEditionTile(name: name, version: summary)
-            } else if kind == .edition {
+            } else if kind == .edition, !usesTVStyle {
                 MobileSelectorTile(icon: kind.icon) {
                     MobileEditionName(name: name, size: 12, weight: .semibold)
                 }
