@@ -205,6 +205,7 @@ final class MoreSeasonsLookupTests: XCTestCase {
         _ = await lookup.check(tmdbId: 7, now: start)
         let later = start.addingTimeInterval(MoreSeasonsLookup.lifetime)
         XCTAssertNil(lookup.recentAnswer(tmdbId: 7, now: later))
+        XCTAssertTrue(lookup.hasAnswer(tmdbId: 7))
         // An open page asks again exactly then.
         XCTAssertEqual(lookup.timeLeft(tmdbId: 7, now: start.addingTimeInterval(60)), MoreSeasonsLookup.lifetime - 60)
         XCTAssertEqual(lookup.timeLeft(tmdbId: 7, now: later), 0)
@@ -245,6 +246,7 @@ final class MoreSeasonsLookupTests: XCTestCase {
         _ = await lookup.check(tmdbId: 7)
         lookup.forget(tmdbId: 7)
         XCTAssertNil(lookup.recentAnswer(tmdbId: 7))
+        XCTAssertFalse(lookup.hasAnswer(tmdbId: 7), "Never shown again on the old answer")
         backend.answer = .success(detail(requestable: false, seasons: [season(1, .available)]))
         let offers = await lookup.check(tmdbId: 7)
         XCTAssertEqual(offers, false)

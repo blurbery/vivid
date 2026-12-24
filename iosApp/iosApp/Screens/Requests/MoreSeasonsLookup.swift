@@ -35,6 +35,13 @@ final class MoreSeasonsLookup {
         return answer.offers
     }
 
+    /// Whether the current source has answered for the series, however long
+    /// ago.
+    func hasAnswer(tmdbId: Int) -> Bool {
+        dropOtherSources()
+        return answers[tmdbId] != nil
+    }
+
     /// Seconds until the series' answer is too old to use.
     func timeLeft(tmdbId: Int, now: Date = Date()) -> TimeInterval {
         guard let answer = answers[tmdbId] else { return 0 }
@@ -77,9 +84,12 @@ final class MoreSeasonsLookup {
 extension View {
     /// Keeps `offers` up to date for a series page: one low-priority request
     /// after the page's episodes have loaded, and another each time a yes gets
-    /// too old, cancelled with the page.
-    func checksForMoreSeasons(tmdbId: Int?, isPageLoaded: Bool, offers: Binding<Bool>) -> some View {
-        modifier(MoreSeasonsCheck(tmdbId: tmdbId, isPageLoaded: isPageLoaded, offers: offers))
+    /// too old, cancelled with the page. Nothing is asked while `isCovered`,
+    /// such as by the player.
+    func checksForMoreSeasons(
+        tmdbId: Int?, isPageLoaded: Bool, isCovered: Bool = false, offers: Binding<Bool>
+    ) -> some View {
+        modifier(MoreSeasonsCheck(tmdbId: tmdbId, isPageLoaded: isPageLoaded, isCovered: isCovered, offers: offers))
     }
 }
 
@@ -88,10 +98,12 @@ private struct MoreSeasonsCheck: ViewModifier {
         let tmdbId: Int?
         let source: String
         let hasLoaded: Bool
+        let isCovered: Bool
     }
 
     let tmdbId: Int?
     let isPageLoaded: Bool
+    let isCovered: Bool
     @Binding var offers: Bool
     /// Stays true, so moving between seasons never asks again.
     @State private var hasLoaded = false
@@ -102,12 +114,14 @@ private struct MoreSeasonsCheck: ViewModifier {
                 if isLoaded { hasLoaded = true }
             }
             .task(
-                id: Trigger(tmdbId: tmdbId, source: MediaRequestsSource.identity, hasLoaded: hasLoaded),
+                id: Trigger(
+                    tmdbId: tmdbId, source: MediaRequestsSource.identity, hasLoaded: hasLoaded, isCovered: isCovered),
                 priority: .utility
             ) {
-                guard hasLoaded, let tmdbId else { return }
+                guard hasLoaded, !isCovered, let tmdbId else { return }
                 let lookup = MoreSeasonsLookup.shared
-                offers = lookup.recentAnswer(tmdbId: tmdbId) ?? false
+                // Coming back to an old yes keeps it up until the new answer.
+                offers = lookup.recentAnswer(tmdbId: tmdbId) ?? (offers && lookup.hasAnswer(tmdbId: tmdbId))
                 // While the page stays open a yes is asked about again once
                 // it's too old, and stays up until the new answer.
                 repeat {
