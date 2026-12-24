@@ -172,7 +172,10 @@ extension HomeRowPageRequest {
             try SmartHomeQuery.validate(row, provider: provider, libraries: libraries)
         }
         try Task.checkCancellation()
-        return try await SmartHomeQuery.page(query(section: section, offset: offset, snapshot: snapshot), auth: auth)
+        var hasHomeRules = false
+        if case .smart(let row) = source { hasHomeRules = row.filters.hasHomeRules }
+        return try await SmartHomeQuery.page(query(section: section, offset: offset, snapshot: snapshot), auth: auth,
+                                             hasHomeRules: hasHomeRules)
     }
 }
 

@@ -275,6 +275,9 @@ Vivid collects each `SeriesId` once and includes resumable movie IDs for mixed r
 Jellyfin applies the other filters, sort and page limits to those titles with `Ids`, so two episodes of a series take one place in the grid.
 An empty watchlist skips the lookup, and an empty intersection with the watchlist returns an empty page.
 
+A [saved Home row](../server-connections.md#saved-library-rows) can also set a minimum TMDb score, sent as `MinCommunityRating`, which compares Jellyfin's community rating.
+It has not been checked against a live Jellyfin server.
+
 Vivid keeps the result in memory for later pages of the same query, separately for each sign-in, user and profile, for up to eight listings.
 Loading the first page again refreshes the result.
 Each lookup reads at most ten pages of 200 items and keeps at most 48 distinct title IDs of up to 64 bytes each.

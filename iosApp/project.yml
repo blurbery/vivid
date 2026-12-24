@@ -158,6 +158,8 @@ targets:
       # Emby and Jellyfin artwork widths, which Apple TV leaves as they are.
       - path: Tests/ServerArtworkSizingTests.swift
       - path: Tests/HomeRowPageTests.swift
+      # Rows with rules stay out of the layout older versions share.
+      - path: Tests/HomeRowRulesTests.swift
       # Home doesn't ask Jellyfin for totals it never shows.
       - path: Tests/JellyfinUncountedRowsTests.swift
       # See All's reload after playback is shared with iPhone and iPad.

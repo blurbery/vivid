@@ -758,6 +758,12 @@ On iPhone, iPad and Apple TV, choose **Filter → Save to Home** in a library to
 On iPhone and iPad, drag the glass sheet up for more room or tap the X to cancel.
 On Apple TV, use the remote to change the settings in the glass panel and press Back to cancel.
 The temporary A–Z jump is left out.
+The row's **Filter** choices add rules that library pages don't offer: Runtime (up to 30, 60, 90 or 120 minutes), Date Added (the last 7, 14, 30 or 90 days) and TMDb Score (5+ to 8+), one value of each at a time.
+Silo offers all three, sent as `runtime` `lte`, `added_at` `in_last` and `rating_tmdb` `gte` rules.
+Emby and Jellyfin offer TMDb Score alone, sent as `MinCommunityRating`, because neither can filter by length or by when a title was added.
+Silo servers from before 8 October 2026 refuse the runtime and score rules, so Vivid offers those two only when `GET /api/v2/catalog/search/capabilities` reports `extended_query_rules`.
+A rule already chosen stays in the list so it can be cleared.
+If a server refuses a row's rules, the row shows nothing and Home Sections says the server can't use its filters.
 Use **Home Sections** to edit, reorder, hide or remove a saved row.
 Removing it leaves the titles and watch history alone.
 If a newer revision arrives while the editor is open, Vivid stops the save or removal even if the row looks the same.
@@ -768,6 +774,14 @@ When Home is full, hide a row before adding or showing another.
 Spotlight, Studios & Networks and Collections stay separate.
 
 The profile’s existing Home layout stores the row ID, name, library, filters and sort order and syncs through private iCloud preferences.
+Rows with a Runtime, Date Added or TMDb Score rule are stored and synced in a list of their own (`tvos.homeSectionsRules.v1`), beside the layout (`tvos.homeSections.v2`).
+Versions of Vivid from before the rules write the whole layout back without filters they don't know, which would turn such a row into the whole library on every device.
+They never read or change the separate list, so those rows don't appear there, and the rest of the layout keeps its format.
+The list also holds each row's place and whether it is hidden.
+When an older version reorders Home, a row with rules follows the row it was after.
+A row that gains its first rule or loses its last moves between the two with a new ID, keeping its place and visibility.
+Vivid leaves the list alone if it can't read it.
+A rule added in a later version needs another list, for the same reason.
 After profile cleanup, Vivid checks for local Home changes again before applying incoming preferences.
 A deleted profile awaiting a cleanup retry cannot upload Home changes made during cleanup.
 If credential cleanup or saving the preference deletion fails, Vivid keeps the signed-out profile available for retry and does not start a new layout lifetime.
@@ -777,6 +791,7 @@ If a later profile fails, the server stays in Settings so you can retry the rema
 If Delete Profile succeeds but Vivid cannot remove the unused server, you can remove that entry separately in Manage Servers.
 Deleting a profile starts a new Home layout lifetime, identified by the deletion time.
 The encrypted preference record links the layout to its server and profile so Vivid can reset both layout versions even after an older device removes the account.
+The list of rows with rules follows its layout's lifetime, so it is reset too when an older version, which doesn't know about it, deletes the profile.
 If household profiles were unavailable during server removal, the next sync checks their layouts against the server deletion time.
 When a deletion arrives after a new sign-in, Vivid keeps rows created locally since that sign-in and drops edits to the old layout.
 When you sign in again, older devices cannot merge rows or creation counters from before that deletion into the new layout.
@@ -786,7 +801,7 @@ Removing a row takes precedence over edits to it.
 To prevent stale copies from restoring rows, each layout keeps a creation counter for each installation that has added a row.
 Rows from earlier test builds without counters still use removal IDs.
 
-Home layout uploads share a 384 KiB budget across profiles, separate from the number of visible rows.
+Home layouts and the lists of rows with rules share a 384 KiB upload budget across profiles, separate from the number of visible rows.
 It covers encoded layout values, including hidden rows and removal history.
 If an update would exceed the budget, the device keeps the change locally and retries on the next sync.
 Within the same profile lifetime, other devices keep the last synced layout until the update fits.

@@ -83,9 +83,17 @@ enum VividCloudPreferencePolicy {
             guard deletedLayouts[name] == nil, HomeLayoutSync.matches(name), let value = try read(key),
                   value != entries[name]?.value else { continue }
             local[name] = entries[name]?.replacingHomeValue(value, writer: writer)
-                ?? VividCloudPreference(value: value, modifiedAt: Date(), writer: writer)
+                ?? VividCloudPreference(value: value, modifiedAt: Date(),
+                                        writer: newEntryWriter(name, entries: entries, writer: writer))
         }
         return local
+    }
+
+    /// A profile's first rows with rules join its layout's current lifetime.
+    /// Anything else new starts with none.
+    static func newEntryWriter(_ name: String, entries: [String: VividCloudPreference], writer: String) -> String {
+        guard entries[name] == nil, let layout = HomeLayoutSync.layoutName(forRules: name) else { return writer }
+        return VividCloudPreference.homeWriter(writer, lifetime: entries[layout]?.homeLifetime ?? 0)
     }
 
     /// A merge keeps its own snapshot across account cleanup. The defaults
@@ -692,7 +700,7 @@ final class VividCloudPreferences {
         for account in accounts {
             guard let profile = account.profile?.id else { continue }
             let suffix = "\(account.serverID).\(profile)"
-            keys.formUnion(["tvos.homeSections.v1.\(suffix)", "tvos.homeSections.v2.\(suffix)", "tvos.homeSpotlight.v1.\(suffix)", "tvos.homeStudiosNetworks.v1.\(suffix)", "tvos.homeCollections.v1.\(suffix)", "tvos.homeCards.v1.\(suffix)", "tvos.homeCards.v1.\(suffix).captions"])
+            keys.formUnion(["tvos.homeSections.v1.\(suffix)", "tvos.homeSections.v2.\(suffix)", HomeLayoutSync.rulesPrefix + suffix, "tvos.homeSpotlight.v1.\(suffix)", "tvos.homeStudiosNetworks.v1.\(suffix)", "tvos.homeCollections.v1.\(suffix)", "tvos.homeCards.v1.\(suffix)", "tvos.homeCards.v1.\(suffix).captions"])
             keys.insert(LibraryRowOrderStore.defaultsKey(serverId: account.serverID, profileId: profile))
             keys.insert(CalendarTrendingFilterStore.defaultsKey(serverId: account.serverID, profileId: profile))
             for key in storedKeys {
@@ -1026,8 +1034,8 @@ final class VividCloudPreferences {
                 continue
             }
             let observation = VividCloudPreferencePolicy.capturedDefault(
-                value, previous: entries[key], isHomeLayout: HomeLayoutSync.matches(key),
-                bootstrap: !capturedOnce, writer: writer)
+                value, previous: entries[key], isHomeLayout: HomeLayoutSync.matches(key), bootstrap: !capturedOnce,
+                writer: VividCloudPreferencePolicy.newEntryWriter(key, entries: entries, writer: writer))
             if entries[key] != observation { entries[key] = observation; changed = true }
         }
         for (name, prefix) in Self.watchlistPrefixes(accounts: accounts) {

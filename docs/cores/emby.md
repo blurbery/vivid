@@ -379,6 +379,8 @@ It does not change server watch history or resume positions.
 
 On iPhone, iPad and Apple TV, Emby library filter options come from Emby’s `/Genres` and `/OfficialRatings` endpoints, scoped to the selected library.
 These routes are confirmed in Emby 4.9.5.0’s own API schema; the obsolete `/Items/Filters` routes return 404 on that version.
+A [saved Home row](../server-connections.md#saved-library-rows) can also set a minimum TMDb score, sent as `MinCommunityRating`, which compares Emby's community rating.
+It has not been checked against a live Emby server.
 Genre, content rating, decade and watch status use native Emby queries; mixed libraries also offer media type.
 Different filter categories are combined with AND, with multiple values within a category matched with OR.
 Genre is single-select on every provider: choosing another genre replaces the previous one.

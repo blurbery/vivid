@@ -250,6 +250,7 @@ extension JellyfinAdapter {
     private static let catalogFilterKeys = [
         "search": "SearchTerm", "q": "SearchTerm", "genre": "Genres", "genres": "Genres",
         "year": "Years", "years": "Years", "content_rating": "OfficialRatings", "studio": "StudioIds",
+        "min_score": "MinCommunityRating",
     ]
 
     private static let catalogSorts = [
