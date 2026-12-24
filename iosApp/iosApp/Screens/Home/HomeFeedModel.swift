@@ -325,6 +325,10 @@ final class HomeViewModel {
         }
         StartupContentPrefetcher.invalidateHomeSectionsInFlight()
         fetchGeneration &+= 1
+        // That cut off any load under way, so it goes again. Otherwise a Home
+        // this empties before its first answer wouldn't settle until the
+        // fallback retry.
+        if isLoading || isRefreshing { refreshPending = true }
         sections = change(contentId, sections)
         updateCachedSections { change(contentId, $0) }
         TVHomeMetadataCache.shared.store(SectionsResponse(sections: sections))
