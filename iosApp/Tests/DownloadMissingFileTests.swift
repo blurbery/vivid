@@ -201,6 +201,12 @@ final class DownloadMissingFileTests: XCTestCase {
             ).titlePageCopy(of: "film")?.id
         }
         XCTAssertEqual(pageCopy([lost, other]), "other")
+        // Retry puts it back in the queue, and the server can then refuse it.
+        var asked = state([lost])
+        XCTAssertTrue(asked.retryFailed(recordId: "lost"))
+        XCTAssertEqual(asked.records["lost"].map { pageCopy([$0, other]) }, "other")
+        asked.records["lost"]?.markRevoked()
+        XCTAssertEqual(asked.records["lost"].map { pageCopy([$0, other]) }, "other")
         XCTAssertNil(pageCopy([lost]))
     }
 }

@@ -100,16 +100,16 @@ struct DownloadedCopies: Sendable {
     }
 
     /// The copy a title page's own Play uses, whichever edition is picked
-    /// there: the first record of the title, passing over any whose files
-    /// are gone.
+    /// there: the title's first record that can play. One that is failed,
+    /// waiting or downloading again, or whose files are gone, never hides
+    /// another copy.
     @MainActor
     func titlePageCopy(of contentId: String) -> DownloadRecord? {
         guard let scope = loadedScope(), scope == activeScope() else { return nil }
-        let record = records().first { record in
+        return records().first { record in
             (record.contentId == contentId || record.episodeId == contentId)
-                && (record.isPlayableOffline ? hasFiles(record) : record.lastError != DownloadRecord.missingMedia)
+                && record.isPlayableOffline && hasFiles(record)
         }
-        return record?.isPlayableOffline == true ? record : nil
     }
 
     /// Where a copy started from a Home card resumes. Nil leaves it to the
