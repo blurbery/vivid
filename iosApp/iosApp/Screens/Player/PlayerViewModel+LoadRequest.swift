@@ -36,6 +36,9 @@ extension PlayerViewModel {
         /// repeats this cap instead of working one out from the override.
         /// Nil means the override is a new choice (or there is none).
         var carriedBandwidthCap: CarriedBandwidthCap? = nil
+        /// Decided by `beginFreshLoad` as a title starts, and kept by every
+        /// later load of it.
+        var startQuality = StartQuality()
         /// Continue Watching only: pick the server's last-used file before
         /// applying the profile's automatic quality preference.
         var prefersLastUsedVersion = false
@@ -108,6 +111,7 @@ extension PlayerViewModel {
                 preferredQualityOverride: preferredQualityOverride,
                 carriedBandwidthCap: carriedBandwidthCap
             )
+            request.startQuality = startQuality
             request.startIntent = startIntent
             request.trackSourceFileId = trackSourceFileId
             // A sidecar picked after the last Silo plan asks the new session

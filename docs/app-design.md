@@ -760,6 +760,7 @@ The list stays open, while Audio Language returns to Playback after a choice.
 Apple TV uses menus for both.
 Quality offers Auto (Recommended), Original Quality and three capped choices with a one-time buffering fallback (see [Quality controls](playback/README.md#quality-controls)).
 A saved quality outside the list stays selected until another is chosen.
+On iPhone and iPad, Mobile Data sits under Quality with the same page, choices and film preview, and starts on Same as Wi-Fi (see [Mobile Data](playback/README.md#mobile-data)).
 
 Streaming also holds Background Playback on iPhone and iPad.
 Background Playback also applies to a video that is already playing: turning it off while a video or Picture in Picture is running pauses that video the next time Vivid goes to the background, unless Picture in Picture is still showing it, and never while an AirPlay video hand-off is under way.

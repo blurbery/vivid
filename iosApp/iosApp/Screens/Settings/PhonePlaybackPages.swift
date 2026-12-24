@@ -14,12 +14,14 @@ extension SettingsView {
         @State private var filmMode = FilmMode.quality
         @State private var showsReset = false
 
-        private enum FilmMode { case quality, audio, themeMusic, nextUp, skip, spoilers }
+        private enum FilmMode { case quality, mobileData, audio, themeMusic, nextUp, skip, spoilers }
 
         private var film: SettingsFilmContent {
             switch filmMode {
             case .quality:
                 return QualityPage.film(for: model)
+            case .mobileData:
+                return MobileDataPage.film(for: player, model: model)
             case .audio:
                 return .audio(boostPercent: model.volumeBoostEnabled ? model.volumeBoostPercent : nil,
                               dialogue: model.enhancedDialogueEnabled,
@@ -124,6 +126,12 @@ extension SettingsView {
                 .buttonStyle(SettingsPanelRowStyle())
                 .accessibilityCustomContent("Buffer Ahead", "Automatic")
                 .simultaneousGesture(TapGesture().onEnded { filmMode = .quality })
+                NavigationLink { MobileDataPage(model: model) } label: {
+                    SettingsPanelRow(title: Text("Mobile Data"), value: Text(verbatim: MobileDataPage.value(for: player)),
+                                     separatorInset: 16) { EmptyView() }
+                }
+                .buttonStyle(SettingsPanelRowStyle())
+                .simultaneousGesture(TapGesture().onEnded { filmMode = .mobileData })
                 Toggle("Background Playback", isOn: live(\.backgroundPlaybackEnabled, model.setBackgroundPlaybackEnabled))
                     .homeSettingsRow(divided: true)
                 if CinemaIntroPolicy.isOffered {
@@ -328,14 +336,21 @@ extension SettingsView {
         }
 
         static func value(for model: SettingsViewModel) -> String {
-            guard let preset = preset(for: model) else { return model.qualityLabel }
-            return preset.id == VividQualityPresets.resolutionAuto ? preset.label : preset.menuLabel
+            preset(for: model).map { value(of: $0) } ?? model.qualityLabel
+        }
+
+        static func value(of preset: VividQualityPreset) -> String {
+            preset.id == VividQualityPresets.resolutionAuto ? preset.label : preset.menuLabel
         }
 
         static func film(for model: SettingsViewModel) -> SettingsFilmContent {
             guard let preset = preset(for: model) else {
                 return .quality(label: model.qualityLabel, detail: nil, share: 1, softness: 0)
             }
+            return film(of: preset)
+        }
+
+        static func film(of preset: VividQualityPreset) -> SettingsFilmContent {
             // The bar compares caps with an illustrative reference, never a measured library bitrate.
             let share = preset.bitrateKbps.map { min(1, Double($0) / 62_000) } ?? 1
             let detail: String
@@ -377,6 +392,42 @@ extension SettingsView {
                 model.qualityPresetID = id
                 Task { model.selectQuality(id) }
             })
+        }
+    }
+
+    /// The quality a title starts with on mobile data. Quality's twin: the
+    /// same choices and film, with Same as Wi-Fi first.
+    struct MobileDataPage: View {
+        let model: SettingsViewModel
+        @State private var player = PlayerSettings.shared
+
+        private static var sameAsWiFi: String { String(localized: "Same as Wi-Fi") }
+
+        static func value(for player: PlayerSettings) -> String {
+            player.mobileDataPreset.map { QualityPage.value(of: $0) } ?? sameAsWiFi
+        }
+
+        static func film(for player: PlayerSettings, model: SettingsViewModel) -> SettingsFilmContent {
+            player.mobileDataPreset.map { QualityPage.film(of: $0) } ?? QualityPage.film(for: model)
+        }
+
+        var body: some View {
+            let footer = String(localized: "Used when a video starts on mobile data or a Personal Hotspot. AirPlay and Watch with Prism use Quality.")
+            HomeSettingsContent(header: SettingsPageHeader(title: "Mobile Data", subtitle: "", systemImage: "play.rectangle")) {
+                HomeSettingsGroup(footer: footer) {
+                    PlaybackOption(label: Self.sameAsWiFi, detail: QualityPage.value(for: model),
+                                   selected: player.mobileDataPreset == nil) {
+                        player.mobileDataQualityID = nil
+                    }
+                    ForEach(VividQualityPresets.selectable) { preset in
+                        PlaybackOption(label: preset.menuLabel, detail: preset.description,
+                                       selected: player.mobileDataPreset?.id == preset.id, divided: true) {
+                            player.mobileDataQualityID = preset.id
+                        }
+                    }
+                }
+            }
+            .settingsFilmStage(Self.film(for: player, model: model))
         }
     }
 

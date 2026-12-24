@@ -141,6 +141,13 @@ final class PlayerSettings {
         didSet { storeOrRemove(maxBitrateKbps, Keys.maxBitrateKbps) }
     }
 
+    /// The quality a title starts with on mobile data, as the id of one of
+    /// ``VividQualityPresets/selectable``; nil is Same as Wi-Fi. Kept for
+    /// this device and profile like the pair above. See `mobileDataPreset`.
+    var mobileDataQualityID: String? = nil {
+        didSet { storeOrRemove(mobileDataQualityID, Keys.mobileDataQuality) }
+    }
+
     /// The stored pair as an ``ApplePlaybackQuality`` id, the rung playback
     /// asks for. Derived so a pair saved by a client with a different ladder
     /// still resolves to a rung this one can request (see AppleQualityAxes.swift).
@@ -617,6 +624,7 @@ final class PlayerSettings {
         // holds any cap.
         preferredQualityResolution = VividQualityPresets.normalizeResolution(savedString(Keys.preferredQuality))
         maxBitrateKbps = savedMaxBitrateKbps()
+        mobileDataQualityID = savedString(Keys.mobileDataQuality)
         audioLanguage = savedString(Keys.audioLanguage) ?? ""
         introDBEnabled = (defaults.string(forKey: VividSkipSource.defaultsKey) ?? "introdb") == "introdb"
         autoSkipIntro = savedBool(Keys.autoSkipIntro, default: false)
@@ -658,6 +666,7 @@ final class PlayerSettings {
         func key(_ base: String) -> String { Self.cacheKey(base, scopeID: scopeID) }
         defaults.set("auto", forKey: key(Keys.preferredQuality))
         defaults.removeObject(forKey: key(Keys.maxBitrateKbps))
+        defaults.removeObject(forKey: key(Keys.mobileDataQuality))
         defaults.set("", forKey: key(Keys.audioLanguage))
         defaults.set(false, forKey: key(Keys.autoSkipIntro))
         defaults.set(false, forKey: key(Keys.autoSkipCredits))
@@ -766,6 +775,7 @@ final class PlayerSettings {
         static let subtitleForced = "vivid.subtitle.forced"
         static let preferredQuality = "preferredQuality"
         static let maxBitrateKbps = "playback.maxBitrateKbps"
+        static let mobileDataQuality = "player.mobileDataQuality"
         static let audioLanguage = "preferredAudioLanguage"
         static let autoSkipIntro = "skipIntros"
         static let autoSkipCredits = "skipCredits"

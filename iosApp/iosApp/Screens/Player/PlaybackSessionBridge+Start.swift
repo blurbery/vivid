@@ -133,19 +133,20 @@ extension PlaybackSessionBridge {
         // actor reads it off the main actor, as it always has. Isolating
         // `PlayerSettings` is a separate change (issue #66).
         nonisolated(unsafe) let settings = PlayerSettings.shared
+        let savedQuality = request.mobileDataQuality ?? settings.savedQuality
         let rememberedQuality = prefersLastUsedVersion
             ? normalizedQualityPreference(detail.userData?.lastResolution)
             : nil
         let quality = preferredQualityOverride.map { ApplePlaybackQuality.protocolV3QualityId($0) }
-            ?? settings.fallbackMode?.rawValue
+            ?? savedQuality.fallbackMode?.rawValue
             ?? rememberedQuality
-            ?? normalizedQualityPreference(settings.preferredQuality)
+            ?? normalizedQualityPreference(savedQuality.id)
         // A carried choice repeats the cap its playback ran with. Only a
         // fresh choice in the player takes its cap from the chosen tier.
         let bitrateCap = AppleQualityAxes.resolvedBitrateCap(
             qualityOverride: preferredQualityOverride,
             carriedCap: request.carriedBandwidthCap,
-            fallbackBitrateKbps: settings.maxBitrateKbps
+            fallbackBitrateKbps: savedQuality.bitrateKbps
         )
         let editions = Self.editions(of: detail, for: request)
         let version = initialVersion(

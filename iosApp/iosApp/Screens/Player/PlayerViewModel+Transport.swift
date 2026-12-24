@@ -95,6 +95,7 @@ extension PlayerViewModel {
             playbackFallbackGate = PlaybackFallbackGate()
         }
         heatTranscode?.isStillHeatsChoice = false
+        lastLoadRequest?.startQuality.isViewersPick = true
         performQualitySwitch(qualityId, isFallback: false)
     }
 

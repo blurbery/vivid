@@ -244,10 +244,13 @@ extension PlayerViewModel {
         qualityFallbackTask?.cancel()
         qualityFallbackTask = nil
         playbackFallbackGate.update(buffering: false, eligible: false, now: ProcessInfo.processInfo.systemUptime)
+        // A title decides its quality once: a later load of it keeps the
+        // decision, whatever the network is by then.
+        let startQuality = isNewItem ? self.startQuality(for: request) : (lastLoadRequest ?? request).startQuality
         if isNewItem {
             playbackFallbackMode = request.preferredQualityOverride.map {
                 PlaybackFallbackMode(rawValue: $0)
-            } ?? settings.fallbackMode
+            } ?? (startQuality.mobileData ?? settings.savedQuality).fallbackMode
             playbackFallbackGate = PlaybackFallbackGate()
             failedServerBurnIns = []
         }
@@ -260,7 +263,9 @@ extension PlayerViewModel {
             startFromBeginning: request.startFromBeginning, resumePosition: resumePositionOverride,
             allowsNearEndResume: allowNearEndResume
         )
+        kept.startQuality = startQuality
         lastLoadRequest = kept
+        let decidedRequest = kept
         loadScope = playbackQueue.scopeID
         offlinePlaybackContext = nil
         // The download about to open is held from now, not once it's
@@ -389,7 +394,7 @@ extension PlayerViewModel {
                 try requireCurrentLoad()
 
                 let preparation = try await self.prepareFreshPlayback(
-                    request: request,
+                    request: decidedRequest,
                     resumePositionOverride: resumePositionOverride,
                     allowNearEndResume: allowNearEndResume,
                     origin: origin
@@ -798,6 +803,7 @@ extension PlayerViewModel {
             movieLimit: request.movieLimit,
             preferredQualityOverride: request.preferredQualityOverride,
             carriedBandwidthCap: request.carriedBandwidthCap,
+            mobileDataQuality: request.startQuality.mobileData,
             // Emby and Jellyfin draw a bitmap pick into the video when they transcode.
             serverBurnInSubtitleIndex: serverBurnInCandidate(for: request),
             handoff: incomingHandoff?.snapshot

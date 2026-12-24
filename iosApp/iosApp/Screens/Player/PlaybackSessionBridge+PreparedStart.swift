@@ -36,6 +36,8 @@ extension PlaybackSessionBridge {
         var movieLimit: MoviePlaybackLimit? = nil
         var preferredQualityOverride: String?
         var carriedBandwidthCap: CarriedBandwidthCap?
+        /// Stands in for the saved quality and cap. Nil uses those.
+        var mobileDataQuality: SavedQuality? = nil
         var serverBurnInSubtitleIndex: Int?
         var handoff: DeviceHandoffSnapshot? = nil
     }

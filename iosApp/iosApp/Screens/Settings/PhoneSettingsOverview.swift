@@ -548,6 +548,7 @@ enum SettingsSearchIndex {
             let autoSkip = String(localized: "autoskip auto skip")
             var rows = [
                 Row(String(localized: "Quality"), "resolution bitrate " + streaming),
+                Row(String(localized: "Mobile Data"), "cellular hotspot quality resolution bitrate"),
                 Row(String(localized: "Background Playback"), "picture in picture")
             ]
             if CinemaIntroPolicy.isOffered { rows.append(Row(String(localized: "Cinema Intros"))) }

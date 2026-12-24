@@ -112,7 +112,7 @@ Each entry keeps its own audio and subtitle picks for that file, including Subti
 Changing the OpenSubtitles key or profile invalidates queued downloads.
 If a refresh removes the selected edition before you queue it, the queue uses the edition now shown and drops the old file’s track indexes.
 If an edition disappears during playback preparation, Vivid drops its audio and subtitle indexes before asking the server to start the replacement file.
-The player carries your quality setting across queued titles.
+The player carries your quality setting across queued titles, unless [Mobile Data](#mobile-data) decides the next one.
 
 Choose View Queue there, or open Queue from More in the mobile player or the Info panel on Apple TV.
 On iPhone and iPad, use Edit to drag titles into order or swipe to remove one.
@@ -495,7 +495,7 @@ Original, Auto and older saved presets are not silently enrolled, and failed or 
 
 On a hot device (thermal state `.serious` or worse), a picture larger than 1080p that is being decoded on the processor is swapped once for a 1080p transcode of the same file, unless the stream is already on the 1080p or 720p mode; the transcode isn't carried to the next episode and doesn't enrol the item in a buffering fallback; see [Device heat and Low Power Mode](architecture.md#device-heat-and-low-power-mode).
 
-The next episode only inherits Original or a capped mode (including a buffering fallback).
+The next episode only inherits Original or a capped mode (including a buffering fallback), and not when [Mobile Data](#mobile-data) decides it.
 On Auto or another Settings quality it resolves its quality afresh, exactly as pressing Play on it would, so Auto plays each episode's best version (4K or 1080p) directly instead of being pinned to the previous episode's resolution and transcoded down to it.
 On Apple TV HD, Emby and Jellyfin still transcode a version beyond the device's decode limits, such as 4K, so Auto doesn't play it directly there.
 
@@ -572,6 +572,25 @@ The position is the episode in progress, otherwise the first unwatched episode o
 A viewer who has watched every available episode is up to the season's next [upcoming episode](../cores/silo.md#upcoming-episodes-in-a-season) on Silo, so only the upcoming ones after it are covered.
 The softened preview is the still decoded at 64 by 36 points (multiplied by the screen scale) and blurred once in the image pipeline, then cached like any other decoded image, so no blur filter runs per frame and the full-size decode is skipped; if the blur cannot be produced the card shows its placeholder rather than the sharp still.
 Home rows, search, the player and Top Shelf are unchanged.
+
+### Mobile Data
+
+Settings > Playback > Mobile Data on iPhone and iPad picks the quality for titles started on mobile data.
+It offers Same as Wi-Fi, which is the default and follows Quality, and Quality's five choices.
+A Personal Hotspot counts as mobile data, as it does for Download over Wi-Fi Only, because it uses another device's allowance.
+The choice stands in for the saved quality and bitrate ceiling in the request each server already gets, so it works the same on Silo, Emby and Jellyfin and also picks between a title's versions.
+Vivid doesn't use Silo's `metered` field, which Silo ignores.
+
+A title decides once, as it starts.
+Moving between Wi-Fi and mobile data while it plays changes nothing, and neither does a seek, Retry, session renewal or Silo replan of the same title.
+The next episode or queued title is a new start: on mobile data it takes the Mobile Data choice, and on Wi-Fi it doesn't inherit one.
+A quality picked in the player wins for that title.
+
+Downloads, downloaded copies and Watch with Prism don't use it.
+An AirPlay video receiver fetches its own stream, so it gets the Quality setting, or the quality picked in the player.
+Title pages still show the version Quality would choose.
+The choice is kept with Quality, for this profile on this device, and isn't synced.
+Reset Playback Settings puts it back to Same as Wi-Fi.
 
 ## Direct-stream recovery
 

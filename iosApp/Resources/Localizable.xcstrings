@@ -52329,6 +52329,47 @@
         }
       }
     },
+    "Mobile Data" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mobile Daten"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Datos móviles"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Données mobiles"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "モバイルデータ通信"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mobiele data"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "蜂窝数据"
+          }
+        }
+      }
+    },
     "Monitor Series" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -75277,6 +75318,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "S%1$@E%2$@"
+          }
+        }
+      }
+    },
+    "Same as Wi-Fi" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wie im WLAN"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Igual que Wi-Fi"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comme en Wi-Fi"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wi-Fiと同じ"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zelfde als wifi"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "与无线局域网相同"
           }
         }
       }
@@ -105153,6 +105235,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "影片没有首选语言的字幕时使用。"
+          }
+        }
+      }
+    },
+    "Used when a video starts on mobile data or a Personal Hotspot. AirPlay and Watch with Prism use Quality." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gilt, wenn ein Video über mobile Daten oder einen persönlichen Hotspot startet. AirPlay und „Mit Prism schauen“ verwenden „Qualität“."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se usa cuando un vídeo empieza con datos móviles o un punto de acceso personal. AirPlay y «Ver con Prism» usan «Calidad»."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "S’applique lorsqu’une vidéo démarre en données mobiles ou via un partage de connexion. AirPlay et « Regarder avec Prism » utilisent « Qualité »."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "モバイルデータ通信またはインターネット共有でビデオの再生を開始するときに使われます。AirPlayと「Prismで一緒に視聴」では「画質」の設定が使われます。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geldt wanneer een video start via mobiele data of een persoonlijke hotspot. AirPlay en ‘Kijk met Prism’ gebruiken ‘Kwaliteit’."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "视频在蜂窝数据或个人热点下开始播放时使用。AirPlay 和“使用 Prism 一起观看”使用“画质”设置。"
           }
         }
       }

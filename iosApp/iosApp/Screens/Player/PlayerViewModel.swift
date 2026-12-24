@@ -262,6 +262,9 @@ class PlayerViewModel {
     var qualityFallbackTask: Task<Void, Never>?
     /// The device's heat and power state. Tests replace it.
     @ObservationIgnored var heatReading: @MainActor () -> PlaybackHeatReading = { .current }
+    /// Whether the network counts as mobile data: cellular, or a Personal
+    /// Hotspot, which uses another device's. Tests replace it.
+    @ObservationIgnored var isOnMobileData: @MainActor () -> Bool = { ConnectionMonitor.shared.isOnExpensiveNetwork }
     /// The transcode a hot device asked for, kept so it's asked once per
     /// item and doesn't become the next episode's quality (see
     /// `respondToDeviceHeat`).

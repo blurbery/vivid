@@ -943,6 +943,13 @@ extension PlayerViewModel {
     }
 
     func carryQualityToNextItem(_ request: inout LoadRequest) {
+        // The next item is a new start, so a Mobile Data choice decides it
+        // whatever played before. Nor does one playing now reach a next item
+        // on Wi-Fi, unless the viewer has picked a quality since.
+        let playing = lastLoadRequest?.startQuality ?? StartQuality()
+        request.startQuality = startQuality(for: request)
+        guard request.startQuality.mobileData == nil,
+              playing.mobileData == nil || playing.isViewersPick else { return }
         // A transcode a hot device asked for isn't the viewer's choice,
         // so what played before it is what carries.
         let carried = PlaybackHeatPolicy.qualityCarriedToNextItem(
@@ -955,6 +962,7 @@ extension PlayerViewModel {
         // Keep the cap this episode actually ran with instead of reading
         // one from the tier table. Ignored when nothing carries over.
         request.carriedBandwidthCap = carried.bandwidthCap
+        request.startQuality.isViewersPick = playing.isViewersPick && request.preferredQualityOverride != nil
     }
 
     // MARK: - Preparing the next start

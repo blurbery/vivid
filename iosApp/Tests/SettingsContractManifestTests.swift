@@ -56,10 +56,10 @@ final class SettingsContractManifestTests: XCTestCase {
 
     func testTheManifestListsEveryInventoryBehaviourOnce() {
         let ids = FrozenSettings.all.map(\.id)
-        XCTAssertEqual(ids.count, 132)
+        XCTAssertEqual(ids.count, 133)
         XCTAssertEqual(Set(ids).count, ids.count, "An inventory ID is listed twice")
         let groups = Dictionary(grouping: ids) { String($0.prefix { $0.isLetter }) }.mapValues(\.count)
-        XCTAssertEqual(groups, ["O": 2, "A": 13, "R": 9, "G": 8, "H": 10, "N": 5, "D": 7, "P": 19,
+        XCTAssertEqual(groups, ["O": 2, "A": 13, "R": 9, "G": 8, "H": 10, "N": 5, "D": 7, "P": 20,
                                 "S": 18, "V": 17, "I": 11, "M": 1, "X": 6, "B": 6])
         for setting in FrozenSettings.all where setting.home != .retired {
             XCTAssertEqual(setting.touch.isEmpty, setting.platforms == .appleTV, "\(setting.id): touch homes don't match its platforms")
@@ -379,6 +379,7 @@ private extension SettingsContractManifestTests {
             PlayerProbe("P16", "skipIntros", \.autoSkipIntro, default: false, change: true, stored: true as NSNumber),
             PlayerProbe("P17", "skipCredits", \.autoSkipCredits, default: false, change: true, stored: true as NSNumber),
             PlayerProbe("P18", "player.hideFutureEpisodeSpoilers", \.hideFutureEpisodeSpoilers, default: false, change: true, stored: true as NSNumber),
+            PlayerProbe("P20", "player.mobileDataQuality", \.mobileDataQualityID, default: nil, change: "vivid-720p", stored: "vivid-720p" as NSString),
             PlayerProbe("S1", "vivid.subtitle.language", \.preferredSubtitleLanguage, default: "__none__", change: "en", stored: "en" as NSString),
             PlayerProbe("S2", "vivid.subtitle.backupLanguage", \.preferredSubtitleBackupLanguage, default: "__none__", change: "fr", stored: "fr" as NSString),
             PlayerProbe("S3", "vivid.subtitle.mode", \.preferredSubtitleMode, default: "auto", change: "always", stored: "always" as NSString),
@@ -869,6 +870,9 @@ enum FrozenSettings {
         .init("P19", "Reset Playback Settings", .touch, scope: "P", default: "restores defaults",
               keys: [],
               touch: ["model.resetPlaybackSettings()"], appleTV: [], home: .settings),
+        .init("P20", "Mobile Data", .touch, scope: "P", default: "nil, Same as Wi-Fi",
+              keys: [("player.mobileDataQuality", "Screens/Player/PlayerSettings.swift")],
+              touch: ["player.mobileDataQualityID = preset.id"], appleTV: [], home: .settings),
         .init("S1", "Subtitle Language", .both, scope: "P", default: "__none__",
               keys: [("vivid.subtitle.language", "Screens/Player/PlayerSettings.swift")],
               touch: ["model.editorSubtitleLanguage"], appleTV: ["model.editorSubtitleLanguage"], home: .settings),
