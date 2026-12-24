@@ -145,6 +145,7 @@ final class MobileDataQualityTests: XCTestCase {
         }
         model.switchQuality(original)
         model.debugFreshLoadInterceptor = nil
+        XCTAssertEqual(model.lastLoadRequest?.startQuality.isViewersPick, true)
         model.beginFreshLoad(request: try XCTUnwrap(picked), progressPosition: nil)
         let sent = try asked(of: model)
         XCTAssertEqual(sent.preferredQualityOverride, original)
@@ -152,6 +153,57 @@ final class MobileDataQualityTests: XCTestCase {
             qualityOverride: sent.preferredQualityOverride, carriedCap: sent.carriedBandwidthCap,
             fallbackBitrateKbps: sent.mobileDataQuality?.bitrateKbps
         ), "the mobile cap doesn't hold back the pick")
+    }
+
+    /// A player started at the Mobile Data choice, with that choice playing.
+    private func playerOnTheMobileChoice(onMobileData: Bool = true) throws -> PlayerViewModel {
+        let model = try player(choice: hd.rawValue, onMobileData: onMobileData)
+        model.lastLoadRequest?.startQuality.mobileData = savedQuality(.hd)
+        model.playbackFallbackMode = .hd
+        model.activeQualityId = hd.rawValue
+        model.activeBandwidthCap = .inEffect(hd.maximumKbps)
+        return model
+    }
+
+    func testTappingTheQualityAlreadyPlayingIsNotAPick() throws {
+        let model = try playerOnTheMobileChoice(onMobileData: false)
+        let loads = model.freshLoadGeneration
+        model.switchQuality(hd.rawValue)
+        XCTAssertEqual(model.freshLoadGeneration, loads, "nothing reloads")
+        XCTAssertEqual(model.lastLoadRequest?.startQuality.isViewersPick, false)
+        let next = model.nextEpisodeLoadRequest(contentId: PlayerPolishFixture.nextContentId, offlineDownloadId: nil)
+        XCTAssertNil(next.preferredQualityOverride, "Wi-Fi doesn't inherit the mobile choice")
+    }
+
+    /// Silo's plan for the title, so a quality change goes out as a replan.
+    private func adoptSiloPlan(in model: PlayerViewModel) throws {
+        let session = try XCTUnwrap(model.activePlaybackSessionId)
+        let plan = PlaybackEndFixtures.plan(sessionId: session, durationSeconds: PlayerPolishFixture.duration)
+        model.activePreparedProtocolV3 = PreparedPlaybackV3(
+            playbackAttemptId: "play", planAttemptId: "plan", planAttemptKey: plan.planAttemptKey,
+            outputContextId: nil, serverFeatures: [], plan: plan
+        )
+    }
+
+    func testAChangeThatIsRefusedIsNotAPick() async throws {
+        // Refused on the spot: another replan is out.
+        let busy = try playerOnTheMobileChoice()
+        try adoptSiloPlan(in: busy)
+        busy.protocolV3ReplanTask = Task {}
+        busy.switchQuality(original)
+        XCTAssertNotNil(busy.qualitySwitchError)
+        XCTAssertEqual(busy.lastLoadRequest?.startQuality, StartQuality(mobileData: savedQuality(.hd)))
+        busy.protocolV3ReplanTask = nil
+
+        // Asked for, and no plan came back: the bridge has no session, so
+        // nothing is sent either.
+        let refused = try playerOnTheMobileChoice()
+        try adoptSiloPlan(in: refused)
+        refused.switchQuality(original)
+        let replan = try XCTUnwrap(refused.protocolV3ReplanTask)
+        await replan.value
+        XCTAssertNotNil(refused.error)
+        XCTAssertEqual(refused.lastLoadRequest?.startQuality, StartQuality(mobileData: savedQuality(.hd)))
     }
 
     func testTheNextEpisodeOnMobileDataTakesTheMobileChoice() throws {
@@ -227,6 +279,24 @@ final class MobileDataQualityTests: XCTestCase {
     }
 
     // MARK: - AirPlay
+
+    /// The menu ticks what the receiver plays. Tapping that keeps the
+    /// receiver on Quality, and Lucid on the mobile choice for later.
+    func testTappingTheReceiversOwnQualityChangesNothing() throws {
+        let model = try playerOnTheMobileChoice()
+        let playing = ApplePlaybackQuality.normalizeStoredId(model.settings.savedQuality.id)
+        model.vividPlaybackController.debugCommitAirPlayReceiver(at: 12)
+        XCTAssertTrue(model.vividPlaybackController.isAirPlayHandOffEngaged)
+        model.lastLoadRequest?.preferredQualityOverride = hd.rawValue
+        model.lastLoadRequest?.carriedBandwidthCap = .inEffect(hd.maximumKbps)
+        model.activeQualityId = playing
+
+        model.switchQuality(playing)
+
+        XCTAssertNotNil(model.airPlayReceiverSavedQuality, "an audio change still asks for Quality")
+        XCTAssertEqual(model.lastLoadRequest?.preferredQualityOverride, hd.rawValue)
+        XCTAssertEqual(model.lastLoadRequest?.carriedBandwidthCap, .inEffect(hd.maximumKbps))
+    }
 
     func testAnAirPlayReceiverFollowsQualityNotMobileData() throws {
         let model = try player(choice: hd.rawValue, onMobileData: true)

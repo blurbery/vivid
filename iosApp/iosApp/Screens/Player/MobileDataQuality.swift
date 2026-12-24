@@ -24,7 +24,7 @@ struct StartQuality: Equatable, Sendable {
     /// Settings > Playback > Mobile Data, for a title it applied to.
     /// Nil follows Settings > Playback > Quality.
     var mobileData: SavedQuality?
-    /// The viewer chose the quality in the player.
+    /// The viewer changed the quality in the player, and the change held.
     var isViewersPick = false
 }
 
