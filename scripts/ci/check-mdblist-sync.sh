@@ -288,11 +288,14 @@ enum CacheKey { static let watchlist = "watchlist" }
         precondition(HTTPClient.shared.watchlist == long.union(["c-100"]), "The one with a hundred is still matched, and only that one")
         let whole = try JSONDecoder().decode([String: MDBListSyncStore.WatchlistEntry].self, from: UserDefaults.standard.data(forKey: watchlistKey)!)
         precondition(Set(whole.keys) == long.union(["c-100"]) && pages("/api/v1/watchlist") == 4, "A watchlist of 150 is read to its end")
-        // Once a check has nothing left to add, the next one has other changes
-        // to make but waits an hour before searching for the same titles
-        // again. Sync now doesn't wait.
-        await MDBListSyncStore().sync()
+        // The checks after that import wait an hour before searching for the
+        // skipped titles again, the second with another change to make. Sync
+        // now doesn't wait.
         let settled = pages("Crowd")
+        let imported = try JSONDecoder().decode(MDBListSyncStore.Checkpoint.self, from: UserDefaults.standard.data(forKey: checkpointKey)!)
+        precondition(imported.watchlistCheck == nil && imported.unmatchedUntil?.count == 2, "The next check still compares the whole lists")
+        await MDBListSyncStore().sync()
+        precondition(pages("Crowd") == settled && pages("Hundred and one") == settled, "but doesn't search for the skipped titles again")
         HTTPClient.shared.watchlist.remove("w-150")
         await MDBListSyncStore().sync()
         precondition(!MDBListClient.remote.contains { $0.title == "Title 150" }, "The change goes through")
