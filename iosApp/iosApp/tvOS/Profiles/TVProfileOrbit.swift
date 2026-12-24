@@ -673,8 +673,12 @@ struct TVProfileOrbitPlace: Identifiable, Equatable {
     }
 
     /// Tells the glow's colours apart: a new picture, from its image URL or
-    /// an image stored as the avatar, takes a new colour.
-    var glowKey: String { [id, avatarURL ?? "", profile?.avatarEmoji ?? ""].joined(separator: "|") }
+    /// an image stored as the avatar, takes a new colour. So does signing
+    /// out, after which the picture's last copy is no longer used.
+    var glowKey: String {
+        [id, avatarURL ?? "", profile?.avatarEmoji ?? "", account?.requiresLogin == true ? "signed-out" : ""]
+            .joined(separator: "|")
+    }
 
     /// A steady colour of the profile's own, for the glow of a profile
     /// whose picture gives none, from 0 to 1.
