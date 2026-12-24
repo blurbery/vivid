@@ -165,7 +165,7 @@ struct DownloadRecord: Codable, Identifiable, Hashable, Sendable {
         lastError = Self.missingMedia
     }
 
-    /// Follows the server's row, apart from a failed one. A reopened download
+    /// Follows the server's row. A reopened download
     /// never starts by itself: it shows what the server says, and waits for
     /// Retry once the file is ready.
     mutating func follow(serverStatus status: String) {
@@ -184,17 +184,22 @@ struct DownloadRecord: Codable, Identifiable, Hashable, Sendable {
             // or is refused and the server is asked why. Failing it now would
             // offer Retry beside it.
             if localStatus == .completed || (taskIdentifier == nil && (localStatus.isActive || reopened)) { markRevoked() }
+        case "failed":
+            // One whose video is gone keeps that reason until Retry.
+            guard localStatus != .completed, lastError != Self.missingMedia else { return }
+            localStatus = .failed
+            lastError = "server_failed"
         default:
             break
         }
     }
 
-    /// The server has a newer revision. A reopened download still waits for
-    /// Retry.
+    /// The server has a newer revision. A reopened download, or one whose
+    /// video is gone, still waits for Retry.
     mutating func startOver(as status: LocalDownloadStatus) {
-        let waits = lastError == Self.uncheckedConflict
+        let waits = lastError == Self.uncheckedConflict || lastError == Self.missingMedia
         localStatus = waits ? .failed : status
-        lastError = waits ? Self.uncheckedConflict : nil
+        if !waits { lastError = nil }
     }
 
     /// The system no longer has this download's transfer.

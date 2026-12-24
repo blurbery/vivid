@@ -120,6 +120,28 @@ final class DownloadMissingFileTests: XCTestCase {
         XCTAssertEqual(after["here"], records[0], "a download with its video is left alone")
     }
 
+    func testTheServersRowNeitherRenamesNorStartsAMissingDownload() {
+        var lost = record("film")
+        lost.mediaWentMissing()
+        lost.follow(serverStatus: "failed")
+        XCTAssertEqual(lost.lastError, DownloadRecord.missingMedia, "a title page still passes it over")
+        lost.startOver(as: .queued)
+        XCTAssertEqual(lost.localStatus, .failed, "a newer revision waits for Retry too")
+        XCTAssertEqual(lost.lastError, DownloadRecord.missingMedia)
+
+        // Other downloads follow the server as before.
+        var finished = record("finished")
+        finished.follow(serverStatus: "failed")
+        XCTAssertEqual(finished.localStatus, .completed)
+        var moving = record("moving", status: .preparing, media: nil)
+        moving.follow(serverStatus: "failed")
+        XCTAssertEqual(moving.localStatus, .failed)
+        XCTAssertEqual(moving.lastError, "server_failed")
+        moving.startOver(as: .queued)
+        XCTAssertEqual(moving.localStatus, .queued)
+        XCTAssertNil(moving.lastError)
+    }
+
     // MARK: Only out of reach
 
     func testAVideoThatCantBeOpenedIsNotMissing() throws {
