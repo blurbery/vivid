@@ -46,19 +46,26 @@ final class FreshInstallTests: XCTestCase {
     }
 
     /// Vivid saves settings of its own before the next launch.
-    func testAFailedClearIsTriedAgainAtTheNextLaunch() throws {
-        clearSucceeds = false
-        XCTAssertFalse(prepare(), "Launch must not go on with an earlier install's logins")
-        defaults.values["vivid.somethingNew"] = "saved"
-        defaults.values["serverUrl"] = "https://server.example"
-        XCTAssertFalse(prepare())
-        XCTAssertEqual(clears, 2)
+    func testAFailedClearIsTriedOnceMoreAndNeverAfterThat() {
+        for secondTrySucceeds in [true, false] {
+            defaults.values = [:]
+            clears = 0
+            clearSucceeds = false
+            XCTAssertFalse(prepare(), "Launch must not go on with an earlier install's logins")
+            defaults.values["vivid.somethingNew"] = "saved"
+            defaults.values["serverUrl"] = "https://server.example"
 
-        clearSucceeds = true
-        XCTAssertTrue(prepare())
-        XCTAssertEqual(clears, 3)
-        XCTAssertTrue(prepare())
-        XCTAssertEqual(clears, 3)
+            clearSucceeds = secondTrySucceeds
+            XCTAssertTrue(prepare(), "A clear that keeps failing must not lock the person out")
+            XCTAssertEqual(clears, 2)
+
+            // The person has signed in by now.
+            for succeeds in [true, false] {
+                clearSucceeds = succeeds
+                XCTAssertTrue(prepare())
+            }
+            XCTAssertEqual(clears, 2)
+        }
     }
 
     // MARK: Settings that don't load

@@ -514,9 +514,11 @@ enum FreshInstallLocalData {
             storageLog.error("Settings can't be saved, so nothing is cleared")
             return false
         }
-        guard isNewInstall, !clearKeychain() else { return true }
-        // Launch stops, so no one can sign in before the next launch clears
-        // the rest.
+        // One following launch tries again, then the marker above stands. An
+        // old login that stays is better than Vivid never opening, and no
+        // later launch may clear the new ones.
+        guard isNewInstall, !clearKeychain(), saved == nil else { return true }
+        // Launch stops, so no one can sign in before that second try.
         defaults.set(clearingPending, forKey: installationMarkerKey)
         return false
     }
