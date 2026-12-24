@@ -317,10 +317,13 @@ final class VividVideoNowPlayingCoordinator {
     }
 
     /// A remote can also ask for the system's Automatic option, or send one
-    /// that names nothing. Both are plain On.
+    /// that names nothing. Both are plain On. One with no language at all
+    /// means none is wanted, as MediaPlayer defines it.
     func turnOnLanguageOption(_ option: MPNowPlayingInfoLanguageOption) -> MPRemoteCommandHandlerStatus {
-        answerSubtitleCommand(option) { subtitles in
-            let named = option.isAutomaticLegibleLanguageOption() ? nil : option.identifier
+        let isAutomatic = option.isAutomaticLegibleLanguageOption()
+        if !isAutomatic, option.languageTag == nil { return turnOffLanguageOption(option) }
+        return answerSubtitleCommand(option) { subtitles in
+            let named = isAutomatic ? nil : option.identifier
             return subtitles.turnOn(named?.isEmpty == false ? named : nil)
         }
     }
