@@ -42,7 +42,15 @@ extension ItemDetailViewModel {
         // A tap on a chip or page replaces the Continue Watching intent.
         if !forceRefresh { initialResumeSeasonNumber = nil }
         #endif
+        #if os(iOS)
+        // A season the viewer picked stays picked when its episodes fail,
+        // with a retry in their place. Only a reload goes back to the
+        // episodes that were on screen.
+        let fallbackSeasonNumber = forceRefresh && !episodes.isEmpty
+            ? shownSeasonNumber ?? selectedSeason?.seasonNumber : nil
+        #else
         let fallbackSeasonNumber = shownSeasonNumber ?? selectedSeason?.seasonNumber
+        #endif
         selectedSeason = season
         guard let seriesId = seriesIdInUse else { return }
 
@@ -72,6 +80,7 @@ extension ItemDetailViewModel {
         #endif
         episodeTurn += 1
         let turn = episodeTurn
+        if failedSeasonNumber != nil { failedSeasonNumber = nil }
 
         var found = episodesBySeason[seasonNumber]
         #if os(tvOS)
@@ -113,13 +122,20 @@ extension ItemDetailViewModel {
         } catch {
             guard turn == episodeTurn else { return }
             if mayShowEpisodes(of: seasonNumber) {
-                // With nothing to show for the new season, go back to the
-                // season that was on screen.
-                if found == nil, let fallbackSeasonNumber, let page = episodesBySeason[fallbackSeasonNumber],
-                   let fallback = seasons.first(where: { $0.seasonNumber == fallbackSeasonNumber }) {
+                if found == nil, let page = episodesBySeason[seasonNumber] {
+                    // Another read brought the page meanwhile.
+                    episodes = page
+                    shownSeasonNumber = seasonNumber
+                } else if found == nil, let fallbackSeasonNumber, let page = episodesBySeason[fallbackSeasonNumber],
+                          let fallback = seasons.first(where: { $0.seasonNumber == fallbackSeasonNumber }) {
+                    // With nothing to show for the new season, go back to
+                    // the season that was on screen.
                     selectedSeason = fallback
                     episodes = page
                     shownSeasonNumber = fallbackSeasonNumber
+                } else if found == nil {
+                    shownSeasonNumber = nil
+                    if !Task.isCancelled, !Self.isCancellation(error) { failedSeasonNumber = seasonNumber }
                 }
                 isLoadingEpisodes = false
             }
@@ -182,6 +198,38 @@ extension ItemDetailViewModel {
             return try await requests.episodes(seriesId, seasonNumber, resume.contentId, false)
         }
         return try await requests.episodes(seriesId, seasonNumber, nil, pooled)
+    }
+
+    // MARK: - After a failed read
+
+    /// There are no episodes to show because the season list or the selected
+    /// season couldn't be read. False for a season the server says is empty,
+    /// and while kept or cached episodes are on screen.
+    var couldNotLoadEpisodes: Bool {
+        guard !isLoadingEpisodes, episodes.isEmpty else { return false }
+        guard let number = selectedSeason?.seasonNumber ?? detail?.seasonNumber else { return seasonListFailed }
+        return episodesBySeason[number] == nil && (failedSeasonNumber == number || seasonListFailed)
+    }
+
+    /// Asks again for what `couldNotLoadEpisodes` is missing. Does nothing
+    /// while it's already being asked for, and a season chosen meanwhile
+    /// wins, as with any load.
+    func retryEpisodes() async {
+        guard let seriesId = seriesIdInUse, !isLoadingEpisodes else { return }
+        if let number = failedSeasonNumber, number == selectedSeason?.seasonNumber ?? detail?.seasonNumber {
+            await loadEpisodes(seriesId: seriesId, seasonNumber: number, fallbackSeasonNumber: nil, pooled: false)
+            // A season or episode page can be missing its season list too.
+            guard detail?.type != "series", seasonListFailed, initialSeasonList == nil else { return }
+            await loadSeasonList(seriesId: seriesId, autoSelect: false, pooled: false)
+            if selectedSeason == nil { selectedSeason = seasons.first { $0.seasonNumber == number } }
+            return
+        }
+        guard seasonListFailed, initialSeasonList == nil else { return }
+        // Shown as loading from here, so a Play press waits for the episodes.
+        let turn = episodeTurn
+        isLoadingEpisodes = true
+        await loadSeasonList(seriesId: seriesId, autoSelect: true, pooled: false)
+        if episodeTurn == turn { isLoadingEpisodes = false }
     }
 
     // MARK: - Upcoming episodes
@@ -400,9 +448,11 @@ extension ItemDetailViewModel {
         do {
             response = try await requests.seasons(seriesId, pooled)
         } catch {
+            if watchedWriteTurn == writeTurn, !Task.isCancelled, !Self.isCancellation(error) { seasonListFailed = true }
             return
         }
         guard watchedWriteTurn == writeTurn else { return }
+        if seasonListFailed { seasonListFailed = false }
         ResponseCache.shared.set(response, for: CacheKey.itemSeasons(seriesId))
         seasons = response.seasons.sortedForDisplay()
         guard autoSelect, episodeTurn == selectionTurn, let initial = preferredInitialSeason(seasons: seasons) else { return }
@@ -453,6 +503,7 @@ extension ItemDetailViewModel {
         let list = await listAnswer
         guard isCurrent() else { return false }
         if let list {
+            if seasonListFailed { seasonListFailed = false }
             ResponseCache.shared.set(list, for: CacheKey.itemSeasons(contentId))
             let ordered = list.seasons.sortedForDisplay()
             if ordered != seasons { seasons = ordered }

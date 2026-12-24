@@ -28,6 +28,10 @@ struct TVSeriesEpisodeShelf: View {
     let isActionRowFocused: Bool
     let favoriteStates: [String: Bool]
     let onSelectSeason: (Season) -> Void
+    /// Set when the season list couldn't be read, to ask for it again.
+    let onRetrySeasons: (() -> Void)?
+    /// Try Again or a Load Season button has taken focus.
+    let onRetryFocused: () -> Void
     let onPlayEpisode: (String) -> Void
     let onSetWatched: (String, Bool) async -> Bool
     let onSetFavorite: (String, Bool) async -> Bool
@@ -48,6 +52,7 @@ struct TVSeriesEpisodeShelf: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var selectorFocused: Bool
+    @FocusState private var retryFocused: Bool
     @FocusState private var focusedEpisodeId: String?
 
     @State private var browseSeasonId: String?
@@ -99,7 +104,11 @@ struct TVSeriesEpisodeShelf: View {
                 prepareEntry(proxy)
             }
             .onChange(of: seasons.map(\.contentId)) { _, _ in
+                if retryFocused { leaveRetry() }
                 prepareEntry(proxy)
+            }
+            .onChange(of: retryFocused) { _, focused in
+                if focused { onRetryFocused() } else { leaveRetry() }
             }
             .onChange(of: shownEpisodeIds, initial: true) { _, _ in
                 episodesChanged(proxy)
@@ -219,7 +228,18 @@ struct TVSeriesEpisodeShelf: View {
             } message: {
                 Text("Please try again.")
             }
+        } else if let onRetrySeasons {
+            // Stays while the list loads, so focus stays with it.
+            Button("Try Again", action: onRetrySeasons)
+                .focused($retryFocused)
         }
+    }
+
+    /// The selector takes Try Again's place once the seasons arrive, and its
+    /// focus with it.
+    private func leaveRetry() {
+        guard !seasons.isEmpty else { return }
+        selectorFocused = true
     }
 
     /// A season name as wide as any with the same number of digits, so
@@ -373,6 +393,7 @@ struct TVSeriesEpisodeShelf: View {
     }
 
     private func episodesChanged(_ proxy: ScrollViewProxy) {
+        leaveLoadButton(focusedEpisodeId)
         if isEnteringFromHero, playTarget != nil {
             prepareEntry(proxy)
             return
@@ -430,12 +451,32 @@ struct TVSeriesEpisodeShelf: View {
         "load-season:\(season.contentId)"
     }
 
+    /// The season's first episode takes its Load button's place once it has
+    /// loaded, and its focus with it. An empty season has none, so the season
+    /// selector takes it.
+    private func leaveLoadButton(_ focusId: String?) {
+        guard let focusId, let season = seasons.first(where: { Self.loadFocusID($0) == focusId }),
+              let page = pages[season.seasonNumber] else { return }
+        if let first = page.first {
+            focusedEpisodeId = first.contentId
+        } else {
+            selectorFocused = true
+        }
+    }
+
     private func episodeFocusChanged(from oldId: String?, to newId: String?) {
-        guard let newId else { return }
+        guard let newId else {
+            leaveLoadButton(oldId)
+            return
+        }
         if let unloaded = seasons.first(where: { Self.loadFocusID($0) == newId }) {
             // A season that hasn't loaded: show it without selecting it,
             // which is what pressing the button does. Focus has arrived in
             // the row, so entry from the hero is over, as for an episode.
+            onRetryFocused()
+            // The row stays put under the button, so its first episode
+            // arrives where focus is.
+            isSeeded = true
             isEnteringFromHero = false
             pendingSeasonJump = nil
             pendingEpisodeJump = nil

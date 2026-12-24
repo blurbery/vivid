@@ -19,12 +19,15 @@ struct MobileEpisodeBrowser: View {
     var allowsSeasonPaging = true
     var forcesCarousel = false
     var captionOverride: CardCaptionStyle? = nil
+    /// Set when the season list or the chosen season's episodes couldn't be
+    /// read, to ask for them again.
+    var onRetry: (() -> Void)? = nil
 
     @State private var width: CGFloat = 0
     @State private var playerSettings = PlayerSettings.shared
 
     var body: some View {
-        if selectedSeason != nil || !seasons.isEmpty || !episodes.isEmpty || isLoading {
+        if selectedSeason != nil || !seasons.isEmpty || !episodes.isEmpty || isLoading || onRetry != nil {
             content
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .onGeometryChange(for: CGFloat.self) { proxy in
@@ -53,7 +56,8 @@ struct MobileEpisodeBrowser: View {
                 currentEpisodeId: currentEpisodeId,
                 selectsCentredCard: selectsCentredCard,
                 onSelectSeason: onSelectSeason,
-                onSelectEpisode: onSelectEpisode
+                onSelectEpisode: onSelectEpisode,
+                onRetry: onRetry
             )
         } else {
             MobileEpisodePage(
@@ -64,7 +68,8 @@ struct MobileEpisodeBrowser: View {
                 selectsCentredCard: selectsCentredCard,
                 captionOverride: captionOverride,
                 onSelect: onSelectEpisode,
-                onPlay: onPlayEpisode
+                onPlay: onPlayEpisode,
+                onRetry: onRetry
             )
         }
     }
@@ -100,6 +105,7 @@ private struct MobileSeasonPager: View {
     let selectsCentredCard: Bool
     let onSelectSeason: (Season) -> Void
     let onSelectEpisode: (EpisodeListItem) -> Void
+    let onRetry: (() -> Void)?
 
     @State private var visibleSeasonId: String?
     @ScaledMetric(relativeTo: .body) private var rowHeight: CGFloat = 96
@@ -120,7 +126,8 @@ private struct MobileSeasonPager: View {
                         selectsCentredCard: selectsCentredCard,
                         captionOverride: nil,
                         onSelect: onSelectEpisode,
-                        onPlay: nil
+                        onPlay: nil,
+                        onRetry: isSelected(season) ? onRetry : nil
                     )
                     .fixedSize(horizontal: false, vertical: true)
                     .containerRelativeFrame(.horizontal, alignment: .top)
@@ -189,6 +196,7 @@ private struct MobileEpisodePage: View {
     let captionOverride: CardCaptionStyle?
     let onSelect: (EpisodeListItem) -> Void
     let onPlay: ((EpisodeListItem) -> Void)?
+    let onRetry: (() -> Void)?
 
     @State private var measuredHeight: CGFloat = 0
     @State private var settledHeight: CGFloat = 0
@@ -229,6 +237,10 @@ private struct MobileEpisodePage: View {
             } else {
                 MobileEpisodeCarouselSkeleton(captionOverride: captionOverride)
             }
+        } else if episodes.isEmpty, let onRetry {
+            Button("Couldn’t load episodes. Try again", action: onRetry)
+                .padding(.horizontal, 16)
+                .frame(maxWidth: .infinity, alignment: .leading)
         } else if episodes.isEmpty {
             Text("No episodes available")
                 .font(.subheadline)

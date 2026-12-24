@@ -937,6 +937,8 @@ On iPhone and iPad, More on a movie or episode offers Play Next, Add to Queue an
 On series and season pages, the queue actions apply to the episode on Play.
 On iPhone and iPad, Vivid remembers a press of Play while episodes load and disables Play if none are available once loading finishes.
 A remembered press only starts the episode it was for.
+If the season list or the chosen season's episodes can't be read, “Couldn’t load episodes. Try again” takes the place of the episode cards, like the Trailers row's retry, and Play works again once they load.
+A season you pick stays picked when it fails, episodes already on screen stay when a refresh fails, and a season with nothing in it still says “No episodes available”.
 On a series page, once the episode on Play finishes, Play moves to the one after the last finished episode, including after autoplay and into the next season, rather than back to an earlier unwatched one.
 After a shuffle it moves to the one after its own episode, and choosing another episode or season yourself always wins, so the page stays on it when it reloads after playback.
 On Jellyfin, a remembered episode that the server no longer lists gives way to the season's usual next episode; if the list couldn't be read, Play stays disabled.

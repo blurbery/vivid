@@ -455,7 +455,8 @@ struct MobileSeriesPage: View {
                 currentEpisodeId: nextUpEpisode?.contentId,
                 selectsCentredCard: true,
                 forcesCarousel: true,
-                captionOverride: .titleMetadata
+                captionOverride: .titleMetadata,
+                onRetry: model.couldNotLoadEpisodes ? { Task { await model.retryEpisodes() } } : nil
             )
         }
     }

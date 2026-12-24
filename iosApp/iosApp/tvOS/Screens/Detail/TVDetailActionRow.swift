@@ -37,6 +37,9 @@ struct TVDetailFocusClaimKey: Equatable {
     /// claim.
     var seasonKey: String?
     var requiresSeasonKey = false
+    /// Focus has reached a retry in the shelf, so the episodes it brings
+    /// don't pull focus up to Play.
+    var isReleased = false
 }
 
 /// Play, the audio and subtitle selectors, Watchlist and More.
@@ -167,7 +170,7 @@ struct TVDetailActionStrip<Actions: View>: View {
     /// Moves focus to Play once per page, so the page opens on it even when
     /// the system would pick another control.
     private func attemptClaim() {
-        guard play.title != nil, !claim.isMade, !claim.isAbandoned,
+        guard play.title != nil, !claim.isMade, !claim.isAbandoned, !claimKey.isReleased,
               claim.pageKey == claimKey.pageKey else { return }
         if claimKey.requiresSeasonKey {
             guard let season = claimKey.seasonKey, season == claim.firstSeasonKey else { return }

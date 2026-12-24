@@ -216,6 +216,7 @@ struct TVItemDetailView: View {
             trailerEntries: trailerEntries,
             actions: pageActions,
             selectSeason: { selectSeriesSeason($0) },
+            retrySeasons: retrySeriesSeasons,
             waitingForPlay: pendingPlay != nil,
             waitForPlay: waitForPlay,
             playEpisode: { id, fromBeginning in
@@ -816,6 +817,8 @@ extension TVItemDetailView {
     /// Selects a season from the shelf. A newer request always wins, and a
     /// superseded one never starts after it.
     private func selectSeriesSeason(_ season: Season) {
+        // Load Season pressed again while that season is still loading.
+        if viewModel.isLoadingEpisodes, viewModel.selectedSeason?.contentId == season.contentId { return }
         pendingPlay = nil
         pendingContext = nil
         viewModel.initialResumeSeasonNumber = nil
@@ -827,6 +830,25 @@ extension TVItemDetailView {
             await viewModel.selectSeason(season)
             guard !Task.isCancelled, generation == selectionGeneration else { return }
             seasonSelectionTask = nil
+        }
+    }
+
+    /// Asks again for a season list that failed. The page still opens on the
+    /// episode it was opened at.
+    private func retrySeriesSeasons() {
+        guard !viewModel.isLoadingEpisodes else { return }
+        seasonSelectionTask?.cancel()
+        selectionGeneration += 1
+        let generation = selectionGeneration
+        seasonSelectionTask = Task { @MainActor in
+            guard !Task.isCancelled, generation == selectionGeneration else { return }
+            await viewModel.retryEpisodes()
+            guard !Task.isCancelled, generation == selectionGeneration else { return }
+            seasonSelectionTask = nil
+            if let context = pendingContext, isResolved(context) {
+                pendingContext = nil
+                viewModel.initialResumeSeasonNumber = nil
+            }
         }
     }
 

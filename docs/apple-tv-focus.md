@@ -350,6 +350,7 @@ If a later library page fails to load, Try Again appears in a full-width focus s
 Down from the last row reaches the button.
 Selecting Try Again returns focus to the last loaded poster as the spinner replaces the button.
 If the request fails again, the button returns without taking focus.
+Watchlist, Favourites, collections and playlists use the same button in the same way.
 Library keeps one Filter selection and one A–Z selection per sub-tab.
 Its Filter menu is a native menu in the sub-tab row, left of A–Z: on Watchlist, Favourites and Silo Collections.
 Emby and Jellyfin Collections and Playlists have no Filter, so A–Z stands alone there; the sub-tab row is one focus section either way, so leaving a pill out changes no focus path.
@@ -443,6 +444,12 @@ Explicit season selection or episode browsing releases this entry preference; re
 Keep the selector’s Left and Right stepping and its dwell, its season menu, the scrolling geometry and playback selection.
 A step that returns to the season already being browsed must not reselect it, or the row loses its place.
 An explicitly requested episode waits for its card instead of falling back to the first episode while loading.
+
+A Load Season button keeps focus while its season loads, then hands it to the season's first episode, which takes its place in the row; an empty season hands it to the season selector.
+When the season list fails, Try Again stands in the selector's place, keeps focus while the list loads and hands it to the selector.
+Focus only moves if it was still on the button when the episodes or seasons arrived.
+Once either button has had focus, Play no longer claims focus when its episode arrives, so the page stays on the shelf.
+These hand-overs haven't been checked on the simulator or a device yet.
 
 Settings has one profile panel above four category groups.
 The same white highlight marks the focused row in each group.

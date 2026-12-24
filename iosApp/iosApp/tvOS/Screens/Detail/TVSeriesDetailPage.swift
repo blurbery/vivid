@@ -14,6 +14,8 @@ struct TVSeriesDetailPage: View {
     let trailerEntries: [TrailerRailEntry]
     let actions: TVDetailPageActions
     let selectSeason: (Season) -> Void
+    /// Asks again for a season list that failed.
+    let retrySeasons: () -> Void
     let waitingForPlay: Bool
     let waitForPlay: () -> Void
     /// The entry page resolves the file and audio when Play is pressed.
@@ -26,6 +28,7 @@ struct TVSeriesDetailPage: View {
     @Namespace private var scope
     @State private var playHadFocus = false
     @State private var actionHadFocusWithoutTarget = false
+    @State private var shelfRetryHadFocus = false
     @State private var tmdbRating: TMDbRatingResult?
 
     var body: some View {
@@ -143,7 +146,7 @@ struct TVSeriesDetailPage: View {
                     seasons: viewModel.seasons,
                     selectedSeason: viewModel.selectedSeason,
                     selectedEpisodes: viewModel.episodes,
-                    isLoadingEpisodes: viewModel.isLoadingEpisodes,
+                    isLoadingEpisodes: viewModel.isLoadingEpisodes || viewModel.episodes.isEmpty,
                     pages: viewModel.episodesBySeason
                 ),
                 genres: TVHeroMetadata.genreTokens(detail),
@@ -183,7 +186,7 @@ struct TVSeriesDetailPage: View {
                 onToggleWatchlist: actions.toggleWatchlist,
                 focus: $heroFocus,
                 scope: scope,
-                claimKey: TVDetailFocusClaimKey(pageKey: contentId)
+                claimKey: TVDetailFocusClaimKey(pageKey: contentId, isReleased: shelfRetryHadFocus)
             ) {
                 moreMenu(playback)
             }
@@ -238,7 +241,8 @@ struct TVSeriesDetailPage: View {
 
     private var loadedPages: [Int: [EpisodeListItem]] {
         var pages = viewModel.episodesBySeason
-        if !viewModel.isLoadingEpisodes, let selected = viewModel.selectedSeason {
+        // An empty list with no page kept is a season that failed to load.
+        if !viewModel.isLoadingEpisodes, !viewModel.episodes.isEmpty, let selected = viewModel.selectedSeason {
             pages[selected.seasonNumber] = viewModel.episodes
         }
         return pages
@@ -267,6 +271,8 @@ struct TVSeriesDetailPage: View {
                 isActionRowFocused: heroFocus?.isActionRow == true,
                 favoriteStates: viewModel.episodeFavoriteStates,
                 onSelectSeason: selectSeason,
+                onRetrySeasons: viewModel.seasonListFailed && viewModel.seasons.isEmpty ? retrySeasons : nil,
+                onRetryFocused: { shelfRetryHadFocus = true },
                 onPlayEpisode: { id in playEpisode(id, false) },
                 onSetWatched: actions.setEpisodeWatched,
                 onSetFavorite: actions.setEpisodeFavorite

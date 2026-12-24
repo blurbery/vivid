@@ -283,7 +283,8 @@ struct MobileSeasonPage: View {
                 onSelectEpisode: { episode in
                     navigation.openItem(episode.contentId)
                 },
-                allowsSeasonPaging: false
+                allowsSeasonPaging: false,
+                onRetry: model.couldNotLoadEpisodes ? { Task { await model.retryEpisodes() } } : nil
             )
         }
     }

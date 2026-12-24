@@ -378,7 +378,8 @@ struct MobileMoviePage: View {
 
     private var belowFold: some View {
         VStack(alignment: .leading, spacing: 36) {
-            if isEpisode, !model.seasons.isEmpty || !model.episodes.isEmpty || model.isLoadingEpisodes {
+            if isEpisode, !model.seasons.isEmpty || !model.episodes.isEmpty || model.isLoadingEpisodes
+                || model.couldNotLoadEpisodes {
                 episodesSection
             }
             MobileTrailersSection(contentId: contentId)
@@ -432,7 +433,8 @@ struct MobileMoviePage: View {
                 onSelectEpisode: { episode in
                     navigation.openItem(episode.contentId)
                 },
-                currentEpisodeId: detail.contentId
+                currentEpisodeId: detail.contentId,
+                onRetry: model.couldNotLoadEpisodes ? { Task { await model.retryEpisodes() } } : nil
             )
         }
     }

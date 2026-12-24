@@ -102,7 +102,8 @@ struct LibraryCollectionDetailView: View {
             isLoading: model.isLoading,
             hasMore: model.hasMore,
             onItemTap: open,
-            onNearEnd: { _ in loadNextPage() },
+            onNearEnd: { _ in if !model.loadMoreFailed { loadNextPage() } },
+            onRetry: model.loadMoreFailed ? { loadNextPage() } : nil,
             fixedColumnCount: VividTheme.Skyline.posterGridColumns
         )
         #endif
