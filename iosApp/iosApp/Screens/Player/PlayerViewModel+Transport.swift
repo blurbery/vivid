@@ -408,9 +408,9 @@ extension PlayerViewModel {
                 operation: PlaybackProtocolV3.ReplanOperation.qualityChange,
                 qualityPreference: resolvedQualityId,
                 completesQualitySwitch: true,
-                onCommitted: isViewersPick ? { [weak self] in
-                    self?.lastLoadRequest?.startQuality.isViewersPick = true
-                } : nil
+                onCommitted: { [weak self] in
+                    if isViewersPick { self?.lastLoadRequest?.startQuality.isViewersPick = true }
+                }
             )
             if !replanStarted {
                 // The refusal already cleared `isQualitySwitching`; without a
