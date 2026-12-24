@@ -771,6 +771,7 @@ Header focus scrolls again snap to the top, and entry into the supporting shelve
 The snap thresholds are unchanged; only the source of the starting-page decision differs.
 These opening-position refinements await Apple TV verification.
 Movie and series details use a compact text heading with Series or Movie, the season or released episode count for series, separate genres and an outlined content rating.
+On a Silo profile with Show Advisory Age on, Silo's [advisory age](cores/silo.md#advisory-age) follows the content rating as plain text in the genres' style, such as "Common Sense 13+", when the heading has room for it at full size.
 The genres and season/episode count match the muted credit text.
 
 Home cards use section payloads and artwork caches; focusing them starts no detail or playback preload.

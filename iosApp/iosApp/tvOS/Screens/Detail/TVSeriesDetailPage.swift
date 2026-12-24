@@ -163,6 +163,7 @@ struct TVSeriesDetailPage: View {
                 ),
                 genres: TVHeroMetadata.genreTokens(detail),
                 contentRating: TVHeroMetadata.contentRating(detail),
+                advisory: SiloAdvisoryAge.label(for: detail),
                 overview: detail.overview,
                 synopsisEnabled: playHadFocus || actionHadFocusWithoutTarget,
                 focus: $heroFocus

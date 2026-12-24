@@ -29,20 +29,30 @@ struct TVDetailTextBadge: View {
 }
 
 /// The compact pages' heading: the kind of title, its facts and genres,
-/// then the content rating.
+/// then the content rating and, on a Silo movie or series page whose
+/// profile asked for it, the advisory age when the line has room.
 struct TVDetailCompactHeading: View {
     let tokens: [String]
     let genres: [String]
     let contentRating: String?
+    var advisory: SiloAdvisoryAge.Label? = nil
 
     var body: some View {
-        HStack(spacing: 12) {
-            headingText
-                .font(.system(size: 29, weight: .medium))
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-            if let contentRating {
-                TVDetailTextBadge(text: contentRating, isFilled: false)
+        AdvisoryAgeFitting(advisory: advisory) { advisory in
+            HStack(spacing: 12) {
+                headingText
+                    .font(.system(size: 29, weight: .medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                if let contentRating {
+                    TVDetailTextBadge(text: contentRating, isFilled: false)
+                }
+                if let advisory {
+                    // The heading's facts style, as its genres use.
+                    AdvisoryAgeText(label: advisory)
+                        .font(.system(size: 29, weight: .medium))
+                        .foregroundStyle(Color.vividTextTertiary)
+                }
             }
         }
     }

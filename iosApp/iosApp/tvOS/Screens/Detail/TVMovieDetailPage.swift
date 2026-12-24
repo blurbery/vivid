@@ -167,6 +167,7 @@ struct TVMovieDetailPage: View {
                     headingTokens: [String(localized: "Movie")],
                     genres: TVHeroMetadata.genreTokens(detail),
                     contentRating: TVHeroMetadata.contentRating(detail),
+                    advisory: SiloAdvisoryAge.label(for: detail),
                     overview: detail.overview,
                     synopsisEnabled: playHadFocus,
                     focus: $heroFocus

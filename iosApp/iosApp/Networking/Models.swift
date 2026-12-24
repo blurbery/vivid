@@ -505,6 +505,14 @@ struct ItemDetail: Codable {
     /// Local extras discovered by the scanner. Each carries its own
     /// `contentId`, playable through the normal `/watch` flow.
     var extras: [ItemExtra]? = nil
+    /// Silo's advisory: a suggested minimum viewer age and who suggested it
+    /// (`commonsense` or `mdblist`), sent together or not at all, on movies
+    /// and series only. It's a recommendation and never the certification,
+    /// and a title without one hasn't been looked up yet. Silo's v2 detail
+    /// carries it; its frozen v1 detail, Emby and Jellyfin never do. Only
+    /// `SiloAdvisoryAge` decides whether a page shows it.
+    var advisoryAge: Int? = nil
+    var advisorySource: String? = nil
 }
 
 /// A remote provider video reference (server `ItemVideoInfo`). The site

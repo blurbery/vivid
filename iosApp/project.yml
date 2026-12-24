@@ -227,6 +227,8 @@ targets:
       - path: Tests/NextUpMissingEpisodeTests.swift
       # Silo's own list of missing episodes, which Next Up reads on Apple TV too.
       - path: Tests/SiloMissingEpisodesTests.swift
+      # Silo's advisory age on Apple TV's movie and series pages.
+      - path: Tests/SiloAdvisoryAgeTests.swift
       # Which episodes still to air reach the cards.
       - path: Tests/UpcomingEpisodesTests.swift
       # Which seasons' synopses the series page holds back as spoilers.

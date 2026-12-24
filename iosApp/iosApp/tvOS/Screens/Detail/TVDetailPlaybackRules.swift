@@ -235,7 +235,9 @@ enum TVDetailPlaybackRules {
                 effectiveSubtitleTrackSignature: watchDetail.effectiveSubtitleTrackSignature,
                 overlaySummary: item.overlaySummary,
                 videos: item.videos,
-                extras: item.extras
+                extras: item.extras,
+                advisoryAge: item.advisoryAge,
+                advisorySource: item.advisorySource
             )
         } catch {
             return nil

@@ -114,6 +114,7 @@ struct MobileSeriesPage: View {
         content.eyebrow = MobileHeroRules.eyebrow(detail)
         content.sourceTokens = MobileHeroRules.seriesSourceTokens(detail)
         content.ageRating = MobileHeroRules.ageRating(detail)
+        content.advisory = SiloAdvisoryAge.label(for: detail)
         content.overview = detail.overview
         content.credit = MobileHeroRules.credit(detail)
         // The next-up episode's edition when it has more than one, as a

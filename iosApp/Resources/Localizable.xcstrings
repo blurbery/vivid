@@ -1727,6 +1727,54 @@
         }
       }
     },
+    "%@ suggests age %lld and up" : {
+      "comment" : "VoiceOver label for the advisory age on a movie or series page, e.g. Common Sense suggests age 13 and up",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ empfiehlt ein Alter ab %2$lld Jahren"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ suggests age %2$lld and up"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ lo recomienda a partir de %2$lld años"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ le recommande à partir de %2$lld ans"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@の推奨年齢は%2$lld歳以上"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ raadt dit aan vanaf %2$lld jaar"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@建议 %2$lld 岁及以上观看"
+          }
+        }
+      }
+    },
     "%@ was turned off for this profile. Enter the PIN." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -16139,6 +16187,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "适用于 %@，并通过 iCloud 同步。"
+          }
+        }
+      }
+    },
+    "Applies to %@ and syncs through your Silo server." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gilt für %@ und wird über deinen Silo-Server synchronisiert."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se aplica a %@ y se sincroniza a través de tu servidor Silo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "S’applique à %@ et se synchronise via votre serveur Silo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@に適用され、Siloサーバ経由で同期されます。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geldt voor %@ en wordt gesynchroniseerd via je Silo-server."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "适用于 %@，并通过你的 Silo 服务器同步。"
           }
         }
       }
@@ -82291,6 +82380,47 @@
         }
       }
     },
+    "Show Advisory Age" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Empfohlenes Alter zeigen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar la edad recomendada"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afficher l’âge conseillé"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "推奨年齢を表示"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toon adviesleeftijd"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示建议年龄"
+          }
+        }
+      }
+    },
     "Show Calendar" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -82881,6 +83011,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "每次返回 Vivid 时都显示“谁在观看”。"
+          }
+        }
+      }
+    },
+    "Show a suggested age, such as Common Sense 13+, on movie and series pages when your Silo server has one. It doesn’t limit what this profile can watch." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zeigt auf Film- und Serienseiten ein empfohlenes Alter wie „Common Sense 13+“, wenn dein Silo-Server eines hat. Das schränkt nicht ein, was dieses Profil ansehen kann."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Muestra una edad recomendada, como Common Sense 13+, en las páginas de películas y series cuando tu servidor Silo tiene una. No limita lo que este perfil puede ver."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Affiche un âge conseillé, comme Common Sense 13+, sur les pages des films et des séries lorsque votre serveur Silo en a un. Cela ne limite pas ce que ce profil peut regarder."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siloサーバに情報がある場合、映画やシリーズのページに「Common Sense 13+」のような推奨年齢を表示します。このプロフィールで視聴できる作品は制限されません。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toon een adviesleeftijd, zoals Common Sense 13+, op film- en seriepagina’s als je Silo-server er een heeft. Dit beperkt niet wat dit profiel kan kijken."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当你的 Silo 服务器提供时，在电影和剧集页面显示建议年龄，例如 Common Sense 13+。这不会限制此个人资料可观看的内容。"
           }
         }
       }

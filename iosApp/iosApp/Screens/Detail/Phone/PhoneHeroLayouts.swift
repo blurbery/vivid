@@ -14,6 +14,8 @@ struct MobileHeroContent {
     var eyebrow: String? = nil
     var sourceTokens: [String] = []
     var ageRating: String? = nil
+    /// Silo's advisory age, shown as plain text after the age rating.
+    var advisory: SiloAdvisoryAge.Label? = nil
     var overview: String? = nil
     var credit: String? = nil
     var factsTokens: [String] = []
@@ -29,7 +31,7 @@ struct MobileHeroContent {
     }
 
     var hasRatingRow: Bool {
-        ageRating != nil || tmdbScore != nil
+        ageRating != nil || tmdbScore != nil || advisory != nil
     }
 
     /// The backdrop, else the poster, else nothing.
@@ -169,8 +171,10 @@ private struct MobileHeroMetadataBlock: View {
                     MetadataPillRow(tokens: pills)
                 }
                 if content.hasRatingRow {
-                    HStack(spacing: 8) {
-                        MobileRatingRowItems(content: content)
+                    AdvisoryAgeFitting(advisory: content.advisory) { advisory in
+                        HStack(spacing: 8) {
+                            MobileRatingRowItems(content: content, advisory: advisory)
+                        }
                     }
                 }
             }
@@ -179,13 +183,21 @@ private struct MobileHeroMetadataBlock: View {
     }
 }
 
-/// The age rating chip and TMDb score that follow the pills.
+/// The age rating chip and TMDb score that follow the pills, with Silo's
+/// advisory age after the chip when the row has room for it.
 private struct MobileRatingRowItems: View {
     let content: MobileHeroContent
+    var advisory: SiloAdvisoryAge.Label? = nil
 
     var body: some View {
         if let rating = content.ageRating {
             ContentRatingChip(rating: rating)
+        }
+        if let advisory {
+            // The credit line's style: the hero's quiet text.
+            AdvisoryAgeText(label: advisory)
+                .vividFont(size: 13, weight: .medium)
+                .foregroundStyle(Color.vividSecondaryText)
         }
         if let score = content.tmdbScore {
             TMDbRatingBadge(
@@ -384,16 +396,24 @@ private struct MobileTabletHeading: View {
 
     var body: some View {
         let parts = content.headingTokens + MobileHeroRules.genreParts(content.sourceTokens)
-        if !parts.isEmpty || content.ageRating != nil {
-            HStack(spacing: 8) {
-                if let first = parts.first {
-                    Text(Self.heading(first: first, rest: Array(parts.dropFirst()), size: VividTextStyle(size: 15).scaledSize(for: dynamicTypeSize)))
-                        .vividFont(size: 15, weight: .medium)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                }
-                if let rating = content.ageRating {
-                    MobileTextBadge(text: rating, isFilled: false)
+        if !parts.isEmpty || content.ageRating != nil || content.advisory != nil {
+            AdvisoryAgeFitting(advisory: content.advisory) { advisory in
+                HStack(spacing: 8) {
+                    if let first = parts.first {
+                        Text(Self.heading(first: first, rest: Array(parts.dropFirst()), size: VividTextStyle(size: 15).scaledSize(for: dynamicTypeSize)))
+                            .vividFont(size: 15, weight: .medium)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
+                    if let rating = content.ageRating {
+                        MobileTextBadge(text: rating, isFilled: false)
+                    }
+                    if let advisory {
+                        // The heading's facts style, as its genres use.
+                        AdvisoryAgeText(label: advisory)
+                            .vividFont(size: 15, weight: .medium)
+                            .foregroundStyle(Color.vividTextTertiary)
+                    }
                 }
             }
         }
@@ -682,8 +702,10 @@ private struct MobileExpandedHero<Actions: View, UnderOverview: View>: View {
             MobileTitleBlock(content: content, alignment: .leading, logoHeight: 122)
                 .frame(maxWidth: 430, alignment: .leading)
             if !pills.isEmpty || content.hasRatingRow {
-                MetadataPillRow(tokens: pills, centresLines: false) {
-                    MobileRatingRowItems(content: content)
+                AdvisoryAgeFitting(advisory: content.advisory) { advisory in
+                    MetadataPillRow(tokens: pills, centresLines: false) {
+                        MobileRatingRowItems(content: content, advisory: advisory)
+                    }
                 }
             }
             if let overview = content.overview, !overview.isEmpty {

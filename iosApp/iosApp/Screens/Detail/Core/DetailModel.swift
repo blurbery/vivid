@@ -644,7 +644,8 @@ class ItemDetailViewModel {
             effectiveShowForcedSubtitles: watch.effectiveShowForcedSubtitles,
             effectiveSubtitleTrackSignature: watch.effectiveSubtitleTrackSignature,
             overlaySummary: item.overlaySummary,
-            videos: item.videos, extras: item.extras)
+            videos: item.videos, extras: item.extras,
+            advisoryAge: item.advisoryAge, advisorySource: item.advisorySource)
     }
 
     /// A lookup's answer, or nil when it failed.

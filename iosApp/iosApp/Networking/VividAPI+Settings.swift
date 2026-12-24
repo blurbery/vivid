@@ -11,6 +11,9 @@ import Foundation
 ///
 /// On Silo, the `ui.*` and `nav.*` keys are answered by
 /// `SiloLocalInterfaceSettings` on the device and never reach the server.
+///
+/// A setting Silo's contract gained after the generated keys' revision is
+/// named by a `LaterSettingKey` and has its own read and write below.
 extension VividAPI {
     // MARK: - Contract
 
@@ -54,7 +57,7 @@ extension VividAPI {
         let serverId = await settingsServerId(requestIdentity)
         guard SiloLocalInterfaceSettings.applies(toServerID: serverId) else {
             return try await serverEffectiveValues(
-                keys: keys, libraryIds: libraryIds, seriesIds: seriesIds,
+                keys: keys.map(\.rawValue), libraryIds: libraryIds, seriesIds: seriesIds,
                 profileId: profileId, requestIdentity: requestIdentity
             )
         }
@@ -69,7 +72,7 @@ extension VividAPI {
         var revision = SettingKey.revision
         if keys.isEmpty || !serverKeys.isEmpty {
             let response = try await serverEffectiveValues(
-                keys: serverKeys, libraryIds: libraryIds, seriesIds: seriesIds,
+                keys: serverKeys.map(\.rawValue), libraryIds: libraryIds, seriesIds: seriesIds,
                 profileId: profileId, requestIdentity: requestIdentity
             )
             serverRows = response.settings.filter { !SiloLocalInterfaceSettings.owns($0.key) }
@@ -83,7 +86,7 @@ extension VividAPI {
     }
 
     private func serverEffectiveValues(
-        keys: [SettingKey],
+        keys: [String],
         libraryIds: [Int],
         seriesIds: [String],
         profileId: String?,
@@ -91,7 +94,7 @@ extension VividAPI {
     ) async throws -> EffectiveSettingValuesResponse {
         let headers = try await profileHeaders(explicit: profileId)
         var query: [String: String] = [:]
-        if !keys.isEmpty { query["keys"] = keys.map(\.rawValue).joined(separator: ",") }
+        if !keys.isEmpty { query["keys"] = keys.joined(separator: ",") }
         if !libraryIds.isEmpty { query["library_ids"] = libraryIds.map(String.init).joined(separator: ",") }
         if !seriesIds.isEmpty { query["series_ids"] = seriesIds.joined(separator: ",") }
 
@@ -200,6 +203,66 @@ extension VividAPI {
             }
         } catch {
             throw SettingsAPIError.from(error, key: key.rawValue, scope: scope.scope)
+        }
+    }
+
+    // MARK: - Settings newer than the generated keys
+
+    /// Reads one of Silo's later settings (see `LaterSettingKey`) for the
+    /// profile, always from the server. Nil when the reply has no row for it.
+    /// Only Silo is asked: for Emby and Jellyfin, whose settings live on the
+    /// device, it throws `.unknownSetting` without sending anything.
+    func getEffectiveValue(
+        of key: LaterSettingKey,
+        profileId: String? = nil,
+        requestIdentity: HTTPRequestIdentity? = nil
+    ) async throws -> EffectiveSettingValue? {
+        try await requireSilo(for: key, requestIdentity: requestIdentity)
+        let response = try await serverEffectiveValues(
+            keys: [key.rawValue], libraryIds: [], seriesIds: [],
+            profileId: profileId, requestIdentity: requestIdentity
+        )
+        return response.settings.first { $0.key == key.rawValue }
+    }
+
+    /// Writes one of Silo's later settings at one scope. The reply isn't
+    /// read: the same write sent again stores the same value, so a caller
+    /// retries with the same `mutationId` and reads the effective value back
+    /// when it needs to know what applies.
+    func putValue(
+        of key: LaterSettingKey,
+        scope: SettingScopeIdentity,
+        value: SettingJSONValue,
+        mutationId: String,
+        profileId: String? = nil,
+        requestIdentity: HTTPRequestIdentity? = nil
+    ) async throws {
+        let mutationId = mutationId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !mutationId.isEmpty else {
+            throw SettingsAPIError.invalidValue(message: String(localized: "Mutation ID must not be blank."))
+        }
+        try await requireSilo(for: key, requestIdentity: requestIdentity)
+        var headers = try await profileHeaders(explicit: profileId)
+        headers["X-Silo-Mutation-Id"] = mutationId
+        do {
+            let body = try SettingsWireCoding.makeEncoder().encode(SettingValueWriteRequest(value: value))
+            _ = try await http.requestData(
+                method: "PUT",
+                path: "/api/v1/settings/values/\(key.rawValue)",
+                query: scope.queryItems,
+                body: body,
+                headers: headers,
+                requestIdentity: requestIdentity
+            )
+        } catch {
+            throw SettingsAPIError.from(error, key: key.rawValue, scope: scope.scope)
+        }
+    }
+
+    private func requireSilo(for key: LaterSettingKey, requestIdentity: HTTPRequestIdentity?) async throws {
+        let serverId = await settingsServerId(requestIdentity)
+        guard SiloLocalInterfaceSettings.applies(toServerID: serverId) else {
+            throw SettingsAPIError.unknownSetting(key: key.rawValue)
         }
     }
 

@@ -62,6 +62,36 @@ The two `unavailable-episodes` requests keep the account and profile from when V
 Silo's season list leaves out a season with no files at all, so Next Up doesn't notice when a whole season is missing.
 This has not been verified against a live Silo server.
 
+## Advisory age
+
+Silo can hold an advisory age for a movie or series: the age a service such as Common Sense Media suggests it for.
+Its v2 item detail sends it as `advisory_age` (a whole number) with `advisory_source` (`commonsense` or `mdblist`), always together and beside `content_rating`.
+Vivid shows it on the movie and series pages of iPhone, iPad and Apple TV as plain text after the content rating, such as "Common Sense 13+"; [App Design](../app-design.md#detail-pages-and-validation) describes each layout.
+Posters, Home, the Spotlight, Search, filters and a profile's limits are unchanged, and Emby and Jellyfin have no advisory.
+
+The advisory is a recommendation, not a certification.
+It never replaces the content rating, it has no box around it, and it always names who suggested it.
+Silo looks ages up a few at a time, so a title without one hasn't been looked up yet and its page says nothing either way.
+An advisory from a source Vivid can't name, one outside the ages 1 to 21 or one without its source shows nothing.
+Silo's frozen v1 detail leaves both members out, so a server Vivid talks v1 to shows none.
+
+Whether to show it is the Silo profile's `catalog.show_advisory_age` setting, which is off until the profile turns it on.
+[SiloAdvisoryAgeSetting](../../iosApp/iosApp/Networking/SiloAdvisoryAge.swift) reads it at sign-in, on a profile or server change, each time Vivid comes to the foreground and when Settings > General opens.
+Opening a title page sends nothing for it: the page reads the answer Vivid already holds, and shows no age while there is none.
+A slow or failed read, or a server without the setting, therefore leaves the page exactly as it is without an advisory.
+A failed read keeps an answer the server gave earlier for the same server and profile.
+
+Settings > General > Details has one switch for it, Show Advisory Age, on iPhone, iPad and Apple TV.
+It writes the same setting at the profile scope, so it follows the profile to Silo's own apps and to other devices, and it isn't kept on the device or synced through iCloud.
+The switch shows only once the server has said it has the setting, so it is absent on Emby, Jellyfin and older Silo servers.
+If a change can't be saved, the switch goes back and the footer says so.
+
+Vivid tells that the server has the setting from its settings contract, not its version: the contract's capabilities have to report a manifest revision of 10 or later, the revision that introduced the setting, as Silo's own clients decide it.
+The setting is newer than the settings keys Vivid generates from Silo's manifest (`SettingKeys.generated.swift`, revision 5), so it's named by hand as a `LaterSettingKey` in [SettingValueModels.swift](../../iosApp/iosApp/Networking/SettingValueModels.swift) with the revision that introduced it.
+Regenerating the keys with Silo's `make settings-bindings` would raise Vivid's contract revision to the newest manifest's, and Vivid refuses the settings contract of any server behind its own revision.
+It would also add every other new key to the set that decides which settings Vivid keeps on the device and syncs through iCloud.
+This has not been verified against a live Silo server.
+
 ## Server ownership
 
 The Silo server core handles Silo discovery/setup, username/password login, [Device Sign-In](#device-sign-in), account and viewing-profile identity, authenticated requests, library metadata, playable versions and track metadata, playback-session negotiation, renewal and Silo-specific realtime events.
@@ -572,6 +602,7 @@ Vivid's interface settings (the `ui.*` and `nav.*` keys, such as the top menu, c
 Silo shares those keys between every client of a device family, so reading them would let a menu or card size saved in Silo's own apps change Vivid's tabs and cards.
 Vivid never reads or writes them on the server.
 The one exception is `ui.next_up_mode`, which Silo reads itself when it builds Home: Vivid reads it from the server, never writes it, and doesn't keep it on the device or sync it through iCloud (see [Next Up with Continue Watching](#next-up-with-continue-watching)).
+`catalog.show_advisory_age` isn't an interface key: Vivid reads and writes it on the server, for the profile (see [Advisory age](#advisory-age)).
 Home shows Silo's rows, but Vivid saves the order rows are first shown in, so reordering Home on the Silo server doesn't move them; new rows join the end.
 
 [See All](../server-connections.md#see-all-on-home) uses the Silo catalogue with `source=section`, `scope=home` and the section ID, so the server applies the profile's row settings, including the library for Recently Added.

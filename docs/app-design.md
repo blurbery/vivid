@@ -725,6 +725,9 @@ Requests shows a My Requests row whenever the account has a request source, incl
 On a Silo profile whose server takes requests itself, a line under the Seerr connection says requests go to that server and Seerr is used only when Vivid can’t confirm that the server takes requests; on a profile the server refuses, it says the server doesn't let this profile make requests.
 General contains Language, Posters and Tab Bar.
 Apple TV adds Appearance with Theme Mode after Language.
+On a Silo server that has the setting, General also has a Details group between Posters and Tab Bar with one switch, Show Advisory Age, on iPhone, iPad and Apple TV.
+It is the Silo profile's own setting, off until the profile turns it on, and its footer says it applies to the profile and syncs through the Silo server; see [Advisory age](cores/silo.md#advisory-age).
+The group is left out, heading and all, on Emby, Jellyfin and older Silo servers and until the server has answered.
 On iPhone and iPad, General also has a Notifications group with New Episode Alerts and Request Alerts, followed by iPhone Search or iPad Search.
 Home contains Spotlight, Home Sections, Studios & Networks, Collections and Combine Next Up with Continue Watching, then a Storage group with Home Cache.
 Combine Next Up with Continue Watching shows as on and locked, with a note, when the server already shows Next Up in Continue Watching (Silo's profile setting, or an older Emby Home); otherwise it's Vivid's own switch for that server and profile.
@@ -959,6 +962,13 @@ The year, runtime or season count and genres are separate slim pills on one line
 Once the text has grown past the default size, every pill shows and they wrap onto more lines instead (see [Text size](#text-size)).
 On iPhone and compact-width iPad windows (Slide Over and one-third Split View) the outlined age rating and TMDb score sit on a second row beneath the pills.
 Regular-width iPad windows use the Apple TV-style hero instead, with the age rating in the heading and the TMDb score in the technical row; see [Responsive layout validation](#responsive-layout-validation).
+On a Silo profile with Show Advisory Age on, a movie's or series' page also shows Silo's [advisory age](cores/silo.md#advisory-age) straight after the age rating, as plain text that names who suggested it, such as "Common Sense 13+".
+It has no box, so it can't be taken for the certification, and it uses the quiet text style already on that line: the credit line's on iPhone, the iPhone Duo and compact-width iPad windows (13 points, medium, secondary), and the heading's facts style, as its genres use, on a regular-width iPad (15 points) and on Apple TV (29 points).
+On iPhone it sits between the age rating chip and the TMDb score; on iPad and Apple TV it ends the heading, after the outlined age rating.
+A title with an advisory and no age rating shows the advisory in the age rating's place.
+It shows only when the whole line fits at full size with it, so it is the first thing to go and never shrinks the heading, drops a pill or wraps the line, including with larger text.
+VoiceOver reads it as a sentence, such as "Common Sense suggests age 13 and up".
+Without an advisory, with the setting off, or on Emby and Jellyfin, the page is as it was.
 The Play button is a 12-point rounded rectangle.
 On detail pages, as on Home, the blurred background is a small flat image that is blurred once and stretched.
 Compact iPhone movie and series details retain the blurred artwork background while sharp artwork moves upwards at roughly half the metadata’s speed.

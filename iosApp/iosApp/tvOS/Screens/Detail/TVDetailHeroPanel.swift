@@ -403,6 +403,8 @@ struct TVDetailCompactPrimary: View {
     let headingTokens: [String]
     let genres: [String]
     let contentRating: String?
+    /// Silo's advisory age, for the movie and series pages only.
+    var advisory: SiloAdvisoryAge.Label? = nil
     let overview: String?
     let synopsisEnabled: Bool
     var focus: FocusState<TVDetailHeroFocus?>.Binding
@@ -411,7 +413,7 @@ struct TVDetailCompactPrimary: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            TVDetailCompactHeading(tokens: headingTokens, genres: genres, contentRating: contentRating)
+            TVDetailCompactHeading(tokens: headingTokens, genres: genres, contentRating: contentRating, advisory: advisory)
                 .frame(height: TVDetailHeroLayout.compactHeadingHeight, alignment: .leading)
                 .padding(.leading, contentInset)
 
