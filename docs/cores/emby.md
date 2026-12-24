@@ -161,6 +161,8 @@ Season and detail requests keep their counts, and playback keeps the full file d
 A series' season list leaves out cast, chapters and file details, and a season's episode list leaves out cast and chapters, because their rows never show them.
 Apple TV reads favourites from episode lists when available and rechecks the shown episodes on return.
 A title's page asks Emby for its item once: the favourite flag and the version, audio and subtitle choices come from the same reply.
+A film or episode already cached on Apple TV takes two requests, because its page also asks for the playback details beside the item.
+A film or episode marked watched while its page loads has its playback details asked for again.
 Home rows load up to three at a time and are still shown in the server's order.
 A row the server answers with an error fails Home only when Home has shown that row before, in the saved Home it opens with or since the app started; Home then keeps what it shows and tries again, as before.
 A row Home has never shown is left empty instead, so one section the server can't list doesn't keep the rest of Home from loading.

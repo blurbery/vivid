@@ -431,8 +431,10 @@ class ItemDetailViewModel {
             }
             fetched.userData = detail?.userData
         }
-        guard let published = publishCatalogue(fetched, watch: pageDetails?.watch, contentId: contentId, turn: turn,
-                                               pooled: pooled) else { return }
+        // Playback details from before a watched change made here aren't
+        // cached; they're asked for again.
+        guard let published = publishCatalogue(fetched, watch: keepsLeafProgress ? nil : pageDetails?.watch,
+                                               contentId: contentId, turn: turn, pooled: pooled) else { return }
         // A watched change made here since the request went out (or still
         // being sent) is newer than this payload's flag.
         if !keepWatched {

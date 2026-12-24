@@ -136,6 +136,45 @@ final class FewerDetailRequestsTests: XCTestCase {
         XCTAssertNil(ResponseCache.shared.get(CacheKey.itemUserState(id), as: UserItemState.self))
     }
 
+    func testMarkingWatchedWhileThePageLoadsKeepsOlderPlaybackDetailsOutOfTheCache() async throws {
+        let id = makeID()
+        func title(_ userData: String, _ more: String = "") -> String {
+            #"{"contentId":"\#(id)","type":"movie","title":"Film","userData":\#(userData)\#(more)}"#
+        }
+        let older = #"{"played":false,"isInProgress":true,"positionSeconds":600}"#
+        let newer = #"{"played":true,"isInProgress":false,"positionSeconds":0}"#
+        let reply = title(older, #","pageDetails":{"isFavorite":false,"watch":\#(title(older))}"#)
+        let shown = try Self.decode(ItemDetail.self, title(older))
+        let server = DetailTestServer()
+        await server.set("watch:\(id)", title(newer))
+        await server.set("watchlist:\(id)", "false")
+        let page = PageBox()
+        var requests = server.requests
+        requests.setWatched = { _, _ in }
+        requests.pageDetail = {
+            { id, _, _ in
+                // The title is on screen and marked watched before the reply.
+                let model = await page.model
+                await MainActor.run { model?.detail = shown; return }
+                _ = await model?.setEpisodeWatched(contentId: id, played: true)
+                return try Self.decode(ItemDetail.self, reply)
+            }
+        }
+        let model = ItemDetailViewModel(requests: requests)
+        page.model = model
+
+        await model.loadDetail(contentId: id)
+        await model.watchDetailFollowUp?.value
+
+        let cached = ResponseCache.shared.get(CacheKey.itemWatchDetail(id), as: WatchDetail.self)
+        XCTAssertEqual(cached?.userData?.positionSeconds, 0)
+        XCTAssertEqual(cached?.userData?.played, true)
+        XCTAssertEqual(model.detail?.userData?.positionSeconds, 0)
+        XCTAssertTrue(model.isWatched)
+        let asked = await server.count("watch:\(id)")
+        XCTAssertEqual(asked, 1)
+    }
+
     // MARK: Sharing
 
     func testAPageAskingAfterAChangeNeverJoinsARequestSentBeforeIt() async throws {
