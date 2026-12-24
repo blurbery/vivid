@@ -145,6 +145,9 @@ The series' own Play target keeps to the series order, moving on only when the e
 ## iPhone and iPad controls
 
 Mobile playback retains Vivid’s controls, remaining time and pause indicator.
+The time on the right shows when the title finishes and how much is left, such as "10:42 PM · 1:02:03 left", with the wording and calculation Apple TV uses; tapping it switches to the full length and back.
+The finish time follows the playback speed (the group's during a [Prism](#prism) session) and the position being scrubbed to, moves with the clock while paused, and isn't shown until the length is known.
+Where the whole row doesn't fit, as on a narrow iPhone in portrait with the sleep timer and Prism chips both up, only the time left shows.
 While playing, controls dismiss after five seconds without interaction.
 Holding a control suspends dismissal and releasing it restarts the five seconds.
 A tap on the dimmed background hides the controls, except within 1.5 seconds of them appearing: then it restarts the five seconds, so a finger that just misses a centre button, or a quick second tap, doesn't hide them before play or pause can be reached.

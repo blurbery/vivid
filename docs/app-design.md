@@ -576,6 +576,7 @@ The half-folded iPhone Duo deck shows More as a sixth tile.
 See [iPhone and iPad controls](playback/README.md#iphone-and-ipad-controls) for what each does.
 An open popover pins the controls, and the mobile presentation host stays mounted during buffering and quality reloads.
 Quality changes use the existing position-preserving reload path.
+The time on the right of the time row shows the finish time before the time left where both fit, as on Apple TV; blurbery approved it on 24 December 2026.
 The Audio popover lists the tracks and then, under a divider, the audio settings: an Audio Delay stepper (50 ms per tap, with the value under its title and a Reset button beside the value while it isn't 0 ms), the Volume Boost toggle, a Boost Level menu that is dimmed and disabled while Volume Boost is off, the Enhanced Dialogue toggle and, when the engine has a compressor, the Night Mode toggle.
 Choosing a track closes the popover; changing a setting doesn't.
 The iPhone Duo's deck uses the same popover.

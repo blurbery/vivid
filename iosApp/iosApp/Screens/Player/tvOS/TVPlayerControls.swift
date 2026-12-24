@@ -522,10 +522,8 @@ struct TVPlayerControls: View {
                     pausedGlyph
                     clockLabel(clockTime(tick.date))
                     Spacer()
-                    if hasKnownLength {
-                        let finish = clockTime(finishDate(from: tick.date))
-                        let remaining = PlayerTimeFormatter.formatHMS(timeLeft)
-                        clockLabel(String(localized: "\(finish) · \(remaining) left", comment: "Finish time and time remaining, for example 9:41 PM · 1:02:03 left"))
+                    if let finishAndTimeLeft = viewModel.finishAndTimeLeft(at: tick.date) {
+                        clockLabel(finishAndTimeLeft)
                     }
                 }
             }
@@ -571,12 +569,6 @@ struct TVPlayerControls: View {
 
     private var timeLeft: Double {
         max(0, viewModel.duration - shownTime)
-    }
-
-    /// When the title will end at the current speed, counting from `now`.
-    private func finishDate(from now: Date) -> Date {
-        let playbackRate = max(viewModel.prismEffectivePlaybackSpeed, 0.1)
-        return now.addingTimeInterval(timeLeft / playbackRate)
     }
 
     private func clockTime(_ date: Date) -> String {

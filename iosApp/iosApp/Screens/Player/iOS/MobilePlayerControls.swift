@@ -38,8 +38,8 @@ struct MobilePlayerControls: View {
     @State private var safeArea = EdgeInsets()
     @Environment(\.layoutDirection) private var layoutDirection
     @State private var bottomControlsHeight: CGFloat = 112
-    /// The trailing time label shows the time left when true and the total
-    /// duration otherwise. Tapping the label flips it.
+    /// The trailing time label shows the finish time and time left when true
+    /// and the total duration otherwise. Tapping the label flips it.
     @State private var showsRemainingTime = true
     @State var pictureInPicture = PictureInPictureCoordinator.shared
     @State private var brightness = MobilePlayerBrightness()
@@ -397,7 +397,16 @@ struct MobilePlayerControls: View {
         }
     }
 
+    /// The finish time shows only where the whole row fits. A narrow screen
+    /// with the sleep timer and Prism chips up keeps just the time left.
     var timeRow: some View {
+        ViewThatFits(in: .horizontal) {
+            timeRow(showingFinish: showsRemainingTime)
+            timeRow(showingFinish: false)
+        }
+    }
+
+    private func timeRow(showingFinish: Bool) -> some View {
         HStack {
             Image(systemName: "pause.fill")
                 .font(.caption).foregroundStyle(.white)
@@ -420,17 +429,23 @@ struct MobilePlayerControls: View {
 
             Spacer()
 
-            Button {
-                showsRemainingTime.toggle()
-            } label: {
-                Text(trailingTimeText)
-                    .font(.caption2)
-                    .foregroundStyle(.white.opacity(0.6))
-                    .monospacedDigit()
+            // Paused, the finish time moves with the clock. Only this label
+            // redraws for that.
+            TimelineView(.periodic(from: .now, by: 1)) { tick in
+                let finish = showingFinish ? viewModel.finishAndTimeLeft(at: tick.date) : nil
+                Button {
+                    showsRemainingTime.toggle()
+                } label: {
+                    Text(finish ?? trailingTimeText)
+                        .font(.caption2)
+                        .foregroundStyle(.white.opacity(0.6))
+                        .monospacedDigit()
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(showsRemainingTime ? "Time Remaining" : "Duration")
+                .accessibilityValue(finish ?? trailingTimeText)
+                .accessibilityHint("Switches between time remaining and total duration")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(showsRemainingTime ? "Time Remaining" : "Duration")
-            .accessibilityHint("Switches between time remaining and total duration")
         }
     }
 

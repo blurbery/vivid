@@ -295,6 +295,8 @@ targets:
       - path: Tests/PrismPlayerIntegrationTests.swift
       - path: Tests/OfflineSkipMarkerTests.swift
       - path: Tests/MobilePlayerControlParityTests.swift
+      # The finish time beside the time left, shared by both players.
+      - path: Tests/PlayerFinishTimeTests.swift
       - path: Tests/VividEndOfStreamConfirmationTests.swift
       # A rewind from the end of a title lands paused, on Apple TV as on
       # iPhone and iPad.
