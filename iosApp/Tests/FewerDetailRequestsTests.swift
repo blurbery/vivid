@@ -6,10 +6,10 @@ import XCTest
 @testable import Vivid
 #endif
 
-/// How often a title's page asks Emby and Jellyfin for the same item.
-/// The requests are counted at a stubbed server, through the real adapters,
-/// with the page asking each question separately (as Silo's still does) and
-/// asking once.
+/// How often a title's page asks Emby and Jellyfin for the same item, and
+/// what season and episode lists ask for. The requests are counted at a
+/// stubbed server, through the real adapters, with the page asking each
+/// question separately (as Silo's still does) and asking once.
 @MainActor
 final class FewerDetailRequestsTests: XCTestCase {
     private static let idPrefix = "fewer-requests-"
@@ -196,6 +196,50 @@ final class FewerDetailRequestsTests: XCTestCase {
         }
     }
 
+    // MARK: Season and episode lists
+
+    func testListsLeaveOutOnlyWhatTheirRowsNeverHold() {
+        func names(_ fields: String) -> Set<String> { Set(fields.split(separator: ",").map(String.init)) }
+        let cast: Set<String> = ["People", "Chapters"]
+        let files: Set<String> = ["MediaSources", "MediaStreams"]
+        for (all, episodes, seasons) in [
+            (EmbyAdapter.fields, EmbyAdapter.episodeFields, EmbyAdapter.seasonFields),
+            (JellyfinAdapter.fields, JellyfinAdapter.episodeFields, JellyfinAdapter.seasonFields),
+        ] {
+            XCTAssertEqual(names(episodes), names(all).subtracting(cast))
+            XCTAssertEqual(names(seasons), names(all).subtracting(cast).subtracting(files))
+        }
+    }
+
+    /// The same rows whether the server sends every field, as it did before,
+    /// or only the ones asked for.
+    func testListsShowTheSameRowsWithoutTheFieldsTheyNoLongerAskFor() async throws {
+        let bodies = ["/Shows/S1/Episodes": Self.episodes, "/Shows/S1/Seasons": Self.seasons]
+        for provider in [MediaServerProvider.emby, .jellyfin] {
+            let setup = try await makeSetup(provider)
+            func lists() async throws -> [String] {
+                let base = "/api/v1/catalog/series/S1/seasons"
+                let seasons = try await setup.read(base, as: SeasonsResponse.self)
+                let episodes = try await setup.read(base + "/1/episodes", as: EpisodesResponse.self)
+                XCTAssertEqual(seasons.seasons.map(\.episodeCount), [2])
+                XCTAssertEqual(episodes.episodes.first?.files?.map(\.resolution), ["1080p"], "Play and downloads read the files")
+                XCTAssertEqual(episodes.episodes.first?.tvdbId, "777")
+                return [try Self.encoded(seasons), try Self.encoded(episodes)]
+            }
+            ItemServerStub.serve(bodies, onlyFieldsAskedFor: false)
+            let everything = try await lists()
+            ItemServerStub.serve(bodies, onlyFieldsAskedFor: true)
+            let trimmed = try await lists()
+
+            XCTAssertEqual(trimmed, everything, "\(provider)")
+            XCTAssertFalse(ItemServerStub.askedFields.isEmpty)
+            for fields in ItemServerStub.askedFields {
+                XCTAssertFalse(fields.contains("People"), "\(provider) \(fields)")
+                XCTAssertFalse(fields.contains("Chapters"), "\(provider) \(fields)")
+            }
+        }
+    }
+
     // MARK: Helpers
 
     /// What the page and the caches it fills hold once a title has opened.
@@ -286,6 +330,26 @@ final class FewerDetailRequestsTests: XCTestCase {
            {"Type": "Audio", "Index": 2, "Codec": "eac3", "Language": "fra"}]}]}
         """
     }
+
+    private static let episodes = """
+    {"TotalRecordCount": 1, "Items": [
+      {"Id": "e1", "Name": "Pilot", "Type": "Episode", "SeriesId": "S1", "ParentIndexNumber": 1, "IndexNumber": 1,
+       "RunTimeTicks": 26000000000, "Overview": "It begins.", "PremiereDate": "2020-01-01T00:00:00Z",
+       "ProviderIds": {"Tvdb": "777"}, "ImageTags": {"Primary": "still"},
+       "UserData": {"Played": false, "IsFavorite": true, "PlaybackPositionTicks": 600000000},
+       "People": [{"Name": "Lead", "Type": "Actor", "Role": "Hero"}, {"Name": "Boss", "Type": "Director"}],
+       "Chapters": [{"MarkerType": "IntroStart", "StartPositionTicks": 0}, {"MarkerType": "IntroEnd", "StartPositionTicks": 300000000}],
+       "MediaSources": [{"Id": "s1", "Container": "mkv", "Size": 1000, "RunTimeTicks": 26000000000, "MediaStreams": [
+         {"Type": "Video", "Index": 0, "Codec": "h264", "Width": 1920, "Height": 1080}]}]}]}
+    """
+
+    private static let seasons = """
+    {"TotalRecordCount": 1, "Items": [
+      {"Id": "season-1", "Name": "Season 1", "Type": "Season", "SeriesId": "S1", "IndexNumber": 1, "Overview": "The first.",
+       "RecursiveItemCount": 2, "ChildCount": 2, "PremiereDate": "2020-01-01T00:00:00Z", "ImageTags": {"Primary": "poster"},
+       "UserData": {"Played": false, "UnplayedItemCount": 1}, "MediaSources": [],
+       "People": [{"Name": "Lead", "Type": "Actor", "Role": "Hero"}], "Chapters": []}]}
+    """
 }
 
 // MARK: - Stand-ins

@@ -200,7 +200,7 @@ extension JellyfinAdapter {
     private func seasons(_ rawSeries: String) async throws -> [String: Any] {
         let series = try JellyfinConnection.id(rawSeries)
         let query = [
-            "UserId": userID, "Fields": Self.fields, "EnableUserData": "true", "Recursive": "false",
+            "UserId": userID, "Fields": Self.seasonFields, "EnableUserData": "true", "Recursive": "false",
             "IncludeItemTypes": "Season", "SortBy": "SortName", "SortOrder": "Ascending",
         ]
         async let result = connection.object("GET", "/Shows/\(series)/Seasons", query: query)

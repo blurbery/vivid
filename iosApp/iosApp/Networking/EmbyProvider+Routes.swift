@@ -280,7 +280,7 @@ extension EmbyAdapter {
     /// A series' seasons, from `/Shows/{id}/Seasons`.
     var seasonsQuery: [String: String] {
         [
-            "UserId": userID, "Fields": Self.fields, "Recursive": "false",
+            "UserId": userID, "Fields": Self.seasonFields, "Recursive": "false",
             "IncludeItemTypes": "Season", "SortBy": "SortName", "SortOrder": "Ascending",
         ]
     }
@@ -288,7 +288,7 @@ extension EmbyAdapter {
     /// A season's episodes, from `/Shows/{id}/Episodes` through ``items(_:query:)``.
     static func episodesQuery(season: String) -> [String: String] {
         [
-            "Season": season, "Recursive": "false", "IncludeItemTypes": "Episode",
+            "Season": season, "Fields": episodeFields, "Recursive": "false", "IncludeItemTypes": "Episode",
             "SortBy": "ParentIndexNumber,IndexNumber", "SortOrder": "Ascending",
         ]
     }

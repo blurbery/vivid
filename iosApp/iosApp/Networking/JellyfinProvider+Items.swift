@@ -23,6 +23,11 @@ struct JellyfinAdapter {
     /// Home and See All use the same card metadata as the grid.
     static let homeFields = browseFields
     static let fields = "Overview,Genres,Studios,People,ProviderIds,MediaSources,MediaStreams,Chapters,DateCreated,SortName,Taglines,ChildCount,RecursiveItemCount,PrimaryImageAspectRatio"
+    /// A season's episode list. Its rows (`EpisodeListItem`) hold no cast,
+    /// crew or chapters, so it leaves those out of `fields`.
+    static let episodeFields = "Overview,Genres,Studios,ProviderIds,MediaSources,MediaStreams,DateCreated,SortName,Taglines,ChildCount,RecursiveItemCount,PrimaryImageAspectRatio"
+    /// A series' season list. Its rows (`Season`) hold no files either.
+    static let seasonFields = "Overview,Genres,Studios,ProviderIds,DateCreated,SortName,Taglines,ChildCount,RecursiveItemCount,PrimaryImageAspectRatio"
     /// The item the player opens also asks for its seek-bar preview sheets
     /// (Jellyfin 10.9 and later; older servers ignore the name).
     static let playbackFields = fields + ",Trickplay"
@@ -541,7 +546,7 @@ struct JellyfinAdapter {
     func episodesQuery(season: String) -> [String: String] {
         [
             "Season": season, "UserId": userID, "EnableUserData": "true",
-            "Fields": Self.fields, "Recursive": "false", "IncludeItemTypes": "Episode",
+            "Fields": Self.episodeFields, "Recursive": "false", "IncludeItemTypes": "Episode",
             "SortBy": "ParentIndexNumber,IndexNumber", "SortOrder": "Ascending",
         ]
     }

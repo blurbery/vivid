@@ -248,7 +248,7 @@ Seasons, episodes and collections aren't asked.
 The local trailers and extras path is covered by request tests only and hasn't been checked against a live Jellyfin server.
 
 Library browsing requests card metadata without cast, media sources, streams or chapters; detail and playback requests retain the full fields.
-Seasons, episodes and collections keep the full fields.
+Collections keep the full fields, and season and episode lists leave out only what their rows never show.
 Library browsing sends `CollapseBoxSetItems=false`, so a server set to group movies or shows into collections still lists every title in its library and collections stay on their own pages.
 TV Shows libraries sort by Date Last Episode Added with `SortBy=DateLastContentAdded,SortName`.
 Jellyfin has no sort by the newest episode's air date, so Date Last Episode Released isn't offered on Jellyfin.
@@ -334,6 +334,7 @@ The fallback timer stops while Home is hidden, the app is inactive, or playback 
 Independent Home requests run concurrently, with latest-library rows fetched in pairs in server order.
 Home, See All, library browsing and search request card metadata and user data without cast, chapters, taglines, media sources, streams, child counts or the primary image aspect ratio.
 Season and detail requests keep their counts, and playback keeps the full file details.
+A series' season list leaves out cast, chapters and file details, and a season's episode list leaves out cast and chapters, because their rows never show them.
 Apple TV reads favourites from episode lists when available and rechecks the shown episodes on return.
 A title's page asks Jellyfin for its item once: the favourite flag and the version, audio and subtitle choices come from the same reply.
 A Continue Watching, Next Up or latest-library row the server answers with an error fails Home only when Home has shown that row before, in the saved Home it opens with or since the app started; Home then keeps what it shows and tries again, as before.
