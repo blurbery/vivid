@@ -777,6 +777,7 @@ If a later page fails, Try Again keeps the titles already shown and retries that
 Applying a filter still loads all matching titles.
 A refresh that fails keeps the titles on screen, with or without a filter.
 With a filter on, a refresh the server refuses because the list isn't there or isn't allowed clears them and shows the error.
+Emby refusing an account outside its allowed hours clears a filtered list too, and shows the message about when the account can be used.
 Changing the filter, server or profile never keeps the earlier titles.
 
 ## Search matching
@@ -953,6 +954,7 @@ Playlists has A–Z and no Filter, and its cards are the Collections cards, A to
 A playlist opens on the collection page, 60 titles at a time.
 Refreshing a collection or playlist keeps its titles until the new first page arrives, then swaps both the titles and the paging in together.
 If the refresh fails, the titles stay and later pages carry on from them; if the server answers a refresh or a later page by saying the collection isn't there or isn't allowed, the page clears and shows the error.
+Emby refusing an account outside its allowed hours clears the page too, and shows the message about when the account can be used.
 Each time Playlists opens it shows the last list it loaded, if any, while it loads the list again.
 Everything comes from the signed-in server; nothing new is sent anywhere else or stored beyond the in-memory response cache.
 

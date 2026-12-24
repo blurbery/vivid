@@ -165,6 +165,8 @@ targets:
       - path: Tests/LibraryPlaylistsTests.swift
       # A collection page keeps its titles when a refresh fails.
       - path: Tests/KeepListAfterFailedRefreshTests.swift
+      # Outside an Emby account's allowed hours the same page clears.
+      - path: Tests/EmbyHoursClearListsTests.swift
       - path: Tests/TraktClientTests.swift
       # A Silo server's own tracker sync and its whole watchlist.
       - path: Tests/SiloServerTrackersTests.swift

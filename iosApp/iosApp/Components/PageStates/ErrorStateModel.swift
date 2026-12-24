@@ -7,6 +7,9 @@ struct ErrorState: Equatable {
     /// The request got no reply. False for a 401 that couldn't be confirmed,
     /// though its message says the server can't be reached.
     let gotNoReply: Bool
+    /// Emby's parental controls don't let the account in right now. It has no
+    /// status, as the sign-in is still good and trying again later can work.
+    let isAccountRestricted: Bool
 
     /// The sign-in is no longer accepted, so signing in again is the way on.
     var isAuthFailure: Bool { statusCode == 401 }
@@ -16,7 +19,7 @@ struct ErrorState: Equatable {
     var isNotFound: Bool { statusCode == 404 }
     /// The server answered that this isn't there or isn't allowed, so titles
     /// it sent earlier shouldn't stay on screen.
-    var isRefusal: Bool { isForbidden || isNotFound }
+    var isRefusal: Bool { isForbidden || isNotFound || isAccountRestricted }
     /// Worth retrying: no status at all, a server fault, a timeout or rate limiting.
     var isTransient: Bool {
         guard let statusCode else { return true }
@@ -29,6 +32,7 @@ struct ErrorState: Equatable {
         var unanswered = error as? URLError
         if case HTTPError.network(let underlying) = error { unanswered = underlying as? URLError ?? URLError(.unknown) }
         gotNoReply = unanswered.map { $0.code != .cancelled && !$0.isUnconfirmedRefusal } ?? false
+        if case EmbyError.accountRestricted = error { isAccountRestricted = true } else { isAccountRestricted = false }
         if let httpError = error as? HTTPError {
             statusCode = httpError.statusCode
             message = Self.message(for: httpError, isDeviceOnline: isDeviceOnline)
