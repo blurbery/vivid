@@ -1164,7 +1164,10 @@ final class VividCloudPreferences {
             } else if name.hasPrefix("keychain|"), credentials.contains(String(name.dropFirst(9))) {
                 let key = String(name.dropFirst(9))
                 let pending = PendingCredentialDeletions(keychain: keychain)
-                let stored = usableCredential(key, searched: &searched).map { Data($0.utf8) }
+                // A disconnect must also reach a copy that turned up in an
+                // older place since the last search, so it searches again.
+                let stored = (entry.value == nil ? pending.usable(key) : usableCredential(key, searched: &searched))
+                    .map { Data($0.utf8) }
                 guard local[name] != entry || VividCloudPreferencePolicy.needsCredentialRestore(entry, stored: stored) else { continue }
                 if let value = entry.value {
                     guard let text = String(data: value, encoding: .utf8), keychain.set(text, for: key) else { throw ServerRegistryError.persistenceFailed }

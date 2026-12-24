@@ -135,6 +135,39 @@ final class CloudSyncKeychainReadTests: XCTestCase {
         }
     }
 
+    /// A disconnect in iCloud, whether or not this device already knew of it,
+    /// also removes a copy that turned up in an older place during the sync.
+    func testADisconnectRemovesAnOlderItemThatArrivesDuringASync() throws {
+        let disconnected = VividCloudPreference(value: nil, modifiedAt: Date(timeIntervalSince1970: 200), writer: "other")
+        for (place, known) in FakeKeychain.olderGroups.flatMap({ [($0, true), ($0, false)] }) {
+            let fake = FakeKeychain()
+            let account = makeAccount()
+            let names = Names(account)
+            // A new OpenSubtitles disconnect also clears the app's shared
+            // memory of chosen files, so only a known one is tested.
+            let keys = [names.seerr, names.mdblist] + (known ? [names.openSubtitles] : [])
+            var remote = Dictionary(uniqueKeysWithValues: keys.map { ("keychain|" + $0, disconnected) })
+            if known { fake.items[.init(group: FakeKeychain.group, account: FakeKeychain.ledger)] = try JSONEncoder().encode(remote) }
+            let preferences = VividCloudPreferences(keychain: fake.keychain)
+
+            let baseline = try preferences.capture(accounts: [account])
+            let captured = try preferences.capture(accounts: [account], baseline: baseline)
+            for key in keys { fake.items[.init(group: place, account: key)] = Data("older".utf8) }
+            // As above, a refused ledger keeps this test off the shared stores.
+            // The extra entry makes sure there is something to save.
+            remote["setting|other"] = VividCloudPreference(value: Data("new".utf8), modifiedAt: .distantPast, writer: "other")
+            fake.refusesLedger = true
+            XCTAssertThrowsError(try preferences.reconcile(remote, accounts: [account], captured: captured))
+            fake.refusesLedger = false
+
+            let next = try preferences.capture(accounts: [account])
+            for key in keys {
+                XCTAssertFalse(fake.items.keys.contains { $0.account == key }, "\(place), known: \(known)")
+                XCTAssertEqual(next.entries["keychain|" + key], disconnected, "\(place), known: \(known)")
+            }
+        }
+    }
+
     // MARK: Helpers
 
     /// The Keychain names one saved profile's credentials use.
