@@ -555,20 +555,14 @@ class PlayerViewModel {
         }
         return openedPlayback?.serverHLSDelivery
     }
-    /// The route in the app's language, from the same delivery Stats shows.
-    /// `activeRouteLabel` still names an Emby or Jellyfin transcode Original.
+    /// The route in the app's language: Original, or what Stats' Delivery row
+    /// says. `activeRouteLabel` still names an Emby or Jellyfin transcode
+    /// Original.
     var activeRouteDisplayLabel: String {
-        guard let delivery = displayedDelivery else {
-            return VividPlaybackEngineIdentity.name
-        }
-        switch delivery {
-        case PlaybackProtocolV3.PlanDelivery.originalHTTP:
+        if displayedDelivery == PlaybackProtocolV3.PlanDelivery.originalHTTP {
             return String(localized: "route.original", defaultValue: "Original", comment: "Playback route: the original file, played as it is")
-        case PlaybackProtocolV3.PlanDelivery.remuxProgressive: return String(localized: "Server Remux", comment: "Playback route")
-        case PlaybackProtocolV3.PlanDelivery.remuxHLS: return String(localized: "Server Remux HLS", comment: "Playback route")
-        case PlaybackProtocolV3.PlanDelivery.transcodeHLS: return String(localized: "Server Transcode HLS", comment: "Playback route")
-        default: return activeRouteLabel
         }
+        return VividPlaybackStatsSourceMetadata.deliveryLabel(displayedDelivery) ?? VividPlaybackEngineIdentity.name
     }
     /// One line describing the route, for the player HUD.
     var playbackRouteDisplay: String {

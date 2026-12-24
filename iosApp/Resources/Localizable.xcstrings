@@ -80993,7 +80993,7 @@
     },
     "Server Remux" : {
       "comment" : "Playback route",
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -81035,7 +81035,7 @@
     },
     "Server Remux HLS" : {
       "comment" : "Playback route",
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -81077,7 +81077,7 @@
     },
     "Server Transcode HLS" : {
       "comment" : "Playback route",
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {

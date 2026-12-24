@@ -34,7 +34,7 @@ struct VividPlaybackStatsSourceMetadata: Equatable {
         return url.scheme?.uppercased()
     }
 
-    private static func deliveryLabel(_ value: String?) -> String? {
+    static func deliveryLabel(_ value: String?) -> String? {
         switch value {
         case PlaybackProtocolV3.PlanDelivery.originalHTTP: return String(localized: "Original HTTP", comment: "Playback stats delivery")
         case PlaybackProtocolV3.PlanDelivery.remuxProgressive: return String(localized: "Remux")

@@ -29,7 +29,7 @@ final class PlaybackStatsDeliveryTests: XCTestCase {
     private func route(for row: String?) -> String? {
         switch row {
         case "Original HTTP": "Original"
-        case let row?: "Server " + row
+        case let row?: row
         case nil: VividPlaybackEngineIdentity.name
         }
     }
@@ -60,7 +60,8 @@ final class PlaybackStatsDeliveryTests: XCTestCase {
             XCTAssertEqual(spec.delivery, delivery)
             XCTAssertEqual(deliveryRow(in: model, spec: spec, prepared: nil), expected, delivery)
             XCTAssertEqual(model.activeRouteDisplayLabel, route(for: expected), delivery)
-            XCTAssertEqual(model.activeRouteLabel, route(for: expected), delivery)
+            XCTAssertEqual(model.activeRouteLabel, delivery == Delivery.originalHTTP ? "Original" : "Server " + expected,
+                           "Logs and diagnostics keep their wording")
         }
     }
 
