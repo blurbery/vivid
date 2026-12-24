@@ -191,8 +191,14 @@ private struct SeriesPlayWait: ViewModifier {
             .onChange(of: isFocused) {
                 if !isFocused { TVSeriesPosterPlay.shared.cancel(contentId) }
             }
-            .onChange(of: contentId) { previous, _ in TVSeriesPosterPlay.shared.cancel(previous) }
-            .onDisappear { TVSeriesPosterPlay.shared.cancel(contentId) }
+            // The same series can be on the page twice, so a card without focus
+            // going away says nothing about the one that was pressed.
+            .onChange(of: contentId) { previous, _ in
+                if isFocused { TVSeriesPosterPlay.shared.cancel(previous) }
+            }
+            .onDisappear {
+                if isFocused { TVSeriesPosterPlay.shared.cancel(contentId) }
+            }
     }
 }
 #endif
