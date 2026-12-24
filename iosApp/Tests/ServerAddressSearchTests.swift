@@ -268,11 +268,13 @@ final class ServerAddressSearchTests: XCTestCase {
         let stubborn = Task { for await _ in stuck {} }
         let https = Self.https, http = Self.http
         let session = session!, pauses = pauses!
+        let started = expectation(description: "The check that can't be cancelled started")
         let finished = expectation(description: "The search returned")
         let search = Task {
             let found = await ServerAddressSearch.first(of: [https, http], overlaps: true,
                                                         pause: { await pauses.pause($0) }) { address in
                 if address == http {
+                    started.fulfill()
                     // Ends after the test, so it mustn't use the session.
                     await stubborn.value
                     return address
@@ -285,6 +287,7 @@ final class ServerAddressSearchTests: XCTestCase {
         }
         await waitForRequests([https])
         await endPause(ServerAddressSearch.headStart)
+        await fulfillment(of: [started], timeout: 5)
         AddressStub.answer(https, .server)
         await fulfillment(of: [finished], timeout: 5)
         release.finish()
