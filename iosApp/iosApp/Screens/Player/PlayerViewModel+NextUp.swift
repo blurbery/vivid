@@ -837,7 +837,7 @@ extension PlayerViewModel {
     /// from its own saved place, not the clock of the episode before it.
     var canTryNextEpisodeAgain: Bool {
         showNextUpScreen && !isNextUpTransitioning && nextUpStartError != nil
-            && nextUpEpisode == nil && lastLoadRequest != nil
+            && nextUpEpisode == nil && lastLoadRequest != nil && loadScope == playbackQueue.scopeID
     }
 
     /// Leaves the current item for the one Next Up shows. `startOrigin` is

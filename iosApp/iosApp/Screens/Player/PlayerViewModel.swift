@@ -367,6 +367,9 @@ class PlayerViewModel {
     @ObservationIgnored var playbackQueueChanges: AnyCancellable?
     @ObservationIgnored var observingQueueAvailability = false
     var playbackQueueScope: UUID?
+    /// The server and profile the last load began under. Unlike
+    /// `playbackQueueScope`, a download has one too.
+    var loadScope: UUID?
     var queuedNextUpEntry: PlaybackQueueEntry?
     /// Keep a queued start's selection independent of later detail picks,
     /// including recovery and quality reloads after its reservation is gone.

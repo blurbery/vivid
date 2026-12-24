@@ -253,6 +253,7 @@ extension PlayerViewModel {
             allowsNearEndResume: allowNearEndResume
         )
         lastLoadRequest = kept
+        loadScope = playbackQueue.scopeID
         offlinePlaybackContext = nil
         // The download about to open is held from now, not once it's
         // prepared, so monitoring can't delete it in between. A load that
@@ -801,11 +802,13 @@ extension PlayerViewModel {
             // Drop the candidate episode so the panel shows its Finished state
             // with the start error, unless a shuffle offers the one after it.
             cancelNextUpFlow()
-            // Not after a server or profile change, which took Next Up away.
-            nextUpStartError = playbackQueueScope == nil || playbackQueueScope == playbackQueue.scopeID ? shown ?? message : nil
+            // Neither is offered after a server or profile change, which
+            // took Next Up away.
+            let offersMore = loadScope == playbackQueue.scopeID
+            nextUpStartError = offersMore ? shown ?? message : nil
             // A shuffle offers the episode after the one that failed, so one
             // unplayable episode doesn't end it. Autoplay stays off.
-            nextUpEpisode = shuffleSuccessor(of: lastLoadRequest?.contentId)
+            nextUpEpisode = offersMore ? shuffleSuccessor(of: lastLoadRequest?.contentId) : nil
             nextUpAutoplayCancelled = true
             isLoadingNextUpEpisode = false
             showNextUpScreen = true

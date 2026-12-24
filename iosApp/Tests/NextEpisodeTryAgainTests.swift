@@ -121,19 +121,7 @@ final class NextEpisodeTryAgainTests: XCTestCase {
     }
 
     func testADownloadIsTriedAgainAsTheSameDownload() async throws {
-        let model = try PlayerPolishFixture.make(in: self, position: 3_400, offline: true).model
-        model.hasStartedPlayback = true
-        model.offlineWatchedLookup = { _ in false }
-        model.offlineNextUpLookup = { _ in
-            DownloadRecord(
-                id: "download-2", contentId: "fixture-series", episodeId: PlayerPolishFixture.nextContentId,
-                mediaFileId: 1, format: "original", serverStatus: "ready", localStatus: .completed, fileSize: 100,
-                bytesDownloaded: 100, mediaFilename: "media.mp4", manifestFilename: "manifest.json", title: "Two",
-                type: "episode", seriesId: "fixture-series", seriesTitle: "Fixture series", seasonNumber: 1,
-                episodeNumber: 2, registeredAt: Date(timeIntervalSince1970: 0)
-            )
-        }
-        model.loadNextUpCandidate(for: try XCTUnwrap(model.currentWatchDetail))
+        let model = try offlinePlayer()
         await failNextEpisode(of: model)
         XCTAssertTrue(model.canTryNextEpisodeAgain)
 
@@ -160,23 +148,35 @@ final class NextEpisodeTryAgainTests: XCTestCase {
 
     func testAFailureAfterTheServerOrProfileChangedOffersNothing() async throws {
         let model = try player()
-        var profile = "p"
-        let queue = PlaybackQueue { .init(server: "s", profile: profile, account: nil) }
-        model.playbackQueue = queue
-        model.attachPlaybackQueue(to: PlayerPolishFixture.contentId, offline: false)
-        // The change lands while the next episode is still starting.
-        model.testRecorder?.prepareFreshPlayback = { _ in
-            profile = "other"
-            queue.sessionChanged()
-            throw ServerDown()
-        }
-        model.showNextUpNow()
-        model.playNextEpisode(startOrigin: .automatic)
-        await model.freshLoadTask?.value
+        await failNextEpisodeWhileTheProfileChanges(of: model)
+        assertNothingOffered(model)
+    }
 
-        XCTAssertTrue(model.showNextUpScreen, "The failure still ends at Next Up")
-        XCTAssertNil(model.nextUpStartError)
-        XCTAssertNil(pressed(model))
+    func testAShuffleOffersNothingAfterTheServerOrProfileChanged() async throws {
+        let model = try player()
+        model.shuffleQueue = EpisodeShuffleQueue(seriesId: "fixture-series", seriesTitle: nil, episodes: [
+            try episode(PlayerPolishFixture.contentId, 1), try episode(PlayerPolishFixture.nextContentId, 2),
+            try episode("fixture-episode-3", 3),
+        ])
+        await failNextEpisodeWhileTheProfileChanges(of: model)
+        assertNothingOffered(model)
+    }
+
+    func testADownloadOffersNothingAfterTheServerOrProfileChanged() async throws {
+        let during = try offlinePlayer()
+        await failNextEpisodeWhileTheProfileChanges(of: during, offline: true)
+        assertNothingOffered(during)
+
+        // Or once Try Again is already showing.
+        let after = try offlinePlayer()
+        var profile = "p"
+        after.playbackQueue = PlaybackQueue { .init(server: "s", profile: profile, account: nil) }
+        await failNextEpisode(of: after)
+        XCTAssertTrue(after.canTryNextEpisodeAgain)
+        profile = "other"
+        after.playbackQueue.sessionChanged()
+        XCTAssertFalse(after.canTryNextEpisodeAgain)
+        XCTAssertNil(pressed(after))
     }
 
     func testTheEndOfASeriesHasNothingToTryAgain() throws {
@@ -196,6 +196,48 @@ final class NextEpisodeTryAgainTests: XCTestCase {
         let model = try PlayerPolishFixture.make(in: self, position: 3_400).model
         model.hasStartedPlayback = true
         return model
+    }
+
+    /// A downloaded episode near its end, with another download after it.
+    private func offlinePlayer() throws -> PlayerViewModel {
+        let model = try PlayerPolishFixture.make(in: self, position: 3_400, offline: true).model
+        model.hasStartedPlayback = true
+        model.offlineWatchedLookup = { _ in false }
+        model.offlineNextUpLookup = { _ in
+            DownloadRecord(
+                id: "download-2", contentId: "fixture-series", episodeId: PlayerPolishFixture.nextContentId,
+                mediaFileId: 1, format: "original", serverStatus: "ready", localStatus: .completed, fileSize: 100,
+                bytesDownloaded: 100, mediaFilename: "media.mp4", manifestFilename: "manifest.json", title: "Two",
+                type: "episode", seriesId: "fixture-series", seriesTitle: "Fixture series", seasonNumber: 1,
+                episodeNumber: 2, registeredAt: Date(timeIntervalSince1970: 0)
+            )
+        }
+        model.loadNextUpCandidate(for: try XCTUnwrap(model.currentWatchDetail))
+        return model
+    }
+
+    /// The change lands while the next episode is still starting.
+    private func failNextEpisodeWhileTheProfileChanges(of model: PlayerViewModel, offline: Bool = false) async {
+        var profile = "p"
+        let queue = PlaybackQueue { .init(server: "s", profile: profile, account: nil) }
+        model.playbackQueue = queue
+        model.attachPlaybackQueue(to: PlayerPolishFixture.contentId, offline: offline)
+        model.testRecorder?.prepareFreshPlayback = { _ in
+            profile = "other"
+            queue.sessionChanged()
+            throw ServerDown()
+        }
+        model.showNextUpNow()
+        model.playNextEpisode(startOrigin: .automatic)
+        XCTAssertEqual(model.lastLoadRequest?.contentId, PlayerPolishFixture.nextContentId)
+        await model.freshLoadTask?.value
+    }
+
+    private func assertNothingOffered(_ model: PlayerViewModel, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(model.showNextUpScreen, "The failure still ends at Next Up", file: file, line: line)
+        XCTAssertNil(model.nextUpStartError, file: file, line: line)
+        XCTAssertNil(model.nextUpEpisode, file: file, line: line)
+        XCTAssertNil(pressed(model), file: file, line: line)
     }
 
     /// Next Up plays on by itself, and the start fails.
