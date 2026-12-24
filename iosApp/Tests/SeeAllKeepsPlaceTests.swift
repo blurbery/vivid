@@ -79,6 +79,21 @@ final class SeeAllKeepsPlaceTests: XCTestCase {
         XCTAssertEqual(server.starts, [0, 0, 0, 0, 0, 2])
     }
 
+    func testAChangeDuringAnEmptyFirstAnswerAsksAgain() async throws {
+        let server = Server()
+        let ids = server.ids
+        server.ids = []
+        let model = try makeModel(server, seeds: ["seed"])
+        server.whenAsked = { _ in
+            // Playback ends before the first answer, which predates it.
+            if server.starts.count == 1 { await model.refreshLoadedPages() } else { server.ids = ids }
+        }
+        await model.load()
+        XCTAssertEqual(server.starts, [0, 0])
+        XCTAssertEqual(model.items.map(\.id), ["a", "b"])
+        XCTAssertTrue(model.hasMore)
+    }
+
     func testAnotherChangeDuringAReloadStillCoversEveryPage() async throws {
         let server = Server()
         let model = try await loadedModel(server, pages: 3)

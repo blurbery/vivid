@@ -327,7 +327,8 @@ final class HomeRowPageModel {
         var committed = await read(replacing: replacing)
         if editedDuringFirstLoad {
             editedDuringFirstLoad = false
-            if offset > 0 {
+            // Any answer counts, an empty one too. A failed load has a retry.
+            if !showsSeed {
                 reloadThrough = offset
                 refreshPending = true
             }
