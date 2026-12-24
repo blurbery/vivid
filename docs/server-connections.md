@@ -133,13 +133,14 @@ Removing the app removes its sandbox, preferences, caches and downloads.
 Keychain can outlive an uninstall, so the next clean Vivid installation clears Vivid’s local Keychain audience before it restores anything from iCloud.
 It clears them only when it is sure the installation is new: the app's settings hold nothing of Vivid's, its settings file is missing or holds only the system's own entries, the App Group has no saved profiles or server, and a new marker reads back in the same launch.
 The marker says the clean-up is pending until it succeeds.
-If the Keychain refuses, launch stops at the existing saved-login alert.
+If the Keychain refuses, launch stops with "Saved login unavailable" and asks the person to close Vivid and open it again.
 The next launch after a refused or interrupted clean-up tries once more, unless a profile or server has been saved since, and then Vivid opens whatever the result and never tries again.
 An old login can then stay, but a new one is never cleared.
 On Apple TV this covers only the current user's Keychain: the device-wide Keychain, which other users share, is never cleared.
 A reinstall there keeps the device's random identifier and any server list an older version shared, which isn't shown without a saved profile that uses it.
 If the settings file holds Vivid's settings but they don't load, or the file can't be read, Vivid deletes nothing and writes no marker.
-Launch then stops at the existing saved-login alert and iCloud sync waits, so an empty list isn't saved over the real one; Retry can't reload those settings, so Vivid has to be closed and opened again.
+Launch then stops with "Couldn’t load your settings" and iCloud sync waits, so an empty list isn't saved over the real one.
+Only a new launch can load those settings, so neither alert offers Retry: each asks the person to close Vivid and open it again, and OK shows it again.
 An ordinary app update keeps the existing Keychain data.
 This cleanup is limited to Vivid’s storage identity.
 

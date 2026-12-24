@@ -468,14 +468,18 @@ enum FreshInstallLocalData {
         "serverUrl", "activeServerId", "profileId", "vivid.accounts.v1", "vivid.didCompleteProviderSetup",
     ]
 
-    /// Thrown to stop launch while the saved settings can't be read.
-    struct SettingsUnreadable: Error {}
+    /// Why launch has to stop. Opening Vivid again is the way on from both.
+    enum LaunchStop: Error {
+        /// Vivid's settings are on disk but don't load, or a new marker
+        /// doesn't read back. Nothing was cleared.
+        case settingsUnreadable
+        /// A new install couldn't clear an earlier one's Keychain items.
+        case oldLoginsNotCleared
+    }
 
-    /// False when Vivid's settings are on disk but don't load, a new marker
-    /// doesn't read back, or a new install couldn't clear old Keychain items.
-    /// Worked out once: everything that loaded its settings at launch holds
+    /// Nil when launch can go on. Worked out once: everything that loaded its settings at launch holds
     /// empty ones by then, so only opening Vivid again puts it right.
-    static let settingsAreReadable: Bool = {
+    private static let launchStop: LaunchStop? = {
         let library = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
         let file = "Preferences/\(Bundle.main.bundleIdentifier ?? "").plist"
         return prepare(defaults: .standard, appGroup: SharedStorage.suite, settingsFile: library.appendingPathComponent(file)) {
@@ -485,26 +489,28 @@ enum FreshInstallLocalData {
         }
     }()
 
+    static var settingsAreReadable: Bool { launchStop == nil }
+
     /// Call before anything reads a credential.
-    static func prepare() { _ = settingsAreReadable }
+    static func prepare() { _ = launchStop }
 
     static func requireReadableSettings() throws {
-        guard settingsAreReadable else { throw SettingsUnreadable() }
+        if let launchStop { throw launchStop }
     }
 
     /// Clears the Keychain only for an install that is certainly new. Settings
     /// that read as empty are not proof, because the system can fail to load
     /// them, so the file itself is checked too. When in doubt nothing is
     /// deleted, and no marker is written over settings that couldn't be read.
-    static func prepare(defaults: UserDefaults, appGroup: UserDefaults, settingsFile: URL, clearKeychain: () -> Bool) -> Bool {
+    static func prepare(defaults: UserDefaults, appGroup: UserDefaults, settingsFile: URL, clearKeychain: () -> Bool) -> LaunchStop? {
         let saved = defaults.string(forKey: installationMarkerKey)
-        guard saved == nil || saved == clearingPending else { return true }
+        guard saved == nil || saved == clearingPending else { return nil }
         let isRetry = saved == clearingPending
         var isNewInstall = isRetry
         if !isRetry, !holdsVividSettings(defaults.dictionaryRepresentation()) {
             guard fileHoldsNoVividSettings(settingsFile) else {
                 storageLog.error("The saved settings can't be read, so nothing is cleared")
-                return false
+                return .settingsUnreadable
             }
             isNewInstall = true
         }
@@ -521,14 +527,14 @@ enum FreshInstallLocalData {
         // Only this process's view: it doesn't show that the marker is on disk.
         guard defaults.string(forKey: installationMarkerKey) == marker else {
             storageLog.error("The new marker doesn't read back, so nothing is cleared")
-            return false
+            return .settingsUnreadable
         }
-        guard isNewInstall else { return true }
+        guard isNewInstall else { return nil }
         let cleared = clearKeychain()
-        if isRetry { return true }
+        if isRetry { return nil }
         // When it failed launch stops, so no one signs in before the retry.
         if cleared { defaults.set(UUID().uuidString, forKey: installationMarkerKey) }
-        return cleared
+        return cleared ? nil : .oldLoginsNotCleared
     }
 
     private static func holdsVividSettings(_ settings: [String: Any]) -> Bool {

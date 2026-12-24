@@ -17,6 +17,7 @@ final class FreshInstallTests: XCTestCase {
     private var file: URL!
     private var clears = 0
     private var clearSucceeds = true
+    private var stop: FreshInstallLocalData.LaunchStop?
     /// The settings as a launch cut off during the last clear leaves them.
     private var valuesDuringClear: [String: Any] = [:]
 
@@ -54,6 +55,7 @@ final class FreshInstallTests: XCTestCase {
             clears = 0
             clearSucceeds = false
             XCTAssertFalse(prepare(), "Launch must not go on with an earlier install's logins")
+            XCTAssertEqual(stop, .oldLoginsNotCleared)
             defaults.values["vivid.somethingNew"] = "saved"
 
             clearSucceeds = secondTrySucceeds
@@ -105,6 +107,7 @@ final class FreshInstallTests: XCTestCase {
         for saved in [[marker: "saved", "vivid.accounts.v1": Data()], ["serverUrl": "https://server.example"]] as [[String: Any]] {
             try save(saved)
             XCTAssertFalse(prepare())
+            XCTAssertEqual(stop, .settingsUnreadable)
             XCTAssertEqual(clears, 0)
             XCTAssertTrue(defaults.values.isEmpty, "Nothing may be written over settings that couldn't be read")
         }
@@ -168,12 +171,14 @@ final class FreshInstallTests: XCTestCase {
 
     // MARK: Helpers
 
+    /// Whether launch can go on. `stop` says why not.
     private func prepare() -> Bool {
-        FreshInstallLocalData.prepare(defaults: defaults, appGroup: appGroup, settingsFile: file) {
+        stop = FreshInstallLocalData.prepare(defaults: defaults, appGroup: appGroup, settingsFile: file) {
             clears += 1
             valuesDuringClear = defaults.values
             return clearSucceeds
         }
+        return stop == nil
     }
 
     private func save(_ settings: [String: Any]) throws {

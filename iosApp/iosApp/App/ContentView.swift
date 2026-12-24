@@ -161,7 +161,22 @@ struct ContentView: View {
             } message: {
                 Text("Vivid couldn’t read your saved login from Keychain. Your saved account has not been removed. Try again.")
             }
+            .alert(launchStopTitle, isPresented: $model.showsLaunchStop) {
+                // The check runs and stops again, so the alert comes back
+                // rather than leaving an empty screen.
+                Button("OK", role: .cancel) { model.retryStartup() }
+            } message: {
+                if model.launchStop == .oldLoginsNotCleared {
+                    Text("Close Vivid and open it again.")
+                } else {
+                    Text("Close Vivid and open it again. Your logins are safe.")
+                }
+            }
             .id(ServerRegistry.shared.activeServerId)
+    }
+
+    private var launchStopTitle: LocalizedStringKey {
+        model.launchStop == .oldLoginsNotCleared ? "Saved login unavailable" : "Couldn’t load your settings"
     }
 
     // MARK: Launch
