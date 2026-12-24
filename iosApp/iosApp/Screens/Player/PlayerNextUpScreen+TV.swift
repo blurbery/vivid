@@ -140,17 +140,17 @@ extension PlayerNextUpScreen {
         // The spacing leaves room for the primary pill's focus growth and
         // outline so the countdown never runs into it.
         HStack(alignment: .center, spacing: 24) {
-            if hasNextEpisode {
+            if hasPlayButton {
                 // The detail pages' glass Play pill, kept wide. Its bright
                 // rim shows focus.
                 TVDetailExpandingButton(
-                    systemImage: "play.fill",
+                    systemImage: playIcon,
                     isExpanded: true,
                     isFocused: focus == .playNow,
                     isPressed: playNowPressed,
                     isEnabled: !player.isNextUpTransitioning
                 ) {
-                    Text("Play Now")
+                    Text(playTitle)
                 } control: {
                     Button {
                         player.playNextEpisodeNow()
@@ -162,7 +162,7 @@ extension PlayerNextUpScreen {
                     .disabled(player.isNextUpTransitioning)
                     .focused($focus, equals: .playNow)
                     .prefersDefaultFocus(true, in: defaultFocusNamespace)
-                    .accessibilityLabel("Play Now")
+                    .accessibilityLabel(playTitle)
                 }
             }
             countdown
@@ -180,7 +180,7 @@ extension PlayerNextUpScreen {
                 .buttonStyle(TVDetailInvisibleControlStyle { closePressed = $0 })
                 .focusEffectDisabled()
                 .focused($focus, equals: .close)
-                .prefersDefaultFocus(!hasNextEpisode && videoEnded, in: defaultFocusNamespace)
+                .prefersDefaultFocus(!hasPlayButton && videoEnded, in: defaultFocusNamespace)
                 .accessibilityLabel("Close Player")
             }
         }
@@ -198,16 +198,16 @@ extension PlayerNextUpScreen {
         }
     }
 
-    /// Play Now when there's a next episode, else the mini player while the
-    /// video is still going, else Close.
+    /// Play Now when there's a next episode, or Try Again in its place, else
+    /// the mini player while the video is still going, else Close.
     private var preferredFocus: Focus {
-        if hasNextEpisode { return .playNow }
+        if hasPlayButton { return .playNow }
         return videoEnded ? .close : .preview
     }
 
     /// Where focus lands in the action row when it arrives from elsewhere.
     var actionFocus: Focus {
-        hasNextEpisode ? .playNow : .close
+        hasPlayButton ? .playNow : .close
     }
 
     /// Moves focus to the preferred action the first time there's something

@@ -69,6 +69,10 @@ After the end the count runs whether or not anything is playing.
 The fixed timer during credits or after the end stops even if a call begins and ends between ticks.
 Ending the hold or finding the next episode late cannot restart the postroll timer.
 The viewer can turn autoplay back on after the hold, choose Play Now or return with Keep Watching.
+When the next episode can't be started, Next Up says so and shows Try Again in Play Now's place, and Play/Pause on the Siri Remote does the same.
+Try Again starts that episode as the viewer's own pick, from the episode's own saved place, and with no countdown before it.
+If it fails again, the player shows Unable to Play with Retry, as for any title the viewer picked.
+A shuffle offers the episode after the failed one with Play Now instead, unless it was the last, and a queued title that fails goes to Retry with its place in the queue kept.
 Vivid prepares the next streamed episode in advance for normal series playback and Shuffle.
 Queued titles wait until Play Now or the end of the countdown so each can use its own edition and track choices.
 Vivid opens no stream and reports nothing as playing until the episode starts.
@@ -80,7 +84,7 @@ A gap goes straight on to the next downloaded episode (S01E01 then S01E03 when S
 A download whose video or manifest is missing is passed over for the one after it, and another download of the episode playing (from another library, say) never comes next.
 On the last downloaded episode there is no Next Up prompt, and the end shows "No next episode is available."
 Next Up looks again as it opens and again before Play Now, so a next download deleted mid-playback (from Downloads in Picture in Picture, or by series monitoring) is never started.
-A file that is there but can't be opened shows "Couldn't start the next episode", as a failed streamed autoplay does.
+A file that is there but can't be opened shows "Couldn't start the next episode" with Try Again, as a failed streamed autoplay does.
 The episode left saves its position, and its watched state once it has reached the completion point, to the offline queue that the next download sync sends.
 The next episode resumes from its own saved offline position (or starts from the beginning when it was already watched on this device, rather than in its credits), starts with the audio the usual rule picks from its own tracks, carries this viewing's audio language and subtitle choice as streaming does, and uses the intro, credits and recap markers saved with it.
 Offline Next Up has no backdrop, logo or On Deck, because those come from the server: the name shows as text over black.

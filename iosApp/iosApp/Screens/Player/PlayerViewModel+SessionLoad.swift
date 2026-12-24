@@ -769,9 +769,9 @@ extension PlayerViewModel {
 
     /// Shows a failed load according to what started it. A viewer's own pick
     /// gets the full-screen Retry. Autoplay goes back to the Next Up postroll
-    /// with `nextUpStartError`, so the viewer can choose something else or go
-    /// back. A failed recovery ends at Retry too: its load has already
-    /// disposed the old engine, so there's nothing left to play.
+    /// with `nextUpStartError`, so the viewer can try again or go back. A
+    /// failed recovery ends at Retry too: its load has already disposed the
+    /// old engine, so there's nothing left to play.
     private func handleBeginFreshLoadFailure(error: Error, origin: LoadOrigin) {
         isNextUpTransitioning = false
         let (message, shown) = PlaybackFailureText.describe(error)

@@ -55,6 +55,7 @@ In the queue sheet and the player’s Info panel, each title owns one menu with 
 The remote moves focus between titles, and selecting a command changes the order.
 
 Next Up has four focus targets: Play Now, the round X, the auto-play toggle and the mini player.
+When the next episode failed to start, Try Again takes Play Now's place as the same target, so it has focus when the screen appears; there is no auto-play toggle below it then.
 The mini player sits above and to the right of the actions, outside the focus engine's straight-line search, so the action row sends Up to it and it sends Down or Left back to the row.
 With a next episode, the row also sends Down to the auto-play toggle and the toggle sends Up back to the row.
 Those are the only moves the screen intercepts.

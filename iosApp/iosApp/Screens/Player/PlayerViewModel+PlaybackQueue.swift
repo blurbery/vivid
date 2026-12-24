@@ -100,6 +100,8 @@ extension PlayerViewModel {
             cancelNextUpAutoPlay()
             cancelNextUpFlow()
             nextUpEpisode = nil
+            // Nor can a failed one be tried again on another server or profile.
+            nextUpStartError = nil
             queuedNextUpEntry = nil
             if pendingQueueEntry != nil || failedQueueEntry != nil { cleanup() }
             return

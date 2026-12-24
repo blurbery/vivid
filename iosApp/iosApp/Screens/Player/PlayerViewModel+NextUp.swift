@@ -821,9 +821,23 @@ extension PlayerViewModel {
 
     /// The viewer's Play Now (the Next Up button, or Play/Pause on the Siri
     /// Remote while Next Up shows). An explicit action, stamped here as it
-    /// happens, so it plays on through a playback hold and ends it.
+    /// happens, so it plays on through a playback hold and ends it. After a
+    /// failed start, with nothing else to offer, it is Try Again.
     func playNextEpisodeNow() {
+        if canTryNextEpisodeAgain {
+            retry()
+            return
+        }
         playNextEpisode(startOrigin: .viewer(VividPlaybackHold.shared.viewerStamp()))
+    }
+
+    /// The next episode failed to start and Next Up has no other to offer (a
+    /// shuffle offers the one after it). That episode is already the last
+    /// load, and never played, so `retry()` repeats it as it was asked for:
+    /// from its own saved place, not the clock of the episode before it.
+    var canTryNextEpisodeAgain: Bool {
+        showNextUpScreen && !isNextUpTransitioning && nextUpStartError != nil
+            && nextUpEpisode == nil && lastLoadRequest != nil
     }
 
     /// Leaves the current item for the one Next Up shows. `startOrigin` is

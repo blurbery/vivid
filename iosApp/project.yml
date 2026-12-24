@@ -275,6 +275,7 @@ targets:
       - path: Tests/StreamRecoveryOptionsTests.swift
       # Where Retry resumes, and what a failed load or recovery shows.
       - path: Tests/PlaybackRetryTests.swift
+      - path: Tests/NextEpisodeTryAgainTests.swift
       # The sleep timer and the speed and delay wording are shared with
       # iPhone and iPad; the fixture builds their player view model.
       - path: Tests/PlayerPolishFixture.swift

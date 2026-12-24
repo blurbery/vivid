@@ -9,9 +9,9 @@ extension PlayerViewModel {
     /// Starts the last load again after an error, as a fresh session. That
     /// also copes with a server session that has been cleaned up meanwhile.
     ///
-    /// Only the failure panel's Retry button calls this, so it's the
-    /// viewer's own start, stamped here: it plays through a hold on playback
-    /// and ends it, as their Play does.
+    /// Only the failure panel's Retry button and Next Up's Try Again call
+    /// this, so it's the viewer's own start, stamped here: it plays through a
+    /// hold on playback and ends it, as their Play does.
     func retry() {
         guard let last = lastLoadRequest else { return }
         let retryingQueueStart = failedQueueEntry?.contentId == last.contentId
