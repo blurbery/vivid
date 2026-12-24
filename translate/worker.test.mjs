@@ -22,7 +22,7 @@ function setup({crowdin = {}, extra = {}} = {}) {
     if (hostname === 'github.com') return Response.json({access_token: 'gho_token'});
     if (hostname === 'api.github.com') return Response.json({login: 'someone', avatar_url: 'https://avatars.githubusercontent.com/u/1?v=4'});
     const path = pathname.split('/').at(-1);
-    if (options.method === 'POST' && crowdin[path]) { const status = crowdin[path](sent); if (status) return new Response('{}', {status}); }
+    if (options.method === 'POST' && crowdin[path]) { const status = crowdin[path](sent); if (status) return status instanceof Response ? status : new Response('{}', {status}); }
     if (path === 'user') return Response.json({data: {id: 5}});
     if (path === 'files') return list([{id: 9, path: '/App.xcstrings'}]);
     if (path === 'strings') return list(['a', 'b', 'c|==|plural'].map((identifier, index) => ({id: index + 100, fileId: 9, identifier})));
@@ -137,6 +137,15 @@ test('a failure part way keeps what was saved', async () => {
   const response = await post('/api/suggestions', {language: 'nl', items: [fix.items[0], {id: 'b', type: 'issue', reason: 'meaning'}]}, (await signIn()).cookie);
   assert.equal(response.status, 207);
   assert.deepEqual(await response.json(), {saved: [{id: 'a'}], error: 'crowdin'});
+});
+
+test('only a duplicate suggestion counts as saved', async () => {
+  for (const [message, status] of [['Duplicate translation. Please vote or approve the original.', 201], ['Translation has QA issues', 400]]) {
+    const {post, signIn} = setup({crowdin: {translations: () => Response.json({errors: [{error: {key: 'translation', errors: [{code: 'validationError', message}]}}]}, {status: 400})}});
+    const response = await post('/api/suggestions', fix, (await signIn()).cookie);
+    assert.equal(response.status, status, message);
+    if (status === 400) assert.deepEqual(await response.json(), {error: 'refused', id: 'a'});
+  }
 });
 
 test('Crowdin’s refusals are passed on', async () => {

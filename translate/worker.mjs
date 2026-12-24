@@ -245,9 +245,11 @@ export function createSite(fetcher = (...input) => fetch(...input), store = () =
       const pluralCategoryName = item.form ?? (isObject(item.source.en) ? 'other' : undefined);
       if (item.type === 'wording') {
         const response = await send('/translations', {stringId, languageId, text: item.suggestion, ...(pluralCategoryName ? {pluralCategoryName} : {})});
-        // 400 is Crowdin's answer when someone already suggested the same
-        // words. The report below still records this person's vote for it.
-        if (!response.ok && response.status !== 400) throw new Refused(502, 'crowdin');
+        // Someone already suggested the same words. The report below still
+        // records that this person wants them too.
+        const duplicate = response.status === 400 && /"Duplicate translation\b/.test(await response.text());
+        if (response.status === 400 && !duplicate) throw new Refused(400, 'refused', {id: item.id});
+        if (!response.ok && !duplicate) throw new Refused(502, 'crowdin');
       }
       // An issue, so it stays open in Crowdin until someone resolves it.
       const response = await send('/comments', {stringId, targetLanguageId: languageId, text: report(session, item), type: 'issue', issueType: 'translation_mistake'});

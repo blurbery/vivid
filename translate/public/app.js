@@ -694,12 +694,13 @@ function sendError(data = {}) {
   const text = {
     changed: `${name} has changed in Vivid since you wrote this. Remove it and send the rest.`,
     suggestion: `${name} can’t be used as it is. ${data.problem ? problemText(data.problem, englishOf(state.byId.get(data.id), 'other')) : 'Edit it and send again.'}`,
+    refused: `${name} was turned down by our translation service. Edit it, or remove it and send the rest.`,
     same: `${name} is the same as what Vivid already says. Remove it and send the rest.`,
     reason: `${name} needs a reason. Edit it and send again.`,
     note: `${name} needs a note that says what’s wrong, in under 500 characters.`,
     repeated: `${name} is in your list twice. Remove one and send again.`,
   }[data.error] ?? errorText[data.error] ?? fallbackError;
-  return {text, id: data.id, removable: ['changed', 'same', 'repeated'].includes(data.error)};
+  return {text, id: data.id, removable: ['changed', 'same', 'refused', 'repeated'].includes(data.error)};
 }
 // What's open and half-typed, so a trip to GitHub and back loses nothing.
 const stash = what => ({what, editor: state.open ? {...state.open, drafts: [...state.drafts]} : null});
@@ -716,7 +717,12 @@ function openReview(message) {
 }
 async function sendAll() {
   const total = state.fixes.size;
-  const code = state.language.code;
+  const {code} = state.language;
+  const sent = state.fixes;
+  // Back can lead to another language, or to this one loaded afresh, while
+  // an answer is on its way. What was saved is still cleared from this
+  // language, and nothing else is sent.
+  const isHere = () => state.language?.code === code && state.fixes === sent;
   const status = $('review').querySelector('.dialog-status');
   const bar = e('progress', {max: total, value: 0, 'aria-label': 'Sending'});
   for (const control of $('review').querySelectorAll('button, textarea')) control.disabled = true;
@@ -731,14 +737,24 @@ async function sendAll() {
     const result = await post('/api/suggestions', {language: code,
       items: batch.map(fix => ({id: fix.id, form: fix.form, type: fix.type, ...(fix.type === 'wording' ? {suggestion: fix.suggestion} : {reason: fix.reason}), ...(fix.note ? {note: fix.note} : {})}))});
     const kept = result.status === 201 || result.status === 207 ? (Array.isArray(result.data.saved) ? result.data.saved : []) : [];
+    const slots = new Set(kept.map(item => slotOf(item.id, item.form ?? undefined)));
+    if (state.language?.code !== code) {
+      const stored = saved.read(`fixes:${code}`, {});
+      const items = (Array.isArray(stored.items) ? stored.items : []).filter(item => !slots.has(slotOf(item.id, item.form)));
+      if (items.length || stored.note) saved.write(`fixes:${code}`, {...stored, items});
+      else saved.remove(`fixes:${code}`);
+      break;
+    }
     const before = new Map(state.fixes);
-    for (const item of kept) if (state.fixes.delete(slotOf(item.id, item.form ?? undefined))) done++;
+    for (const slot of slots) if (state.fixes.delete(slot)) done++;
     if (kept.length) { state.undo = null; saveFixes(); repaintAll(before); renderTray(); }
+    if (!isHere()) break;
     status.firstChild.textContent = sending.progress(done, total);
     bar.value = done;
     if (result.status !== 201 || !kept.length) { failure = result; break; }
   }
   state.sendingNow = false;
+  if (!isHere()) return;
   if (done) loadRaised();
   if (!failure) return renderReview(null, {count: done});
   if (failure.status === 401) { state.user = null; renderAccount(); }
