@@ -113,7 +113,7 @@ struct DownloadRecord: Codable, Identifiable, Hashable, Sendable {
     var container: String? = nil
     var stableIdentity: OfflineManifest.StableIdentity? = nil
     /// The edition the saved manifest names, as `PlaybackEditions` groups it,
-    /// else the one the film's page listed when the download was asked for:
+    /// else the one the title's page listed when the download was asked for:
     /// Silo's manifests name none. Nil when neither did.
     var edition: String? = nil
     /// The name of the film's cut, such as "Extended", as its page listed it
@@ -145,8 +145,10 @@ struct DownloadRecord: Codable, Identifiable, Hashable, Sendable {
     /// known from its row. A page that lists no files says nothing new.
     mutating func nameEdition(from versions: [FileVersion]) {
         guard !versions.isEmpty else { return }
-        editionName = PlaybackEditions.name(ofFile: mediaFileId, in: versions)
-        if editionName != nil { edition = PlaybackEditions.edition(owning: mediaFileId, in: versions)?.id }
+        let name = PlaybackEditions.name(ofFile: mediaFileId, in: versions)
+        if name != nil { edition = PlaybackEditions.edition(owning: mediaFileId, in: versions)?.id }
+        // Downloads names only a film's cut.
+        editionName = type == "episode" ? nil : name
     }
 
     /// A film's year, then its cut when it has more than one.

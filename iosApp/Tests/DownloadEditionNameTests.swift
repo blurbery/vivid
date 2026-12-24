@@ -55,6 +55,16 @@ final class DownloadEditionNameTests: XCTestCase {
         XCTAssertEqual(undated.filmDetail, "Extended")
     }
 
+    /// The player needs an episode's cut. Its rows read as before.
+    func testAnEpisodeKeepsItsCutWithoutNamingIt() throws {
+        var episode = record(file: 50, subtitle: "S1 · E1")
+        episode.type = "episode"
+        episode.nameEdition(from: try versions())
+        XCTAssertEqual(episode.edition, "extended")
+        XCTAssertNil(episode.editionName)
+        XCTAssertEqual(episode.filmDetail, "S1 · E1")
+    }
+
     func testAFilmWithOneCutReadsAsBefore() throws {
         for json in [
             #"[{"fileId":50}]"#,

@@ -1291,6 +1291,11 @@ class PlayerViewModel {
         DeviceHandoff.shared.closed(self)
         recordCurrentPlaybackMutation(markedCompleted: completedPlaybackContentId != nil, pendingSender: pendingSender)
         #if os(tvOS)
+        // The page shows this position before the server has it. Without its
+        // cut, a page still naming the last file would take it for that one's.
+        if progressIsEligible, let editionPlay, let position = playedPositions[editionPlay.contentId] {
+            editionMemory.notePlace(position, for: editionPlay)
+        }
         ItemDetailCache.shared.playbackDidClose(
             positions: playedPositions.filter { completedContentIdsNeedingDetailAdvance[$0.key] == nil })
         #endif
