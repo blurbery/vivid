@@ -1302,6 +1302,7 @@ Watchlists sync movie and series additions and removals in both directions using
 The first sync combines the lists, except titles removed from Vivid's watchlist on Emby or Jellyfin, which are left alone; later removals win over conflicting additions.
 Only titles available on the active server and profile are imported, with exact TMDb or IMDb matching.
 Search narrows candidates by title, so different server titles can leave an item unmatched.
+A search with more than 100 results is skipped: Vivid stops reading its pages once it has more than that, and waits an hour before searching for that title again, unless Sync now asks.
 Progress also shows individual candidate checks.
 For Emby and Jellyfin, this syncs Vivid’s account-scoped watchlist, not the server’s favourites.
 That watchlist also syncs between the person's devices through iCloud, so each watchlist pass first takes in other devices' changes (see [Emby and Jellyfin watchlists](#emby-and-jellyfin-watchlists)).
@@ -1371,6 +1372,7 @@ Entries Simkl files as another kind of title are reported.
 Watchlists sync with Simkl's Plan to Watch.
 Server titles are matched to Simkl IDs through the library by exact ID, or through Simkl's `/redirect` lookup for titles it lists under other IDs (at most 40 a check, and none after one fails; a title Simkl can't find is looked up again weekly, and a failed or deferred lookup on the next check, while a 429 or 412 answer pauses the whole check: a 429 there waits 5 minutes, since lookups don't use the daily allowance).
 Simkl titles reach the server watchlist only after a title search with an exact ID match (20 a check, unmatched ones retried daily).
+A search with more than 100 results counts as unmatched, and Vivid stops reading its pages once it has more than that; watchlists are always read to the end.
 Additions go through `POST /sync/add-to-list`, and only for titles Simkl doesn't have at all, so a title Simkl tracks as Watching, Completed, On Hold or Dropped is never moved.
 Removals go through `POST /sync/history/remove` by Simkl ID alone, and only for a Plan to Watch title with no watched episodes and no last-watched date in a library read from the same check, because that endpoint also deletes history.
 Simkl moving a title out of Plan to Watch after it's watched leaves it on the server watchlist; only a deletion from the Simkl library or a move to Dropped removes it there.
@@ -1423,6 +1425,7 @@ As with Simkl, a late answer ends the check, including a 404 or seasons that can
 A watchlist pass that stops part-way runs again on the next check, as with Simkl.
 Watchlists sync with Trakt's watchlist through `POST /sync/watchlist` and `POST /sync/watchlist/remove`, sending only IDs.
 Server titles are matched to Trakt watchlist entries by exact TMDb, IMDb or TVDB ID and then remembered by Trakt ID; Trakt titles reach the server watchlist only after a title search with an exact ID match (20 a check, unmatched ones retried daily).
+As with Simkl, Vivid stops reading a search once it has more than 100 results and counts it as unmatched.
 Taking a title off Trakt's watchlist never touches history, so a removal in Vivid always goes to Trakt.
 Trakt takes a title off its watchlist itself once it's watched, so a removal on Trakt only reaches the server watchlist while the server shows the title unwatched and not in progress.
 A series stays on the watchlist if Vivid has sent any episode to Trakt or a season shows an episode watched or in progress.
@@ -1454,6 +1457,7 @@ Live Simkl accounts haven't been tested: a code was requested with Vivid's clien
 Trakt is covered by focused unit tests (`TraktClientTests`) of the availability guard, the device-code and token answers, token refresh and rotation, per-scope Keychain storage, request bodies, response confirmation, error mapping and the watchlist rules.
 `scripts/ci/check-trakt-sync.sh` runs the real client and sync store against a simulated Trakt and media server, but only for wrong and genuine watchlist drops, with and without the cache, and for watches finished after a sign-in ends: signing in again to the same or another account, Disconnect, a lost reply and a Silo server taking over.
 It makes the same profile switch checks as the Simkl one, with a series' seasons in place of the ID lookup.
+The MDBList, Simkl and Trakt simulations also search for titles with 100, 101 and 1,050 results, and check that the last stops after two pages, that the exact match among 100 is still found and that a watchlist of 150 is read to its end.
 On 17 December 2026 ([PR #450](https://github.com/blurbery/vivid/pull/450), revision 03159af) a live sign-in with a secretless Development Trakt app connected and synced on an iPhone 18 Pro simulator (iOS 27.2), and a test script confirmed that Trakt accepts the device-code sign-in, a token refresh and a revoke without a client secret.
 A Production Trakt app, Apple TV and physical devices haven't been tested live.
 The following record dates from [PR #8](https://github.com/blurbery/vivid/pull/8) (merged 11 September 2026), which added MDBList and OpenSubtitles: the owner reported testing the preceding plugin build on iPhone and Apple TV, and that PR's follow-up fixes passed targeted checks, signed device builds and remote iOS tests/tvOS build checks; those follow-up builds were not installed.

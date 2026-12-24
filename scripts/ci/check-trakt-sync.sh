@@ -258,6 +258,11 @@ extension TraktSyncStore: TrackerStore {}
         await profiles.during("a series' seasons are read", waiting: ["t-1"],
                               baseline: ["s-1": try JSONSerialization.jsonObject(with: JSONEncoder().encode(series))],
                               watchlist: ["s-1", "t-1"], isHeld: { server.isHoldingItem }, release: { server.heldSeasons = nil })
+
+        profiles.connect(scope)
+        profiles.clearCache()
+        await SearchLimitCheck(checkpointKey: checkpointKey, open: { TraktSyncStore(client: client) },
+                               list: { series in fake.set([5, 6, 7] + Array(series)) }).run()
     }
 
     static func run() async throws {

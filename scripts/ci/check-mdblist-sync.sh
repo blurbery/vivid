@@ -90,15 +90,25 @@ struct BrowseItem: Codable { var contentId: String }
 struct CatalogResponse: Codable { var items: [BrowseItem] = []; var hasMore: Bool? = false; var total: Int? = 0; var snapshot: String? }
 @MainActor final class HTTPClient {
     static let shared = HTTPClient()
+    /// How many titles a search finds, as "c-1", "c-2" and so on (TMDb 5001, 5002).
+    var crowds: [String: Int] = [:]
+    /// How many pages of the watchlist and of each title search were read.
+    var pagesRead: [String: Int] = [:]
     var paths: [String] = []; var played = true
     /// The server watchlist: "w-7" is "Title 7", a movie up to 10 and a series after.
     var watchlist = Set<String>()
     struct Response { let data: Data }
     func requestData(method: String, path: String, query: [String:String] = [:], requestIdentity: HTTPRequestIdentity) async throws -> Response {
         paths.append(path)
-        if path == "/api/v1/watchlist" {
-            return Response(data: try JSONEncoder().encode(CatalogResponse(items: watchlist.sorted().map { BrowseItem(contentId: $0) })))
+        func page(_ ids: [String]) throws -> Response {
+            pagesRead[query["q"] ?? path, default: 0] += 1
+            let offset = Int(query["offset"] ?? "") ?? 0
+            let part = ids.dropFirst(offset).prefix(Int(query["limit"] ?? "") ?? ids.count)
+            return Response(data: try JSONEncoder().encode(CatalogResponse(items: part.map { BrowseItem(contentId: $0) },
+                                                                           hasMore: offset + part.count < ids.count, total: ids.count)))
         }
+        if path == "/api/v1/watchlist" { return try page(watchlist.sorted()) }
+        if path == "/api/v1/catalog", let results = crowds[query["q"] ?? ""] { return try page((1...results).map { "c-\($0)" }) }
         if path == "/api/v1/catalog" {
             let id = (query["q"] ?? "").replacingOccurrences(of: "Title ", with: "w-")
             return Response(data: try JSONEncoder().encode(CatalogResponse(items: [BrowseItem(contentId: id)])))
@@ -116,6 +126,7 @@ struct CatalogResponse: Codable { var items: [BrowseItem] = []; var hasMore: Boo
             detail.title = "Title \(number)"; detail.tmdbId = String(1000 + number)
             if number > 10 { detail.type = "series" }
         }
+        if let number = path.components(separatedBy: "/c-").last.flatMap(Int.init) { detail.tmdbId = String(5000 + number) }
         return Response(data: try JSONEncoder().encode(detail))
     }
 }
@@ -257,6 +268,38 @@ enum CacheKey { static let watchlist = "watchlist" }
                                                     from: UserDefaults.standard.data(forKey: watchlistKey)!)
             precondition(baseline.count == 40 && baseline.values.allSatisfy { $0.local && $0.remote })
         }
+        // A title search stops once it has more results than the hundred a
+        // match can be chosen from. One with a hundred is still searched in
+        // full, and so is a watchlist of any length.
+        func crowded(_ title: String, _ results: Int) -> MDBListWatchlistItem {
+            HTTPClient.shared.crowds[title] = results
+            return MDBListWatchlistItem(type: "movie", title: title, tmdb: String(5000 + results), imdb: nil)!
+        }
+        let long = Set((1...150).map { "w-\($0)" })
+        UserDefaults.standard.set(try JSONEncoder().encode(MDBListSyncStore.Checkpoint(userID: 1)), forKey: checkpointKey)
+        UserDefaults.standard.removeObject(forKey: watchlistKey)
+        HTTPClient.shared.watchlist = long
+        MDBListClient.remote = titles(Array(1...150)) + [crowded("Hundred", 100), crowded("Hundred and one", 101), crowded("Crowd", 1050)]
+        HTTPClient.shared.pagesRead = [:]
+        await pass()
+        func pages(_ title: String) -> Int { HTTPClient.shared.pagesRead[title] ?? 0 }
+        precondition(pages("Crowd") == 2, "1,050 results are given up after 2 pages, not 11: \(pages("Crowd"))")
+        precondition(pages("Hundred and one") == 2 && pages("Hundred") == 1)
+        precondition(HTTPClient.shared.watchlist == long.union(["c-100"]), "The one with a hundred is still matched, and only that one")
+        let whole = try JSONDecoder().decode([String: MDBListSyncStore.WatchlistEntry].self, from: UserDefaults.standard.data(forKey: watchlistKey)!)
+        precondition(Set(whole.keys) == long.union(["c-100"]) && pages("/api/v1/watchlist") == 4, "A watchlist of 150 is read to its end")
+        // Once a check has nothing left to add, the next one has other changes
+        // to make but waits an hour before searching for the same titles
+        // again. Sync now doesn't wait.
+        await MDBListSyncStore().sync()
+        let settled = pages("Crowd")
+        HTTPClient.shared.watchlist.remove("w-150")
+        await MDBListSyncStore().sync()
+        precondition(!MDBListClient.remote.contains { $0.title == "Title 150" }, "The change goes through")
+        precondition(pages("Crowd") == settled && pages("Hundred and one") == settled, "Skipped titles aren't searched for again straight away")
+        await pass()
+        precondition(pages("Crowd") == settled + 2)
+        HTTPClient.shared.crowds = [:]
         let everything: Set<String> = ["movie", "show"]
         try await matched()
         MDBListClient.lost = [everything]

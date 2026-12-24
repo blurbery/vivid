@@ -141,14 +141,19 @@ enum CacheKey { static let watchlist = "watchlist" }
     var hidden: Set<String> = []
     /// Watchlist writes, as "PUT id" or "DELETE id".
     var writes: [String] = []
+    /// How many pages of the watchlist and of each title search were read.
+    var pagesRead: [String: Int] = [:]
 
     func requestData(method: String, path: String, query: [String: String] = [:],
                      requestIdentity: HTTPRequestIdentity) async throws -> Response {
         let encoder = JSONEncoder()
         encoder.keyEncodingStrategy = .convertToSnakeCase
         func page(_ ids: [String]) throws -> Response {
-            Response(data: try encoder.encode(CatalogResponse(items: ids.map { BrowseItem(contentId: $0) },
-                                                              hasMore: false, total: ids.count, snapshot: "snapshot")))
+            pagesRead[query["q"] ?? path, default: 0] += 1
+            let offset = Int(query["offset"] ?? "") ?? 0
+            let part = ids.dropFirst(offset).prefix(Int(query["limit"] ?? "") ?? ids.count)
+            return Response(data: try encoder.encode(CatalogResponse(items: part.map { BrowseItem(contentId: $0) },
+                                                                     hasMore: offset + part.count < ids.count, total: ids.count, snapshot: "snapshot")))
         }
         if method == "GET" && path == "/api/v1/watchlist" { return try page(watchlist.filter { !hidden.contains($0) }) }
         if method == "GET" && path == "/api/v1/catalog" {
@@ -801,6 +806,53 @@ final class FakeSimklProtocol: URLProtocol, @unchecked Sendable {
     }
 }
 
+/// A title search stops once it has more results than the hundred a match can
+/// be chosen from. One with a hundred is still searched in full, and so is a
+/// watchlist of any length.
+@MainActor struct SearchLimitCheck {
+    let checkpointKey: String
+    let open: () -> any TrackerStore
+    /// Puts Title 5, Title 6 and Title 7 (films) and the numbered series on the
+    /// tracker's list, and nothing else.
+    let list: (_ series: ClosedRange<Int>) -> Void
+
+    func run() async {
+        print("\nTitles that match many others on the server")
+        let server = HTTPClient.shared
+        let series = 11...160
+        server.items = [:]
+        // The right film is the last result each time.
+        for (number, results) in [(5, 1050), (6, 100), (7, 101)] {
+            for index in 1...results {
+                let id = String(format: "f%d-%04d", number, index)
+                server.items[id] = ItemDetail(contentId: id, type: "movie", title: "Title \(number)",
+                                              tmdbId: index == results ? String(1000 + number) : nil, userData: UserData(played: false))
+            }
+        }
+        for number in series {
+            server.items["s-\(number)"] = ItemDetail(contentId: "s-\(number)", type: "series", title: "Title \(number)",
+                                                     tmdbId: String(1000 + number), userData: UserData(played: false))
+        }
+        server.watchlist = series.map { "s-\($0)" }
+        server.writes = []
+        server.pagesRead = [:]
+        UserDefaults.standard.removeObject(forKey: checkpointKey)
+        list(series)
+        await open().sync(force: true)
+        let read = server.pagesRead
+        check(read["Title 5"] == 2, "a film with 1,050 results is given up after 2 pages, not 11 (\(read["Title 5"] ?? 0))")
+        check(read["Title 7"] == 2, "one with 101 needs both of its pages (\(read["Title 7"] ?? 0))")
+        check(read["Title 6"] == 1 && server.writes == ["PUT f6-0100"], "one with 100 is still matched, and only that one (\(server.writes))")
+        let saved = UserDefaults.standard.data(forKey: checkpointKey)
+            .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+        let baseline = saved["watchlist"] as? [String: Any] ?? [:]
+        check(Set(baseline.keys) == Set(server.watchlist) && baseline.count == 151, "a watchlist of 150 is read to its end (\(baseline.count))")
+        check(read["/api/v1/watchlist"] == 4, "twice, with the read-back after the new film (\(read["/api/v1/watchlist"] ?? 0) pages)")
+        check((saved["unmatched"] as? [String: Any])?.count == 2, "the two others wait a day for another search")
+        UserDefaults.standard.removeObject(forKey: checkpointKey)
+    }
+}
+
 /// The viewer switches profile while the last answer a sync needs is still on
 /// its way. That answer is about the first profile, so it changes nothing for
 /// the second one, and both keep every watch that waits.
@@ -1038,6 +1090,19 @@ extension SimklSyncStore: TrackerStore {}
         await profiles.during("Simkl looks up the last watchlist title, and fails", waiting: ["t-1"], watchlist: ["t-1"],
                               isHeld: { fake.lock.withLock { fake.isHoldingLookup } },
                               release: { fake.lock.withLock { fake.holdsLookup = false } })
+
+        profiles.connect(scope)
+        profiles.clearCache()
+        await SearchLimitCheck(checkpointKey: checkpointKey, open: { SimklSyncStore(client: client) }, list: { series in
+            fake.lock.withLock {
+                fake.library = [:]
+                for number in series {
+                    let ids: [String: Any] = ["simkl": 1000 + number, "tmdb": String(1000 + number)]
+                    fake.titles[1000 + number] = .init(simkl: 1000 + number, type: "shows", ids: ids, listed: ids, name: "Title \(number)", animeType: nil)
+                }
+                for number in [5, 6, 7] + Array(series) { fake.put(1000 + number, "plantowatch") }
+            }
+        }).run()
 
         let problems = fake.lock.withLock { fake.problems }
         check(problems.isEmpty, "nothing Simkl asks apps not to do: \(problems.joined(separator: "; "))")

@@ -847,7 +847,9 @@ final class TraktSyncStore {
         func validateContext() async throws {
             try await validate(scope: scope, revision: generation, auth: auth)
         }
-        func catalog(path: String, query: [String: String] = [:]) async throws -> [BrowseItem] {
+        /// Every page, or for a title search with a limit, only until it has
+        /// more results than that. A watchlist is never read with one.
+        func catalog(path: String, query: [String: String] = [:], limit: Int? = nil) async throws -> [BrowseItem] {
             var items: [BrowseItem] = []
             var seen = Set<String>()
             var offset = 0
@@ -864,6 +866,7 @@ final class TraktSyncStore {
                     guard seen.insert(item.contentId).inserted else { throw TraktFailure.incomplete }
                     items.append(item)
                 }
+                if let limit, items.count > limit { return items }
                 offset += response.items.count
                 let more = response.hasMore ?? (response.total.map { offset < $0 } ?? (response.items.count == 100))
                 if !more { return items }
@@ -986,7 +989,7 @@ final class TraktSyncStore {
             searches += 1
             syncProgress = TraktSyncProgress(step: 2, label: String(localized: "Matching \(title)"))
             let candidates = try await catalog(path: "/api/v1/catalog",
-                query: ["q": title, "type": row.kind == .movie ? "movie" : "series"])
+                query: ["q": title, "type": row.kind == .movie ? "movie" : "series"], limit: 100)
             // Never choose from a truncated candidate set or a huge ambiguous title.
             var matches: [String: Target] = [:]
             if candidates.count <= 100 {
