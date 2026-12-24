@@ -578,6 +578,7 @@ Home rows, search, the player and Top Shelf are unchanged.
 
 Delivery in Stats says how the stream arrives: Original HTTP, Remux, Remux HLS or Transcode HLS.
 An Emby or Jellyfin transcode is Remux HLS when the server only repackages the video, even if it converts the audio, and Transcode HLS otherwise, including when a subtitle is drawn in or Vivid can't tell.
+The Route row in Apple TV's Info tab names the same delivery.
 While the server converts a stream, Stats on iPhone, iPad and Apple TV adds a Reason row under Delivery, in the same style as the rows around it.
 It says one of Video format, Audio format, File format, Resolution, Subtitles, Selected quality, Server limit or Bitrate limit, and never shows a server's own text or codes.
 With several reasons, a cause in the video comes first, then a subtitle drawn into the picture, the audio and the file.

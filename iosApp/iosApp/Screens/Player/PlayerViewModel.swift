@@ -545,9 +545,20 @@ class PlayerViewModel {
         default: return delivery.replacingOccurrences(of: "_", with: " ").capitalized
         }
     }
-    /// `activeRouteLabel` in the app's language.
+    /// The delivery the player's panels show. An Emby or Jellyfin load always
+    /// says it plays the original, which playback decisions rely on, so for a
+    /// server transcode it comes from the prepared playback instead.
+    var displayedDelivery: String? {
+        guard let spec = vividPlaybackController.activeSpec else { return nil }
+        guard spec.delivery == PlaybackProtocolV3.PlanDelivery.originalHTTP, spec.options.nativeRemoteHLS else {
+            return spec.delivery
+        }
+        return openedPlayback?.serverHLSDelivery
+    }
+    /// The route in the app's language, from the same delivery Stats shows.
+    /// `activeRouteLabel` still names an Emby or Jellyfin transcode Original.
     var activeRouteDisplayLabel: String {
-        guard let delivery = vividPlaybackController.activeSpec?.delivery else {
+        guard let delivery = displayedDelivery else {
             return VividPlaybackEngineIdentity.name
         }
         switch delivery {

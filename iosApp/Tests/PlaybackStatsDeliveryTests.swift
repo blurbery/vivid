@@ -5,7 +5,8 @@ import XCTest
 @testable import Vivid
 #endif
 
-/// The Delivery row in the player's Stats, on each server.
+/// The Delivery row in the player's Stats, and the route Apple TV's Info tab
+/// names beside it, on each server.
 @MainActor
 final class PlaybackStatsDeliveryTests: XCTestCase {
     private typealias Delivery = PlaybackProtocolV3.PlanDelivery
@@ -22,6 +23,15 @@ final class PlaybackStatsDeliveryTests: XCTestCase {
         model.vividEngine.diagnostics.liveTelemetry = nil
         XCTAssertFalse(model.playbackStats.sourceRows.isEmpty)
         return model.playbackStats.sourceRows.first { $0.0 == "Delivery" }?.1
+    }
+
+    /// The Info tab's words for what a Delivery row says.
+    private func route(for row: String?) -> String? {
+        switch row {
+        case "Original HTTP": "Original"
+        case let row?: "Server " + row
+        case nil: VividPlaybackEngineIdentity.name
+        }
     }
 
     // MARK: - Silo
@@ -49,6 +59,8 @@ final class PlaybackStatsDeliveryTests: XCTestCase {
             let spec = try siloSpec(delivery)
             XCTAssertEqual(spec.delivery, delivery)
             XCTAssertEqual(deliveryRow(in: model, spec: spec, prepared: nil), expected, delivery)
+            XCTAssertEqual(model.activeRouteDisplayLabel, route(for: expected), delivery)
+            XCTAssertEqual(model.activeRouteLabel, route(for: expected), delivery)
         }
     }
 
@@ -83,7 +95,10 @@ final class PlaybackStatsDeliveryTests: XCTestCase {
         func row(hls: Bool, _ subtitles: ServerTranscodeSubtitles?) throws -> String? {
             let spec = try mediaServerSpec(hls: hls)
             XCTAssertEqual(spec.delivery, Delivery.originalHTTP, "Playback decisions still read this")
-            return deliveryRow(in: model, spec: spec, prepared: try prepared(hls: hls, subtitles: subtitles))
+            let row = deliveryRow(in: model, spec: spec, prepared: try prepared(hls: hls, subtitles: subtitles))
+            XCTAssertEqual(model.activeRouteDisplayLabel, route(for: row), "Info and Stats must agree")
+            XCTAssertEqual(model.activeRouteLabel, "Original", "Logs and diagnostics keep their wording")
+            return row
         }
         XCTAssertEqual(try row(hls: false, nil), "Original HTTP")
         XCTAssertEqual(try row(hls: true, .init(burnedIndex: nil, failedIndex: nil, copiesVideo: false)), "Transcode HLS")
@@ -96,5 +111,6 @@ final class PlaybackStatsDeliveryTests: XCTestCase {
     func testATranscodeVividKnowsNothingAboutShowsNoDelivery() throws {
         let model = try PlayerPolishFixture.make(in: self).model
         XCTAssertNil(deliveryRow(in: model, spec: try mediaServerSpec(hls: true), prepared: nil))
+        XCTAssertEqual(model.activeRouteDisplayLabel, route(for: nil))
     }
 }

@@ -470,16 +470,6 @@ extension PlayerViewModel {
         return ProcessInfo.processInfo.systemUptime
     }
 
-    /// The delivery Stats shows. An Emby or Jellyfin load always says it
-    /// plays the original, which playback decisions rely on, so for a server
-    /// transcode it comes from the prepared playback instead.
-    private func statsDelivery(of spec: VividLoadSpec) -> String? {
-        guard spec.delivery == PlaybackProtocolV3.PlanDelivery.originalHTTP, spec.options.nativeRemoteHLS else {
-            return spec.delivery
-        }
-        return openedPlayback?.serverHLSDelivery
-    }
-
     private func refreshPlaybackStats(force: Bool = false) {
         refreshPlaybackStats(force: force, telemetry: vividPlaybackController.engine.liveTelemetry)
     }
@@ -535,7 +525,7 @@ extension PlayerViewModel {
         }
         let source = VividPlaybackStatsSourceMetadata(
             sourceURL: spec.sourceURL,
-            delivery: statsDelivery(of: spec),
+            delivery: displayedDelivery,
             container: currentSelectedVersion?.container,
             playbackRate: isHoldFastForwarding ? 2 : prismEffectivePlaybackSpeed,
             secondarySubtitleLabel: secondaryLabel,
