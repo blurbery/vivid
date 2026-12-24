@@ -70,6 +70,7 @@ docs/*
 !docs/apple-tv-browsing.md
 !docs/diagnostics-relay.md
 !docs/tmdb-relay.md
+!docs/translation-site.md
 !docs/plugins.md
 !docs/localisation.md
 !docs/images/

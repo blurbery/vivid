@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "test:release": "node --test scripts/release/*.test.mjs",
-    "test:relay": "node --test diagnostics-relay/*.test.mjs tmdb-relay/*.test.mjs",
+    "test:relay": "node --test diagnostics-relay/*.test.mjs tmdb-relay/*.test.mjs translate/*.test.mjs",
     "release": "semantic-release"
   },
   "engines": { "node": ">=26.13.0" },
