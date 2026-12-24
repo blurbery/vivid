@@ -1666,7 +1666,33 @@ extension SimklSyncStore: TrackerStore {}
         for _ in 0..<3 { try await pass() }
         check(fake.lock.withLock { fake.removals.isEmpty && fake.library[1001]?.lastWatched != nil }, "its watch history stays")
 
-        step("\n18d. A title has left both the server and Simkl, and was the last of its type")
+        for later in ["a day later", "after it changes on Simkl"] {
+            step("\n18d. The same, never watched, and every full read leaves it out until \(later)")
+            try await matched()
+            fake.lock.withLock {
+                for number in 2...10 { fake.deletedElsewhere(1000 + number) }
+                fake.omitted = [1001]
+            }
+            try await pass()
+            server.watchlist.removeAll { $0 == "w-1" }
+            for _ in 0..<3 { try await pass() }
+            mark = fake.lock.withLock { fake.requests.count }
+            for _ in 0..<2 { try await pass() }
+            check(!since().contains { $0.hasPrefix("GET /sync/all-items/") }, "the library isn't read over and over for it: \(since())")
+            fake.lock.withLock { fake.omitted = [] }
+            if later == "a day later" {
+                var library = try JSONSerialization.jsonObject(with: Data(contentsOf: cacheFiles[0])) as! [String: Any]
+                if library["rereadAfter"] != nil { library["rereadAfter"] = 0 }
+                try JSONSerialization.data(withJSONObject: library).write(to: cacheFiles[0])
+            } else {
+                fake.lock.withLock { fake.put(1001, "plantowatch") }
+            }
+            for _ in 0..<3 { try await pass() }
+            check(!server.watchlist.contains("w-1"), "it doesn't come back to Vivid")
+            check(fake.lock.withLock { fake.library[1001] == nil && fake.removals == ["Title 1"] }, "and leaves Simkl")
+        }
+
+        step("\n18e. A title has left both the server and Simkl, and was the last of its type")
         try await matched()
         fake.lock.withLock { for number in 34...40 { fake.deletedElsewhere(1000 + number) } }
         for _ in 0..<3 { try await pass() }

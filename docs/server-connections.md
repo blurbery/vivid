@@ -1400,6 +1400,8 @@ The library and its snapshot are kept together in Caches; if the system clears t
 That read is compared with the titles the saved baseline has on Plan to Watch, and is made even when Simkl sends no activity timestamp if there are any; one missing that many of a type is made once more, again keeping a title found in either.
 The baseline remembers each title's Simkl type for this; one saved before that counts anime with shows, or with movies for an anime film.
 When a second read still shows such a drop, the next check reads the library again before making the rest of the removals.
+A title the last read knew that's missing when the library is read again is looked for in the ID list, and only one missing from both counts as gone.
+Until a full read shows it again, a removal in Vivid waits, and the library is read again for it at most once a day.
 While removals wait for a later check, a title also taken off in Vivid keeps its baseline, so if the list comes back it's removed from Simkl rather than restored.
 Checks run on launch and foreground (at most every 15 minutes), about 90 seconds after a completed watch or watchlist edit, about hourly while the app stays open, and from Sync now (at most once a minute).
 After a failed check only Sync now runs until its backoff ends: 5 minutes after a per-second limit or write lock, otherwise 5 minutes doubling with each failure in a row up to 2 hours.
@@ -1507,6 +1509,7 @@ Simkl is covered by focused unit tests of its request shapes, response parsing a
 That script also switches profile while a film, an episode's series, a watchlist title or a Simkl ID lookup is awaited, and checks that both profiles keep their waiting watches and nothing is sent.
 It switches profile while Silo is asked who syncs Simkl too, and checks that the late failure doesn't show for the other profile or put off its check.
 Both simulations also overlap two checks for one profile and answer the older one last.
+The Simkl one leaves the same title out of several full reads in a row, and checks that it doesn't come back after being removed in Vivid.
 Live Simkl accounts haven't been tested: a code was requested with Vivid's client ID, but no sign-in was approved.
 Trakt is covered by focused unit tests (`TraktClientTests`) of the availability guard, the device-code and token answers, token refresh and rotation, per-scope Keychain storage, request bodies, response confirmation, error mapping and the watchlist rules.
 `scripts/ci/check-trakt-sync.sh` runs the real client and sync store against a simulated Trakt and media server, but only for wrong and genuine watchlist drops, with and without the cache, and for watches finished after a sign-in ends: signing in again to the same or another account, Disconnect, a lost reply and a Silo server taking over.

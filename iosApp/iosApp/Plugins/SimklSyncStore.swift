@@ -136,6 +136,9 @@ final class SimklSyncStore {
         /// Titles the ID list still had but a full read left out. What's kept
         /// of them may be old, such as whether they've been watched.
         var unconfirmed: Set<Int>?
+        /// Reading the whole library again left out a title the ID list still
+        /// has, so it isn't read just for that title before this.
+        var rereadAfter: Date?
     }
     private struct Target {
         let kind: SimklKind
@@ -714,8 +717,24 @@ final class SimklSyncStore {
                     unsettled = isSuspicious(items)
                 }
             }
+            // A title the last read knew may only have been left out, even
+            // several times in a row. It counts as gone once the ID list
+            // doesn't have it either.
+            var unconfirmed = Set<Int>()
+            let missing = (cache?.items ?? [:]).values.filter { items[$0.simkl] == nil }
+            for type in Set(missing.map(\.type)).sorted() {
+                let present = try await authorised(scope) { try await self.client.libraryIDs(type, token: $0) }
+                try await validateContext()
+                for item in missing where item.type == type && present.contains(item.simkl) {
+                    items[item.simkl] = item
+                    unconfirmed.insert(item.simkl)
+                }
+            }
+            if unsettled, !unconfirmed.isEmpty { unsettled = isSuspicious(items) }
             storeCache(LibraryCache(accountID: state.accountID, activities: current, items: items,
-                                    unsettled: unsettled ? true : nil), scope: scope)
+                                    unsettled: unsettled ? true : nil,
+                                    unconfirmed: unconfirmed.isEmpty ? nil : unconfirmed,
+                                    rereadAfter: unconfirmed.isEmpty ? nil : Date().addingTimeInterval(24 * 3600)), scope: scope)
             return (items, true)
         }
         guard current.all != saved.activities.all else { return (saved.items, false) }
@@ -754,7 +773,8 @@ final class SimklSyncStore {
         unconfirmed.formIntersection(items.keys)
         storeCache(LibraryCache(accountID: state.accountID, activities: current, items: items,
                                 unsettled: unsettled ? true : nil,
-                                unconfirmed: unconfirmed.isEmpty ? nil : unconfirmed), scope: scope)
+                                unconfirmed: unconfirmed.isEmpty ? nil : unconfirmed,
+                                rereadAfter: unconfirmed.isEmpty ? nil : saved.rereadAfter), scope: scope)
         return (items, true)
     }
 
@@ -970,7 +990,7 @@ final class SimklSyncStore {
                 previousLocal: previous?.local, previousRemote: previous?.remote)
             // Taking a title off Simkl deletes its watch history too, so one
             // whose details may be old waits for the next check, which reads
-            // the whole library again.
+            // the whole library again, or a day if that has just left it out.
             if action == .removeRemote, let simkl, cache?.unconfirmed?.contains(simkl) == true {
                 moreWatchlistWork = true
                 rereadsLibrary = true
@@ -1065,8 +1085,10 @@ final class SimklSyncStore {
         state.watchlistWorkPending = moreWatchlistWork || lookupsPending
         try save()
         if rereadsLibrary, var stale = cache {
-            stale.unsettled = true
-            storeCache(stale, scope: scope)
+            if now >= (stale.rereadAfter ?? .distantPast) {
+                stale.unsettled = true
+                storeCache(stale, scope: scope)
+            }
         } else if !moreWatchlistWork, var settled = cache, settled.unsettled == true {
             settled.unsettled = nil
             storeCache(settled, scope: scope)
