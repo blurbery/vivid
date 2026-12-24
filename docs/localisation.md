@@ -29,6 +29,7 @@ English is the source language and the fallback: anything without a translation 
     <tr><td nowrap><strong>Spanish</strong></td><td>Español</td><td nowrap>AI draft</td></tr>
     <tr><td nowrap><strong>Japanese</strong></td><td>日本語</td><td nowrap>AI draft</td></tr>
     <tr><td nowrap><strong>Simplified Chinese</strong></td><td>简体中文</td><td nowrap>AI draft</td></tr>
+    <tr><td nowrap><strong>Dutch</strong></td><td>Nederlands</td><td nowrap>AI draft</td></tr>
   </tbody>
 </table>
 
