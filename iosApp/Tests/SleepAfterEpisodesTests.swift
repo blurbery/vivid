@@ -181,6 +181,30 @@ final class SleepAfterEpisodesTests: XCTestCase {
         XCTAssertEqual(model.sleepTimer.remainingEpisodes, 2)
     }
 
+    /// A quality or Prism version change clears the title until its
+    /// replacement is prepared, and the group can move on before then.
+    func testMovingOnDuringAReloadStillCountsTheEpisode() throws {
+        let (model, _) = try player()
+        model.setSleepTimer(.episodes(3))
+        reload(model)
+        model.prismLoad(contentId: PlayerPolishFixture.contentId, fileId: 43, position: 1_200)
+        XCTAssertNil(model.currentWatchDetail, "The replacement isn't prepared yet")
+        XCTAssertEqual(model.sleepTimer.remainingEpisodes, 3)
+
+        model.prismLoad(contentId: PlayerPolishFixture.nextContentId, fileId: nil, position: 0)
+        XCTAssertEqual(model.sleepTimer.remainingEpisodes, 2)
+
+        // The next episode hasn't played, so leaving it now counts nothing.
+        model.prismLoad(contentId: "film", fileId: nil, position: 0)
+        XCTAssertEqual(model.sleepTimer.remainingEpisodes, 2)
+
+        // Nor does a film left during its own reload.
+        try arrive("film", in: model, type: "movie", next: nil)
+        model.prismLoad(contentId: "film", fileId: 43, position: 1_200)
+        model.prismLoad(contentId: "fixture-episode-3", fileId: nil, position: 0)
+        XCTAssertEqual(model.sleepTimer.remainingEpisodes, 2)
+    }
+
     // MARK: The queue, downloads and the end of a series
 
     func testAFilmInTheQueueNeitherCountsNorStopsTheTimer() throws {

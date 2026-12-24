@@ -661,6 +661,10 @@ class PlayerViewModel {
     /// that load must come up paused. Cleared by the load that reads it and
     /// by the next fresh load.
     @ObservationIgnored var sleepTimerHoldsPendingLoad = false
+    /// The item being reloaded is an episode. A reload clears
+    /// `currentWatchDetail` until its replacement is prepared, and moving on
+    /// before then still leaves an episode. Cleared by a new item.
+    var reloadsEpisode = false
     let nowPlaying = VividVideoNowPlayingCoordinator()
     /// Apple TV withdraws Now Playing when a video ends, so tvOS doesn't
     /// badge a finished item. True until something plays again.

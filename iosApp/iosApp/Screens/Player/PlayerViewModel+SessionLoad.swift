@@ -222,6 +222,7 @@ extension PlayerViewModel {
         let priorCompletedContentId = skipPriorProgress ? nil : completedPlaybackContentId
         let isNewItem = lastLoadRequest?.contentId != request.contentId
             || (pendingQueueEntry != nil && request.startFromBeginning && request.cinemaIntro == nil)
+        reloadsEpisode = !isNewItem && currentItemIsEpisode
         if isNewItem {
             hasStartedPlayback = false
             completedPlaybackContentId = nil

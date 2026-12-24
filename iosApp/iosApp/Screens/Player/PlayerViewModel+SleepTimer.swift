@@ -25,7 +25,9 @@ extension PlayerViewModel {
         sleepTimer.stopsAtEndOfItem || (sleepTimer.isOnLastEpisode && currentItemIsEpisode)
     }
 
-    private var currentItemIsEpisode: Bool { currentWatchDetail?.type == "episode" }
+    var currentItemIsEpisode: Bool {
+        currentWatchDetail.map { $0.type == "episode" } ?? reloadsEpisode
+    }
 
     /// The current item ended, or the viewer or autoplay is moving on from
     /// it. True when the timer was waiting for that, which turns it off. An
