@@ -246,6 +246,19 @@ final class MoreSeasonsLookupTests: XCTestCase {
         XCTAssertNil(lookup.recentAnswer(tmdbId: 7))
     }
 
+    /// Another series' request can finish while this one's check runs.
+    func testAnotherSeriesRequestLeavesTheAnswerAlone() async {
+        let backend = Backend(partlyOwned)
+        let lookup = backend.lookup()
+        backend.whileAsking = {
+            lookup.forget(tmdbId: 8)
+            lookup.keep(self.partlyOwned, tmdbId: 8)
+        }
+        let offers = await lookup.check(tmdbId: 7)
+        XCTAssertEqual(offers, true)
+        XCTAssertEqual(lookup.recentAnswer(tmdbId: 7), true)
+    }
+
     func testARequestForTheSeriesDropsItsAnswer() async {
         let backend = Backend(partlyOwned)
         let lookup = backend.lookup()

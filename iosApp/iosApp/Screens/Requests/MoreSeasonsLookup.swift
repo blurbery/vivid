@@ -18,7 +18,9 @@ final class MoreSeasonsLookup {
     /// request connection.
     private var answers: [Int: (offers: Bool, date: Date)] = [:]
     private var source = ""
-    private var revision = 0
+    /// How often each series' requests changed, by TMDb ID. A change for one
+    /// series leaves another's lookup alone.
+    private var revisions: [Int: Int] = [:]
 
     init(
         identity: @escaping @MainActor () -> String,
@@ -52,9 +54,9 @@ final class MoreSeasonsLookup {
     /// account, the source or the series' requests changed while it ran.
     func check(tmdbId: Int, now: Date = Date()) async -> Bool? {
         if let answer = recentAnswer(tmdbId: tmdbId, now: now) { return answer }
-        let (asked, started) = (source, revision)
+        let (asked, started) = (source, revisions[tmdbId, default: 0])
         guard let loaded = try? await detail(tmdbId), !Task.isCancelled,
-              asked == identity(), started == revision else { return nil }
+              asked == identity(), started == revisions[tmdbId, default: 0] else { return nil }
         answers[tmdbId] = (loaded.offersMoreSeasons, now)
         return loaded.offersMoreSeasons
     }
@@ -64,13 +66,13 @@ final class MoreSeasonsLookup {
     func keep(_ loaded: RequestMediaDetail, tmdbId: Int, now: Date = Date()) {
         dropOtherSources()
         answers[tmdbId] = (loaded.offersMoreSeasons, now)
-        revision += 1
+        revisions[tmdbId, default: 0] += 1
     }
 
     /// A request for this series was made or cancelled.
     func forget(tmdbId: Int) {
         answers[tmdbId] = nil
-        revision += 1
+        revisions[tmdbId, default: 0] += 1
     }
 
     private func dropOtherSources() {

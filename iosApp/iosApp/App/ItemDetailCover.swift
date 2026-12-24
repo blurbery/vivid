@@ -89,6 +89,9 @@ private struct ItemDetailCoverContent: View {
             // From a series page's Request More Seasons.
             RequestDetailView(mediaType: mediaType, tmdbId: tmdbId)
                 .duoStripBackButton()
+                // The cover stands outside the tab shell, so the Duo's corner
+                // is measured here.
+                .duoStripEnvironment()
         default:
             EmptyView()
         }
