@@ -362,6 +362,24 @@ An ordinary PR still runs its own checks.
   Before an authorised squash merge, verify the combined head and all inputs again, require the combined checks and reviews and include one `Release-Notes:` block for the app changes.
   Close the included PRs only after confirming the merge, with blurbery's authorisation, and only if their heads still match.
 
+## Languages and translations
+
+People read Vivid's translations and send fixes at [translate.vividapp.co](https://translate.vividapp.co), and blurbery accepts or declines them there under Review.
+The [translation site guide](docs/translation-site.md) covers how it works, and the [localisation guide](docs/localisation.md) covers the String Catalogs.
+
+- Send people who want to fix or check a translation to the site, not to an issue or a pull request.
+- Only blurbery decides on reports.
+  Give an opinion when asked, but don't accept, decline or reopen one without being told to.
+- "Apply the accepted translations" means run `translate/apply.mjs` on a branch from the latest `main`, first to list the changes and then with `--write`, run the translation check, and show blurbery the changes.
+  Open the pull request when asked.
+  Don't slip in other wording changes.
+- New interface text still needs every language in the same pull request, as an AI draft if nobody has translated it.
+  After it merges, its strings have to be added to the Crowdin project and the site deployed before people can fix them.
+- A new language starts as a full AI draft on its own branch and goes on the site for native speakers to check.
+  Say in the pull request whether anyone has checked it; blurbery decides when to merge.
+- Deploying the site and changing the Crowdin project are separate from merging, and each needs blurbery's approval.
+  Deploy from an up-to-date `main`, or set `VIVID_SOURCE` while a language on the site isn't on `main` yet, so it doesn't disappear.
+
 ## Security & Configuration Tips
 
 Do not commit local signing overrides.

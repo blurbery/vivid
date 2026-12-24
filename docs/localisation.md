@@ -122,6 +122,11 @@ The per-string checks skip stale entries, because the code no longer uses them, 
 
 The check can't see a string written in Swift that was never synced into a catalog, so run the sync script first.
 
+## Fixes from other people
+
+People suggest better wording on the [translation site](translation-site.md), and blurbery accepts or declines each one there.
+Accepted wording comes back into the catalogs with [`translate/apply.mjs`](translation-site.md#bringing-accepted-wording-into-the-app), which changes only that text.
+
 ## Writing translatable code
 
 - **SwiftUI literals** passed to `Text`, `Button`, `Label` and similar are translatable already.
