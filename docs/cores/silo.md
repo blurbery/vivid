@@ -199,6 +199,7 @@ From then on the session's progress, replan and control-ticket requests answer `
 Silo's contract is that the player leaves instead of starting a new session, so Vivid stops at the Retry screen with the reason as soon as a progress report (every ten seconds) or a replan hears it.
 Retry starts a fresh session where playback stopped.
 Diagnostics record that exit as `playback session ended by server`, not as a playback failure.
+The `410` answers themselves aren't recorded as app errors either; their recent-events line carries the reason code as its `error_code`, and any other `410` is still recorded.
 A replan still out for the ended session is retired, and a remote seek, play or play/pause that names it is refused, so neither can start playback again.
 The same check covers a session that was replaced: a remote command for any session other than the one playing (the AirPlay receiver's during a hand-off, when the phone's attempt is retired) can't start, move, pause or close playback, while on the Retry screen, with nothing playing, an administrator's stop or terminate still closes the player.
 Vivid lists `paused_timeout_v1` in every start and replan of its own player, so a paused timeout answers `playback_session_paused_timeout` and the Retry screen says the pause ran too long; an administrator's end, or a paused timeout on a server that doesn't know the feature, answers `playback_session_ended` and shows the server's own message.
