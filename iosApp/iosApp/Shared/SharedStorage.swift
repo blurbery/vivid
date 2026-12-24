@@ -312,15 +312,17 @@ struct SharedKeychain {
 
     @discardableResult
     func delete(_ account: String) -> Bool {
-        // Without a group, a delete covers every group the app can use, so no
-        // older copy is left to come back at a later read. It runs first: if it
-        // fails, the current copy stays for the caller to find and try again.
-        var status = deleteItem(account, group: nil)
-        if status == errSecSuccess || status == errSecItemNotFound {
-            guard accessGroup != nil else { return true }
-            status = deleteItem(account, group: accessGroup)
-            if status == errSecSuccess || status == errSecItemNotFound || fallbackApplies(to: status) { return true }
+        // The delete below can't tell when the app may not use the shared group,
+        // where a copy could remain. Find that out before removing anything.
+        if accessGroup != nil, !allowsAppLocalFallback, read(account, group: accessGroup).0 == errSecMissingEntitlement {
+            storageLog.error("Keychain delete for \(account, privacy: .public) can't use the shared group")
+            return false
         }
+        // Without a group, one delete covers every group the app can use, so no
+        // older copy is left to come back at a later read. There is no second
+        // step to fail once the item is gone.
+        let status = deleteItem(account, group: nil)
+        if status == errSecSuccess || status == errSecItemNotFound { return true }
         storageLog.error("Keychain delete for \(account, privacy: .public) failed: \(status, privacy: .public)")
         return false
     }

@@ -125,6 +125,22 @@ final class SharedKeychainMoveTests: XCTestCase {
         XCTAssertNil(try keychain.getChecked(account))
     }
 
+    /// Callers such as removing a PIN change their own records only after a
+    /// delete succeeds, so it can't report a failure once the item is gone.
+    func testADeleteIsOneOperationThatCannotFailHalfway() throws {
+        for name in [account, pin] {
+            let fake = FakeKeychain()
+            fake.put("old", name, in: FakeKeychain.appID)
+            fake.put("new", name, in: FakeKeychain.shared)
+            fake.failsDeletesAfterTheFirst = true
+            let keychain = fake.keychain()
+
+            XCTAssertTrue(keychain.delete(name))
+            XCTAssertNil(try keychain.getChecked(name))
+            XCTAssertEqual(fake.deleteCalls, 1)
+        }
+    }
+
     // MARK: Other places
 
     func testTheAppLocalFallbackKeepsAndDeletesItsItem() throws {
@@ -138,8 +154,11 @@ final class SharedKeychainMoveTests: XCTestCase {
         XCTAssertEqual(fake.value(account, in: FakeKeychain.appID), "saved")
         XCTAssertTrue(keychain.delete(account))
         XCTAssertNil(try keychain.getChecked(account))
-        // Without the fallback, a group the app can't use is still a failure.
+        // Without the fallback, a group the app can't use is still a failure,
+        // and nothing is removed.
+        fake.put("saved", account, in: FakeKeychain.appID)
         XCTAssertFalse(fake.keychain().delete(account))
+        XCTAssertEqual(fake.value(account, in: FakeKeychain.appID), "saved")
     }
 
     #if os(tvOS)
@@ -188,8 +207,10 @@ private final class FakeKeychain {
     var reportsGroups = true
     var missesNextSharedRead = false
     var refusesDeletes = false
+    var failsDeletesAfterTheFirst = false
     var writeStatus = errSecSuccess
     private(set) var deletes = 0
+    private(set) var deleteCalls = 0
     private var items: [Place: Data] = [:]
     private var reads = 0
     private var lockedReads: Set<Int> = []
@@ -238,6 +259,8 @@ private final class FakeKeychain {
     }
 
     private func remove(_ query: [String: Any]) -> OSStatus {
+        deleteCalls += 1
+        if failsDeletesAfterTheFirst, deleteCalls > 1 { return errSecNotAvailable }
         guard isAllowed(query) else { return errSecMissingEntitlement }
         if refusesDeletes { return errSecInteractionNotAllowed }
         let found = matches(query)
