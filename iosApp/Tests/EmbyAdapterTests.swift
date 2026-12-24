@@ -500,15 +500,16 @@ final class EmbyAdapterTests: XCTestCase {
 
     func testHomeFetchMatchesInitialAndMissingSpotlightSelectionFallback() {
         let definitions = ["a", "b", "c", "d"].map { adapter.section($0, $0, [:]) }
-        let selections: [[String]?] = [nil, ["removed"]]
-        for selected in selections {
+        XCTAssertEqual(EmbyAdapter.requiredHomeSectionIDs(
+            definitions, hidden: ["a", "b", "c", "d"], spotlight: nil, combine: false
+        ), ["a", "b", "c", "d"])
+        // A missing choice asks for hidden rows only when it has to: see
+        // SpotlightRowChoiceTests.
+        for selected in [[], ["removed"]] {
             XCTAssertEqual(EmbyAdapter.requiredHomeSectionIDs(
                 definitions, hidden: ["a", "b", "c", "d"], spotlight: selected, combine: false
-            ), ["a", "b", "c", "d"])
+            ), [])
         }
-        XCTAssertEqual(EmbyAdapter.requiredHomeSectionIDs(
-            definitions, hidden: ["a", "b", "c", "d"], spotlight: [], combine: false
-        ), [])
     }
 
     func testHiddenCombinedHomeDoesNotFetchSupplementalNextUp() async throws {

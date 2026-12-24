@@ -11,7 +11,11 @@ final class MobilePlayerVoiceOverTests: XCTestCase {
         let model = PlayerViewModel()
         model.isVoiceOverRunning = { voiceOver }
         model.isLoading = false
-        addTeardownBlock { @MainActor in model.cleanup() }
+        let retained = TeardownBox(model)
+        addTeardownBlock { @MainActor in
+            retained.object?.cleanup()
+            retained.object = nil
+        }
         return model
     }
 

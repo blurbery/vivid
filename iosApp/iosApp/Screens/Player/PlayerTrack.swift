@@ -30,6 +30,10 @@ struct PlayerTrack: Identifiable, Equatable, Hashable {
     let isSelected: Bool
     let ffIndex: Int?
     let srcId: Int?
+    /// The file's own title for the track, when `title` is a server's display
+    /// title, which can leave it out ("English (ASS)" for "Signs & Songs").
+    /// Only tells signs and songs from dialogue; never shown or matched.
+    var embeddedTitle: String? = nil
 
     var id: String { "\(kind.rawValue)-\(trackId)" }
 

@@ -362,6 +362,7 @@ extension DownloadManager {
             record.resumeDataFilename = nil
             record.container = nil
             record.stableIdentity = nil
+            record.edition = nil
             record.bytesDownloaded = 0
             record.startOver(as: Self.initialStatus(row.status))
             record.downloadedAt = nil

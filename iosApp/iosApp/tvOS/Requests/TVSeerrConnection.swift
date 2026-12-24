@@ -399,12 +399,24 @@ actor TVSeerrClient {
         return try JSONDecoder().decode(T.self, from: checked(data, status: status))
     }
 
+    /// RFC 3986's unreserved characters, which never need escaping.
+    private static let unreserved = CharacterSet(
+        charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+
+    /// Escapes everything else in a query item's plain name and value. Seerr
+    /// refuses a search with a reserved character such as `:`, `,` or `!` in
+    /// it, and `URLComponents.queryItems` leaves most of those as they are.
+    private static func encoded(_ item: URLQueryItem) -> URLQueryItem {
+        func escape(_ text: String) -> String { text.addingPercentEncoding(withAllowedCharacters: unreserved) ?? "" }
+        return URLQueryItem(name: escape(item.name), value: item.value.map(escape))
+    }
+
     /// A GET, or a JSON POST when there's a body, unless `method` says otherwise.
     private func send(
         _ path: String, query: [URLQueryItem] = [], body: [String: Any]? = nil, method: String? = nil
     ) async throws -> (Data, Int) {
         var components = URLComponents(url: baseURL.appendingPathComponent("api/v1/" + path), resolvingAgainstBaseURL: false)!
-        if !query.isEmpty { components.queryItems = query }
+        if !query.isEmpty { components.percentEncodedQueryItems = query.map(Self.encoded) }
         var request = URLRequest(url: components.url!)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if let body {

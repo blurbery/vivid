@@ -29,7 +29,8 @@ extension PlayerViewModel {
         cardPosition: Double? = nil,
         prefersLastUsedVersion: Bool = false,
         movieLimit: MoviePlaybackLimit? = nil,
-        offlineDownloadId: String? = nil
+        offlineDownloadId: String? = nil,
+        downloadStandIn: DownloadStandIn? = nil
     ) {
         let startOrigin = presentationStartOrigin
         if let transfer = incomingHandoff?.snapshot {
@@ -65,6 +66,7 @@ extension PlayerViewModel {
         request.prefersLastUsedVersion = prefersLastUsedVersion
         request.movieLimit = movieLimit
         request.cardPosition = cardPosition
+        request.downloadStandIn = downloadStandIn
         attachPlaybackQueue(to: contentId, offline: offlineDownloadId != nil, presentationID: presentationID)
         // The presentation retains its origin even after a profile change
         // or a SharePlay join invalidates the reservation.
@@ -529,6 +531,13 @@ extension PlayerViewModel {
                                                        startOrigin: self.vividPlaybackController.resolvedStart(start)) {
                     return
                 }
+                let copy = await self.downloadedCopy(for: request, after: error)
+                guard isCurrentLoad() else { return }
+                if let copy {
+                    self.playDownloadedCopy(copy, insteadOf: request,
+                                            startOrigin: self.vividPlaybackController.resolvedStart(start))
+                    return
+                }
                 self.handleBeginFreshLoadFailure(error: error, origin: resetRecovery ? .userInitiated : origin)
             }
         }
@@ -589,6 +598,7 @@ extension PlayerViewModel {
             keepsOverride: allowNearEndResume,
             preferredAudioTrackIndex: request.preferredAudioTrackIndex,
             viewingAudioLanguage: viewingAudioLanguage,
+            viewingAudioSource: viewingAudioSource,
             seriesProfileID: seriesProfileID,
             audioLanguage: settings.audioLanguage
         )
@@ -619,6 +629,7 @@ extension PlayerViewModel {
         _ prepared: PreparedPlayback, request: LoadRequest, start: VividPlaybackController.PendingStart
     ) {
         let session = prepared.session
+        if request.offlineDownloadId == nil, request.cinemaIntro == nil { rememberStreamedVersion(prepared) }
         activePlaybackSessionId = session.sessionId
         autoSkippedIntroKey = nil
         autoSkippedCreditsKey = nil
@@ -735,6 +746,7 @@ extension PlayerViewModel {
             preferredAudioTrackIndex: request.preferredAudioTrackIndex,
             trackSourceFileId: request.trackSourceFileId,
             viewingAudioLanguage: viewingAudioLanguage,
+            viewingAudioSource: viewingAudioSource,
             seriesAudio: SeriesTrackPreferences.shared.choices(for: seriesProfileID).compactMapValues(\.audio),
             // Subtitles are never asked of the server at start: Vivid picks
             // and draws them itself once the engine lists its tracks.

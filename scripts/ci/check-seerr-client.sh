@@ -41,10 +41,10 @@ final class Counter: @unchecked Sendable {
 }
 
 @main struct Checks {
-    static func client(_ username: String = "test@example.invalid") throws -> TVSeerrClient {
+    static func client(_ username: String = "test@example.invalid", url: String = "https://example.invalid/seerr") throws -> TVSeerrClient {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [Stub.self]
-        return try TVSeerrClient(configuration: TVSeerrConfiguration(url: "https://example.invalid/seerr", username: username, password: "fake-test-only"), sessionConfiguration: config)
+        return try TVSeerrClient(configuration: TVSeerrConfiguration(url: url, username: username, password: "fake-test-only"), sessionConfiguration: config)
     }
     static func main() async throws {
         for invalid in ["file:///tmp/test", "https://name:secret@example.invalid", "https://example.invalid?secret=x", "https://example.invalid#fragment", "example.invalid"] {
@@ -79,6 +79,50 @@ final class Counter: @unchecked Sendable {
         precondition(page.results[0].availability == .available)
         precondition(page.results[1].mediaType == .series && page.results[1].request.status == .pending)
         precondition(!page.results[2].request.requestable)
+        // The raw query is what Seerr checks for reserved characters, and the
+        // decoded one is what it searches for, so each is encoded just once.
+        var searched = ""
+        Stub.handler = { request in
+            precondition(request.url!.path == "/seerr/api/v1/search")
+            searched = request.url!.absoluteString
+            return (200, "{\"page\":1,\"totalPages\":0,\"totalResults\":0,\"results\":[]}")
+        }
+        for (typed, encoded) in [
+            ("Mission: Impossible", "Mission%3A%20Impossible"),
+            ("Monsters, Inc.", "Monsters%2C%20Inc."),
+            ("Moulin Rouge!", "Moulin%20Rouge%21"),
+            ("Ocean's Eleven", "Ocean%27s%20Eleven"),
+            ("Romeo + Juliet", "Romeo%20%2B%20Juliet"),
+            ("100% Wolf", "100%25%20Wolf"),
+            ("Mission%3A", "Mission%253A"),
+            ("Fast & Furious = 1?#", "Fast%20%26%20Furious%20%3D%201%3F%23"),
+            ("(a)*[b]/$;@\\\"", "%28a%29%2A%5Bb%5D%2F%24%3B%40%5C%22"),
+            ("Amélie", "Am%C3%A9lie"),
+            ("Schitt’s", "Schitt%E2%80%99s"),
+            ("千と千尋 🎬", "%E5%8D%83%E3%81%A8%E5%8D%83%E5%B0%8B%20%F0%9F%8E%AC"),
+            ("WALL·E ٣", "WALL%C2%B7E%20%D9%A3"),
+            ("aZ09-._~", "aZ09-._~"),
+        ] {
+            _ = try await local.search(typed)
+            precondition(searched == "https://example.invalid/seerr/api/v1/search?query=\(encoded)&page=1", "Wrong query for \(typed): \(searched)")
+            let items = URLComponents(string: searched)!.queryItems!
+            precondition(items == [URLQueryItem(name: "query", value: typed), URLQueryItem(name: "page", value: "1")])
+        }
+        // An address with an escaped base path, a port or a trailing slash
+        // keeps it, and one without a base path gets none.
+        for (address, start) in [
+            ("https://example.invalid", "https://example.invalid/api"),
+            ("http://example.invalid:5055/", "http://example.invalid:5055/api"),
+            ("https://example.invalid/my%20apps/seerr/", "https://example.invalid/my%20apps/seerr/api"),
+        ] {
+            Stub.handler = { request in
+                if request.url!.path.hasSuffix("/auth/local") { return (200, "{\"permissions\":32}") }
+                searched = request.url!.absoluteString
+                return (200, "{\"page\":1,\"totalPages\":0,\"totalResults\":0,\"results\":[]}")
+            }
+            _ = try await client(url: address).search("Alien: Earth")
+            precondition(searched == start + "/v1/search?query=Alien%3A%20Earth&page=1", "Wrong address: \(searched)")
+        }
         Stub.handler = { request in
             switch request.url!.path {
             case "/seerr/api/v1/auth/jellyfin": return (200, "{\"permissions\":0}")
@@ -102,6 +146,7 @@ final class Counter: @unchecked Sendable {
         }
         let record = try await local.create(CreateRequestInput(mediaType: .series, tmdbId: 8, tvdbId: nil, imdbId: nil, title: "Series", year: nil, overview: nil, posterPath: nil, backdropPath: nil))
         precondition(record.id == "55" && record.status == .pending)
+        var skip = "0"
         let detailCount = Counter()
         let meCount = Counter()
         Stub.handler = { request in
@@ -114,9 +159,10 @@ final class Counter: @unchecked Sendable {
                 return (200, "{\"id\":7,\"permissions\":32}")
             case "/seerr/api/v1/user/7/requests":
                 precondition(request.httpMethod == "GET")
+                precondition(["take=20&skip=0", "take=20&skip=20"].contains(request.url!.query))
                 let items = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!.queryItems!
                 precondition(items.contains(URLQueryItem(name: "take", value: "20")))
-                precondition(items.contains(URLQueryItem(name: "skip", value: "0")))
+                precondition(items.contains(URLQueryItem(name: "skip", value: skip)))
                 return (200, """
                 {"pageInfo":{"pages":2,"pageSize":20,"results":24,"page":1},"results":[
                 {"id":91,"status":1,"is4k":false,"type":"movie","createdAt":"2026-01-02T03:04:05.000Z","updatedAt":"2026-01-03T03:04:05.000Z","media":{"tmdbId":603,"mediaType":"movie","status":2},"requestedBy":{"id":7}},
@@ -146,7 +192,8 @@ final class Counter: @unchecked Sendable {
         precondition(!requests.requests[1].canCancel)
         precondition(requests.requests[2].request.outcome == .declined && !requests.requests[2].canCancel)
         precondition(requests.requests[3].request.status == .pending && !requests.requests[3].canCancel)
-        _ = try await mine.myRequests()
+        skip = "20"
+        _ = try await mine.myRequests(skip: 20)
         precondition(meCount.value == 1 && detailCount.value == 2)
         precondition(TVSeerrClient.recordState(request: 2, media: 3).status == .approved)
         precondition(TVSeerrClient.recordState(request: 4, media: nil).outcome == .failed)

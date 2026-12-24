@@ -4,6 +4,9 @@ import Foundation
 struct ErrorState: Equatable {
     let statusCode: Int?
     let message: String
+    /// The request got no reply. False for a 401 that couldn't be confirmed,
+    /// though its message says the server can't be reached.
+    let gotNoReply: Bool
 
     /// The sign-in is no longer accepted, so signing in again is the way on.
     var isAuthFailure: Bool { statusCode == 401 }
@@ -11,6 +14,9 @@ struct ErrorState: Equatable {
     /// same person wouldn't change the answer.
     var isForbidden: Bool { statusCode == 403 }
     var isNotFound: Bool { statusCode == 404 }
+    /// The server answered that this isn't there or isn't allowed, so titles
+    /// it sent earlier shouldn't stay on screen.
+    var isRefusal: Bool { isForbidden || isNotFound }
     /// Worth retrying: no status at all, a server fault, a timeout or rate limiting.
     var isTransient: Bool {
         guard let statusCode else { return true }
@@ -20,6 +26,9 @@ struct ErrorState: Equatable {
     /// `isDeviceOnline` chooses between "you're offline" and "the server
     /// isn't answering" for a request that got no reply.
     init(_ error: Error, isDeviceOnline: Bool = ConnectionMonitor.isDeviceOnlineSnapshot) {
+        var unanswered = error as? URLError
+        if case HTTPError.network(let underlying) = error { unanswered = underlying as? URLError ?? URLError(.unknown) }
+        gotNoReply = unanswered.map { $0.code != .cancelled && !$0.isUnconfirmedRefusal } ?? false
         if let httpError = error as? HTTPError {
             statusCode = httpError.statusCode
             message = Self.message(for: httpError, isDeviceOnline: isDeviceOnline)

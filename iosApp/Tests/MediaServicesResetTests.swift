@@ -2466,9 +2466,11 @@ final class MediaServicesResetTests: XCTestCase {
     private func seek(_ model: PlayerViewModel, to target: Double) async throws {
         let controller: VividPlaybackController = model.vividPlaybackController
         model.commitSeek(to: target, source: "test")
+        // The engine can rest a rounding error short, as at 5.999999999999993.
+        let landed = target - 0.01
         try await wait("the seek lands") {
             model.seekTargetTime == nil && !controller.isSeeking
-                && controller.engine.clock.currentTime >= target && model.currentTime >= target
+                && controller.engine.clock.currentTime >= landed && model.currentTime >= landed
         }
     }
 

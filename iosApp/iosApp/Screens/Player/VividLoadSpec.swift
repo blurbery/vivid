@@ -11,12 +11,19 @@ enum VividInitialAudioPreference {
     /// tracks in the preferred language (or English when there are none and
     /// the preference isn't Original Language), preferring the file's default
     /// among them, then the file's default, then the first track. Within that
-    /// track's language a compatible, non-commentary track is preferred.
+    /// track's language a compatible track is preferred.
+    ///
+    /// A labelled audio description or commentary starts only when its
+    /// language has nothing else, even as the file's default, or when the
+    /// viewer's own pick of one carried here (`carriedLanguage`). Avoiding one
+    /// never changes a language that was chosen or that the file's default
+    /// sets. With neither, as for Original Language in a file that marks no
+    /// default, the first normal track sets the language.
     static func selectedOrdinal(manual: Int?, tracks: [AudioTrack], preferredLanguage: String) -> Int? {
         if let manual { return manual }
         guard !tracks.isEmpty else { return nil }
 
-        let language = preferredLanguage.trimmingCharacters(in: .whitespacesAndNewlines)
+        let (language, wanted) = carriedParts(preferredLanguage)
         func indices(matching target: String) -> [Int] {
             tracks.indices.filter { index in
                 tracks[index].language.map { SubtitleAutoResolver.languagesMatch($0, target) } == true
@@ -27,17 +34,63 @@ enum VividInitialAudioPreference {
             matching = indices(matching: "en")
         }
 
-        let chosen = matching.first(where: { tracks[$0].isDefault == true }) ?? matching.first
-            ?? tracks.firstIndex(where: { $0.isDefault == true }) ?? 0
-        let chosenLanguage = trimmedLanguage(tracks[chosen])
-        let candidates = !matching.isEmpty ? matching : tracks.indices.filter { index in
-            let candidate = trimmedLanguage(tracks[index])
-            return chosenLanguage.isEmpty ? candidate.isEmpty
-                : SubtitleAutoResolver.languagesMatch(candidate, chosenLanguage)
+        let purposes = tracks.map { AudioTrackPurpose($0) }
+        /// The tracks of the wanted kind, else the normal ones, else all.
+        func preferred(_ candidates: [Int]) -> [Int] {
+            for purpose in [wanted, .main] {
+                let found = candidates.filter { purposes[$0] == purpose }
+                if !found.isEmpty { return found }
+            }
+            return candidates
         }
-        let compatible = candidates.filter { isCompatible(tracks[$0]) }
+
+        var candidates = matching
+        if matching.isEmpty {
+            let start = tracks.firstIndex(where: { $0.isDefault == true }) ?? preferred(Array(tracks.indices))[0]
+            let startLanguage = trimmedLanguage(tracks[start])
+            candidates = tracks.indices.filter { index in
+                let candidate = trimmedLanguage(tracks[index])
+                return index == start || (startLanguage.isEmpty ? candidate.isEmpty
+                    : SubtitleAutoResolver.languagesMatch(candidate, startLanguage))
+            }
+        }
+        candidates = preferred(candidates)
+        let chosen = candidates.first(where: { tracks[$0].isDefault == true }) ?? candidates[0]
+        // Two commentaries are different recordings, so a codec never decides
+        // between them.
+        guard purposes[chosen] != .commentary else { return chosen }
+        let compatible = candidates.filter { purposes[$0] == purposes[chosen] && isCompatible(tracks[$0]) }
         if compatible.contains(chosen) { return chosen }
         return compatible.first(where: { tracks[$0].isDefault == true }) ?? compatible.first ?? chosen
+    }
+
+    /// A picked track's language as next episodes and the series remember it.
+    /// A description or commentary adds a private-use subtag, such as
+    /// `eng-x-descr`, so the same kind of track starts again where there is
+    /// one. Language matching ignores the subtag, here and in versions of
+    /// Vivid that don't know it.
+    static func carriedLanguage(_ language: String, purpose: AudioTrackPurpose) -> String {
+        guard let subtag = carriedSubtags.first(where: { $0.purpose == purpose })?.subtag else { return language }
+        return language + subtag
+    }
+
+    /// `preference` as another title may use it: the language carries on, but
+    /// the kind of track only within the series, or the one title, it was
+    /// picked on (`source`).
+    static func carriedLanguage(_ preference: String?, from source: String?, contentId: String, seriesId: String?) -> String? {
+        guard let preference else { return nil }
+        if let source, source == contentId || source == seriesId { return preference }
+        return carriedParts(preference).language
+    }
+
+    private static let carriedSubtags: [(purpose: AudioTrackPurpose, subtag: String)] = [
+        (.description, "-x-descr"), (.commentary, "-x-comment"),
+    ]
+
+    private static func carriedParts(_ preference: String) -> (language: String, purpose: AudioTrackPurpose) {
+        let language = preference.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let carried = carriedSubtags.first(where: { language.hasSuffix($0.subtag) }) else { return (language, .main) }
+        return (String(language.dropLast(carried.subtag.count)), carried.purpose)
     }
 
     /// The language automatic audio aims for: one picked earlier in this
@@ -65,7 +118,7 @@ enum VividInitialAudioPreference {
             let selectedLanguage = trimmedLanguage(tracks[selectedOrdinal])
             return selectedLanguage.isEmpty ? [] : [selectedLanguage]
         }
-        let fallback = fallbackLanguage.trimmingCharacters(in: .whitespacesAndNewlines)
+        let fallback = carriedParts(fallbackLanguage).language
         guard !fallback.isEmpty, fallback != PlaybackPrefSentinel.originalLanguage else { return [] }
         return SubtitleAutoResolver.languagesMatch(fallback, "en") ? [fallback] : [fallback, "en"]
     }
@@ -76,8 +129,7 @@ enum VividInitialAudioPreference {
 
     private static func isCompatible(_ track: AudioTrack) -> Bool {
         let codec = track.codec?.lowercased() ?? ""
-        let title = ((track.title ?? "") + " " + (track.embeddedTitle ?? "")).lowercased()
-        return (compatibleCodecs.contains(codec) || codec.hasPrefix("pcm")) && !title.contains("commentary")
+        return compatibleCodecs.contains(codec) || codec.hasPrefix("pcm")
     }
 }
 

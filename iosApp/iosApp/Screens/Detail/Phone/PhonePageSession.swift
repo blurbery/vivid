@@ -25,6 +25,8 @@ struct MobileOfflineChoice: Equatable {
 @MainActor @Observable
 final class MobileDetailSession {
     let model: ItemDetailViewModel
+    /// The downloaded copies Play can use. Tests replace them.
+    @ObservationIgnored var copies = DownloadedCopies.live
     // A series may still be fetching its seasons before episode loading begins.
     private var pageLoad: UUID?
     var waitingForEpisodes: Bool { pageLoad != nil || model.isLoadingEpisodes }
@@ -527,8 +529,9 @@ final class MobileDetailSession {
     /// `stream`. The answer to either question is a press of its own, and
     /// is stamped when it is given.
     private func play(_ request: MobilePlayRequest, router: AppRouter, viewerStart: ViewerStartStamp? = nil) {
-        if let record = DownloadManager.shared.record(forContentId: request.contentId), record.isPlayableOffline {
-            if !ConnectionMonitor.shared.isServerReachable {
+        let isReachable = copies.isServerReachable()
+        if let record = copies.titlePageCopy(of: request.contentId) {
+            if !isReachable {
                 refreshesWhenPlayerCloses = true
                 seriesStart = nil
                 router.presentOfflinePlayer(
@@ -549,11 +552,35 @@ final class MobileDetailSession {
             }
             return
         }
-        guard ConnectionMonitor.shared.isServerReachable else {
+        guard isReachable else {
             pendingUnreachable = request
             return
         }
         stream(request, router: router, viewerStart: viewerStart)
+    }
+
+    /// The copy a page that couldn't load offers: this title's, or the
+    /// episode's that Continue Watching opened the series at. Only a server
+    /// that is away or failing (a 5xx) offers it, so a refusal, such as
+    /// outside the account's allowed hours, stands. None while Who's watching
+    /// is due.
+    func copyForFailedPage(contentId: String, resumeContext: AppRouter.ItemDetailResumeContext?) -> DownloadRecord? {
+        guard !copies.isLocked(), let error = model.error,
+              error.gotNoReply ? !copies.isServerReachable() : (error.statusCode ?? 0) >= 500 else { return nil }
+        return copies.copy(of: resumeContext?.episodeContentId ?? contentId)
+    }
+
+    /// Plays that copy from the position saved with it.
+    func playCopy(_ copy: DownloadRecord, router: AppRouter) {
+        // The time away can run out while the page still shows the button.
+        guard !copies.isLocked() else { return }
+        refreshesWhenPlayerCloses = true
+        seriesStart = nil
+        router.presentOfflinePlayer(
+            downloadId: copy.id,
+            contentId: copy.leafMediaItemId,
+            viewerStart: VividPlaybackHold.shared.viewerStamp()
+        )
     }
 
     /// Opens the player on the server's copy. `viewerStart` is when the

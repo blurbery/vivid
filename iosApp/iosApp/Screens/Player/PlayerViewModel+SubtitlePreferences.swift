@@ -212,7 +212,8 @@ extension PlayerViewModel {
                 codec: track.codec,
                 label: track.normalizedTitle,
                 forced: isForced,
-                hearingImpaired: track.isHearingImpaired
+                hearingImpaired: track.isHearingImpaired,
+                signsOnly: SubtitleAutoResolver.isSignsOnly(track)
             )
         )
     }

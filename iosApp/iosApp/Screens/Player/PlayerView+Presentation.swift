@@ -58,7 +58,8 @@ extension PlayerView {
             cardPosition: cardPosition,
             prefersLastUsedVersion: prefersLastUsedVersion,
             movieLimit: movieLimit,
-            offlineDownloadId: offlineDownloadId
+            offlineDownloadId: offlineDownloadId,
+            downloadStandIn: downloadStandIn
         )
     }
 

@@ -110,6 +110,8 @@ extension PlayerViewModel: PrismPlaybackTarget {
         }
         // The group's position is the start now.
         request.startIntent = nil
+        // A group's title never moves to a downloaded copy.
+        request.downloadStandIn = nil
         beginFreshLoad(
             request: request,
             progressPosition: currentTime,

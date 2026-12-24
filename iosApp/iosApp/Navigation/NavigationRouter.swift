@@ -68,6 +68,9 @@ final class AppRouter {
         /// Nil when nobody at this device did (a group's title, a queue's
         /// next item), and such a player opens paused while playback is held.
         var viewerStart: ViewerStartStamp? = nil
+        /// Set when the downloaded copy may take over a start the server
+        /// never answers.
+        var downloadStandIn: DownloadStandIn? = nil
         /// The detail sheet that opened the player; nil for the root.
         var detailPresentationID: UUID? = nil
         let posterURL: String?
@@ -96,6 +99,9 @@ final class AppRouter {
     /// is pushed. Nil pushes it the usual way.
     @ObservationIgnored var requestZoomSourceID: String?
     var presentedPlayer: PlayerPresentation?
+    /// The newest start from Home or a play link, kept on the app's own
+    /// router. One still waiting for its downloads gives way to it.
+    @ObservationIgnored var newestDownloadStart: UUID?
     /// A page `navigate(to:)` pushed on the main stack, and when the viewer
     /// asked for it if they did.
     private struct PushedPage {
@@ -513,12 +519,15 @@ final class AppRouter {
         returnToContentId: String? = nil,
         posterURL: String? = nil,
         backdropURL: String? = nil,
-        viewerStart: ViewerStartStamp? = nil
+        viewerStart: ViewerStartStamp? = nil,
+        downloadStandIn: DownloadStandIn? = nil
     ) {
         DiagTrace.breadcrumb(
             .essential, category: .focus, tag: "Navigation", message: "player presented",
             attrs: ["target": .string("player"), "action": .string("present")]
         )
+        // Any player ends a start still waiting for its downloads.
+        (appRouter ?? self).newestDownloadStart = nil
         presentedPlayer = PlayerPresentation(
             queueEntryID: queueEntryID,
             contentId: contentId,
@@ -533,6 +542,7 @@ final class AppRouter {
             returnToContentId: returnToContentId,
             handoffID: handoffID,
             viewerStart: viewerStart,
+            downloadStandIn: downloadStandIn,
             detailPresentationID: currentDetailID,
             posterURL: posterURL,
             backdropURL: backdropURL
@@ -553,6 +563,7 @@ final class AppRouter {
             .essential, category: .focus, tag: "Navigation", message: "offline player presented",
             attrs: ["target": .string("offlinePlayer"), "action": .string("present")]
         )
+        (appRouter ?? self).newestDownloadStart = nil
         presentedPlayer = PlayerPresentation(
             contentId: contentId,
             fileId: nil,
