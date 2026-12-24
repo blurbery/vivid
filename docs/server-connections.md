@@ -1632,6 +1632,10 @@ The adapter preserves Vivid's existing screens and translates renamed endpoints,
 New-server catalogue windows retain the server's opaque cursor while Vivid keeps its current scrolling behaviour.
 Browse filters become v2's JSON rule groups; watch status, favourites, watchlist, HDR and Dolby Vision rules are sent as true/false values and decades as whole-number years, because v2 compares the JSON type as sent.
 Genres, content ratings and other text facets stay strings.
+Servers read a bare `+` in a query as a space, so Vivid sends one in a search or filter as `%2B` to Silo, Emby and Jellyfin.
+Silo's is escaped as each request leaves, after the v2 adapter and its paging have rebuilt the query.
+Query values Vivid takes from an artwork address the server sent keep their meaning: a bare `+` there stays a space, and `%2B` stays a plus sign.
+`QueryPlusSignTests` covers all three servers.
 Silo v2 returns the resolution, audio language and subtitle language filter values inside `technical`, and Vivid reads them from there; replies that list them beside the other filters still work.
 Older Silo requests retain their v1 routes, including `/api/v1/auth/setup`, `/api/v1/auth/login` and `/api/v1/theme/branding`.
 Emby continues through its separate adapter.

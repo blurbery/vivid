@@ -241,7 +241,7 @@ extension DownloadEngine {
             if path.isEmpty { path = "/" } else if !path.hasPrefix("/") { path = "/" + path }
             self.path = path
             var query: [String: String] = [:]
-            for item in asset.queryItems ?? [] { query[item.name] = item.value ?? "" }
+            for item in asset.serverQueryItems ?? [] { query[item.name] = item.value ?? "" }
             self.query = query
         }
 

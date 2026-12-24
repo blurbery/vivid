@@ -120,6 +120,7 @@ struct EmbyConnection: Sendable {
         }
         components.path = "/" + base + path
         components.queryItems = query.isEmpty ? nil : sortedQueryItems(query)
+        components.escapePlusSigns()
         guard let url = components.url else { throw EmbyError.invalidURL }
         return url
     }
@@ -298,7 +299,7 @@ struct EmbyConnection: Sendable {
               let path = ServerAssetPath.relative(url, base: base),
               let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
         else { throw EmbyError.invalidURL }
-        let query = Dictionary((components.queryItems ?? []).map { ($0.name, $0.value ?? "") }) { _, last in last }
+        let query = Dictionary((components.serverQueryItems ?? []).map { ($0.name, $0.value ?? "") }) { _, last in last }
         return try await data("GET", path, query: query)
     }
 
