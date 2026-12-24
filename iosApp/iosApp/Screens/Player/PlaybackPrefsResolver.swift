@@ -397,8 +397,8 @@ struct SubtitleAutoResolver {
     /// agree on nearly every track, so on their own they'd hijack Auto.
     /// A track whose known language differs from the pick's never counts.
     /// The first of equal scores wins, except that a track named only for its
-    /// signs and songs gives way to an equal one with the dialogue, unless
-    /// the pick was a signs track itself.
+    /// signs and songs gives way to an equal one with the dialogue, or the
+    /// other way round when the pick was a signs track itself.
     private static func bestSignatureMatch(_ signature: SubtitleTrackSignature,
                                            in tracks: [PlayerTrack]) -> PlayerTrack? {
         var best: (track: PlayerTrack, score: Int, titleRank: Int)?
@@ -441,8 +441,8 @@ struct SubtitleAutoResolver {
                 continue
             }
             guard score == current.score, titleRank >= current.titleRank else { continue }
-            if titleRank > current.titleRank || (!pickedSigns && hasDialogue(track, insteadOf: current.track)
-                                                && sameLanguage(track.lang, current.track.lang)) {
+            let suitsThePick = pickedSigns ? hasDialogue(current.track, insteadOf: track) : hasDialogue(track, insteadOf: current.track)
+            if titleRank > current.titleRank || (suitsThePick && sameLanguage(track.lang, current.track.lang)) {
                 best = (track, score, titleRank)
             }
         }

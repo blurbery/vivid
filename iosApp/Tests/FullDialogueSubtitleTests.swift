@@ -191,11 +191,13 @@ final class FullDialogueSubtitleTests: XCTestCase {
                        track(2, "Full - English - ASS", embeddedTitle: "Full")]) {
             self.pick($0, mode: .always, signature: self.carried("Signs & Songs - English - ASS"))
         }
-        // Signs picked under a display title that hides it: list order, not
-        // the dialogue instead.
+        // Signs picked under a display title that hides it stay picked, in
+        // either order.
         let hidden = SubtitleTrackSignature(source: "embedded", language: "eng", codec: "ass", label: "English (ASS)", signsOnly: true)
         XCTAssertEqual(pick([track(1, "English (ASS)", embeddedTitle: "Signs"), track(2, "English (ASS)")],
                             mode: .always, signature: hidden), 1)
+        XCTAssertEqual(pick([track(1, "English (ASS)"), track(2, "English (ASS)", embeddedTitle: "Signs")],
+                            mode: .always, signature: hidden), 2)
     }
 
     // MARK: - Labels
