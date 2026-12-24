@@ -125,6 +125,7 @@ Series and season pages show the same More, after Download on iPhone and the Duo
 A season page's five actions then sit in equal columns, and a series page's six wrap onto a second centred line unless the screen is wide enough.
 On the Duo's inner screen, More stays before Download beside Play.
 If five circles cannot fit with six points between them, the controls wrap and leave room for their captions.
+When a series still has seasons to request, its page's More offers Request More Seasons, which opens the request page; on iPhone and the Duo that is a sixth action, and More goes when it has nothing in it.
 When fewer than five actions are available, the standard centred row leaves no empty slot.
 Turning Favourite or Watchlist on or off gives a selection haptic, as does a movie's Watched (an episode's, series' or season's Watched is a menu); the state loading in doesn't.
 In other rows, a long caption widens its slot; when the row doesn't fit (a narrow window or long translations) the gaps close first, then the slots narrow, never below the circle, and captions scale down or, in very narrow windows, truncate.
@@ -249,6 +250,7 @@ On Seerr, on iPhone and iPad, a series whose open request covers only some seaso
 Apple TV, which has no season choice, shows that open request's state.
 A season Seerr reports as pending or processing counts as requested, and a blocked one can't be chosen.
 When the source rules every listed season out, the button is disabled, since a request would ask for nothing.
+A series the library has only part of keeps the request button and its season chips while a season can still be requested, on Silo as on Seerr.
 Each chip is glass, white while chosen, with a mark after the number: a plus on a season the request will ask for, a tick on one in the library and a clock on one already requested.
 They wrap onto as many centred lines as they need, so none is off screen.
 With every season chosen and none already requested, the request names none, so the server decides which seasons the whole series means, as before; otherwise it names the chosen ones, and with none chosen the button is disabled.

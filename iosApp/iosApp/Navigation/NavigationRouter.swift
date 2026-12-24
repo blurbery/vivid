@@ -362,9 +362,14 @@ final class AppRouter {
         #endif
         recordScreen(route.diagnosticsName, action: "navigate")
         #if os(iOS)
-        if case .personDetail = route, presentedItemDetail != nil {
-            itemDetailPath.append(route)
-            return
+        if presentedItemDetail != nil {
+            switch route {
+            case .personDetail, .requestDetail:
+                itemDetailPath.append(route)
+                return
+            default:
+                break
+            }
         }
         #endif
         appendToPath(route, viewerStart: viewerStart)

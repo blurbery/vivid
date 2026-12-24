@@ -27,6 +27,8 @@ struct TVSeriesDetailPage: View {
     @State private var playHadFocus = false
     @State private var actionHadFocusWithoutTarget = false
     @State private var tmdbRating: TMDbRatingResult?
+    @State private var offersMoreSeasons = false
+    @Environment(AppRouter.self) private var router
 
     var body: some View {
         let playback = playbackInputs
@@ -55,6 +57,11 @@ struct TVSeriesDetailPage: View {
         .task(id: "\(contentId)|\(TVTMDbStore.shared.contextKey)", priority: .utility) {
             await loadRating()
         }
+        .checksForMoreSeasons(
+            tmdbId: detail.tmdbId.flatMap(Int.init),
+            isPageLoaded: !viewModel.episodes.isEmpty || viewModel.isEpisodePageConfirmed,
+            offers: $offersMoreSeasons
+        )
     }
 
     // MARK: Playback inputs
@@ -218,6 +225,11 @@ struct TVSeriesDetailPage: View {
             }
         }
         TVDetailMoreMenuRows.seriesWatched(isWatched: viewModel.isWatched, action: actions.toggleWatched)
+        if offersMoreSeasons, let tmdbId = detail.tmdbId.flatMap(Int.init) {
+            TVDetailMoreMenuRows.requestMoreSeasons {
+                router.navigate(to: .requestDetail(mediaType: .series, tmdbId: tmdbId))
+            }
+        }
     }
 
     // MARK: Shelves

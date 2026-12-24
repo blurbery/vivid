@@ -455,6 +455,13 @@ enum TVDetailMoreMenuRows {
         }
     }
 
+    /// Opens the series' request page.
+    static func requestMoreSeasons(action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label("Request More Seasons", systemImage: "plus")
+        }
+    }
+
     static func goToSeason(action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Label("Go to Season", systemImage: "square.stack")

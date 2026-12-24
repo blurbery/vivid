@@ -925,6 +925,7 @@ Their text is sized for the couch too: cast names are 24 points with 21-point ro
 
 The season selector's menu ends with Mark Season Watched or Unwatched for the shown season.
 The series More menu has Shuffle after Start Over, and orders watched actions as Episode, Season, then Series, targeting the Play/Resume episode.
+It ends with Request More Seasons when the account's request source still takes a request for one of the series' seasons (see [Silo's own requests](server-connections.md#silos-own-requests-on-apple-tv-iphone-and-ipad)).
 Its season action changes that episode's season even while another season is selected; with no Play target it changes the selected season.
 Saving a favourite, watchlist or watched change reloads the page without changing its season.
 The main series Play button retains its initial resume/next episode while browsing other episodes or seasons; explicitly playing a card and playback completion can update that target.

@@ -8,6 +8,46 @@ enum RequestPrimaryAction: Equatable {
     case request
 }
 
+/// What a title's request page offers. A series page's Request More Seasons
+/// asks the same questions, so the two can't disagree.
+extension RequestMediaDetail {
+    /// The seasons that can still be asked for.
+    var requestableSeasons: Set<Int> {
+        mediaType == .series ? Set((seasons ?? []).filter(\.isRequestable).map(\.seasonNumber)) : []
+    }
+
+    /// What the page's button shows, or nil while the title can be
+    /// requested. Silo calls a series available once the library has any of
+    /// it, and still takes a request for the seasons it lacks. An open
+    /// request shows its status until the library has the seasons it covers.
+    var requestBadge: RequestBadge? {
+        if request.requestable, !requestableSeasons.isEmpty { return nil }
+        if availability == .available, let status = request.status,
+           (seasons ?? []).contains(where: { $0.requested && $0.availability != .available }) {
+            return RequestBadge.forRecord(status: status, outcome: .active, reason: request.reason)
+        }
+        return RequestBadge.forCard(availability: availability, request: request)
+    }
+
+    /// The page would let the viewer ask for at least one season.
+    var offersMoreSeasons: Bool { requestBadge == nil && !requestableSeasons.isEmpty }
+
+    /// The seasons a request for `selected` names. Nil, the whole series,
+    /// when there's nothing to choose from or every choice is still on, so
+    /// the server decides which seasons that means as it always has. A
+    /// series with a season already asked for always names the ones it
+    /// wants, so the rest of a partly requested series is never sent as the
+    /// whole. So does one Silo has part of: for the whole series it only
+    /// looks for aired seasons, and refuses when just later ones are missing.
+    func seasonsToName(selected: Set<Int>) -> [Int]? {
+        let requestable = requestableSeasons
+        guard !requestable.isEmpty else { return nil }
+        if selected == requestable, availability != .available,
+           !(seasons ?? []).contains(where: \.requested) { return nil }
+        return selected.intersection(requestable).sorted()
+    }
+}
+
 /// Loads one title for its request page, from Silo's own requests or Seerr
 /// (see `MediaRequestsSource`), and submits a request for it.
 @MainActor
@@ -43,7 +83,7 @@ final class RequestDetailModel {
     var primaryAction: RequestPrimaryAction {
         guard let detail else { return .loading }
         if isSubmitting { return .submitting }
-        if let badge = RequestBadge.forCard(availability: detail.availability, request: detail.request) {
+        if let badge = detail.requestBadge {
             return .status(badge)
         }
         return .request
@@ -63,9 +103,7 @@ final class RequestDetailModel {
         mediaType == .series ? detail?.seasons ?? [] : []
     }
 
-    private var requestableSeasons: Set<Int> {
-        Set(listedSeasons.filter(\.isRequestable).map(\.seasonNumber))
-    }
+    private var requestableSeasons: Set<Int> { detail?.requestableSeasons ?? [] }
 
     /// False when seasons are offered and none is chosen, and when the
     /// source rules every listed season out, as Seerr does for a series it
@@ -84,18 +122,6 @@ final class RequestDetailModel {
         }
     }
 
-    /// The seasons to name in the request. Nil, the whole series, when
-    /// there's nothing to choose from or every choice is still on, so the
-    /// server decides which seasons that means as it always has. A series
-    /// with a season already asked for always names the ones it wants, so
-    /// the rest of a partly requested series is never sent as the whole.
-    private var seasonsToRequest: [Int]? {
-        let requestable = requestableSeasons
-        guard !requestable.isEmpty else { return nil }
-        if selectedSeasons == requestable, !listedSeasons.contains(where: \.requested) { return nil }
-        return selectedSeasons.intersection(requestable).sorted()
-    }
-
     /// Fetches the title. A detail already shown stays until a fetch succeeds.
     func load() async {
         error = nil
@@ -105,6 +131,8 @@ final class RequestDetailModel {
             guard !Task.isCancelled else { return }
             let before = requestableSeasons
             detail = loaded
+            // Going back to the series' page finds the same answer in More.
+            if mediaType == .series { MoreSeasonsLookup.shared.keep(loaded, tmdbId: tmdbId) }
             if logoURL == nil, logoLookup == nil {
                 let media = mediaType == .series ? "tv" : "movie"
                 let id = tmdbId
@@ -213,7 +241,7 @@ final class RequestDetailModel {
             overview: detail.overview,
             posterPath: detail.posterPath,
             backdropPath: detail.backdropPath,
-            seasons: seasonsToRequest
+            seasons: detail.seasonsToName(selected: selectedSeasons)
         )
         let record: MediaRequest
         do {
