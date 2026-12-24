@@ -73,10 +73,13 @@ final class HomeSectionPreferences {
     func smartStatus(_ id: String) -> String? { smartMessages[id] }
 
     /// Whether a shown saved library row is still waiting for its first
-    /// results. A row that came back empty or failed isn't waiting.
+    /// results.
     var awaitsSmartRows: Bool {
-        smartRows.filter { isVisible($0.id) }.prefix(Self.maximumVisibleRows)
-            .contains { smartItems[$0.id] == nil && smartMessages[$0.id] == nil }
+        tvHomeAwaitsSavedRows(
+            shown: Array(smartRows.map(\.id).filter(isVisible).prefix(Self.maximumVisibleRows)),
+            withResults: Set(smartItems.keys),
+            withMessages: Set(smartMessages.keys)
+        )
     }
 
     private var smartSections: [ResolvedSection] {

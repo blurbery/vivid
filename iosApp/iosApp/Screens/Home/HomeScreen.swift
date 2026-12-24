@@ -271,7 +271,14 @@ struct HomeView: View {
     /// focus. Never true while rows are still on their way, or a normal
     /// launch would land on the top bar instead of on Home.
     private var isSettledEmpty: Bool {
-        !showsContent && model.hasSettled && !model.isLoading && model.error == nil && !layout.awaitsSmartRows
+        // Checked first, so a Home with rows doesn't observe the rest.
+        guard !showsContent else { return false }
+        return tvEmptyHomeIsSettled(
+            hasAnswer: model.hasSettled,
+            isLoading: model.isLoading,
+            hasError: model.error != nil,
+            awaitsSavedRows: layout.awaitsSmartRows
+        )
     }
 
     private var content: some View {

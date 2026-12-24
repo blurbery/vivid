@@ -240,10 +240,10 @@ final class HomeViewModel {
                 refreshSchedule.recordFailure(at: Date())
                 fallbackWait?.interrupt()
             }
-            guard sections.isEmpty else {
-                if !Task.isCancelled, !(error is CancellationError) { settle() }
-                return
+            if tvHomeFailureIsAnswer(error, keepsRows: !sections.isEmpty, taskIsCancelled: Task.isCancelled) {
+                settle()
             }
+            guard sections.isEmpty else { return }
             let failure = ErrorState(error)
             guard failure.isTransient else {
                 self.error = failure
