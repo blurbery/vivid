@@ -52,7 +52,12 @@ extension PlayerViewModel {
             prismNote(.rate(speed))
         } else {
             handoffSpeed = nil
-            if !rememberSeriesSpeed(PlayerSettings.clampPlaybackSpeed(rate)) { settings.setPlaybackSpeed(rate) }
+            let speed = PlayerSettings.clampPlaybackSpeed(rate)
+            if currentWatchDetail == nil {
+                speedPickedWhileLoading = speed
+            } else if !rememberSeriesSpeed(speed) {
+                settings.setPlaybackSpeed(speed)
+            }
         }
         vividPlaybackController.setSpeed(prismEffectivePlaybackSpeed)
         scheduleHideControls()

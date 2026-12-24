@@ -89,14 +89,19 @@ extension PlayerViewModel {
 
     /// Called as each load learns what it opens. A reload of the same episode
     /// keeps the speed it plays at, so a reset made meanwhile waits for the
-    /// next start.
+    /// next start. A speed picked before this was known is saved here, for
+    /// the series or as a film's.
     func takeSeriesSpeed(for detail: WatchDetail) {
-        if let seriesSpeed, seriesSpeed.contentId == detail.contentId, seriesSpeed.profile == seriesProfileID { return }
-        seriesSpeed = SeriesSpeed(
-            profile: seriesProfileID, contentId: detail.contentId,
-            rate: seriesForSpeed(detail).flatMap { seriesTracks.choices(for: seriesProfileID)[$0]?.speed }
-                .map(PlayerSettings.clampPlaybackSpeed)
-        )
+        if seriesSpeed?.contentId != detail.contentId || seriesSpeed?.profile != seriesProfileID {
+            seriesSpeed = SeriesSpeed(
+                profile: seriesProfileID, contentId: detail.contentId,
+                rate: seriesForSpeed(detail).flatMap { seriesTracks.choices(for: seriesProfileID)[$0]?.speed }
+                    .map(PlayerSettings.clampPlaybackSpeed)
+            )
+        }
+        guard let picked = speedPickedWhileLoading else { return }
+        speedPickedWhileLoading = nil
+        if !rememberSeriesSpeed(picked) { settings.setPlaybackSpeed(picked) }
     }
 
     /// Remembers a speed picked during an episode for its series, leaving the

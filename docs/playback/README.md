@@ -329,6 +329,7 @@ Cinema Intros hasn't been played against a live Emby or Jellyfin server with int
 A speed picked during an episode on iPhone, iPad or Apple TV is remembered for its series, beside the [audio and subtitle choices](#audio-selection-and-startup).
 It applies to every later episode of that series, including the next episode, the playback queue and downloaded episodes offline, and to nothing else.
 Picking 1.0× forgets it and also sets the saved speed to 1.0×, so the next episode plays at normal speed.
+A speed picked while a title is still loading shows at once and goes to whatever opens, and is dropped if the load fails or another title is chosen instead.
 A film has no speed of its own: a speed picked during one is the saved speed, which films and every series without a choice start at.
 Vivid gives the engine the speed before it opens a title, so playback starts at it rather than changing after the first sound.
 

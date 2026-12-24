@@ -170,6 +170,9 @@ extension PlayerViewModel {
         }
         if lastLoadRequest != nil { DeviceHandoff.shared.cancelSender(self) }
         if lastLoadRequest?.contentId != request.contentId, incomingHandoff == nil { handoffSpeed = nil }
+        // Cinema intros and their movie are one start.
+        if let lastLoadRequest, lastLoadRequest.contentId != request.contentId, request.cinemaIntro == nil,
+           cinemaIntroQueue?.feature.contentId != request.contentId { speedPickedWhileLoading = nil }
         PlaybackTrialTrace.requestPlay()
         if let entry = pendingQueueEntry, request.cinemaIntro == nil, entry.contentId != request.contentId {
             finishQueuedStart(started: false)
@@ -816,6 +819,7 @@ extension PlayerViewModel {
         isNextUpTransitioning = false
         let (message, shown) = PlaybackFailureText.describe(error)
         if skipFailedCinemaIntro(message) { return }
+        speedPickedWhileLoading = nil
         // A queue entry stays in place until playback starts. Retry the
         // same edition and picks rather than falling through to the series.
         if pendingQueueEntry != nil {

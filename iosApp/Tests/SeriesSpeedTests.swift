@@ -213,6 +213,61 @@ final class SeriesSpeedTests: XCTestCase {
         XCTAssertEqual(model.prismEffectivePlaybackSpeed, 1)
     }
 
+    // MARK: Picking while a title loads
+
+    /// The next episode, and a reload of the same one.
+    func testAPickWhileAnEpisodeLoadsIsItsSeries() async throws {
+        for contentId in ["fixture-episode-2", PlayerPolishFixture.contentId] {
+            for picked in [2, 1] as [Double] {
+                let (model, store) = try player(savedSpeed: 1.25)
+                model.setPlaybackSpeed(1.5)
+                try await load(contentId, series: "fixture-series", in: model) {
+                    model.setPlaybackSpeed(picked)
+                    XCTAssertEqual(model.prismEffectivePlaybackSpeed, picked, "shown at once")
+                    XCTAssertEqual(model.settings.playbackSpeed, 1.25, "not yet known to be a film")
+                }
+                XCTAssertEqual(speed(of: "fixture-series", in: store), picked == 1 ? nil : picked)
+                XCTAssertEqual(model.settings.playbackSpeed, picked == 1 ? 1 : 1.25)
+                XCTAssertEqual(model.prismEffectivePlaybackSpeed, picked)
+                XCTAssertEqual(model.vividPlaybackController.requestedRate, Float(picked))
+                XCTAssertEqual(model.vividPlaybackController.engine.openingRate, Float(picked))
+            }
+        }
+    }
+
+    func testAPickWhileAFilmLoadsIsTheSavedSpeed() async throws {
+        let (model, store) = try player(savedSpeed: 1)
+        try await load("film", series: nil, in: model) { model.setPlaybackSpeed(1.5) }
+        XCTAssertTrue(store.choices(for: "one").isEmpty)
+        XCTAssertEqual(model.settings.playbackSpeed, 1.5)
+        XCTAssertEqual(model.vividPlaybackController.engine.openingRate, 1.5)
+    }
+
+    func testAPickIsDroppedWhenTheLoadFails() async throws {
+        let (model, store) = try player(savedSpeed: 1.25)
+        try await load("fixture-episode-2", series: "fixture-series", in: model) {
+            model.setPlaybackSpeed(2)
+            throw URLError(.badServerResponse)
+        }
+        XCTAssertEqual(model.prismEffectivePlaybackSpeed, 1.25)
+        try await load("fixture-episode-2", series: "fixture-series", in: model)
+        XCTAssertEqual(model.prismEffectivePlaybackSpeed, 1.25)
+        XCTAssertTrue(store.choices(for: "one").isEmpty)
+        XCTAssertEqual(model.settings.playbackSpeed, 1.25)
+    }
+
+    func testAPickIsDroppedWhenAnotherTitleIsChosen() async throws {
+        let (model, store) = try player(savedSpeed: 1.25)
+        try await load("fixture-episode-2", series: "fixture-series", in: model) {
+            model.setPlaybackSpeed(2)
+            try await self.load("other", series: "other-series", in: model)
+        }
+        XCTAssertEqual(model.lastLoadRequest?.contentId, "other")
+        XCTAssertEqual(model.prismEffectivePlaybackSpeed, 1.25)
+        XCTAssertTrue(store.choices(for: "one").isEmpty)
+        XCTAssertEqual(model.settings.playbackSpeed, 1.25)
+    }
+
     // MARK: Helpers
 
     @MainActor
@@ -257,8 +312,10 @@ final class SeriesSpeedTests: XCTestCase {
             #"{"content_id":"\#(contentId)","type":"\#(type)","title":"Title"\#(named)}"#.utf8))
     }
 
-    /// Loads an episode of `series`, or a film without one.
-    private func load(_ contentId: String, series: String?, in model: PlayerViewModel) async throws {
+    /// Loads an episode of `series`, or a film without one. `whileLoading`
+    /// runs before the player has learnt anything about it.
+    private func load(_ contentId: String, series: String?, in model: PlayerViewModel,
+                      whileLoading: @escaping @MainActor () async throws -> Void = {}) async throws {
         let plan = PlaybackEndFixtures.plan(sessionId: "silo-session", durationSeconds: PlayerPolishFixture.duration)
         let prepared = PreparedPlayback(
             watchDetail: try detail(contentId, series: series, type: series == nil ? "movie" : "episode"),
@@ -276,7 +333,11 @@ final class SeriesSpeedTests: XCTestCase {
                 serverFeatures: [PlaybackProtocolV3.planFeature], plan: plan
             )
         )
-        model.testRecorder?.prepareFreshPlayback = { _ in prepared }
+        model.testRecorder?.prepareFreshPlayback = { _ in
+            XCTAssertNil(model.currentWatchDetail)
+            try await whileLoading()
+            return prepared
+        }
         model.beginFreshLoad(
             request: PlayerViewModel.LoadRequest(
                 contentId: contentId, preferredFileId: nil, preferredAudioTrackIndex: nil,
@@ -284,7 +345,9 @@ final class SeriesSpeedTests: XCTestCase {
             ),
             progressPosition: nil
         )
-        await model.freshLoadTask?.value
         XCTAssertEqual(model.lastLoadRequest?.contentId, contentId)
+        await model.freshLoadTask?.value
+        // The closure above holds the player.
+        model.testRecorder?.prepareFreshPlayback = { _ in throw CancellationError() }
     }
 }
