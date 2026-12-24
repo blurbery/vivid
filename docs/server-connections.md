@@ -951,7 +951,7 @@ Library has no watch history list, and the adapters answer no history route.
 An episode in a playlist shows its series' poster and title with an "S1 E2 · Title" line in the year's place, and opens the episode's page.
 Playlists has A–Z and no Filter, and its cards are the Collections cards, A to Z, skipping a leading The, A or An.
 A playlist opens on the collection page, 60 titles at a time.
-On Apple TV, a later page that fails leaves Try Again below the titles, and it isn't asked for again until that's pressed.
+On Apple TV, a later page that fails for any reason other than the server refusing the list, described below, leaves Try Again below the titles, and it isn't asked for again until that's pressed.
 Refreshing a collection or playlist keeps its titles until the new first page arrives, then swaps both the titles and the paging in together.
 If the refresh fails, the titles stay and later pages carry on from them; if the server answers a refresh or a later page by saying the collection isn't there or isn't allowed, the page clears and shows the error.
 Each time Playlists opens it shows the last list it loaded, if any, while it loads the list again.

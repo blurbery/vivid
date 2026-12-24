@@ -472,6 +472,7 @@ Collections has A–Z too: a name is filed by the same sort key that orders the 
 Watchlist and Favourites also have a native Filter menu left of A–Z (Show, Original Language and Anime), and Silo Collections has one in the same place (Source; Emby and Jellyfin have none), as described in [App Design](app-design.md).
 Each sub-tab keeps its own filter and shows "Filter · n" when filters are on.
 If a later page of Watchlist, Favourites, a collection or a playlist fails, the posters stay and Try Again below the grid asks for that page, as on a library page; moving through the posters doesn't ask again until it's pressed.
+A collection or playlist the server says isn't there or isn't allowed clears instead and shows the error.
 When Watchlist or Favourites has nothing to show and a filter or an A–Z letter is chosen, it says "No titles match these filters"; with neither, it says "Your watchlist is empty" or "Your favourites are empty".
 Playlists, only on Emby and Jellyfin, shows the server's video playlists on the Collections cards in one Playlists group, A to Z, skipping a leading The, A or An, with A–Z and no Filter; audio playlists are left out.
 Selecting one opens the collection page with the playlist's titles in its own order.
@@ -731,7 +732,7 @@ Missing pages retain a Load Season action.
 While that button has focus the header shows the season it would load, without selecting it.
 It is only for a season that hasn't been fetched yet; one the server says is empty has neither a button nor a message.
 A season whose episodes failed to load says “Couldn’t load episodes” over a Try Again button in its place in the row, and picking it in the selector moves the row there.
-While that message shows, other seasons that haven't been fetched leave the row, so no Load Season button stands beside it; they stay in the selector and come back once a season is picked there.
+While that message shows, other seasons that haven't been fetched leave the row, so no Load Season button stands beside it; they stay in the selector and come back once the failed season has loaded and a season has been picked there.
 If the season list itself fails and none is kept, the same message and Try Again stand where the season selector goes.
 Pressing either button again while it loads does nothing more, and a season chosen meanwhile wins.
 The separate season and episode pages show the same message and Try Again in place of their episode rail when its episodes couldn't be read.

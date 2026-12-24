@@ -43,7 +43,10 @@ struct MobileEpisodeBrowser: View {
         let isExpanded = !forcesCarousel && width >= 640
         let position = spoilerPosition
         let coveredEpisodes = EpisodeSpoilerPolicy.cover(shownEpisodes, after: position)
-        if isExpanded, allowsSeasonPaging, seasons.count > 1 {
+        // The pager puts the retry on the chosen season's page. A failure
+        // with no listed season chosen has no page there, so it stands alone.
+        let hasRetryPage = onRetry == nil || seasons.contains { $0.id == selectedSeason?.id }
+        if isExpanded, allowsSeasonPaging, seasons.count > 1, hasRetryPage {
             MobileSeasonPager(
                 seasons: seasons,
                 selectedSeason: selectedSeason,
