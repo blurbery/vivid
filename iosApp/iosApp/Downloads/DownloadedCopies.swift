@@ -1,21 +1,10 @@
 import Foundation
 
-/// The version a start is for and the edition of each of the title's files,
-/// so a downloaded copy of another edition never plays in its place.
-struct WantedVersion: Codable, Sendable, Equatable {
+/// The version a start is for, with the title's versions, so a downloaded
+/// copy of another edition never plays in its place.
+struct WantedVersion {
     let fileId: Int
-    private let editions: [Int: String]
-
-    init(fileId: Int, versions: [FileVersion]) {
-        self.fileId = fileId
-        var editions: [Int: String] = [:]
-        for edition in PlaybackEditions.editions(from: versions) {
-            for version in edition.versions { editions[version.fileId] = edition.id }
-        }
-        self.editions = editions
-    }
-
-    var hasSeveralEditions: Bool { Set(editions.values).count > 1 }
+    let versions: [FileVersion]
 
     /// The file itself, or another file of the same edition. A downloaded
     /// file the server no longer lists goes by the edition saved with the
@@ -23,39 +12,12 @@ struct WantedVersion: Codable, Sendable, Equatable {
     /// edition, as the server may have replaced the file.
     func allows(_ record: DownloadRecord) -> Bool {
         if record.mediaFileId == fileId { return true }
-        guard let edition = editions[fileId] else { return false }
-        if let known = editions[record.mediaFileId] ?? record.edition { return known == edition }
-        return !hasSeveralEditions
-    }
-}
-
-/// The version of a title last streamed on this device, kept with the
-/// profile's downloads while the title is part-watched.
-struct StreamedVersion: Codable, Sendable, Equatable {
-    let version: WantedVersion
-    /// When it was last known to be playing.
-    let at: Date
-
-    /// What the server said this soon after a viewing may not include it yet.
-    private static let reportMargin: TimeInterval = 120
-
-    func isOlder(than date: Date) -> Bool { date > at + Self.reportMargin }
-}
-
-/// What a title's details said about where the viewer is, and when they
-/// were read.
-struct ReadDetails {
-    /// The version the server says a part-watched title was last played on.
-    /// Emby and Jellyfin never say.
-    let version: WantedVersion?
-    let hasPosition: Bool
-    let readAt: Date
-
-    init(_ detail: WatchDetail, readAt: Date) {
-        version = detail.userData?.resumeFileId.map { WantedVersion(fileId: $0, versions: detail.versions) }
-        hasPosition = LeafItemUserData.resumePosition(
-            detail.userData?.positionSeconds, duration: detail.userData?.durationSeconds) != nil
-        self.readAt = readAt
+        guard let edition = PlaybackEditions.edition(owning: fileId, in: versions) else { return false }
+        if versions.contains(where: { $0.fileId == record.mediaFileId }) {
+            return edition.versions.contains { $0.fileId == record.mediaFileId }
+        }
+        if let saved = record.edition { return saved == edition.id }
+        return PlaybackEditions.editions(from: versions).count == 1
     }
 }
 
@@ -100,19 +62,15 @@ struct DownloadedCopies: Sendable {
     var hasFiles: @MainActor @Sendable (DownloadRecord) -> Bool
     var savedProgress: @MainActor @Sendable (_ contentId: String) -> SavedProgress?
     /// The version a stream of the title would be of, as far as the app has
-    /// read: the one a start chose before it failed, else the one a
-    /// part-watched title was last played on.
+    /// read: the one last streamed in this session, or that a failed start
+    /// chose, else the one a part-watched title was last played on.
     var lastWatchedVersion: @MainActor @Sendable (_ contentId: String) -> WantedVersion?
-    /// Keeps the version a failed start chose, so the next one from Home
-    /// doesn't play another edition's copy either.
-    var rememberVersion: @MainActor @Sendable (_ contentId: String, WantedVersion) -> Void
-    /// The version last streamed here, saved for the server and profile in use.
-    var streamed: @MainActor @Sendable (_ contentId: String) -> StreamedVersion?
-    /// Saves the version streaming for that server and profile, or with nil
-    /// forgets it.
-    var noteStreamed: @MainActor @Sendable (DownloadScope, _ contentId: String, StreamedVersion?) -> Void
-    /// The title's details as last read from the server.
-    var details: @MainActor @Sendable (_ contentId: String) -> ReadDetails?
+    /// Keeps a version for the rest of the session, so a later start from
+    /// Home doesn't play another edition's copy. Without `replacing` it gives
+    /// way to one already kept.
+    var rememberVersion: @MainActor @Sendable (_ contentId: String, WantedVersion, _ replacing: Bool) -> Void
+    /// The copy was watched since, and the server doesn't know yet.
+    var hasUnsentViewing: @MainActor @Sendable (_ contentId: String) -> Bool
 
     /// The playable copy of exactly this movie or episode, belonging to the
     /// server and profile in use, with its files still on the device. A
@@ -132,27 +90,10 @@ struct DownloadedCopies: Sendable {
     }
 
     /// The copy for a start that names no version, from Home or a play link.
-    /// It has to match the version last streamed here, else the one a failed
-    /// start chose. None while Who's watching is due.
+    /// None while Who's watching is due.
     @MainActor
-    func copyForStart(of contentId: String, chosen: WantedVersion? = nil, read: ReadDetails? = nil) -> DownloadRecord? {
-        guard !isLocked() else { return nil }
-        let wanted = streamedVersion(of: contentId, read: read ?? details(contentId))
-            ?? chosen ?? lastWatchedVersion(contentId)
-        return copy(of: contentId, wanted: wanted)
-    }
-
-    /// The version last streamed here, until something newer replaces it:
-    /// details that name another file, or details or saved progress with
-    /// nothing left to resume. A newer position alone doesn't say which
-    /// edition it belongs to, so the version stays.
-    @MainActor
-    private func streamedVersion(of contentId: String, read: ReadDetails?) -> WantedVersion? {
-        guard let last = streamed(contentId) else { return nil }
-        if let read, last.isOlder(than: read.readAt), read.version != nil || !read.hasPosition { return nil }
-        if let saved = savedProgress(contentId), last.isOlder(than: saved.updatedAt),
-           LeafItemUserData.resumePosition(saved.position, duration: saved.duration) == nil { return nil }
-        return last.version
+    func copyForStart(of contentId: String) -> DownloadRecord? {
+        isLocked() ? nil : copy(of: contentId, wanted: hasUnsentViewing(contentId) ? nil : lastWatchedVersion(contentId))
     }
 
     /// The copy a title page's own Play uses, whichever edition is picked
@@ -198,8 +139,6 @@ struct DownloadedCopies: Sendable {
         hasFiles: { DownloadManager.shared.hasPlayableFiles($0) },
         savedProgress: { DownloadManager.shared.savedProgress(for: $0) },
         lastWatchedVersion: { contentId in
-            // The copy itself was watched last, and the server doesn't know yet.
-            if DownloadManager.shared.file.progressQueue.contains(where: { $0.mediaItemId == contentId }) { return nil }
             let cache = ResponseCache.shared
             if let started = cache.get(CacheKey.itemStartedVersion(contentId), as: WantedVersion.self) { return started }
             if let detail = cache.get(CacheKey.itemWatchDetail(contentId), as: WatchDetail.self),
@@ -212,17 +151,12 @@ struct DownloadedCopies: Sendable {
             }
             return nil
         },
-        rememberVersion: { ResponseCache.shared.set($1, for: CacheKey.itemStartedVersion($0)) },
-        streamed: { DownloadManager.shared.file.streamedVersions?[$0] },
-        noteStreamed: { scope, contentId, version in
-            // Unit tests play in a signed-in app, whose saved state isn't theirs.
-            guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
-            DownloadManager.shared.noteStreamed(version, contentId: contentId, in: scope)
+        rememberVersion: { contentId, version, replacing in
+            let (cache, key) = (ResponseCache.shared, CacheKey.itemStartedVersion(contentId))
+            if replacing || cache.get(key, as: WantedVersion.self) == nil { cache.set(version, for: key) }
         },
-        details: { contentId in
-            let (cache, key) = (ResponseCache.shared, CacheKey.itemWatchDetail(contentId))
-            guard let detail = cache.get(key, as: WatchDetail.self), let readAt = cache.storedAt(key) else { return nil }
-            return ReadDetails(detail, readAt: readAt)
+        hasUnsentViewing: { contentId in
+            DownloadManager.shared.file.progressQueue.contains { $0.mediaItemId == contentId }
         }
     )
 }
@@ -301,19 +235,21 @@ extension PlayerViewModel {
     func downloadedCopy(for request: LoadRequest, after error: Error) async -> DownloadRecord? {
         guard let standIn = request.downloadStandIn, request.offlineDownloadId == nil, !hasStartedPlayback,
               ErrorState(error).gotNoReply else { return nil }
-        // The version this start chose, when only the stream then failed.
-        var chosen: WantedVersion?
-        var read: ReadDetails?
-        if let resolved = await sessionBridge.lastResolvedVersion, resolved.detail.contentId == request.contentId {
-            chosen = WantedVersion(fileId: resolved.fileId, versions: resolved.detail.versions)
-            read = ReadDetails(resolved.detail, readAt: Date())
-        }
+        let resolved = await sessionBridge.lastResolvedVersion
         guard downloadedCopies.activeScope() == standIn.scope else { return nil }
-        if let chosen { downloadedCopies.rememberVersion(request.contentId, chosen) }
+        // The version this start chose, when only the stream then failed.
+        // Unless the server named the file last played, that's only the best
+        // fit for the quality setting, which the version last streamed beats.
+        if let resolved, resolved.detail.contentId == request.contentId {
+            downloadedCopies.rememberVersion(
+                request.contentId, WantedVersion(fileId: resolved.fileId, versions: resolved.detail.versions),
+                resolved.detail.userData?.resumeFileId != nil
+            )
+        }
         if downloadedCopies.loadedScope() != standIn.scope { await downloadedCopies.load() }
         func candidate() -> DownloadRecord? {
             guard !isDisposed, downloadedCopies.activeScope() == standIn.scope else { return nil }
-            return downloadedCopies.copyForStart(of: request.contentId, chosen: chosen, read: read)
+            return downloadedCopies.copyForStart(of: request.contentId)
         }
         // Without a copy the failure shows at once. The server is asked only
         // when the answer matters.
@@ -323,18 +259,14 @@ extension PlayerViewModel {
         return candidate()
     }
 
-    /// Saves which version is streaming, for a later start while the server is
-    /// away. Called at its first picture and again as it's left, so the last
-    /// version switched to counts. A title left at its end is forgotten.
-    func noteStreamedVersion() {
-        guard let scope = streamScope, let detail = currentWatchDetail, let version = currentSelectedVersion else { return }
-        let isFinished = completedPlaybackContentId == detail.contentId && (hasReachedEndOfFile
-            || PlaybackCompletionPolicy.isComplete(
-                position: completionProgressPositionForCurrentItem(), duration: duration,
-                credits: PlaybackCompletionPolicy.usableCredits([version.credits, creditsRange], duration: duration),
-                endedNaturally: false))
-        downloadedCopies.noteStreamed(scope, detail.contentId, isFinished ? nil : StreamedVersion(
-            version: WantedVersion(fileId: version.fileId, versions: detail.versions), at: Date()))
+    /// Keeps the version a stream was prepared with, for a later start while
+    /// the server is away. A quality change that moves to another file
+    /// prepares or replans again, so it counts too.
+    func rememberStreamedVersion(_ prepared: PreparedPlayback) {
+        downloadedCopies.rememberVersion(
+            prepared.watchDetail.contentId,
+            WantedVersion(fileId: prepared.selectedVersion.fileId, versions: prepared.watchDetail.versions), true
+        )
     }
 
     /// Plays `copy` in place of the start that failed, as if it had been

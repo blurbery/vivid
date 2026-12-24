@@ -38,10 +38,7 @@ final class DownloadedCopyStartTests: XCTestCase {
         var missing: Set<String> = []
         var progress: [String: SavedProgress] = [:]
         var lastWatched: WantedVersion?
-        /// The saved store, for the versions streamed.
-        var file = DownloadStoreFile.empty
-        var notedFor: [DownloadScope] = []
-        var details: ReadDetails?
+        var hasUnsentViewing = false
         var onLoad: @MainActor () -> Void = {}
         var onAsk: @MainActor () -> Void = {}
 
@@ -61,13 +58,10 @@ final class DownloadedCopyStartTests: XCTestCase {
                 hasFiles: { !self.missing.contains($0.id) },
                 savedProgress: { self.progress[$0] },
                 lastWatchedVersion: { _ in self.lastWatched },
-                rememberVersion: { self.lastWatched = $1 },
-                streamed: { self.file.streamedVersions?[$0] },
-                noteStreamed: { scope, contentId, version in
-                    self.notedFor.append(scope)
-                    self.file.noteStreamed(version, contentId: contentId)
+                rememberVersion: { _, version, replacing in
+                    if replacing || self.lastWatched == nil { self.lastWatched = version }
                 },
-                details: { _ in self.details }
+                hasUnsentViewing: { _ in self.hasUnsentViewing }
             )
         }
     }
@@ -447,9 +441,73 @@ final class DownloadedCopyStartTests: XCTestCase {
         // Pressing Play on Home again finds the server marked away.
         XCTAssertNil(play("film", on: device)?.offlineDownloadId)
 
+        device.lastWatched = nil
         let theatrical = try await start(failingWith: URLError(.timedOut), on: device, chosen: 43)
         XCTAssertEqual(theatrical.copyLoads.map(\.offlineDownloadId), ["download-film"])
         XCTAssertEqual(play("film", on: device)?.offlineDownloadId, "download-film")
+    }
+
+    /// Prepares "film" as a stream of `file`, which then names nothing to open.
+    private func stream(_ file: Int, in model: PlayerViewModel) async throws {
+        let detail = try watchDetail("film")
+        let prepared = PreparedPlayback(
+            watchDetail: detail, selectedVersion: try XCTUnwrap(detail.versions.first { $0.fileId == file }),
+            session: PlaybackSessionResponse(
+                sessionId: "session", userId: nil, profileId: nil, mediaFileId: file, playMethod: "DirectPlay",
+                position: 0, isPaused: false, streamUrl: "", audioTrackIndex: nil, durationSeconds: 6_000,
+                subtitleUrls: nil, playbackInfo: nil)
+        )
+        model.testRecorder?.prepareFreshPlayback = { _ in prepared }
+        model.beginFreshLoad(request: PlayerViewModel.LoadRequest(
+            contentId: "film", preferredFileId: nil, preferredAudioTrackIndex: nil,
+            preferredSubtitleTrackIndex: nil, preferredSidecarSubtitleTrackId: nil, startFromBeginning: false
+        ), progressPosition: nil)
+        await model.freshLoadTask?.value
+    }
+
+    /// Emby and Jellyfin never name the file last played.
+    func testLeavingOneEditionPartWayNeverResumesAnothersCopy() async throws {
+        let device = Device()
+        device.records = [movie("film", file: 42)]
+        let model = try PlayerPolishFixture.make(in: self).model
+        model.downloadedCopies = device.copies
+        try await stream(50, in: model)
+        XCTAssertNil(play("film", on: device, card: 2_400)?.offlineDownloadId)
+        // The next start picks the theatrical file by quality, which says
+        // nothing about where the viewer is.
+        let unanswered = try await start(failingWith: URLError(.timedOut), on: device, chosen: 42)
+        XCTAssertTrue(unanswered.copyLoads.isEmpty)
+        XCTAssertNil(play("film", on: device)?.offlineDownloadId)
+
+        // Switched to the theatrical cut in the player.
+        try await stream(43, in: model)
+        XCTAssertEqual(play("film", on: device)?.offlineDownloadId, "download-film")
+    }
+
+    func testAnOfflineViewingWaitingToSyncComesFirst() async throws {
+        let device = Device()
+        device.records = [movie("film", file: 42)]
+        device.lastWatched = WantedVersion(fileId: 50, versions: try versions())
+        device.hasUnsentViewing = true
+        XCTAssertEqual(play("film", on: device)?.offlineDownloadId, "download-film")
+        let unanswered = try await start(failingWith: URLError(.timedOut), on: device, chosen: 50)
+        XCTAssertEqual(unanswered.copyLoads.map(\.offlineDownloadId), ["download-film"])
+    }
+
+    func testTheVersionStreamedComesBeforeTheDetailsAndGoesWithTheAccount() throws {
+        let id = Self.idPrefix + UUID().uuidString
+        let copies = DownloadedCopies.live
+        let json = #"{"contentId":"\#(id)","type":"movie","title":"Film","versions":\#(Self.versionsJSON),"userData":{"played":false,"positionSeconds":900,"lastFileId":42}}"#
+        ResponseCache.shared.set(try JSONDecoder().decode(WatchDetail.self, from: Data(json.utf8)), for: CacheKey.itemWatchDetail(id))
+        XCTAssertEqual(copies.lastWatchedVersion(id)?.fileId, 42)
+        copies.rememberVersion(id, WantedVersion(fileId: 50, versions: try versions()), true)
+        XCTAssertEqual(copies.lastWatchedVersion(id)?.fileId, 50)
+        copies.rememberVersion(id, WantedVersion(fileId: 43, versions: try versions()), false)
+        XCTAssertEqual(copies.lastWatchedVersion(id)?.fileId, 50, "a failed start's own pick gives way")
+        // What a profile switch drops, for this title only.
+        XCTAssertTrue(CacheKey.perProfilePrefixes.contains { CacheKey.itemStartedVersion(id).hasPrefix($0) })
+        ResponseCache.shared.removeAll(withPrefix: "item:" + id)
+        XCTAssertNil(copies.lastWatchedVersion(id))
     }
 
     /// The start notes its choice before it asks for a stream, which is the
@@ -570,145 +628,6 @@ final class DownloadedCopyStartTests: XCTestCase {
             preferredSidecarSubtitleTrackId: nil, offlineDownloadId: nil
         )
         XCTAssertNil(recovery.downloadStandIn)
-    }
-
-    // MARK: The edition last streamed
-
-    private func streamed(_ file: Int, at date: Date = Date()) throws -> StreamedVersion {
-        StreamedVersion(version: WantedVersion(fileId: file, versions: try versions()), at: date)
-    }
-
-    /// A player streaming "film" for the first profile, at its first picture.
-    private func streaming(_ file: Int, on device: Device) throws -> PlayerViewModel {
-        let fixture = try PlayerPolishFixture.make(in: self)
-        let model = fixture.model
-        model.downloadedCopies = device.copies
-        model.streamScope = Self.mine
-        model.currentWatchDetail = try watchDetail("film")
-        model.currentSelectedVersion = try versions().first { $0.fileId == file }
-        model.startedVividLoadEpoch = nil
-        model.handleVividEvent(.init(epoch: fixture.epoch, event: .firstFrame))
-        return model
-    }
-
-    /// Emby and Jellyfin never name the file, and no details were read.
-    func testLeavingOneEditionPartWayNeverResumesAnothersCopy() async throws {
-        let device = Device()
-        device.records = [movie("film", file: 42)]
-        let model = try streaming(50, on: device)
-        XCTAssertNil(play("film", on: device, card: 2_400)?.offlineDownloadId, "from the first picture on")
-        // The quality rule would stream the theatrical file, which says
-        // nothing about where the viewer is.
-        let unanswered = try await start(failingWith: URLError(.timedOut), on: device, chosen: 42)
-        XCTAssertTrue(unanswered.copyLoads.isEmpty)
-
-        // Switched to the theatrical file in the player, then closed.
-        model.currentSelectedVersion = try versions().first { $0.fileId == 43 }
-        model.cleanup()
-        XCTAssertEqual(play("film", on: device)?.offlineDownloadId, "download-film")
-        XCTAssertEqual(Set(device.notedFor.map(\.profileId)), ["mine"], "saved for the profile that streamed it")
-    }
-
-    func testAStreamIsNotedForTheProfileItOpenedFor() async throws {
-        let device = Device()
-        let detail = try watchDetail("film")
-        let model = try PlayerPolishFixture.make(in: self).model
-        model.downloadedCopies = device.copies
-        // It names no stream, so it fails to open once it's prepared.
-        let prepared = PreparedPlayback(
-            watchDetail: detail, selectedVersion: detail.versions[0],
-            session: PlaybackSessionResponse(
-                sessionId: "session", userId: nil, profileId: nil, mediaFileId: 42, playMethod: "DirectPlay",
-                position: 0, isPaused: false, streamUrl: "", audioTrackIndex: nil, durationSeconds: 6_000,
-                subtitleUrls: nil, playbackInfo: nil))
-        model.testRecorder?.prepareFreshPlayback = { _ in prepared }
-        model.beginFreshLoad(request: PlayerViewModel.LoadRequest(
-            contentId: "film", preferredFileId: nil, preferredAudioTrackIndex: nil,
-            preferredSubtitleTrackIndex: nil, preferredSidecarSubtitleTrackId: nil, startFromBeginning: false
-        ), progressPosition: nil)
-        await model.freshLoadTask?.value
-        XCTAssertEqual(model.streamScope, Self.mine)
-        XCTAssertTrue(device.notedFor.isEmpty, "it never played")
-    }
-
-    func testATitleStreamedToItsEndIsForgotten() throws {
-        let device = Device()
-        device.records = [movie("film", file: 42)]
-        let model = try streaming(50, on: device)
-        model.completedPlaybackContentId = "film"
-        model.currentTime = 1_200
-        model.noteStreamedVersion()
-        XCTAssertNotNil(device.file.streamedVersions?["film"], "gone back to after its end")
-        model.hasReachedEndOfFile = true
-        model.cleanup()
-        XCTAssertNil(device.file.streamedVersions)
-        XCTAssertEqual(play("film", on: device)?.offlineDownloadId, "download-film")
-    }
-
-    func testNewerDetailsOrProgressReplaceTheVersionStreamed() throws {
-        let device = Device()
-        device.records = [movie("film", file: 42)]
-        let stopped = Date(timeIntervalSince1970: 10_000)
-        device.file.noteStreamed(try streamed(50, at: stopped), contentId: "film")
-        func plays() -> Bool { play("film", on: device)?.offlineDownloadId != nil }
-        func read(_ userData: String, after seconds: TimeInterval) throws -> ReadDetails {
-            let json = #"{"contentId":"film","type":"movie","title":"Film","versions":\#(Self.versionsJSON),"userData":\#(userData)}"#
-            return ReadDetails(try JSONDecoder().decode(WatchDetail.self, from: Data(json.utf8)),
-                               readAt: stopped.addingTimeInterval(seconds))
-        }
-        let theatrical = #"{"played":false,"positionSeconds":900,"durationSeconds":6000,"lastFileId":42}"#
-        let unnamed = #"{"played":false,"positionSeconds":900,"durationSeconds":6000}"#
-        let nothingLeft = #"{"played":true,"positionSeconds":0}"#
-        for (userData, seconds, expected) in [
-            (theatrical, -60, false), (theatrical, 5, false), (theatrical, 600, true),
-            (unnamed, 600, false), (nothingLeft, 5, false), (nothingLeft, 600, true),
-        ] as [(String, TimeInterval, Bool)] {
-            device.details = try read(userData, after: seconds)
-            XCTAssertEqual(plays(), expected, "\(userData) after \(seconds)")
-        }
-
-        device.details = nil
-        for (position, seconds, expected) in [(0, 5, false), (0, 600, true), (900, 600, false)] as [(Double, TimeInterval, Bool)] {
-            device.progress["film"] = SavedProgress(position: position, duration: 6_000, completed: false,
-                                                    updatedAt: stopped.addingTimeInterval(seconds))
-            XCTAssertEqual(plays(), expected, "saved at \(position) after \(seconds)")
-        }
-    }
-
-    func testTheStoreKeepsOnlyWhatCouldBeConfusedAndForgetsItOnceReplaced() throws {
-        var file = DownloadStoreFile.empty
-        let single = StreamedVersion(
-            version: WantedVersion(fileId: 50, versions: try versions().filter { $0.fileId == 50 }), at: Date())
-        XCTAssertFalse(file.noteStreamed(single, contentId: "film"), "one edition")
-        var saved = movie("film", file: 99)
-        saved.edition = "theatrical"
-        file.records = [saved.id: saved]
-        XCTAssertTrue(file.noteStreamed(single, contentId: "film"), "the copy is of one the server no longer lists")
-
-        let extended = StreamedVersion(version: try streamed(50).version, at: Date(timeIntervalSince1970: 10_000))
-        let changes: [(String, (inout DownloadStoreFile) -> Void)] = [
-            ("the copy was watched", { $0.recordOfflineProgress(mediaItemId: "film", position: 60, duration: 6_000, completed: false) }),
-            ("marked watched", { $0.applyWatchedChange(.init(contentId: "film", seriesId: nil, seasonNumber: nil), played: true) }),
-            ("marked unwatched", { $0.applyWatchedChange(.init(contentId: "film", seriesId: nil, seasonNumber: nil), played: false) }),
-        ]
-        for (name, change) in changes {
-            file.noteStreamed(extended, contentId: "film")
-            file.noteStreamed(extended, contentId: "other")
-            // Relaunched, with only the saved file to go by.
-            file = try JSONDecoder().decode(DownloadStoreFile.self, from: JSONEncoder().encode(file))
-            XCTAssertEqual(file.streamedVersions?["film"], extended)
-            change(&file)
-            XCTAssertNil(file.streamedVersions?["film"], name)
-            XCTAssertEqual(file.streamedVersions?["other"], extended, name)
-        }
-
-        let pilot = episode("pilot", series: "show")
-        file.records[pilot.id] = pilot
-        file.noteStreamed(extended, contentId: "pilot")
-        file.applyWatchedChange(.init(contentId: "show-s2", seriesId: "show", seasonNumber: 2), played: true)
-        XCTAssertNotNil(file.streamedVersions?["pilot"])
-        file.applyWatchedChange(.init(contentId: "show", seriesId: "show", seasonNumber: nil), played: true)
-        XCTAssertNil(file.streamedVersions?["pilot"])
     }
 
     // MARK: Title pages

@@ -15,8 +15,6 @@ final class ResponseCache {
     static let shared = ResponseCache()
 
     private var entries: [String: Any] = [:]
-    /// When each entry was last set, which a change in place leaves alone.
-    private var setTimes: [String: Date] = [:]
     /// The keys whose removals `removalGeneration(of:)` follows. Only these
     /// are recorded, so the history stays a few entries long.
     private static let removalTrackedKeys: Set<String> = [CacheKey.homeSections]
@@ -48,14 +46,10 @@ final class ResponseCache {
 
     func set<T>(_ value: T, for key: String) {
         entries[key] = value
-        setTimes[key] = Date()
     }
-
-    func storedAt(_ key: String) -> Date? { setTimes[key] }
 
     func remove(_ key: String) {
         entries.removeValue(forKey: key)
-        setTimes.removeValue(forKey: key)
         noteRemoval(of: key)
     }
 
@@ -74,7 +68,6 @@ final class ResponseCache {
             noteRemoval(of: key)
         }
         entries = entries.filter { !$0.key.hasPrefix(prefix) }
-        setTimes = setTimes.filter { !$0.key.hasPrefix(prefix) }
     }
 
     /// Drops every response that carries a translatable overview or tagline,
@@ -94,7 +87,6 @@ final class ResponseCache {
 
     func clearAll() {
         entries.removeAll()
-        setTimes.removeAll()
         removalCounter += 1
         clearStamp = removalCounter
     }
@@ -127,8 +119,8 @@ enum CacheKey {
     static func itemUserState(_ contentId: String) -> String { "item:\(contentId):userState" }
     static func itemWatchDetail(_ contentId: String) -> String { "item:\(contentId):watchDetail" }
 
-    /// The version a start chose before the server stopped answering
-    /// (`WantedVersion`), until the title next streams.
+    /// The version last streamed in this session, or chosen by a start that
+    /// then failed (`WantedVersion`).
     static func itemStartedVersion(_ contentId: String) -> String { "item:\(contentId):startedVersion" }
 
     /// First page of a browse grid, keyed by the whole filter and sort state

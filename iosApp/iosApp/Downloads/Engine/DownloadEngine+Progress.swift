@@ -1,35 +1,13 @@
 import Foundation
 
 extension DownloadStoreFile {
-    /// Keeps the version just streamed when a copy could be of another
-    /// edition, now or once one is downloaded. Anything else replaces what
-    /// was kept. False when nothing changed.
-    @discardableResult
-    mutating func noteStreamed(_ streamed: StreamedVersion?, contentId: String) -> Bool {
-        let kept = streamed.flatMap { streamed in
-            let differs = records.values.contains { $0.leafMediaItemId == contentId && !streamed.version.allows($0) }
-            return differs || streamed.version.hasSeveralEditions ? streamed : nil
-        }
-        guard kept != streamedVersions?[contentId] else { return false }
-        var versions = streamedVersions ?? [:]
-        versions[contentId] = kept
-        streamedVersions = versions.isEmpty ? nil : versions
-        return true
-    }
-
     /// A confirmed detail-page change clears the download's resume point too.
     /// An offline viewing still waiting to sync owns its position.
     mutating func applyWatchedChange(_ target: ItemDetailRequests.WatchedTarget, played: Bool) {
         let pending = Set(progressQueue.map(\.mediaItemId))
         let now = Date()
-        // Watched or started over, so no edition is part-way through.
-        noteStreamed(nil, contentId: target.contentId)
         for record in records.values {
             let id = record.leafMediaItemId
-            if let seriesId = target.seriesId, OfflineNextUp.seriesKey(record) == seriesId,
-               target.seasonNumber == nil || record.seasonNumber == target.seasonNumber {
-                noteStreamed(nil, contentId: id)
-            }
             guard !pending.contains(id), var saved = localProgress[id] else { continue }
             if let seriesId = target.seriesId {
                 guard OfflineNextUp.seriesKey(record) == seriesId,
@@ -49,8 +27,6 @@ extension DownloadStoreFile {
     @discardableResult
     mutating func recordOfflineProgress(mediaItemId: String, position: Double, duration: Double, completed: Bool) -> Bool {
         guard !mediaItemId.isEmpty, position.isFinite, position >= 0 else { return false }
-        // The copy is what was watched last.
-        noteStreamed(nil, contentId: mediaItemId)
         let now = Date()
         var entry = localProgress[mediaItemId]
             ?? SavedProgress(position: 0, duration: duration, completed: false, updatedAt: now)
@@ -80,18 +56,6 @@ extension DownloadEngine.QueuedProgress {
 }
 
 extension DownloadManager {
-    func noteStreamed(_ streamed: StreamedVersion?, contentId: String, in scope: DownloadScope) {
-        guard loadedScope == scope else {
-            // Left for another profile, or its downloads are still being read.
-            Task { await changeState(of: scope) { $0.noteStreamed(streamed, contentId: contentId) } }
-            return
-        }
-        var state = file
-        guard state.noteStreamed(streamed, contentId: contentId) else { return }
-        file = state
-        persist()
-    }
-
     func recordOfflineProgress(mediaItemId: String, position: Double, duration: Double, completed: Bool) {
         guard !mediaItemId.isEmpty, position.isFinite, position >= 0 else { return }
         let newlyCompleted = file.recordOfflineProgress(

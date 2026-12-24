@@ -80,10 +80,6 @@ class PlayerViewModel {
     /// Tests replace them so no download store or server is read.
     @ObservationIgnored
     var downloadedCopies = DownloadedCopies.live
-    /// The server and profile the current stream belongs to. Nil for a
-    /// download, an intro and on Apple TV, which has no downloads.
-    @ObservationIgnored
-    var streamScope: DownloadScope?
     /// Whether a downloaded item was finished on this device.
     @ObservationIgnored
     var offlineWatchedLookup: @MainActor (String) -> Bool = { contentId in
