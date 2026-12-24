@@ -656,6 +656,8 @@ On iPad, the stage extends under a floating glass sidebar and the detail column 
 Below 700 points wide, the window uses the iPhone overview and a single navigation stack.
 Settings search on iPhone and iPad matches page titles, row titles and fixed search terms.
 Searching for “autoplay” finds Auto-Play Next Episode, “autoskip” finds both Auto-Skip controls and “buffering” finds Quality in the Streaming section.
+Each language has its own search terms, such as “Mobilfunk” for Download over Wi-Fi Only in German, and the English ones work in every language.
+A search shows up to 14 results, and when there are more, rows found only by a search term are left out before pages and rows found by name.
 It excludes saved values, profile names and server addresses.
 Selecting a result opens the page containing the control, including Appearance for subtitle styles.
 
