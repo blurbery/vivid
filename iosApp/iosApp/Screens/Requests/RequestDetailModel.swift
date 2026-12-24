@@ -18,9 +18,14 @@ extension RequestMediaDetail {
 
     /// What the page's button shows, or nil while the title can be
     /// requested. Silo calls a series available once the library has any of
-    /// it, and still takes a request for the seasons it lacks.
+    /// it, and still takes a request for the seasons it lacks. An open
+    /// request shows its status until the library has the seasons it covers.
     var requestBadge: RequestBadge? {
         if request.requestable, !requestableSeasons.isEmpty { return nil }
+        if availability == .available, let status = request.status,
+           (seasons ?? []).contains(where: { $0.requested && $0.availability != .available }) {
+            return RequestBadge.forRecord(status: status, outcome: .active, reason: request.reason)
+        }
         return RequestBadge.forCard(availability: availability, request: request)
     }
 
@@ -126,6 +131,8 @@ final class RequestDetailModel {
             guard !Task.isCancelled else { return }
             let before = requestableSeasons
             detail = loaded
+            // Going back to the series' page finds the same answer in More.
+            if mediaType == .series { MoreSeasonsLookup.shared.keep(loaded, tmdbId: tmdbId) }
             if logoURL == nil, logoLookup == nil {
                 let media = mediaType == .series ? "tv" : "movie"
                 let id = tmdbId

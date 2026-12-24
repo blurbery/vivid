@@ -49,6 +49,14 @@ final class MoreSeasonsLookup {
         return loaded.offersMoreSeasons
     }
 
+    /// The series' request page has just loaded `loaded` from the current
+    /// source. It replaces any answer still on its way.
+    func keep(_ loaded: RequestMediaDetail, tmdbId: Int, now: Date = Date()) {
+        dropOtherSources()
+        answers[tmdbId] = (loaded.offersMoreSeasons, now)
+        revision += 1
+    }
+
     /// A request for this series was made or cancelled.
     func forget(tmdbId: Int) {
         answers[tmdbId] = nil

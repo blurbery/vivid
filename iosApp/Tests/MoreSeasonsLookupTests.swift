@@ -43,12 +43,33 @@ final class MoreSeasonsLookupTests: XCTestCase {
         let whole = detail(requestable: false, seasons: [season(1, .available)])
         // The server doesn't take requests for the missing season.
         let refused = detail(requestable: false, seasons: [season(1, .available), season(2, .missing)])
-        // Someone's request already covers it.
-        let requested = detail(
-            requestable: false, status: .pending, seasons: [season(1, .available), season(2, .missing, requested: true)])
-        for title in [whole, refused, requested, detail(.movie, requestable: false, seasons: nil)] {
+        // The requested season has arrived and Silo hasn't closed the request yet.
+        let arrived = detail(
+            requestable: false, status: .downloading, seasons: [season(1, .available), season(2, .available, requested: true)])
+        for title in [whole, refused, arrived, detail(.movie, requestable: false, seasons: nil)] {
             XCTAssertEqual(title.requestBadge, .inLibrary)
             XCTAssertFalse(title.offersMoreSeasons)
+        }
+    }
+
+    func testAPartlyOwnedSeriesFollowsItsRequest() {
+        func requested(_ status: RequestStatus, season second: RequestSeasonAvailability = .missing) -> RequestMediaDetail {
+            detail(requestable: false, status: status,
+                   seasons: [season(1, .available), season(2, second, requested: true), season(3, .missing)])
+        }
+        XCTAssertEqual(requested(.pending).requestBadge, .pending)
+        for status in [RequestStatus.approved, .queued, .downloading] {
+            XCTAssertEqual(requested(status).requestBadge, .onTheWay)
+        }
+        XCTAssertEqual(requested(.downloading, season: .partial).requestBadge, .onTheWay)
+        XCTAssertFalse(requested(.pending).offersMoreSeasons)
+        // Declined or filled, Silo sends no request: another can be made
+        // for what's still missing.
+        let declined = detail(seasons: [season(1, .available), season(2, .missing), season(3, .missing)])
+        let filled = detail(seasons: [season(1, .available), season(2, .available), season(3, .missing)])
+        for title in [declined, filled] {
+            XCTAssertNil(title.requestBadge)
+            XCTAssertTrue(title.offersMoreSeasons)
         }
     }
 
@@ -150,6 +171,22 @@ final class MoreSeasonsLookupTests: XCTestCase {
         let offers = await lookup.check(tmdbId: 7)
         XCTAssertEqual(offers, false)
         XCTAssertEqual(backend.requests, 2)
+    }
+
+    /// Whatever the request page last showed, More says the same.
+    func testTheRequestPagesAnswerReplacesTheMenus() async {
+        let backend = Backend(partlyOwned)
+        let lookup = backend.lookup()
+        let requested = detail(
+            requestable: false, status: .pending, seasons: [season(1, .available), season(2, .missing, requested: true)])
+        lookup.keep(requested, tmdbId: 7)
+        var offers = await lookup.check(tmdbId: 7)
+        XCTAssertEqual(offers, false)
+        // Declined since.
+        lookup.keep(partlyOwned, tmdbId: 7)
+        offers = await lookup.check(tmdbId: 7)
+        XCTAssertEqual(offers, true)
+        XCTAssertEqual(backend.requests, 0)
     }
 
     func testAFailureIsSilentAndNotKept() async {
