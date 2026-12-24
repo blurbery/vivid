@@ -5,6 +5,7 @@ import SwiftUI
 struct ErrorView: View {
     let state: ErrorState
     var onRetry: (() -> Void)? = nil
+    private var onPlayDownloaded: (() -> Void)? = nil
 
     @Environment(AppRouter.self) private var router
 
@@ -33,6 +34,14 @@ struct ErrorView: View {
     init(state: ErrorState, onRetry: (() -> Void)? = nil) {
         self.state = state
         self.onRetry = onRetry
+    }
+
+    /// Adds Play Downloaded under Try Again, for a title page that can't load
+    /// while its title is on the device.
+    func offeringDownload(_ play: (() -> Void)?) -> ErrorView {
+        var panel = self
+        panel.onPlayDownloaded = play
+        return panel
     }
 
     private struct Action {
@@ -105,11 +114,12 @@ struct ErrorView: View {
         let signIn = Action(title: "Sign In Again", systemImage: "person.crop.circle") { router.signOutAndReset() }
         let back = Action(title: "Go Back", systemImage: "chevron.left") { goBack() }
         let retry = onRetry.map { Action(title: "Try Again", systemImage: "arrow.clockwise", perform: $0) }
+        let download = onPlayDownloaded.map { Action(title: "Play Downloaded", systemImage: "play.fill", perform: $0) }
         let backIsPossible = canGoBack
 
         if state.isAuthFailure { return (signIn, retry) }
         if state.isNotFound && backIsPossible { return (back, retry) }
-        if let retry { return (retry, nil) }
+        if let retry { return (retry, download) }
         if backIsPossible { return (back, nil) }
         return (nil, nil)
     }

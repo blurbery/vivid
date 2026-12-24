@@ -112,6 +112,9 @@ struct DownloadRecord: Codable, Identifiable, Hashable, Sendable {
     var preparation: DownloadPreparationStatus? = nil
     var container: String? = nil
     var stableIdentity: OfflineManifest.StableIdentity? = nil
+    /// The edition the saved manifest names, as `PlaybackEditions` groups it.
+    /// Nil when it names none.
+    var edition: String? = nil
     var registeredAt: Date
     var downloadedAt: Date? = nil
     /// A token, an `HTTP <status>` text or an error description. Never sent.

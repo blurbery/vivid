@@ -30,6 +30,9 @@ struct PlayerView: View {
     /// server session), so it works without a network and progress waits for
     /// the next `/sync/progress` upload.
     let offlineDownloadId: String?
+    /// Set when the downloaded copy may take over a start the server never
+    /// answers.
+    let downloadStandIn: DownloadStandIn?
     /// When the viewer asked for this title, from the router; nil when
     /// nobody at this device did. Appearing on screen is never the viewer's
     /// action: only this stamp lets the first load play while playback is
@@ -76,6 +79,7 @@ struct PlayerView: View {
         prefersLastUsedVersion: Bool = false,
         movieLimit: MoviePlaybackLimit? = nil,
         offlineDownloadId: String? = nil,
+        downloadStandIn: DownloadStandIn? = nil,
         viewerStart: ViewerStartStamp? = nil,
         posterURLHint: String? = nil,
         backdropURLHint: String? = nil,
@@ -95,6 +99,7 @@ struct PlayerView: View {
         self.prefersLastUsedVersion = prefersLastUsedVersion
         self.movieLimit = movieLimit
         self.offlineDownloadId = offlineDownloadId
+        self.downloadStandIn = downloadStandIn
         self.viewerStart = viewerStart
         self.posterURLHint = posterURLHint
         self.backdropURLHint = backdropURLHint

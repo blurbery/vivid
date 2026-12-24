@@ -417,7 +417,7 @@ struct JellyfinConnection: Sendable {
         try await validate()
         switch verdict {
         case .accepted, .restricted: return HTTPError.http(statusCode: 403, body: nil)
-        case .expired, .unconfirmed, .superseded, nil: return URLError(.cannotConnectToHost)
+        case .expired, .unconfirmed, .superseded, nil: return URLError.unconfirmedRefusal
         }
     }
 

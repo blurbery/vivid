@@ -530,19 +530,28 @@ See [After a media services reset](../cores/player-engine.md#after-a-media-servi
 ## Audio selection and startup
 
 Before loading, Vivid uses track metadata already supplied by the provider to prefer a compatible audio track in the chosen language.
-AAC, AC-3, E-AC-3, MP3, ALAC, FLAC and PCM are eligible; commentary-labelled alternatives are excluded.
+AAC, AC-3, E-AC-3, MP3, ALAC, FLAC and PCM are eligible.
+A track labelled as an audio description or a commentary starts by itself only when its language has no normal track, even when the file marks it as the default.
+Vivid never leaves a chosen language, or the language of the file's default, to avoid one.
+With neither to go by, such as Original Language in a file that marks no default, the first normal track starts, so an English commentary listed before the Japanese soundtrack doesn't.
+The label is read from the track's titles (`AudioTrackPurpose`), because none of the servers flags these tracks: clear labels in English, German, Spanish, French, Japanese and Simplified Chinese, or AD or DVS in capitals with nothing beside it but a language or the track's format.
+An unlabelled track counts as a normal one, whatever its channel count.
 An unavailable preferred audio language falls back to English, then the file default when English is absent.
 An explicit manual choice wins.
 If no compatible same-language alternative exists, the original choice remains available to the decoder fallback.
 This is a selection policy, not a guarantee that every codec/profile will play.
 
 On Silo, Emby and Jellyfin, a manual choice takes priority, followed by the language chosen earlier in this viewing, the series preference and Settings > Playback > Audio Language.
+A description or commentary picked by hand carries as that kind of track, so the next episode, or the series when it's remembered, starts with the same kind in that language when the file has one, and the normal track otherwise.
+Another title outside that series, such as one a Prism group or Next Up moves on to, keeps only the language.
+An Emby or Jellyfin download saved before Vivid kept the file's own track titles is judged by the server's display title alone.
 During an episode on iPhone, iPad or Apple TV, choose a track, then use Remember for this series in the player's Audio or Subtitles menu.
-The Audio menu saves the current language when known.
+The Audio menu saves the current language when known, and whether the track is a description or a commentary.
 The Subtitles menu saves the primary subtitle language and track characteristics, including forced and hearing-impaired flags, or Off.
 Each menu's Reset to defaults removes just that preference for future starts and leaves the current tracks playing.
 When a saved subtitle choice applies, it's read once when the episode starts, so a later Remember or Reset, or a change to the device's caption settings, doesn't change the episode already playing.
 A remembered full-dialogue subtitle never falls back to a forced (signs-only) track, even when Show Forced Subtitles is on.
+When an episode's signs track and full track match it equally well, the full track plays, unless the signs track is what was remembered.
 These choices stay on this device for the saved profile and series, including downloaded episodes on iPhone and iPad.
 Deleting the profile removes its choices, including when the deletion comes from another device through iCloud.
 No server's remembered audio track is used, and audio picks aren't saved to the server, so a title starts with the same audio on every server.
@@ -694,6 +703,12 @@ With Auto, the full subtitles in the chosen language play when the audio is in a
 When the audio is already in that language, only that language's forced track plays (if Show Forced Subtitles is on), so subtitles appear just for foreign dialogue and signs.
 A track counts as forced when the file flags it as forced, when the server marks its subtitle file as forced, or when its name says Forced.
 With Show Forced Subtitles off, a forced track is never picked automatically, even when it's the language's only track.
+A track named only for its signs and songs, such as Signs & Songs or English Signs, isn't forced, but Vivid picks a track with the dialogue ahead of it when the two match your settings equally well.
+Language order, an exact region and the SDH preference still come first.
+A name that adds them to the dialogue, such as Dialogue + Signs, Full + Karaoke or English (Signs & Songs included), counts as a full track.
+On Emby and Jellyfin the file's own name for the track decides this, even when the server's name leaves it out, including on a transcode and in a smaller download.
+A smaller download saved by 1.36.0 or earlier has only the server's name.
+A signs track with no such alternative is still picked, and the file's default flag doesn't decide between two full tracks in a chosen language.
 Always plays the full track in the chosen language.
 Off means no subtitles, forced ones included, except during a skip-back replay (described below).
 A Backup Language under Language is used when full subtitles would play but the title has none in your language, so an Arabic viewer with an English backup gets English subtitles on an English film without Arabic ones.

@@ -151,18 +151,26 @@ targets:
       - path: Tests/SettingsTreeTests.swift
       # Signed artwork links share one disk entry on Apple TV too.
       - path: Tests/SignedArtworkCacheTests.swift
+      # Artwork and the Spotlight after an outage.
+      - path: Tests/ArtworkAfterOutageTests.swift
       # Emby and Jellyfin artwork widths, which Apple TV leaves as they are.
       - path: Tests/ServerArtworkSizingTests.swift
       - path: Tests/HomeRowPageTests.swift
+      # See All's reload after playback is shared with iPhone and iPad.
+      - path: Tests/SeeAllKeepsPlaceTests.swift
       - path: Tests/StudioLibraryDatabaseTests.swift
       - path: Tests/ProviderWatchlistSyncTests.swift
       # Emby and Jellyfin watchlists too long for one address.
       - path: Tests/LongWatchlistTests.swift
       - path: Tests/LibraryPlaylistsTests.swift
+      # A collection page keeps its titles when a refresh fails.
+      - path: Tests/KeepListAfterFailedRefreshTests.swift
       - path: Tests/TraktClientTests.swift
       # A Silo server's own tracker sync and its whole watchlist.
       - path: Tests/SiloServerTrackersTests.swift
       - path: Tests/PersonSearchTests.swift
+      # Search's index is shared with iPhone and iPad.
+      - path: Tests/LibrarySearchJoinedWordsTests.swift
       - path: Tests/MyRequestsTests.swift
       # Silo's Resolution and language filters, on Apple TV's menu too.
       - path: Tests/SiloLibraryFiltersTests.swift
@@ -174,6 +182,8 @@ targets:
       - path: Tests/PINEntryTests.swift
       # The Who's watching wall's drift is shared with iPhone and iPad.
       - path: Tests/TVPosterWallDriftTests.swift
+      # The Spotlight choice is shared, and Apple TV checks it more often.
+      - path: Tests/SpotlightRowChoiceTests.swift
       - path: Tests/EpisodeShuffleTests.swift
       - path: Tests/MovieChoiceTests.swift
       - path: Tests/MovieChoiceEpisodeTests.swift
@@ -181,6 +191,8 @@ targets:
       - path: Tests/MovieChoiceRankingTests.swift
       # Per-series audio and subtitle choices are shared with iPhone and iPad.
       - path: Tests/SeriesTrackPreferencesTests.swift
+      # So is starting with the main soundtrack, not a description or commentary.
+      - path: Tests/MainSoundtrackFirstTests.swift
       - path: Tests/DeviceHandoffTests.swift
       - path: Tests/DeviceHandoffStoreTests.swift
       - path: Tests/DeviceHandoffPlayerTests.swift
@@ -209,6 +221,8 @@ targets:
       - path: Tests/SiloMissingEpisodesTests.swift
       # Which episodes still to air reach the cards.
       - path: Tests/UpcomingEpisodesTests.swift
+      # Which seasons' synopses the series page holds back as spoilers.
+      - path: Tests/LaterSeasonSpoilerTests.swift
       # Loads and a Prism group during a hold. The cases for the iPhone and
       # iPad router, pages and queue sheet are compiled out on Apple TV.
       - path: Tests/PlayerLoadHoldTests.swift
@@ -307,6 +321,9 @@ targets:
       # Automatic subtitle choice: Auto, forced subtitles and audio language.
       - path: Tests/SubtitleAutoResolverTests.swift
       - path: Tests/SubtitleAutoSelectionTests.swift
+      - path: Tests/FullDialogueSubtitleTests.swift
+      - path: Tests/SubtitleChoiceAgreementTests.swift
+      - path: Tests/ServerSubtitleTitleTests.swift
       - path: Tests/ReplaySubtitlesTests.swift
       # Bitmap subtitles that Emby and Jellyfin transcodes draw in.
       - path: Tests/ServerSubtitleBurnInTests.swift

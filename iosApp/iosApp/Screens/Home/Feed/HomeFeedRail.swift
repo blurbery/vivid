@@ -301,9 +301,10 @@ struct HomeStillCard: View {
     }
 
     private func play() {
-        router.presentPlayer(
+        router.presentPlayerOrDownload(
             contentId: item.contentId,
             cardPosition: item.positionSeconds,
+            cardSavedAt: DownloadStandIn.date(item.progressUpdatedAt),
             prefersLastUsedVersion: opensResumeContext,
             posterURL: item.posterUrl,
             backdropURL: item.backdropUrl,

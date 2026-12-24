@@ -119,6 +119,11 @@ enum CacheKey {
     static func itemUserState(_ contentId: String) -> String { "item:\(contentId):userState" }
     static func itemWatchDetail(_ contentId: String) -> String { "item:\(contentId):watchDetail" }
 
+    /// The version last streamed in this session, or chosen by a start that
+    /// then failed (`WantedVersion`). Not under "item:", because it isn't the
+    /// server's metadata and a refresh of that must not forget it.
+    static func itemStartedVersion(_ contentId: String) -> String { "startedVersion:\(contentId)" }
+
     /// First page of a browse grid, keyed by the whole filter and sort state
     /// (`CatalogFilterState.cacheKeyFragment`) so filter combinations never
     /// share an entry.
@@ -145,6 +150,7 @@ enum CacheKey {
         "library:",
         "personal:",
         "item:",
+        "startedVersion:",
         "collection:",
         "collections:",
         "user:",

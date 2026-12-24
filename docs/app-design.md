@@ -674,6 +674,8 @@ Every mobile download sheet works the same way on Silo, Emby and Jellyfin: Choos
 Download Options for a movie or a single episode (on an episode page, Download → Download This Episode) has Choose Version on its own page with the edition, version and included media, and a Quality menu with the size per hour.
 With Version on Auto and Quality on Original, Emby and Jellyfin download the file shown in the preview and use its size for the storage warning.
 On Silo, Auto leaves the file choice to the server.
+For a smaller copy, the Audio row under Included Media names the language Vivid asks an Emby or Jellyfin server for, such as "English · Prepared by the server", using [the choice the download itself makes](playback/architecture.md#downloads-and-external-playback).
+It reads just "Prepared by the server" on Silo and for Emby's conversion jobs, where the server chooses the track, and when the file doesn't say the track's language.
 The series download sheet and Choose Episodes have the same two controls.
 Their Choose Version page lists the versions found among the episodes' files, named like a movie's (for example "2160p · HEVC · HDR" or "1080p · H.264"), with how many episodes have each and roughly how much they'd download, after Auto (each episode uses the server's usual file).
 Episode lists don't say which HDR format a file uses, so season versions read "HDR" rather than Dolby Vision.
@@ -709,6 +711,7 @@ Apple TV adds Appearance with Theme Mode after Language.
 On iPhone and iPad, General also has a Notifications group with New Episode Alerts and Request Alerts, followed by iPhone Search or iPad Search.
 Home contains Spotlight, Home Sections, Studios & Networks, Collections and Combine Next Up with Continue Watching, then a Storage group with Home Cache.
 Combine Next Up with Continue Watching shows as on and locked, with a note, when the server already shows Next Up in Continue Watching (Silo's profile setting, or an older Emby Home); otherwise it's Vivid's own switch for that server and profile.
+The Spotlight choice is kept while its rows are empty or missing, and the first Home rows fill in on Home without being saved (see [Apple TV Browsing](apple-tv-browsing.md#home-and-discovery-spotlight)).
 The Spotlight row shows Automatic until a choice is saved, Off when no rows are chosen, or how many of its three places are used; Home Sections shows how many of the 12 rows are on.
 Plugins contains TMDb (trailers, ratings, Studios & Networks, collection rows, the Calendar's Trending and any air dates TVmaze doesn't have), OpenSubtitles, then a Watchlists group with MDBList completed-watch export and two-way watchlist settings, Simkl sign-in, completed-watch export and Plan to Watch settings (shown only in builds with Vivid's Simkl registration), and Trakt sign-in, completed-watch export and watchlist settings (shown only in builds with Vivid's Trakt registration).
 

@@ -143,10 +143,14 @@ extension AppRootModel {
             router.navigate(to: .itemDetail(contentId: contentId))
         case "play":
             let router = router
+            #if os(iOS)
+            let copies = downloadedCopies
+            #endif
             Task { @MainActor in
                 #if os(iOS)
                 // The iPhone and iPad player is a cover, not a page on the stack.
-                router.presentPlayer(contentId: contentId, prefersLastUsedVersion: true, viewerStart: viewerStart)
+                router.presentPlayerOrDownload(
+                    contentId: contentId, prefersLastUsedVersion: true, viewerStart: viewerStart, copies: copies)
                 #else
                 router.navigate(
                     to: .player(contentId: contentId, startFromBeginning: false, resumePosition: nil),

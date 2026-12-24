@@ -35,6 +35,8 @@ struct SavedTitlesList: View {
     @State private var error: ErrorState?
     /// The filter `items` was loaded with.
     @State private var itemsFilter = PersonalListFilter()
+    /// The server and profile `items` was loaded for.
+    @State private var itemsAccount: MainTabLibraryAuthority?
     /// Bumped by every load, so only the newest one lands.
     @State private var loadGeneration = 0
     /// Bumped when the iCloud vault changes an Emby or Jellyfin watchlist.
@@ -128,23 +130,22 @@ struct SavedTitlesList: View {
         defer { if generation == loadGeneration { isLoading = false } }
         let isCurrent = { generation == loadGeneration && !Task.isCancelled }
 
-        if filter != itemsFilter {
+        let account = Self.account
+        if filter != itemsFilter || account != itemsAccount {
             items = []
             itemsFilter = filter
+            itemsAccount = account
         }
 
         if filter.isActive {
             error = nil
             if items.isEmpty { isLoading = true }
-            do {
-                let loaded = try await PersonalListLoader.loadAll(source: kind.source, filter: filter)
-                guard isCurrent() else { return }
-                items = loaded
-            } catch {
-                guard isCurrent() else { return }
-                items = []
-                self.error = ErrorState(error)
+            let result = await Self.filteredTitles(shown: items, isSameAccount: { Self.account == account }) {
+                try await PersonalListLoader.loadAll(source: kind.source, filter: filter)
             }
+            guard isCurrent() else { return }
+            items = result.items
+            error = result.error
             return
         }
 
@@ -176,6 +177,27 @@ struct SavedTitlesList: View {
         } catch {
             guard isCurrent(), items.isEmpty else { return }
             self.error = ErrorState(error)
+        }
+    }
+
+    private static var account: MainTabLibraryAuthority? {
+        MainTabLibraryAuthority(serverId: ServerRegistry.activeServerIDSnapshot, profileId: AuthService.shared.profileId)
+    }
+
+    /// What a filtered list shows after loading again. A failed load keeps the
+    /// titles `shown` for the same filter, unless the server refused the list
+    /// or they belong to another account. The error page is for an empty list.
+    static func filteredTitles(
+        shown: [BrowseItem], isSameAccount: () -> Bool, load: () async throws -> [BrowseItem]
+    ) async -> (items: [BrowseItem], error: ErrorState?) {
+        do {
+            let loaded = try await load()
+            guard isSameAccount() else { throw HTTPError.requestIdentityChanged }
+            return (loaded, nil)
+        } catch {
+            let failure = ErrorState(error)
+            guard isSameAccount(), !failure.isRefusal, !shown.isEmpty else { return ([], failure) }
+            return (shown, nil)
         }
     }
 

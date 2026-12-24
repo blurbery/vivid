@@ -83,7 +83,7 @@ final class ConnectionMonitor {
     private(set) var hasInitialPath = false
     private var probeLoop: Task<Void, Never>?
     /// The check that follows a first failure, so only one runs at a time.
-    private var failureCheck: Task<Void, Never>?
+    private var failureCheck: Task<Bool, Never>?
     /// Stands in for the probe in tests, so one can't reach a real server
     /// and change the state behind the test.
     var probeOverride: (@MainActor () async -> Bool)?
@@ -99,7 +99,32 @@ final class ConnectionMonitor {
     /// since. Not observed: nothing redraws for it.
     @ObservationIgnored private(set) var pathGeneration = 0
 
+    /// What a change of state sets off elsewhere in the app.
+    struct Effects: Sendable {
+        /// Asks a server with several addresses which one answers.
+        var checkRoutes: @MainActor @Sendable () -> Void
+        var reportServerReachable: @MainActor @Sendable (Bool) -> Void
+        /// `isOffline` went from true to false.
+        var connectionReturned: @MainActor @Sendable () -> Void
+
+        static let live = Effects(
+            checkRoutes: { ServerRouteCoordinator.shared.scheduleActiveServerCheck() },
+            reportServerReachable: { AppHealthMonitor.serverReachabilityChanged($0) },
+            connectionReturned: { VividConnectionReturn.announce() }
+        )
+    }
+    private let effects: Effects
+
+    /// A monitor of a test's own. It watches no network path, and only its
+    /// `effects` and `probe` are called, so it can't reach a real server or
+    /// change the app's state.
+    init(effects: Effects, probe: @escaping @MainActor () async -> Bool) {
+        self.effects = effects
+        probeOverride = probe
+    }
+
     private init() {
+        effects = .live
         pathMonitor.pathUpdateHandler = { [weak self] path in
             let online = path.status == .satisfied
             let expensive = path.isExpensive
@@ -123,14 +148,16 @@ final class ConnectionMonitor {
     /// settings, whose reply lands back here: reporting every time caused a
     /// settings request every few seconds.
     func noteServerResponded() {
+        let wasOffline = isOffline
         startFailureCountAgain()
         if serverStatus != .reachable {
             Self.logger.info("Server marked reachable")
             trace("server reachable", outcome: "reachable")
-            AppHealthMonitor.serverReachabilityChanged(true)
+            effects.reportServerReachable(true)
         }
         serverStatus = .reachable
         stopProbing()
+        announceReturn(wasOffline: wasOffline)
     }
 
     /// A request failed with no HTTP response. Callers don't report
@@ -153,10 +180,16 @@ final class ConnectionMonitor {
         Self.logger.info("Server marked unreachable")
         trace("server unreachable", level: .warning, outcome: "unreachable")
         serverStatus = .unreachable
-        AppHealthMonitor.serverReachabilityChanged(false)
+        effects.reportServerReachable(false)
         startProbing()
         // A server with other addresses may still answer at one of them.
-        ServerRouteCoordinator.shared.scheduleActiveServerCheck()
+        effects.checkRoutes()
+    }
+
+    /// Call after a change that may have ended an outage.
+    private func announceReturn(wasOffline: Bool) {
+        guard wasOffline, !isOffline else { return }
+        effects.connectionReturned()
     }
 
     private func startFailureCountAgain() {
@@ -169,13 +202,31 @@ final class ConnectionMonitor {
     /// `noteServerUnreachable` through the request path like any other.
     private func checkAfterFirstFailure() {
         // A server with other addresses may still answer at one of them.
-        ServerRouteCoordinator.shared.scheduleActiveServerCheck()
+        effects.checkRoutes()
         guard failureCheck == nil, isDeviceOnline else { return }
         trace("first failure, asking again", outcome: "unconfirmed")
         failureCheck = Task { [weak self] in
-            await self?.probeServer()
+            let answered = await self?.probeServer() ?? false
             self?.failureCheck = nil
+            return answered
         }
+    }
+
+    /// Whether the server is away, for a request it has just not answered.
+    /// Known already when it is marked unreachable. Otherwise the check that
+    /// first failure started decides, or a new one when none is running. Any
+    /// reply in the meantime, an error status included, means it is up.
+    func isServerStillAway() async -> Bool {
+        await Self.isStillAway(isReachable: isServerReachable, runningCheck: failureCheck,
+                               epoch: { self.failureEpoch }, probe: { await self.probeServer() })
+    }
+
+    static func isStillAway(isReachable: Bool, runningCheck: Task<Bool, Never>?, epoch: () -> Int,
+                            probe: () async -> Bool) async -> Bool {
+        guard isReachable else { return true }
+        let before = epoch()
+        let answered = if let runningCheck { await runningCheck.value } else { await probe() }
+        return !answered && epoch() == before
     }
 
     // MARK: - Probing
@@ -223,6 +274,7 @@ final class ConnectionMonitor {
         Self.deviceOnlineSnapshot.withLock { $0 = online }
         hasInitialPath = true
         guard online != isDeviceOnline else { return }
+        let wasOffline = isOffline
         isDeviceOnline = online
         pathGeneration &+= 1
         AppHealthMonitor.deviceOnlineChanged(online)
@@ -243,6 +295,7 @@ final class ConnectionMonitor {
             startProbing()
             Task { await self.probeServer() }
         }
+        announceReturn(wasOffline: wasOffline)
     }
 
     /// Moving to another kind of network can change which of a server's
@@ -252,7 +305,7 @@ final class ConnectionMonitor {
         defer { pathInterfaceKinds = kinds }
         guard hasInitialPath, !pathInterfaceKinds.isEmpty, kinds != pathInterfaceKinds, isDeviceOnline else { return }
         pathGeneration &+= 1
-        ServerRouteCoordinator.shared.scheduleActiveServerCheck()
+        effects.checkRoutes()
     }
 
     /// Arming is traced once; ticks aren't. A failed Silo probe is already
@@ -270,7 +323,7 @@ final class ConnectionMonitor {
                       self.serverStatus == .unreachable,
                       self.isDeviceOnline
                 else { return }
-                ServerRouteCoordinator.shared.scheduleActiveServerCheck()
+                self.effects.checkRoutes()
                 await self.probeServer()
             }
         }

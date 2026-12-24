@@ -322,6 +322,7 @@ With a time-away lock, the rows stay until the lock would ask who's watching, th
 Vivid asks WidgetKit to reload only when something the widgets read has changed, so the reload budget lasts.
 While the device is locked, the cards' titles, details, progress, artwork and page dots (how many cards there are) are redacted, and they appear once it's unlocked.
 Tapping the middle of a Home Screen widget's card, anywhere on a widget with one card, or a Lock Screen widget opens `vivid://play/<id>` for a movie or episode in Continue Watching and `vivid://item/<id>` for anything else, and the app queues the link behind the profile lock like any other.
+While the server can't be reached, a Play link plays the downloaded copy, if the profile has one, once that lock allows it.
 A link that arrives while the saved-profile picker is showing waits for the choice, and opens only if the same profile is chosen.
 A Play link counts as an automatic start from the time it arrives.
 It cannot end a [playback hold](cores/player-engine.md#interruptions-and-lost-headphones), and the title opens paused if a hold began while the link waited, even if the interruption has since ended.
@@ -462,7 +463,9 @@ Any HTTP reply, an error status included, shows the server is up.
 A request that gets no reply counts against it, and the second in a row marks the server unreachable.
 The first one asks the server once more straight away (Silo's `/api/v1/health`, or `/System/Info/Public` for Emby and Jellyfin, each given 15 seconds), so a single dropped request doesn't change the state, while a server that is really down fails that check and is marked at once.
 A GET that was sent again and failed both times has already asked twice, so it marks the server unreachable without a further check, unless the server answered another request, or the device's network came back, between the two attempts.
-While the server is unreachable, Home and library pages with cached content show it under the "Can't reach server" pill, Play on iPhone and iPad plays a downloaded copy directly or asks before streaming, and Vivid asks the server again after 3 seconds and then every 15 until it answers.
+While the server is unreachable, Home and library pages with cached content show it under the "Can't reach server" pill, and Vivid asks the server again after 3 seconds and then every 15 until it answers.
+On iPhone and iPad, Play then uses the downloaded copy of that title: on a title page, which asks before streaming when there's no copy, on Home, and from the Resume widget, Siri and `vivid://play` links.
+[Downloaded copies when the server is away](playback/architecture.md#downloaded-copies-when-the-server-is-away) describes which copy counts and what happens when Vivid hasn't noticed the outage yet.
 Only requests from the signed-in account to the address in use count; a sign-in page checking an address, or a request to another saved server, never changes the state.
 
 A GET that gets no reply because the connection dropped or the server's name didn't resolve is sent once more after 200 to 500 milliseconds, before any error shows.
@@ -471,9 +474,12 @@ A Silo request that timed out is sent again too, unless it is one of the long-wa
 A Silo server that drops every packet is therefore reported after two 15 second waits rather than one, and a page that tries again by itself, as Home does when it has nothing cached, shows its error later by the same amount.
 Writes (POST, PUT, PATCH and DELETE) are never sent twice, and nothing is sent again while the device is offline or the server is already failing, when it would only delay the error.
 Requests made before sign-in or to another saved server, token refresh, artwork, file transfers and playback streams keep their own rules.
+Artwork on screen that failed during an outage is asked for again when the server answers or the device's network comes back.
 
 A request that got no reply shows one of four messages in the error panel: the device is offline, the server can't be reached, a secure connection couldn't be made (TLS or its certificate), or the server took too long to respond.
 Emby and Jellyfin failures show the same messages as Silo's.
+On iPhone and iPad, a title page that can't load because the server is away or failing (a 5xx) also offers Play Downloaded under Try Again when the title, or the episode Continue Watching opened its series at, has a playable copy on the device.
+A refusal never offers it, including Emby's outside an account's allowed hours and a [401 that couldn't be confirmed](#refused-requests-on-emby-and-jellyfin).
 A 403 shows "No access" with Try Again, or Go Back where the page can't retry; "Session expired" and Sign In Again are kept for a 401.
 
 ### Refused requests on Emby and Jellyfin
@@ -701,6 +707,11 @@ If a request fails, the page keeps the cards it already shows.
 Page requests leave Home and its saved rows alone.
 On Apple TV, returning from a detail page keeps the loaded list unless a watched, favourite or watchlist change succeeded.
 After a change, See All reloads the pages from the start so shifted titles are included and keeps focus on the selected card or a nearby title.
+On iPhone, iPad and Apple TV, a Continue Watching or Next Up page also reloads every page it had loaded after playback, so a long list keeps the viewer's place.
+On iPhone and iPad it does the same whenever Home is asked to refresh, such as after a Home layout edit or an iCloud change.
+The list on screen is replaced only once all of those pages have arrived; if one fails, the list stays and Try Again asks for them all again.
+If the server's first answer had no titles, these refreshes ask for the first page again and keep the cards from Home until it has some; a page a refresh emptied can fill again too.
+On iPhone and iPad, pull to refresh still starts over from the first page.
 
 [Saved library rows](#saved-library-rows) use the same library, filters and sort order as Home.
 [Silo](cores/silo.md) resolves its own sections by ID.
@@ -764,6 +775,9 @@ On iPhone and iPad, Watchlist and Favourites show the cached first page while re
 A refresh reloads as many titles as you have already scrolled through, so you keep your place.
 If a later page fails, Try Again keeps the titles already shown and retries that page.
 Applying a filter still loads all matching titles.
+A refresh that fails keeps the titles on screen, with or without a filter.
+With a filter on, a refresh the server refuses because the list isn't there or isn't allowed clears them and shows the error.
+Changing the filter, server or profile never keeps the earlier titles.
 
 ## Search matching
 
@@ -778,6 +792,8 @@ That read happens for every signed-in account and profile, whether or not the ro
 The index ignores case, accents, spacing and punctuation, so a title split anywhere still matches, and "&" matches "and".
 A query of five to eight letters and digits can have one typo (a wrong, missing, extra or swapped letter) and a longer one two, measured from the start of a word in the title (`spidrman`).
 A query of several words also finds titles holding each word in any order, where each word of five letters or more can have its own typo (`harry poter goblet`).
+A word typed without the title's punctuation can run on past it from the start of a word, but not past a space, so `its sunny` finds It's Always Sunny in Philadelphia and `xmen past` finds X-Men: Days of Future Past.
+When the words are matched in any order like this, one with a typo has to match within one word of the title.
 It only checks the title Vivid shows, not original or alternative titles, adds at most the 100 best matches, and reads a title's first 64 letters and digits for typos, so a word starting after that only matches without one.
 
 Titles that read as the query show first: the same title, one starting with it, one with a word starting with it, or one with every word.
@@ -826,6 +842,7 @@ A search that already found a match skips this step.
 
 The index's matching is in [LibrarySearchIndex](../iosApp/iosApp/Screens/Search/LibrarySearchIndex.swift), the pieces in [SearchMatching](../iosApp/iosApp/Screens/Search/SearchMatching.swift), the result order in [SearchResultList](../iosApp/iosApp/Screens/Search/SearchResultList.swift) and the flow in [SearchViewModel](../iosApp/iosApp/Screens/Search/SearchPageModel.swift).
 `LibrarySearchIndexTests` cover the index's matching and ranking.
+`LibrarySearchJoinedWordsTests` cover words that run on past a title's punctuation.
 `SearchPageModelTests` cover the flow with a stand-in catalogue: which answer is shown when queries overlap, the wait while typing, paging, the type filter and failures.
 `SearchMatchingTests` cover the pieces, the hyphen splits and the matching, and an Emby and a Jellyfin adapter test each check that a piece goes out as that server's `SearchTerm` and that its results are matched.
 On an Emby 4.10.2 library, read-only checks of its search index found no movie or series matching `spiderman` or `walle`, while `spide`, `oce`, `wal` and `ant` reached Spider-Man, Ocean's Eight, WALL·E and Ant-Man, each with under 100 movies and series.
@@ -934,11 +951,14 @@ Library has no watch history list, and the adapters answer no history route.
 An episode in a playlist shows its series' poster and title with an "S1 E2 · Title" line in the year's place, and opens the episode's page.
 Playlists has A–Z and no Filter, and its cards are the Collections cards, A to Z, skipping a leading The, A or An.
 A playlist opens on the collection page, 60 titles at a time.
+Refreshing a collection or playlist keeps its titles until the new first page arrives, then swaps both the titles and the paging in together.
+If the refresh fails, the titles stay and later pages carry on from them; if the server answers a refresh or a later page by saying the collection isn't there or isn't allowed, the page clears and shows the error.
 Each time Playlists opens it shows the last list it loaded, if any, while it loads the list again.
 Everything comes from the signed-in server; nothing new is sent anywhere else or stored beyond the in-memory response cache.
 
 The requests are in [VividAPI+Playlists](../iosApp/iosApp/Networking/VividAPI+Playlists.swift), [EmbyProvider+Playlists](../iosApp/iosApp/Networking/EmbyProvider+Playlists.swift) and [JellyfinProvider+Playlists](../iosApp/iosApp/Networking/JellyfinProvider+Playlists.swift), the iPhone and iPad page tabs in [RecommendationsView](../iosApp/iosApp/Screens/Recommendations/ForYouPage.swift), and the Apple TV sub-tabs in [TVLibraryRootPage](../iosApp/iosApp/tvOS/Screens/Libraries/TVLibraryRootPage.swift).
 `LibraryPlaylistsTests` cover the Emby and Jellyfin requests and their mapping, how an episode reads on a poster, and which sub-tabs each server offers.
+`KeepListAfterFailedRefreshTests` cover refreshing a collection page and a filtered list: a failure, a refusal, an empty answer, a page asked for at the same time and a change of account.
 Playlists haven't been checked against live servers or in the app yet.
 
 ## Private iCloud account sync
@@ -1346,6 +1366,7 @@ Completed watches use the same confirmed-write path as MDBList and go to `POST /
 Titles are never sent, so Simkl can't fuzzy-match the wrong item.
 Each entry is confirmed from `not_found`, not the status code; an entry Vivid can't account for keeps the whole batch pending, which is safe because Simkl ignores a watch it already has (`allow_rewatch` is never sent).
 Unmatched entries are retried up to five times.
+An answer that arrives after the profile, account or sign-in has changed ends the check, even when it's a 404 or a failed lookup, so it never uses up a try or changes the watchlist baseline of another profile.
 Entries Simkl files as another kind of title are reported.
 Watchlists sync with Simkl's Plan to Watch.
 Server titles are matched to Simkl IDs through the library by exact ID, or through Simkl's `/redirect` lookup for titles it lists under other IDs (at most 40 a check, and none after one fails; a title Simkl can't find is looked up again weekly, and a failed or deferred lookup on the next check, while a 429 or 412 answer pauses the whole check: a 429 there waits 5 minutes, since lookups don't use the daily allowance).
@@ -1356,6 +1377,7 @@ Simkl moving a title out of Plan to Watch after it's watched leaves it on the se
 The watchlist runs before completed watches in each check, so a title is never removed after its watch is sent.
 The baseline's Simkl side only changes from library reads, never from Vivid's writes.
 A request that fails is tried again on the next check.
+A watchlist pass that stops part-way, such as when Vivid goes to the background or the profile changes, runs again on the next check.
 Vivid only adds titles Simkl's own lookup already found, so a `not_found` answer is rare; such a title isn't offered again until it leaves and rejoins the watchlist.
 Each pass changes at most 32 titles and removes at most 10 from the server watchlist.
 Server writes are read back before the baseline moves.
@@ -1397,6 +1419,8 @@ Entries listed in `not_found` are retried up to five times; entries that the `ad
 If the connection breaks after a batch may have reached Trakt (a time-out or a dropped connection, rather than no connection at all), the batch is reported as unconfirmed instead of being sent again.
 A batch already on its way finishes and is recorded even if the check is cancelled, such as when Vivid goes to the background, or the profile changes meanwhile, and it always uses that profile's own sign-in.
 A token refresh still running when the profile or server changes finishes and keeps the new pair for that profile, and only a sign-in removed meanwhile (Disconnect, or the saved account deleted) has the new grant revoked.
+As with Simkl, a late answer ends the check, including a 404 or seasons that can't be read, so it never uses up a try or changes the watchlist baseline of another profile.
+A watchlist pass that stops part-way runs again on the next check, as with Simkl.
 Watchlists sync with Trakt's watchlist through `POST /sync/watchlist` and `POST /sync/watchlist/remove`, sending only IDs.
 Server titles are matched to Trakt watchlist entries by exact TMDb, IMDb or TVDB ID and then remembered by Trakt ID; Trakt titles reach the server watchlist only after a title search with an exact ID match (20 a check, unmatched ones retried daily).
 Taking a title off Trakt's watchlist never touches history, so a removal in Vivid always goes to Trakt.
@@ -1425,9 +1449,11 @@ The new Silo connection and watchlist checks still need testing against a live s
 The shared plugin UI is available with all three server providers.
 Jellyfin routes watchlist and watched writes through its own [native core](cores/jellyfin.md); live Jellyfin plugin-account scenarios still need verification.
 Simkl is covered by focused unit tests of its request shapes, response parsing and watchlist rules, and by `scripts/ci/check-simkl-sync.sh`, which runs the real client and sync store against a simulated Simkl and media server: sign-in, the first sync, completed watches, each watchlist rule, an untrustworthy removal list, a wrong and a genuine drop of most titles with and without the cache, token renewal and a revoked sign-in, watches finished after a sign-in ends, the daily limit and disconnecting, while checking the request rules above.
+That script also switches profile while a film, an episode's series, a watchlist title or a Simkl ID lookup is awaited, and checks that both profiles keep their waiting watches and nothing is sent.
 Live Simkl accounts haven't been tested: a code was requested with Vivid's client ID, but no sign-in was approved.
 Trakt is covered by focused unit tests (`TraktClientTests`) of the availability guard, the device-code and token answers, token refresh and rotation, per-scope Keychain storage, request bodies, response confirmation, error mapping and the watchlist rules.
 `scripts/ci/check-trakt-sync.sh` runs the real client and sync store against a simulated Trakt and media server, but only for wrong and genuine watchlist drops, with and without the cache, and for watches finished after a sign-in ends: signing in again to the same or another account, Disconnect, a lost reply and a Silo server taking over.
+It makes the same profile switch checks as the Simkl one, with a series' seasons in place of the ID lookup.
 On 17 December 2026 ([PR #450](https://github.com/blurbery/vivid/pull/450), revision 03159af) a live sign-in with a secretless Development Trakt app connected and synced on an iPhone 18 Pro simulator (iOS 27.2), and a test script confirmed that Trakt accepts the device-code sign-in, a token refresh and a revoke without a client secret.
 A Production Trakt app, Apple TV and physical devices haven't been tested live.
 The following record dates from [PR #8](https://github.com/blurbery/vivid/pull/8) (merged 11 September 2026), which added MDBList and OpenSubtitles: the owner reported testing the preceding plugin build on iPhone and Apple TV, and that PR's follow-up fixes passed targeted checks, signed device builds and remote iOS tests/tvOS build checks; those follow-up builds were not installed.
@@ -1539,6 +1565,7 @@ Redirects are rejected; configure the final URL, including any reverse-proxy bas
 A saved password can only be reused when both URL and username are unchanged.
 
 Search, request details and [My Requests](#my-requests) use Seerr’s `/api/v1` endpoints.
+Vivid escapes everything in a query's names and values except ASCII letters, digits and `-._~`, because Seerr refuses a search with a reserved character such as a colon or comma left as it is.
 Movie requests use the default non-4K destination; series requests ask for all seasons, or for named ones: on iPhone and iPad the seasons chosen when some are left out, and the rest of a series with a season already requested.
 Apple TV keeps that open request's state there and sends nothing more.
 Permissions, quotas and destination configuration remain enforced by Seerr.
@@ -1547,7 +1574,7 @@ On a Silo account, the connection is used only once the server's status check ha
 While the first status check since sign-in or a switch is still running, or when Silo refuses the profile, the account gets no request results (a later check keeps the last answer while it runs), and once the check has said Silo's requests are usable, Silo is used instead.
 The mobile app uses this same account-scoped Seerr connection.
 
-Run `scripts/ci/check-seerr-client.sh` for offline authentication, URL validation, response mapping, session renewal, request-body, My Requests and cancel checks.
+Run `scripts/ci/check-seerr-client.sh` for offline authentication, URL validation, query escaping, response mapping, session renewal, request-body, My Requests and cancel checks.
 A live configured Seerr instance is still needed to verify its deployment-specific login and how that server handles requests.
 
 The Requests page in Settings uses the `tray.and.arrow.down` symbol.

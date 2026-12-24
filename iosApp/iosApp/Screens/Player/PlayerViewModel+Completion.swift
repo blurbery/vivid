@@ -61,6 +61,7 @@ extension PlayerViewModel {
             return false
         }
         completedPlaybackContentId = detail.contentId
+        ResponseCache.shared.remove(CacheKey.itemStartedVersion(detail.contentId))
         recordCurrentPlaybackMutation(markedCompleted: true)
         #if DEBUG
         testRecorder?.record(.watchedMutation(contentId: detail.contentId))

@@ -101,6 +101,7 @@ enum AppleQualityAxes { static func resolvedBitrateCap(qualityOverride: String?,
 enum VividInitialAudioPreference {
     static func selectedOrdinal(manual: Int?, tracks: [AudioTrack], preferredLanguage: String?) -> Int? { manual }
     static func preferredLanguage(viewing: String?, settings: String?, tracks: [AudioTrack]) -> String? { viewing ?? settings }
+    static func carriedLanguage(_ preference: String?, from source: String?, contentId: String, seriesId: String?) -> String? { preference }
 }
 enum ServerSubtitleBurnIn { static func bitmapStreamIndex(_ index: Int?, in version: FileVersion) -> Int? { nil } }
 actor TokenStore { static let shared = TokenStore(); func getProfileId() -> String? { "profile" } }

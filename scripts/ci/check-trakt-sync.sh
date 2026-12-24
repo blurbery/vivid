@@ -2,7 +2,8 @@
 # Runs Vivid's real Trakt client and sync store against a simulated Trakt and
 # a simulated media server, to check what a wrong or a genuinely shorter Trakt
 # watchlist does to Vivid's, and what happens to watches finished after a
-# sign-in ends. Nothing reaches the network.
+# sign-in ends and to answers that arrive after a profile switch. Nothing
+# reaches the network.
 set -euo pipefail
 repo_root="$(cd "$(dirname "$0")/../.." && pwd)"
 test_dir="$(mktemp -d /private/tmp/vivid-trakt-check.XXXXXX)"
@@ -57,6 +58,8 @@ final class FakeTrakt: @unchecked Sendable {
     var losesHistoryReply = false
     /// Every watch received, with its time.
     var plays: [String] = []
+    /// How many titles Vivid has put on the watchlist or taken off it.
+    var changes = 0
     var accessToken: String { tokenNumber == 1 ? "access" : "access-\(tokenNumber)" }
     var refreshToken: String { tokenNumber == 1 ? "refresh" : "refresh-\(tokenNumber)" }
 
@@ -115,9 +118,14 @@ final class FakeTrakt: @unchecked Sendable {
             return rows("shows", "show", listed.filter { $0 > 10 })
         case "/sync/watchlist/remove":
             let gone = ["movies", "shows"].flatMap { json[$0] as? [[String: Any]] ?? [] }.compactMap { ($0["ids"] as? [String: Any])?["trakt"] as? Int }
+            changes += gone.count
             listed.subtract(gone)
             stamp += 1
             return ["deleted": ["movies": gone.count, "shows": 0], "not_found": ["movies": [Any](), "shows": [Any]()]]
+        case "/sync/watchlist":
+            let movies = (json["movies"] as? [Any] ?? []).count, shows = (json["shows"] as? [Any] ?? []).count
+            changes += movies + shows
+            return ["added": ["movies": movies, "shows": shows], "not_found": ["movies": [Any](), "shows": [Any]()]]
         default:
             fatalError("Unexpected Trakt request \(path)")
         }
@@ -229,6 +237,27 @@ extension TraktSyncStore: TrackerStore {}
         _ = await waitUntil(20) { !store.isSyncing }
         check(fake.lock.withLock { fake.plays }.isEmpty, "the first account's film isn't sent to it")
         TraktSyncStore.forget(scope: scope)
+
+        let profiles = ProfileSwitchCheck(
+            name: "Trakt", checkpointKey: checkpointKey, accountID: "tester",
+            open: { TraktSyncStore(client: client) },
+            connect: { scope in
+                let tokens = fake.lock.withLock {
+                    TraktTokens(accessToken: fake.accessToken, refreshToken: fake.refreshToken, expiresAt: Date().addingTimeInterval(86_400))
+                }
+                check(TraktTokenVault().write(tokens, scope: scope), "signed in")
+            },
+            received: { fake.lock.withLock { fake.plays.count + fake.changes } },
+            clearCache: { if let cacheFile { try? FileManager.default.removeItem(at: cacheFile) } })
+        await profiles.run()
+        // Taken off Trakt, so its seasons say whether that's because it was started.
+        let server = HTTPClient.shared
+        server.items["s-1"] = ItemDetail(contentId: "s-1", type: "series", title: "Title 11", tmdbId: "1011", userData: UserData(played: false))
+        let series = TraktSyncStore.WatchlistEntry(kind: .show, ids: TraktIDs(trakt: 11, tmdb: "1011"), local: true, remote: true)
+        server.heldSeasons = "s-1"
+        await profiles.during("a series' seasons are read", waiting: ["t-1"],
+                              baseline: ["s-1": try JSONSerialization.jsonObject(with: JSONEncoder().encode(series))],
+                              watchlist: ["s-1", "t-1"], isHeld: { server.isHoldingItem }, release: { server.heldSeasons = nil })
     }
 
     static func run() async throws {
@@ -249,14 +278,14 @@ extension TraktSyncStore: TrackerStore {}
         }
         func clearCache() { if let cacheFile { try? FileManager.default.removeItem(at: cacheFile) } }
         /// A check just after Vivid is opened again, with the next one due.
-        func pass() async throws {
+        func reopened() throws -> TraktSyncStore {
             var saved = try state()
             saved.lastAttempt = nil
             saved.backoffUntil = nil
             UserDefaults.standard.set(try JSONEncoder().encode(saved), forKey: checkpointKey)
-            let store = TraktSyncStore(client: client)
-            await store.sync()
+            return TraktSyncStore(client: client)
         }
+        func pass() async throws { await (try reopened()).sync() }
         func planned() -> Int { fake.lock.withLock { fake.listed.count } }
         func reads() -> Int { fake.lock.withLock { fake.requests.filter { $0 == "GET /sync/watchlist/movies" }.count } }
         /// Both lists hold all forty, and a sync has confirmed it.
@@ -327,6 +356,26 @@ extension TraktSyncStore: TrackerStore {}
             try await pass()
             check(Set(server.watchlist) == all.subtracting(["w-1", "w-2", "w-3"]) && reads() == before + 1,
                   "three titles taken off Trakt leave Vivid at the next check, without a second read")
+        }
+
+        for switches in [false, true] {
+            let stop = switches ? "a profile switch" : "leaving Vivid"
+            print("\nA check that sees a removal is stopped by \(stop)")
+            try await matched(true)
+            fake.set((1...40).filter { $0 != 11 })
+            server.heldSeasons = "w-11"
+            await interrupt(try reopened(), bySwitchingProfile: switches) { server.heldSeasons = nil }
+            try await pass()
+            check(Set(server.watchlist) == all.subtracting(["w-11"]),
+                  "while the series' seasons are read: it leaves Vivid at the next check (\(server.watchlist.count) left)")
+
+            try await matched(true)
+            fake.set(2...40)
+            server.heldItem = "w-9"
+            await interrupt(try reopened(), bySwitchingProfile: switches) { server.heldItem = nil }
+            try await pass()
+            check(Set(server.watchlist) == all.subtracting(["w-1"]),
+                  "while the last title is looked up: it leaves Vivid at the next check (\(server.watchlist.count) left)")
         }
     }
 }

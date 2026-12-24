@@ -12,6 +12,22 @@ extension DownloadScreens {
         )
     }
 
+    /// The Audio row for a smaller download: the language the server is asked
+    /// for, when Vivid is the one that picks it. Auto takes the first version,
+    /// as registering the download does. Silo and Emby's conversion service
+    /// (no `audio`) choose the track themselves.
+    static func smallerDownloadAudio(versions: [FileVersion], chosenFileId: Int?, seriesId: String?,
+                                     audio: StreamedTranscodeDownload.AudioPreference?) -> String {
+        let prepared = String(localized: "Prepared by the server")
+        let version = chosenFileId == nil ? versions.first : versions.first { $0.fileId == chosenFileId }
+        guard let audio, let version,
+              let language = StreamedTranscodeDownload.audioLanguage(of: version, seriesID: seriesId, audio: audio),
+              // The codes for an uncoded language, several or none.
+              let key = SubtitleDisplayOrder.canonicalLanguageKey(language), !["mis", "mul", "zxx"].contains(key),
+              let name = DetailPlaybackFormatting.languageLabel(language, inAppLanguage: true) else { return prepared }
+        return "\(name) · \(prepared)"
+    }
+
     /// Download options for one movie or episode: version, quality and the
     /// Download button. A nil file id leaves the choice to the server.
     struct OptionsSheet: View {
@@ -20,6 +36,7 @@ extension DownloadScreens {
         let selectedVersionFileId: Int?
         let lastVersionFileId: Int?
         let isEpisode: Bool
+        let seriesId: String?
         let onStart: (Int?, String) -> Void
 
         @State private var chosenFileId: Int?
@@ -34,6 +51,7 @@ extension DownloadScreens {
             selectedVersionFileId: Int?,
             lastVersionFileId: Int?,
             isEpisode: Bool,
+            seriesId: String?,
             onStart: @escaping (Int?, String) -> Void
         ) {
             self.title = title
@@ -41,6 +59,7 @@ extension DownloadScreens {
             self.selectedVersionFileId = selectedVersionFileId
             self.lastVersionFileId = lastVersionFileId
             self.isEpisode = isEpisode
+            self.seriesId = seriesId
             self.onStart = onStart
             _chosenFileId = State(initialValue: selectedVersionFileId)
         }
@@ -83,6 +102,7 @@ extension DownloadScreens {
                             lastVersionFileId: lastVersionFileId,
                             storedQuality: qualityUsed.rawValue,
                             isEmbyConversion: isEmbyConversion,
+                            seriesId: seriesId,
                             chosenFileId: $chosenFileId
                         )
                     } label: {
@@ -250,8 +270,10 @@ extension DownloadScreens {
         let lastVersionFileId: Int?
         let storedQuality: String
         let isEmbyConversion: Bool
+        let seriesId: String?
         @Binding var chosenFileId: Int?
 
+        @State private var audioPreference: StreamedTranscodeDownload.AudioPreference?
         @Environment(\.dismiss) private var dismiss
 
         var body: some View {
@@ -286,6 +308,10 @@ extension DownloadScreens {
             .navigationBarTitleDisplayMode(.inline)
             .vividScrollContentBackgroundHidden()
             .background(Color.clear)
+            .task(id: TVSavedAccountStore.shared.activeID) {
+                let preference = await StreamedTranscodeDownload.AudioPreference.current()
+                if !Task.isCancelled { audioPreference = preference }
+            }
         }
 
         private var versionSection: some View {
@@ -434,7 +460,11 @@ extension DownloadScreens {
 
         private var includedMedia: (audio: String, subtitles: String) {
             if storedQuality != DownloadFormat.original.rawValue {
-                return (String(localized: "Prepared by the server"), String(localized: "Available tracks"))
+                let audio = DownloadScreens.smallerDownloadAudio(
+                    versions: versions, chosenFileId: chosenFileId, seriesId: seriesId,
+                    audio: isEmbyConversion ? nil : audioPreference
+                )
+                return (audio, String(localized: "Available tracks"))
             }
             guard let version = effectiveVersion else {
                 return (String(localized: "File default"), String(localized: "Available tracks"))

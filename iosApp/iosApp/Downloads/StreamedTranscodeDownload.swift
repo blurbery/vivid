@@ -95,14 +95,57 @@ enum StreamedTranscodeDownload {
                 series: seriesTracks.choices(for: account?.id).compactMapValues(\.audio)
             )
         }
+
+        /// The preference a smaller download asked for now would use. nil on
+        /// Silo, where the server picks the audio, and when signed out.
+        @MainActor
+        static func current() async -> Self? {
+            guard let identity = await TokenStore.shared.captureOrdinaryRequestAuth(),
+                  let user = await TokenStore.shared.nativeUserID(expected: identity.account), !user.isEmpty else { return nil }
+            switch MediaServerProvider.forServerID(identity.account.serverId) {
+            case .emby: return saved(for: identity, accountID: String(EmbyAdapter.numberID(user)))
+            case .jellyfin: return saved(for: identity, accountID: String(JellyfinAdapter.numberID(user)))
+            case .silo: return nil
+            }
+        }
+    }
+
+    /// The language of the one track a smaller download of `version` would
+    /// carry, from the choice its registration makes. nil when the file has
+    /// no known tracks, names no track to ask for or doesn't say the language.
+    static func audioLanguage(of version: FileVersion, seriesID: String?, audio: AudioPreference) -> String? {
+        // `version` and a registration list the same tracks in the same order.
+        guard let tracks = version.audioTracks, !tracks.isEmpty else { return nil }
+        var manifest: [String: Any] = ["audioTracks": tracks.map { track -> [String: Any] in
+            var entry: [String: Any] = [:]
+            entry["language"] = track.language
+            entry["title"] = track.title
+            entry["embeddedTitle"] = track.embeddedTitle
+            entry["default"] = track.isDefault
+            return entry
+        }]
+        manifest["seriesId"] = seriesID
+        manifest["selectedAudioTrackIndex"] = version.effectiveAudioTrackIndex
+        // A track's place in the list stands in for the server's stream
+        // index. A track the server gave no index has no place, so it can't
+        // be asked for here either.
+        var source: [String: Any] = ["MediaStreams": tracks.map { track -> [String: Any] in
+            var stream: [String: Any] = ["Type": "Audio"]
+            stream["Index"] = track.index
+            return stream
+        }]
+        source["DefaultAudioStreamIndex"] = version.effectiveAudioTrackIndex
+        let selected = audioTrack(manifest: manifest, source: source, audio: audio)
+        guard selected.streamIndex != nil else { return nil }
+        return tracks[selected.ordinal].language
     }
 
     /// The one audio track a transcode carries, as its place in the
     /// manifest's list and the server's stream index, which needn't match.
     /// It's in the language streaming would start with. The server's default
-    /// is kept when it's already in that language, unless it's a commentary
-    /// and another track isn't, and when no track is in a language the
-    /// profile wants.
+    /// is kept when it's already in that language, and when no track is in a
+    /// language the profile wants, unless it's an audio description or a
+    /// commentary and the language has a normal track.
     private static func audioTrack(manifest: [String: Any], source: [String: Any],
                                    audio: AudioPreference) -> (ordinal: Int, streamIndex: Int?) {
         let entries = manifest["audioTracks"] as? [[String: Any]] ?? []
@@ -113,7 +156,7 @@ enum StreamedTranscodeDownload {
 
         let tracks = entries.map { entry in
             // The server turns whichever track it is into AAC, so the file's
-            // own codec mustn't favour a commentary over the main soundtrack.
+            // own codec mustn't favour one track over another.
             AudioTrack(index: nil, codec: "aac", channels: nil, channelLayout: nil, bitrate: nil,
                        sampleRate: nil, language: entry["language"] as? String, title: entry["title"] as? String,
                        embeddedTitle: entry["embeddedTitle"] as? String, isDefault: entry["default"] as? Bool)
@@ -130,16 +173,20 @@ enum StreamedTranscodeDownload {
         // Original Language means the file's own default. The server's can
         // follow a language set for the user there.
         let isOriginal = language == PlaybackPrefSentinel.originalLanguage && tracks.contains { $0.isDefault == true }
-        guard isWanted || isOriginal || serverDefault == nil else { return fallback }
+        if !isWanted, !isOriginal, let serverDefault {
+            guard AudioTrackPurpose(tracks[serverDefault]) != .main, let kept = tracks[serverDefault].language,
+                  let main = tracks.firstIndex(where: { track in
+                      AudioTrackPurpose(track) == .main
+                          && track.language.map { SubtitleAutoResolver.languagesMatch($0, kept) } == true
+                  }), let mainIndex = streams[main]["Index"] as? Int else { return fallback }
+            return (ordinal: main, streamIndex: mainIndex)
+        }
         if !isOriginal, let serverDefault, let chosen = tracks[ordinal].language, let kept = tracks[serverDefault].language,
-           SubtitleAutoResolver.languagesMatch(kept, chosen), !isCommentary(tracks[serverDefault]) || isCommentary(tracks[ordinal]) {
+           SubtitleAutoResolver.languagesMatch(kept, chosen),
+           AudioTrackPurpose(tracks[serverDefault]) == AudioTrackPurpose(tracks[ordinal]) {
             return fallback
         }
         return (ordinal: ordinal, streamIndex: streamIndex)
-    }
-
-    private static func isCommentary(_ track: AudioTrack) -> Bool {
-        [track.title, track.embeddedTitle].contains { $0?.localizedCaseInsensitiveContains("commentary") == true }
     }
 
     // MARK: The stored registration

@@ -417,7 +417,7 @@ extension PlayerViewModel {
         }
     }
 
-    private static func externalSubtitleTrack(
+    static func externalSubtitleTrack(
         _ sidecar: SubtitleUrl,
         url: URL,
         headers: [String: String]?
@@ -430,7 +430,8 @@ extension PlayerViewModel {
             isHearingImpaired: sidecar.hearingImpaired ?? false,
             isDefault: sidecar.default ?? false,
             httpHeaders: headers,
-            formatHint: sidecar.codec
+            formatHint: sidecar.codec,
+            embeddedTitle: sidecar.embeddedTitle
         )
     }
 
@@ -610,7 +611,11 @@ extension PlayerViewModel {
         if isEmbedded, let embeddedContext {
             let streamIndex = ServerSubtitleSidecars.siloEmbeddedStreamIndex(
                 item, inventory: embeddedContext.inventory, version: embeddedContext.version)
-            siloEmbeddedSubtitleRows[trackID] = ServerSubtitleSidecars.siloEmbeddedSidecarRow(item, streamIndex: streamIndex)
+            let catalogued = streamIndex.flatMap { index in
+                embeddedContext.version.subtitleTracks?.first { $0.external != true && $0.selectionIndex == index }
+            }
+            siloEmbeddedSubtitleRows[trackID] = ServerSubtitleSidecars.siloEmbeddedSidecarRow(
+                item, streamIndex: streamIndex, embeddedTitle: catalogued?.embeddedTitle)
             siloEmbeddedSubtitleStreams[trackID] = streamIndex
         }
         return true
@@ -675,7 +680,7 @@ extension PlayerViewModel {
             trackId: row.trackId, kind: row.kind, title: row.title, lang: row.lang, codec: row.codec,
             audioChannelCount: row.audioChannelCount, bitrate: row.bitrate, isDefault: row.isDefault,
             isForced: row.isForced, isHearingImpaired: row.isHearingImpaired, isExternal: row.isExternal,
-            isSelected: isSelected, ffIndex: row.ffIndex, srcId: row.srcId
+            isSelected: isSelected, ffIndex: row.ffIndex, srcId: row.srcId, embeddedTitle: row.embeddedTitle
         )
     }
 
@@ -827,7 +832,8 @@ extension PlayerViewModel {
                 isExternal: track.isExternal,
                 isSelected: engine.activeSubtitleTrackIndex == track.id,
                 ffIndex: track.isExternal ? nil : (track.sourceStreamIndex ?? track.id),
-                srcId: track.isExternal ? SubtitleTrackIdSpace.sidecarIndex(from: appTrackID) : nil
+                srcId: track.isExternal ? SubtitleTrackIdSpace.sidecarIndex(from: appTrackID) : nil,
+                embeddedTitle: track.embeddedTitle
             )
         }
         let lazySidecarRows = Self.siloSidecarRows(lazySubtitleSidecars.filter {

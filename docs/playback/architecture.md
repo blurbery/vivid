@@ -429,6 +429,9 @@ Picture in Picture shows only the engine's pictures, so on iOS a chosen external
 Primary and secondary selection, delay and styling remain scoped to the active playback session.
 A primary pick of an embedded track or server subtitle file, or Off, made in the player also carries to the next episodes that play on from that viewing, matched by language and kind of track (forced, CC/SDH, title).
 A forced pick carries as forced only, so an episode without a forced track in that language plays without subtitles rather than the full track.
+An external file keeps its default, forced and hearing-impaired flags once the engine holds it, so the picker, the automatic pick and a carried pick read the same flags before and after it's fetched.
+Choices saved by 1.36.0 or earlier recorded every such file as not hearing impaired, so for those a file with exactly the saved title isn't marked down for its flag.
+A server's display title and the file's own title travel separately (`PlayerTrack.embeddedTitle`): the display title is shown, matched and read for forced and SDH words, and the file's own only tells signs and songs from dialogue.
 So does such a choice made on the detail page before playing, since playback applies it the same way.
 Neither changes the Subtitles settings.
 For a fresh start without a manual choice, Vivid checks the saved profile and series for a remembered audio language and primary subtitle preference before using Settings.
@@ -634,7 +637,7 @@ Silo retains its prepared-download API, including smaller qualities for seasons 
 Silo lists presets other than `original` in `quality_presets` only when `download.transcode_enabled` is on and the user's policy has `download_transcode_allowed`, so a server with either off offers Original only.
 On iPhone and iPad, Emby and Jellyfin accounts allowed to download and transcode playback save the server's playback transcode of `/Videos/{Id}/stream.mp4` (H.264 with its video bitrate capped to the preset, stereo AAC at 128 or 192 kbps on top, in MP4, with a height cap and a fresh play session per request; embedded text subtitles are saved as separate files because the transcode leaves them out) through the background session.
 That file carries one audio track, chosen with `VividInitialAudioPreference` when the download is registered: the series preference, then Settings > Playback > Audio Language with its English fallback, both read for the profile that owns the download, and the server's default track when none of them match (or, for Original Language, the file's own default).
-When the server's default is already in the chosen language it's kept, unless it's a commentary and another track in that language isn't, and the source codec doesn't count, because the server converts whichever track it is to AAC.
+When the server's default is already in the chosen language, or no track matches, it's kept, unless it's labelled as an audio description or a commentary and its language has a normal track (or the series remembers a description or commentary), and the source codec doesn't count, because the server converts whichever track it is to AAC.
 The registration stores the track's stream index, and the manifest, every retry and every restart use it, so changing the setting affects only later downloads.
 The response has no length, so Vivid estimates the size from the bitrate and runtime and records the actual size when the transfer finishes.
 If the runtime is missing or the estimate is too large to store, the size stays unknown until then.
@@ -760,6 +763,34 @@ Preserve the fallback refresh when the final playback write fails, and do not se
 PiP, AirPlay, HDR and audio-format behaviour depend on the exact engine route, device and source.
 In particular, a receiver cannot be assumed to reproduce the sender's private authentication headers.
 Do not widen an advertised capability based only on a package upgrade or a successful build.
+
+### Downloaded copies when the server is away
+
+[DownloadedCopies](../../iosApp/iosApp/Downloads/DownloadedCopies.swift) decides, for iPhone and iPad, whether a downloaded copy can play in place of a stream.
+A title page's Play and its error panel, Home's Play, the Resume widget, Siri and `vivid://play` links all use it.
+A copy counts only when it is finished, its video and manifest are still on the device, its movie or episode ID is exactly the one asked for, and it belongs to the server and profile in use.
+A title page's own Play uses its copy whichever edition is picked there, as it always has, and asks first while the server answers.
+The starts that move to a copy by themselves, from Home, the widget, Siri and links, never play another edition than the one that would stream: the version last streamed since Vivid opened, or that a failed start had already chosen, else the one a part-watched title was last played on, when Vivid has read the title's details.
+An offline viewing of the copy still waiting to sync comes before all of these, so the copy plays.
+Known limit: after a relaunch the edition last streamed isn't known on Emby and Jellyfin, which don't name it, so the copy plays as for any other title.
+A downloaded file the server no longer lists goes by the edition saved with the download.
+Without one it plays only when the title has a single edition, as the server may have replaced the file.
+Emby and Jellyfin downloads save their edition from this version on; Silo's download manifest names none.
+
+Home and links read what `ConnectionMonitor` already knows and ask nothing first, so a start on a reachable server is unchanged.
+When the server is marked unreachable, the copy opens straight away.
+If that profile's downloads are still being read from the device, the start waits for them, and a newer start, a profile or server switch, a due Who's watching or another player ends it.
+When Vivid still believes a server that has gone, or knows nothing yet because a widget has just opened it, the stream starts as usual.
+If that start gets no reply and there is no copy, Retry shows at once.
+With a copy, the player waits for the monitor's own check, or asks the server once more, unless it is already marked unreachable, and then moves to the copy instead of showing Retry (`LoadRequest.downloadStandIn`).
+Any reply, a refusal included, ends the start as before, and so does a server or profile switch, a due Who's watching or a closed player meanwhile.
+A 401 from Emby or Jellyfin that Vivid couldn't confirm still reads as a server that can't be reached, but counts as a refusal here (`URLError.unconfirmedRefusal`).
+A server still marked unreachable just after it came back plays the copy; the regular checks correct that within 15 seconds.
+
+A copy started this way resumes from the position saved with the download, which includes offline viewings not sent yet.
+A Home card's position is used only when nothing is saved or the card's progress is newer.
+Prism, device handoff, the playback queue, Choose for me and Stream from Server never move to a copy.
+`DownloadedCopyStartTests` covers these rules with stand-in state; no live server or device has been tested.
 
 ### Offline Next Up
 

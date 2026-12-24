@@ -164,6 +164,7 @@ extension PlaybackSessionBridge {
             prefersLastUsedVersion: prefersLastUsedVersion,
             preferredQuality: quality
         )
+        if attempt != nil { noteResolvedVersion(detail: detail, fileId: version.fileId) }
         // A file can disappear between the suggestion and the watch request.
         // Never substitute a different cut for a time-limited choice.
         if let limit = request.movieLimit, !limit.allows(contentId: detail.contentId, version: version) {
