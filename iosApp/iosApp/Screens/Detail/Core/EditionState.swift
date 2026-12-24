@@ -105,7 +105,8 @@ struct EditionState: Equatable, Sendable {
         } else if position != nil {
             opening = holder ?? current(remembered?.places.last?.edition)
         } else {
-            opening = played ?? PlaybackEditions.defaultEdition(all)?.id
+            // Nor does it choose the cut of a title nobody has watched.
+            opening = (userData?.played == true ? played : nil) ?? PlaybackEditions.defaultEdition(all)?.id
         }
     }
 

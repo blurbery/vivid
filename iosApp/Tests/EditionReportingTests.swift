@@ -74,6 +74,29 @@ final class EditionReportingTests: XCTestCase {
         return memory.place(contentId: "film")
     }
 
+    /// The title's own length can be longer than this cut's, and the player
+    /// forgets it as it closes. 400 s is past 5% of one and not the other.
+    func testClosingFollowsTheSameRuleAsPlayback() async throws {
+        for (length, isSent) in [(9_000, false), (7_200, true)] {
+            let sent = stub { _ in 204 }
+            let model = try PlayerPolishFixture.make(in: self, position: 400).model
+            model.currentWatchDetail = try JSONDecoder().decode(WatchDetail.self, from: Data(#"""
+                {"contentId":"film","type":"movie","title":"T","versions":[{"fileId":1,"editionKey":"extended"}],
+                 "userData":{"positionSeconds":3600,"durationSeconds":\#(length)}}
+                """#.utf8))
+            model.currentSelectedVersion = nil
+            model.duration = 7_200
+            model.hasStartedPlayback = true
+            model.holdsOtherCutPlace = true
+            model.cutWatched = 40
+            XCTAssertEqual(model.progressIsEligible, isSent)
+            await model.sessionBridge.play(try emby("live"), session: response("live"))
+            model.cleanup()
+            await model.waitForCleanupCompletion()
+            XCTAssertEqual(sent.all.contains { $0.hasSuffix("@400") }, isSent, "\(length): \(sent.all)")
+        }
+    }
+
     func testAPlaceIsKeptWhenOnlyStopReachesTheServer() async throws {
         let kept = try await placeAfterClosing { $0 == "Playing/Progress" ? 500 : 204 }
         XCTAssertEqual(kept, EditionState.Place(edition: "extended", position: 900))

@@ -823,7 +823,7 @@ Series and season pages show version, audio and subtitle choices from cached or 
 The season page can show those choices from the episode's cached playback response alone, even if the catalogue request fails.
 
 Play on a series or season page opens the file the page shows, such as the one a part-watched episode was last played on.
-It resumes only when the saved position belongs to that file's edition, and otherwise reads Play and starts from the beginning.
+When the saved position is known to belong to another edition, it reads Play and starts from the beginning; otherwise it resumes.
 After playback, the series Play button skips episodes with an empty file list.
 The series page also stays on the season it was showing and reads each season that played again, so Resume starts from the new saved position.
 An unfinished episode shows the position the player closed at straight away, until the server's answer replaces it.

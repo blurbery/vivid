@@ -22,11 +22,12 @@ final class EditionStateTests: XCTestCase {
         try JSONDecoder().decode([FileVersion].self, from: Data(json.utf8))
     }
 
-    private func progress(_ position: Double?, lastFile: Int? = nil) throws -> LeafItemUserData {
+    private func progress(_ position: Double?, lastFile: Int? = nil, played: Bool = false) throws -> LeafItemUserData {
         var json: [String: Any] = ["durationSeconds": 7200]
         json["positionSeconds"] = position
         json["isInProgress"] = (position ?? 0) > 0
         json["lastFileId"] = lastFile
+        json["played"] = played
         return try JSONDecoder().decode(LeafItemUserData.self, from: JSONSerialization.data(withJSONObject: json))
     }
 
@@ -210,5 +211,16 @@ final class EditionStateTests: XCTestCase {
             XCTAssertTrue(state.holdsPosition(1))
             XCTAssertEqual(state.opening, "theatrical")
         }
+    }
+
+    /// Silo names a file as soon as it starts, so one only looked at on
+    /// another device doesn't choose the cut. One that was finished does.
+    func testACutOnlyStartedElsewhereDoesNotChooseTheCut() throws {
+        for position in [nil, 0, 20] as [Double?] {
+            XCTAssertEqual(EditionState(versions: try versions(films), userData: try progress(position, lastFile: 1)).opening,
+                           "theatrical")
+        }
+        XCTAssertEqual(
+            EditionState(versions: try versions(films), userData: try progress(0, lastFile: 1, played: true)).opening, "extended")
     }
 }

@@ -962,6 +962,9 @@ class PlayerViewModel {
         !suppressHandoffProgress && !isPlayingCinemaIntro
             && ((hasStartedPlayback && mayReplaceSavedPlace(at: position)) || completedPlaybackContentId != nil)
     }
+    /// The longest length known of the title as the player closed, for the
+    /// last word on whether its position may be reported.
+    @ObservationIgnored var closingDuration: Double?
     var lastLoadRequest: LoadRequest?
     static let nextUpCountdownDefaultSeconds = 10
     static let nextUpHUDCountdownThresholdSeconds: Double = 100
@@ -1410,6 +1413,8 @@ class PlayerViewModel {
         #endif
         activePlaybackSessionId = nil
         staleSessionRecoverySessionId = nil
+        // The final report below asks for it.
+        closingDuration = longestDuration
         currentWatchDetail = nil
         currentSelectedVersion = nil
         bufferedAheadSeconds = 0

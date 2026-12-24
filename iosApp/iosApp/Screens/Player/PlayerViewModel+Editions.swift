@@ -115,8 +115,8 @@ extension PlayerViewModel {
 
     /// A server measures against the title's length, which can be another
     /// cut's.
-    private var longestDuration: Double {
-        [duration, currentSelectedVersion?.duration, currentWatchDetail?.userData?.durationSeconds]
+    var longestDuration: Double {
+        [duration, currentSelectedVersion?.duration, currentWatchDetail?.userData?.durationSeconds, closingDuration]
             .compactMap { $0 }.filter(\.isFinite).max() ?? 0
     }
 }

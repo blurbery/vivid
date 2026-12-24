@@ -84,7 +84,7 @@ struct TVSeriesDetailPage: View {
         let versions = listed?.versions ?? []
         let current = EditionMemory.shared.state(
             contentId: playTarget?.contentId ?? "", seriesId: detail.contentId,
-            versions: versions, userData: matching?.userData
+            versions: versions, userData: matching?.userData ?? listed?.userData
         ).version(picked: picks.fileId, preferredQualityId: PlayerSettings.shared.preferredQuality)
         return PlaybackInputs(matching: matching, listed: listed, versions: versions, current: current)
     }

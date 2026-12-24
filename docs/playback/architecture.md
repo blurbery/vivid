@@ -690,6 +690,7 @@ Validate offline resume, seeking, tracks and teardown explicitly.
 
 Vivid has no viewing threshold of its own for partial resume progress.
 Once a movie or episode reaches its first frame (or, for an audio-only load, starts playing), Vivid reports the real position, seeks included, and each server applies its own resume rules, as its own apps do.
+The exception is a title with more than one edition whose saved position belongs to another one: nothing is reported until this edition has been watched for 30 seconds and is past 5% of the longest length known, so only looking at it leaves the other edition's place alone.
 Silo keeps no position under its minimum resume percentage (an admin setting, 5% by default) and still answers the request successfully, so a short re-watch of a finished title doesn't return to Continue Watching until it passes that point.
 Jellyfin applies its server resume settings: by default a position under 5% keeps no resume point and resets an existing one to the start, over 90% marks the title played, and a title shorter than five minutes is marked played instead of keeping a resume point.
 Emby applies its own per-library resume settings; its server is closed source, so Vivid hasn't checked exactly how they treat each position.
@@ -699,7 +700,7 @@ That keeps a load that never played from resetting a saved resume point.
 Recovery reloads, retries after an error, seeks that reload the stream and quality or track changes of an item that has already started keep reporting, because they reload at the real position, even after a Start Over.
 Jellyfin’s replacement barrier orders progress before retiring an adopted session, while unused PlaybackInfo negotiations are discarded locally.
 
-Offline playback records partial progress the same way, from the first frame, and each server applies its own resume rules when the next download sync sends the position.
+Offline playback records partial progress the same way, from the first frame and with the same exception, and each server applies its own resume rules when the next download sync sends the position.
 Silo receives it through its progress sync.
 Emby and Jellyfin receive a playback stop report (`/Sessions/Playing/Stopped` with only the item and position, no play session or media source) instead of a direct user-data write, so the server applies the resume settings it uses for the final stop of a streamed play.
 Jellyfin's source shows it handles a stop with no prior start this way, though that hasn't been checked against a live Jellyfin server.

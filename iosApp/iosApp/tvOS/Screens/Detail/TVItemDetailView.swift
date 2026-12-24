@@ -799,7 +799,7 @@ extension TVItemDetailView {
             versions = watch.versions
             version = EditionMemory.shared.state(
                 contentId: episodeId, seriesId: contentId, versions: watch.versions,
-                userData: nextUp.detail?.userData
+                userData: nextUp.detail?.userData ?? watch.userData
             ).version(picked: viewModel.preferredNextUpFileId, preferredQualityId: PlayerSettings.shared.preferredQuality)
         }
         let fromBeginning = fromBeginning || (version != nil && TVDetailPlaybackRules.startsOver(
