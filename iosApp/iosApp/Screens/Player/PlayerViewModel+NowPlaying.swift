@@ -40,8 +40,13 @@ extension PlayerViewModel {
             // reports work the system will never see happen.
             hasActiveLoad: { [weak self] in
                 self?.vividPlaybackController.hasActiveLoad ?? false
-            }
+            },
+            subtitles: remoteSubtitleHandlers
         )
+        #if os(tvOS)
+        // Handed over first, so binding publishes them with everything else.
+        syncRemoteSubtitles()
+        #endif
         #if os(iOS) || os(tvOS)
         nowPlaying.attach(
             session: vividPlaybackController.videoNowPlayingSession,
@@ -109,6 +114,7 @@ extension PlayerViewModel {
     func withdrawNowPlayingAtEnd() {
         #if os(tvOS)
         nowPlaying.detach()
+        forgetRemoteSubtitles()
         // `syncNowPlayingDestination` sets it again when playback resumes.
         nowPlaying.nativeMetadataHandler = nil
         nowPlayingWithdrawnAtEnd = true

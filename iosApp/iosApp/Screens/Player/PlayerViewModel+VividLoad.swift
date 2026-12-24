@@ -896,6 +896,7 @@ extension PlayerViewModel {
             selectedSubtitleId = pendingTrackID
         }
         applyAutoSubtitlePreferencesIfNeeded()
+        remoteSubtitlesDidChange()
     }
 
     /// The picker row of the audio that's playing: the engine's selected

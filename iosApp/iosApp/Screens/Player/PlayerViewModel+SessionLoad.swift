@@ -1082,6 +1082,7 @@ extension PlayerViewModel {
         audioTracks = []
         audioTracksAreCatalogueRows = false
         subtitleTracks = []
+        remoteSubtitlesDidChange()
         chapters = []
         loadedIntroDBSegments = nil
         introRange = nil

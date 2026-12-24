@@ -265,13 +265,18 @@ extension PlayerViewModel {
                 && isSelectableSubtitle(track)
         }
         let prefs = Self.settingsSubtitlePrefs(settings)
-        let languages = ReplaySubtitles.languages(
+        return ReplaySubtitles.track(
+            in: candidates, languages: viewerSubtitleLanguages(prefs),
+            preferAccessibility: prefs.preferAccessibilityTracks)
+    }
+
+    /// The languages to look for full subtitles in, best first.
+    func viewerSubtitleLanguages(_ prefs: PrefsSnapshot) -> [String] {
+        ReplaySubtitles.languages(
             preferred: [prefs.preferredLanguage] + prefs.additionalPreferredLanguages.map(Optional.some)
                 + prefs.fallbackLanguages.map(Optional.some),
             device: Locale.preferredLanguages,
             audio: audioTracks.first(where: { $0.trackId == selectedAudioId })?.lang
         )
-        return ReplaySubtitles.track(
-            in: candidates, languages: languages, preferAccessibility: prefs.preferAccessibilityTracks)
     }
 }

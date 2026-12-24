@@ -97,6 +97,17 @@ While a video plays, Apple TV publishes it to Now Playing, so it shows on a conn
 When the video ends, the player withdraws it from Now Playing instead of leaving a paused, finished item, because tvOS 27.2 has been seen showing a Now Playing badge in the top-right corner when playback stops.
 It comes back as soon as playback starts again: the next episode, or Keep Watching.
 
+Apple TV also publishes the title's subtitles there, for the subtitles control in the Apple TV Remote on iPhone, on Silo, Emby and Jellyfin alike.
+It lists the tracks the player's own Subtitles menu lists, in the same order, and marks the one showing.
+A choice made there is the same as one made in that menu, so it carries to the next episode, can reload playback for a subtitle the server draws in, and turns the second subtitle off with Off.
+Two tracks with the same name, and forced tracks, also show their format and flags.
+Turning subtitles on without choosing one brings back the last subtitle shown in the series (or the title, outside one), then the one the automatic choice would pick, then a full track in a language from the viewer's settings, their device or the audio.
+A title with no subtitles publishes none, and an option from an earlier episode does nothing.
+While a stream is being replaced, choices from the remote are refused until it has opened.
+Vivid publishes this through the shared `MPNowPlayingInfoCenter` and `MPRemoteCommandCenter`, because Lucid Engine has no `AVPlayer` for an `MPNowPlayingSession`.
+Apple documents the options and commands but not when the iPhone shows its control for them, so that still needs checking on an iPhone with an Apple TV.
+iPhone and iPad publish no subtitle options, and audio tracks aren't published on any device.
+
 ## Playback queue
 
 Open More on a movie or episode, or press and hold an episode card.

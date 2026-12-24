@@ -358,6 +358,8 @@ targets:
       - path: Tests/SubtitleChoiceAgreementTests.swift
       - path: Tests/ServerSubtitleTitleTests.swift
       - path: Tests/ReplaySubtitlesTests.swift
+      # Subtitles in the Apple TV Remote on iPhone.
+      - path: Tests/RemoteSubtitlesTests.swift
       # Bitmap subtitles that Emby and Jellyfin transcodes draw in.
       - path: Tests/ServerSubtitleBurnInTests.swift
       # The detail page's subtitle row, from the same settings and resolver.

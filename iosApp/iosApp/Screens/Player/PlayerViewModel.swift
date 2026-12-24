@@ -230,7 +230,11 @@ class PlayerViewModel {
         didSet { if selectedAudioId != oldValue { reportPlayingTracksToServer() } }
     }
     var selectedSubtitleId: Int64? {
-        didSet { if selectedSubtitleId != oldValue { reportPlayingTracksToServer() } }
+        didSet {
+            guard selectedSubtitleId != oldValue else { return }
+            reportPlayingTracksToServer()
+            remoteSubtitlesDidChange()
+        }
     }
     var selectedSecondarySubtitleId: Int64?
     /// The replay showing subtitles after a skip back, if one is. Its track
@@ -672,6 +676,15 @@ class PlayerViewModel {
     /// Apple TV withdraws Now Playing when a video ends, so tvOS doesn't
     /// badge a finished item. True until something plays again.
     var nowPlayingWithdrawnAtEnd = false
+    /// The subtitles offered to system remotes: the list last handed to Now
+    /// Playing, its identifiers, and the pending update. See
+    /// `+RemoteSubtitles`.
+    @ObservationIgnored var remoteSubtitleList: RemoteSubtitleList?
+    @ObservationIgnored var remoteSubtitleCatalogue = RemoteSubtitleCatalogue()
+    @ObservationIgnored var remoteSubtitleSync: Task<Void, Never>?
+    /// The viewer's last subtitle, for a remote's On after Off, and the
+    /// series or title it was shown on (as `subtitleDelaySource`).
+    @ObservationIgnored var lastShownSubtitle: (track: PlayerTrack, source: String?)?
     /// Poster and backdrop URLs the presenter supplies, so Now Playing can
     /// show artwork without fetching the catalogue item just for them. Set
     /// through `applyArtworkURLHints`. Nil falls back to a fetch in
