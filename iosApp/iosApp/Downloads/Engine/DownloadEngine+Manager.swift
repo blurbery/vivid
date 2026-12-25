@@ -75,6 +75,10 @@ final class DownloadManager {
     @ObservationIgnored var deletedSinceDeactivation: Set<String> = []
     @ObservationIgnored var rateSamples: [String: DownloadEngine.RateSample] = [:]
     @ObservationIgnored var progressPublishedAt: [String: Date] = [:]
+    @ObservationIgnored var rateWatches: [String: DownloadEngine.Running] = [:]
+    /// How often a moving transfer is looked at. Ten looks with no new sample
+    /// drop its rate.
+    @ObservationIgnored var rateWatchInterval: Duration = .seconds(1)
     @ObservationIgnored var hasUnsavedProgress = false
     @ObservationIgnored var lastSaveAt = Date.distantPast
     @ObservationIgnored var flushingProgress = false
@@ -161,7 +165,7 @@ final class DownloadManager {
     }
 
     #if os(iOS)
-    private func syncLiveActivity() {
+    func syncLiveActivity() {
         let all = records
         liveActivity.sync(
             active: all.filter { $0.localStatus.isActive },
@@ -353,6 +357,8 @@ final class DownloadManager {
         currentScope = nil
         hasFailedCheck = false
         serverLostDownloads = false
+        for watch in rateWatches.values { watch.task.cancel() }
+        rateWatches = [:]
         rateSamples = [:]
         transferRates = [:]
         file = .empty

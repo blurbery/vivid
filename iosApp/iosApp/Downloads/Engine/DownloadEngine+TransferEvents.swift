@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(UIKit)
+import UIKit
+#endif
 
 extension DownloadManager {
     // MARK: Matching
@@ -55,11 +58,51 @@ extension DownloadManager {
         let instant = Double(bytes - sample.bytes) / elapsed
         transferRates[id] = transferRates[id].map { $0 + 0.3 * (instant - $0) } ?? instant
         rateSamples[id] = DownloadEngine.RateSample(bytes: bytes, at: now)
+        watchForStall(id)
+    }
+
+    /// Drops the rate of a transfer that stops moving. The system holds one
+    /// that has lost its network without a word, so its last speed and time
+    /// left would stay on screen. Looks are counted rather than timed, so the
+    /// time Vivid spends suspended counts as one, and in the background the
+    /// Live Activity keeps its estimate.
+    private func watchForStall(_ id: String) {
+        guard rateWatches[id] == nil else { return }
+        rateWatches[id] = DownloadEngine.Running { [weak self] running in
+            var last = self?.rateSamples[id]?.at
+            var quiet = 0
+            while quiet < 10 {
+                guard let interval = self?.rateWatchInterval else { return }
+                try? await Task.sleep(for: interval)
+                guard !Task.isCancelled, let self, self.rateWatches[id]?.id == running else { return }
+                let latest = self.rateSamples[id]?.at
+                quiet = latest == last && !Self.isInBackground ? quiet + 1 : 0
+                last = latest
+            }
+            guard let self else { return }
+            self.rateWatches[id] = nil
+            // The next bytes start a new measurement.
+            self.rateSamples[id] = nil
+            self.transferRates[id] = nil
+            #if os(iOS)
+            if self.file.records[id] != nil { self.syncLiveActivity() }
+            #endif
+        }
+    }
+
+    private static var isInBackground: Bool {
+        #if canImport(UIKit)
+        UIApplication.shared.applicationState == .background
+        #else
+        false
+        #endif
     }
 
     /// Forgets a record's rate, and its last progress time so the next
     /// progress shows at once.
     func clearRate(_ id: String) {
+        rateWatches[id]?.task.cancel()
+        rateWatches[id] = nil
         rateSamples[id] = nil
         transferRates[id] = nil
         progressPublishedAt[id] = nil

@@ -4,7 +4,8 @@ import Foundation
 import XCTest
 @testable import Vivid
 
-/// What a running download keeps when its transfer is cut short.
+/// What a running download keeps when its transfer is cut short, and what it
+/// shows when the transfer stops moving.
 ///
 /// Every test has its own manager, server ID and transfer session. The
 /// transfer's events are handed in, and nothing goes to a server.
@@ -115,5 +116,28 @@ final class DownloadTransferRecoveryTests: XCTestCase {
             XCTAssertFalse(DownloadManager.keepsResumeData(urlErrorCode: code, moved: false))
         }
         XCTAssertFalse(DownloadManager.keepsResumeData(urlErrorCode: URLError.Code.cannotFindHost.rawValue, moved: true))
+    }
+
+    // MARK: Speed
+
+    private func receive(_ manager: DownloadManager, _ bytes: Int64) {
+        manager.redeliver(.progress(task: 7, written: bytes, expected: 10_000, tag: tag))
+    }
+
+    func testATransferThatStopsMovingLosesItsSpeedUntilItMovesAgain() async throws {
+        let manager = try await opened()
+        manager.rateWatchInterval = .milliseconds(20)
+        for bytes in [Int64(9_100), 9_400] {
+            receive(manager, bytes)
+            try await Task.sleep(for: .milliseconds(600))
+            receive(manager, bytes + 100)
+            XCTAssertNotNil(manager.smoothedRate(forRecord: "film"), "measured from two samples")
+
+            for _ in 0..<500 where manager.smoothedRate(forRecord: "film") != nil {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            XCTAssertNil(manager.smoothedRate(forRecord: "film"), "nothing has arrived since")
+            XCTAssertEqual(manager.file.records["film"]?.localStatus, .downloading, "it's still waiting for the network")
+        }
     }
 }

@@ -657,6 +657,7 @@ Reconciliation discards results after an account/profile generation change. tvOS
 Each download's file is handed to the background session as soon as its manifest is saved; artwork and subtitle files follow and are backfilled on a later launch if the app closed first.
 Only the preparation step runs a few at a time, and every eligible queued download is prepared at once when the app leaves the foreground (one that would go over a monitored series' storage cap stays queued), so a whole season keeps downloading with the app closed.
 Vivid updates download progress on screen up to once a second and saves progress alone at most every 30 seconds.
+A transfer that receives nothing for about ten seconds while Vivid is open, as when it waits for Wi-Fi, stops showing a speed and time left until it moves again.
 It saves outstanding progress when entering the background and still saves state changes such as pauses and completions straight away.
 The Live Activity receives the latest progress at most every five seconds, with changes to the phase, title or counts sent straight away.
 The downloads Live Activity carries an estimated timeline from the current rate, so its bar, Dynamic Island ring and time-left countdown keep moving while iOS has Vivid suspended; finished transfers wake Vivid to correct it.
