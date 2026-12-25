@@ -831,6 +831,8 @@ An unavailable library or unsupported choice clears the results and keeps the de
 
 On iPhone and iPad, Watchlist and Favourites show the cached first page while refreshing and load more titles as you scroll.
 A refresh reloads as many titles as you have already scrolled through, so you keep your place.
+On Apple TV both lists refresh the same way when you come back from a title, when a tracker plugin's sync changes the Watchlist and when iCloud brings in a change to an Emby or Jellyfin watchlist.
+Removing a title from the list with its poster's hold menu takes it off straight away on every device.
 If a later page fails, Try Again keeps the titles already shown and retries that page.
 Applying a filter still loads all matching titles.
 A refresh that fails keeps the titles on screen, with or without a filter.
@@ -1026,7 +1028,7 @@ An episode in a playlist shows its series' poster and title with an "S1 E2 · Ti
 Playlists has A–Z and no Filter, and its cards are the Collections cards, A to Z, skipping a leading The, A or An.
 A playlist opens on the collection page, 60 titles at a time.
 On Apple TV, a later page that fails for any reason other than the server refusing the list, described below, leaves Try Again below the titles, and it isn't asked for again until that's pressed.
-Refreshing a collection or playlist keeps its titles until the new first page arrives, then swaps both the titles and the paging in together.
+Refreshing a collection or playlist, which coming back from a title does too, reads as many titles as you had already scrolled through and keeps the old ones on screen until all of them arrive, then swaps both the titles and the paging in together.
 If the refresh fails, the titles stay and later pages carry on from them; if the server answers a refresh or a later page by saying the collection isn't there or isn't allowed, the page clears and shows the error.
 Emby refusing an account outside its allowed hours clears the page too, and shows the message about when the account can be used.
 Each time Playlists opens it shows the last list it loaded, if any, while it loads the list again.

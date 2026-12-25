@@ -26,6 +26,8 @@ struct TVMediaCard: View {
     /// card outside a grid or row that already reports for its cards.
     let reportsAdaptiveFocus: Bool
     let contentId: String?
+    /// Called once the server has saved a change made in the hold menu.
+    let onUserStateChanged: ((MediaItemUserState) -> Void)?
 
     @State private var favoriteOverride: Bool?
     @State private var watchlistOverride: Bool?
@@ -51,7 +53,8 @@ struct TVMediaCard: View {
         focusBinding: FocusState<String?>.Binding? = nil,
         focusContentId: String? = nil,
         reportsAdaptiveFocus: Bool = false,
-        contentId: String? = nil
+        contentId: String? = nil,
+        onUserStateChanged: ((MediaItemUserState) -> Void)? = nil
     ) {
         self.title = title
         self.posterUrl = posterUrl
@@ -71,6 +74,7 @@ struct TVMediaCard: View {
         self.focusContentId = focusContentId
         self.reportsAdaptiveFocus = reportsAdaptiveFocus
         self.contentId = contentId
+        self.onUserStateChanged = onUserStateChanged
     }
 
     private var posterFrame: CGSize {
@@ -192,7 +196,11 @@ struct TVMediaCard: View {
             let saved = await PersonalListSync.setFavorite(
                 contentId: contentId, isFavorite: !previous, inWatchlist: onWatchlist
             )
-            if !saved { favoriteOverride = previous }
+            if saved {
+                onUserStateChanged?(MediaItemUserState(played: isPlayed, isFavorite: !previous, inWatchlist: onWatchlist))
+            } else {
+                favoriteOverride = previous
+            }
         }
     }
 
@@ -205,7 +213,11 @@ struct TVMediaCard: View {
             let saved = await PersonalListSync.setWatchlist(
                 contentId: contentId, isFavorite: favorite, inWatchlist: !previous
             )
-            if !saved { watchlistOverride = previous }
+            if saved {
+                onUserStateChanged?(MediaItemUserState(played: isPlayed, isFavorite: favorite, inWatchlist: !previous))
+            } else {
+                watchlistOverride = previous
+            }
         }
     }
 }

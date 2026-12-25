@@ -361,6 +361,9 @@ Selecting Try Again returns focus to the last loaded poster as the spinner repla
 If the request fails again, the button returns without taking focus.
 Watchlist, Favourites, collections and playlists use the same button in the same way.
 Library keeps one Filter selection and one A–Z selection per sub-tab.
+When the focused title leaves one of these grids, after its hold menu took it off the list or a refresh no longer has it, focus moves to the title now in its place, or to the last one.
+A hold menu's change reaches the page only once the closing menu has given focus back, so the poster never goes from under it; if focus is on another of the page's controls by then, it stays there.
+This hasn't been checked on an Apple TV yet.
 Its Filter menu is a native menu in the sub-tab row, left of A–Z: on Watchlist, Favourites and Silo Collections.
 Emby and Jellyfin Collections and Playlists have no Filter, so A–Z stands alone there; the sub-tab row is one focus section either way, so leaving a pill out changes no focus path.
 Up from it moves to the library row natively, like the sub-tabs and A–Z.

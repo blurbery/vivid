@@ -474,6 +474,8 @@ Collections has A–Z too: a name is filed by the same sort key that orders the 
 Watchlist and Favourites also have a native Filter menu left of A–Z (Show, Original Language and Anime), and Silo Collections has one in the same place (Source; Emby and Jellyfin have none), as described in [App Design](app-design.md).
 Each sub-tab keeps its own filter and shows "Filter · n" when filters are on.
 If a later page of Watchlist, Favourites, a collection or a playlist fails, the posters stay and Try Again below the grid asks for that page, as on a library page; moving through the posters doesn't ask again until it's pressed.
+Coming back from a title refreshes Watchlist, Favourites, a collection or a playlist as far as you had scrolled, behind the posters already showing, so you keep your place (see [Watchlist and Favourites](server-connections.md#watchlist-and-favourites)).
+Holding a poster on Watchlist or Favourites and removing it from that list takes it out of the grid once the server has saved the change.
 A collection or playlist the server says isn't there or isn't allowed clears instead and shows the error.
 When Watchlist or Favourites has nothing to show and a filter or an A–Z letter is chosen, it says "No titles match these filters"; with neither, it says "Your watchlist is empty" or "Your favourites are empty".
 Playlists, only on Emby and Jellyfin, shows the server's video playlists on the Collections cards in one Playlists group, A to Z, skipping a leading The, A or An, with A–Z and no Filter; audio playlists are left out.
