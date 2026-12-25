@@ -496,6 +496,10 @@ final class EmbyAdapterTests: XCTestCase {
         XCTAssertEqual(EmbyAdapter.requiredHomeSectionIDs(
             definitions, hidden: ["resume", "next"], spotlight: ["next"], combine: true
         ), ["next"])
+        // Choosing the combined row for Spotlight needs both.
+        XCTAssertEqual(EmbyAdapter.requiredHomeSectionIDs(
+            definitions, hidden: ["resume"], spotlight: ["resume"], combine: true
+        ), ["resume", "next"])
     }
 
     func testHomeFetchMatchesInitialAndMissingSpotlightSelectionFallback() {
