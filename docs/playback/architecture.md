@@ -739,6 +739,7 @@ Missing or invalid markers fall back to the percentage rule.
 After a successful watched write or confirmation, the ten-second progress reports for that title in the same session send only the position.
 Failed watched writes retry on the next report.
 The reports sent when the player closes or the app leaves the screen, and Stop, always send or check completion again, because a new position can bring back the resume point.
+On Emby and Jellyfin that check sends the played action again when the title is unwatched or has a resume point, and otherwise leaves it alone because the action can raise play counts.
 Silo, Emby and Jellyfin receive the actual playback position and a separate watched-state write, ordered after progress and final Stop; offline completion is also sent through the watched API at the next download sync (sign-in, a server or profile switch, foreground entry or a background refresh), not as soon as the network returns.
 Each download keeps its latest position and any watched change still waiting for the server.
 When an offline viewing finishes, Vivid sends the position before marking the title watched.

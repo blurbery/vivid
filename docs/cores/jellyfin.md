@@ -197,6 +197,7 @@ Progress reporting and retirement are serialised during Jellyfin replacement.
 Validation failure before retirement preserves the previous session; cancellation after retirement leaves no stopped session referenced by the bridge.
 PlaybackInfo uses `AutoOpenLiveStream=false`, so cancelled or superseded negotiations are discarded locally without sending a stop that could clear current server playback.
 While Next Up shows, the next episode's metadata and PlaybackInfo answer are fetched ahead of its start and dropped the same way when they no longer apply; see [Preparing the next episode](../playback/architecture.md#preparing-the-next-episode).
+Jellyfin keeps a position reported during credits that start before 90% as a resume point, so when a finished title is closed Vivid sends the played action again if it has one, which clears it.
 The player's Stream badge on Apple TV reads each video stream's `VideoRangeType`, `DvProfile`, `DvBlSignalCompatibilityId` and `Hdr10PlusPresentFlag` to show the Dolby Vision profile (for example DV P8.1), HDR10+, HDR10 or HLG; `DOVIInvalid` streams aren't labelled as Dolby Vision.
 Detail pages, version pickers and Continue Watching in the Apple TV Home focus info show the same label.
 Audio starts with Settings > Playback > Audio Language (or a language picked earlier in the viewing or saved on the device for the series), mapped from its catalogue ordinal to the stream index sent as PlaybackInfo's `AudioStreamIndex`; the server's `DefaultAudioStreamIndex` isn't used for streaming.

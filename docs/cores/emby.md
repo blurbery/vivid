@@ -264,6 +264,7 @@ Vivid's separate completion policy still marks a title played at 90%, at a credi
 Transcoded-session cleanup uses Emby's active-encoding endpoint.
 The player's Stream badge on Apple TV reads each video stream's `ExtendedVideoType` and `ExtendedVideoSubtype` (for example `DoviProfile81`) to show the Dolby Vision profile (DV P8.1), HDR10+, HDR10 or HLG, and falls back to `VideoRange` on servers that don't send them.
 Detail pages, version pickers and Continue Watching in the Apple TV Home focus info show the same label.
+Emby can keep a position reported during credits that start before 90% as a resume point, so when a finished title is closed Vivid sends the played action again if it has one, which clears it.
 
 While Next Up shows, the next episode's metadata and PlaybackInfo answer are fetched ahead of its start; nothing opens its stream or reports it until the episode starts, and an answer that no longer applies is dropped.
 See [Preparing the next episode](../playback/architecture.md#preparing-the-next-episode).

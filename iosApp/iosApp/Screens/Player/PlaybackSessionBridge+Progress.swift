@@ -113,8 +113,9 @@ extension PlaybackSessionBridge {
                     "GET", "/Users/\(EmbyConnection.id(userID))/Items/\(EmbyConnection.id(contentId))"
                 )
                 // Emby's played action can bump play counts, so it's only
-                // sent when the position or Stop write left the item unwatched.
-                if (item["UserData"] as? [String: Any])?["Played"] as? Bool != true {
+                // sent when the position or Stop write left the item unwatched
+                // or with a resume point.
+                if Self.needsPlayedWrite(item) {
                     _ = try await connection.request(
                         "POST", "/Users/\(EmbyConnection.id(userID))/PlayedItems/\(EmbyConnection.id(contentId))"
                     )
@@ -149,8 +150,9 @@ extension PlaybackSessionBridge {
                 guard connection.userID != nil else { return .transientFailure }
                 let item = try await connection.object("GET", "/Items/\(JellyfinConnection.id(contentId))")
                 // Jellyfin's played action can bump play counts, so it's only
-                // sent when the position or Stop write left the item unwatched.
-                if (item["UserData"] as? [String: Any])?["Played"] as? Bool != true {
+                // sent when the position or Stop write left the item unwatched
+                // or with a resume point.
+                if Self.needsPlayedWrite(item) {
                     _ = try await connection.request("POST", "/UserPlayedItems/\(JellyfinConnection.id(contentId))")
                 }
                 #if os(iOS)
@@ -170,6 +172,16 @@ extension PlaybackSessionBridge {
             if case .sessionEnded = result { return result }
             return result == .missingSession ? .missingSession : .transientFailure
         }
+    }
+
+    /// Whether a finished Emby or Jellyfin item still needs the played action.
+    /// Credits can start before the server's own completion limit (90% by
+    /// default). A position reported there is kept as a resume point even
+    /// when the item is already played, and the played action clears it.
+    private static func needsPlayedWrite(_ item: [String: Any]) -> Bool {
+        let userData = item["UserData"] as? [String: Any]
+        let resumeTicks = (userData?["PlaybackPositionTicks"] as? NSNumber)?.int64Value ?? 0
+        return userData?["Played"] as? Bool != true || resumeTicks > 0
     }
 
     private func writeSiloProgress(sessionId sid: String, position: Double, isPaused: Bool) async -> PlaybackProgressReportResult {
