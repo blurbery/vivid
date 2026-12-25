@@ -361,10 +361,10 @@ Down from the last row reaches the button.
 Selecting Try Again returns focus to the last loaded poster as the spinner replaces the button.
 If the request fails again, the button returns without taking focus.
 Watchlist, Favourites, collections and playlists use the same button in the same way.
-Library keeps one Filter selection and one A–Z selection per sub-tab.
 When the focused title leaves one of these grids, after its hold menu took it off the list or a refresh no longer has it, focus moves to the title now in its place, or to the last one.
 A hold menu's change reaches the page only once the closing menu has given focus back, so the poster never goes from under it; if focus is on another of the page's controls by then, it stays there.
 This hasn't been checked on an Apple TV yet.
+Library keeps one Filter selection and one A–Z selection per sub-tab.
 Its Filter menu is a native menu in the sub-tab row, left of A–Z: on Watchlist, Favourites and Silo Collections.
 Emby and Jellyfin Collections and Playlists have no Filter, so A–Z stands alone there; the sub-tab row is one focus section either way, so leaving a pill out changes no focus path.
 Up from it moves to the library row natively, like the sub-tabs and A–Z.
@@ -519,6 +519,10 @@ In Studios & Networks it leaves arrange mode first; while Show on Home still nee
 In a saved-account editor, Menu pressed while a sign-in, sign-out or deletion is still running shows a line asking to wait, with the editor's other status text, instead of leaving: that work holds the account switch and can't be stopped partway.
 The line clears when the work finishes and Menu leaves as normal again.
 These pages keep their own `onExitCommand`.
+
+A Settings page with no control on it makes its text focusable, with no focus effect, because Back can only reach a page that has something in focus.
+Diagnostics with nothing recorded, My Requests while it loads or is empty, Contact, the diagnostics QR code, and Studios & Networks and Collections while they load all do this.
+Sync now on the MDBList, Simkl and Trakt pages dims but isn't disabled while a sync runs, and ignores Select: a disabled control loses focus, which would jump to Disconnect.
 
 Menu pressed while the focus engine holds nothing can't reach any page's `onExitCommand`, so tvOS would take it and send the app to the Home Screen.
 That could happen for a moment after an option menu closed or a page went.

@@ -18,6 +18,9 @@ struct TVDiagnosticsSettingsPane: View {
     private var unsent: [AppHealthReport] { AppHealthSendState.unsent(in: reports, sentIDs: sentIDs) }
     /// New reports only, or everything again once all have been sent.
     private var toSend: [AppHealthReport] { unsent.isEmpty ? reports : unsent }
+    /// With no rows on the page its text takes focus, so Back has somewhere
+    /// to start from.
+    private var hasNoRows: Bool { loaded && latestPlayback == nil && reports.isEmpty }
 
     var body: some View {
         VStack(alignment: .leading, spacing: TVSettingsLayout.scaled(12)) {
@@ -41,6 +44,8 @@ struct TVDiagnosticsSettingsPane: View {
             TVSettingsSectionHeader("REPORTS")
             if reports.isEmpty {
                 TVSettingsFooter(loaded ? "No reports." : "Loading…")
+                    .focusable(hasNoRows)
+                    .focusEffectDisabled()
             } else {
                 TVSettingsGroup {
                     ForEach(groups) { group in
@@ -469,6 +474,9 @@ private struct TVDiagnosticsQRPage: View {
             }
             Text(VividAbout.diagnosticsEmail)
         }
+        // Nothing here is a control, and Back needs something in focus.
+        .focusable()
+        .focusEffectDisabled()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .environment(\.tvSettingsHasPane, false)
         .tvSettingsPageSurface()

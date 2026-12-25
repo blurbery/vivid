@@ -154,6 +154,14 @@ struct TVHomeCollectionsSettingsView: View {
         (TVSettingsLayout.homePickerWidth - previewSpacing * 6) / 7
     }
 
+    /// Only a list that has loaded or failed has something to choose.
+    private var hasNoControls: Bool {
+        switch store.status {
+        case .idle, .loading, .needsAccount: true
+        case .ready, .failed: false
+        }
+    }
+
     private var subtitle: String {
         switch store.status {
         case .needsAccount: String(localized: "Sign in to a server and choose a profile to use Collections.")
@@ -165,7 +173,8 @@ struct TVHomeCollectionsSettingsView: View {
     }
 
     var body: some View {
-        TVHomePickerPage(title: "Collections", note: subtitle) {
+        TVHomePickerPage(title: "Collections", note: subtitle,
+                         focusesNote: hasNoControls) {
             statusContent
         }
         .defaultFocus($focus, store.status == .failed ? .retry : .show)
