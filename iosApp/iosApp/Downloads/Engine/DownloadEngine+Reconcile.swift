@@ -105,14 +105,18 @@ extension DownloadManager {
                 await self.lookAtPreparingDownloads()
                 try? await Task.sleep(for: .seconds(15))
                 if Task.isCancelled { break }
-                await self.reconcile(runningQueue: true)
+                // While the server is away, only whether it's back.
+                if self.serverLostDownloads { await self.refreshDownloadCheck() }
+                guard !Task.isCancelled else { break }
+                if !self.serverLostDownloads { await self.reconcile(runningQueue: true) }
             }
             if self?.preparationPoll?.id == running { self?.preparationPoll = nil }
         }
     }
 
     private func lookAtPreparingDownloads() async {
-        guard let scope = currentScope, MediaServerProvider.forServerID(scope.serverId) == .silo else { return }
+        guard !serverLostDownloads, let scope = currentScope,
+              MediaServerProvider.forServerID(scope.serverId) == .silo else { return }
         let candidates = file.records.values.filter {
             $0.localStatus == .preparing && !lookedAtPreparing.contains($0.id) && (preparingLookFailures[$0.id] ?? 0) < 3
         }.map(\.id)
@@ -215,8 +219,15 @@ extension DownloadManager {
         do {
             try await VividAPI.shared.deleteSubscription(id: id, auth: identity)
         } catch {
-            // A proxy answers 404 to everything while the server is stopped.
-            guard !serverLostDownloads, DownloadEngine.MonitoringRules.deleteRemovesLocalCopy(after: error) else {
+            // A proxy answers 404 to everything while the server is stopped,
+            // so the server is asked whether it's there before the local copy
+            // goes. After a switch it can't be, and the copy stays.
+            var isGone = DownloadEngine.MonitoringRules.deleteRemovesLocalCopy(after: error)
+            if isGone {
+                await refreshDownloadCheck()
+                isGone = currentScope == scope && !serverLostDownloads
+            }
+            guard isGone else {
                 DownloadEngine.log.error("Couldn't stop monitoring a series: \(error.localizedDescription, privacy: .private)")
                 return false
             }

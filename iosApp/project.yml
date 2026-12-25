@@ -269,6 +269,7 @@ targets:
       - path: Tests/OfflineMissingEpisodeTests.swift
       - path: Tests/DeviceMonitoringTests.swift
       - path: Tests/DownloadStateRecoveryTests.swift
+      - path: Tests/DownloadTransferRecoveryTests.swift
       - path: Tests/DownloadMissingFileTests.swift
       # Telling Silo, Emby and Jellyfin apart from a server's public reply.
       - path: Tests/ServerTypeDetectionTests.swift

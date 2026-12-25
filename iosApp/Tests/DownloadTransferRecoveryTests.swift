@@ -2,7 +2,11 @@
 // Additional permission: LICENSE-APPLE-EXCEPTION at the repository root.
 import Foundation
 import XCTest
+#if os(tvOS)
+@testable import VividTV
+#else
 @testable import Vivid
+#endif
 
 /// What a running download keeps when its transfer is cut short, and what it
 /// shows when the transfer stops moving.
