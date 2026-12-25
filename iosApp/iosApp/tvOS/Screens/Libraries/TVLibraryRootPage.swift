@@ -488,8 +488,16 @@ extension TVMainTabView {
                 }
             } catch {
                 guard isCurrent() else { return }
-                if reset {
-                    self.error = ErrorState(error)
+                let failure = ErrorState(error)
+                if failure.isRefusal {
+                    // The server won't show the list, so neither does the page.
+                    ResponseCache.shared.remove(requestList.key)
+                    items = []
+                    nextOffset = 0
+                    hasMore = false
+                    self.error = failure
+                } else if reset {
+                    self.error = failure
                 } else if !ItemDetailViewModel.isCancellation(error) {
                     loadMoreFailed = true
                 }

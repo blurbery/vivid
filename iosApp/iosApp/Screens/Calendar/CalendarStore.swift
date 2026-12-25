@@ -317,7 +317,8 @@ final class CalendarStore {
                     break
                 }
             }
-            upcoming = Self.upcoming(for: candidates, saved: saved.series, window: window)
+            // The day can have changed during the lookup.
+            upcoming = Self.upcoming(for: candidates, saved: saved.series, window: Self.upcomingWindow())
         }
         fetchedContext = context
         // Keeps the file small: a series that's gone and due would be looked
@@ -1107,6 +1108,8 @@ final class CalendarStore {
         // included. An incomplete list still shows what it has.
         trendingSeriesFailed = seriesResult?.isComplete != true
         trendingMoviesFailed = moviesResult?.isComplete != true
+        // The day can have changed during the reads.
+        dropPastDays()
         popularSeriesFailed = popularSeriesResult?.isComplete != true
         popularMoviesFailed = popularMoviesResult?.isComplete != true
         // A refresh that failed in part forgets the last good load, so the
