@@ -968,6 +968,7 @@ On a Silo profile with Show Advisory Age on, a movie's or series' page also show
 It has no box, so it can't be taken for the certification, and it uses the quiet text style already on that line: the credit line's on iPhone, the iPhone Duo and compact-width iPad windows (13 points, medium, secondary), and the heading's facts style, as its genres use, on a regular-width iPad (15 points) and on Apple TV (29 points).
 On iPhone it sits between the age rating chip and the TMDb score; on iPad and Apple TV it ends the heading, after the outlined age rating.
 A title with an advisory and no age rating shows the advisory in the age rating's place.
+On iPad and Apple TV, where no badge then stands between the genres and the age, the age follows the heading's own middle dot, as in "Movie · Animation · Family · Common Sense 5+", so it doesn't read as one more genre; VoiceOver reads it without the dot.
 It shows only when the whole line fits at full size with it, so it is the first thing to go and never shrinks the heading, drops a pill or wraps the line, including with larger text.
 On Apple TV the heading with the age may run up to 220 points past the 900-point text column, into the empty space beside the heading line, so a series with two long genres still shows it; the heading without the age is still measured and drawn inside the column, and the synopsis, credit and technical row keep the column.
 VoiceOver reads it as a sentence, such as "Common Sense suggests age 13 and up".

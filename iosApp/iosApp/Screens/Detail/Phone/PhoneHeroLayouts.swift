@@ -399,24 +399,41 @@ private struct MobileTabletHeading: View {
         if !parts.isEmpty || content.ageRating != nil || content.advisory != nil {
             AdvisoryAgeFitting(advisory: content.advisory) { advisory in
                 HStack(spacing: 8) {
-                    if let first = parts.first {
-                        Text(Self.heading(first: first, rest: Array(parts.dropFirst()), size: VividTextStyle(size: 15).scaledSize(for: dynamicTypeSize)))
-                            .vividFont(size: 15, weight: .medium)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                    }
-                    if let rating = content.ageRating {
-                        MobileTextBadge(text: rating, isFilled: false)
-                    }
-                    if let advisory {
-                        // The heading's facts style, as its genres use.
-                        AdvisoryAgeText(label: advisory)
-                            .vividFont(size: 15, weight: .medium)
-                            .foregroundStyle(Color.vividTextTertiary)
+                    if let advisory, content.ageRating == nil, let first = parts.first {
+                        // No badge stands between the genres and the age,
+                        // so the age follows the heading's own middle dot.
+                        HStack(spacing: 0) {
+                            headingLine(first: first, rest: Array(parts.dropFirst()))
+                            advisoryText(advisory, joinsHeading: true)
+                        }
+                    } else {
+                        if let first = parts.first {
+                            headingLine(first: first, rest: Array(parts.dropFirst()))
+                        }
+                        if let rating = content.ageRating {
+                            MobileTextBadge(text: rating, isFilled: false)
+                        }
+                        if let advisory {
+                            advisoryText(advisory, joinsHeading: false)
+                        }
                     }
                 }
             }
         }
+    }
+
+    private func headingLine(first: String, rest: [String]) -> some View {
+        Text(Self.heading(first: first, rest: rest, size: VividTextStyle(size: 15).scaledSize(for: dynamicTypeSize)))
+            .vividFont(size: 15, weight: .medium)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+    }
+
+    /// The heading's facts style, as its genres use.
+    private func advisoryText(_ advisory: SiloAdvisoryAge.Label, joinsHeading: Bool) -> some View {
+        AdvisoryAgeText(label: advisory, joinsHeading: joinsHeading)
+            .vividFont(size: 15, weight: .medium)
+            .foregroundStyle(Color.vividTextTertiary)
     }
 
     /// The first part semibold and primary, the rest at the line's medium

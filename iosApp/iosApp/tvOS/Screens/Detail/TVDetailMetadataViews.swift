@@ -48,21 +48,38 @@ struct TVDetailCompactHeading: View {
     var body: some View {
         AdvisoryAgeFitting(advisory: advisory, room: Self.advisoryRoom) { advisory in
             HStack(spacing: 12) {
-                headingText
-                    .font(.system(size: 29, weight: .medium))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                if let contentRating {
-                    TVDetailTextBadge(text: contentRating, isFilled: false)
-                }
-                if let advisory {
-                    // The heading's facts style, as its genres use.
-                    AdvisoryAgeText(label: advisory)
-                        .font(.system(size: 29, weight: .medium))
-                        .foregroundStyle(Color.vividTextTertiary)
+                if let advisory, contentRating == nil {
+                    // No badge stands between the genres and the age, so
+                    // the age follows the heading's own middle dot.
+                    HStack(spacing: 0) {
+                        headingLine
+                        advisoryText(advisory, joinsHeading: true)
+                    }
+                } else {
+                    headingLine
+                    if let contentRating {
+                        TVDetailTextBadge(text: contentRating, isFilled: false)
+                    }
+                    if let advisory {
+                        advisoryText(advisory, joinsHeading: false)
+                    }
                 }
             }
         }
+    }
+
+    private var headingLine: some View {
+        headingText
+            .font(.system(size: 29, weight: .medium))
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+    }
+
+    /// The heading's facts style, as its genres use.
+    private func advisoryText(_ advisory: SiloAdvisoryAge.Label, joinsHeading: Bool) -> some View {
+        AdvisoryAgeText(label: advisory, joinsHeading: joinsHeading)
+            .font(.system(size: 29, weight: .medium))
+            .foregroundStyle(Color.vividTextTertiary)
     }
 
     private var headingText: Text {

@@ -3,11 +3,18 @@ import SwiftUI
 /// Silo's advisory age on a movie or series page: plain text straight after
 /// the content rating, in that line's own facts style, which the caller
 /// sets. It has no box, so it can't be taken for the certification.
+///
+/// `joinsHeading` is for a heading with no content rating, where no badge
+/// stands between the genres and the age. The age then starts with the
+/// heading's own middle dot, so it doesn't read as one more genre, and the
+/// caller sets it straight against the heading text. VoiceOver reads the
+/// label without the dot.
 struct AdvisoryAgeText: View {
     let label: SiloAdvisoryAge.Label
+    var joinsHeading = false
 
     var body: some View {
-        Text(verbatim: label.text)
+        Text(verbatim: (joinsHeading ? " \u{00B7} " : "") + label.text)
             .lineLimit(1)
             .fixedSize()
             .accessibilityLabel(Text(verbatim: label.accessibilityLabel))
