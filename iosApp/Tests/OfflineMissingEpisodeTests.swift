@@ -63,8 +63,10 @@ final class OfflineMissingEpisodeTests: XCTestCase {
     }
 
     func testAnUnnumberedDownloadOfTheSeasonMakesAGapUncertain() {
-        func unnumbered(_ other: DownloadRecord) -> Bool {
-            OfflineNextUp.hasUnnumberedEpisode(besides: current(1, 1), in: [record(1, 1), record(1, 3), other])
+        func unnumbered(_ other: DownloadRecord, hasFiles: Bool = true) -> Bool {
+            OfflineNextUp.hasUnnumberedEpisode(besides: current(1, 1), in: [record(1, 1), record(1, 3), other]) {
+                hasFiles || $0.id != other.id
+            }
         }
         XCTAssertTrue(unnumbered(record(1, nil)))
         XCTAssertTrue(unnumbered(record(1, 0)))
@@ -74,6 +76,7 @@ final class OfflineMissingEpisodeTests: XCTestCase {
         XCTAssertFalse(unnumbered(record(2, 0)))
         XCTAssertFalse(unnumbered(record(1, nil, status: .downloading)), "Not on the device yet")
         XCTAssertFalse(unnumbered(record(1, nil, series: "other")))
+        XCTAssertFalse(unnumbered(record(1, nil), hasFiles: false), "Its video or manifest has gone")
     }
 
     // MARK: What the file holds

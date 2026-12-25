@@ -63,14 +63,17 @@ enum OfflineNextUp {
 
     /// Whether a playable download of the series that could belong to
     /// `current`'s season has no number (Emby and Jellyfin's read as 0). It
-    /// could be the episode a gap would name.
-    static func hasUnnumberedEpisode(besides current: Current, in records: some Sequence<DownloadRecord>) -> Bool {
+    /// could be the episode a gap would name. `isPlayable` checks the files, as
+    /// for `next`, so one whose video or manifest has gone doesn't count.
+    static func hasUnnumberedEpisode(besides current: Current, in records: some Sequence<DownloadRecord>,
+                                     isPlayable: (DownloadRecord) -> Bool) -> Bool {
         records.contains { record in
             guard record.isPlayableOffline, record.leafMediaItemId != current.leafId,
                   seriesKey(record) == current.seriesId else { return false }
             let season = record.seasonNumber ?? 0
-            return record.seasonNumber == nil
-                || (record.episodeNumber ?? 0) < 1 && (season < 1 || season == current.seasonNumber)
+            guard record.seasonNumber == nil
+                || (record.episodeNumber ?? 0) < 1 && (season < 1 || season == current.seasonNumber) else { return false }
+            return isPlayable(record)
         }
     }
 
@@ -102,7 +105,9 @@ extension DownloadManager {
 
     /// Whether the loaded scope has an unnumbered download beside `current`.
     func hasUnnumberedEpisode(besides current: OfflineNextUp.Current) -> Bool {
-        OfflineNextUp.hasUnnumberedEpisode(besides: current, in: file.records.values)
+        OfflineNextUp.hasUnnumberedEpisode(besides: current, in: file.records.values) { record in
+            hasPlayableFiles(record)
+        }
     }
 
     /// The record's video file and manifest are both on the device. A file

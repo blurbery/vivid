@@ -83,7 +83,9 @@ On iPhone and iPad, a downloaded episode played offline goes on to the next down
 The next episode is found on the device, never on the server, in streaming's order: the rest of the season, then the next season that isn't specials.
 A season with nothing downloaded is passed over, specials only follow specials, and the last special goes on to the first downloaded regular episode.
 When the next downloaded episode is in the same season but skips a number (S01E01 then S01E03), Next Up names the first one missing, such as "Episode 2 isn't downloaded", and waits for Play Now with no countdown, as it does when streaming.
-It does that only when the gap is certain, and otherwise plays on: across seasons, for specials, when a download that could belong to the season has no episode number, and when the episode playing is or may be a double episode.
+It does that only when the gap is certain, and otherwise plays on: across seasons, for specials, when a playable download that could belong to the season has no episode number, and when the file playing may hold more than one episode but Vivid can't tell which.
+When Vivid knows which episodes the file playing holds, those never count as missing, but one after them does: after a file with episodes 1 and 2, going on to 4 names episode 3.
+Only the file playing is checked this way, so an episode held only inside another download that starts at an earlier number is still named as missing.
 Emby and Jellyfin say which episodes a file holds, and downloads made before Vivid saved that play on across a gap.
 Silo doesn't say for a download, so a file at least a quarter longer than the episode's listed runtime, or one with no runtime to compare, counts as a possible double episode.
 A download whose video or manifest is missing is passed over for the one after it, and another download of the episode playing (from another library, say) never comes next.
