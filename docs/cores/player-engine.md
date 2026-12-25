@@ -38,6 +38,8 @@ Consecutive episodes retain the existing display-criteria reuse.
 Apple TV testing confirmed the earlier switch; other display routes and extended episode chaining remain unverified.
 
 The iOS adapter exposes its sample-buffer layer to the Picture in Picture coordinator and honours background-playback preferences.
+A load that starts while the Picture in Picture window is up, such as the next episode or a reopened stream, gives its new core the Picture in Picture state before the file opens, so the window keeps its subtitles.
+If Picture in Picture has closed the full-screen player, that load waits for the player to return, because Lucid needs a window to open in, and closing the Picture in Picture window ends it.
 Scrub previews use the server's preview sheets first, on every platform; see [Tracks, subtitles and previews](../playback/architecture.md#tracks-subtitles-and-previews).
 Without them, native AVAsset frame extraction supplies iOS scrub previews for formats Apple can read.
 Sources AVFoundation cannot play are excluded from AVAsset image generation; timeline scrubbing remains available.

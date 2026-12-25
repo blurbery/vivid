@@ -61,7 +61,12 @@ extension VividMPVPlayer {
         trace = PlaybackTrialTrace()
 
         // Vivid presents the persistent surface before committing its source.
-        for _ in 0..<100 where surface.window == nil {
+        // Picture in Picture can have closed the player that hosts it. The load
+        // then waits for the player to come back rather than failing out of
+        // sight, and closing the Picture in Picture window stops this load.
+        var surfaceWaits = 0
+        while surface.window == nil, surfaceWaits < 100 {
+            if !pictureInPictureActive { surfaceWaits += 1 }
             try await Task.sleep(for: .milliseconds(50))
             guard generation == token else { throw CancellationError() }
         }
@@ -98,6 +103,12 @@ extension VividMPVPlayer {
         onCoreBuilt()
         guard instance.initialize(in: window, hostView: surface) else {
             throw failure(PlaybackErrorInfo(kind: .softwarePipelineFailed, message: "Lucid could not initialise."))
+        }
+        // The window stays up across a reload, and nothing assigns the
+        // adapter's flag again for the new core.
+        if pictureInPictureActive {
+            instance.isPipActive = true
+            instance.setPipSubtitleCompositing(true)
         }
         applySubtitleSettings(appearance: PlayerSettings.shared.effectiveSubtitleAppearance,
                               delayMilliseconds: PlayerSettings.shared.subtitleSyncMs)

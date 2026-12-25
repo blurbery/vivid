@@ -343,6 +343,90 @@ final class VividPlaybackBoundaryTests: XCTestCase {
         return url
     }
 
+    // MARK: Loads while Picture in Picture has the video
+
+    /// The window stays up across a reload, so nothing assigns the flag again
+    /// for the new core. Without it the window shows no subtitles.
+    func testNewCoreTakesUpPictureInPicture() async throws {
+        let url = try embeddedMediaFixture()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let engine = try VividEngine()
+        engine.volume = 0
+        let window = playbackWindow(for: engine)
+        defer { engine.stop(); window.isHidden = true; window.rootViewController = nil }
+        func compositing() async throws -> String? {
+            let core = try XCTUnwrap(engine.surface.core)
+            return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<String?, Error>) in
+                core.getPropertyAsync("avfoundation-pip-composite-osd") { continuation.resume(with: $0) }
+            }
+        }
+
+        try await engine.load(url: url, options: LoadOptions(autoplay: false))
+        XCTAssertEqual(engine.surface.core?.isPipActive, false)
+        let ordinary = try await compositing()
+        XCTAssertEqual(ordinary, "no")
+
+        engine.pictureInPictureActive = true
+        let first = try XCTUnwrap(engine.surface.core)
+        try await engine.load(url: url, options: LoadOptions(autoplay: false))
+        XCTAssertFalse(engine.surface.core === first)
+        XCTAssertEqual(engine.surface.core?.isPipActive, true)
+        let duringPictureInPicture = try await compositing()
+        XCTAssertEqual(duringPictureInPicture, "yes")
+
+        engine.pictureInPictureActive = false
+        XCTAssertEqual(engine.surface.core?.isPipActive, false)
+        let afterwards = try await compositing()
+        XCTAssertEqual(afterwards, "no")
+    }
+
+    /// The Picture in Picture button closes the player, which takes the
+    /// surface out of its window. A load due then waits for the player.
+    func testLoadWaitsForThePlayerPictureInPictureClosed() async throws {
+        let url = try embeddedMediaFixture()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let engine = try VividEngine()
+        engine.volume = 0
+        let window = playbackWindow(for: engine)
+        defer { engine.stop(); window.isHidden = true; window.rootViewController = nil }
+        let host = try XCTUnwrap(engine.surface.superview)
+        engine.surface.removeFromSuperview()
+        engine.pictureInPictureActive = true
+
+        let load = Task { try await engine.load(url: url, options: LoadOptions(autoplay: false)) }
+        // Past the five seconds a player on screen has to show its surface.
+        try await Task.sleep(for: .seconds(7))
+        XCTAssertNil(engine.errorInfo)
+        XCTAssertEqual(engine.state, .loading)
+
+        host.addSubview(engine.surface)
+        engine.pictureInPictureActive = false
+        try await load.value
+        XCTAssertTrue(engine.isSessionReady)
+        XCTAssertNil(engine.errorInfo)
+    }
+
+    /// Closing the Picture in Picture window stops the engine, and the load
+    /// that was waiting for the player goes with it.
+    func testStoppingEndsALoadWaitingForThePlayer() async throws {
+        let engine = try VividEngine()
+        engine.pictureInPictureActive = true
+        let load = Task {
+            try await engine.load(url: URL(string: "https://example.invalid/video.mp4")!)
+        }
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(engine.state, .loading)
+        engine.pictureInPictureActive = false
+        engine.stop()
+        do {
+            try await load.value
+            XCTFail("A stopped load must not go on")
+        } catch {
+            XCTAssertTrue(error is CancellationError)
+        }
+        XCTAssertNil(engine.errorInfo)
+    }
+
     func testEmbeddedPickerTracksRemainSelectableAfterPrimaryClears() async throws {
         let url = try embeddedMediaFixture()
         defer { try? FileManager.default.removeItem(at: url) }
