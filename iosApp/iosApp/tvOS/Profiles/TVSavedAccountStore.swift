@@ -75,6 +75,9 @@ final class TVSavedAccountStore {
     /// signed out elsewhere. A capture would save that profile again.
     private var isEndingCloudSession = false
     private(set) var contentRevision = UUID()
+    /// Changes when a sync ends the session in use, whose video can't carry
+    /// on for whoever comes next. The root view closes it.
+    private(set) var lostSessionRevision = 0
     /// The user last read for a credential generation, so leaving a profile
     /// can save it without waiting for its server.
     private var capturedUser: (identity: RefreshAccountIdentity, user: UserInfo)?
@@ -1505,6 +1508,7 @@ final class TVSavedAccountStore {
             showsSelector = true
         }
         if losesActiveSession {
+            lostSessionRevision += 1
             isEndingCloudSession = true
             _ = await collaborators.signOut()
             isEndingCloudSession = false

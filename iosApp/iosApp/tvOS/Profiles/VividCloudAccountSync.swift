@@ -211,6 +211,10 @@ final class VividCloudAccountSync {
                 // can't be seen, so an old deletion here proves nothing.
                 let unreadable = profileState == nil
                     ? Set(store.accounts.filter { $0.siloProfileID != nil }.map { VividCloudAccountIdentity.key(for: $0) }) : []
+                // Another device's deletion of such a member can't be judged
+                // either. Its settings would be cleared for good, so the whole
+                // sync waits until the record can be read.
+                guard unreadable.isDisjoint(with: vault.tombstones.keys) else { bootstrapFailed = true; return }
                 Self.mergeDeletions(into: &vault, resurrections: resurrections, local: store.cloudSnapshot(),
                                     profiles: loadTombstones(), servers: loadServerTombstones(), unreadable: unreadable)
                 vault.preferences = try VividHomeScope.applyingResets(
@@ -429,8 +433,6 @@ final class VividCloudAccountSync {
     /// Moves the app on after a sync that lost or restored the active session.
     private func route(_ router: AppRouter?, restored: Bool, lostActiveSession: Bool) {
         if lostActiveSession {
-            // Its video can't carry on for whoever comes next.
-            router?.presentedPlayer = nil
             if restored {
                 showSignedIn(router)
             } else if store.accounts.isEmpty {

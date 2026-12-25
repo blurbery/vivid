@@ -185,6 +185,8 @@ final class TVLoginPreparation {
     private(set) var isSigningOut = false
     private(set) var showsWelcome = false
     private var router: AppRouter?
+    /// The saved profile being prepared, if it was saved already.
+    private var preparedAccountID: String?
     private let completionKey = "vivid.didCompleteFirstLoginPreparation"
 
     /// Longest Home waits for a first Studios & Networks load.
@@ -196,6 +198,7 @@ final class TVLoginPreparation {
         showsWelcome = !UserDefaults.standard.bool(forKey: completionKey)
         chosenProfile = nil
         isNewSignIn = newSignIn
+        preparedAccountID = TVSavedAccountStore.shared.activeID
         isPresented = true
         await prepare()
     }
@@ -427,6 +430,12 @@ final class TVLoginPreparation {
         let store = TVSavedAccountStore.shared
         // A new saved profile that was never saved has nothing to mark.
         let abandonedChoice = store.abandonProfileChoice()
+        // The profile was deleted on another device meanwhile, and the active
+        // one is now somebody else's, which mustn't be signed out for it.
+        if !abandonedChoice, let preparedAccountID, !store.accounts.contains(where: { $0.id == preparedAccountID }) {
+            cancel()
+            return
+        }
         if let account = store.activeAccount, account.serverID == ServerRegistry.shared.activeServerId {
             // Marks the saved account as needing sign-in, so iCloud sync can't
             // restore its session on this or another device.
@@ -463,6 +472,7 @@ final class TVLoginPreparation {
         isNewSignIn = false
         failure = nil
         failedServerName = nil
+        preparedAccountID = nil
         router = nil
     }
 }
