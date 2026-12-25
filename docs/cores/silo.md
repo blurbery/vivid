@@ -66,7 +66,7 @@ This has not been verified against a live Silo server.
 
 Silo can hold an advisory age for a movie or series: the age a service such as Common Sense Media suggests it for.
 Its v2 item detail sends it as `advisory_age` (a whole number) with `advisory_source` (`commonsense` or `mdblist`), always together and beside `content_rating`.
-Vivid shows it on the movie and series pages of iPhone, iPad and Apple TV as plain text after the content rating, such as "Common Sense 13+"; [App Design](../app-design.md#detail-pages-and-validation) describes each layout.
+Vivid shows it on the movie and series pages of iPhone, iPad and Apple TV after the content rating as a parent and child symbol and the age, such as "13+", and VoiceOver names the service; [App Design](../app-design.md#detail-pages-and-validation) describes each layout.
 Posters, Home, the Spotlight, Search, filters and a profile's limits are unchanged, and Emby and Jellyfin have no advisory.
 
 The advisory is a recommendation, not a certification.

@@ -39,11 +39,10 @@ struct TVDetailCompactHeading: View {
 
     /// How far a heading with the advisory age may run past the hero's
     /// 900-point text column. The synopsis wraps at the column, but nothing
-    /// stands beside the heading line, which then ends at most 1,550 points
-    /// across the 1,920-point screen. It is the least that holds a series
-    /// with two long genres, such as "Action & Adventure" and "Sci-Fi &
-    /// Fantasy", with a little over for a font that sets wider.
-    static let advisoryRoom: CGFloat = 220
+    /// stands beside the heading line. It holds a series with two long
+    /// genres, such as "Action & Adventure" and "Sci-Fi & Fantasy", with some
+    /// over for a font that sets wider.
+    static let advisoryRoom: CGFloat = 80
 
     var body: some View {
         AdvisoryAgeFitting(advisory: advisory, room: Self.advisoryRoom) { advisory in
@@ -75,11 +74,11 @@ struct TVDetailCompactHeading: View {
             .minimumScaleFactor(0.8)
     }
 
-    /// The heading's facts style, as its genres use.
+    /// Semibold and primary like the line's first part, so it stands out.
     private func advisoryText(_ advisory: SiloAdvisoryAge.Label, joinsHeading: Bool) -> some View {
         AdvisoryAgeText(label: advisory, joinsHeading: joinsHeading)
-            .font(.system(size: 29, weight: .medium))
-            .foregroundStyle(Color.vividTextTertiary)
+            .font(.system(size: 29, weight: .semibold))
+            .foregroundStyle(Color.vividTextPrimary)
     }
 
     private var headingText: Text {

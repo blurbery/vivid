@@ -5,8 +5,9 @@ import Observation
 /// a movie or series for, which Silo sends beside the content rating as
 /// `advisory_age` and `advisory_source`.
 ///
-/// It is a recommendation, never the certification, so a page shows it as
-/// plain text after the content rating and names who suggested it. A title
+/// It is a recommendation, never the certification, so a page shows it with a
+/// symbol and no box after the content rating, and VoiceOver names who
+/// suggested it. A title
 /// without one hasn't been looked up yet, which says nothing about who it
 /// suits, so its page shows nothing. Emby and Jellyfin have no advisory.
 ///
@@ -15,9 +16,8 @@ import Observation
 enum SiloAdvisoryAge {
     /// What a title page shows beside the content rating.
     struct Label: Equatable, Sendable {
-        /// Who suggested the age, then the age, as in "Common Sense 13+".
-        /// The same in every language, as in Silo's own apps: a service's
-        /// name and a number.
+        /// The age, as in "13+", which the page sets after a parent and
+        /// child symbol. The same in every language.
         let text: String
         /// What VoiceOver reads in its place.
         let accessibilityLabel: String
@@ -42,7 +42,7 @@ enum SiloAdvisoryAge {
               VividMediaType.isMovieLibrary(type) || VividMediaType.isSeries(type),
               let age, ages.contains(age), let name = sourceName(source) else { return nil }
         return Label(
-            text: "\(name) \(age)+",
+            text: "\(age)+",
             accessibilityLabel: String(
                 localized: "\(name) suggests age \(age) and up",
                 comment: "VoiceOver label for the advisory age on a movie or series page, e.g. Common Sense suggests age 13 and up"

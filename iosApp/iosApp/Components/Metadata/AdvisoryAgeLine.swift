@@ -1,23 +1,30 @@
 import SwiftUI
 
-/// Silo's advisory age on a movie or series page: plain text straight after
-/// the content rating, in that line's own facts style, which the caller
-/// sets. It has no box, so it can't be taken for the certification.
+/// Silo's advisory age on a movie or series page: a parent and child, then the
+/// age, straight after the content rating and bold in that line's own size,
+/// which the caller sets. It has no box, so it can't be taken for the
+/// certification. The symbol is Apple's: Common Sense's own logo needs its
+/// written permission. VoiceOver names who suggested the age.
 ///
 /// `joinsHeading` is for a heading with no content rating, where no badge
 /// stands between the genres and the age. The age then starts with the
 /// heading's own middle dot, so it doesn't read as one more genre, and the
-/// caller sets it straight against the heading text. VoiceOver reads the
-/// label without the dot.
+/// caller sets it straight against the heading text. VoiceOver leaves the dot
+/// out.
 struct AdvisoryAgeText: View {
     let label: SiloAdvisoryAge.Label
     var joinsHeading = false
 
     var body: some View {
-        Text(verbatim: (joinsHeading ? " \u{00B7} " : "") + label.text)
-            .lineLimit(1)
-            .fixedSize()
-            .accessibilityLabel(Text(verbatim: label.accessibilityLabel))
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            if joinsHeading { Text(verbatim: " \u{00B7} ").fontWeight(.medium).foregroundStyle(Color.vividTextTertiary) }
+            Image(systemName: "figure.and.child.holdinghands")
+            Text(verbatim: " " + label.text)
+        }
+        .lineLimit(1)
+        .fixedSize()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: label.accessibilityLabel))
     }
 }
 

@@ -76,9 +76,9 @@ final class SiloAdvisoryAgeTests: XCTestCase {
         SiloAdvisoryAge.label(age: age, source: source, type: type, provider: provider, isShown: isShown)
     }
 
-    func testTheLabelNamesWhoSuggestedTheAge() {
-        XCTAssertEqual(label()?.text, "Common Sense 13+")
-        XCTAssertEqual(label(age: 7, source: "mdblist", type: "series")?.text, "MDBList 7+")
+    func testTheLabelIsTheAgeAndVoiceOverNamesWhoSuggestedIt() {
+        XCTAssertEqual(label()?.text, "13+")
+        XCTAssertEqual(label(age: 7, source: "mdblist", type: "series")?.text, "7+")
         // VoiceOver hears a sentence, through the same catalog as the app.
         let name = "Common Sense"
         let age = 13
