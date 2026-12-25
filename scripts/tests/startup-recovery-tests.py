@@ -79,6 +79,7 @@ import Security
 }
 @Observable @MainActor final class TVSavedAccountStore {
  static let shared=TVSavedAccountStore()
+    var linksWait = false
  struct Account { var id: String }
  var accounts=["saved-user"]
  var activeAccount: Account? { nil }
