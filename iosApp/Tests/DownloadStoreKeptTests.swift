@@ -359,6 +359,49 @@ final class DownloadStoreKeptTests: XCTestCase {
         XCTAssertEqual(DownloadEngine.ProgressRules.watchedWrites(left, local: [:]), ["a1"])
     }
 
+    // MARK: A server that answers 404 while it's away
+
+    /// A proxy answers 404 for everything while the server behind it is
+    /// stopped.
+    func testA404KeepsDownloadsOnOnceTheServerHasAllowedThem() async throws {
+        try save(["a1"], in: a)
+        let manager = makeManager()
+        viewer = a
+        _ = await manager.activateScopeIfNeeded()
+        manager.takeDownloadCheck(.success(capability()))
+        for status in [404, 501] {
+            manager.takeDownloadCheck(.failure(HTTPError.http(statusCode: status, body: nil)))
+            XCTAssertTrue(manager.downloadsEnabled, "\(status)")
+            XCTAssertTrue(manager.isDownloaded(contentId: "a1"), "\(status)")
+            XCTAssertTrue(manager.serverLostDownloads, "deletes, waiting episodes and the queue wait for the server")
+        }
+        await saves(of: manager)
+        XCTAssertEqual(try onDisk(a).capability, capability(), "still on after a relaunch")
+
+        manager.takeDownloadCheck(.success(capability()))
+        XCTAssertFalse(manager.serverLostDownloads)
+    }
+
+    func testAServersOwnRefusalStillTurnsDownloadsOff() async throws {
+        try save(["a1"], in: a)
+        let manager = makeManager()
+        viewer = a
+        _ = await manager.activateScopeIfNeeded()
+        manager.takeDownloadCheck(.failure(HTTPError.http(statusCode: 404, body: nil)))
+        XCTAssertTrue(manager.downloadsOffForAccount, "a server that never offered downloads")
+        XCTAssertFalse(manager.serverLostDownloads)
+
+        manager.takeDownloadCheck(.success(capability()))
+        XCTAssertTrue(manager.downloadsEnabled)
+        let refusal = DownloadCapability(
+            enabled: true, downloadAllowed: false, qualityPresets: [], transcodeEnabled: false,
+            transcodeUserAllowed: false, seasonDownload: false, seriesMonitoring: false, monitoringModes: []
+        )
+        manager.takeDownloadCheck(.success(refusal))
+        XCTAssertTrue(manager.downloadsOffForAccount)
+        XCTAssertEqual(manager.capability, refusal)
+    }
+
     // MARK: A file that can't be read
 
     func testAFailedReadIsNeverSavedOverAndIsTriedAgain() async throws {

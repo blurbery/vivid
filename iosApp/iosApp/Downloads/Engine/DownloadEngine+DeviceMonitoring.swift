@@ -440,7 +440,7 @@ extension DownloadManager {
         // The scope's saved state must be the one in memory before anything
         // is deleted or asked for: just after a switch it may still be loading.
         guard await activateScopeIfNeeded() else { return }
-        guard monitorsOnDevice, downloadsEnabled, let scope = currentScope else { return }
+        guard monitorsOnDevice, downloadsEnabled, !serverLostDownloads, let scope = currentScope else { return }
         guard !deviceMonitoringRunning else {
             deviceMonitoringAgain = true
             if refreshesState { deviceMonitoringAgainRefreshes = true }

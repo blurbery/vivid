@@ -665,6 +665,8 @@ Vivid asks for that once, the first time a download is asked for (a movie, an ep
 Registration doesn't wait for the answer: each download notification (finished, failed, or new episodes queued by monitoring) checks the permission when it posts, so a download that finishes after the person allows notifications still gets one.
 Background transfers are tagged with their server, profile and download, so one that finishes after a server or profile switch is saved into its own account's registry rather than discarded.
 Download permission is checked on sign-in, on every server or profile switch, on foreground and before each download; until it's known, the Downloads tab shows Checking rather than Unavailable, or Couldn't Check Downloads with Try Again if the check fails before any answer.
+A failed check keeps the last answer.
+So does a `404` or `501` once the server has allowed downloads, as a proxy can answer that way while the server is stopped: saved downloads stay available, and Vivid sends no download work until a check succeeds.
 Permission, download-list, offline progress, watched and series monitoring requests are pinned to the scope's own sign-in, so a request in flight during a switch can't apply another account's answer or reach another profile; progress waiting to be sent stays queued until its own profile is active again.
 On Silo, a monitoring change the server accepts is saved to the profile that asked for it, even after a switch.
 Silo's Stop Monitoring deletes the subscription on the server first and keeps the series monitored if that fails, so it can be tried again.

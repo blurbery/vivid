@@ -435,8 +435,10 @@ extension DownloadManager {
         flushServerDeletes()
     }
 
-    /// A repeated delete gets 404, which counts as deleted.
+    /// A repeated delete gets 404, which counts as deleted, unless the server
+    /// is answering everything that way.
     func flushServerDeletes() {
+        guard !serverLostDownloads else { return }
         Task { @MainActor in
             guard let scope = currentScope, let identity = await scopeIdentity() else { return }
             var deleted: Set<String> = []

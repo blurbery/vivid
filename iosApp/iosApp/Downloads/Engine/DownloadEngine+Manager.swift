@@ -26,6 +26,10 @@ final class DownloadManager {
     /// The last capability check failed while none was known, or the active
     /// scope's saved downloads couldn't be read.
     private(set) var hasFailedCheck = false
+    /// The last check got a 404 or 501 from a server that has downloads, as
+    /// from a proxy while the server is stopped. What's saved stays usable,
+    /// but nothing is asked of the server until a check succeeds.
+    @ObservationIgnored private(set) var serverLostDownloads = false
     /// Bytes used by the scope's folder.
     private(set) var bytesOnDisk: Int64 = 0
     private(set) var currentScope: DownloadScope?
@@ -279,6 +283,7 @@ final class DownloadManager {
             hasUnsavedProgress = false
             currentScope = target
             hasFailedCheck = false
+            serverLostDownloads = false
             holdingEvents = true
             storageScans.invalidate()
             bytesOnDisk = 0
@@ -347,6 +352,7 @@ final class DownloadManager {
         hasUnsavedProgress = false
         currentScope = nil
         hasFailedCheck = false
+        serverLostDownloads = false
         rateSamples = [:]
         transferRates = [:]
         file = .empty
@@ -411,7 +417,7 @@ final class DownloadManager {
     func onAppActive() async {
         guard await activateScopeIfNeeded() else { return }
         await refreshDownloadCheck()
-        guard downloadsEnabled else { return }
+        guard downloadsEnabled, !serverLostDownloads else { return }
         await reconcile(runningQueue: true)
         await startWaitingDownloads()
         scheduleWaitingDownloads()
@@ -424,10 +430,10 @@ final class DownloadManager {
     func prepareForDownload() async -> Bool {
         guard await HTTPClient.shared.waitForRequestDispatchOpen() else { return false }
         guard await activateScopeIfNeeded() else { return false }
-        if file.capability == nil || hasFailedCheck {
+        if file.capability == nil || hasFailedCheck || serverLostDownloads {
             await refreshDownloadCheck()
         }
-        return downloadsEnabled
+        return downloadsEnabled && !serverLostDownloads
     }
 
     /// Asks the server what this profile may download.
@@ -438,19 +444,38 @@ final class DownloadManager {
         defer { checksInFlight -= 1 }
         // Mid-switch there's no identity; the next account's activation checks.
         guard let identity = await scopeIdentity() else { return }
-        let answer: DownloadCapability
+        let result: Result<DownloadCapability, Error>
         do {
-            answer = try await VividAPI.shared.downloadCapability(auth: identity)
-        } catch let error as HTTPError where error.statusCode == 404 || error.statusCode == 501 {
-            // No downloads API on this server.
-            answer = .unsupported
+            result = .success(try await VividAPI.shared.downloadCapability(auth: identity))
         } catch {
-            guard currentScope == scope, self.generation == generation else { return }
-            if file.capability == nil { hasFailedCheck = true }
-            DownloadEngine.log.debug("Downloads capability check failed: \(DiagLog.publicLogText(error), privacy: .public)")
-            return
+            result = .failure(error)
         }
         guard currentScope == scope, self.generation == generation else { return }
+        takeDownloadCheck(result)
+    }
+
+    /// Saves the server's answer. A failed check keeps the last one, and so
+    /// does a missing downloads API once the server has allowed downloads.
+    func takeDownloadCheck(_ result: Result<DownloadCapability, Error>) {
+        let answer: DownloadCapability
+        switch result {
+        case .success(let capability):
+            answer = capability
+        case .failure(let error):
+            let status = (error as? HTTPError)?.statusCode
+            guard status == 404 || status == 501 else {
+                if file.capability == nil { hasFailedCheck = true }
+                DownloadEngine.log.debug("Downloads capability check failed: \(DiagLog.publicLogText(error), privacy: .public)")
+                return
+            }
+            guard file.capability?.isUsable != true else {
+                serverLostDownloads = true
+                return
+            }
+            // No downloads API on this server.
+            answer = .unsupported
+        }
+        serverLostDownloads = false
         var state = file
         state.capability = answer
         state.capabilityFetchedAt = Date()
@@ -463,7 +488,7 @@ final class DownloadManager {
     /// background session now, before the app is suspended.
     func handOffQueuedTransfers() {
         saveUnsavedProgress()
-        guard currentScope != nil, downloadsEnabled else { return }
+        guard currentScope != nil, downloadsEnabled, !serverLostDownloads else { return }
         handOffMode = true
         runQueue()
     }
