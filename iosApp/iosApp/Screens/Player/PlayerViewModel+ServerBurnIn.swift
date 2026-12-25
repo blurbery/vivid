@@ -136,13 +136,14 @@ extension PlayerViewModel {
         Self.logger.info(
             "[CMP-SUB] server burn-in reload decision=\(String(describing: self.serverBurnInReload), privacy: .public) reason=\(reason, privacy: .public)"
         )
-        reloadServerTranscode(keepsAutomaticSubtitles: false)
+        reloadServerTranscode(forAudio: false)
     }
 
     /// Asks Emby or Jellyfin for the transcode again with the tracks selected
-    /// now. `keepsAutomaticSubtitles` leaves a subtitle Auto chose Auto's
-    /// choice, so an audio pick after the reload still runs Auto again.
-    func reloadServerTranscode(keepsAutomaticSubtitles: Bool = true) {
+    /// now. After an audio pick (`forAudio`) a paused title stays paused, and a
+    /// subtitle Auto chose stays Auto's choice, so the next audio pick still
+    /// runs Auto again.
+    func reloadServerTranscode(forAudio: Bool = true) {
         guard var request = lastLoadRequest, request.offlineDownloadId == nil else { return }
         // Like a quality change: the same file and quality from here, with
         // the subtitle choice carried as the load's pick. The bridge asks the
@@ -156,12 +157,13 @@ extension PlayerViewModel {
             offlineDownloadId: nil,
             serverSubtitlesDisabled: hasDisabledServerSubtitlesForResume
         )
-        if keepsAutomaticSubtitles { request.keepsAutomaticSubtitles = !hasExplicitSubtitleChoice }
+        if forAudio { request.keepsAutomaticSubtitles = !hasExplicitSubtitleChoice }
         // Not a Play: it starts playing as before, and opens paused while
         // playback is held (the load's default start origin).
         beginFreshLoad(
             request: request,
             progressPosition: target,
+            preservePlayIntent: forAudio,
             finalizeCurrentSession: true,
             resumePositionOverride: target,
             allowNearEndResume: true
