@@ -1371,6 +1371,7 @@ On Emby and Jellyfin the watchlist is Vivid's own, so a confirmed title missing 
 A title skipped because the list changed between pages, or that the server left out, is never taken off a tracker.
 Emby's and Jellyfin's listings already give each title's TMDb, IMDb and TVDB IDs and watched state, so matching reads them from the watchlist and search pages.
 Only a title missing from those pages, or listed without an ID the tracker takes, is asked for by itself.
+Trakt also asks for a Jellyfin film by itself before taking it off Vivid's watchlist, because Jellyfin 12 keeps a place on each version and the listing shows only one.
 On Silo each title is asked for as before.
 
 For MDBList, Connect validates the API key and shows Connected without waiting for watchlist work.
@@ -1573,7 +1574,7 @@ The Trakt one does the same with a title left out once.
 Both start from an empty copy as 1.0.3 saved it, and check that nothing is removed, that the waiting watch is sent and that a real removal still arrives.
 Live Simkl accounts haven't been tested: a code was requested with Vivid's client ID, but no sign-in was approved.
 Trakt is covered by focused unit tests (`TraktClientTests`) of the availability guard, the device-code and token answers, token refresh and rotation, per-scope Keychain storage, request bodies, response confirmation, error mapping and the watchlist rules.
-`scripts/ci/check-trakt-sync.sh` runs the real client and sync store against a simulated Trakt and media server, but only for wrong and genuine watchlist drops, with and without the cache, and for watches finished after a sign-in ends: signing in again to the same or another account, Disconnect, a lost reply and a Silo server taking over.
+`scripts/ci/check-trakt-sync.sh` runs the real client and sync store against a simulated Trakt and media server, but not signing in: it covers wrong and genuine watchlist drops, with and without the cache, and watches finished after a sign-in ends: signing in again to the same or another account, Disconnect, a lost reply and a Silo server taking over.
 Both simulations also put the old settings back after another account signs in, as a power cut can, and check that the first account's film is never sent, and that films saved without an account are neither sent nor deleted.
 It makes the same profile switch checks as the Simkl one, with a series' seasons in place of the ID lookup.
 The MDBList, Simkl and Trakt simulations also search for titles with 100, 101 and 1,050 results, and check that the last stops after two pages, that the exact match among 100 is still found and that a watchlist of 150 is read to its end.
