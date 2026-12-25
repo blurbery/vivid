@@ -1100,6 +1100,13 @@ final class TraktSyncStore {
             } else if action == .removeLocal, found.kind == .show {
                 action = .none
             }
+            // Jellyfin 12 keeps a place on each version of a film, and its
+            // listing shows only one, so the film's own answer decides.
+            if action == .removeLocal, found.kind == .movie,
+               MediaServerProvider.forServerID(auth.account.serverId) == .jellyfin {
+                details[id] = nil
+                if try await target(id)?.started != false { action = .none }
+            }
             // While Trakt's list limit holds additions, they wait unrecorded,
             // so they're sent once the hold ends.
             if action == .addRemote, let held = state.watchlistAddsHeldUntil, held > Date() {
