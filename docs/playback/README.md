@@ -571,6 +571,7 @@ When the edition isn't known, such as a title last watched in another app on Emb
 Known limit: Emby and Jellyfin don't tell Vivid their minimum, so on a server set above 5% another edition closed between 5% and that minimum clears the saved position.
 
 [EditionState](../../iosApp/iosApp/Screens/Detail/Core/EditionState.swift) holds these rules for title pages and the player, and [EditionMemory](../../iosApp/iosApp/Screens/Detail/Core/EditionMemory.swift) keeps the picks and the edition of each place.
+They are saved with every progress report, in a settings store of their own that iCloud preference sync ignores, and stay on this device.
 
 When a title has more than one file, a file picked on the detail page is the one the player asks for.
 If that file is no longer on the server the usual rule applies, and Silo can still play a lower file when the picked one can't play directly on the device.

@@ -1292,6 +1292,7 @@ Server reachability enters the report context only when it changes.
 Recording it on every response rewrote the exit marker each time, and because any settings write wakes iCloud preference sync, a signed-in Apple TV re-read its server settings every two to three seconds, including during playback.
 
 The exit marker and the background context are kept in their own settings store, which iCloud preference sync ignores.
+So are the edition picks and places, which playback saves every 10 seconds for a title with more than one edition.
 The marker is still rewritten every 30 seconds and after every freeze.
 While it shared the standard store, each write woke the sync's capture, which reads Keychain and both settings stores on the main thread.
 A capture that took a second or more would freeze the app, and that freeze's marker write would start the next capture 2 seconds later.

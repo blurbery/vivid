@@ -481,12 +481,13 @@ final class VividCloudPreferences {
             Task { @MainActor in self?.schedule() }
         }
     }
-    /// The health monitor's store never holds a synced preference, and it is
-    /// written every 30 seconds and after every hang. Capturing on each of
-    /// those writes kept the main thread busy during playback.
+    /// Two stores never hold a synced preference and are written all through
+    /// playback: the health monitor's, every 30 seconds and after every hang,
+    /// and the remembered cuts', every 10 seconds. Capturing on each of those
+    /// writes kept the main thread busy.
     nonisolated static func capturesChange(from object: Any?) -> Bool {
-        guard let changed = object as? UserDefaults, let health = AppHealthMonitor.store else { return true }
-        return changed !== health
+        guard let changed = object as? UserDefaults else { return true }
+        return changed !== AppHealthMonitor.store && changed !== EditionMemory.store
     }
     func schedule() {
         guard !applying else { return }

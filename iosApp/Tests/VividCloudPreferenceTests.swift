@@ -185,18 +185,19 @@ final class VividCloudPreferenceTests: XCTestCase {
     }
 
     /// The health monitor rewrites its exit marker every 30 seconds and after
-    /// every hang. Those writes must not wake the capture, but every store a
+    /// every hang, and a title with more than one cut saves its place every 10
+    /// seconds. Those writes must not wake the capture, but every store a
     /// synced preference lives in still must.
-    func testHealthMonitorWritesDoNotWakeCapture() throws {
-        let health = try XCTUnwrap(AppHealthMonitor.store)
-        XCTAssertFalse(health === UserDefaults.standard)
-        let key = "vivid.tests.healthStoreChange"
-        defer { health.removeObject(forKey: key) }
-        let posted = expectation(forNotification: UserDefaults.didChangeNotification, object: health)
-        health.set(UUID().uuidString, forKey: key)
-        wait(for: [posted], timeout: 2)
-
-        XCTAssertFalse(VividCloudPreferences.capturesChange(from: health))
+    func testWritesMadeAllThroughPlaybackDoNotWakeCapture() throws {
+        for store in [try XCTUnwrap(AppHealthMonitor.store), try XCTUnwrap(EditionMemory.store)] {
+            XCTAssertFalse(store === UserDefaults.standard)
+            let key = "vivid.tests.storeChange"
+            defer { store.removeObject(forKey: key) }
+            let posted = expectation(forNotification: UserDefaults.didChangeNotification, object: store)
+            store.set(UUID().uuidString, forKey: key)
+            wait(for: [posted], timeout: 2)
+            XCTAssertFalse(VividCloudPreferences.capturesChange(from: store))
+        }
         XCTAssertTrue(VividCloudPreferences.capturesChange(from: UserDefaults.standard))
         XCTAssertTrue(VividCloudPreferences.capturesChange(from: SharedStorage.suite))
         XCTAssertTrue(VividCloudPreferences.capturesChange(from: nil))
