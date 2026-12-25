@@ -223,6 +223,10 @@ A server that doesn't offer re-anchoring (`seek_reanchor_v1`) keeps the reopen t
 A plan whose timeline can seek to the position, such as the original file, keeps the same-route reopen, and so do Silo's HLS streams, whose segments the engine can reach one by one.
 This is covered by unit tests; the re-anchor after a real dropped remux hasn't been checked against a live server or on Apple TV hardware.
 
+The old stream plays on while Silo prepares an audio, quality or output change.
+A seek made meanwhile is repeated on the replacement, which otherwise opens where the change was asked for; if Silo refuses the change, the old stream simply carries on.
+A second subtitle comes back on the replacement when it plays the same file and has that track, and is otherwise cleared from the menu.
+
 Silo ends a session that stays paused past the administrator's timeout (15 minutes unless it's changed in Silo's playback settings), and an administrator can end one too.
 From then on the session's progress, replan and control-ticket requests answer `410`, and its media requests are refused.
 Silo's contract is that the player leaves instead of starting a new session, so Vivid stops at the Retry screen with the reason as soon as a progress report (every ten seconds) or a replan hears it.
