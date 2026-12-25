@@ -48,9 +48,6 @@ extension AppRootModel {
         reopenTrailerTitle(hadPendingLink: queuedLink != nil)
         #endif
 
-        // Never waited for: a title page shows no advisory age until it answers.
-        Task { await SiloAdvisoryAgeSetting.shared.refresh() }
-
         // None of these reads another's answer, so they load together. The
         // requests check alone keeps its place behind the overlay and image
         // size requests: it never renews the session itself, and they do.
@@ -80,7 +77,6 @@ extension AppRootModel {
         // state nor the server, so the downloads follow it from here.
         Task { await DownloadManager.shared.onAppActive() }
         #endif
-        Task { await SiloAdvisoryAgeSetting.shared.refresh() }
         await UICustomizationPreferences.shared.refresh()
     }
 
@@ -107,7 +103,6 @@ extension AppRootModel {
         // Moving between signed-in servers leaves the sign-in state alone.
         Task { await DownloadManager.shared.onAppActive() }
         #endif
-        Task { await SiloAdvisoryAgeSetting.shared.refresh() }
         await UICustomizationPreferences.shared.refresh()
         await hydrateOverlayPreferences(phase: "server_switch_hydrate")
     }
@@ -217,7 +212,6 @@ extension AppRootModel {
         Task { await hydrateOverlayPreferences(phase: "foreground_refresh") }
         Task { await ImageSizeCapability.shared.refresh() }
         Task { await RequestsFeatureStore.shared.refresh() }
-        Task { await SiloAdvisoryAgeSetting.shared.refresh() }
         Task { await UICustomizationPreferences.shared.refresh() }
         #if os(tvOS)
         NotificationCenter.default.post(name: .homeSectionsShouldRefresh, object: nil)

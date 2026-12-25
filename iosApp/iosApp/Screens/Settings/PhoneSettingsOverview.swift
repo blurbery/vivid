@@ -551,9 +551,7 @@ enum SettingsSearchIndex {
                 Row(String(localized: "New Episode Alerts"), alerts, String(localized: "calendar upcoming air dates")),
                 Row(String(localized: "Request Alerts"), alerts),
                 Row(search, String(localized: "spotlight system search"))
-            ] + (SiloAdvisoryAgeSetting.shared.isOffered
-                ? [Row(String(localized: "Show Advisory Age"), String(localized: "Movies & Series"), "Common Sense", "MDBList",
-                       String(localized: "age rating parental kids children"))] : [])
+            ]
         case .home:
             var rows = [
                 Row(String(localized: "Spotlight"), String(localized: "home screen discovery featured banner hero")),

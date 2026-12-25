@@ -11767,48 +11767,6 @@
         }
       }
     },
-    "age rating parental kids children" : {
-      "comment" : "Settings search terms for showing the age a service such as Common Sense suggests. Words people would type, not a sentence. Keep the English aliases too.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "age rating parental kids children Altersempfehlung Altersfreigabe Jugendschutz Kinder Eltern"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "age rating parental kids children edad recomendada clasificación por edades control parental niños padres"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "age rating parental kids children âge conseillé classification contrôle parental enfants parents"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "age rating parental kids children 年齢 対象年齢 レーティング 子供 キッズ 保護者"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "age rating parental kids children leeftijd leeftijdsadvies kijkwijzer ouderlijk toezicht kinderen ouders"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "age rating parental kids children 年龄 建议年龄 年龄分级 儿童 孩子 家长"
-          }
-        }
-      }
-    },
     "ALL COLLECTIONS" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -16313,47 +16271,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "适用于 %@，并通过 iCloud 同步。"
-          }
-        }
-      }
-    },
-    "Applies to %@ and syncs through your Silo server." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gilt für %@ und wird über deinen Silo-Server synchronisiert."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Se aplica a %@ y se sincroniza a través de tu servidor Silo."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "S’applique à %@ et se synchronise via votre serveur Silo."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@に適用され、Siloサーバ経由で同期されます。"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Geldt voor %@ en wordt gesynchroniseerd via je Silo-server."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "适用于 %@，并通过你的 Silo 服务器同步。"
           }
         }
       }
@@ -54120,7 +54037,7 @@
       }
     },
     "Movies & Series" : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -54144,12 +54061,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "映画とシリーズ"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Films en series"
           }
         },
         "zh-Hans" : {
@@ -82596,47 +82507,6 @@
         }
       }
     },
-    "Show Advisory Age" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Empfohlenes Alter zeigen"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mostrar la edad recomendada"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Afficher l’âge conseillé"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "推奨年齢を表示"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Toon adviesleeftijd"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "显示建议年龄"
-          }
-        }
-      }
-    },
     "Show Calendar" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -83227,47 +83097,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "每次返回 Vivid 时都显示“谁在观看”。"
-          }
-        }
-      }
-    },
-    "Show a suggested age, such as Common Sense 13+, on movie and series pages when your Silo server has one. It doesn’t limit what this profile can watch." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zeigt auf Film- und Serienseiten ein empfohlenes Alter wie „Common Sense 13+“, wenn dein Silo-Server eines hat. Das schränkt nicht ein, was dieses Profil ansehen kann."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Muestra una edad recomendada, como Common Sense 13+, en las páginas de películas y series cuando tu servidor Silo tiene una. No limita lo que este perfil puede ver."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Affiche un âge conseillé, comme Common Sense 13+, sur les pages des films et des séries lorsque votre serveur Silo en a un. Cela ne limite pas ce que ce profil peut regarder."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Siloサーバに情報がある場合、映画やシリーズのページに「Common Sense 13+」のような推奨年齢を表示します。このプロフィールで視聴できる作品は制限されません。"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Toon een adviesleeftijd, zoals Common Sense 13+, op film- en seriepagina’s als je Silo-server er een heeft. Dit beperkt niet wat dit profiel kan kijken."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "当你的 Silo 服务器提供时，在电影和剧集页面显示建议年龄，例如 Common Sense 13+。这不会限制此个人资料可观看的内容。"
           }
         }
       }

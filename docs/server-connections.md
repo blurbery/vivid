@@ -1739,7 +1739,7 @@ The series, season and episode pages read the same two routes for the chosen sea
 Emby and Jellyfin list missing episodes with the others, so they get no extra request.
 
 Silo's advisory age is v2 only as well: its v2 item detail carries `advisory_age` and `advisory_source`, and its v1 detail doesn't.
-Vivid reads them from the detail it already loads for a movie or series page, and the profile's `catalog.show_advisory_age` setting, read with the session and never when a page opens, decides whether the page shows them; see [Advisory age](cores/silo.md#advisory-age).
+Vivid reads them from the detail it already loads for a movie or series page and shows them whenever they're there; see [Advisory age](cores/silo.md#advisory-age).
 
 The compatibility work follows the Silo v2 contract deployed from `dd8c474b40d1cc485bf37d3117f7c148a891d4a6`.
 Cast and crew identifiers remain strings, watch-state timing fields map to Vivid's existing models, and batched settings use repeated query parameters.

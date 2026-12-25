@@ -186,7 +186,6 @@ extension TVSettingsView {
                         .buttonStyle(TVSettingsPaneRowStyle())
                 }
                 TVSettingsFooter(TVSettingsScope.synced)
-                TVAdvisoryAgeSettingsSection()
                 TVSettingsSectionHeader("TAB BAR")
                 TVSettingsGroup {
                     Button { showsTabBar = true } label: {
@@ -203,7 +202,6 @@ extension TVSettingsView {
             }
             .navigationDestination(isPresented: $showsTabBar) { TabBarEditorPage() }
             .task { await preferences.refresh() }
-            .task(id: ServerNextUpMode.currentIdentity) { await SiloAdvisoryAgeSetting.shared.refresh() }
             .onChange(of: scenePhase) { _, phase in
                 guard phase == .active else { return }
                 Task { await preferences.refresh() }

@@ -174,7 +174,6 @@ extension SettingsView {
                     }
                     .buttonStyle(SettingsPanelRowStyle())
                 }
-                AdvisoryAgeSettingsGroup()
                 HomeSettingsGroup(heading: PhoneSettingsSectionHeader("Tab Bar"), footer: HomeSettingsCopy.synced) {
                     HomeSettingsLink(title: Text("Customise Tab Bar")) { TabBarEditor() }
                 }

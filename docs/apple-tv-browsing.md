@@ -771,7 +771,7 @@ Header focus scrolls again snap to the top, and entry into the supporting shelve
 The snap thresholds are unchanged; only the source of the starting-page decision differs.
 These opening-position refinements await Apple TV verification.
 Movie and series details use a compact text heading with Series or Movie, the season or released episode count for series, separate genres and an outlined content rating.
-On a Silo profile with Show Advisory Age on, Silo's [advisory age](cores/silo.md#advisory-age) follows the content rating as a semibold parent and child symbol and the age, such as "13+", when the heading has room for it at full size.
+When Silo has one for the title, its [advisory age](cores/silo.md#advisory-age) follows the content rating as a semibold parent and child symbol and the age, such as "13+", when the heading has room for it at full size.
 Only a heading with the age may run past the 900-point column, by up to 80 points (`TVDetailCompactHeading.advisoryRoom`), and the hero's clip is opened that far over the heading line alone.
 The genres and season/episode count match the muted credit text.
 
