@@ -21,6 +21,9 @@ struct TVItemDetailView: View {
     @State private var queueSelection: PlaybackQueueSelection?
     /// The series page's Play target, pinned apart from browsing.
     @State private var activeEpisodeId: String?
+    /// The target pinned from a kept or cached page before the first load
+    /// ended, unless the viewer has played one since.
+    @State private var earlyPin: String?
     /// Gathering a shuffle order. A second Shuffle press is ignored until it
     /// finishes; leaving the page or pressing Play cancels it.
     @State private var shuffleTask: (task: Task<Void, Never>, start: ViewerStartStamp)?
@@ -30,6 +33,12 @@ struct TVItemDetailView: View {
     @State private var loadingDetail = false
     @State private var pendingPlay: (start: ViewerStartStamp, path: NavigationPath, season: String?, episode: String?)?
     @State private var hasLoadedOnce = false
+    /// False while another page or the player covers this one.
+    @State private var isShowing = false
+    @State private var returnRefresh: Task<Void, Never>?
+    /// Vivid came back from the background and the episodes haven't been
+    /// read since.
+    @State private var needsReturnRefresh = false
     @State private var parentSeries: ItemDetail?
     @State private var failedRedirectId: String?
     @State private var seasonSelectionTask: Task<Void, Never>?
@@ -86,17 +95,23 @@ struct TVItemDetailView: View {
             .task(id: contentId) {
                 loadingDetail = true
                 await load()
-                if !Task.isCancelled { loadingDetail = false }
+                guard !Task.isCancelled else { return }
+                loadingDetail = false
+                settleEarlyPin()
+                if needsReturnRefresh { await refreshAfterReturn(readsTitle: false) }
             }
             .loadsUpcomingEpisodes(viewModel)
             // An episode that's about to open its series holds the music instead.
             .themeMusicClaim(viewModel.detail.flatMap { redirectTarget(for: $0) == nil ? ThemeMusicItem($0) : nil })
             .onAppear {
+                isShowing = true
                 Self.log.debug("itemDetail.appear contentId=\(contentId, privacy: .public) pathDepth=\(router.path.count, privacy: .public)")
                 probeRemoteTrailers()
             }
             .onDisappear {
+                isShowing = false
                 pendingPlay = nil
+                returnRefresh?.cancel()
                 seasonSelectionTask?.cancel()
                 Self.log.debug("itemDetail.disappear contentId=\(contentId, privacy: .public) pathDepth=\(router.path.count, privacy: .public)")
                 viewModel.cancelDeferredEpisodeFavoriteStateRefresh()
@@ -109,6 +124,9 @@ struct TVItemDetailView: View {
                 guard phase == .active else { return }
                 probeRemoteTrailers()
                 TVTrailerReturnStore.shared.clear()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .titlePagesShouldRefresh)) { _ in
+                vividDidReturn()
             }
             .onReceive(NotificationCenter.default.publisher(for: .tvPlaybackStateDidRefresh)) { notification in
                 guard let event = notification.object as? TVPlaybackStateRefreshEvent else { return }
@@ -372,6 +390,39 @@ struct TVItemDetailView: View {
             pendingContext = nil
             viewModel.initialResumeSeasonNumber = nil
         }
+    }
+
+    /// A target pinned before the first load follows what the load brought.
+    private func settleEarlyPin() {
+        if let earlyPin, activeEpisodeId == earlyPin {
+            activeEpisodeId = TVDetailPlaybackRules.targetAfterFirstLoad(pinned: earlyPin, of: viewModel)
+        }
+        earlyPin = nil
+    }
+
+    // MARK: - Back from the background
+
+    /// The title can have been watched on another device meanwhile, so
+    /// Resume needs its new position. A page under another one waits until
+    /// it's back, and closing the player refreshes what it played.
+    private func vividDidReturn() {
+        guard !router.isPlayerOpen, viewModel.detail != nil else { return }
+        needsReturnRefresh = true
+        guard isShowing else { return }
+        returnRefresh?.cancel()
+        returnRefresh = Task { await refreshAfterReturn(readsTitle: true) }
+    }
+
+    private func refreshAfterReturn(readsTitle: Bool) async {
+        let finished = await viewModel.refreshAfterReturn(
+            contentId: contentId, playTarget: activeEpisodeId, readsTitle: readsTitle
+        )
+        guard !Task.isCancelled else { return }
+        needsReturnRefresh = false
+        guard let finished, finished == activeEpisodeId else { return }
+        applyCompletedPlayback(TVPlaybackStateRefreshEvent(
+            refreshedContentIds: [contentId], completions: [finished: .now]
+        ))
     }
 
     /// The context's season is selected and holds its episode.
@@ -810,6 +861,7 @@ extension TVItemDetailView {
 
     private func activateEpisode(_ episodeId: String) {
         activeEpisodeId = episodeId
+        earlyPin = nil
         pendingCompletion = nil
     }
 
@@ -906,6 +958,7 @@ extension TVItemDetailView {
         // Later browsing or episode focus never retargets Play.
         if activeEpisodeId == nil {
             activeEpisodeId = episodeId
+            if !hasLoadedOnce { earlyPin = episodeId }
         }
         let key = CacheKey.itemDetail(episodeId)
         let cached: ItemDetail? = ResponseCache.shared.get(key)
@@ -967,6 +1020,9 @@ extension TVItemDetailView {
         // The viewer's press: this call, unless the caller took the stamp
         // earlier because it had to wait.
         let viewerStart = pressedAt ?? VividPlaybackHold.shared.viewerStamp()
+        // What plays is read again once its last position is saved. A read
+        // before that could bring the old one back.
+        needsReturnRefresh = false
         router.navigate(
             to: TVDetailPlaybackRules.playerRoute(
                 contentId: contentId, fileId: fileId, audio: audio, subtitle: subtitle,

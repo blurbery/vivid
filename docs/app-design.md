@@ -1019,6 +1019,11 @@ If the season list or the chosen season's episodes can't be read, “Couldn’t 
 A season you pick stays picked when it fails, episodes already on screen stay when a refresh fails, and a season with nothing in it still says “No episodes available”.
 On a series page, once the episode on Play finishes, Play moves to the one after the last finished episode, including after autoplay and into the next season, rather than back to an earlier unwatched one.
 After a shuffle it moves to the one after its own episode, and choosing another episode or season yourself always wins, so the page stays on it when it reloads after playback.
+A page opened from Continue Watching stays on that episode's season in the same way.
+Coming back to a title page from a person or another title keeps the season, episode, version and audio you had picked.
+When Vivid comes back from the background, the open title page is read again in place, so Resume uses a position saved on another device.
+An episode on Play that was finished on another device meanwhile counts as finished, so Play moves on.
+The first time you choose a season on a visit, or after coming back to Vivid, its kept episodes show at once and are read again unless the server has just sent them.
 On Jellyfin, a remembered episode that the server no longer lists gives way to the season's usual next episode; if the list couldn't be read, Play stays disabled.
 Downloads retain their progress rings and main-series artwork.
 Retry states use the shared glass treatment; cancelled or stale detail requests do not flash an error while closing.

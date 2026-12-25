@@ -833,6 +833,8 @@ A series page opened again after browsing another season offers the next episode
 After playback, the series Play button skips episodes with an empty file list.
 The series page also stays on the season it was showing and reads each season that played again, so Resume starts from the new saved position.
 An unfinished episode shows the position the player closed at straight away, until the server's answer replaces it.
+When Vivid comes back from the background, the open title page is read again in place without changing its season, so Resume uses a position saved on another device.
+A page under another one reads its episodes when you go back to it.
 A read never replaces a change made on the page after it started, or a later read.
 An episode marked unwatched after it finished isn't marked watched again by the refresh.
 An unfinished rewatch moves the position and leaves the episode watched.
@@ -962,6 +964,9 @@ It ends with Request More Seasons when the account's request source still takes 
 Its season action changes that episode's season even while another season is selected; with no Play target it changes the selected season.
 Saving a favourite, watchlist or watched change reloads the page without changing its season.
 The main series Play button retains its initial resume/next episode while browsing other episodes or seasons; explicitly playing a card and playback completion can update that target.
+A page that opens from kept details checks the target once its first load ends, so an episode watched on another device isn't offered again.
+If the target is finished on another device while Vivid is in the background, Play moves on when you come back.
+Finishing a shuffled or queued episode leaves Play on its own episode while that one is still unwatched.
 Profile arrangement suppresses the large native button highlight and uses a ring around the selected avatar.
 The owner confirmed these refinements on the device.
 

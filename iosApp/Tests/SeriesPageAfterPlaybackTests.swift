@@ -259,6 +259,47 @@ final class SeriesPageAfterPlaybackTests: XCTestCase {
         XCTAssertNil(model.episodesBySeason[1], "it would show the episodes as unwatched")
     }
 
+    // MARK: Watched on another device (Apple TV)
+
+    func testTheFirstLoadMovesPlayOffAnEpisodeWatchedElsewhere() async throws {
+        let server = await makeServer()
+        await server.set("episodes:\(id):1", episodes(season: 1, count: 3))
+        await ItemDetailViewModel(requests: server.requests).loadDetail(contentId: id)
+
+        // Opened again from the cached pages, with episode 1 watched since.
+        let model = ItemDetailViewModel(requests: server.requests)
+        model.hydrateFromCache(contentId: id)
+        let pinned = try XCTUnwrap(TVDetailPlaybackRules.openingEpisode(of: model)?.contentId)
+        XCTAssertEqual(pinned, episodeID(1, 1))
+        await server.set("episodes:\(id):1", episodes(season: 1, count: 3, played: [1]))
+        await model.loadDetail(contentId: id)
+        XCTAssertEqual(TVDetailPlaybackRules.targetAfterFirstLoad(pinned: pinned, of: model), episodeID(1, 2))
+
+        // Without the opening season it stays, whichever season is browsed.
+        model.episodesBySeason[1] = nil
+        model.episodes = model.episodesBySeason[2] ?? []
+        XCTAssertEqual(TVDetailPlaybackRules.targetAfterFirstLoad(pinned: pinned, of: model), pinned)
+    }
+
+    func testComingBackToVividReadsTheOpenPageInPlace() async throws {
+        let server = await makeServer()
+        let model = await openSecondSeason(ItemDetailViewModel(requests: server.requests))
+        await server.set("episodes:\(id):2", episodes(season: 2, count: 2, position: 2_100))
+
+        var finished = await model.refreshAfterReturn(contentId: id, playTarget: episodeID(2, 1))
+        XCTAssertNil(finished)
+        XCTAssertEqual(position(of: 1, in: model), 2_100)
+        XCTAssertEqual(model.selectedSeason?.seasonNumber, 2)
+        let reads = await server.count("episodes:\(id):2")
+        XCTAssertEqual(reads, 2, "the season is read once more, not twice")
+
+        await server.set("episodes:\(id):2", episodes(season: 2, count: 2, played: [1]))
+        finished = await model.refreshAfterReturn(contentId: id, playTarget: episodeID(2, 1))
+        XCTAssertEqual(finished, episodeID(2, 1))
+        finished = await model.refreshAfterReturn(contentId: id, playTarget: episodeID(2, 1))
+        XCTAssertNil(finished, "it was watched already")
+    }
+
     // MARK: Mark Season Watched (Apple TV)
 
     func testMarkSeasonWatchedFollowsThePlayTargetNotTheBrowsedSeason() async throws {
@@ -467,6 +508,143 @@ final class SeriesPageAfterPlaybackTests: XCTestCase {
         XCTAssertFalse(MobileDetailSession.answersPress(chosenAtPress: "a", chosenNow: "a", arrived: "b"))
         XCTAssertFalse(MobileDetailSession.answersPress(chosenAtPress: "a", chosenNow: "b", arrived: "b"))
         XCTAssertFalse(MobileDetailSession.answersPress(chosenAtPress: nil, chosenNow: "b", arrived: "b"))
+    }
+
+    // MARK: Coming back to a page (iPhone and iPad)
+
+    func testAPageFromContinueWatchingStaysOnItsSeasonAfterAnUnfinishedEpisode() async throws {
+        let session = MobileDetailSession(model: ItemDetailViewModel(requests: await makeServer().requests))
+        try await openFromContinueWatching(session, episode: 2)
+
+        // Played part-way, without choosing a card or a season first.
+        play(in: session)
+        await session.reload(contentId: id)
+
+        XCTAssertEqual(session.model.selectedSeason?.seasonNumber, 2, "not the partly watched season 1")
+        XCTAssertEqual(session.playbackEpisode(isSeries: true)?.contentId, episodeID(2, 2))
+    }
+
+    func testComingBackFromAnotherPageKeepsTheChosenEpisode() async throws {
+        let server = await makeServer()
+        await server.set("seasons:\(id)", seasons([1, 2, 5]))
+        await server.set("episodes:\(id):5", episodes(season: 5, count: 3))
+        let session = MobileDetailSession(model: ItemDetailViewModel(requests: server.requests))
+        try await openFromContinueWatching(session, episode: 2)
+        let fifth = try XCTUnwrap(session.model.seasons.first { $0.seasonNumber == 5 })
+        await session.model.selectSeason(fifth)
+        session.chooseEpisode(episodeID(5, 3), seasonNumber: 5)
+
+        try await openFromContinueWatching(session, episode: 2)
+        XCTAssertEqual(session.model.selectedSeason?.seasonNumber, 5)
+        XCTAssertEqual(session.playbackEpisode(isSeries: true)?.contentId, episodeID(5, 3))
+    }
+
+    func testComingBackFromAnotherPageKeepsTheVersionAndAudio() async throws {
+        let versions = #"[{"fileId":1,"audioTracks":[{"language":"en"}]},"#
+            + #"{"fileId":2,"audioTracks":[{"language":"en"},{"language":"fr"}]}]"#
+        let server = DetailTestServer()
+        await server.set("detail:\(id)", #"{"contentId":"\#(id)","type":"movie","title":"Film","versions":\#(versions)}"#)
+        let session = MobileDetailSession(model: ItemDetailViewModel(requests: server.requests))
+        let scroll = PhoneDetailScrollState()
+        await session.load(contentId: id, resumeContext: nil, scrollState: scroll)
+        let film = try XCTUnwrap(session.model.detail)
+        session.chooseMovieVersion(2, detail: film)
+        session.chooseMovieAudio(1, detail: film)
+
+        await session.load(contentId: id, resumeContext: nil, scrollState: scroll)
+        let pick = session.movieSelection(try XCTUnwrap(session.model.detail))
+        XCTAssertEqual(pick.fileID, 2)
+        XCTAssertEqual(pick.audio, 1)
+    }
+
+    /// The task behind the selectors runs again when the page is back.
+    func testTheNextEpisodesPicksStayUntilPlayIsOnAnother() async throws {
+        let session = await openSession(await makeServer())
+        func refresh() async {
+            // Cancelled, so nothing is asked for.
+            let task = Task { await session.refreshNextUp(isSeries: true) }
+            task.cancel()
+            await task.value
+        }
+        func show(_ episode: Int) throws {
+            session.nextUpDetail = try JSONDecoder().decode(WatchDetail.self, from: Data(#"""
+            {"contentId":"\#(episodeID(2, episode))","type":"episode","title":"Pilot","versions":[{"fileId":1},{"fileId":2}]}
+            """#.utf8))
+        }
+        session.chooseEpisode(episodeID(2, 1), seasonNumber: 2)
+        try show(1)
+        session.nextUpVersionId = 2
+        await refresh()
+        XCTAssertEqual(session.nextUpVersionId, 2)
+
+        try show(1)
+        session.chooseEpisode(episodeID(2, 2), seasonNumber: 2)
+        await refresh()
+        XCTAssertNil(session.nextUpVersionId)
+    }
+
+    func testComingBackToVividShowsWhatWasWatchedElsewhere() async throws {
+        let server = await makeServer(secondSeasonCount: 4)
+        let session = MobileDetailSession(model: ItemDetailViewModel(requests: server.requests))
+        try await openFromContinueWatching(session, episode: 1)
+
+        await server.set("episodes:\(id):2", episodes(season: 2, count: 4, position: 2_100))
+        await session.refreshAfterReturn(contentId: id)
+        XCTAssertEqual(session.playbackEpisode(isSeries: true)?.userData?.positionSeconds, 2_100)
+        let reads = await server.count("episodes:\(id):2")
+        XCTAssertEqual(reads, 2)
+
+        // Episodes 1 and 2 finished on another device.
+        await server.set("episodes:\(id):2", episodes(season: 2, count: 4, played: [1, 2]))
+        await session.refreshAfterReturn(contentId: id)
+        XCTAssertEqual(session.playbackEpisode(isSeries: true)?.contentId, episodeID(2, 3))
+
+        // A watched episode the viewer picks to see again stays.
+        session.chooseEpisode(episodeID(2, 1), seasonNumber: 2)
+        await session.refreshAfterReturn(contentId: id)
+        XCTAssertEqual(session.playbackEpisode(isSeries: true)?.contentId, episodeID(2, 1))
+    }
+
+    func testASeasonKeptFromAnEarlierVisitIsReadOnceChosen() async throws {
+        let server = await makeServer()
+        let model = await openSecondSeason(ItemDetailViewModel(requests: server.requests))
+        let old = try JSONDecoder().decode(EpisodesResponse.self, from: Data(episodes(season: 1, count: 2).utf8))
+        ResponseCache.shared.set(old, for: CacheKey.itemEpisodes(seriesId: id, seasonNumber: 1))
+        model.prefetchSeasonsAfterPlaybackSelectors()
+        XCTAssertEqual(model.episodesBySeason[1]?.count, 2)
+        await server.set("episodes:\(id):1", episodes(season: 1, count: 2, played: [1, 2]))
+        let first = try XCTUnwrap(model.seasons.first { $0.seasonNumber == 1 })
+        let second = try XCTUnwrap(model.seasons.first { $0.seasonNumber == 2 })
+
+        await model.selectSeason(first)
+        XCTAssertEqual(model.episodes.map { $0.userData?.played }, [true, true])
+        await model.selectSeason(second)
+        await model.selectSeason(first)
+        let reads = await server.count("episodes:\(id):1")
+        XCTAssertEqual(reads, 1, "once a visit")
+    }
+
+    func testAnEpisodePageReadAgainKeepsTheBrowsedSeason() async throws {
+        let server = await makeServer()
+        let episode = episodeID(1, 1)
+        await server.set("detail:\(episode)", #"{"contentId":"\#(episode)","type":"episode","title":"Pilot","#
+            + #""seriesId":"\#(id)","seasonNumber":1,"episodeNumber":1}"#)
+        let model = ItemDetailViewModel(requests: server.requests)
+        await model.loadDetail(contentId: episode)
+        XCTAssertEqual(model.selectedSeason?.seasonNumber, 1)
+        await model.selectSeason(try XCTUnwrap(model.seasons.first { $0.seasonNumber == 2 }))
+
+        await model.loadDetail(contentId: episode)
+        XCTAssertEqual(model.selectedSeason?.seasonNumber, 2)
+        XCTAssertEqual(model.episodes.map(\.seasonNumber), [2, 2])
+    }
+
+    private func openFromContinueWatching(_ session: MobileDetailSession, episode: Int) async throws {
+        let card = try JSONDecoder().decode(SectionItem.self, from: Data(#"""
+        {"contentId":"\#(episodeID(2, episode))","type":"episode","title":"Pilot","seriesId":"\#(id)","seasonNumber":2,"episodeNumber":\#(episode)}
+        """#.utf8))
+        await session.load(contentId: id, resumeContext: AppRouter.ItemDetailResumeContext(continueWatching: card),
+                           scrollState: PhoneDetailScrollState())
     }
 
     private func openSession(_ server: DetailTestServer) async -> MobileDetailSession {

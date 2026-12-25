@@ -17,6 +17,12 @@ struct ForegroundRefresh {
     }
 }
 
+extension Notification.Name {
+    /// Vivid is back from the background with the same profile, so a title
+    /// page left open can be behind what was watched elsewhere.
+    static let titlePagesShouldRefresh = Notification.Name("titlePagesShouldRefresh")
+}
+
 /// Work tied to the signed-in session: what runs on sign-in, on a server or
 /// profile change and on each foreground and background.
 extension AppRootModel {
@@ -213,6 +219,7 @@ extension AppRootModel {
         Task { await ImageSizeCapability.shared.refresh() }
         Task { await RequestsFeatureStore.shared.refresh() }
         Task { await UICustomizationPreferences.shared.refresh() }
+        NotificationCenter.default.post(name: .titlePagesShouldRefresh, object: nil)
         #if os(tvOS)
         NotificationCenter.default.post(name: .homeSectionsShouldRefresh, object: nil)
         #else

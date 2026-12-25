@@ -262,6 +262,10 @@ class ItemDetailViewModel {
     @ObservationIgnored var watchDetailFollowUp: Task<Void, Never>?
     #if os(iOS)
     @ObservationIgnored var seasonWarming: Task<Void, Never>?
+    /// The seasons the server has sent since the page opened or Vivid last
+    /// came back from the background. Any other page kept here came from the
+    /// response cache or can be behind, so choosing its season asks again.
+    @ObservationIgnored var currentSeasonPages: Set<Int> = []
     #endif
     #if os(tvOS)
     @ObservationIgnored var episodeFavoriteEdits: [String: Int] = [:]
@@ -594,7 +598,14 @@ class ItemDetailViewModel {
             seriesIdInUse = seriesId
             async let episodePage: Void = loadEpisodes(seriesId: seriesId, seasonNumber: number, fallbackSeasonNumber: nil, pooled: pooled)
             await loadSeasonList(seriesId: seriesId, autoSelect: false, pooled: pooled)
+            #if os(iOS)
+            // The cards stay on a season the viewer is browsing, so its chip
+            // does too.
+            let browsed = selectedSeason?.seasonNumber
+            selectedSeason = seasons.first { $0.seasonNumber == browsed } ?? seasons.first { $0.seasonNumber == number }
+            #else
             selectedSeason = seasons.first { $0.seasonNumber == number }
+            #endif
             await loadParentSeriesArtwork(seriesId: seriesId, pooled: pooled)
             await episodePage
         default:

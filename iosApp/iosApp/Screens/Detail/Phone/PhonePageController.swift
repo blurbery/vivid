@@ -18,6 +18,10 @@ struct MobileDetailPage: View {
     @State private var session = MobileDetailSession()
     @State private var scrollState = PhoneDetailScrollState()
     @State private var reveals = EpisodeReveals()
+    /// False while another page covers this one, which loads again when it's
+    /// back.
+    @State private var isShowing = false
+    @State private var returnRefresh: Task<Void, Never>?
     @Environment(AppRouter.self) private var router
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
@@ -100,9 +104,28 @@ struct MobileDetailPage: View {
                     Text("You're offline. Connect to a network to stream, or play a downloaded title.")
                 }
             }
+            .onReceive(NotificationCenter.default.publisher(for: .titlePagesShouldRefresh)) { _ in
+                refreshAfterReturn()
+            }
+            .onAppear { isShowing = true }
             .onDisappear {
+                isShowing = false
+                returnRefresh?.cancel()
                 model.stopEpisodePagePrefetch()
             }
+    }
+
+    /// The title can have been watched on another device while Vivid was in
+    /// the background, so Resume needs its new position.
+    private func refreshAfterReturn() {
+        session.model.currentSeasonPages.removeAll()
+        guard isShowing else { return }
+        guard router.presentedPlayer == nil else {
+            session.refreshesWhenPlayerCloses = true
+            return
+        }
+        returnRefresh?.cancel()
+        returnRefresh = Task { await session.refreshAfterReturn(contentId: contentId) }
     }
 
     @ViewBuilder

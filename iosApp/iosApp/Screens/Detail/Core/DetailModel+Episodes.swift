@@ -41,7 +41,8 @@ extension ItemDetailViewModel {
     // MARK: - Selecting a season
 
     /// Selects a season and shows its episodes: the kept page at once when
-    /// there is one (unless forced), otherwise from a request.
+    /// there is one (unless forced), otherwise from a request. iPhone and
+    /// iPad then read a kept page the server hasn't sent lately in place.
     func selectSeason(_ season: Season, forceRefresh: Bool = false, coalescesMetadataRequest: Bool = true) async {
         #if os(iOS)
         // A tap on a chip or page replaces the Continue Watching intent.
@@ -67,8 +68,10 @@ extension ItemDetailViewModel {
             isEpisodePageConfirmed = false
             #if os(tvOS)
             scheduleEpisodeFavoriteRefresh(page: page, isFresh: false, turn: episodeTurn)
-            #endif
             return
+            #elseif os(iOS)
+            if currentSeasonPages.contains(season.seasonNumber) { return }
+            #endif
         }
         await loadEpisodes(seriesId: seriesId, seasonNumber: season.seasonNumber,
                            fallbackSeasonNumber: fallbackSeasonNumber, pooled: coalescesMetadataRequest)
@@ -166,6 +169,9 @@ extension ItemDetailViewModel {
         let kept = episodesBySeason[seasonNumber]
         if let landed = pageReadStarts[seasonNumber], landed > startedAt, let kept { return kept }
         pageReadStarts[seasonNumber] = startedAt
+        #if os(iOS)
+        currentSeasonPages.insert(seasonNumber)
+        #endif
         var response = answer
         // A change still being sent shows here but isn't cached: the server
         // can refuse it.
@@ -401,6 +407,30 @@ extension ItemDetailViewModel {
         }
         return refreshed
     }
+
+    /// Reads an open page again after Vivid comes back from the background,
+    /// in place: the season on screen stays. The season `playTarget` is in
+    /// comes first, so Resume has its new position as soon as possible.
+    /// Returns the target when it was finished elsewhere meanwhile.
+    /// `readsTitle` is false when the title has just been loaded.
+    func refreshAfterReturn(contentId: String, playTarget: String?, readsTitle: Bool = true) async -> String? {
+        func target() -> EpisodeListItem? {
+            episodesBySeason.values.lazy.joined().first { $0.contentId == playTarget }
+        }
+        let before = target()
+        let writeTurn = watchedWriteTurn
+        var numbers: Set<Int> = []
+        if detail?.type == "series" {
+            if let before { numbers.insert(before.seasonNumber) }
+            if !readsTitle, let selectedSeason { numbers.insert(selectedSeason.seasonNumber) }
+        }
+        let fresh = await refreshPlayedSeasons(seriesId: contentId, seasonNumbers: numbers)
+        guard !Task.isCancelled else { return nil }
+        if readsTitle { await reloadKeepingSeason(contentId: contentId, freshSeasons: fresh) }
+        guard !Task.isCancelled, watchedWriteTurn == writeTurn, let before, before.userData?.played != true,
+              target()?.userData?.played == true else { return nil }
+        return playTarget
+    }
     #endif
 
     // MARK: - After the last finished episode (iPhone and iPad)
@@ -635,6 +665,7 @@ extension ItemDetailViewModel {
                     ResponseCache.shared.set(response, for: CacheKey.itemEpisodes(seriesId: seriesId, seasonNumber: number))
                     if self.episodesBySeason[number] == nil {
                         self.episodesBySeason[number] = ItemDetailViewModel.sortedEpisodes(response.episodes)
+                        self.currentSeasonPages.insert(number)
                     }
                 }
             }
