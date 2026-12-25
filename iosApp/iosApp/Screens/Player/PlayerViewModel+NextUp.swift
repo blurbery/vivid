@@ -593,6 +593,12 @@ extension PlayerViewModel {
         showNextUpScreen = true
         nextUpScreenVideoEnded = videoEnded
         setControlsVisible(false, cause: .nextUp)
+        #if os(iOS)
+        // Next Up takes the controls away with any popover that pinned them,
+        // so nothing is left to end the pin.
+        touchControlsPinned = false
+        touchControlPressed = false
+        #endif
         activeNotice = nil
         isHUDPresented = false
         if !wasShowingBeforeEnd && !videoEnded {
