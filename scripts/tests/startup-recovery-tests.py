@@ -121,10 +121,12 @@ __LAUNCH_STOP__
 // launch check uses none of it, so nothing here does anything.
 struct ForegroundRefresh {}
 struct ViewerStartStamp {}
+struct AvailabilityTarget {}
 @MainActor final class PlayerSettings { static let shared=PlayerSettings() }
 @MainActor final class AvailabilityNotifications {
  static let shared=AvailabilityNotifications()
  func resolve(_ url: URL) async -> String? { nil }
+ func resolve(_ url: URL) async -> AvailabilityTarget? { nil }
 }
 @MainActor final class ProfileLaunchPreferences {
  static let shared=ProfileLaunchPreferences()
