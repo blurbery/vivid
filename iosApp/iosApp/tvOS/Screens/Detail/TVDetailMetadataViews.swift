@@ -29,8 +29,8 @@ struct TVDetailTextBadge: View {
 }
 
 /// The compact pages' heading: the kind of title, its facts and genres,
-/// then the content rating and, on a Silo movie or series page whose
-/// profile asked for it, the advisory age when the line has room.
+/// then the content rating and, on a movie or series page Silo has one
+/// for, the advisory age when the line has room.
 struct TVDetailCompactHeading: View {
     let tokens: [String]
     let genres: [String]

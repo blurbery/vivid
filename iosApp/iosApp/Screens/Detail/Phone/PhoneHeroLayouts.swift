@@ -14,7 +14,7 @@ struct MobileHeroContent {
     var eyebrow: String? = nil
     var sourceTokens: [String] = []
     var ageRating: String? = nil
-    /// Silo's advisory age, shown as plain text after the age rating.
+    /// Silo's advisory age, a symbol and the age after the age rating.
     var advisory: SiloAdvisoryAge.Label? = nil
     var overview: String? = nil
     var credit: String? = nil
