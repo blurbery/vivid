@@ -370,14 +370,48 @@ final class RemoteSubtitlesTests: XCTestCase {
     /// Several changes in one go publish once, where they settle.
     func testChangesTogetherPublishOnce() async throws {
         let model = try player([(english, "eng"), (french, "fre")])
+        // The fixture opens no media, so nothing has bound Now Playing yet.
+        model.title = "Pilot"
+        model.nowPlaying.attach(session: nil, useSharedFallback: true, handlers: handlers(model.remoteSubtitleHandlers))
+        var publishes = 0
+        model.nowPlaying.nativeMetadataHandler = { _, _ in publishes += 1 }
         let pending = try XCTUnwrap(model.remoteSubtitleSync)
         model.selectSubtitle(try XCTUnwrap(model.subtitleTracks.first { $0.trackId == french }))
         model.disableSubtitles()
         model.selectSubtitle(try XCTUnwrap(model.subtitleTracks.first { $0.trackId == english }))
         XCTAssertEqual(model.remoteSubtitleSync, pending)
+        XCTAssertEqual(publishes, 0)
         await pending.value
-        XCTAssertEqual(model.remoteSubtitleList?.currentIdentifier, try identifier(of: english, in: model))
+        XCTAssertEqual(publishes, 1)
+        let chosen = try identifier(of: english, in: model)
+        XCTAssertEqual(model.remoteSubtitleList?.currentIdentifier, chosen)
+        XCTAssertEqual(publishedCurrent?.map(\.identifier), [chosen])
+        XCTAssertEqual(publishedGroups?.first?.languageOptions.count, 2)
+        XCTAssertTrue(enableCommand.isEnabled)
         XCTAssertFalse(model.syncRemoteSubtitles())
+    }
+
+    /// Picking the track a replay is showing leaves the selection as it was,
+    /// but it's the viewer's from then on, so On brings it back after Off.
+    func testPickingAReplaysTrackMakesItTheOneOnBringsBack() async throws {
+        let model = try player([(english, "eng"), (french, "fre")])
+        let shown = try XCTUnwrap(model.subtitleTracks.first { $0.trackId == english })
+        model.selectSubtitle(try XCTUnwrap(model.subtitleTracks.first { $0.trackId == french }))
+        model.syncRemoteSubtitles()
+        model.disableSubtitles()
+        model.selectedSubtitleId = english
+        model.applySubtitleTrackSelection(english, reason: "replay_subtitles")
+        model.replaySubtitleSession = ReplaySubtitles.Session(trackID: english, restoreTrackID: nil, endTime: 2_000)
+        while let pending = model.remoteSubtitleSync { await pending.value }
+        XCTAssertEqual(model.subtitleToTurnOn()?.trackId, french)
+
+        model.selectSubtitle(shown)
+        let pending = try XCTUnwrap(model.remoteSubtitleSync, "the pick is an update of its own")
+        await pending.value
+        // Off in the player's own menu.
+        model.disableSubtitles()
+        XCTAssertEqual(model.turnOnSubtitlesFromRemote(nil), .success)
+        XCTAssertEqual(model.selectedSubtitleId, english)
     }
     #endif
 }
