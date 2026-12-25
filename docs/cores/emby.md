@@ -206,6 +206,7 @@ Emby media lists explicitly request `ProductionYear` for Home, Search, library p
 Poster cards display the returned year when **Title & Year** is selected, and series cards in poster grids show a span built from `Status` and `EndDate` instead ("2021 - Present", "2005 - 2017"); **Title Only** and **Artwork Only** retain their existing behaviour.
 The year arrives in the existing list response, without additional per-poster metadata requests.
 Favourites lists movies, series, seasons and episodes, because the heart is offered on all four; the types stay named so favourite people and collections don't appear there.
+A favourite episode shows its series' poster and title with the "S1 E2 · Title" line, as in a playlist.
 Items without a server-provided year have no year caption.
 
 ## Playback and settings

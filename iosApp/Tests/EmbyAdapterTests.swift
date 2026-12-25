@@ -497,6 +497,21 @@ final class EmbyAdapterTests: XCTestCase {
         }
     }
 
+    func testAFavouriteEpisodeReadsAsItDoesInAPlaylist() async throws {
+        let adapter = stubbedAdapter { _ in
+            (200, ["Items": [["Id": "1", "Name": "Pilot", "Type": "Episode", "SeriesId": "7", "SeriesName": "Northern Line",
+                              "ParentIndexNumber": 1, "IndexNumber": 2],
+                             ["Id": "2", "Name": "Heat", "Type": "Movie", "ProductionYear": 1995]], "TotalRecordCount": 2])
+        }
+        let typed = try await adapter.typedAnswer(method: "GET", path: "/api/v1/favorites", query: [:], expecting: CatalogResponse.self)
+        XCTAssertNil(typed, "the JSON route adds the series")
+        let raw = try await adapter.route(method: "GET", path: "/api/v1/favorites", query: [:], body: nil)
+        let items = try EmbyAdapter.decode(raw, as: CatalogResponse.self).items
+        XCTAssertEqual(items.map(\.posterTitle), ["Northern Line", "Heat"])
+        XCTAssertEqual(items.map(\.posterCaption), ["S1 E2 \u{00B7} Pilot", "1995"])
+        XCTAssertTrue(items[0].posterUrl?.contains("/Items/7/Images/Primary") == true)
+    }
+
     func testSearchAllScopeIncludesMoviesAndSeries() async throws {
         let types = LoadedRows()
         let adapter = stubbedAdapter { request in

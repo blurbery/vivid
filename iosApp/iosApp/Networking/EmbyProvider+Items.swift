@@ -497,7 +497,10 @@ struct EmbyAdapter {
 
     /// A page of items as a catalogue response. Without a `path` it searches
     /// the user's whole library.
-    func items(_ path: String? = nil, query: [String: String] = [:]) async throws -> [String: Any] {
+    /// `showsSeriesPosters` gives an episode its series' poster in place of
+    /// its own still, for a poster grid.
+    func items(_ path: String? = nil, query: [String: String] = [:],
+               showsSeriesPosters: Bool = false) async throws -> [String: Any] {
         var defaults = ["UserId": userID, "Fields": Self.fields, "EnableUserData": "true"]
         if path == nil { defaults["Recursive"] = "true" }
         let merged = defaults.merging(query) { _, new in new }
@@ -505,7 +508,13 @@ struct EmbyAdapter {
         guard let raw = try data.isEmpty ? [:] : JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw EmbyError.invalidResponse
         }
-        let converted = try convert(raw["Items"] as? [[String: Any]] ?? [])
+        let rows = raw["Items"] as? [[String: Any]] ?? []
+        var converted = try convert(rows)
+        if showsSeriesPosters {
+            for (index, row) in rows.enumerated() {
+                if let poster = seriesPoster(row) { converted[index]["posterUrl"] = poster }
+            }
+        }
         let total = raw["TotalRecordCount"] as? Int ?? converted.count
         let start = Int(merged["StartIndex"] ?? "0") ?? 0
         return ["items": converted, "total": total, "totalExact": true, "hasMore": start + converted.count < total]

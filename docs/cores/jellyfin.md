@@ -265,6 +265,7 @@ Older per-person defaults keys move into it on first use.
 Vivid keeps each library’s ID and collection type for five minutes, separately for each server, Jellyfin user and login.
 Watched state, favourites and pagination remain in browse responses.
 Favourites lists movies, series, seasons and episodes, because the heart is offered on all four; the types stay named so favourite people and collections don't appear there.
+A favourite episode shows its series' poster and title with the "S1 E2 · Title" line, as in a playlist.
 A bounded check of two 60-title movie pages reduced response size by about 91% and measured 3.4–4.4 seconds instead of about 7 seconds; these are individual server/network observations, not an on-device performance guarantee.
 
 Jellyfin libraries omit Resolution from Sort and open a saved resolution sort in title order, A to Z.

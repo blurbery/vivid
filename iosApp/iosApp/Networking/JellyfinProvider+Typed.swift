@@ -46,6 +46,8 @@ extension JellyfinAdapter: MediaServerClient {
                 input = query.merging(["source": route.parts[2]]) { _, new in new }
             default: return nil
             }
+            // Its episodes' series lines come from the JSON route.
+            guard input["source"] != "favorites" else { return nil }
             guard let itemQuery = try await catalogQuery(input) else {
                 return .typed(CatalogResponse(total: 0, totalExact: nil, hasMore: false, items: [], source: nil, title: nil, snapshot: nil))
             }

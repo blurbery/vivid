@@ -277,17 +277,20 @@ private struct SavedTitlesGrid: View {
         ) {
             ForEach(items) { item in
                 MediaCard(
-                    title: item.title,
+                    // A favourite episode shows its series and episode line.
+                    title: item.posterTitle,
                     posterUrl: item.posterUrl ?? "",
                     thumbhash: item.posterThumbhash,
                     year: item.year,
                     yearCaption: item.posterYearCaption,
+                    subtitle: EpisodeCardCaption.statusCardLine(for: item),
                     userState: item.userState,
                     overlayData: OverlayData.from(item),
                     usesHomeCaption: true,
                     action: { router.navigate(to: .itemDetail(contentId: item.contentId)) },
                     contentId: item.contentId,
                     cardWidthOverride: cardWidth,
+                    episodeAccessibilityLabel: EpisodeCardCaption.accessibilityLabel(for: item),
                     onUserStateChanged: { onRemovedState(item.contentId, $0) }
                 )
                 .frame(maxWidth: .infinity)

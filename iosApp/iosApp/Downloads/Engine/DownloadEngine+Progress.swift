@@ -222,7 +222,6 @@ extension DownloadManager {
         var finishedSince = Set<String>()
         // The server has the newer place, so the queued one counts as sent.
         var overtaken = Set<String>()
-        var keptPlaces = false
         for (index, event) in batch.enumerated() {
             guard let place = newer[event.mediaItemId] else { continue }
             guard completed.contains(event.mediaItemId), !place.completed else {
@@ -238,10 +237,11 @@ extension DownloadManager {
             if let queued = queue.firstIndex(where: { $0.id == event.id }) {
                 queue[queued] = batch[index]
                 saveQueue(queue)
-                keptPlaces = true
             }
         }
-        if keptPlaces {
+        // One from an earlier flush counts too: that flush may have stopped
+        // here because it couldn't be saved.
+        if batch.contains(where: { $0.earlierFinish != nil && completed.contains($0.mediaItemId) }) {
             do { try await confirmSaved() } catch { return }
             guard isCurrent() else { return }
         }

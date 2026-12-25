@@ -295,7 +295,9 @@ extension JellyfinAdapter {
 
     func catalog(_ input: [String: String]) async throws -> [String: Any] {
         guard let query = try await catalogQuery(input) else { return ["items": [], "total": 0, "hasMore": false] }
-        return try await items(query: query)
+        let page = try await items(query: query)
+        // Its episodes read as they do in a playlist.
+        return input["source"] == "favorites" ? EpisodeContext.adding(to: page) : page
     }
 
     /// The item query for a catalogue request, for ``items(_:query:)``, or

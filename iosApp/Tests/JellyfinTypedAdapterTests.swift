@@ -551,6 +551,17 @@ final class JellyfinTypedAdapterTests: XCTestCase {
         XCTAssertEqual(movies?["IncludeItemTypes"], "Movie")
     }
 
+    func testAFavouriteEpisodeReadsAsItDoesInAPlaylist() async throws {
+        let id = "dddddddddddddddddddddddddddddddd"
+        let adapter = adapter { _ in
+            (200, Self.page([#"{"Id":"\#(id)","Name":"Pilot","Type":"Episode","SeriesName":"Northern Line","ParentIndexNumber":1,"IndexNumber":2}"#], total: 1))
+        }
+        let raw = try await adapter.route(method: "GET", path: "/api/v1/favorites", query: [:], body: nil)
+        let item = try JellyfinAdapter.decode(raw, as: CatalogResponse.self).items.first
+        XCTAssertEqual(item?.posterTitle, "Northern Line")
+        XCTAssertEqual(item?.posterCaption, "S1 E2 \u{00B7} Pilot")
+    }
+
     // MARK: - Versions on Jellyfin 12
 
     private static let primary = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"

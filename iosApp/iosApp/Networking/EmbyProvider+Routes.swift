@@ -304,7 +304,9 @@ extension EmbyAdapter {
         case .emptyWatchlist:
             return ["items": [], "total": 0, "hasMore": false]
         case .items(let query):
-            return try await items(query: query)
+            guard input["source"] == "favorites" else { return try await items(query: query) }
+            // Its episodes read as they do in a playlist.
+            return EpisodeContext.adding(to: try await items(query: query, showsSeriesPosters: true))
         }
     }
 

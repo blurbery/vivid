@@ -228,6 +228,8 @@ final class OfflineStopReportSyncTests: XCTestCase {
         finish()
         let unsaved = await flush(&state, places: { [self.place(4_800, at: later)] }, saveFails: true)
         XCTAssertEqual(unsaved.calls, [])
+        let stillUnsaved = await flush(&state, places: { [self.place(4_800, at: later)] }, saveFails: true)
+        XCTAssertEqual(stillUnsaved.calls, [], "nor on the next sync")
         let saved = await flush(&state, places: { [self.place(4_800, at: later)] })
         XCTAssertEqual(saved.calls, ["watch", "stop"])
         XCTAssertEqual(saved.stops, [4_800])
