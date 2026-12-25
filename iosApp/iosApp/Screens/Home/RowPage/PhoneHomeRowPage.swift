@@ -183,15 +183,10 @@ struct PhoneHomeRowPage: View {
 
     private func removeFromContinueWatching(_ item: SectionItem) {
         guard item.dismissalStamp != nil || item.dismissalSeriesID != nil else { return }
+        let scope = VividCacheScope.current
         Task {
-            let dismissed = await update(item) {
-                if let stamp = item.dismissalStamp {
-                    try await VividAPI.shared.dismissContinueWatchingItem(contentId: item.contentId, progressUpdatedAt: stamp)
-                } else if let series = item.dismissalSeriesID {
-                    try await VividAPI.shared.dismissNextUpItem(contentId: item.contentId, seriesId: series)
-                }
-            }
-            if dismissed { model.removeDismissedShow(item) }
+            let dismissed = await update(item) { try await item.dismissFromContinueWatching(chosenIn: scope) }
+            if dismissed { model.removeDismissed(item) }
         }
     }
 
@@ -199,13 +194,15 @@ struct PhoneHomeRowPage: View {
     private func update(_ item: SectionItem, send: () async throws -> Void) async -> Bool {
         guard updating.insert(item.contentId).inserted else { return false }
         defer { updating.remove(item.contentId) }
+        let scope = VividCacheScope.current
         let refreshHome = StartupContentPrefetcher.homeRefreshAfterPlaybackWrite()
         do {
             try await send()
             refreshHome()
             return true
         } catch {
-            actionError = ErrorState(error)
+            // Not about anything the profile switched to has done.
+            if scope == VividCacheScope.current { actionError = ErrorState(error) }
             return false
         }
     }

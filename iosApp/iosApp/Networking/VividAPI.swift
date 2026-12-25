@@ -135,19 +135,25 @@ actor VividAPI {
         try await http.get("/api/v1/home/next_up_mode")
     }
 
-    func dismissContinueWatchingItem(contentId: String, progressUpdatedAt: String) async throws {
+    /// Both removals are sent only while `expectedAuth`, the sign-in the card
+    /// was chosen under, is still the active one, and never without it.
+    func dismissContinueWatchingItem(contentId: String, progressUpdatedAt: String,
+                                     expectedAuth: CapturedOrdinaryRequestAuth?) async throws {
+        guard let expectedAuth else { throw HTTPError.requestIdentityChanged }
         try await http.putVoid(
             "/api/v1/home/dismissals/continue_watching/\(contentId)",
-            body: HomeDismissalBody(progressUpdatedAt: progressUpdatedAt)
+            body: HomeDismissalBody(progressUpdatedAt: progressUpdatedAt), expectedAuth: expectedAuth
         )
     }
 
     /// Next Up episodes have no progress row, so the server keys their
     /// dismissal on the series.
-    func dismissNextUpItem(contentId: String, seriesId: String) async throws {
+    func dismissNextUpItem(contentId: String, seriesId: String,
+                           expectedAuth: CapturedOrdinaryRequestAuth?) async throws {
+        guard let expectedAuth else { throw HTTPError.requestIdentityChanged }
         try await http.putVoid(
             "/api/v1/home/dismissals/next_up/\(contentId)",
-            body: NextUpDismissalBody(seriesId: seriesId)
+            body: NextUpDismissalBody(seriesId: seriesId), expectedAuth: expectedAuth
         )
     }
 

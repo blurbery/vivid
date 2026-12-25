@@ -80,7 +80,7 @@ final class ContinueWatchingRemovalTests: XCTestCase {
         )
         var scope = "first"
         let model = HomeViewModel(
-            dismissContinueWatching: { _, _ in scope = "second" },
+            dismissContinueWatching: { _, _, _ in scope = "second" },
             fetchHomeSections: { throw CancellationError() },
             currentScope: { scope }
         )
@@ -89,6 +89,62 @@ final class ContinueWatchingRemovalTests: XCTestCase {
         XCTAssertEqual(scope, "second")
         XCTAssertEqual(model.sections, [row])
         XCTAssertNil(model.actionError)
+    }
+
+    /// Tapped in one profile, then switched before the request went out.
+    @MainActor
+    func testASwitchBeforeTheRequestSendsNothing() async throws {
+        let item = try makeItem("1", type: "movie", position: 600, stamp: "2026-12-01T10:00:00Z")
+        var scope = "first"
+        var sent = 0
+        let model = HomeViewModel(
+            dismissContinueWatching: { _, _, _ in sent += 1 },
+            fetchHomeSections: { throw CancellationError() },
+            currentScope: { scope },
+            captureAuth: {
+                scope = "second"
+                return nil
+            }
+        )
+        await model.dismissContinueWatchingItem(item)
+        scope = "second"
+        await model.dismissContinueWatchingItem(item, chosenIn: "first")
+        XCTAssertEqual(sent, 0)
+        XCTAssertNil(model.actionError)
+    }
+
+    /// The first page keeps the row's own cards when the server's answer is
+    /// empty, which would keep a film removed before it came.
+    @MainActor
+    func testARemovedFilmStaysOffAPageWhoseFirstReplyIsEmpty() async throws {
+        let film = try makeItem("1", type: "movie", position: 600, stamp: "now")
+        let request = HomeRowPageRequest(sectionId: "a", sectionType: "continue_watching", title: "A", seedItems: [film])
+        weak var page: HomeRowPageModel?
+        let model = HomeRowPageModel(request: request, isCurrent: { true }) { _, _ in
+            page?.removeDismissed(film)
+            return .init(items: [], hasMore: false, snapshot: nil)
+        }
+        page = model
+        await model.load()
+        XCTAssertEqual(model.items, [])
+        XCTAssertNil(model.error)
+    }
+
+    @MainActor
+    func testRemovingAFilmKeepsPagingFromTheSamePlace() async throws {
+        let films = try ["1", "2", "3"].map { try makeItem($0, type: "movie", position: 600, stamp: "now") }
+        let request = HomeRowPageRequest(sectionId: "a", sectionType: "continue_watching", title: "A", seedItems: [])
+        var starts: [Int] = []
+        let model = HomeRowPageModel(request: request, isCurrent: { true }) { start, _ in
+            starts.append(start)
+            return start == 0 ? .init(items: Array(films[..<2]), hasMore: true, snapshot: nil)
+                : .init(items: [films[2]], hasMore: false, snapshot: nil)
+        }
+        await model.load()
+        model.removeDismissed(films[0])
+        await model.loadMore()
+        XCTAssertEqual(model.items.map(\.contentId), ["2", "3"])
+        XCTAssertEqual(starts, [0, 2])
     }
 }
 

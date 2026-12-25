@@ -173,7 +173,10 @@ struct TVHomeRowPage: View {
                         selectedID = item.id
                         SectionRow.play(item, in: section, router: router)
                     },
-                    remove: section.isContinueWatchingSection ? { Task { await update(item, played: nil) } } : nil,
+                    remove: section.isContinueWatchingSection ? {
+                        let scope = VividCacheScope.current
+                        Task { await update(item, played: nil, chosenIn: scope) }
+                    } : nil,
                     watched: { played in await update(item, played: played) }
                 )
                 .prefersDefaultFocus(item.id == items.first?.id, in: scope)
@@ -221,29 +224,29 @@ struct TVHomeRowPage: View {
 
     /// A nil watched state dismisses a Continue Watching card. Only hide a
     /// title after the server confirms the change, keeping paging offsets intact.
-    private func update(_ item: SectionItem, played: Bool?) async -> Bool {
+    private func update(_ item: SectionItem, played: Bool?, chosenIn chosenScope: String? = nil) async -> Bool {
         guard updating.insert(item.id).inserted else { return false }
         defer { updating.remove(item.id) }
+        let scope = chosenScope ?? VividCacheScope.current
         let refreshHome = StartupContentPrefetcher.homeRefreshAfterPlaybackWrite()
         do {
             if let played {
                 try await VividAPI.shared.setWatched(contentId: item.id, played: played)
-            } else if let stamp = item.dismissalStamp {
-                try await VividAPI.shared.dismissContinueWatchingItem(contentId: item.id, progressUpdatedAt: stamp)
-            } else if let seriesID = item.dismissalSeriesID, !seriesID.isEmpty {
-                try await VividAPI.shared.dismissNextUpItem(contentId: item.id, seriesId: seriesID)
+            } else if item.dismissalStamp != nil || item.dismissalSeriesID != nil {
+                try await item.dismissFromContinueWatching(chosenIn: scope)
             } else {
                 return false
             }
             refreshHome()
             if played == nil || (played == true && isPlaybackRow) {
                 refreshGrid(anchor: item.id)
-                if played == nil { model.removeDismissedShow(item) }
+                if played == nil { model.removeDismissed(item) }
                 removed.insert(item.id)
             }
             return true
         } catch {
-            actionError = ErrorState(error)
+            // Not about anything the profile switched to has done.
+            if scope == VividCacheScope.current { actionError = ErrorState(error) }
             return false
         }
     }
