@@ -1589,6 +1589,25 @@ extension SimklSyncStore: TrackerStore {}
                 check(Set(server.watchlist) == all && planned() == 40,
                       "\(what), two empty full reads take nothing off that the ID list still has (\(server.watchlist.count) left)")
             }
+            if !cached {
+                // The ID list puts back what was planned, not what was
+                // watched, so the library is read again before it's trusted.
+                try await matched()
+                server.items["w-41"] = ItemDetail(contentId: "w-41", type: "movie", title: "Title 41", tmdbId: "1041")
+                fake.lock.withLock {
+                    let ids: [String: Any] = ["simkl": 1041, "tmdb": "1041"]
+                    fake.titles[1041] = .init(simkl: 1041, type: "movies", ids: ids, listed: ids, name: "Title 41", animeType: nil)
+                    fake.put(1041, "completed", lastWatched: "2026-01-02T00:00:00Z")
+                }
+                try await lose([true, true])
+                server.watchlist.append("w-41")
+                for _ in 0..<2 { try await pass() }
+                check(fake.lock.withLock { fake.library[1041]?.status } == "completed",
+                      "\(what), a finished title both reads left out isn't moved to Plan to Watch when it's added in Vivid")
+                server.items["w-41"] = nil
+                fake.lock.withLock { fake.titles[1041] = nil }
+                try await matched()
+            }
             try await lose(cached ? [true, true] : [true, true, true])
             check(server.watchlist.count == 30, "\(what), a whole check of them takes ten at most (\(server.watchlist.count) left)")
             try await pass()

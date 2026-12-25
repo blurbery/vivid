@@ -747,7 +747,9 @@ final class SimklSyncStore {
                     unconfirmed.insert(item.simkl)
                 }
             }
-            if unsettled, !unconfirmed.isEmpty { unsettled = isSuspicious(items) }
+            // Without a cache it only puts back what was planned, not what
+            // was watched, so a library that looked wrong is read once more.
+            if unsettled, cache != nil, !unconfirmed.isEmpty { unsettled = isSuspicious(items) }
             // A first read without a cache may be followed by one more. Only
             // a title that one leaves out as well waits a day for the next.
             let waits = cache != nil && !unconfirmed.isEmpty
@@ -1109,7 +1111,8 @@ final class SimklSyncStore {
                 stale.unsettled = true
                 storeCache(stale, scope: scope)
             }
-        } else if !moreWatchlistWork, var settled = cache, settled.unsettled == true {
+        } else if !moreWatchlistWork, var settled = cache, settled.unsettled == true,
+                  settled.unconfirmed == nil || settled.rereadAfter != nil {
             settled.unsettled = nil
             storeCache(settled, scope: scope)
         }
