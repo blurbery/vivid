@@ -268,7 +268,7 @@ The posters are small copies each device saves for itself when a profile's Home 
 
 Manage Servers and Add Profile share the registered server list.
 Choosing another server in Manage Servers opens the profile last used there.
-Its saved profile becomes the active one straight away, even while that server can't be reached, so searches, remembered tracks and a later removal of the server use the right profile.
+While that server is still signed in and exactly one saved profile matches the sign-in, that profile becomes the active one straight away, even while the server can't be reached, so searches, remembered tracks and a later removal of the server use the right profile.
 When that saved profile has a Vivid PIN, Vivid asks for it on [the pad](#pin-entry) first and then switches to the profile; Cancel leaves the current server and profile as they were.
 When Vivid can't tell which saved profile would open, for example because the Keychain can't be read, or that profile has to sign in again, and one on that server has a Vivid PIN, it shows Who's watching instead.
 A server with no saved profile, no profile with a Vivid PIN or no saved session switches straight away and asks for whatever it still needs.
@@ -319,9 +319,10 @@ Returning from the window to the full player opens it over Who's watching, and c
 With a PIN, the window's title plays to its end without Next Up, then the window closes and no other title starts.
 A window left paused on a profile with a PIN closes when you come back, with its progress saved.
 
-On Apple TV, Who's watching closes a video left open, with its progress saved, and it doesn't open again once a profile is chosen.
 Opening another saved profile with its PIN also closes the window, and the switch waits up to two seconds for its last position to be sent.
 A switch Vivid can already tell will fail, because the profile's session or server is missing, leaves the window playing.
+
+On Apple TV, Who's watching closes a video left open, with its progress saved, and it doesn't open again once a profile is chosen.
 
 Vivid links, Siri, widgets, Spotlight and notifications opened meanwhile wait, and open only if the same profile is chosen.
 A search asked for while a video is open waits for the player to close, and it too opens only for the profile that was watching.
@@ -1045,6 +1046,7 @@ Playlists haven't been checked against live servers or in the app yet.
 When iCloud is available, Vivid stores saved server accounts, login sessions and optional Vivid PIN records in an encrypted-values record (`account-vault-v1`) in the user’s private CloudKit database.
 Silo household members' cards go in a second record, `account-vault-profiles-v1` (see [Silo household profiles](#silo-household-profiles)); deletion records and shared preferences stay in the first.
 When the second record can't be read, sync carries on without it and adds no deletion for a household member saved on the device, because a later sign-in recorded there can't be seen.
+If another device has deleted such a member, the whole sync waits until the second record can be read.
 The same vault is used on iPhone, iPad and Apple TV.
 Sync runs during startup, when the app becomes active, and after account authentication, sign-out, PIN, profile-order or deletion changes.
 After server setup (first run, or Other server on the sign-in screen, which Apple TV calls Use another server) or choosing a server from the server list, sync doesn't restore the previously active saved profile over it until a saved profile on that server is active, so leaving Vivid mid-sign-in keeps the sign-in screen and what was typed.
