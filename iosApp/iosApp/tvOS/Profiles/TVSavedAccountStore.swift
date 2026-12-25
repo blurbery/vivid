@@ -1149,9 +1149,10 @@ final class TVSavedAccountStore {
         UICustomizationPreferences.shared.restoreCachedPreferences()
         await PlayerSettings.shared.reloadForCurrentProfile()
         router.dismissItemDetail()
-        // A player shown for the profile before must not carry over.
-        router.presentedPlayer = nil
         #endif
+        // A player shown for the profile before must not carry over. On Apple
+        // TV one opened from Home would open again over the rebuilt screens.
+        router.presentedPlayer = nil
         // Prepare the local snapshot before rebuilding an already-visible
         // Home for a saved-account switch. Network refresh remains async.
         if !prepareHome {

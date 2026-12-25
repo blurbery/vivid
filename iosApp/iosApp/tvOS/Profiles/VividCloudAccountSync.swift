@@ -429,6 +429,8 @@ final class VividCloudAccountSync {
     /// Moves the app on after a sync that lost or restored the active session.
     private func route(_ router: AppRouter?, restored: Bool, lostActiveSession: Bool) {
         if lostActiveSession {
+            // Its video can't carry on for whoever comes next.
+            router?.presentedPlayer = nil
             if restored {
                 showSignedIn(router)
             } else if store.accounts.isEmpty {
