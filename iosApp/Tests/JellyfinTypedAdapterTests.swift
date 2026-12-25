@@ -594,7 +594,11 @@ final class JellyfinTypedAdapterTests: XCTestCase {
             let adapter = versionedFilm(server: version, log: TypedAdapterRequestLog())
             defer { session?.invalidateAndCancel() }
             let answer = try await assertSameModel(adapter, path, as: ItemDetail.self)
-            let watch = try await legacy(adapter, "/api/v1/watch/" + Self.primary, [:], as: WatchDetail.self)
+            // What the player starts from, without the account's own settings,
+            // which need a sign-in.
+            let raw = try await adapter.addingVersionState(to: adapter.rawItem(Self.primary))
+            let watch = try HTTPClient.makeJSONDecoder().decode(
+                WatchDetail.self, from: JSONSerialization.data(withJSONObject: adapter.watch(raw, preferences: [:])))
             for state in [answer?.0.userData, watch.userData] {
                 XCTAssertEqual(state?.positionSeconds, 2_400, "The version played last")
                 XCTAssertEqual(state?.resumeFileId, JellyfinAdapter.numberID(Self.alternate))
