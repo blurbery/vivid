@@ -1056,6 +1056,8 @@ Deleting a saved account on mobile or Apple TV writes a dated tombstone, whether
 Every device applies that tombstone before uploading its local accounts, which prevents a stale iPhone, iPad or Apple TV from adding the deleted account back.
 The saved server remains when another saved account still references it.
 Deletion reaches another device at its next successful iCloud sync; an offline device may retain the card until then.
+When sync deletes or signs out the profile in use, or picks the active profile itself, Who's watching shows first by the same rule as a cold launch: when several profiles are saved, or the only one has a Vivid PIN or has to sign in.
+A single profile without a PIN opens by itself.
 Deleting a saved profile, on this device or another, also removes what only this device kept for it.
 Vivid clears its own MDBList, Simkl and Trakt sync records and the cached answer about which trackers Silo manages for that profile.
 Deleting a saved profile leaves the [server's tracker connections](#trackers-a-silo-server-syncs-itself) in place.

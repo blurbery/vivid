@@ -71,6 +71,9 @@ final class TVSavedAccountStore {
     var holdsCloudRestore = false
     /// A sync is restoring the active saved profile's session.
     private(set) var isRestoringCloudSession = false
+    /// A sync is signing out of a session whose saved profile was deleted or
+    /// signed out elsewhere. A capture would save that profile again.
+    private var isEndingCloudSession = false
     private(set) var contentRevision = UUID()
     /// The user last read for a credential generation, so leaving a profile
     /// can save it without waiting for its server.
@@ -512,7 +515,13 @@ final class TVSavedAccountStore {
         unlockedID = nil
         showsAnimation = false
         defaults.removeObject(forKey: backgroundedAtKey)
-        showsSelector = accounts.count > 1 || accounts.first.map { $0.requiresLogin || hasPIN($0.id) } == true
+        showsSelector = asksBeforeOpening
+    }
+
+    /// Whether Who's watching comes before a profile nobody has just chosen:
+    /// with several saved, or when the only one has a PIN or must sign in.
+    private var asksBeforeOpening: Bool {
+        accounts.count > 1 || accounts.first.map { $0.requiresLogin || hasPIN($0.id) } == true
     }
 
     func enteredBackground() {
@@ -629,7 +638,7 @@ final class TVSavedAccountStore {
         // A pending choice owns the live session until it commits. Its commit
         // runs inside the sign-in that holds `busy`.
         func blocked() -> Bool {
-            pending == nil ? busy || pendingProfileChoice != nil : pendingProfileChoice != pending
+            pending == nil ? busy || isEndingCloudSession || pendingProfileChoice != nil : pendingProfileChoice != pending
         }
         guard !blocked(), AuthService.shared.isLoggedIn,
               let server = ServerRegistry.shared.activeServerId,
@@ -1416,7 +1425,8 @@ final class TVSavedAccountStore {
 
     /// Applies a merged vault: deletions first, then newer or new profiles,
     /// then picks an active profile if none is, and signs out of a deleted
-    /// or invalidated active session.
+    /// or invalidated active session. Nobody chose a profile that becomes
+    /// active here, so Who's watching asks first by the cold launch rule.
     func applyCloudVault(_ vault: VividCloudAccountVault) async -> VividCloudApplyResult {
         pendingDeletions.retry()
         let previousActiveID = activeID
@@ -1440,11 +1450,13 @@ final class TVSavedAccountStore {
         if let activeID, !accounts.contains(where: { $0.id == activeID }) {
             self.activeID = nil
         }
+        var pickedProfile = false
         if activeID == nil, pendingProfileChoice == nil, !keepsChosenServer, !holdsCloudRestore {
             activeID = accounts
                 .filter { !$0.requiresLogin && session($0.id) != nil }
                 .max { (modificationDates[$0.id] ?? .distantPast) < (modificationDates[$1.id] ?? .distantPast) }?
                 .id
+            pickedProfile = activeID != nil
         }
         persist()
         // iOS keys its entire routed screen tree by this revision. Importing
@@ -1455,8 +1467,15 @@ final class TVSavedAccountStore {
         if activeID != previousActiveID || losesActiveSession {
             contentRevision = UUID()
         }
+        // Set here rather than when the sync routes, which a failed upload
+        // skips, and before the sign-out, which can wait for its server.
+        if pickedProfile || losesActiveSession, asksBeforeOpening {
+            showsSelector = true
+        }
         if losesActiveSession {
+            isEndingCloudSession = true
             _ = await collaborators.signOut()
+            isEndingCloudSession = false
         }
         for serverID in result.orphanedServerIDs
         where VividCloudDeletionPolicy.canRemoveServer(serverID, remainingAccounts: accounts) {
