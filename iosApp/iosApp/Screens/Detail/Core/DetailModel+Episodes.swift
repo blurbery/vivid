@@ -70,7 +70,10 @@ extension ItemDetailViewModel {
             scheduleEpisodeFavoriteRefresh(page: page, isFresh: false, turn: episodeTurn)
             return
             #elseif os(iOS)
-            if currentSeasonPages.contains(season.seasonNumber) { return }
+            if currentSeasonPages.contains(season.seasonNumber) {
+                isEpisodePageConfirmed = true
+                return
+            }
             #endif
         }
         await loadEpisodes(seriesId: seriesId, seasonNumber: season.seasonNumber,

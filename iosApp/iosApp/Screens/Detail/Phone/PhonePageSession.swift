@@ -145,9 +145,10 @@ final class MobileDetailSession {
     private func readAgain(contentId: String) async {
         let kept = model.episodesBySeason.values.joined()
         let unwatched = Set(kept.filter { $0.userData?.played != true }.map(\.contentId))
-        let (offered, writeTurn) = (selectedEpisodeId, model.watchedWriteTurn)
+        let (offered, choices, writeTurn) = (selectedEpisodeId, episodeChoiceCount, model.watchedWriteTurn)
         await reload(contentId: contentId, coalescesMetadataRequests: false)
-        guard let offered, offered == selectedEpisodeId, model.watchedWriteTurn == writeTurn, !Task.isCancelled else { return }
+        guard let offered, offered == selectedEpisodeId, choices == episodeChoiceCount,
+              model.watchedWriteTurn == writeTurn, !Task.isCancelled else { return }
         let finished = Set(model.episodesBySeason.values.joined()
             .filter { $0.userData?.played == true && unwatched.contains($0.contentId) }.map(\.contentId))
         guard finished.contains(offered) else { return }
