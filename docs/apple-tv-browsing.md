@@ -823,7 +823,8 @@ Series and season pages show version, audio and subtitle choices from cached or 
 The season page can show those choices from the episode's cached playback response alone, even if the catalogue request fails.
 
 Play on a series or season page opens the file the page shows, such as the one a part-watched episode was last played on.
-When the file Play asks for has gone from the library since the page loaded, another file of the same edition plays.
+When the file Play asks for has gone from the library since the page loaded, another file of the same edition plays if there is one.
+Without one, or when Silo can't play any of them, another edition can play instead.
 When the saved position is known to belong to another edition, it reads Play and starts from the beginning; otherwise it resumes.
 After playback, the series Play button skips episodes with an empty file list.
 The series page also stays on the season it was showing and reads each season that played again, so Resume starts from the new saved position.
