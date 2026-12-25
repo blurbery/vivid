@@ -90,6 +90,65 @@ final class SiloOfflineProgressTests: XCTestCase {
         XCTAssertTrue(device.queue.isEmpty)
     }
 
+    /// Finished and started again offline, with the server knowing nothing of
+    /// either: it ends up with the title watched and the new place in it.
+    func testAFinishAndARestartOfflineKeepTheNewPosition() async throws {
+        for finish in [6_000.0, 4_800] {
+            let device = try await device()
+            device.watch(film, to: finish, of: length, finished: true)
+            device.watch(film, to: 600, of: length, finished: false)
+
+            await device.flush()
+
+            XCTAssertEqual(SiloProgressStub.row(film)?.completed, true)
+            XCTAssertEqual(SiloProgressStub.row(film)?.position, 600)
+            XCTAssertEqual(device.marked, [], "A mark would be newer than the stop")
+            XCTAssertEqual(device.noted, [film])
+            XCTAssertTrue(device.queue.isEmpty)
+        }
+    }
+
+    /// The same, with another device part way through an unwatched title.
+    func testAFinishAndARestartOfflineLeaveANewerPositionAlone() async throws {
+        let device = try await device()
+        device.watch(film, to: 6_000, of: length, finished: true)
+        device.watch(film, to: 600, of: length, finished: false)
+        SiloProgressStub.stream(film, position: 1_800, duration: length, at: Date().addingTimeInterval(3_600))
+
+        await device.flush()
+
+        XCTAssertEqual(SiloProgressStub.row(film)?.completed, true)
+        XCTAssertEqual(SiloProgressStub.row(film)?.position, 1_800)
+        XCTAssertEqual(device.marked, [])
+        XCTAssertEqual(device.noted, [film])
+        XCTAssertTrue(device.queue.isEmpty)
+    }
+
+    /// The server can't save the finish, then takes it but its watched list
+    /// can't be read. Neither loses the new place.
+    func testARestartWaitsUntilItsFinishIsTaken() async throws {
+        let device = try await device()
+        device.watch(film, to: 6_000, of: length, finished: true)
+        device.watch(film, to: 600, of: length, finished: false)
+        SiloProgressStub.setFailures([film: 500])
+        for _ in 0..<6 { await device.flush() }
+        XCTAssertNil(SiloProgressStub.row(film))
+        XCTAssertEqual(device.queue.map(\.position), [600])
+
+        SiloProgressStub.setFailures([:])
+        SiloProgressStub.setListStatus(500)
+        await device.flush()
+        XCTAssertEqual(device.queue.map(\.position), [600])
+
+        SiloProgressStub.setListStatus(200)
+        await device.flush()
+        XCTAssertEqual(SiloProgressStub.row(film)?.position, 600)
+        XCTAssertEqual(SiloProgressStub.row(film)?.completed, true)
+        XCTAssertEqual(device.marked, [])
+        XCTAssertEqual(device.noted, [film])
+        XCTAssertTrue(device.queue.isEmpty)
+    }
+
     // MARK: Marks the server still needs
 
     /// Vivid counts the credits as the end and Silo's threshold doesn't, so
@@ -169,7 +228,8 @@ final class SiloOfflineProgressTests: XCTestCase {
         await device.flush()
         XCTAssertEqual(SiloProgressStub.row(film)?.position, 1_800)
         XCTAssertEqual(SiloProgressStub.row(other)?.completed, true)
-        XCTAssertEqual(device.marked, [other])
+        XCTAssertEqual(SiloProgressStub.row(other)?.position, 600)
+        XCTAssertEqual(device.marked, [])
         XCTAssertTrue(device.queue.isEmpty)
     }
 
@@ -313,6 +373,7 @@ final class SiloOfflineProgressTests: XCTestCase {
                 isCurrent: { true },
                 readQueue: { self.state.progressQueue }, saveQueue: { self.state.progressQueue = $0 },
                 watchedOnServer: { try await self.api.watchedOnServer($0, auth: self.auth) },
+                finishEarlier: { try await self.api.finishEarlier($0, auth: self.auth) },
                 noteWatched: { self.noted.append($0) },
                 markWatched: { id in
                     self.marked.append(id)

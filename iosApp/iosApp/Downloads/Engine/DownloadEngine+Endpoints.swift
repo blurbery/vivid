@@ -174,11 +174,7 @@ extension VividAPI {
     /// rewatches.
     func watchedOnServer(_ owed: [DownloadEngine.QueuedProgress],
                          auth: CapturedOrdinaryRequestAuth) async throws -> Set<String> {
-        let server = auth.account.serverURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        guard let oldest = owed.map(\.updatedAt).min(),
-              MediaServerProvider.forServerID(auth.account.serverId) == .silo,
-              let probe = URL(string: server + "/api/v1/progress"),
-              try await http.apiDiscovery.usesV2(for: probe, session: http.session) else { return [] }
+        guard let oldest = owed.map(\.updatedAt).min(), try await isSiloV2(auth) else { return [] }
         var missing = Set(owed.map(\.mediaItemId))
         var rows: [ProgressPullItem] = []
         var query = ["status": "completed", "limit": "200"]
@@ -193,6 +189,39 @@ extension VividAPI {
             query["cursor"] = cursor
         }
         throw HTTPError.invalidResponse
+    }
+
+    private func isSiloV2(_ auth: CapturedOrdinaryRequestAuth) async throws -> Bool {
+        let server = auth.account.serverURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard MediaServerProvider.forServerID(auth.account.serverId) == .silo,
+              let probe = URL(string: server + "/api/v1/progress") else { return false }
+        return try await http.apiDiscovery.usesV2(for: probe, session: http.session)
+    }
+
+    /// Tells Silo v2 that titles were finished a second before the stop each
+    /// event holds, the viewing that came after the finish. Silo keeps the
+    /// newest event's position, so that stop can follow, a newer place from
+    /// another device stays, and the title counts as watched either way. The
+    /// finish is sent as the title's end, which is past any watched threshold
+    /// under 100%; a title Silo still doesn't call watched needs its mark.
+    /// Does nothing for other servers.
+    func finishEarlier(_ owed: [DownloadEngine.QueuedProgress],
+                       auth: CapturedOrdinaryRequestAuth) async throws -> DownloadEngine.EarlierFinishes {
+        let finishes = owed.filter { $0.duration.isFinite && $0.duration > 0 }.map { event in
+            var finish = event
+            finish.updatedAt = event.updatedAt.addingTimeInterval(-1)
+            return finish
+        }
+        guard !finishes.isEmpty, try await isSiloV2(auth) else { return .init() }
+        let results = try await syncProgressBatch(items: finishes.map {
+            SyncProgressItem(mediaItemId: $0.mediaItemId, position: $0.duration, duration: $0.duration,
+                             forceOverwrite: false, updatedAt: $0.updatedAt)
+        }, auth: auth)
+        let taken = Set(results.filter(\.isOK).map(\.mediaItemId))
+        let refused = Set(results.filter { !$0.isOK && !$0.isTemporaryFailure }.map(\.mediaItemId))
+        let sent = finishes.filter { taken.contains($0.mediaItemId) }
+        return .init(settled: try await watchedOnServer(sent, auth: auth),
+                     waiting: Set(finishes.map(\.mediaItemId)).subtracting(taken).subtracting(refused))
     }
 
     func pullProgressDeltas(since cursor: String?, auth: CapturedOrdinaryRequestAuth) async throws -> ProgressPullResponse {

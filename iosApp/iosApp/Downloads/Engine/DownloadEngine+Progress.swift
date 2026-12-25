@@ -106,6 +106,7 @@ extension DownloadManager {
             readQueue: { self.file.progressQueue },
             saveQueue: { self.file.progressQueue = $0; self.persist() },
             watchedOnServer: { try await VividAPI.shared.watchedOnServer($0, auth: identity) },
+            finishEarlier: { try await VividAPI.shared.finishEarlier($0, auth: identity) },
             noteWatched: { try await VividAPI.shared.noteServerHasWatch(contentId: $0, expectedAuth: identity) },
             markWatched: { try await VividAPI.shared.setWatched(contentId: $0, played: true, expectedAuth: identity) },
             sendPositions: { try await VividAPI.shared.syncProgressBatch(items: $0, auth: identity) }
@@ -118,6 +119,7 @@ extension DownloadManager {
         readQueue: @MainActor () -> [DownloadEngine.QueuedProgress],
         saveQueue: @MainActor ([DownloadEngine.QueuedProgress]) -> Void,
         watchedOnServer: @MainActor ([DownloadEngine.QueuedProgress]) async throws -> Set<String> = { _ in [] },
+        finishEarlier: @MainActor ([DownloadEngine.QueuedProgress]) async throws -> DownloadEngine.EarlierFinishes = { _ in .init() },
         noteWatched: @MainActor (String) async throws -> Void = { _ in },
         markWatched: @MainActor (String) async throws -> Void,
         sendPositions: @MainActor ([SyncProgressItem]) async throws -> [SyncProgressResult]
@@ -138,6 +140,22 @@ extension DownloadManager {
                 settled = try await watchedOnServer(earlier)
             } catch {
                 blocked = Set(earlier.map(\.mediaItemId))
+            }
+        }
+        // A mark is dated when it's sent, so the stop of a title started
+        // again since would be older than it and be ignored. The finish goes
+        // with a time before that stop instead, where the server takes one.
+        let restarted = earlier.filter {
+            $0.finishedThisViewing == false && !settled.contains($0.mediaItemId) && !blocked.contains($0.mediaItemId)
+        }
+        if !restarted.isEmpty {
+            guard isCurrent() else { return }
+            do {
+                let finishes = try await finishEarlier(restarted)
+                settled.formUnion(finishes.settled)
+                blocked.formUnion(finishes.waiting)
+            } catch {
+                blocked.formUnion(restarted.map(\.mediaItemId))
             }
         }
         for event in earlier where !blocked.contains(event.mediaItemId) {
@@ -431,6 +449,14 @@ extension DownloadEngine {
         let incremental: Bool
         let installationId: String?
         let generation: SnapshotGeneration?
+    }
+
+    /// What came of finishes sent for titles started again since.
+    struct EarlierFinishes: Sendable {
+        /// The server has the title watched, without a mark.
+        var settled = Set<String>()
+        /// The server couldn't say, so the title waits for the next flush.
+        var waiting = Set<String>()
     }
 
     /// One page of Silo v2's progress list, newest change first.
