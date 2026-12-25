@@ -57,6 +57,7 @@ body:
     attributes:
       label: Where did you install Vivid from?
       options:
+        - App Store
         - TestFlight
         - Built from source
     validations:
