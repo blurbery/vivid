@@ -262,8 +262,12 @@ private struct VividContactSettingsView: View {
             }
             Text("Scan with your phone to open an email form.").foregroundStyle(.secondary)
             Text(VividAbout.email)
-        }.frame(maxWidth: .infinity, maxHeight: .infinity)
-            .tvSettingsPageSurface()
+        }
+        // Nothing here is a control, and Back needs something in focus.
+        .focusable()
+        .focusEffectDisabled()
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .tvSettingsPageSurface()
     }
     #else
     @Environment(\.openURL) private var openURL

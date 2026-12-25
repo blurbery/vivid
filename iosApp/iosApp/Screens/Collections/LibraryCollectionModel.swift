@@ -80,7 +80,9 @@ extension LibraryCollectionDetailView {
             self.fetchPage = fetchPage
         }
 
-        /// Loads the first page and starts paging from it.
+        /// Loads the list again, as far as it was already paged, and carries on
+        /// paging from there. The new titles go up together, so the list never
+        /// gets shorter under the viewer.
         func refresh(_ source: Source) async {
             generation += 1
             let current = generation
@@ -93,16 +95,19 @@ extension LibraryCollectionDetailView {
                 morePending = true
             }
             let cacheKey = CacheKey.collectionItems(source.collectionId)
-            if items.isEmpty, let cached = cachedPage(cacheKey) { show(cached) }
+            if items.isEmpty, let cached = cachedPage(cacheKey) { show([cached]) }
             isLoading = true
             isRefreshing = true
             error = nil
             do {
-                let page = try await fetchPage(source, 0, Self.pageSize, nil)
-                guard current == generation else { return }
-                guard owner == account() else { throw HTTPError.requestIdentityChanged }
-                show(page)
-                ResponseCache.shared.set(page, for: cacheKey)
+                let pages = try await CatalogResponse.pages(covering: nextOffset) { offset, snapshot in
+                    let page = try await fetchPage(source, offset, Self.pageSize, snapshot)
+                    guard current == generation else { throw CancellationError() }
+                    guard owner == account() else { throw HTTPError.requestIdentityChanged }
+                    return page
+                }
+                show(pages)
+                ResponseCache.shared.set(pages[0], for: cacheKey)
             } catch {
                 guard current == generation else { return }
                 requestFailed(error, source: source, owner: owner)
@@ -163,15 +168,18 @@ extension LibraryCollectionDetailView {
             if items.isEmpty { self.error = failure }
         }
 
-        /// Puts a first page on screen with the paging that follows on from it.
-        private func show(_ page: CatalogResponse) {
+        /// Puts the list's first pages on screen with the paging that follows
+        /// on from them.
+        private func show(_ pages: [CatalogResponse]) {
+            guard let last = pages.last else { return }
+            let titles = pages.flatMap(\.items)
             // Cards are told apart by content ID, and a playlist can hold the
             // same title twice, so a repeat keeps only its first place.
-            items = LibraryCollectionDetailView.withoutRepeats(page.items, after: [])
-            total = page.totalExact == false ? nil : page.total
-            hasMore = page.hasMore ?? false
-            nextOffset = page.items.count
-            snapshot = page.snapshot
+            items = LibraryCollectionDetailView.withoutRepeats(titles, after: [])
+            total = last.totalExact == false ? nil : last.total
+            hasMore = last.hasMore ?? false
+            nextOffset = titles.count
+            snapshot = pages.lazy.compactMap(\.snapshot).first
             loadMoreFailed = false
         }
 

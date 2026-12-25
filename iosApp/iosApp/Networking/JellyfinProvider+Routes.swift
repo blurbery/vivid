@@ -60,7 +60,7 @@ extension JellyfinAdapter {
             return try await person(id)
         }
         if let id = route.capture("watch/*") {
-            return try await watchWithPreferences(await rawItem(id))
+            return try await watchWithPreferences(await addingVersionState(to: rawItem(id)))
         }
         if route.parts.count == 4, ["audio-prefs", "subtitle-prefs"].contains(route.parts[2]) {
             return try await trackPreferenceRoute(kind: route.parts[2], id: route.parts[3], method: method, payload: payload)
@@ -75,7 +75,7 @@ extension JellyfinAdapter {
             return try await userDataRoute(route.parts[2], id: route.parts[3], method: method)
         }
         if let id = route.capture("watchlist/*") {
-            return try watchlistRoute(id: id, method: method)
+            return try await watchlistRoute(id: id, method: method)
         }
         if path == "/api/v1/collections", method == "GET" {
             let raw = try await connection.object("GET", "/Items", query: [
@@ -163,8 +163,9 @@ extension JellyfinAdapter {
         // when the page asking shows them (`extras=1`, from Apple TV's
         // detail page). They're optional and never fail it. Other readers,
         // such as MDBList and Simkl sync, don't pay for them.
-        let raw: [String: Any]
+        var raw: [String: Any]
         if let preloaded { raw = preloaded } else { raw = try await (extras ? rawItem(id, fields: Self.detailFields) : rawItem(id)) }
+        raw = await addingVersionState(to: raw, includesFavorite: includesPageDetails)
         var value = try item(raw)
         if extras {
             value = await addingExtras(to: value, raw: raw)
@@ -214,9 +215,17 @@ extension JellyfinAdapter {
     }
 
     /// Favourites and played state live in Jellyfin. A GET answers 404 when
-    /// the item isn't a favourite or played, as Silo does.
+    /// the item isn't a favourite or played, as Silo does. A version that
+    /// Favourites leaves out goes by the one it lists, and keeps the same
+    /// flag itself for its own card. Jellyfin passes a watched mark on to
+    /// every version.
     private func userDataRoute(_ kind: String, id: String, method: String) async throws -> Any {
+        let listed = kind == "favorites" ? await listedVersion(of: id) : nil
         if method == "GET" {
+            if let listed {
+                guard listed.isFavorite else { throw HTTPError.http(statusCode: 404, body: nil) }
+                return [String: Any]()
+            }
             let data = try await rawItem(id)["UserData"] as? [String: Any] ?? [:]
             guard data[kind == "watched" ? "Played" : "IsFavorite"] as? Bool == true else {
                 throw HTTPError.http(statusCode: 404, body: nil)
@@ -226,7 +235,14 @@ extension JellyfinAdapter {
         MetadataRequestPool.shared.noteUserDataWrite()
         defer { MetadataRequestPool.shared.noteUserDataWrite() }
         let list = kind == "favorites" ? "FavoriteItems" : "PlayedItems"
-        return try await connection.request(method == "DELETE" ? "DELETE" : "POST", "/User\(list)/\(JellyfinConnection.id(id))")
+        let verb = method == "DELETE" ? "DELETE" : "POST"
+        let own = "/User\(list)/\(try JellyfinConnection.id(id))"
+        guard let listed else { return try await connection.request(verb, own) }
+        // The listed version's flag is the one shown, so it decides whether
+        // the change was saved.
+        let reply = try await connection.request(verb, "/User\(list)/\(listed.id)")
+        _ = try? await connection.request(verb, own)
+        return reply
     }
 
     // MARK: - Collections
@@ -279,7 +295,9 @@ extension JellyfinAdapter {
 
     func catalog(_ input: [String: String]) async throws -> [String: Any] {
         guard let query = try await catalogQuery(input) else { return ["items": [], "total": 0, "hasMore": false] }
-        return try await items(query: query)
+        let page = try await items(query: query)
+        // Its episodes read as they do in a playlist.
+        return input["source"] == "favorites" ? EpisodeContext.adding(to: page) : page
     }
 
     /// The item query for a catalogue request, for ``items(_:query:)``, or
@@ -318,7 +336,9 @@ extension JellyfinAdapter {
             let info = try await libraryInfo(library)
             query["ParentId"] = info.id
             // Mobile Browse omits the type even for a single-purpose library.
-            if input["jellyfin_watch_status"] == "inProgress", query["IncludeItemTypes"] == "Movie,Series" {
+            // Before Jellyfin 12, a series' watched state is worked out from
+            // its episodes only when Series is the one type asked for.
+            if input["jellyfin_watch_status"] != nil, query["IncludeItemTypes"] == "Movie,Series" {
                 if info.type == "movies" { query["IncludeItemTypes"] = "Movie" }
                 if info.type == "tvshows" { query["IncludeItemTypes"] = "Series" }
             }
@@ -355,6 +375,11 @@ extension JellyfinAdapter {
         }
         if input["source"] == "favorites", input["jellyfin_watch_status"] != "inProgress" {
             query["Filters"] = "IsFavorite"
+            // The heart is offered on seasons and episodes too. Favourites
+            // can also hold people and collections, so the types stay named.
+            if input["type"] == nil, query["IncludeItemTypes"] == "Movie,Series" {
+                query["IncludeItemTypes"] = "Movie,Series,Season,Episode"
+            }
         }
         if let watchlist, query["Ids"] == nil {
             query["Ids"] = watchlist.joined(separator: ",")
@@ -452,16 +477,37 @@ extension JellyfinAdapter {
     /// Vivid's own watchlist, kept on the device and synced between the
     /// person's devices through the iCloud vault. A GET answers 404 for an
     /// item not on it. Every add and removal is dated in
-    /// `ProviderWatchlistStore`, whoever makes it.
-    private func watchlistRoute(id rawID: String, method: String) throws -> Any {
+    /// `ProviderWatchlistStore`, whoever makes it. A version the list can't
+    /// show is saved as the one it can.
+    private func watchlistRoute(id rawID: String, method: String) async throws -> Any {
+        guard method != "GET" else { return try await answerWatchlist(id: rawID, method: method) }
+        // Finding the listed version takes a moment, so taps are taken in
+        // turn: an add undone straight away can't land after its undo.
+        try await JellyfinWatchlistEdits.shared.inTurn { [self] in
+            _ = try await answerWatchlist(id: rawID, method: method)
+        }
+        return [String: Any]()
+    }
+
+    private func answerWatchlist(id rawID: String, method: String) async throws -> Any {
         let id = try JellyfinConnection.id(rawID)
         switch method {
         case "GET":
-            guard watchlistIDs.contains(id) else { throw HTTPError.http(statusCode: 404, body: nil) }
+            let saved = watchlistIDs
+            if saved.contains(id) { break }
+            guard !saved.isEmpty, let listed = await listedVersion(of: id), saved.contains(listed.id) else {
+                throw HTTPError.http(statusCode: 404, body: nil)
+            }
         case "DELETE":
             ProviderWatchlistStore.set(id, present: false, prefix: storagePrefix)
+            if let listed = await listedVersion(of: id) {
+                try await connection.validate()
+                ProviderWatchlistStore.set(listed.id, present: false, prefix: storagePrefix)
+            }
         case "PUT":
-            ProviderWatchlistStore.set(id, present: true, prefix: storagePrefix)
+            let listed = await listedVersion(of: id)
+            try await connection.validate()
+            ProviderWatchlistStore.set(listed?.id ?? id, present: true, prefix: storagePrefix)
         default:
             break
         }

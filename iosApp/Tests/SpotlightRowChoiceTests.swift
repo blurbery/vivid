@@ -89,6 +89,38 @@ final class SpotlightRowChoiceTests: XCTestCase {
         XCTAssertEqual(try rig.saved(), ["silo-resume"])
     }
 
+    func testHomesCombinedRowKeepsItsPlaceWhileContinueWatchingIsLeftOut() throws {
+        let nextUp = try row("silo-next", type: "next_up")
+        let others = try ["a", "b"].map { try row($0) }
+        for hidden in [[], ["silo-resume"]] {
+            let defaults = try makeDefaults()
+            let order = ["silo-resume", "a", "b"]
+            let layout: [String: Any] = [
+                "orderedSectionIds": order, "hiddenSectionIds": hidden, "seenSectionIds": order,
+                "combineSiloNextUp": true, "combineEmbyNextUp": true, "combineJellyfinNextUp": true,
+            ]
+            defaults.set(try JSONSerialization.data(withJSONObject: layout), forKey: "tvos.homeSections.v2.server.profile")
+            let open = { HomeSectionPreferences(defaults: defaults, storageKey: { "tvos.homeSections.v2.server.profile" }) }
+            let first = open()
+            TVHomeSpotlightPreferences(defaults: defaults, home: { first }, provider: { .silo },
+                                       storageKey: { "tvos.homeSpotlight.v1.server.profile" })
+                .rememberResumeRow(in: [try row("silo-resume", type: "continue_watching"), nextUp] + others)
+
+            // The next launch finds nothing in Continue Watching.
+            let home = open()
+            let rows = others + [nextUp]
+            home.enforceVisibleRowLimit(in: rows, provider: .silo)
+            XCTAssertEqual(home.resumeRowID(for: .silo), "silo-resume")
+            // Emby always sends the row, and names a lone Next Up itself.
+            XCTAssertNil(home.resumeRowID(for: .emby))
+            try XCTSkipUnless(MediaServerProvider.active == .silo, "Home's rows follow the active server")
+            XCTAssertEqual(home.editorSections(rows).map(\.id), order)
+            XCTAssertEqual(home.feedSections(rows).map(\.id), order.filter { !hidden.contains($0) })
+            XCTAssertEqual(home.orderedSectionIds, order)
+            XCTAssertEqual(home.hiddenSectionIds, Set(hidden))
+        }
+    }
+
     func testAChosenNextUpRowBecomesTheCombinedRowUnderTheServersName() throws {
         let rig = try makeRig(.silo, choice: ["silo-next", "a"], combined: true)
         let nextUp = try row("silo-next", type: "next_up")
@@ -145,6 +177,17 @@ final class SpotlightRowChoiceTests: XCTestCase {
     }
 
     // MARK: Emby's hidden rows
+
+    func testSettingsOffersAHiddenRowEmbyDidNotLoad() throws {
+        let home = try makeHome(hidden: ["hidden"], combined: false)
+        let spotlight = TVHomeSpotlightPreferences(defaults: try makeDefaults(), home: { home }, provider: { .emby },
+                                                   storageKey: { "spotlight" })
+        let rows = [try row("a"), try row("hidden", items: 0), try row("empty", items: 0)]
+        XCTAssertEqual(spotlight.candidates(from: rows).map(\.id), ["a", "hidden"])
+        // It can be picked, but never becomes an automatic choice.
+        spotlight.initializeIfNeeded(from: spotlight.candidates(from: rows))
+        XCTAssertEqual(spotlight.selectedRowIDs, ["a"])
+    }
 
     func testAMissingChoiceLoadsHiddenRowsOnlyWhenTheOthersCannotFillIn() async throws {
         let ids = ["a", "b", "c", "hidden"]

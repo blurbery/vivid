@@ -455,6 +455,7 @@ A library added later appears at the end of the row.
 Opening a library paints its saved first page straight away, then fetches that page again once and swaps the new one in behind the posters already showing.
 The saved page is kept in memory until the app quits or the profile changes, and later pages are fenced to the time the first page loaded, so without this refetch a newly added title stayed hidden everywhere in the grid until the sort changed or the app restarted.
 Coming back from a title or returning to Vivid with a grid on screen doesn't refetch, and once the grid has loaded past its first page it is left as it is, so your place in the list is kept; opening the library again, changing the sort or filter, or choosing a letter loads it fresh.
+A watched, Favourites or Watchlist change made on a title's page, and a title finished in the player, is marked on its poster in place instead.
 If a later page fails, the posters stay in place and Try Again below the grid requests the same page.
 The spinner replaces Try Again during the request, and a sort or filter change starts a fresh grid without the old retry.
 
@@ -473,6 +474,8 @@ Each sub-tab has an independent native A–Z menu; choosing All restores the unf
 Collections has A–Z too: a name is filed by the same sort key that orders the grid, so a leading The, A or An is ignored, and "#" takes names that don't start with A to Z.
 Watchlist and Favourites also have a native Filter menu left of A–Z (Show, Original Language and Anime), and Silo Collections has one in the same place (Source; Emby and Jellyfin have none), as described in [App Design](app-design.md).
 Each sub-tab keeps its own filter and shows "Filter · n" when filters are on.
+Coming back from a title refreshes Watchlist, Favourites, a collection or a playlist as far as you had scrolled, behind the posters already showing, so you keep your place (see [Watchlist and Favourites](server-connections.md#watchlist-and-favourites)).
+Holding a poster on Watchlist or Favourites and removing it from that list takes it out of the grid once the server has saved the change.
 If a later page of Watchlist, Favourites, a collection or a playlist fails, the posters stay and Try Again below the grid asks for that page, as on a library page; moving through the posters doesn't ask again until it's pressed.
 A collection or playlist the server says isn't there or isn't allowed clears instead and shows the error.
 When Watchlist or Favourites has nothing to show and a filter or an A–Z letter is chosen, it says "No titles match these filters"; with neither, it says "Your watchlist is empty" or "Your favourites are empty".
@@ -536,7 +539,9 @@ Typing still works afterwards: the words can be edited in the search field like 
 Holding the button still opens Siri.
 
 tvOS never gives apps the Siri button itself, so this uses App Intents' in-app search (`ShowInAppSearchResultsIntent`, tvOS 17.2 and later): tvOS runs `SearchVividIntent` with the spoken words, and Vivid hands them to its own `vivid://search?q=` link.
-That link waits behind sign-in, profile selection and the background profile lock like a Top Shelf link, then Search replaces whatever screens were open, exactly as if Search had been picked in the top bar.
+That link waits behind sign-in, profile selection and the background profile lock like a Top Shelf link.
+A Top Shelf title opens only for the profile it was chosen under, while a search opens for whichever profile is chosen.
+Then Search replaces whatever screens were open, exactly as if Search had been picked in the top bar.
 Back returns focus to the bar.
 A playing video closes the way Menu closes it, so its progress is saved first.
 Search resets to Top Results so an earlier Movies or Series filter can't hide the title.
@@ -833,6 +838,8 @@ A series page opened again after browsing another season offers the next episode
 After playback, the series Play button skips episodes with an empty file list.
 The series page also stays on the season it was showing and reads each season that played again, so Resume starts from the new saved position.
 An unfinished episode shows the position the player closed at straight away, until the server's answer replaces it.
+When Vivid comes back from the background, the open title page is read again in place without changing its season, so Resume uses a position saved on another device.
+A page under another one reads its episodes when you go back to it.
 A read never replaces a change made on the page after it started, or a later read.
 An episode marked unwatched after it finished isn't marked watched again by the refresh.
 An unfinished rewatch moves the position and leaves the episode watched.
@@ -962,6 +969,9 @@ It ends with Request More Seasons when the account's request source still takes 
 Its season action changes that episode's season even while another season is selected; with no Play target it changes the selected season.
 Saving a favourite, watchlist or watched change reloads the page without changing its season.
 The main series Play button retains its initial resume/next episode while browsing other episodes or seasons; explicitly playing a card and playback completion can update that target.
+A page that opens from kept details checks the target once its first load ends, so an episode watched on another device isn't offered again.
+If the target is finished on another device while Vivid is in the background, Play moves on when you come back.
+Finishing a shuffled or queued episode leaves Play on its own episode while that one is still unwatched.
 Profile arrangement suppresses the large native button highlight and uses a ring around the selected avatar.
 The owner confirmed these refinements on the device.
 

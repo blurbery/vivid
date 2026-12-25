@@ -56,6 +56,9 @@ struct PlayerView: View {
     /// Set while an iPhone Duo is half folded like a laptop: video above the
     /// crease, controls below.
     @State var duoTabletop: DuoTabletop?
+    /// Held here rather than by the controls, which Next Up takes away, so
+    /// the level set lasts until the player closes.
+    @State var brightness = MobilePlayerBrightness()
     #endif
     #if os(tvOS)
     @Environment(\.scenePhase) var scenePhase
@@ -299,6 +302,7 @@ struct PlayerView: View {
         MobilePlayerControls(
             viewModel: player,
             onDismiss: { closePlayer() },
+            brightness: brightness,
             tabletop: duoTabletop
         )
         #endif

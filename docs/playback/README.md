@@ -65,6 +65,7 @@ Before EOF the countdown follows remaining media time, except when the credits o
 A [playback hold](../cores/player-engine.md#interruptions-and-lost-headphones) stops automatic advancement.
 The remaining-time count follows playback again after Play.
 Pausing during the credits, from the player, the Lock Screen, Picture in Picture, an AirPlay receiver's own remote or a Prism group, or by leaving the app with Background Playback off, keeps the ten-second count where it is, and Play lets it continue; buffering doesn't stop it.
+Seeking back before the credits from outside the player, such as the Picture in Picture window, the Lock Screen or a Prism group, while the count is running stops it and closes Next Up, which opens again when the credits are reached.
 After the end the count runs whether or not anything is playing.
 The fixed timer during credits or after the end stops even if a call begins and ends between ticks.
 Ending the hold or finding the next episode late cannot restart the postroll timer.
@@ -235,7 +236,7 @@ There is no mobile Info pill.
 Tap the picture to reveal vertical brightness and volume controls on the left and right.
 Drag either capsule up to increase its level or down to decrease it; percentages show the current levels.
 These controls support VoiceOver adjustments and stay visible during a drag.
-Brightness adjusts the player's screen and restores its previous level on exit unless it was changed elsewhere.
+Brightness adjusts the player's screen and keeps the level through Next Up and the next episode, then restores the previous one on exit unless it was changed elsewhere.
 If brightness changes externally, the next player adjustment uses that newer level as its restore point.
 Volume adjusts the system output through Apple's native volume control and follows the physical volume buttons and Control Centre.
 Audio outputs without volume control disable the slider.
@@ -518,6 +519,7 @@ The closed Settings Quality row shows only the selection.
 These are ceilings, not promised output bitrates or forced encoding targets; the provider may choose a lower bitrate or resolution.
 On Apple TV HD, Emby and Jellyfin also apply the device's decode limits to every choice, including Auto and Original, so 4K, HEVC and other video outside them is transcoded rather than played as the original file (see the [Emby](../cores/emby.md#playback-and-settings) and [Jellyfin](../cores/jellyfin.md#playback-and-limits) guides).
 On Apple TV 4K, iPhone and iPad without AV1 hardware, Silo, Emby and Jellyfin apply the AV1 software limit (1080p, 30 fps, 3 Mbps) to every choice in the same way, so AV1 outside it is transcoded even on Original (see the [Silo](../cores/silo.md), [Emby](../cores/emby.md#playback-and-settings) and [Jellyfin](../cores/jellyfin.md#playback-and-limits) guides).
+Emby and Jellyfin do the same with XviD and DivX video over 1080p, 30 fps, 8-bit or 20 Mbps on every device.
 This is pause-and-reload recovery, not seamless adaptive streaming.
 
 The three capped modes are opt-in and local to the device/profile.
@@ -533,6 +535,8 @@ On a hot device (thermal state `.serious` or worse), a picture larger than 1080p
 The next episode only inherits Original or a capped mode (including a buffering fallback), and not when [Mobile Data](#mobile-data) decides it.
 On Auto or another Settings quality it resolves its quality afresh, exactly as pressing Play on it would, so Auto plays each episode's best version (4K or 1080p) directly instead of being pinned to the previous episode's resolution and transcoded down to it.
 On Apple TV HD, Emby and Jellyfin still transcode a version beyond the device's decode limits, such as 4K, so Auto doesn't play it directly there.
+On Auto and Original, a file picked by hand or resumed from Continue Watching is asked for without its resolution, so the server doesn't shrink a file that is taller than its label (Silo calls a 2560x1440 file 1080p) and the player marks Auto or Original.
+On an older saved preset, from before the capped modes, a file picked by hand is still asked for at its own resolution.
 Silo's v2 API leaves Original out of a plan's qualities, because it plans Original as Auto, so Vivid keeps the choice itself: Original stays marked in the player and carries to the next episode, even when the server has to convert the file.
 
 When a title has more than one edition (cut), Vivid settles the edition first, and quality only picks the version inside it.
@@ -571,6 +575,7 @@ When the edition isn't known, such as a title last watched in another app on Emb
 Known limit: Emby and Jellyfin don't tell Vivid their minimum, so on a server set above 5% another edition closed between 5% and that minimum clears the saved position.
 
 [EditionState](../../iosApp/iosApp/Screens/Detail/Core/EditionState.swift) holds these rules for title pages and the player, and [EditionMemory](../../iosApp/iosApp/Screens/Detail/Core/EditionMemory.swift) keeps the picks and the edition of each place.
+They are saved with every progress report, in a settings store of their own that iCloud preference sync ignores, and stay on this device.
 
 When a title has more than one file, a file picked on the detail page is the one the player asks for.
 If that file is no longer on the server the usual rule applies, and Silo can still play a lower file when the picked one can't play directly on the device.
@@ -730,9 +735,10 @@ Emby and Jellyfin map the selected ordinal to their native stream index during P
 Selecting an alternate track adds no separate media probe and does not wait for the read-ahead target to fill.
 Direct-file switching uses discovered tracks; packaged server routes depend on their negotiated track inventory.
 A packaged Silo plan (a remux or transcode) carries only the selected audio, so the Audio menu lists the file's tracks from the catalogue and a pick is a server replan; see the [Silo server core](../cores/silo.md#shared-player-boundary).
+An Emby or Jellyfin transcode also carries one audio track, so its Audio menu lists the file's tracks too, and a pick reloads playback at the same point with that track.
 Lucid applies available embedded-track changes locally; quality changes negotiate a new server plan while retaining the playback position.
 
-Audio selection uses Lucid’s discovered track inventory, or the file's catalogue tracks on a packaged Silo plan as described above, and this device's Audio Language setting for the server and profile.
+Audio selection uses Lucid’s discovered track inventory, or the file's catalogue tracks on a packaged Silo plan or an Emby or Jellyfin transcode as described above, and this device's Audio Language setting for the server and profile.
 See [audio support](../cores/player-engine.md#audio-support) for output behaviour and the limits of the current device checks.
 
 ## Downloads and resume updates
@@ -755,6 +761,7 @@ Each request follows the Download over Wi-Fi only setting of the profile that is
 
 Vivid reports the real playback position from the first frame and leaves partial resume rules to each server, as Silo, Emby and Jellyfin's own apps do.
 Each server decides how far in a position must be before it keeps a resume point.
+A title left paused when Vivid leaves the screen is saved once, so coming back or closing the player doesn't replace a later position from another device; playing or seeking saves again.
 On iPhone, iPad and Apple TV, series and season pages offer Resume and Start Over only after 30 seconds and with more than five seconds left when the duration is known.
 On iPhone and iPad the same rule applies to the downloaded series button, the downloaded episode or movie page and offline playback.
 Completion is separate: 90%, a valid credits marker or verified natural end can mark even short content watched.

@@ -163,7 +163,7 @@ mpv's file reader already sets that for every file it opens, so direct play alwa
 A piped stream is never reconnected that way, because it would restart from its first byte, and a source that can't be opened still fails at once.
 Silo's direct path doesn't get the added reconnect option, so its server HLS reconnects as before and a lost path still goes straight to a replan.
 On the direct path, an original file gets the 30-second timeout only when Lucid serves it.
-Vivid's managed reader normally serves it and allows 45 seconds without progress while Lucid waits for bytes.
+Vivid's managed reader normally serves it and allows 45 seconds without progress while Lucid waits for bytes, not counting time the system has Vivid suspended.
 
 When the reader gives up, mpv ends the stream early; it never reports a lost connection as a typed error.
 An Emby, Jellyfin or other URL stream is then opened again with the same URL, headers and server session at the playback position, with the tracks that were playing (`PlayerViewModel+StreamReopen.swift`).
@@ -648,6 +648,9 @@ The registration stores the track's stream index, and the manifest, every retry 
 The response has no length, so Vivid estimates the size from the bitrate and runtime and records the actual size when the transfer finishes.
 If the runtime is missing or the estimate is too large to store, the size stays unknown until then.
 An interrupted transfer restarts unless Apple's downloader has usable resume data.
+That data is saved beside the download as `resume.bin`, so closing Vivid before the automatic retry, or using Retry once the retries run out, continues from the part already on the device.
+It's saved whenever the network dropped or the system cut the transfer short, and for any other failure once bytes had arrived.
+It isn't saved when the server's address couldn't be found or connected to, so the download then starts again at the address in use.
 An Emby account that may only use sync transcoding falls back to native conversion: Vivid registers the installation as a sync target, negotiates its advertised options, creates one conversion job per movie or episode, polls until the complete file and its metadata are ready, then downloads `/Sync/JobItems/{Id}/File`.
 Completed transfers retain acknowledgement retries, and offline deletions retain hidden cleanup records.
 Reconciliation discards results after an account/profile generation change. tvOS does not offer downloads.
@@ -655,6 +658,7 @@ Reconciliation discards results after an account/profile generation change. tvOS
 Each download's file is handed to the background session as soon as its manifest is saved; artwork and subtitle files follow and are backfilled on a later launch if the app closed first.
 Only the preparation step runs a few at a time, and every eligible queued download is prepared at once when the app leaves the foreground (one that would go over a monitored series' storage cap stays queued), so a whole season keeps downloading with the app closed.
 Vivid updates download progress on screen up to once a second and saves progress alone at most every 30 seconds.
+A transfer that receives nothing for about ten seconds while Vivid is open, as when it waits for Wi-Fi, stops showing a speed and time left until it moves again.
 It saves outstanding progress when entering the background and still saves state changes such as pauses and completions straight away.
 The Live Activity receives the latest progress at most every five seconds, with changes to the phase, title or counts sent straight away.
 The downloads Live Activity carries an estimated timeline from the current rate, so its bar, Dynamic Island ring and time-left countdown keep moving while iOS has Vivid suspended; finished transfers wake Vivid to correct it.
@@ -663,6 +667,8 @@ Vivid asks for that once, the first time a download is asked for (a movie, an ep
 Registration doesn't wait for the answer: each download notification (finished, failed, or new episodes queued by monitoring) checks the permission when it posts, so a download that finishes after the person allows notifications still gets one.
 Background transfers are tagged with their server, profile and download, so one that finishes after a server or profile switch is saved into its own account's registry rather than discarded.
 Download permission is checked on sign-in, on every server or profile switch, on foreground and before each download; until it's known, the Downloads tab shows Checking rather than Unavailable, or Couldn't Check Downloads with Try Again if the check fails before any answer.
+A failed check keeps the last answer.
+So does a `404` or `501` once the server has allowed downloads, as a proxy can answer that way while the server is stopped: saved downloads stay available, and Vivid sends no download work until a check succeeds.
 Permission, download-list, offline progress, watched and series monitoring requests are pinned to the scope's own sign-in, so a request in flight during a switch can't apply another account's answer or reach another profile; progress waiting to be sent stays queued until its own profile is active again.
 On Silo, a monitoring change the server accepts is saved to the profile that asked for it, even after a switch.
 Silo's Stop Monitoring deletes the subscription on the server first and keeps the series monitored if that fails, so it can be tried again.
@@ -684,6 +690,8 @@ The scan behind the Downloads page's storage total also checks that each finishe
 It runs when a profile's downloads are loaded, after a download finishes or is deleted, and when a download can't be played because its video or manifest isn't found.
 A download whose video is gone shows as Failed, so Retry fetches it again; its record, watch progress and other files stay, and nothing is fetched until the person asks.
 Retry also fetches its saved subtitle files that are gone with it, but not the ones still there.
+A backup holds neither the videos nor `store.json`, but a restored iPhone or iPad can still have the server's rows for its downloads.
+A row the server lists as downloading or completed that this device has no video for also shows as Failed, so nothing starts again by itself.
 A video only counts as gone when the system says there is no such file while the profile's `store.json`, in the same folder, can be read, and a second look on the main actor agrees.
 Any other error, as before the device is first unlocked or in a folder that can't be opened, changes nothing.
 On an Emby account that uses sync conversion the server may have cleaned up the converted file, and then Retry can fail too; Retry With Options on the title's page asks for a new one.
@@ -739,6 +747,7 @@ Missing or invalid markers fall back to the percentage rule.
 After a successful watched write or confirmation, the ten-second progress reports for that title in the same session send only the position.
 Failed watched writes retry on the next report.
 The reports sent when the player closes or the app leaves the screen, and Stop, always send or check completion again, because a new position can bring back the resume point.
+On Emby and Jellyfin that check sends the played action again when the title is unwatched or has a resume point, and otherwise leaves it alone because the action can raise play counts.
 Silo, Emby and Jellyfin receive the actual playback position and a separate watched-state write, ordered after progress and final Stop; offline completion is also sent through the watched API at the next download sync (sign-in, a server or profile switch, foreground entry or a background refresh), not as soon as the network returns.
 Each download keeps its latest position and any watched change still waiting for the server.
 When an offline viewing finishes, Vivid sends the position before marking the title watched.
@@ -784,6 +793,11 @@ A new title's speed is given to the engine before its load begins, so it opens a
 Playback reports every ten seconds from the first frame and on exit; reports are ordered so an older request cannot overwrite the final position.
 Final playback progress is reported before session stop/cleanup.
 The exception is a Silo session the server has ended for good (its paused timeout or an administrator): Vivid stops reporting into it and, unless the item had already finished, leaves for the Retry screen, as described in [Silo](../cores/silo.md).
+A title paused when Vivid goes to the background, or paused while it's there, is reported once.
+Once the server has taken that position, coming back, going to the background again and closing the player don't send it again until the viewer plays or seeks, because another device may have carried on since.
+Meanwhile the session is kept alive as it is before a first frame (a zero position Silo ignores, or the Emby and Jellyfin Ping), and closing the player ends it without a position; a download's position isn't queued again either.
+A paused position the server never took is still sent, and so is a finished title's.
+While Vivid stays on screen, a paused title keeps reporting its position.
 A successful write posts the refresh signal immediately so Home and detail views can request current resume state while teardown finishes.
 Successful watched/unwatched writes from detail pages use the same account/profile-scoped Home refresh signal.
 Home queues refreshes that arrive during an older fetch and rejects stale results on both iOS and tvOS.
@@ -1027,14 +1041,16 @@ A reload of the same item (quality change, session renewal, Silo replan or Retry
 On Emby and Jellyfin the reload also says which file those track numbers came from, because a quality change can open another version of the title.
 When it does, the numbers are dropped: audio starts in the viewing's language or by the usual preferences, a subtitle picked in this viewing is matched by language, and Off or an OpenSubtitles file stays.
 On a packaged Silo plan the Audio menu lists the file's catalogue tracks instead of the engine's single track, so the reload asks for the ticked row's catalogue ordinal: the plan's track, or the one just picked.
+An Emby or Jellyfin transcode of a file with several audio tracks lists the catalogue the same way, with the track the load asked for ticked, and a pick reloads the transcode from the same position with that track.
 A reload that carries the subtitle Auto chose keeps it Auto's choice, so switching audio afterwards still runs Auto again.
 Emby and Jellyfin progress reports send the playing audio's stream index and the stream index of the viewer's subtitle selection (a server file's stream index, an embedded stream's index when the file plays directly, or -1 for none or an OpenSubtitles file).
 The track a skip-back replay shows isn't the viewer's selection, so while one is showing the report sends what it would send for the selection the replay goes back to (-1 for Off), under the same rules, including the transcode rule below.
-On a transcode the audio, and an embedded subtitle, stay as the session asked for, since the engine's single audio track can't be matched to the file's. Missing automatic subtitle language matches leave subtitles off.
+On a transcode the audio is the one the session asked for, and an embedded subtitle stays as it asked.
+Missing automatic subtitle language matches leave subtitles off.
 The automatic subtitle choice waits until the load is established, so the engine has picked its audio track and Emby and Jellyfin subtitle files are mounted; it then holds for the item.
 Auto compares the subtitle language with the playing audio's stream tag, or, when the stream has no usable tag, with the catalogue language for that audio track.
 When the engine's track can't be matched to the catalogue (nothing selected, or a transcode whose audio tracks don't line up with the file's), it uses the audio ordinal from the Silo plan or the load request instead, unless the viewer has switched audio since the load.
-On a packaged Silo plan the ticked row is a catalogue track, so Auto reads that track's catalogue language.
+On a packaged Silo plan, or an Emby or Jellyfin transcode that lists the catalogue, the ticked row is a catalogue track, so Auto reads that track's catalogue language.
 Only when no ordinal is left, or the ordinal doesn't name a catalogue track, does it use the file's only audio language.
 Audio whose language still can't be told gets the full track, as foreign audio does.
 An audio switch runs the automatic choice again with the new audio, in every mode, unless a subtitle was picked for the item.

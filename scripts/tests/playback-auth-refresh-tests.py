@@ -117,6 +117,9 @@ struct Logger { func info(_ message: String) {} }
     var protocolV3ReplanTask: Int?
     var activePreparedProtocolV3: Prepared? = Prepared()
     var activePlaybackSessionId: String? = "session"
+    var currentTime = 123.5
+    var leftPaused = false
+    func isLeftPaused(at position: Double) -> Bool { leftPaused }
     var committedProtocolV3LoadEpoch: Int? = 1
     let vividPlaybackController = Controller()
     let sessionBridge = Bridge()
@@ -172,6 +175,11 @@ DIRECT_GATEWAY_CHECKS
             let h = Harness(); await h.progress(result)
             check(h.vividPlaybackController.updateCalls == 0 && h.reloadCalls == 0, "Failed/deferred progress must not touch player")
         }
+        let paused = Harness()
+        paused.vividPlaybackController.supportsUpdates = true
+        paused.leftPaused = true
+        await paused.progress(.deferred)
+        check(paused.vividPlaybackController.updateCalls == 1, "A title left paused still takes the new sign-in")
         for mutation in 0..<7 {
             let h = Harness()
             switch mutation {

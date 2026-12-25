@@ -71,7 +71,14 @@ final class TVSavedAccountStore {
     var holdsCloudRestore = false
     /// A sync is restoring the active saved profile's session.
     private(set) var isRestoringCloudSession = false
+    /// A sync is signing out of a session whose saved profile was deleted or
+    /// signed out elsewhere. A capture would save that profile again.
+    /// A profile chosen meanwhile waits for it.
+    @ObservationIgnored private(set) var endingCloudSession: Task<Void, Never>?
     private(set) var contentRevision = UUID()
+    /// Changes when a sync ends the session in use, whose video can't carry
+    /// on for whoever comes next. The root view closes it.
+    private(set) var lostSessionRevision = 0
     /// The user last read for a credential generation, so leaving a profile
     /// can save it without waiting for its server.
     private var capturedUser: (identity: RefreshAccountIdentity, user: UserInfo)?
@@ -115,6 +122,9 @@ final class TVSavedAccountStore {
     /// out and deleting.
     struct Collaborators: Sendable {
         var activeServerID: @MainActor @Sendable () -> String?
+        /// The server user the live session on a server belongs to, when
+        /// it's known (see ``VividCacheScope/accountID(for:)``).
+        var liveUserID: @MainActor @Sendable (_ serverID: String) -> String?
         var serverEntry: @MainActor @Sendable (_ serverID: String) -> ServerEntry?
         var saveServer: @MainActor @Sendable (ServerEntry) -> ServerEntry?
         var restoreServer: @MainActor @Sendable (_ serverID: String) -> Void
@@ -140,6 +150,7 @@ final class TVSavedAccountStore {
 
         static let live = Collaborators(
             activeServerID: { ServerRegistry.shared.activeServerId },
+            liveUserID: { VividCacheScope.accountID(for: $0) },
             serverEntry: { ServerRegistry.shared.entry(with: $0) },
             saveServer: { ServerRegistry.shared.addOrUpdate($0) },
             restoreServer: { serverID in _ = ServerRegistry.shared.restoreEntry(forServerID: serverID) },
@@ -512,7 +523,13 @@ final class TVSavedAccountStore {
         unlockedID = nil
         showsAnimation = false
         defaults.removeObject(forKey: backgroundedAtKey)
-        showsSelector = accounts.count > 1 || accounts.first.map { $0.requiresLogin || hasPIN($0.id) } == true
+        showsSelector = asksBeforeOpening
+    }
+
+    /// Whether Who's watching comes before a profile nobody has just chosen:
+    /// with several saved, or when the only one has a PIN or must sign in.
+    private var asksBeforeOpening: Bool {
+        accounts.count > 1 || accounts.first.map { $0.requiresLogin || hasPIN($0.id) } == true
     }
 
     func enteredBackground() {
@@ -534,6 +551,10 @@ final class TVSavedAccountStore {
         return since > 0 && Date().timeIntervalSince1970 - since >= 15 * 60
             && (accounts.count > 1 || activeID.map { hasPIN($0) } == true)
     }
+
+    /// Whether a link has to wait for Who's watching: it's showing or due, or
+    /// the link arrived on the way back, before the time away was looked at.
+    var linksWait: Bool { selectionIsPending || timeAwayAsksAgain }
 
     private func askWhoIsWatching() {
         unlockedID = nil
@@ -629,7 +650,7 @@ final class TVSavedAccountStore {
         // A pending choice owns the live session until it commits. Its commit
         // runs inside the sign-in that holds `busy`.
         func blocked() -> Bool {
-            pending == nil ? busy || pendingProfileChoice != nil : pendingProfileChoice != pending
+            pending == nil ? busy || endingCloudSession != nil || pendingProfileChoice != nil : pendingProfileChoice != pending
         }
         guard !blocked(), AuthService.shared.isLoggedIn,
               let server = ServerRegistry.shared.activeServerId,
@@ -851,6 +872,34 @@ final class TVSavedAccountStore {
         return (saved, endsWindow)
     }
 
+    /// Whether the live session belongs to another user of `account`'s
+    /// server. One whose user isn't known counts as the account's own.
+    private func liveSessionIsAnotherUsers(than account: TVSavedAccount) -> Bool {
+        collaborators.liveUserID(account.serverID).map { $0 != account.userID } ?? false
+    }
+
+    /// Whether opening `account` has to restore its saved session, rather
+    /// than carry on with the live one.
+    func needsRestore(_ account: TVSavedAccount) -> Bool {
+        activeID != account.id || collaborators.activeServerID() != account.serverID
+            || !collaborators.isLoggedIn() || liveSessionIsAnotherUsers(than: account)
+    }
+
+    /// Manage Servers switched to a server that was still signed in. The
+    /// saved profile it opened becomes the active one straight away, without
+    /// waiting for the server as a capture does. Nothing changes when it
+    /// can't be told which one that is, or while Silo has still to enter a
+    /// viewing profile: login preparation's capture settles that.
+    func noteServerSwitch(viewingProfileID: String?) {
+        guard collaborators.isLoggedIn(), let server = collaborators.activeServerID(),
+              let userID = collaborators.liveUserID(server),
+              viewingProfileID != nil || MediaServerProvider.forServerID(server) != .silo else { return }
+        let opened = savedProfiles(openedOn: server, userID: userID, viewingProfileID: viewingProfileID)
+        guard opened.count == 1, let account = opened.first else { return }
+        activeID = account.id
+        persist()
+    }
+
     func select(_ account: TVSavedAccount, router: AppRouter) async {
         guard let (saved, endsWindow) = sessionForSwitch(to: account) else { return }
         await captureCurrent(refreshMetadata: false)
@@ -860,12 +909,14 @@ final class TVSavedAccountStore {
         // Before the restore, which cancels requests and then refuses any
         // from the sign-in it replaces, the window's last position included.
         if endsWindow { await collaborators.endPictureInPicture() }
+        // Until then the session a sync is ending still looks live, and could
+        // be taken for this profile's.
+        await endingCloudSession?.value
         do {
             #if os(tvOS)
             ServerRegistry.shared.restoreEntry(forServerID: account.serverID)
             #endif
-            if activeID != account.id || ServerRegistry.shared.activeServerId != account.serverID
-                || !AuthService.shared.isLoggedIn {
+            if needsRestore(account) {
                 if ServerRegistry.shared.activeServerId != account.serverID {
                     await ServerRouteCoordinator.shared.prepareServer(id: account.serverID)
                 }
@@ -1109,9 +1160,10 @@ final class TVSavedAccountStore {
         UICustomizationPreferences.shared.restoreCachedPreferences()
         await PlayerSettings.shared.reloadForCurrentProfile()
         router.dismissItemDetail()
-        // A player shown for the profile before must not carry over.
-        router.presentedPlayer = nil
         #endif
+        // A player shown for the profile before must not carry over. On Apple
+        // TV one opened from Home would open again over the rebuilt screens.
+        router.presentedPlayer = nil
         // Prepare the local snapshot before rebuilding an already-visible
         // Home for a saved-account switch. Network refresh remains async.
         if !prepareHome {
@@ -1126,10 +1178,8 @@ final class TVSavedAccountStore {
         } else {
             router.resetToHome()
         }
-        #if os(iOS)
         // A link that waited behind the picker can open now Home is set up.
         NotificationCenter.default.post(name: .vividSavedProfileChosen, object: nil)
-        #endif
     }
 
     // MARK: Signing out and expiry
@@ -1416,7 +1466,8 @@ final class TVSavedAccountStore {
 
     /// Applies a merged vault: deletions first, then newer or new profiles,
     /// then picks an active profile if none is, and signs out of a deleted
-    /// or invalidated active session.
+    /// or invalidated active session. Nobody chose a profile that becomes
+    /// active here, so Who's watching asks first by the cold launch rule.
     func applyCloudVault(_ vault: VividCloudAccountVault) async -> VividCloudApplyResult {
         pendingDeletions.retry()
         let previousActiveID = activeID
@@ -1440,11 +1491,13 @@ final class TVSavedAccountStore {
         if let activeID, !accounts.contains(where: { $0.id == activeID }) {
             self.activeID = nil
         }
+        var pickedProfile = false
         if activeID == nil, pendingProfileChoice == nil, !keepsChosenServer, !holdsCloudRestore {
             activeID = accounts
                 .filter { !$0.requiresLogin && session($0.id) != nil }
                 .max { (modificationDates[$0.id] ?? .distantPast) < (modificationDates[$1.id] ?? .distantPast) }?
                 .id
+            pickedProfile = activeID != nil
         }
         persist()
         // iOS keys its entire routed screen tree by this revision. Importing
@@ -1455,8 +1508,17 @@ final class TVSavedAccountStore {
         if activeID != previousActiveID || losesActiveSession {
             contentRevision = UUID()
         }
+        // Set here rather than when the sync routes, which a failed upload
+        // skips, and before the sign-out, which can wait for its server.
+        if pickedProfile || losesActiveSession, asksBeforeOpening {
+            showsSelector = true
+        }
         if losesActiveSession {
-            _ = await collaborators.signOut()
+            lostSessionRevision += 1
+            let ending = Task { _ = await collaborators.signOut() }
+            endingCloudSession = ending
+            await ending.value
+            endingCloudSession = nil
         }
         for serverID in result.orphanedServerIDs
         where VividCloudDeletionPolicy.canRemoveServer(serverID, remainingAccounts: accounts) {
@@ -1603,7 +1665,10 @@ final class TVSavedAccountStore {
         guard let account = activeAccount, !account.requiresLogin,
               let saved = session(account.id),
               collaborators.serverEntry(account.serverID) != nil else { return false }
-        if collaborators.isLoggedIn(), collaborators.activeServerID() == account.serverID {
+        // While a sign-in, switch or deletion runs, the live session can
+        // already be the next profile's. That work finishes it.
+        if collaborators.isLoggedIn(), collaborators.activeServerID() == account.serverID,
+           busy || !liveSessionIsAnotherUsers(than: account) {
             return true
         }
         guard !keepsChosenServer, !holdsCloudRestore else { return false }

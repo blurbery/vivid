@@ -136,11 +136,51 @@ final class KeepListAfterFailedRefreshTests: XCTestCase {
     func testARefreshSwapsInTheNewTitlesAndTheirPagingTogether() async throws {
         let source = source()
         let model = try await twoPages(source)
-        await answering(.success(try page(["z"], hasMore: true, snapshot: "second"))) { await model.refresh(source) }
-        XCTAssertEqual(ids(model), ["z"])
-        await answering(.success(try page(["y"]))) { await model.loadMore() }
-        XCTAssertEqual(server.requests.last, Request(offset: 1, snapshot: "second"))
-        XCTAssertEqual(ids(model), ["z", "y"])
+        let refresh = Task { await model.refresh(source) }
+        await server.waitForRequests(3)
+        server.reply(.success(try page(["z", "a", "b"], hasMore: true, snapshot: "second")))
+        await server.waitForRequests(4)
+        XCTAssertEqual(ids(model), ["a", "b", "c", "d"], "Nothing changes until all of it has arrived")
+        server.reply(.success(try page(["c", "d"], hasMore: true)))
+        await refresh.value
+        XCTAssertEqual(ids(model), ["z", "a", "b", "c", "d"])
+        await answering(.success(try page(["e"]))) { await model.loadMore() }
+        XCTAssertEqual(server.requests.last, Request(offset: 5, snapshot: "second"))
+        XCTAssertEqual(ids(model), ["z", "a", "b", "c", "d", "e"])
+    }
+
+    /// Back from a title runs the refresh again, and the title opened may be
+    /// well past the first page.
+    func testARefreshReachesAsFarAsTheListWasPaged() async throws {
+        let source = source()
+        let model = try await twoPages(source)
+        let refresh = Task { await model.refresh(source) }
+        await server.waitForRequests(3)
+        server.reply(.success(try page(["a", "b"], hasMore: true, snapshot: "second")))
+        await server.waitForRequests(4)
+        XCTAssertEqual(server.requests.suffix(2), [Request(offset: 0, snapshot: nil), Request(offset: 2, snapshot: "second")])
+        server.reply(.success(try page(["c", "d"], hasMore: true)))
+        await refresh.value
+        XCTAssertEqual(ids(model), ["a", "b", "c", "d"])
+        XCTAssertTrue(model.hasMore)
+        XCTAssertEqual(server.requests.count, 4, "It stops where the viewer had got to")
+        let cached = ResponseCache.shared.get(CacheKey.collectionItems(source.collectionId), as: CatalogResponse.self)
+        XCTAssertEqual(cached?.items.map(\.contentId), ["a", "b"], "Only the first page is cached")
+    }
+
+    func testARefreshWhoseLaterPageFailsKeepsTheTitles() async throws {
+        let source = source()
+        let model = try await twoPages(source)
+        let refresh = Task { await model.refresh(source) }
+        await server.waitForRequests(3)
+        server.reply(.success(try page(["z", "a"], hasMore: true, snapshot: "second")))
+        await server.waitForRequests(4)
+        server.reply(.failure(URLError(.timedOut)))
+        await refresh.value
+        XCTAssertEqual(ids(model), ["a", "b", "c", "d"])
+        XCTAssertNil(model.error)
+        await answering(.success(try page(["e"]))) { await model.loadMore() }
+        XCTAssertEqual(server.requests.last, Request(offset: 4, snapshot: "first"), "Paging follows on from the kept titles")
     }
 
     func testARefreshThatComesBackEmptyEmptiesThePage() async throws {

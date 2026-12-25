@@ -59,7 +59,8 @@ struct ServerListView: View {
             await store.captureCurrent(refreshMetadata: false)
             guard await ServerRegistry.shared.switchTo(serverId: entry.id, resolveDestinationProfile: true) else { return }
             await MainActor.run {
-                TVSavedAccountStore.shared.noteChosenServer()
+                store.noteServerSwitch(viewingProfileID: AuthService.shared.profileId)
+                store.noteChosenServer()
                 refreshSignInState()
             }
         }

@@ -427,6 +427,13 @@ extension PlayerViewModel {
               let epoch = activeVividLoadEpoch,
               startedVividLoadEpoch == epoch else { return }
         if showNextUpScreen {
+            if hasLeftNextUpCredits(at: movieTime) {
+                // Back in the episode, so it plays on by itself again. The
+                // credits open Next Up once more when they're reached.
+                cancelNextUpCountdown()
+                showNextUpScreen = false
+                return
+            }
             updateNextUpCountdownForActivePlayback(at: movieTime)
             return
         }
@@ -459,6 +466,18 @@ extension PlayerViewModel {
         }
         guard !nextUpPromptDismissed else { return }
         openNextUpByItself(source: .automatic)
+    }
+
+    /// Whether a seek from outside the player (Picture in Picture, the Lock
+    /// Screen, a remote, a Prism group) has gone back before the credits that
+    /// opened Next Up, with its count still to stop. With no count wanted
+    /// there's nothing to stop, and Next Up stays up. The second's allowance
+    /// is for a time report just short of the marker as the credits begin.
+    private func hasLeftNextUpCredits(at movieTime: Double) -> Bool {
+        guard showNextUpScreen, !isNextUpTransitioning, !nextUpScreenVideoEnded,
+              nextUpPresentationSource == .credits, nextUpCountdownTask != nil,
+              let credits = creditsNextUpRange else { return false }
+        return movieTime < credits.start - 1
     }
 
     /// Opens Next Up before the end with nobody asking for it. A title a PIN
@@ -574,6 +593,12 @@ extension PlayerViewModel {
         showNextUpScreen = true
         nextUpScreenVideoEnded = videoEnded
         setControlsVisible(false, cause: .nextUp)
+        #if os(iOS)
+        // Next Up takes the controls away with any popover that pinned them,
+        // so nothing is left to end the pin.
+        touchControlsPinned = false
+        touchControlPressed = false
+        #endif
         activeNotice = nil
         isHUDPresented = false
         if !wasShowingBeforeEnd && !videoEnded {
@@ -667,10 +692,13 @@ extension PlayerViewModel {
                     return
                 }
                 // Over the credits, a pause from any control keeps the
-                // count where it is until playback is asked for again. Once
-                // the video has ended nothing is playing, so it runs on.
+                // count where it is until playback is asked for again, and so
+                // does a seek back into the episode until it lands and closes
+                // Next Up. Once the video has ended nothing is playing, so it
+                // runs on.
                 guard self.nextUpScreenVideoEnded
-                    || self.vividPlaybackController.isPlaybackWanted else { continue }
+                    || (self.vividPlaybackController.isPlaybackWanted
+                        && !self.hasLeftNextUpCredits(at: self.currentTime)) else { continue }
                 remaining -= 1
                 self.nextUpCountdownSeconds = remaining
             }

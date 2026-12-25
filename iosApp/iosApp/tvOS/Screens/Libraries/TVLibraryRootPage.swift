@@ -65,6 +65,14 @@ extension TVMainTabView {
         @State private var nextOffset = 0
         /// Bumped by every reload; older responses are dropped.
         @State private var generation = 0
+        /// What `items` was loaded for.
+        @State private var shownList: ShownList?
+        @State private var isRefreshing = false
+        /// The grid asked for more during a refresh, or was waiting for a page
+        /// the refresh dropped, so it's asked for again afterwards.
+        @State private var morePending = false
+        /// Bumped when the iCloud vault changes an Emby or Jellyfin watchlist.
+        @State private var cloudRevision = 0
         @State private var lastAppliedFocusRequest = 0
         /// The library card that last held focus, which entry returns to.
         @State private var lastLibraryId: Int?
@@ -91,6 +99,38 @@ extension TVMainTabView {
         /// In memory under `personal:`, so a profile change clears it.
         private var pageCacheKey: String {
             "personal:tvForYou:\(tab):letter=\(letter ?? "none"):\(selectedFilter.cacheKey)"
+        }
+
+        /// One list, letter and filter, for one server and profile.
+        private struct ShownList: Equatable {
+            let key: String
+            let account: MainTabLibraryAuthority?
+        }
+
+        private var currentList: ShownList {
+            ShownList(key: pageCacheKey, account: MainTabLibraryAuthority(
+                serverId: ServerRegistry.activeServerIDSnapshot, profileId: AuthService.shared.profileId
+            ))
+        }
+
+        /// What reloads the list, as on iPhone and iPad: another list, and on
+        /// Watchlist a change from a tracker plugin or iCloud.
+        private struct ReloadKey: Hashable {
+            let page: String
+            let watchlistRevision: Int
+        }
+
+        private var reloadKey: ReloadKey {
+            guard tab == .watchlist else { return ReloadKey(page: pageCacheKey, watchlistRevision: 0) }
+            let trackers = MDBListSyncStore.shared.watchlistRevision + SimklSyncStore.shared.watchlistRevision
+                + TraktSyncStore.shared.watchlistRevision
+            return ReloadKey(page: pageCacheKey, watchlistRevision: trackers + cloudRevision)
+        }
+
+        /// Focus is on the top menu, the library row or the sub-tab row.
+        private var isFocusAboveContent: Bool {
+            isTopMenuFocused || focusedLibraryId != nil || focusedTab != nil
+                || alphabetFocused || filterFocused || choiceFocused
         }
 
         var body: some View {
@@ -125,12 +165,10 @@ extension TVMainTabView {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .padding(.top, VividTheme.Skyline.barTopInset + 82)
-            .task(id: pageCacheKey) { await reload() }
-            // The iCloud vault changed an Emby or Jellyfin watchlist.
+            // Also runs again on coming back from a title.
+            .task(id: reloadKey) { await reload() }
             .onReceive(NotificationCenter.default.publisher(for: VividCloudPreferences.watchlistsChanged)) { _ in
-                guard tab == .watchlist else { return }
-                ResponseCache.shared.remove(pageCacheKey)
-                Task { await reload() }
+                cloudRevision += 1
             }
             .onDisappear { isArrangingLibraries = false }
             .onAppear {
@@ -248,8 +286,7 @@ extension TVMainTabView {
                     libraries: libraries,
                     filter: selectedFilter,
                     letter: letter,
-                    isFocusUp: isTopMenuFocused || focusedLibraryId != nil || focusedTab != nil
-                        || alphabetFocused || filterFocused || choiceFocused,
+                    isFocusUp: isFocusAboveContent,
                     showsPlaylists: tab == .playlists
                 )
                 // Collections and Playlists don't share loaded cards.
@@ -268,7 +305,9 @@ extension TVMainTabView {
                     onItemTap: { router.navigate(to: .itemDetail(browseItem: $0)) },
                     onNearEnd: { _ in Task { await loadPage(reset: false) } },
                     onRetry: loadMoreFailed ? { Task { await loadPage(reset: false, retry: true) } } : nil,
-                    fixedColumnCount: VividTheme.Skyline.posterGridColumns
+                    fixedColumnCount: VividTheme.Skyline.posterGridColumns,
+                    isFocusElsewhere: isFocusAboveContent,
+                    onUserStateChanged: removeIfNoLongerSaved
                 )
                 // A root page, so the Adaptive backdrop is behind it.
                 .environment(\.tvPosterFocusRing, .backdrop)
@@ -330,47 +369,66 @@ extension TVMainTabView {
             let hasMore: Bool
         }
 
+        /// Loads the list again. Titles already shown for it stay up, as far as
+        /// they were scrolled, until the new ones replace them together.
         private func reload() async {
             generation += 1
-            items = []
-            nextOffset = 0
-            hasMore = true
+            let current = generation
+            if isLoading, !isRefreshing { morePending = true }
             isLoading = false
+            isRefreshing = false
             error = nil
             loadMoreFailed = false
-            guard tab.isCatalogueList else { return }
-            if let cached = ResponseCache.shared.get(pageCacheKey, as: CachedPage.self) {
-                items = cached.items
-                nextOffset = cached.items.count
-                hasMore = cached.hasMore
+            let list = currentList
+            if items.isEmpty || !tab.isCatalogueList || shownList != list {
+                items = []
+                nextOffset = 0
+                hasMore = true
+                morePending = false
+                shownList = list
+                guard tab.isCatalogueList else { return }
+                if let cached = ResponseCache.shared.get(list.key, as: CachedPage.self) {
+                    items = cached.items
+                    nextOffset = cached.items.count
+                    hasMore = cached.hasMore
+                }
             }
             await loadPage(reset: true)
+            guard generation == current, morePending else { return }
+            morePending = false
+            if !Task.isCancelled { await loadPage(reset: false) }
         }
 
         private func loadPage(reset: Bool, retry: Bool = false) async {
             guard tab.isCatalogueList else { return }
             if !reset && (!hasMore || loadMoreFailed != retry) { return }
-            guard !isLoading else { return }
+            guard !isLoading else {
+                if isRefreshing { morePending = true }
+                return
+            }
 
             isLoading = true
+            isRefreshing = reset
             let requestGeneration = generation
             let requestTab = tab
             let requestLetter = letter
             let requestFilter = selectedFilter
-            let cacheKey = pageCacheKey
-            defer { if generation == requestGeneration { isLoading = false } }
+            let requestList = currentList
+            defer {
+                if generation == requestGeneration {
+                    isLoading = false
+                    isRefreshing = false
+                }
+            }
 
             let isCurrent = {
                 generation == requestGeneration
-                    && tab == requestTab
-                    && letter == requestLetter
-                    && selectedFilter == requestFilter
+                    && currentList == requestList
                     && !Task.isCancelled
             }
 
             var query = [
                 "source": requestTab.source,
-                "offset": String(reset ? 0 : nextOffset),
                 "limit": String(Self.pageSize),
                 "include_total": "false",
             ]
@@ -382,43 +440,84 @@ extension TVMainTabView {
             requestFilter.apply(to: &query)
 
             do {
-                let pageItems: [BrowseItem]
-                let serverHasMore: Bool?
-                let total: Int?
+                var pages: [CachedPage] = []
                 if requestFilter.anime != .any {
                     var wholeListFilter = requestFilter
                     wholeListFilter.namePrefix = requestLetter
-                    pageItems = try await PersonalListLoader.loadAll(source: requestTab.source, filter: wholeListFilter)
-                    serverHasMore = false
-                    total = nil
+                    let all = try await PersonalListLoader.loadAll(source: requestTab.source, filter: wholeListFilter)
+                    pages = [CachedPage(items: all, hasMore: false)]
                 } else {
-                    let response = try await VividAPI.shared.catalog(query: query)
-                    pageItems = response.items
-                    serverHasMore = response.hasMore
-                    total = response.total
+                    let start = reset ? 0 : nextOffset
+                    let baseQuery = query
+                    let fetch: @MainActor (Int, String?) async throws -> CatalogResponse = { offset, _ in
+                        var pageQuery = baseQuery
+                        pageQuery["offset"] = String(offset)
+                        let page = try await VividAPI.shared.catalog(query: pageQuery)
+                        guard isCurrent() else { throw CancellationError() }
+                        return page
+                    }
+                    let responses: [CatalogResponse]
+                    if reset {
+                        responses = try await CatalogResponse.pages(covering: nextOffset, fetch: fetch)
+                    } else {
+                        responses = [try await fetch(start, nil)]
+                    }
+                    var end = start
+                    for response in responses {
+                        end += response.items.count
+                        pages.append(CachedPage(items: response.items, hasMore: response.continues(past: end)))
+                    }
                 }
                 guard isCurrent() else { return }
                 loadMoreFailed = false
 
-                if reset {
-                    items = []
-                    nextOffset = 0
+                var shown = reset ? [] : items
+                var end = reset ? 0 : nextOffset
+                var seen = Set(shown.map(\.contentId))
+                var firstPage: CachedPage?
+                for page in pages {
+                    shown.append(contentsOf: page.items.filter { seen.insert($0.contentId).inserted })
+                    end += page.items.count
+                    if firstPage == nil { firstPage = CachedPage(items: shown, hasMore: page.hasMore) }
                 }
-                var seen = Set(items.map(\.contentId))
-                items.append(contentsOf: pageItems.filter { seen.insert($0.contentId).inserted })
-                nextOffset += pageItems.count
-                hasMore = serverHasMore ?? total.map { nextOffset < $0 } ?? false
-                if reset {
-                    ResponseCache.shared.set(CachedPage(items: items, hasMore: hasMore), for: cacheKey)
+                items = shown
+                nextOffset = end
+                hasMore = pages.last?.hasMore ?? false
+                if reset, let firstPage {
+                    ResponseCache.shared.set(firstPage, for: requestList.key)
                 }
             } catch {
                 guard isCurrent() else { return }
-                if reset {
-                    self.error = ErrorState(error)
+                let failure = ErrorState(error)
+                if failure.isRefusal {
+                    // The server won't show the list, so neither does the page.
+                    ResponseCache.shared.remove(requestList.key)
+                    items = []
+                    nextOffset = 0
+                    hasMore = false
+                    self.error = failure
+                } else if reset {
+                    self.error = failure
                 } else if !ItemDetailViewModel.isCancellation(error) {
                     loadMoreFailed = true
                 }
             }
+        }
+
+        /// A poster's hold menu took the title off this list. The grid gives
+        /// focus to the title that takes its place.
+        private func removeIfNoLongerSaved(_ change: TVTitleStateChange) {
+            guard tab.isCatalogueList, (tab == .watchlist ? change.inWatchlist : change.isFavorite) == false,
+                  let index = items.firstIndex(where: { $0.contentId == change.contentId }) else { return }
+            // An answer already on its way could bring the title back.
+            generation += 1
+            isLoading = false
+            isRefreshing = false
+            morePending = false
+            // Removing a title shifts every later server page back one place.
+            nextOffset = max(0, nextOffset - 1)
+            ResponseCache.shared.removeAll(withPrefix: "personal:tvForYou:\(tab):")
+            items.remove(at: index)
         }
     }
 }

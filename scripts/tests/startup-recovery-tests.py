@@ -79,12 +79,18 @@ import Security
 }
 @Observable @MainActor final class TVSavedAccountStore {
  static let shared=TVSavedAccountStore()
+    var linksWait = false
  struct Account { var id: String }
  var accounts=["saved-user"]
  var activeAccount: Account? { nil }
  var contentRevision=0
  func prepareColdLaunch() {}
  func restoreLocalSessionForLaunch() async throws {}
+}
+@MainActor final class DownloadManager {
+ static let shared=DownloadManager()
+ var downloadsEnabled=false
+ func activateScopeIfNeeded() async {}
 }
 @MainActor final class VividCloudAccountSync {
  static let shared=VividCloudAccountSync()

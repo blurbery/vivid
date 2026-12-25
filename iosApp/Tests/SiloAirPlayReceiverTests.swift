@@ -7,6 +7,8 @@ final class SiloAirPlayReceiverTests: XCTestCase {
     private let session = "11111111-1111-4111-8111-111111111111"
     /// Shaped like a signed reference, with characters re-encoding would change.
     private let reference = "eyJhbGciOi.J9-abc_def%2B%2F%3D"
+    /// A JWT, as Silo writes it in an HLS path.
+    private let pathReference = "eyJhbGciOiJIUzI1NiJ9.eyJzaWQiOiJzZXNzaW9uIn0.c2lnbmF0dXJl-_x"
 
     // MARK: - Capabilities
 
@@ -142,6 +144,31 @@ final class SiloAirPlayReceiverTests: XCTestCase {
         }
     }
 
+    /// Silo puts an HLS plan's reference in the path. It adds nothing to the
+    /// query for a receiver attempt, whose HLS delivery lists no features.
+    func testHLSWithTheReferenceInItsPathResolvesUntouched() throws {
+        let path = "/playback/transcode/\(session)/st/\(pathReference)/master.m3u8"
+        let expected = "https://media.example.com/silo/api/v2" + path
+        XCTAssertEqual(try resolve("/api/v2" + path).absoluteString, expected)
+        XCTAssertEqual(try resolve(path).absoluteString, expected)
+        XCTAssertEqual(try resolve(expected).absoluteString, expected)
+        XCTAssertEqual(try resolve("/api/v2" + path + "?seek=12.5").absoluteString, expected + "?seek=12.5")
+    }
+
+    func testOtherPathReferenceFormsAreRefused() {
+        let hls = "/api/v2/playback/transcode"
+        assertRejected("\(hls)/other/st/\(pathReference)/master.m3u8", .sessionMismatch)
+        assertRejected("\(hls)/\(session)/st//master.m3u8", .missingStreamReference)
+        assertRejected("\(hls)/\(session)/st/\(pathReference)/segment/seg_00001.m4s", .unsupportedPath)
+        assertRejected("\(hls)/\(session)/xx/\(pathReference)/master.m3u8", .unsupportedPath)
+        assertRejected("\(hls)/\(session)/st/a%2Fb/master.m3u8", .unsupportedPath)
+        assertRejected("\(hls)/\(session)/st/../master.m3u8", .unsupportedPath)
+        assertRejected("\(hls)/\(session)/st/\(pathReference)/master.m3u8?st=\(reference)", .unexpectedQuery)
+        assertRejected("\(hls)/\(session)/st/\(pathReference)/master.m3u8?silo_transport=x", .unexpectedQuery)
+        assertRejected("\(hls)/\(session)/st/\(pathReference)/master.m3u8?token=jwt", .credentialInQuery)
+        assertRejected("/api/v1/playback/transcode/\(session)/st/\(pathReference)/master.m3u8", .unsupportedPath)
+    }
+
     /// Silo doesn't know the reverse-proxy subpath and emits `/api/v2/…`, so
     /// a relative URL repeating the subpath isn't one of its shapes.
     func testRelativeURLCarryingTheSubpathIsRefused() {
@@ -164,6 +191,23 @@ final class SiloAirPlayReceiverTests: XCTestCase {
             SiloAirPlayReceiver.strippingStreamReference("https://media.example.com/stream/direct/signed-token"),
             "https://media.example.com/stream/direct/signed-token"
         )
+    }
+
+    func testStrippingTakesTheReferenceOutOfAnHLSPath() {
+        let plain = "/api/v2/playback/transcode/\(session)/master.m3u8"
+        let signed = "/api/v2/playback/transcode/\(session)/st/\(pathReference)/master.m3u8"
+        XCTAssertEqual(SiloAirPlayReceiver.strippingStreamReference(signed), plain)
+        XCTAssertEqual(SiloAirPlayReceiver.strippingStreamReference(signed + "?seek=4&st=x"), plain + "?seek=4")
+        XCTAssertEqual(
+            SiloAirPlayReceiver.strippingStreamReference("https://media.example.com/silo" + signed),
+            "https://media.example.com/silo" + plain
+        )
+        let lookalike = "https://media.example.com/playback/transcode/proxy/st/mount"
+        XCTAssertEqual(SiloAirPlayReceiver.strippingStreamReference(lookalike + signed), lookalike + plain)
+        // The rest of a plan goes through this too, and stays as it is.
+        for text in ["Who is it?", "/films/st/title.mkv", "What? / st / Why?&", plain, ""] {
+            XCTAssertEqual(SiloAirPlayReceiver.strippingStreamReference(text), text)
+        }
     }
 
     // MARK: - Resolver: rejected forms
@@ -254,6 +298,22 @@ final class SiloAirPlayReceiverTests: XCTestCase {
             stream.url.absoluteString,
             "https://media.example.com/silo/api/v2/playback/transcode/\(session)/master.m3u8?st=\(reference)"
         )
+    }
+
+    func testRemuxPlanWithTheReferenceInItsPathBecomesAReceiverStream() throws {
+        let url = "/api/v2/playback/transcode/\(session)/st/\(pathReference)/master.m3u8"
+        let plan = makePlan(delivery: PlaybackProtocolV3.PlanDelivery.remuxHLS, streamProtocol: "hls",
+                            container: "hls", url: url, timelineOffset: 0)
+        let stream = try SiloAirPlayReceiver.receiverStream(plan: plan, sessionId: session, apiBase: apiBase)
+        XCTAssertEqual(stream.url.absoluteString, "https://media.example.com/silo" + url)
+        XCTAssertTrue(stream.isTranscode)
+
+        let stored = try PlaybackSessionBridge.planWithoutStreamReferences(plan)
+        XCTAssertEqual(stored.stream.url, "/api/v2/playback/transcode/\(session)/master.m3u8")
+        XCTAssertFalse(String(describing: stored).contains(pathReference))
+        // Even an address written to the log as text never shows it.
+        XCTAssertFalse(MediaLogRedactor.sanitize("refused " + url).contains(pathReference))
+        XCTAssertFalse(MediaLogRedactor.sanitize(stream.url.absoluteString).contains(pathReference))
     }
 
     func testOriginalMP4PlanIsDirect() throws {

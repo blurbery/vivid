@@ -522,6 +522,10 @@ extension DownloadManager {
     private func restart(_ retry: DownloadEngine.HeldRetry) {
         let id = retry.recordId
         guard var record = file.records[id] else { return }
+        // The copy saved for a relaunch is used up with this retry.
+        let saved = record.resumeDataFilename.flatMap { fileURL(named: $0, forRecord: id) }
+        record.resumeDataFilename = nil
+        defer { if let saved { DownloadEngine.Disk.remove(saved) } }
         if let data = retry.resumeData, let task = resumeTransfer(from: data, forRecord: id) {
             record.taskIdentifier = task
             record.localStatus = .downloading

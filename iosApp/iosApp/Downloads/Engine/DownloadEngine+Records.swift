@@ -204,6 +204,10 @@ struct DownloadRecord: Codable, Identifiable, Hashable, Sendable {
                 if localStatus == .preparing { localStatus = .failed }
             } else if status == "ready", localStatus == .preparing || localStatus == .registering {
                 localStatus = .queued
+            } else if localStatus == .registering, mediaFilename == nil {
+                // The server has it as fetched, but this device has no video,
+                // as after a restore from a backup.
+                mediaWentMissing()
             }
         case "preparing":
             if reopened, localStatus == .failed { localStatus = .preparing }
@@ -327,6 +331,10 @@ extension DownloadEngine {
         /// The event whose viewing earned the watched write, when this one
         /// only carries it over. Nil means the event itself.
         var watchedWriteOwner: UUID?
+        /// When the title was really finished here, once `position` holds a
+        /// newer place the server had, to put back after the watched mark.
+        /// Saved, so a sync cut off in between still knows both.
+        var earlierFinish: Date?
 
         /// A sync only settles the watched write of the viewing it sent.
         var watchedWriteID: UUID { watchedWriteOwner ?? id }

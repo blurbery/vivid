@@ -48,7 +48,7 @@ extension HTTPClient {
         else { return nil }
         let usesV2: Bool
         do {
-            usesV2 = try await apiDiscovery.usesV2(for: probe, session: session)
+            usesV2 = try await discoversV2(for: probe)
         } catch let error as URLError {
             throw HTTPError.network(underlying: error)
         }
@@ -116,7 +116,7 @@ extension HTTPClient {
         else { return nil }
         let usesV2: Bool
         do {
-            usesV2 = try await apiDiscovery.usesV2(for: probe, session: session)
+            usesV2 = try await discoversV2(for: probe)
         } catch let error as URLError {
             throw HTTPError.network(underlying: error)
         }

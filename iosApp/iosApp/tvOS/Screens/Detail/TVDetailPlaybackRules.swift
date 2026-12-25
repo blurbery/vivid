@@ -123,6 +123,17 @@ enum TVDetailPlaybackRules {
         return nextUpEpisode(in: model.episodes)
     }
 
+    /// The Play target once a page's first load has ended. `pinned` came from
+    /// a kept or cached page, whose episode can have been watched elsewhere
+    /// since. It stays when the opening season couldn't be read, rather than
+    /// follow a season the viewer browsed to meanwhile.
+    static func targetAfterFirstLoad(pinned: String, of model: ItemDetailViewModel) -> String {
+        guard let season = ItemDetailViewModel.openingSeason(of: model.seasons),
+              let page = model.episodesBySeason[season.seasonNumber],
+              let episode = nextUpEpisode(in: page) else { return pinned }
+        return episode.contentId
+    }
+
     /// What Play hands the player for one of a series' episodes.
     struct EpisodeStart: Equatable {
         let contentId: String
@@ -439,6 +450,13 @@ enum TVDetailPlaybackRules {
         let now = Date()
         let isUnplayed: (EpisodeListItem) -> Bool = {
             $0.userData?.played != true && EpisodeShuffleQueue.canPlay($0, now: now)
+        }
+
+        // A shuffle or the queue can finish later episodes without the one
+        // on Play, which is still next.
+        if let activeEpisodeId, !completed.contains(activeEpisodeId),
+           candidates.contains(where: { $0.contentId == activeEpisodeId && isUnplayed($0) }) {
+            return CompletionOutcome(activeEpisodeId: nil, staysPending: false)
         }
 
         if let resuming = candidates.first(where: { $0.userData?.isInProgress == true && isUnplayed($0) }) {

@@ -67,14 +67,29 @@ extension AppRootModel {
             pendingDeepLink = nil
             pendingDeepLinkAccountID = nil
         }
+        // Any newer link takes over from one still reading the downloads.
+        if let downloadsTap {
+            downloadsTap.cancel()
+            self.downloadsTap = nil
+            if pendingDeepLink?.host == "downloads" { pendingDeepLink = nil }
+        }
+        #endif
         // The same saved profile must still own a tap after selection.
         if returnLocked() || selectingAccount() {
             pendingDeepLink = url
-            pendingDeepLinkAccountID = selectingAccount() ? selectedAccount() : nil
+            #if os(tvOS)
+            // Spoken words belong to whoever is then chosen, not to the
+            // profile used last.
+            let isOwned = searchTerm == nil
+            #else
+            let isOwned = true
+            #endif
+            pendingDeepLinkAccountID = isOwned && selectingAccount() ? selectedAccount() : nil
             return
         }
+        #if os(iOS)
         if host == "availability" {
-            guard isAuthenticated, router.presentedPlayer == nil else {
+            guard isAuthenticated, !isVideoOpen else {
                 pendingDeepLink = url
                 pendingDeepLinkAccountID = selectedAccount()
                 return
@@ -87,16 +102,16 @@ extension AppRootModel {
                 let target = await self.resolveAvailability(url)
                 guard !Task.isCancelled, self.pendingDeepLink == url else { return }
                 // Leave the original link queued for the same viewer on unlock.
-                guard self.router.authState == .authenticated, !self.returnLocked(), !self.selectingAccount(), self.router.presentedPlayer == nil else { return }
+                guard self.router.authState == .authenticated, !self.returnLocked(), !self.selectingAccount(), !self.isVideoOpen else { return }
                 self.pendingDeepLink = nil
                 self.pendingDeepLinkAccountID = nil
                 guard let target,
                       originalAccount == nil || self.selectedAccount() == originalAccount else { return }
                 switch target {
                 case .item(let id):
-                    self.router.navigate(to: .itemDetail(contentId: id))
+                    self.router.front.navigate(to: .itemDetail(contentId: id))
                 case .play(let id):
-                    self.router.presentPlayerOrDownload(
+                    self.router.front.presentPlayerOrDownload(
                         contentId: id, prefersLastUsedVersion: true, viewerStart: viewerStart, copies: self.downloadedCopies)
                 case .myRequests:
                     self.router.dismissItemDetail()
@@ -105,23 +120,16 @@ extension AppRootModel {
             }
             return
         }
-        #else
-        if ProfileLaunchPreferences.shared.requiresSelectionAfterBackground() {
-            pendingDeepLink = url
-            pendingDeepLinkAccountID = nil
-            return
-        }
         #endif
 
         if host == "downloads" {
             guard isAuthenticated else {
                 pendingDeepLink = url
+                pendingDeepLinkAccountID = selectedAccount()
                 return
             }
             #if os(iOS)
-            guard DownloadManager.shared.downloadsEnabled else { return }
-            router.popToRoot()
-            router.switchTab(to: .downloads)
+            if !waitsForVideo(url) { openDownloads(url) }
             #endif
             return
         }
@@ -132,16 +140,10 @@ extension AppRootModel {
                 return
             }
             #if os(iOS)
-            // Search opens on the tab shell, under any cover. A playing video
-            // isn't stopped for it: the search waits until the player closes.
-            // It belongs to whoever is watching, so another profile chosen
-            // meanwhile drops it. An item's details close so Search shows.
-            if router.presentedPlayer != nil {
-                pendingDeepLink = url
-                pendingDeepLinkAccountID = selectedAccount() ?? ""
-                return
-            }
-            router.dismissItemDetail()
+            // Search opens on the tab shell, under any cover. An item's
+            // details close so Search shows.
+            if waitsForVideo(url) { return }
+            router.dismissTitles()
             #endif
             router.requestSearch(query: searchTerm)
             return
@@ -151,23 +153,39 @@ extension AppRootModel {
 
         guard isAuthenticated else {
             pendingDeepLink = url
+            // Another profile can be chosen before the first page shows.
+            pendingDeepLinkAccountID = selectedAccount()
             return
         }
 
         switch host {
         case "item":
+            #if os(iOS)
+            if waitsForVideo(url) { return }
+            router.front.navigate(to: .itemDetail(contentId: contentId))
+            #else
+            // Left open, a player would hide the title chosen in Top Shelf, or
+            // start again on the way Back from it.
+            router.closePlayer()
             router.navigate(to: .itemDetail(contentId: contentId))
+            #endif
         case "play":
             let router = router
             #if os(iOS)
+            // It takes the place of the app's own player. One playing over
+            // Search isn't stopped for it.
+            if router.front !== router, openPlayer.returningVideo?.isStillPlaying == true, waitsForVideo(url) { return }
+            // A page still waiting for that player gives way to this too.
+            pendingDeepLink = nil
             let copies = downloadedCopies
             #endif
             Task { @MainActor in
                 #if os(iOS)
                 // The iPhone and iPad player is a cover, not a page on the stack.
-                router.presentPlayerOrDownload(
+                router.front.presentPlayerOrDownload(
                     contentId: contentId, prefersLastUsedVersion: true, viewerStart: viewerStart, copies: copies)
                 #else
+                router.closePlayer()
                 router.navigate(
                     to: .player(contentId: contentId, startFromBeginning: false, resumePosition: nil),
                     viewerStart: viewerStart)
@@ -176,6 +194,53 @@ extension AppRootModel {
         default:
             break
         }
+    }
+
+    #if os(iOS)
+    /// A full-screen player is open, from the tabs, a title or Search.
+    var isVideoOpen: Bool {
+        router.presentedPlayer != nil || router.searchRouter?.presentedPlayer != nil || openPlayer.isOnScreen
+    }
+
+    /// Queues `url` until the open video closes, as nothing stops a video to
+    /// show a page. It belongs to whoever is watching, so another profile
+    /// chosen meanwhile drops it. False with no video open.
+    private func waitsForVideo(_ url: URL) -> Bool {
+        guard isVideoOpen else { return false }
+        pendingDeepLink = url
+        pendingDeepLinkAccountID = selectedAccount() ?? ""
+        return true
+    }
+
+    /// Only a profile with downloads has the tab, which isn't known until its
+    /// saved downloads are read, as just after launch. The link stays queued
+    /// for the same viewer meanwhile, so a lock or a video that comes first
+    /// keeps it waiting.
+    private func openDownloads(_ url: URL) {
+        let account = selectedAccount()
+        pendingDeepLink = url
+        pendingDeepLinkAccountID = account
+        downloadsTap = Task { @MainActor [weak self] in
+            guard let self, !Task.isCancelled else { return }
+            let hasDownloads = await self.loadDownloads()
+            guard !Task.isCancelled else { return }
+            self.downloadsTap = nil
+            guard self.pendingDeepLink == url, self.router.authState == .authenticated,
+                  !self.returnLocked(), !self.selectingAccount(), !self.isVideoOpen else { return }
+            self.pendingDeepLink = nil
+            guard hasDownloads, account == nil || self.selectedAccount() == account else { return }
+            self.router.popToRoot()
+            self.router.switchTab(to: .downloads)
+        }
+    }
+    #endif
+
+    /// `vivid://item/<id>`, with the ID escaped to stay one path segment.
+    nonisolated static func itemLink(_ contentID: String) -> URL? {
+        var allowed = CharacterSet.urlPathAllowed
+        allowed.remove(charactersIn: "/")
+        guard let segment = contentID.addingPercentEncoding(withAllowedCharacters: allowed) else { return nil }
+        return URL(string: "vivid://item/\(segment)")
     }
 
     /// The item ID in `vivid://<action>/<id>`. The ID is one escaped path
@@ -198,11 +263,7 @@ extension AppRootModel {
         let account = pendingDeepLinkAccountID
         pendingDeepLink = nil
         pendingDeepLinkAccountID = nil
-        #if os(iOS)
         if let account, (selectedAccount() ?? "") != account { return }
-        #else
-        if let account, TVSavedAccountStore.shared.activeAccount?.id != account { return }
-        #endif
         // Opened with the stamp of its arrival, not of this moment.
         handleDeepLink(url, viewerStart: viewerStart)
     }

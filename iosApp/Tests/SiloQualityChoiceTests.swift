@@ -6,7 +6,8 @@ import XCTest
 #endif
 
 /// The quality choices in a Silo plan, in JSON as Silo's Go code writes it:
-/// a zero bitrate is left out, and v2 leaves Original out of the list.
+/// a zero bitrate is left out, and v2 leaves Original out of the list. And
+/// the quality each server is asked for when a file is named.
 @MainActor
 final class SiloQualityChoiceTests: XCTestCase {
     private typealias Quality = ApplePlaybackQuality
@@ -161,13 +162,129 @@ final class SiloQualityChoiceTests: XCTestCase {
         XCTAssertEqual(missing.activeQualityId, Quality.autoId)
     }
 
-    /// A chosen file of unknown resolution asks for Original on the viewer's
-    /// behalf, which mustn't become a choice of theirs.
-    func testOriginalSentForAutoIsKeptAsAuto() {
-        let kept = { Bridge.startedQualityId(Quality.originalId, standsInForAuto: $0, isSiloV2: $1) }
-        XCTAssertEqual(kept(true, true), Quality.autoId)
-        XCTAssertEqual(kept(false, true), Quality.originalId)
-        XCTAssertEqual(kept(true, false), Quality.originalId, "v1 is as before")
-        XCTAssertEqual(Bridge.startedQualityId(nil, standsInForAuto: false, isSiloV2: true), Quality.autoId)
+    // MARK: - A file asked for by name
+
+    /// Auto and Original as Settings saves them, and as a start asks for them.
+    private let ownQualities: [(saved: String, asked: String?)] = [
+        (ApplePlaybackQuality.autoId, nil), (ApplePlaybackQuality.originalId, ApplePlaybackQuality.originalId),
+    ]
+
+    /// File 1 is 2560x1440, which Silo labels 1080p, and was last played.
+    /// File 2 is 4K, and file 3's resolution isn't known.
+    private func film() throws -> WatchDetail {
+        let versions = [(1, #""1080p""#, 12_000), (2, #""2160p""#, 60_000), (3, "null", 1_000)].map {
+            #"{"fileId":\#($0),"resolution":\#($1),"codecVideo":"hevc","codecAudio":"aac","hdr":false,"#
+                + #""container":"mkv","fileSize":9,"duration":3600,"bitrate":\#($2)}"#
+        }.joined(separator: ",")
+        return try JSONDecoder().decode(WatchDetail.self, from: Data(#"""
+        {"contentId":"film","type":"movie","title":"Film","versions":[\#(versions)],
+         "userData":{"played":false,"positionSeconds":900,"lastFileId":1,"lastResolution":"1080p"}}
+        """#.utf8))
     }
+
+    private func start(file: Int?, resuming: Bool = false, saved: String, pick: String? = nil) -> Bridge.StartRequest {
+        var request = Bridge.StartRequest(contentId: "film", startFromBeginning: true)
+        request.preferredFileId = file
+        request.prefersLastUsedVersion = resuming
+        request.preferredQualityOverride = pick
+        // Stands in for the saved quality, whatever this device has.
+        request.mobileDataQuality = SavedQuality(id: saved, fallbackMode: nil, bitrateKbps: nil)
+        return request
+    }
+
+    private func resolve(
+        _ request: Bridge.StartRequest, _ metadata: Bridge.StartMetadata, provider: MediaServerProvider,
+        negotiated: Bridge.NegotiatedStart? = nil
+    ) async throws -> Bridge.ResolvedStart {
+        let bridge = Bridge()
+        await bridge.startAs(profile: "test-profile")
+        return try await bridge.resolveStart(request, prepared: Bridge.PreparedStart(
+            request: request,
+            stamp: .init(contentId: "film", provider: provider, profileId: nil, serverAddress: nil, networkGeneration: 0),
+            preparedAt: 0, metadata: metadata, negotiated: negotiated), attempt: UUID())
+    }
+
+    private func siloPlan(_ request: Bridge.StartRequest) async throws -> Bridge.SiloStartPlan {
+        let resolved = try await resolve(request, .silo(try film()), provider: .silo)
+        guard case .silo(let plan) = resolved.route else { throw CancellationError() }
+        return plan
+    }
+
+    /// Named, or resumed from Continue Watching, the file goes as it is on
+    /// Auto and Original. Asked for by its 1080p label, Silo would encode the
+    /// 1440p one down.
+    func testAFileAskedForByNameKeepsAutoAndOriginal() async throws {
+        let offered = try plan([Self.unknownBitrate, Self.rung]).availableQualities
+        for (saved, quality) in ownQualities {
+            for (request, file) in [
+                (start(file: 1, saved: saved), 1), (start(file: 2, saved: saved), 2), (start(file: 3, saved: saved), 3),
+                (start(file: nil, resuming: true, saved: saved), 1),
+            ] {
+                let plan = try await siloPlan(request)
+                XCTAssertEqual(plan.version.fileId, file)
+                XCTAssertEqual(plan.quality, quality, "file \(file) on \(saved)")
+                XCTAssertNil(plan.bitrateKbps)
+                XCTAssertEqual(
+                    Quality.activeProtocolV3QualityId(
+                        requestedQualityId: plan.quality, availableQualities: offered, isSiloV2: true),
+                    saved, "the menu marks the viewer's own quality")
+            }
+        }
+    }
+
+    /// A 4K file picked by hand still beats an old lower setting, and a
+    /// quality picked in the player is sent as it is.
+    func testALowerSavedQualityAndAPickAreAsBefore() async throws {
+        let picked = try await siloPlan(start(file: 2, saved: "720p"))
+        XCTAssertEqual(picked.quality, "2160p")
+        let automatic = try await siloPlan(start(file: nil, saved: "1080p"))
+        XCTAssertEqual(automatic.version.fileId, 1)
+        XCTAssertEqual(automatic.quality, "1080p")
+        let mode = try await siloPlan(start(file: 2, saved: Quality.autoId, pick: capped.rawValue))
+        XCTAssertEqual(mode.quality, capped.rawValue)
+        XCTAssertEqual(mode.bitrateKbps, capped.maximumKbps)
+    }
+
+    /// Emby and Jellyfin show the quality their PlaybackInfo was asked for.
+    /// An answer prepared for the viewer's own quality is only used when the
+    /// start asks for that too.
+    func testEmbyAndJellyfinNegotiateForTheViewersOwnQuality() async throws {
+        let detail = try film()
+        let url = try XCTUnwrap(URL(string: "https://media.example.test"))
+        let stream = StreamRequest(url: url, headers: [:], serverUrl: url.absoluteString)
+        let user = "11111111111111111111111111111111"
+        let emby = EmbyConnection(serverURL: url.absoluteString, token: "test-token", userID: user, identity: nil)
+        let jellyfin = JellyfinConnection(serverURL: url.absoluteString, token: "test-token", userID: user, identity: nil)
+        for (saved, quality) in ownQualities {
+            let answer = PreparedPlayback(
+                watchDetail: detail, selectedVersion: detail.versions[0],
+                session: PlaybackSessionResponse(
+                    sessionId: "one", userId: nil, profileId: nil, mediaFileId: 1, playMethod: "DirectPlay", position: 0,
+                    isPaused: false, streamUrl: "", audioTrackIndex: nil, durationSeconds: 3_600, subtitleUrls: nil,
+                    playbackInfo: nil),
+                activeQualityId: quality ?? Quality.autoId)
+            let key = PlaybackStartPreparation.DecisionKey(
+                fileId: 1, startPosition: 0, audioOrdinal: nil, subtitleIndex: nil, burnInSubtitleIndex: nil,
+                quality: quality, bitrateKbps: nil)
+            let request = start(file: 1, saved: saved)
+
+            let onEmby = try await resolve(
+                request, .emby(.init(connection: emby, raw: [:], detail: detail)), provider: .emby,
+                negotiated: Bridge.NegotiatedStart(key: key, prepared: answer, playback: .emby(EmbyPlayback(
+                    connection: emby, itemID: "film", sourceID: "file", playSessionID: "one", stream: stream,
+                    method: "DirectPlay", audioIndex: nil, subtitleIndex: nil, position: 0))))
+            XCTAssertEqual(onEmby.preparedUse, .decision, saved)
+
+            let onJellyfin = try await resolve(
+                request, .jellyfin(.init(connection: jellyfin, raw: [:], detail: detail)), provider: .jellyfin,
+                negotiated: Bridge.NegotiatedStart(key: key, prepared: answer, playback: .jellyfin(JellyfinPlayback(
+                    connection: jellyfin, itemID: "film", sourceID: "file", playSessionID: "one", stream: stream,
+                    method: "DirectPlay", audioIndex: nil, subtitleIndex: nil, position: 0))))
+            XCTAssertEqual(onJellyfin.preparedUse, .decision, saved)
+        }
+    }
+}
+
+private extension PlaybackSessionBridge {
+    func startAs(profile: String) { debugStartProfileId = profile }
 }

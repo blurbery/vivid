@@ -462,7 +462,7 @@ private struct CollectionPosterCard: View {
 
     var body: some View {
         let size = size
-        let caption = UICustomizationPreferences.shared.cardPresentation.caption
+        let caption = TVHomeCardPreferences.shared.presentation.caption
         VStack(alignment: .leading, spacing: VividTheme.Skyline.posterGridCaptionGap) {
             Button(action: action) {
                 poster(size)

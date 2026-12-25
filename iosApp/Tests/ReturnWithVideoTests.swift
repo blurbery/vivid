@@ -465,6 +465,10 @@ final class ReturnWithVideoTests: XCTestCase {
         let store = try makeStore(pin: false)
         let open = OpenPlayer(accounts: { store })
         XCTAssertFalse(open.linksWait)
+        noteAway(store, minutes: 14)
+        XCTAssertFalse(open.linksWait, "nobody will be asked for")
+        noteAway(store, minutes: 16)
+        XCTAssertTrue(open.linksWait, "with no video open either, choosing a profile would close what it opened")
         let player = try PlayerPolishFixture.make(in: self).model
         open.arrived(player)
         noteAway(store, minutes: 16)
@@ -491,6 +495,29 @@ final class ReturnWithVideoTests: XCTestCase {
         store.showsSelector = false
         open.left(player)
         XCTAssertFalse(open.linksWait, "a profile was chosen")
+    }
+
+    func testAPlayLinkNeverStopsAVideoPlayingOverSearch() async throws {
+        let scene = try makeScene(pin: false, due: false)
+        XCTAssertTrue(scene.player.isStillPlaying)
+        let model = AppRootModel()
+        model.router.authState = .authenticated
+        model.returnLocked = { false }
+        model.selectingAccount = { false }
+        model.selectedAccount = { "owner" }
+        model.openPlayer = scene.open
+        let search = AppRouter()
+        search.appRouter = model.router
+        search.presentPlayer(contentId: "playing")
+        model.router.searchRouter = search
+        model.router.isSearchPageOpen = true
+
+        let url = try XCTUnwrap(URL(string: "vivid://play/movie"))
+        model.handleDeepLink(url)
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(model.pendingDeepLink, url)
+        XCTAssertEqual(search.presentedPlayer?.contentId, "playing")
+        XCTAssertNil(model.router.presentedPlayer)
     }
 
     // MARK: Fixture

@@ -102,6 +102,38 @@ final class AutomaticSkipPauseTests: XCTestCase {
         model.cancelNextUpAutoPlay()
     }
 
+    /// The Picture in Picture window, the Lock Screen and a remote can seek
+    /// while Next Up is up.
+    func testASeekBackOutOfTheCreditsStopsTheCountAndClosesNextUp() throws {
+        let model = try playerCountingDownOverCredits()
+        // A report just short of the marker isn't a seek.
+        model.updateNextUpPresentation(for: 3_389.5)
+        XCTAssertTrue(model.showNextUpScreen)
+        XCTAssertNotNil(model.nextUpCountdownTask)
+
+        model.currentTime = 3_380
+        model.updateNextUpPresentation(for: 3_380)
+        XCTAssertFalse(model.showNextUpScreen)
+        XCTAssertNil(model.nextUpCountdownTask)
+        XCTAssertNil(model.nextUpCountdownSeconds)
+        XCTAssertEqual(model.lastLoadRequest?.contentId, PlayerPolishFixture.contentId)
+
+        // The credits open it again, with a count of its own.
+        model.updateNextUpPresentation(for: 3_391)
+        XCTAssertTrue(model.showNextUpScreen)
+        XCTAssertEqual(model.nextUpCountdownSeconds, PlayerViewModel.nextUpCountdownDefaultSeconds)
+        model.cancelNextUpAutoPlay()
+    }
+
+    /// A seek can take longer to land than the count has left.
+    func testTheCountWaitsWhileASeekBackLands() async throws {
+        let model = try playerCountingDownOverCredits()
+        try await assertCountWaits(
+            model, "seek back", pause: { model.currentTime = 3_380 }, play: { model.currentTime = 3_400 }
+        )
+        model.cancelNextUpAutoPlay()
+    }
+
     func testPausingTheCreditsInThePictureInPictureWindowKeepsTheCount() async throws {
         let model = try playerCountingDownOverCredits()
         let engine = model.vividPlaybackController.engine

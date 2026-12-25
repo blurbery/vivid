@@ -385,6 +385,37 @@ final class TVSavedAccountStoreTests: XCTestCase {
         }
     }
 
+    func testSwitchingServerMakesTheProfileItOpenedActive() throws {
+        let destination = Self.siloServerID()
+        let emby = "emby:" + Self.siloServerID()
+        let start = account("start", serverID: Self.siloServerID())
+        let parent = account("parent", serverID: destination, userID: "2", profile: Self.profile("parent", isPrimary: true))
+        let child = account("child", serverID: destination, userID: "2", profile: Self.profile("child"), siloProfileID: "child")
+        let native = account("native", serverID: emby, userID: "3")
+
+        func activeAfterSwitch(to server: String, userID: String?, viewing: String?, signedIn: Bool = true) throws -> String? {
+            let rig = try makeRig()
+            try seed([start, parent, child, native], activeID: start.id, in: rig)
+            rig.fakes.activeServerID = server
+            rig.fakes.isLoggedIn = signedIn
+            if let userID { rig.fakes.liveUserIDs[server] = userID }
+            let store = makeStore(rig)
+            store.noteServerSwitch(viewingProfileID: viewing)
+            XCTAssertEqual(rig.defaults.string(forKey: SharedStorage.activeSavedAccountKey), store.activeID)
+            return store.activeID
+        }
+
+        XCTAssertEqual(try activeAfterSwitch(to: destination, userID: "2", viewing: "parent"), parent.id)
+        XCTAssertEqual(try activeAfterSwitch(to: destination, userID: "2", viewing: "child"), child.id)
+        XCTAssertEqual(try activeAfterSwitch(to: emby, userID: "3", viewing: nil), native.id)
+
+        XCTAssertEqual(try activeAfterSwitch(to: destination, userID: "2", viewing: nil), start.id, "still choosing")
+        XCTAssertEqual(try activeAfterSwitch(to: destination, userID: "2", viewing: "guest"), start.id, "not saved here")
+        XCTAssertEqual(try activeAfterSwitch(to: destination, userID: "9", viewing: "parent"), start.id, "another login")
+        XCTAssertEqual(try activeAfterSwitch(to: destination, userID: nil, viewing: "parent"), start.id, "unknown login")
+        XCTAssertEqual(try activeAfterSwitch(to: emby, userID: "3", viewing: nil, signedIn: false), start.id)
+    }
+
     // MARK: Launch and background
 
     func testAColdLaunchAsksWhoIsWatchingOnlyWhenItMatters() throws {
@@ -1311,9 +1342,13 @@ final class TVSavedAccountStoreTests: XCTestCase {
         let vault = Self.vault([Self.envelope(deleted, session: Self.session("back"), changedAt: Date())],
                                deleting: [deleted, alsoDeleted])
         let revision = store.contentRevision
+        var choicesWait = false
+        rig.fakes.whileSigningOut = { choicesWait = store.endingCloudSession != nil }
 
         let result = await store.applyCloudVault(vault)
 
+        XCTAssertTrue(choicesWait, "a profile chosen during the sign-out waits for it")
+        XCTAssertNil(store.endingCloudSession)
         XCTAssertEqual(store.accounts, [kept])
         XCTAssertNil(rig.keychain.get(Self.sessionAccount(deleted.id)))
         XCTAssertNil(rig.keychain.get(Self.pinAccount(deleted.id)))
@@ -1371,6 +1406,37 @@ final class TVSavedAccountStoreTests: XCTestCase {
         }
         XCTAssertEqual(uploaded(false), [Self.identity(viewer): Self.later])
         XCTAssertEqual(uploaded(true), signIns)
+    }
+
+    func testAnUnreadableHouseholdRecordDeletesNoHouseholdMember() {
+        let server = Self.siloServerID()
+        let viewer = account("viewer", serverID: server)
+        let member = account("member", serverID: server, siloProfileID: "child")
+        let gone = account("gone", serverID: server, siloProfileID: "guest")
+        let deletion = VividCloudAccountTombstone(deletedAt: Self.seededAt)
+        let local = Dictionary(uniqueKeysWithValues: [viewer, member].map {
+            (Self.identity($0), Self.envelope($0, session: Self.session($0.username), changedAt: Self.later))
+        })
+        /// The old removals of the server, or of the two member cards, that
+        /// this device still keeps.
+        func deleted(server serverDeleted: Bool, signIns: [String: Date] = [:], readable: Bool) -> Set<String> {
+            var vault = VividCloudAccountVault()
+            VividCloudAccountSync.mergeDeletions(
+                into: &vault, resurrections: signIns, local: local,
+                profiles: serverDeleted ? [:] : [Self.identity(member): deletion, Self.identity(gone): deletion],
+                servers: serverDeleted ? [server: deletion] : [:],
+                unreadable: readable ? [] : [Self.identity(member)]
+            )
+            return Set(vault.tombstones.keys)
+        }
+
+        XCTAssertEqual(deleted(server: true, readable: false), [Self.identity(viewer)])
+        XCTAssertEqual(deleted(server: false, readable: false), [Self.identity(gone)], "one no longer saved here still goes")
+        // With the record read, a real deletion applies and a later sign-in beats it.
+        XCTAssertEqual(deleted(server: true, readable: true), [Self.identity(viewer), Self.identity(member)])
+        let signIns = [Self.identity(member): Self.later]
+        XCTAssertEqual(deleted(server: true, signIns: signIns, readable: true), [Self.identity(viewer)])
+        XCTAssertEqual(deleted(server: false, signIns: signIns, readable: true), [Self.identity(gone)])
     }
 
     func testLegacySeerrMigrationRequiresAConfirmedEmptyDestination() throws {
@@ -1854,7 +1920,129 @@ final class TVSavedAccountStoreTests: XCTestCase {
         XCTAssertEqual(store.contentRevision, revision)
     }
 
+    func testAProfileICloudMakesActiveIsAskedForLikeAColdLaunch() async throws {
+        let server = Self.siloServerID()
+        let active = account("active", serverID: server, userID: "1")
+        let plain = account("plain", serverID: server, userID: "2")
+        let another = account("another", serverID: server, userID: "3")
+        let locked = account("locked", serverID: server, userID: "4", pinEnabled: true)
+
+        func asksAfterDeletingTheActive(leaving others: [TVSavedAccount]) async throws -> Bool {
+            let rig = try makeRig()
+            try seed([active] + others, activeID: active.id, in: rig)
+            for profile in [active] + others { try saveSession(Self.session(profile.username), for: profile, in: rig) }
+            rig.fakes.servers[server] = Self.entry(server)
+            let store = makeStore(rig)
+            var askedDuringSignOut: Bool?
+            rig.fakes.whileSigningOut = { askedDuringSignOut = store.showsSelector }
+
+            _ = await store.applyCloudVault(Self.vault([], deleting: [active]))
+
+            XCTAssertNotNil(store.activeID)
+            XCTAssertNotEqual(store.activeID, active.id)
+            XCTAssertEqual(askedDuringSignOut, store.showsSelector, "the sign-out can wait for its server")
+            return store.showsSelector
+        }
+        let withPIN = try await asksAfterDeletingTheActive(leaving: [locked])
+        XCTAssertTrue(withPIN, "nobody entered its PIN")
+        let withSeveral = try await asksAfterDeletingTheActive(leaving: [plain, another])
+        XCTAssertTrue(withSeveral, "nobody chose either")
+        let withOne = try await asksAfterDeletingTheActive(leaving: [plain])
+        XCTAssertFalse(withOne, "one plain profile takes over, as at a cold launch")
+    }
+
+    func testAFirstImportFromICloudIsAskedForLikeAColdLaunch() async throws {
+        func asks(_ accounts: [TVSavedAccount]) async throws -> Bool {
+            let store = makeStore(try makeRig())
+            _ = await store.applyCloudVault(Self.vault(accounts.map {
+                Self.envelope($0, session: Self.session($0.username), changedAt: Self.later, pinRecord: $0.pinEnabled == true ? "pin" : nil)
+            }))
+            XCTAssertNotNil(store.activeID)
+            return store.showsSelector
+        }
+        let server = Self.siloServerID()
+        let plain = account("plain", serverID: server, userID: "1")
+        let locked = account("locked", serverID: server, userID: "2", pinEnabled: true)
+
+        let onePlain = try await asks([plain])
+        XCTAssertFalse(onePlain)
+        let oneLocked = try await asks([locked])
+        XCTAssertTrue(oneLocked)
+        let several = try await asks([plain, locked])
+        XCTAssertTrue(several)
+    }
+
+    func testAnOrdinarySyncNeverAsksWhoIsWatching() async throws {
+        let rig = try makeRig()
+        let server = Self.siloServerID()
+        let active = account("active", serverID: server, userID: "1", pinEnabled: true)
+        let other = account("other", serverID: server, userID: "2")
+        let new = account("new", serverID: server, userID: "3")
+        try seed([active, other], activeID: active.id, in: rig)
+        for profile in [active, other] { try saveSession(Self.session(profile.username), for: profile, in: rig) }
+        let store = makeStore(rig)
+
+        _ = await store.applyCloudVault(Self.vault([Self.envelope(new, session: Self.session("new"), changedAt: Self.later)],
+                                                   deleting: [other]))
+
+        XCTAssertEqual(store.accounts, [active, new])
+        XCTAssertEqual(store.activeID, active.id)
+        XCTAssertFalse(store.showsSelector, "the profile in use didn't change")
+    }
+
+    func testSigningOutTheOnlyProfileElsewhereAsksForIt() async throws {
+        let rig = try makeRig()
+        let active = account("active", serverID: Self.siloServerID())
+        try seed([active], activeID: active.id, in: rig)
+        try saveSession(Self.session("active"), for: active, in: rig)
+        let store = makeStore(rig)
+        let signedOut = copyFromAnotherDevice(of: active, requiresLogin: true)
+
+        _ = await store.applyCloudVault(Self.vault([Self.envelope(signedOut, session: nil, changedAt: Self.later)]))
+
+        XCTAssertTrue(store.showsSelector)
+    }
+
     // MARK: iCloud: restoring the active session
+
+    func testAnotherUsersLiveSessionOnTheSameServerIsReplaced() async throws {
+        let rig = try makeRig()
+        let store = try makeStoreWithRestorableProfile(rig)
+        let profile = try XCTUnwrap(store.activeAccount)
+        rig.fakes.isLoggedIn = true
+        rig.fakes.activeServerID = profile.serverID
+
+        rig.fakes.liveUserIDs[profile.serverID] = profile.userID
+        XCTAssertFalse(store.needsRestore(profile))
+        let own = await store.restoreActiveCloudSessionIfNeeded()
+        XCTAssertTrue(own)
+        XCTAssertTrue(rig.fakes.restored.isEmpty)
+
+        rig.fakes.liveUserIDs[profile.serverID] = "someone-else"
+        XCTAssertTrue(store.needsRestore(profile), "choosing the profile must open its own session")
+        let restored = await store.restoreActiveCloudSessionIfNeeded()
+        XCTAssertTrue(restored)
+        XCTAssertEqual(rig.fakes.restored.map(\.accountID), [profile.userID])
+    }
+
+    func testOpeningAProfileRestoresItUnlessItIsAlreadyLive() throws {
+        let rig = try makeRig()
+        let server = Self.siloServerID()
+        let active = account("active", serverID: server, userID: "1")
+        let other = account("other", serverID: server, userID: "2")
+        try seed([active, other], activeID: active.id, in: rig)
+        rig.fakes.activeServerID = server
+        rig.fakes.isLoggedIn = true
+        let store = makeStore(rig)
+
+        XCTAssertFalse(store.needsRestore(active), "an unknown live user counts as the profile's own")
+        XCTAssertTrue(store.needsRestore(other))
+        rig.fakes.isLoggedIn = false
+        XCTAssertTrue(store.needsRestore(active))
+        rig.fakes.isLoggedIn = true
+        rig.fakes.activeServerID = Self.siloServerID()
+        XCTAssertTrue(store.needsRestore(active))
+    }
 
     func testRestoringNeedsAnActiveSignedInProfileWithItsSessionAndServer() async throws {
         let server = Self.siloServerID()
@@ -2257,6 +2445,7 @@ private final class KeychainFaults: @unchecked Sendable {
 @MainActor
 private final class SavedAccountStoreFakes {
     var activeServerID: String?
+    var liveUserIDs: [String: String] = [:]
     var servers: [String: ServerEntry] = [:]
     var savesServers = true
     /// Servers a restore request puts back, as Apple TV does from the
@@ -2267,6 +2456,8 @@ private final class SavedAccountStoreFakes {
     var removedServerIDs: [String] = []
     var isLoggedIn = false
     var signOutCount = 0
+    /// Runs inside the sign-out, which can wait for its server.
+    var whileSigningOut: (@MainActor () -> Void)?
     var restoreFails = false
     var restored: [(accessToken: String, serverID: String, accountID: String)] = []
     /// Runs inside the restore, so a test can see the store's state while
@@ -2285,6 +2476,7 @@ private final class SavedAccountStoreFakes {
     var collaborators: TVSavedAccountStore.Collaborators {
         TVSavedAccountStore.Collaborators(
             activeServerID: { self.activeServerID },
+            liveUserID: { self.liveUserIDs[$0] },
             serverEntry: { self.servers[$0] },
             saveServer: { entry in
                 guard self.savesServers else { return nil }
@@ -2303,6 +2495,7 @@ private final class SavedAccountStoreFakes {
             },
             isLoggedIn: { self.isLoggedIn },
             signOut: {
+                self.whileSigningOut?()
                 self.signOutCount += 1
                 return true
             },

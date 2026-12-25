@@ -31,6 +31,8 @@ extension EmbyAdapter: MediaServerClient {
                 input = query.merging(["source": route.parts[2]]) { _, new in new }
             default: return nil
             }
+            // Its episodes' series lines come from the JSON route.
+            guard input["source"] != "favorites" else { return nil }
             switch try await catalogPlan(input) {
             case .collection:
                 // A collection's items come from the JSON route's own query.

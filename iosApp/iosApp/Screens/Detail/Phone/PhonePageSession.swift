@@ -64,11 +64,6 @@ final class MobileDetailSession {
     var pendingOffline: MobileOfflineChoice?
     var pendingUnreachable: MobilePlayRequest?
 
-    private struct EpisodePointer {
-        let episodeId: String
-        let seasonNumber: Int?
-    }
-
     /// What Play offered when a series' player opened.
     struct SeriesStart {
         let offeredEpisodeId: String?
@@ -77,13 +72,8 @@ final class MobileDetailSession {
     }
 
     @ObservationIgnored private var loadedContentId: String?
-    /// Where Play moved on to after an episode finished here.
-    @ObservationIgnored private var continuation: EpisodePointer?
-    /// Play has moved on from the episode Continue Watching opened, so
-    /// loading the page again doesn't go back to it.
-    @ObservationIgnored private var hasMovedOn = false
-    /// The season of the viewer's last choice, or of the episode Play moved
-    /// on to. Reloads after playback stay on it.
+    /// The season Continue Watching opened, of the viewer's last choice, or
+    /// of the episode Play moved on to. Reloads stay on it.
     @ObservationIgnored private var chosenSeasonNumber: Int?
     @ObservationIgnored private var seriesStart: SeriesStart?
     /// Counts the viewer's own episode and season choices. One made after
@@ -103,6 +93,9 @@ final class MobileDetailSession {
 
     // MARK: Loading
 
+    /// Loads the page. It runs again when the viewer comes back from a person
+    /// or another title, and then keeps the season, episode, version and
+    /// audio they left it with.
     func load(
         contentId: String,
         resumeContext: AppRouter.ItemDetailResumeContext?,
@@ -111,34 +104,57 @@ final class MobileDetailSession {
         let load = UUID()
         pageLoad = load
         defer { if pageLoad == load { pageLoad = nil } }
-        movieVersionId = nil
-        movieAudioIndex = nil
-        nextUpVersionId = nil
-        nextUpAudioIndex = nil
-        nextUpDetail = nil
-        isLoadingNextUp = false
-
-        if loadedContentId != contentId {
+        let isReturning = loadedContentId == contentId
+        if !isReturning {
             loadedContentId = contentId
+            movieVersionId = nil
+            movieAudioIndex = nil
+            nextUpVersionId = nil
+            nextUpAudioIndex = nil
+            nextUpDetail = nil
+            isLoadingNextUp = false
             pickedEdition = nil
-            continuation = nil
-            hasMovedOn = false
             seriesStart = nil
+            selectedEpisodeId = resumeContext?.episodeContentId
+            chosenSeasonNumber = resumeContext?.seasonNumber
+            model.initialResumeSeasonNumber = chosenSeasonNumber
         }
-        let opening = hasMovedOn ? continuation : resumeContext.map {
-            EpisodePointer(episodeId: $0.episodeContentId, seasonNumber: $0.seasonNumber)
-        }
-        selectedEpisodeId = opening?.episodeId
-        chosenSeasonNumber = hasMovedOn ? opening?.seasonNumber : nil
-        model.initialResumeSeasonNumber = opening?.seasonNumber
-        if let opening, MediaServerProvider.active == .jellyfin {
-            model.jellyfinResumeEpisode = (opening.episodeId, opening.seasonNumber)
+        if let selectedEpisodeId, MediaServerProvider.active == .jellyfin {
+            model.jellyfinResumeEpisode = (selectedEpisodeId, chosenSeasonNumber)
         } else {
             model.jellyfinResumeEpisode = nil
         }
         refreshesWhenPlayerCloses = false
         scrollState.prepare(for: contentId)
-        await model.loadDetail(contentId: contentId)
+        if isReturning {
+            await readAgain(contentId: contentId)
+        } else {
+            await model.loadDetail(contentId: contentId)
+        }
+    }
+
+    /// Vivid is back from the background with this page on screen. One that
+    /// is still loading or couldn't load is left to its own request or retry.
+    func refreshAfterReturn(contentId: String) async {
+        guard loadedContentId == contentId, model.detail != nil else { return }
+        await readAgain(contentId: contentId)
+    }
+
+    /// Reads the page again in place. When the episode Play was left on has
+    /// been finished elsewhere since, Play moves on as if it finished here.
+    private func readAgain(contentId: String) async {
+        let kept = model.episodesBySeason.values.joined()
+        let unwatched = Set(kept.filter { $0.userData?.played != true }.map(\.contentId))
+        let (offered, choices, writeTurn) = (selectedEpisodeId, episodeChoiceCount, model.watchedWriteTurn)
+        await reload(contentId: contentId, coalescesMetadataRequests: false)
+        guard let offered, offered == selectedEpisodeId, choices == episodeChoiceCount,
+              model.watchedWriteTurn == writeTurn, !Task.isCancelled else { return }
+        let finished = Set(model.episodesBySeason.values.joined()
+            .filter { $0.userData?.played == true && unwatched.contains($0.contentId) }.map(\.contentId))
+        guard finished.contains(offered) else { return }
+        // The viewer has chosen another episode since that start.
+        if seriesStart?.choiceCount != episodeChoiceCount { seriesStart = nil }
+        await moveOn(afterFinishing: finished, played: [])
     }
 
     /// Playback on this page saved its progress. Finished episodes are marked
@@ -154,8 +170,9 @@ final class MobileDetailSession {
         movieAudioIndex = nil
     }
 
-    /// Reloads the open page after playback. It stays on the season the
-    /// viewer chose, even while it reloads, or that Play moved on to.
+    /// Reloads the open page. It stays on the season Continue Watching
+    /// opened or the viewer chose, even while it reloads, or that Play moved
+    /// on to.
     func reload(contentId: String, coalescesMetadataRequests: Bool = true) async {
         if chosenSeasonNumber != nil {
             await showChosenSeason()
@@ -205,15 +222,11 @@ final class MobileDetailSession {
         case .unknown:
             return
         case .end:
-            hasMovedOn = true
-            continuation = nil
             selectedEpisodeId = nil
             // Stays on the season that ended: the reload would otherwise
             // open an earlier one with something left to watch.
             chosenSeasonNumber = seasons.max() ?? model.selectedSeason?.seasonNumber
         case .episode(let next):
-            hasMovedOn = true
-            continuation = EpisodePointer(episodeId: next.contentId, seasonNumber: next.seasonNumber)
             selectedEpisodeId = next.contentId
             chosenSeasonNumber = next.seasonNumber
             // Its page is kept already, so both change together.
@@ -443,7 +456,8 @@ final class MobileDetailSession {
     }
 
     /// Loads the next episode's playback options: from the cache at once,
-    /// then from the server, then warms its neighbours.
+    /// then from the server, then warms its neighbours. The version and audio
+    /// picked for an episode go once Play is on another.
     func refreshNextUp(isSeries: Bool) async {
         nextUpGeneration += 1
         let generation = nextUpGeneration
@@ -452,9 +466,12 @@ final class MobileDetailSession {
         }
 
         model.stopEpisodePagePrefetch()
-        nextUpVersionId = nil
-        nextUpAudioIndex = nil
-        guard let episode = playbackEpisode(isSeries: isSeries) else {
+        let next = playbackEpisode(isSeries: isSeries)
+        if next == nil || nextUpDetail?.contentId != next?.contentId {
+            nextUpVersionId = nil
+            nextUpAudioIndex = nil
+        }
+        guard let episode = next else {
             nextUpDetail = nil
             return
         }

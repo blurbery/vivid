@@ -72,8 +72,12 @@ struct MobileSearchPage: View {
         // the Duo's cover screen, taking the X up under the status icons.
         .onDuo { $0.ignoresSafeArea(.keyboard) }
         // A result from another saved profile switches the whole app, so
-        // this page's own router needs a way back to the app's.
-        .onAppear { searchRouter.appRouter = appRouter }
+        // this page's own router needs a way back to the app's. The app's
+        // knows this one so that a link opens in front of Search.
+        .onAppear {
+            searchRouter.appRouter = appRouter
+            appRouter.searchRouter = searchRouter
+        }
         .onChange(of: searchRouter.presentedPlayer?.id) { _, _ in
             PlaybackQueue.shared.presentationChanged()
         }

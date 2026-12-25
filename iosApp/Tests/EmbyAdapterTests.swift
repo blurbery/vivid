@@ -290,10 +290,12 @@ final class EmbyAdapterTests: XCTestCase {
     func testProgressRouteReadsTheCurrentStateOfTheNamedItems() async throws {
         let paths = LoadedRows()
         let ids = LoadedRows()
+        let fields = LoadedRows()
         let adapter = stubbedAdapter { request in
             let components = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!
             paths.append(components.path)
             ids.append(components.queryItems?.first { $0.name == "Ids" }?.value ?? "")
+            fields.append(components.queryItems?.first { $0.name == "Fields" }?.value ?? "")
             return (200, ["Items": [
                 // Emby clears the position when it marks an item played.
                 ["Id": "episode-1", "SeriesId": "series-1", "RunTimeTicks": 26_000_000_000,
@@ -308,6 +310,8 @@ final class EmbyAdapterTests: XCTestCase {
         let progress = try HTTPClient.makeJSONDecoder().decode(ProgressPullResponse.self, from: data).progress
         XCTAssertEqual(paths.take(sorted: false), ["/emby/Users/user-1/Items"])
         XCTAssertEqual(ids.take(sorted: false), ["episode-1,episode-2"])
+        XCTAssertEqual(fields.take(sorted: false), ["UserDataLastPlayedDate"], "Emby's lists leave the date out unless asked")
+        XCTAssertEqual(progress.map(\.updatedAt), [CalendarStore.serverDate("2026-10-11T22:14:03Z"), nil])
         XCTAssertEqual(progress.map(\.mediaItemId), ["episode-1", "episode-2"], "Unsafe IDs are dropped")
         XCTAssertEqual(progress.map(\.completed), [true, false])
         XCTAssertEqual(progress.map(\.positionSeconds), [0, 600])
@@ -443,6 +447,71 @@ final class EmbyAdapterTests: XCTestCase {
         XCTAssertTrue(EmbyAdapter.homeFields.contains("UserData"))
     }
 
+    /// Emby's lists send these only when `Fields` names them, unlike a
+    /// single item, so the stub leaves out whatever isn't asked for.
+    func testListsAskForTheRatingsAndDatesTheirCardsRead() async throws {
+        let optional: [String: Any] = [
+            "OfficialRating": "M", "CommunityRating": 7.5, "CriticRating": 88, "PremiereDate": "2024-03-01T00:00:00.0000000Z",
+        ]
+        let adapter = stubbedAdapter { request in
+            let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            let asked = Set((query.first { $0.name == "Fields" }?.value ?? "").split(separator: ",").map(String.init))
+            var user: [String: Any] = ["Played": false, "PlaybackPositionTicks": 6_000_000_000]
+            if asked.contains("UserDataLastPlayedDate") { user["LastPlayedDate"] = "2026-12-20T08:00:00.0000000Z" }
+            let path = request.url!.path
+            if path.hasSuffix("/System/Info/Public") { return (200, ["Version": "4.8.11.0"]) }
+            var row: [String: Any] = ["Id": "one", "Name": "One", "UserData": user, "IndexNumber": 1]
+            row["Type"] = path.hasSuffix("/Seasons") ? "Season" : path.hasSuffix("/Episodes") ? "Episode" : "Movie"
+            row["ParentIndexNumber"] = 1
+            row.merge(optional.filter { asked.contains($0.key) }) { _, new in new }
+            return (200, ["Items": [row], "TotalRecordCount": 1])
+        }
+        let grid: CatalogResponse = try EmbyAdapter.decode(try await adapter.catalog(["offset": "0"]))
+        let card = try XCTUnwrap(grid.items.first)
+        XCTAssertEqual(card.contentRating, "M")
+        XCTAssertEqual(card.ratingTmdb, 7.5)
+        XCTAssertEqual(card.ratingRtCritic, 88)
+        XCTAssertEqual(card.releaseDate, "2024-03-01T00:00:00.0000000Z")
+
+        let home = try await adapter.homePage(id: "next_up", offset: "0", limit: "20")
+        let homeCard = try XCTUnwrap((home["items"] as? [[String: Any]])?.first)
+        XCTAssertEqual(homeCard["contentRating"] as? String, "M")
+        XCTAssertEqual(homeCard["progressUpdatedAt"] as? String, "2026-12-20T08:00:00.0000000Z")
+
+        let seasons = "/api/v1/catalog/series/show/seasons"
+        let season = try await adapter.route(method: "GET", path: seasons, query: [:], body: nil) as? [String: Any]
+        XCTAssertEqual((season?["seasons"] as? [[String: Any]])?.first?["airDate"] as? String, "2024-03-01T00:00:00.0000000Z")
+        let page = try await adapter.route(method: "GET", path: seasons + "/1/episodes", query: [:], body: nil) as? [String: Any]
+        XCTAssertEqual((page?["episodes"] as? [[String: Any]])?.first?["airDate"] as? String, "2024-03-01T00:00:00.0000000Z",
+                       "Next Up names a missing episode only when it has aired")
+    }
+
+    func testFavouritesListSeasonsAndEpisodesToo() async throws {
+        let adapter = stubbedAdapter { _ in (200, [:]) }
+        for (input, types) in [
+            (["source": "favorites"], "Movie,Series,Season,Episode"), (["source": "favorites", "type": "movie"], "Movie"),
+            (["source": "query"], "Movie,Series"),
+        ] {
+            guard case .items(let query) = try await adapter.catalogPlan(input) else { return XCTFail("\(input)") }
+            XCTAssertEqual(query["IncludeItemTypes"], types)
+        }
+    }
+
+    func testAFavouriteEpisodeReadsAsItDoesInAPlaylist() async throws {
+        let adapter = stubbedAdapter { _ in
+            (200, ["Items": [["Id": "1", "Name": "Pilot", "Type": "Episode", "SeriesId": "7", "SeriesName": "Northern Line",
+                              "ParentIndexNumber": 1, "IndexNumber": 2],
+                             ["Id": "2", "Name": "Heat", "Type": "Movie", "ProductionYear": 1995]], "TotalRecordCount": 2])
+        }
+        let typed = try await adapter.typedAnswer(method: "GET", path: "/api/v1/favorites", query: [:], expecting: CatalogResponse.self)
+        XCTAssertNil(typed, "the JSON route adds the series")
+        let raw = try await adapter.route(method: "GET", path: "/api/v1/favorites", query: [:], body: nil)
+        let items = try EmbyAdapter.decode(raw, as: CatalogResponse.self).items
+        XCTAssertEqual(items.map(\.posterTitle), ["Northern Line", "Heat"])
+        XCTAssertEqual(items.map(\.posterCaption), ["S1 E2 \u{00B7} Pilot", "1995"])
+        XCTAssertTrue(items[0].posterUrl?.contains("/Items/7/Images/Primary") == true)
+    }
+
     func testSearchAllScopeIncludesMoviesAndSeries() async throws {
         let types = LoadedRows()
         let adapter = stubbedAdapter { request in
@@ -496,6 +565,10 @@ final class EmbyAdapterTests: XCTestCase {
         XCTAssertEqual(EmbyAdapter.requiredHomeSectionIDs(
             definitions, hidden: ["resume", "next"], spotlight: ["next"], combine: true
         ), ["next"])
+        // Choosing the combined row for Spotlight needs both.
+        XCTAssertEqual(EmbyAdapter.requiredHomeSectionIDs(
+            definitions, hidden: ["resume"], spotlight: ["resume"], combine: true
+        ), ["resume", "next"])
     }
 
     func testHomeFetchMatchesInitialAndMissingSpotlightSelectionFallback() {

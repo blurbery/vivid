@@ -219,12 +219,22 @@ enum ApplePlaybackV3PlanAdapter {
     /// The catalogue stands in only when it lists some audio and describes
     /// the file the plan plays. While the engine lists no tracks at all it
     /// stands in on any plan, as it did before the delivery was read.
+    ///
+    /// An Emby or Jellyfin transcode has no plan, but its one audio track is
+    /// likewise the one it was asked for: `transcodeAudioOrdinal`, nil for
+    /// anything else. The catalogue stands in there when the file has other
+    /// tracks to choose and names that one.
     static func audioPickerListsCatalogue(
         vividTracks: [PlayerTrack],
         plan: PlaybackV3Plan?,
-        version: FileVersion?
+        version: FileVersion?,
+        transcodeAudioOrdinal: Int? = nil
     ) -> Bool {
-        guard let plan, let version, !(version.audioTracks ?? []).isEmpty else { return false }
+        guard let version, let catalogue = version.audioTracks, !catalogue.isEmpty else { return false }
+        guard let plan else {
+            guard let transcodeAudioOrdinal else { return false }
+            return vividTracks.count == 1 && catalogue.count > 1 && catalogue.indices.contains(transcodeAudioOrdinal)
+        }
         if vividTracks.isEmpty { return true }
         return plan.delivery != PlaybackProtocolV3.PlanDelivery.originalHTTP
             && version.fileId == plan.effectiveMediaFileId
@@ -234,22 +244,24 @@ enum ApplePlaybackV3PlanAdapter {
     /// `audioPickerListsCatalogue` says the stream doesn't carry the file's
     /// audio.
     ///
-    /// Changing audio on a plan is a server replan, so a catalogue row is
-    /// never an engine track. Each carries its catalogue ordinal in `srcId`,
-    /// which is what the replan sends, and the plan's ordinal is ticked.
+    /// Changing audio on a plan is a server replan, and on an Emby or
+    /// Jellyfin transcode a reload, so a catalogue row is never an engine
+    /// track. Each carries its catalogue ordinal in `srcId`, which is what
+    /// the server is asked for, and the plan's or transcode's is ticked.
     /// `trackId` only tells the rows apart and names an untitled one, so it
     /// counts from 1 as the detail pages do ("Track 1" is the first track).
     static func audioPickerTracks(
         vividTracks: [PlayerTrack],
         plan: PlaybackV3Plan?,
-        version: FileVersion?
+        version: FileVersion?,
+        transcodeAudioOrdinal: Int? = nil
     ) -> [PlayerTrack] {
-        guard audioPickerListsCatalogue(vividTracks: vividTracks, plan: plan, version: version),
-              let plan,
+        guard audioPickerListsCatalogue(vividTracks: vividTracks, plan: plan, version: version,
+                                        transcodeAudioOrdinal: transcodeAudioOrdinal),
               let version else {
             return vividTracks
         }
-        let selectedOrdinal = plan.selectedTracks.audio?.index
+        let selectedOrdinal = plan == nil ? transcodeAudioOrdinal : plan?.selectedTracks.audio?.index
         return (version.audioTracks ?? []).enumerated().map { ordinal, track in
             PlayerTrack(
                 trackId: Int64(ordinal) + 1,

@@ -185,21 +185,42 @@ final class VividCloudPreferenceTests: XCTestCase {
     }
 
     /// The health monitor rewrites its exit marker every 30 seconds and after
-    /// every hang. Those writes must not wake the capture, but every store a
+    /// every hang, and a title with more than one cut saves its place every 10
+    /// seconds. Those writes must not wake the capture, but every store a
     /// synced preference lives in still must.
-    func testHealthMonitorWritesDoNotWakeCapture() throws {
-        let health = try XCTUnwrap(AppHealthMonitor.store)
-        XCTAssertFalse(health === UserDefaults.standard)
-        let key = "vivid.tests.healthStoreChange"
-        defer { health.removeObject(forKey: key) }
-        let posted = expectation(forNotification: UserDefaults.didChangeNotification, object: health)
-        health.set(UUID().uuidString, forKey: key)
-        wait(for: [posted], timeout: 2)
-
-        XCTAssertFalse(VividCloudPreferences.capturesChange(from: health))
+    func testWritesMadeAllThroughPlaybackDoNotWakeCapture() throws {
+        for store in [try XCTUnwrap(AppHealthMonitor.store), try XCTUnwrap(EditionMemory.store)] {
+            XCTAssertFalse(store === UserDefaults.standard)
+            let key = "vivid.tests.storeChange"
+            defer { store.removeObject(forKey: key) }
+            let posted = expectation(forNotification: UserDefaults.didChangeNotification, object: store)
+            store.set(UUID().uuidString, forKey: key)
+            wait(for: [posted], timeout: 2)
+            XCTAssertFalse(VividCloudPreferences.capturesChange(from: store))
+        }
         XCTAssertTrue(VividCloudPreferences.capturesChange(from: UserDefaults.standard))
         XCTAssertTrue(VividCloudPreferences.capturesChange(from: SharedStorage.suite))
         XCTAssertTrue(VividCloudPreferences.capturesChange(from: nil))
+    }
+
+    /// A store can write a setting off the main thread while it holds a lock
+    /// the main thread wants, as an Emby or Jellyfin watchlist does. That
+    /// write must finish without the main thread, or neither ever does.
+    @MainActor
+    func testASettingIsWrittenWhileTheMainThreadIsBusy() throws {
+        let name = "tests.busyMainThread." + UUID().uuidString
+        nonisolated(unsafe) let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        addTeardownBlock { UserDefaults().removePersistentDomain(forName: name) }
+        // Gone before the write, so nothing here captures this device's own
+        // settings. What it registered still hears the write.
+        VividCloudPreferences().startObserving()
+
+        let written = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async {
+            defaults.set(true, forKey: "value")
+            written.signal()
+        }
+        XCTAssertEqual(written.wait(timeout: .now() + 5), .success)
     }
 }
 

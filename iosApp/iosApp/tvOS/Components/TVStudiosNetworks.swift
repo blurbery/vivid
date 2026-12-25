@@ -330,6 +330,9 @@ private struct TVStudioNetworkPageContent: View, Equatable {
 struct TVHomePickerPage<Content: View>: View {
     let title: LocalizedStringResource
     let note: String
+    /// The page has no control yet, so its note takes focus: Back needs
+    /// something in focus.
+    var focusesNote = false
     @ViewBuilder let content: Content
 
     var body: some View {
@@ -337,6 +340,8 @@ struct TVHomePickerPage<Content: View>: View {
             VStack(alignment: .leading, spacing: 10) {
                 TVSettingsPageHeader(title: Text(title))
                 TVSettingsFooter(note)
+                    .focusable(focusesNote)
+                    .focusEffectDisabled()
                     .padding(.bottom, 4)
                 content
             }
@@ -375,6 +380,14 @@ struct TVStudiosNetworksSettingsView: View {
         return (TVSettingsLayout.homePickerWidth - previewSpacing * (visible - 1)) / visible
     }
 
+    /// Only a list that has loaded or failed has something to choose.
+    private var hasNoControls: Bool {
+        switch store.status {
+        case .idle, .loading, .needsAccount: true
+        case .ready, .failed: false
+        }
+    }
+
     private var subtitle: String {
         switch store.status {
         case .needsAccount: String(localized: "Studios & Networks needs TMDb, which isn’t available.")
@@ -387,7 +400,8 @@ struct TVStudiosNetworksSettingsView: View {
     }
 
     var body: some View {
-        TVHomePickerPage(title: "Studios & Networks", note: subtitle) {
+        TVHomePickerPage(title: "Studios & Networks", note: subtitle,
+                         focusesNote: hasNoControls) {
             statusContent
         }
         .defaultFocus($focus, store.status == .failed ? .retry : .show)

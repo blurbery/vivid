@@ -381,7 +381,6 @@ final class JellyfinTypedAdapterTests: XCTestCase {
             ("/api/v1/catalog", ["type": "series", "offset": "8", "limit": "4", "order": "desc"]),
             ("/api/v1/catalog", ["collection_id": "c0ffee", "offset": "0"]),
             ("/api/v1/catalog", ["jellyfin_watch_status": "unwatched", "name_prefix": "T"]),
-            ("/api/v1/favorites", ["offset": "0", "limit": "20"]),
             ("/api/v1/watchlist", [:]),
         ]
         for (path, query) in routes {
@@ -524,6 +523,142 @@ final class JellyfinTypedAdapterTests: XCTestCase {
             XCTAssertEqual(query?["Filters"], "IsResumable")
             XCTAssertNil(query?["Ids"])
         }
+    }
+
+    /// Before Jellyfin 12, a series counts as watched by its episodes only
+    /// when Series is the one type asked for, and mobile Browse names none.
+    func testWatchedFiltersAskForTheLibrarysOwnType() async throws {
+        for (collection, type) in [("tvshows", "Series"), ("movies", "Movie"), ("", "Movie,Series")] {
+            let adapter = adapter { _ in (200, Self.page([#"{"Id":"17","CollectionType":"\#(collection)"}"#], total: 1)) }
+            defer { session?.invalidateAndCancel() }
+            for (status, played) in [("watched", "true"), ("unwatched", "false")] {
+                let query = try await adapter.catalogQuery(["library_id": "17", "jellyfin_watch_status": status])
+                XCTAssertEqual(query?["IncludeItemTypes"], type, "\(collection) \(status)")
+                XCTAssertEqual(query?["IsPlayed"], played)
+            }
+            let all = try await adapter.catalogQuery(["library_id": "17"])
+            XCTAssertEqual(all?["IncludeItemTypes"], "Movie,Series", "Only a watch status needs the one type")
+        }
+    }
+
+    func testFavouritesListSeasonsAndEpisodesToo() async throws {
+        let adapter = adapter()
+        let every = try await adapter.catalogQuery(["source": "favorites"])
+        XCTAssertEqual(every?["IncludeItemTypes"], "Movie,Series,Season,Episode")
+        XCTAssertEqual(every?["Filters"], "IsFavorite")
+        let movies = try await adapter.catalogQuery(["source": "favorites", "type": "movie"])
+        XCTAssertEqual(movies?["IncludeItemTypes"], "Movie")
+    }
+
+    func testAFavouriteEpisodeReadsAsItDoesInAPlaylist() async throws {
+        let id = "dddddddddddddddddddddddddddddddd"
+        let adapter = adapter { _ in
+            (200, Self.page([#"{"Id":"\#(id)","Name":"Pilot","Type":"Episode","SeriesName":"Northern Line","ParentIndexNumber":1,"IndexNumber":2}"#], total: 1))
+        }
+        let typed = try await adapter.typedAnswer(method: "GET", path: "/api/v1/favorites", query: [:], expecting: CatalogResponse.self)
+        XCTAssertNil(typed, "the JSON route adds the series")
+        let raw = try await adapter.route(method: "GET", path: "/api/v1/favorites", query: [:], body: nil)
+        let item = try JellyfinAdapter.decode(raw, as: CatalogResponse.self).items.first
+        XCTAssertEqual(item?.posterTitle, "Northern Line")
+        XCTAssertEqual(item?.posterCaption, "S1 E2 \u{00B7} Pilot")
+    }
+
+    // MARK: - Versions on Jellyfin 12
+
+    private static let primary = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    private static let alternate = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    private static let olderAlternate = "cccccccccccccccccccccccccccccccc"
+
+    /// A film with three versions: each has its own place and favourite flag,
+    /// and the lists hold only the primary.
+    private func versionedFilm(server version: String, log: TypedAdapterRequestLog) -> JellyfinAdapter {
+        func film(_ id: String, favourite: Bool = false) -> String {
+            let sources = [(Self.primary, 72_000_000_000), (Self.alternate, 66_000_000_000), (Self.olderAlternate, 60_000_000_000)]
+                .map { #"{"Id":"\#($0.0)","RunTimeTicks":\#($0.1),"MediaStreams":[]}"# }.joined(separator: ",")
+            return #"{"Id":"\#(id)","Name":"Film","Type":"Movie","RunTimeTicks":72000000000,"MediaSources":[\#(sources)],"#
+                + #""UserData":{"Played":false,"PlaybackPositionTicks":0,"IsFavorite":\#(favourite)}}"#
+        }
+        return adapter(serverURL: "https://\(UUID().uuidString).example.test") { request in
+            let path = request.url!.path
+            let method = request.httpMethod ?? "GET"
+            if path.hasSuffix("/System/Info/Public") { return (200, #"{"Version":"\#(version)"}"#) }
+            log.append((method == "GET" ? "" : method + " ") + path)
+            if path.hasSuffix("/UserItems/\(Self.alternate)/UserData") {
+                return (200, #"{"PlaybackPositionTicks":24000000000,"LastPlayedDate":"2026-12-20T08:00:00.0000000Z"}"#)
+            }
+            if path.hasSuffix("/UserItems/\(Self.olderAlternate)/UserData") {
+                return (200, #"{"PlaybackPositionTicks":6000000000,"LastPlayedDate":"2026-12-01T08:00:00.0000000Z"}"#)
+            }
+            if path == "/Items" {
+                let ids = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?
+                    .first { $0.name == "Ids" }?.value ?? ""
+                return ids.contains(Self.primary)
+                    ? (200, Self.page([film(Self.primary, favourite: true)], total: 1)) : (200, Self.page([], total: 0))
+            }
+            if path.hasPrefix("/Items/") { return (200, film(request.url!.lastPathComponent)) }
+            return (200, "{}")
+        }
+    }
+
+    func testATitlePartWatchedInAnotherVersionResumesThere() async throws {
+        let path = "/api/v1/catalog/items/" + Self.primary
+        for version in ["12.0.0", "12.3.0"] {
+            let adapter = versionedFilm(server: version, log: TypedAdapterRequestLog())
+            defer { session?.invalidateAndCancel() }
+            let answer = try await assertSameModel(adapter, path, as: ItemDetail.self)
+            // What the player starts from, without the account's own settings,
+            // which need a sign-in.
+            let raw = try await adapter.addingVersionState(to: adapter.rawItem(Self.primary))
+            let watch = try HTTPClient.makeJSONDecoder().decode(
+                WatchDetail.self, from: JSONSerialization.data(withJSONObject: adapter.watch(raw, preferences: [:])))
+            for state in [answer?.0.userData, watch.userData] {
+                XCTAssertEqual(state?.positionSeconds, 2_400, "The version played last")
+                XCTAssertEqual(state?.resumeFileId, JellyfinAdapter.numberID(Self.alternate))
+                XCTAssertEqual(state?.durationSeconds, 6_600)
+                XCTAssertEqual(state?.isInProgress, true)
+            }
+        }
+    }
+
+    func testOlderServersAreNotAskedAboutEachVersion() async throws {
+        let log = TypedAdapterRequestLog()
+        let adapter = versionedFilm(server: "10.11.6", log: log)
+        let answer = try await assertSameModel(adapter, "/api/v1/catalog/items/" + Self.primary, as: ItemDetail.self)
+        XCTAssertEqual(answer?.typed, true)
+        XCTAssertEqual(answer?.0.userData?.positionSeconds, 0)
+        XCTAssertNil(answer?.0.userData?.lastFileId)
+        _ = try await adapter.route(method: "PUT", path: "/api/v1/favorites/" + Self.alternate, query: [:], body: nil)
+        XCTAssertEqual(Set(log.take()), ["/Items/" + Self.primary, "POST /UserFavoriteItems/" + Self.alternate])
+    }
+
+    func testAVersionTheListsLeaveOutIsSavedAsTheOneTheyShow() async throws {
+        let log = TypedAdapterRequestLog()
+        let adapter = versionedFilm(server: "12.2.0", log: log)
+        let prefix = adapter.storagePrefix
+        defer {
+            UserDefaults.standard.removeObject(forKey: ProviderWatchlistStore.listKey(prefix))
+            UserDefaults.standard.removeObject(forKey: ProviderWatchlistStore.changesKey(prefix))
+        }
+        func send(_ method: String, _ list: String, _ id: String) async throws {
+            _ = try await adapter.route(method: method, path: "/api/v1/\(list)/\(id)", query: [:], body: nil)
+        }
+        for (method, verb) in [("PUT", "POST"), ("DELETE", "DELETE")] {
+            _ = log.take()
+            try await send(method, "favorites", Self.alternate)
+            let writes = Set(log.take().filter { $0.hasPrefix(verb) })
+            XCTAssertEqual(writes, ["\(verb) /UserFavoriteItems/\(Self.primary)", "\(verb) /UserFavoriteItems/\(Self.alternate)"])
+            try await send(method, "favorites", Self.primary)
+            XCTAssertEqual(log.take().filter { $0.hasPrefix(verb) }, ["\(verb) /UserFavoriteItems/\(Self.primary)"])
+        }
+        // The other version's page shows the flag Favourites goes by.
+        let page = try await legacy(adapter, "/api/v1/catalog/items/" + Self.alternate, ["page_details": "1"], as: ItemDetail.self)
+        XCTAssertEqual(page.pageDetails?.isFavorite, true)
+
+        try await send("PUT", "watchlist", Self.alternate)
+        XCTAssertEqual(adapter.watchlistIDs, [Self.primary])
+        try await send("GET", "watchlist", Self.alternate)
+        try await send("DELETE", "watchlist", Self.alternate)
+        XCTAssertEqual(adapter.watchlistIDs, [])
     }
 
     func testInProgressReusesLaterPagesAndRefreshesOnResetOrFilterChange() async throws {

@@ -373,9 +373,10 @@ actor PlaybackSessionBridge {
         PlaybackV3TerminalFailure(reason: reason, message: message, retryable: false)
     }
 
-    /// With a file picked by hand or reused from last time, the request asks
-    /// for that file's own resolution; otherwise the preference goes as it
-    /// is.
+    /// On an older saved resolution, with a file picked by hand or reused from last
+    /// time, the request asks for that file's own resolution, so a 4K file
+    /// isn't held to an old 720p setting; otherwise the preference goes as it
+    /// is. Auto and Original never come here.
     func requestedQualityPreference(
         preferredQuality: String?,
         selectedVersion: FileVersion,

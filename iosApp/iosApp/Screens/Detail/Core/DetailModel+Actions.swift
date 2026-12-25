@@ -10,14 +10,18 @@ extension ItemDetailViewModel {
         let contentId = detail.contentId
         localChangeTurn += 1
         isFavorite.toggle()
+        let saved = isFavorite
         storeUserState(for: contentId)
         do {
-            if isFavorite {
+            if saved {
                 try await VividAPI.shared.putVoid("/api/v1/favorites/\(contentId)")
             } else {
                 try await VividAPI.shared.delete("/api/v1/favorites/\(contentId)")
             }
             dropStaleCacheEntries(contentId: contentId)
+            #if os(tvOS)
+            ItemDetailCache.shared.titleChanges.send(.init(contentId: contentId, isFavorite: saved))
+            #endif
         } catch {
             isFavorite.toggle()
             storeUserState(for: contentId)
@@ -29,14 +33,18 @@ extension ItemDetailViewModel {
         let contentId = detail.contentId
         localChangeTurn += 1
         inWatchlist.toggle()
+        let saved = inWatchlist
         storeUserState(for: contentId)
         do {
-            if inWatchlist {
+            if saved {
                 try await VividAPI.shared.putVoid("/api/v1/watchlist/\(contentId)")
             } else {
                 try await VividAPI.shared.delete("/api/v1/watchlist/\(contentId)")
             }
             dropStaleCacheEntries(contentId: contentId)
+            #if os(tvOS)
+            ItemDetailCache.shared.titleChanges.send(.init(contentId: contentId, inWatchlist: saved))
+            #endif
         } catch {
             inWatchlist.toggle()
             storeUserState(for: contentId)
@@ -192,6 +200,13 @@ extension ItemDetailViewModel {
             }
             dropStaleCacheEntries(contentId: target, seriesId: seriesIdInUse, seasonNumber: targetSeasonNumber,
                                   changesWatched: true)
+            #if os(tvOS)
+            ItemDetailCache.shared.titleChanges.send(.init(contentId: target, played: played))
+            // Marking episodes or a season can finish the series, or undo that.
+            if let detail, detail.type == "series", detail.contentId != target, !seasons.isEmpty {
+                ItemDetailCache.shared.titleChanges.send(.init(contentId: detail.contentId, played: isWatched))
+            }
+            #endif
             refreshHome()
             succeeded = true
         } catch {

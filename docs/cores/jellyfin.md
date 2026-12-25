@@ -145,11 +145,14 @@ A server now reached at another address gets a new session instead, and a reopen
 See [Dropped connections](../playback/architecture.md#dropped-connections).
 Its device profile comes from the shared [decode capabilities](../../iosApp/iosApp/Shared/AppleDecodeCapabilities.swift), built separately from Emby's request and named `Vivid`.
 On Apple TV 4K, iPhone and iPad it offers direct play of H.264, HEVC, AV1, MPEG-2 and VP9 with no device resolution limit.
+It also offers MP2 audio, and MPEG-4 Part 2 video (XviD and DivX as `mpeg4`, DivX 3 as `msmpeg4v3`) up to 1080p, 30 fps, 8-bit and 20 Mbps, which Lucid decodes in software where the device has no hardware decoder for it.
+VC-1 isn't offered: its decoder runs on one thread, and a Blu-ray remux hasn't been shown to play in real time on the oldest supported devices, so Jellyfin converts it.
+The MPEG-4 and MP2 formats are covered by request tests and haven't been tried with real files on a live Jellyfin server.
 Every Jellyfin item loads with video on, even when the server's details leave out the video codec, so a missing codec never costs the picture, Picture in Picture or Jellyfin's own seek-bar previews.
 Vivid asks VideoToolbox once whether the device decodes AV1 in hardware (`VTIsHardwareDecodeSupported`).
 Without it, as on chips older than the A17 Pro and M3, the profile adds the AV1 software limits Apple TV HD uses: Main profile, up to 10-bit, 1080p, 30 fps and 3 Mbps.
 AV1 outside those limits, such as 4K, 1080p60 or a bitrate over 3 Mbps, is left for Jellyfin to transcode instead of being decoded on the CPU, to HEVC or H.264 depending on the server and what Vivid asks for, and HDR AV1 may arrive as SDR; if the account can't transcode, it won't play.
-The profile keeps no device resolution limit for the other codecs, and a device with AV1 hardware still direct plays AV1 at any size.
+Apart from MPEG-4 Part 2, the profile keeps no device resolution limit for the other codecs, and a device with AV1 hardware still direct plays AV1 at any size.
 VP9 isn't probed: its VideoToolbox decoder is a supplemental one that reports no hardware unless the app registers it, and Vivid doesn't, so VP9 keeps direct playing as before.
 These limits are covered by request tests only; which devices report AV1 hardware hasn't been checked on hardware or against a live Jellyfin server.
 On Apple TV HD and the simulators the request has an overall 1920×1080 ceiling and only offers the codecs VideoToolbox decodes in hardware (H.264 on Apple TV HD's A8, which has no hardware HEVC decoder) plus three software decoders, each kept within the limits Vivid's test files cover: AV1 (Main profile, up to 10-bit) and VP9 (Profile 0, 8-bit) up to 1080p at 30 fps and 3 Mbps, and MPEG-2 (Main profile, 8-bit) up to 720×480 at 31 fps and 7 Mbps.
@@ -178,6 +181,8 @@ The item the player opens asks for `Trickplay` in `Fields`, and when Jellyfin (1
 The narrowest set at least 480 pixels wide is used, otherwise the widest.
 Trickplay sheets have not been verified against a live Jellyfin server.
 The player also offers text subtitle files Jellyfin keeps beside the media, and its text streams while transcoding, fetched with the account's request headers and without following redirects.
+MP4 text subtitles (`mov_text`) have no file format of their own, so Vivid asks for them as SRT, for a transcode and for a smaller download.
+A transcode carries one audio track, so the Audio menu lists the file's tracks, and choosing another reloads playback at the same point with that track.
 Each row is named by Jellyfin's `DisplayTitle`, and also carries the stream's own `Title`, which only tells Vivid's automatic pick whether a track holds just signs and songs; a smaller download saves both.
 On a transcode the file's PGS, VobSub and DVB tracks are listed too, and Jellyfin draws the chosen one into the video: choosing one, or Auto choosing one, reloads playback at the same point with Jellyfin burning it in, and choosing anything else reloads without it.
 Vivid plays that burn-in only when the transcode URL confirms it (`SubtitleMethod=Encode` for that stream).
@@ -187,11 +192,12 @@ Subtitle style and delay don't change a burned-in track, and direct play is unch
 While Jellyfin transcodes, Stats gives a short reason read from `TranscodeReasons` in its transcode URL and the limits Vivid asked for; see [Why the server converts](../playback/README.md#why-the-server-converts).
 This is covered by request tests and hasn't been checked against a live Jellyfin server.
 This is covered by request tests only and hasn't been checked against a live Jellyfin server.
-The detail-page subtitle menus list the same files beside the embedded tracks, and a choice made there is applied when playback starts.
+The detail-page subtitle menus list the same files beside the embedded tracks, and a choice made there is applied when playback starts, on a transcode too.
 A new item (or a Start Over) that never reaches its first frame is retired with Jellyfin's `Failed` stop flag so it does not reset resume progress or mark a title watched.
 Recovery reloads, retries, seeks that reload the stream and quality or track changes of an item that has already started keep reporting its real position.
 From the first frame Vivid reports start, progress and stop normally with the real position, and Jellyfin's resume settings decide what is kept, as for Jellyfin's own apps: by default a play that stays under 5% resets the resume point to the start, over 90% marks the title played, and a title shorter than five minutes is marked played instead of keeping a resume point.
 Vivid's separate completion policy still marks a title played at 90%, at a credits marker or on a natural end.
+Jellyfin keeps a position reported during credits that start before 90% as a resume point, so when a finished title is closed Vivid sends the played action again if it has one, which clears it.
 Overlapping playback starts use an attempt identity so an older Jellyfin response cannot replace a newer session.
 Progress reporting and retirement are serialised during Jellyfin replacement.
 Validation failure before retirement preserves the previous session; cancellation after retirement leaves no stopped session referenced by the bridge.
@@ -202,7 +208,7 @@ Detail pages, version pickers and Continue Watching in the Apple TV Home focus i
 Audio starts with Settings > Playback > Audio Language (or a language picked earlier in the viewing or saved on the device for the series), mapped from its catalogue ordinal to the stream index sent as PlaybackInfo's `AudioStreamIndex`; the server's `DefaultAudioStreamIndex` isn't used for streaming.
 `/Sessions/Playing` and `/Sessions/Playing/Progress` send the stream indexes of the playing audio and of the viewer's subtitle selection: the audio track switched to, a server subtitle file's stream index, an embedded subtitle's index when the file plays directly, or -1 for none or an OpenSubtitles file.
 A skip-back replay's track isn't reported: while one is showing, the report is what it would be for the selection the replay goes back to (-1 for Off).
-On a transcode, the audio (its single track can't be matched to the file's) and an embedded subtitle keep the indexes the session started with; a server subtitle file, Off and an OpenSubtitles file are still reported as they are.
+On a transcode, the audio is the one track the session asked for, and an embedded subtitle keeps the index the session started with; a server subtitle file, Off and an OpenSubtitles file are still reported as they are.
 Jellyfin can remember these selections for the user's other clients, depending on its playback settings; that hasn't been checked against a live server.
 
 On iPhone and iPad, AirPlay to a video receiver starts a separate PlaybackInfo negotiation for the receiver (see [AirPlay video](../playback/architecture.md#airplay-video)).
@@ -264,6 +270,8 @@ Cast and crew route IDs, and those of people found by Search, map to native pers
 Older per-person defaults keys move into it on first use.
 Vivid keeps each library’s ID and collection type for five minutes, separately for each server, Jellyfin user and login.
 Watched state, favourites and pagination remain in browse responses.
+Favourites lists movies, series, seasons and episodes, because the heart is offered on all four; the types stay named so favourite people and collections don't appear there.
+A favourite episode shows its series' poster and title with the "S1 E2 · Title" line, as in a playlist.
 A bounded check of two 60-title movie pages reduced response size by about 91% and measured 3.4–4.4 seconds instead of about 7 seconds; these are individual server/network observations, not an on-device performance guarantee.
 
 Jellyfin libraries omit Resolution from Sort and open a saved resolution sort in title order, A to Z.
@@ -276,6 +284,9 @@ This lookup only finds series with an episode stopped partway through.
 Vivid collects each `SeriesId` once and includes resumable movie IDs for mixed results.
 Jellyfin applies the other filters, sort and page limits to those titles with `Ids`, so two episodes of a series take one place in the grid.
 An empty watchlist skips the lookup, and an empty intersection with the watchlist returns an empty page.
+
+With any watch status, a query for a library of one kind asks for that kind alone, even when mobile Browse sends only the library ID.
+Before Jellyfin 12, `IsPlayed` works out a series from its episodes only when `Series` is the one type asked for, and then counts a series as watched once any episode is played, so a part-watched series shows under Watched there on every device.
 
 A [saved Home row](../server-connections.md#saved-library-rows) can also set a minimum TMDb score, sent as `MinCommunityRating`, which compares Jellyfin's community rating.
 It has not been checked against a live Jellyfin server.
@@ -343,6 +354,12 @@ A series' season list leaves out cast, chapters and file details, and a season's
 Apple TV reads favourites from episode lists when available and rechecks the shown episodes on return.
 A title's page asks Jellyfin for its item once: the favourite flag and the version, audio and subtitle choices come from the same reply.
 A film or episode already cached on Apple TV takes two requests, because its page also asks for the playback details beside the item.
+From Jellyfin 12, each version of a film or episode is an item of its own, with its own place and favourite flag, and every list but Continue Watching holds only the primary version.
+A title with several versions and no place of its own therefore asks `GET /UserItems/{id}/UserData` for each other version, and resumes the one played last, in that version.
+Its page also asks `GET /Items?Ids=` for all its versions, which answers with the listed one, for the favourite flag, and a favourite or Watchlist change to another version is made to the listed one.
+These lookups have two seconds, are skipped on older servers, and leave the item as it was when they fail.
+A season's episode list doesn't make them, so an episode part-watched in another version shows no progress bar there until its page opens.
+They follow Jellyfin's source and are covered by request tests only.
 A film or episode marked watched while its page loads has its playback details asked for again.
 A Continue Watching, Next Up or latest-library row the server answers with an error fails Home only when Home has shown that row before, in the saved Home it opens with or since the app started; Home then keeps what it shows and tries again, as before.
 A row Home has never shown is left empty instead, so one library the server can't list doesn't keep the rest of Home from loading.
@@ -386,6 +403,12 @@ Progress from offline playback goes to Jellyfin at the next download sync as a p
 The report carries no `PlaySessionId`, so it can't end a transcode, and no `MediaSourceId`, so it updates the downloaded item itself.
 Jellyfin records the sync time as the last played date when it keeps a position or marks the title played, logs the stop in its activity log and notifies plugins such as webhooks, and a report for an item it no longer has changes nothing and is accepted, so partial progress for it leaves the queue.
 Offline completion still follows with the separate watched write, which keeps its queue entry until that write succeeds; retries repeat only the watched write, not a stop Jellyfin has acknowledged once Vivid has saved that acknowledgement.
+A stop carries no time of its own, so before sending any Vivid reads the queued titles' state and compares Jellyfin's last played date with when each was watched offline.
+When Jellyfin's is more than a minute later and its place is further on, or the title is watched there, the old stop isn't sent.
+An offline finish still sends its watched mark if Jellyfin doesn't have the title watched; the mark clears the position, so a newer place Jellyfin had is sent again after it.
+Without a date the stop goes as before, and so does one whose state the server refuses or answers unreadably.
+If the server can't be reached or has failed, the queue waits for the next sync.
+Up to 10.11 Jellyfin's date is when the last play started, so a play already running elsewhere when the offline viewing ended doesn't count as newer.
 A stop whose answer never arrived, or whose acknowledgement wasn't saved before the app closed, stays queued and can be sent again.
 A stop Jellyfin refuses outright for another reason (a 4xx other than 401, 408 or 429, or a 401 while the sign-in still works) is reported back as an error, so it doesn't hold up the rest of the queue and leaves it after the usual retries, unless the item was watched to the end.
 Offline progress still waiting to be sent keeps its local state, and marking an item unwatched on the server clears it on the device.

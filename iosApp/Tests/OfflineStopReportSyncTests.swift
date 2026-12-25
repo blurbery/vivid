@@ -72,7 +72,7 @@ final class OfflineStopReportSyncTests: XCTestCase {
                 await DownloadManager.sendProgressQueue(
                     state.progressQueue, completed: completed, isCurrent: { true },
                     readQueue: { state.progressQueue }, saveQueue: { state.progressQueue = $0 },
-                    markWatched: { _ in
+                    markWatched: { _, _ in
                         calls.append("watch")
                         if failing == "watch" { throw URLError(.timedOut) }
                     },
@@ -105,7 +105,7 @@ final class OfflineStopReportSyncTests: XCTestCase {
             await DownloadManager.sendProgressQueue(
                 state.progressQueue, completed: [first], isCurrent: { true },
                 readQueue: { state.progressQueue }, saveQueue: { state.progressQueue = $0 },
-                markWatched: { _ in
+                markWatched: { _, _ in
                     calls.append("watch")
                     if fails { throw URLError(.timedOut) }
                 },
@@ -117,6 +117,177 @@ final class OfflineStopReportSyncTests: XCTestCase {
         }
         XCTAssertEqual(calls, ["stop", "watch", "watch"])
         XCTAssertTrue(state.progressQueue.isEmpty)
+    }
+
+    /// Trakt, Simkl and MDBList get the time a download's viewing ended, not
+    /// the time the server took it, and never one still to come.
+    @MainActor
+    func testAnOfflineFinishKeepsItsOwnTimeForTrackers() async throws {
+        let friday = Date(timeIntervalSinceNow: -3 * 86_400)
+        for alreadyOnServer in [false, true] {
+            var state = DownloadStoreFile.empty
+            // On Friday, with the device's clock ahead, and one finished on
+            // Friday then started again, which kept only the later time.
+            state.recordOfflineProgress(mediaItemId: "friday", position: 2_600, duration: 2_600, completed: true, watchedAt: friday)
+            state.recordOfflineProgress(mediaItemId: "ahead", position: 2_600, duration: 2_600, completed: true,
+                                        watchedAt: Date(timeIntervalSinceNow: 86_400))
+            state.recordOfflineProgress(mediaItemId: "again", position: 2_600, duration: 2_600, completed: true, watchedAt: friday)
+            state.recordOfflineProgress(mediaItemId: "again", position: 600, duration: 2_600, completed: false,
+                                        watchedAt: friday.addingTimeInterval(3_600))
+            var dates: [String: Date] = [:]
+            let started = Date()
+            await DownloadManager.sendProgressQueue(
+                state.progressQueue, completed: ["friday", "ahead", "again"], isCurrent: { true },
+                readQueue: { state.progressQueue }, saveQueue: { state.progressQueue = $0 },
+                watchedOnServer: { alreadyOnServer ? Set($0.map(\.mediaItemId)) : [] },
+                noteWatched: { dates[$0] = $1 },
+                markWatched: { dates[$0] = $1 },
+                sendPositions: { items in
+                    items.map { SyncProgressResult(mediaItemId: $0.mediaItemId, status: "ok", error: nil) }
+                }
+            )
+            XCTAssertEqual(dates["friday"], friday)
+            for id in ["ahead", "again"] {
+                let date = try XCTUnwrap(dates[id])
+                XCTAssertTrue(date >= started && date <= Date(), id)
+            }
+            XCTAssertTrue(state.progressQueue.isEmpty)
+        }
+    }
+
+    // MARK: - A newer place on the server
+
+    /// Emby and Jellyfin date a stop when it arrives, so an old one would
+    /// move the place another device has reached since.
+    @MainActor
+    func testALateStopNeverReplacesANewerPlaceFurtherOn() async {
+        let watched = Date(timeIntervalSince1970: 1_800_000_000)
+        func outcome(_ place: ProgressPullItem?, position: Double = 1_800) async -> (stops: [Double], left: Int) {
+            var state = DownloadStoreFile.empty
+            state.recordOfflineProgress(mediaItemId: first, position: position, duration: 7_200, completed: false, watchedAt: watched)
+            let sync = await flush(&state, places: { place.map { [$0] } ?? [] })
+            return (sync.stops, state.progressQueue.count)
+        }
+        let later = watched.addingTimeInterval(3_600)
+        let further = await outcome(place(4_800, at: later))
+        XCTAssertEqual(further.stops, [], "The place reached on another device stays")
+        XCTAssertEqual(further.left, 0, "and the old viewing isn't kept")
+        let finished = await outcome(place(0, completed: true, at: later))
+        XCTAssertEqual(finished.stops, [])
+        XCTAssertEqual(finished.left, 0)
+
+        for (place, why) in [
+            (nil, "No row"), (place(4_800, at: nil), "No date"), (place(4_800, at: watched.addingTimeInterval(-60)), "Played earlier"),
+            (place(4_800, at: watched.addingTimeInterval(20)), "Within what two clocks can differ by"),
+            (place(600, at: later), "Not as far on, so nothing moves back"), (place(1_800, at: later), "This stop, sent before"),
+        ] as [(ProgressPullItem?, String)] {
+            let sent = await outcome(place)
+            XCTAssertEqual(sent.stops, [1_800], why)
+            XCTAssertEqual(sent.left, 0, why)
+        }
+    }
+
+    /// A finish still marks the title watched. The mark clears the server's
+    /// position, so a newer place goes back after it, on a later sync too.
+    @MainActor
+    func testAFinishStillMarksWatchedAndKeepsANewerPlace() async {
+        let watched = Date(timeIntervalSince1970: 1_780_000_000)
+        let later = watched.addingTimeInterval(3_600)
+        var state = DownloadStoreFile.empty
+        func finish() {
+            state = .empty
+            state.recordOfflineProgress(mediaItemId: first, position: 7_100, duration: 7_200, completed: true, watchedAt: watched)
+        }
+        finish()
+        let kept = await flush(&state, places: { [self.place(4_800, at: later)] })
+        XCTAssertEqual(kept.calls, ["watch", "stop"])
+        XCTAssertEqual(kept.stops, [4_800])
+        XCTAssertTrue(state.progressQueue.isEmpty)
+
+        finish()
+        let cutOff = await flush(&state, places: { [self.place(4_800, at: later)] }, stopFails: true)
+        XCTAssertEqual(cutOff.calls, ["watch", "stop"])
+        // Emby may date the title by the mark just sent.
+        let retried = await flush(&state, places: { [self.place(0, completed: true, at: later.addingTimeInterval(7_200))] })
+        XCTAssertEqual(retried.calls, ["stop"], "The mark isn't sent twice, and it isn't taken for a newer viewing")
+        XCTAssertEqual(retried.stops, [4_800])
+        XCTAssertTrue(state.progressQueue.isEmpty)
+
+        // The mark was taken but its answer never came. The server's own row
+        // then looks like a later finish, and the newer place would be lost.
+        finish()
+        let unanswered = await flush(&state, places: { [self.place(4_800, at: later)] }, markFails: true)
+        XCTAssertEqual(unanswered.calls, ["watch"])
+        XCTAssertEqual(state.progressQueue.first?.watchedMarkDate, watched, "The trackers still get the real time")
+        let settled = await flush(&state, places: { [self.place(0, completed: true, at: later.addingTimeInterval(7_200))] })
+        XCTAssertEqual(settled.calls, ["watch", "stop"])
+        XCTAssertEqual(settled.stops, [4_800])
+        XCTAssertTrue(state.progressQueue.isEmpty)
+
+        // A mark sent before the newer place is on disk could lose it.
+        finish()
+        let unsaved = await flush(&state, places: { [self.place(4_800, at: later)] }, saveFails: true)
+        XCTAssertEqual(unsaved.calls, [])
+        let stillUnsaved = await flush(&state, places: { [self.place(4_800, at: later)] }, saveFails: true)
+        XCTAssertEqual(stillUnsaved.calls, [], "nor on the next sync")
+        let saved = await flush(&state, places: { [self.place(4_800, at: later)] })
+        XCTAssertEqual(saved.calls, ["watch", "stop"])
+        XCTAssertEqual(saved.stops, [4_800])
+
+        finish()
+        let already = await flush(&state, places: { [self.place(0, completed: true, at: later)] })
+        XCTAssertEqual(already.calls, ["note"], "Already watched there, so nothing is sent")
+        XCTAssertTrue(state.progressQueue.isEmpty)
+
+        for older in [[], [place(4_800, at: watched.addingTimeInterval(-60))], [place(7_100, at: later)]] {
+            finish()
+            let usual = await flush(&state, places: { older })
+            XCTAssertEqual(usual.calls, ["stop", "watch"])
+            XCTAssertEqual(usual.stops, [7_100])
+            XCTAssertTrue(state.progressQueue.isEmpty)
+        }
+    }
+
+    @MainActor
+    func testTheQueueWaitsWhenTheServersPlacesCannotBeRead() async {
+        var state = DownloadStoreFile.empty
+        state.recordOfflineProgress(mediaItemId: first, position: 1_800, duration: 7_200, completed: false)
+        let sync = await flush(&state, places: { throw URLError(.timedOut) })
+        XCTAssertEqual(sync.calls, [])
+        XCTAssertEqual(state.progressQueue.map(\.attempts), [0])
+    }
+
+    private func place(_ position: Double, completed: Bool = false, at date: Date?) -> ProgressPullItem {
+        ProgressPullItem(mediaItemId: first, positionSeconds: position, durationSeconds: 7_200, completed: completed, updatedAt: date)
+    }
+
+    @MainActor
+    private func flush(_ state: inout DownloadStoreFile, places: () throws -> [ProgressPullItem],
+                       stopFails: Bool = false, markFails: Bool = false,
+                       saveFails: Bool = false) async -> (calls: [String], stops: [Double]) {
+        var queue = state.progressQueue
+        var calls: [String] = []
+        var stops: [Double] = []
+        let answer = Result { try places() }
+        await DownloadManager.sendProgressQueue(
+            queue, completed: DownloadEngine.ProgressRules.watchedWrites(queue, local: state.localProgress), isCurrent: { true },
+            readQueue: { queue }, saveQueue: { queue = $0 },
+            confirmSaved: { if saveFails { throw CocoaError(.fileWriteOutOfSpace) } },
+            serverPlaces: { _ in try answer.get() },
+            noteWatched: { _, _ in calls.append("note") },
+            markWatched: { _, _ in
+                calls.append("watch")
+                if markFails { throw URLError(.timedOut) }
+            },
+            sendPositions: { items in
+                calls.append("stop")
+                if stopFails { throw URLError(.timedOut) }
+                stops += items.map(\.position)
+                return items.map { SyncProgressResult(mediaItemId: $0.mediaItemId, status: "ok", error: nil) }
+            }
+        )
+        state.progressQueue = queue
+        return (calls, stops)
     }
 
     func testRecordingARewatchCarriesOnlyAnUnsentCompletion() throws {

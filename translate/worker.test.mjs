@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createSite, readReport} from './worker.mjs';
+import {acceptedReports, createSite, hasMovedOn, readReport} from './worker.mjs';
 import {checkSuggestion} from './public/rules.js';
 import {literals, shape} from './build.mjs';
 import {applyTo, format} from './apply.mjs';
@@ -50,7 +50,7 @@ function setup({crowdin = {}, extra = {}, who = 1, comments = [], approvals = []
     const done = await get(`/auth/callback?code=abc&state=${state}`, pending);
     return {done, start, pending, cookie: done.headers.getSetCookie().find(value => value.startsWith('__Host-session'))?.split(';')[0]};
   };
-  return {sent, comments, approvals, get, post, signIn};
+  return {sent, comments, approvals, get, post, signIn, site};
 }
 const fix = {language: 'nl', as: 'someone', items: [{id: 'a', type: 'wording', suggestion: 'Speel af'}]};
 
@@ -219,6 +219,37 @@ test('accepting, declining and reopening', async () => {
   // Nothing internal reaches everyone else.
   const [shown] = (await (await admin.get('/api/raised?language=nl', cookie)).json()).items;
   for (const name of ['report', 'stringId', 'language']) assert.equal(shown[name], undefined);
+});
+
+test('older accepted wording never replaces newer wording', async () => {
+  const comments = [];
+  const {get, post, signIn, site} = setup({who: 42, comments});
+  const {cookie} = await signIn();
+  const suggest = suggestion => post('/api/suggestions', {...fix, items: [{...fix.items[0], suggestion}]}, cookie);
+  const accept = async (report, wording) => assert.equal((await post('/api/review', {report, action: 'accept', wording}, cookie)).status, 200);
+  const seen = async () => (await (await get('/api/raised?language=nl', cookie)).json()).items.map(item => [item.decision.wording, item.status, item.replaced]).sort();
+  const toApply = async () => (await acceptedReports(env, site)).filter(item => !hasMovedOn(item, files.nl.a) && item.decision.wording !== files.nl.a).map(item => item.decision.wording);
+  await suggest('Afspelen');
+  await accept(1, 'Afspelen');
+  assert.deepEqual(await toApply(), ['Afspelen']);
+  try {
+    files.nl.a = 'Afspelen';
+    await suggest('Speel af');
+    await accept(2, 'Speel af');
+    assert.deepEqual([await toApply(), await seen()], [['Speel af'], [['Afspelen', 'fixed', undefined], ['Speel af', 'accepted', undefined]]]);
+    files.nl.a = 'Speel af';
+    assert.deepEqual([await toApply(), (await seen()).map(([, status]) => status)], [[], ['fixed', 'fixed']]);
+    // Back to what the app said first, which the first report also replaced.
+    await suggest('Speel');
+    await accept(3, 'Speel');
+    files.nl.a = 'Speel';
+    assert.deepEqual(await toApply(), []);
+    // Changed by hand since.
+    files.nl.a = 'Start';
+    assert.deepEqual([await toApply(), (await seen()).map(([, status]) => status)], [[], ['fixed', 'fixed', 'fixed']]);
+    // None of them is in Vivid now, so none may say it is.
+    assert.deepEqual((await (await get('/api/raised?language=nl', cookie)).json()).items.map(item => item.superseded), [true, true, true]);
+  } finally { files.nl.a = 'Speel'; }
 });
 
 test('a report made by someone else can’t be decided', async () => {

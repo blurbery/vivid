@@ -17,6 +17,8 @@ a=client.index('final class MDBListClient:'); b=client.index('\nenum MDBListImpo
 trackers=(root/'iosApp/iosApp/Plugins/SiloServerTrackers.swift').read_text()
 a=trackers.index('@MainActor\nfinal class TrackerSyncWakeup {'); b=trackers.index('\n}\n',a)+3
 (temporary/'Wakeup.swift').write_text('import Foundation\n'+trackers[a:b])
+page = (root/'iosApp/iosApp/Plugins/SyncCatalogPage.swift').read_text()
+(temporary/'Page.swift').write_text(page.removeprefix('#if os(iOS) || os(tvOS)\n').removesuffix('#endif\n'))
 view=(root/'iosApp/iosApp/Plugins/PluginsSettingsView.swift').read_text()
 assert 'await store.sync(' not in view
 api=(root/'iosApp/iosApp/Networking/VividAPI.swift').read_text()
@@ -35,7 +37,7 @@ struct HTTPRequestIdentity { let serverId: String; let serverURL: String; let pr
 enum HTTPError: Error { case http(statusCode: Int, body: String) }
 enum ServerTracker { case mdblist, simkl, trakt }
 enum ServerTrackerFailure: Error { case unavailable, refused, settingsNotApplied }
-enum MediaServerProvider { case silo, emby, jellyfin; static func forServerID(_ id: String?) -> Self { .silo } }
+enum MediaServerProvider { case silo, emby, jellyfin; nonisolated(unsafe) static var current = Self.silo; static func forServerID(_ id: String?) -> Self { current } }
 /// The profile's Silo server and its own tracker sync, as each check sets it.
 @MainActor final class SiloServerTrackers {
     static let shared = SiloServerTrackers()
@@ -94,8 +96,8 @@ struct SharedKeychain {
 }
 struct ItemDetail: Codable { var type = "movie"; var title = "Movie"; var tmdbId: String? = "123"; var imdbId: String?; var tvdbId: String?; var userData: UserData? = UserData() }
 struct UserData: Codable { var played = true }
-struct BrowseItem: Codable { var contentId: String }
-struct CatalogResponse: Codable { var items: [BrowseItem] = []; var hasMore: Bool? = false; var total: Int? = 0; var snapshot: String? }
+struct Row: Codable { var contentId: String; var type: String; var title: String; var tmdbId: String?; var userData: UserData? }
+struct Listing: Codable { var items: [Row] = []; var hasMore: Bool? = false; var total: Int? = 0; var snapshot: String? }
 @MainActor final class HTTPClient {
     static let shared = HTTPClient()
     /// How many titles a search finds, as "c-1", "c-2" and so on (TMDb 5001, 5002).
@@ -110,21 +112,41 @@ struct CatalogResponse: Codable { var items: [BrowseItem] = []; var hasMore: Boo
     /// The title whose details are being waited for, and answered 404 once released.
     var heldItem: String?
     var isHoldingItem = false
+    /// Titles an Emby or Jellyfin listing leaves the IDs out of.
+    var listedWithoutIDs = Set<String>()
     struct Response { let data: Data }
+    private func detail(_ id: String) -> ItemDetail {
+        var detail = ItemDetail(); detail.userData?.played = played
+        if id == "unmatched" { detail.tmdbId = "999" }
+        if id == "next" { detail.tmdbId = "456" }
+        if id.hasPrefix("w-"), let number = Int(id.dropFirst(2)) {
+            detail.title = "Title \(number)"; detail.tmdbId = String(1000 + number)
+            if number > 10 { detail.type = "series" }
+        }
+        if id.hasPrefix("c-"), let number = Int(id.dropFirst(2)) { detail.tmdbId = String(5000 + number) }
+        return detail
+    }
+    /// A listing's row. Only Emby's and Jellyfin's say what a title's own answer does.
+    private func row(_ id: String) -> Row {
+        let detail = detail(id)
+        if MediaServerProvider.current == .silo { return Row(contentId: id, type: detail.type, title: detail.title) }
+        return Row(contentId: id, type: detail.type, title: detail.title,
+                   tmdbId: listedWithoutIDs.contains(id) ? nil : detail.tmdbId, userData: detail.userData)
+    }
     func requestData(method: String, path: String, query: [String:String] = [:], requestIdentity: HTTPRequestIdentity) async throws -> Response {
         paths.append(path)
         func page(_ ids: [String]) throws -> Response {
             pagesRead[query["q"] ?? path, default: 0] += 1
             let offset = Int(query["offset"] ?? "") ?? 0
             let part = ids.dropFirst(offset).prefix(Int(query["limit"] ?? "") ?? ids.count)
-            return Response(data: try JSONEncoder().encode(CatalogResponse(items: part.map { BrowseItem(contentId: $0) },
-                                                                           hasMore: offset + part.count < ids.count, total: ids.count)))
+            return Response(data: try JSONEncoder().encode(Listing(items: part.map(row),
+                                                                   hasMore: offset + part.count < ids.count, total: ids.count)))
         }
         if path == "/api/v1/watchlist" { return try page(watchlist.sorted()) }
         if path == "/api/v1/catalog", let results = crowds[query["q"] ?? ""] { return try page((1...results).map { "c-\($0)" }) }
         if path == "/api/v1/catalog" {
             let id = (query["q"] ?? "").replacingOccurrences(of: "Title ", with: "w-")
-            return Response(data: try JSONEncoder().encode(CatalogResponse(items: [BrowseItem(contentId: id)])))
+            return Response(data: try JSONEncoder().encode(Listing(items: [row(id)])))
         }
         if path.hasPrefix("/api/v1/watchlist/") {
             let id = String(path.dropFirst("/api/v1/watchlist/".count))
@@ -138,15 +160,7 @@ struct CatalogResponse: Codable { var items: [BrowseItem] = []; var hasMore: Boo
             while self.heldItem != nil { try? await Task.sleep(for: .milliseconds(5)) }
             throw HTTPError.http(statusCode: 404, body: "")
         }
-        var detail = ItemDetail(); detail.userData?.played = played
-        if path.hasSuffix("unmatched") { detail.tmdbId = "999" }
-        if path.hasSuffix("next") { detail.tmdbId = "456" }
-        if let number = path.components(separatedBy: "/w-").last.flatMap(Int.init) {
-            detail.title = "Title \(number)"; detail.tmdbId = String(1000 + number)
-            if number > 10 { detail.type = "series" }
-        }
-        if let number = path.components(separatedBy: "/c-").last.flatMap(Int.init) { detail.tmdbId = String(5000 + number) }
-        return Response(data: try JSONEncoder().encode(detail))
+        return Response(data: try JSONEncoder().encode(detail(String(path.dropFirst("/api/v1/catalog/items/".count)))))
     }
 }
 @MainActor final class ResponseCache { static let shared = ResponseCache(); func remove(_ key: String) {}; func invalidateAllItemMetadata() {} }
@@ -321,6 +335,29 @@ enum CacheKey { static let watchlist = "watchlist" }
         precondition(pages("Crowd") == settled && pages("Hundred and one") == settled, "Skipped titles aren't searched for again straight away")
         await pass()
         precondition(pages("Crowd") == settled + 2)
+        // Emby's and Jellyfin's listings already say which title each row is,
+        // so only one listed without an ID is asked for by itself, and the
+        // same titles are matched.
+        for provider in [MediaServerProvider.silo, .emby, .jellyfin] {
+            MediaServerProvider.current = provider
+            UserDefaults.standard.set(try JSONEncoder().encode(MDBListSyncStore.Checkpoint(userID: 1)), forKey: checkpointKey)
+            UserDefaults.standard.removeObject(forKey: watchlistKey)
+            HTTPClient.shared.watchlist = long
+            HTTPClient.shared.listedWithoutIDs = ["w-12"]
+            MDBListClient.remote = titles(Array(1...150)) + [crowded("Hundred", 100)]
+            HTTPClient.shared.paths = []
+            await pass()
+            precondition(HTTPClient.shared.watchlist == long.union(["c-100"]) && MDBListClient.remote.count == 151, "Only the right one of a hundred is added")
+            let asked = HTTPClient.shared.paths.filter { $0.hasPrefix("/api/v1/catalog/items/") }
+            precondition(provider == .silo ? asked.count == 250 : asked == ["/api/v1/catalog/items/w-12"], "\(provider) was asked for \(asked.count) titles")
+        }
+        MediaServerProvider.current = .silo
+        // A download finished offline goes with the time it finished, not the
+        // time the server heard of it.
+        let offline = MDBListSyncStore()
+        await offline.completedWatch(contentID: "next", watchedAt: ISO8601DateFormatter().date(from: "2026-12-04T21:15:00Z")!, expected: auth)
+        await offline.sync(force: true)
+        precondition(MDBListClient.additions.last == "2026-12-04T21:15:00Z", "Sent \(MDBListClient.additions.last ?? "nothing")")
         // A title the server doesn't add is tried again, without searching
         // for the skipped one again.
         UserDefaults.standard.set(try JSONEncoder().encode(MDBListSyncStore.Checkpoint(userID: 1)), forKey: checkpointKey)
@@ -466,5 +503,5 @@ enum CacheKey { static let watchlist = "watchlist" }
     }
 }
 SWIFT
-swiftc -module-cache-path "$test_dir/module-cache" -parse-as-library "$test_dir/Store.swift" "$test_dir/Models.swift" "$test_dir/Wakeup.swift" "$test_dir/Checks.swift" -o "$test_dir/checks"
+swiftc -module-cache-path "$test_dir/module-cache" -parse-as-library "$test_dir/Store.swift" "$test_dir/Page.swift" "$test_dir/Models.swift" "$test_dir/Wakeup.swift" "$test_dir/Checks.swift" -o "$test_dir/checks"
 "$test_dir/checks"

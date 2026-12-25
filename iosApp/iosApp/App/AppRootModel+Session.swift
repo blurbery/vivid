@@ -17,6 +17,12 @@ struct ForegroundRefresh {
     }
 }
 
+extension Notification.Name {
+    /// Vivid is back from the background with the same profile, so a title
+    /// page left open can be behind what was watched elsewhere.
+    static let titlePagesShouldRefresh = Notification.Name("titlePagesShouldRefresh")
+}
+
 /// Work tied to the signed-in session: what runs on sign-in, on a server or
 /// profile change and on each foreground and background.
 extension AppRootModel {
@@ -109,11 +115,12 @@ extension AppRootModel {
 
     #if os(tvOS)
     /// Reopens the title whose trailer went to YouTube, unless a link is
-    /// already taking the person somewhere.
+    /// already taking the person somewhere. It opens as a link does, so it
+    /// waits behind Who's watching for the same profile.
     private func reopenTrailerTitle(hadPendingLink: Bool) {
         let contentId = TVTrailerReturnStore.shared.consumeColdLaunchRestore()
-        guard let contentId, !hadPendingLink, router.path.isEmpty else { return }
-        router.navigate(to: .itemDetail(contentId: contentId))
+        guard let contentId, !hadPendingLink, router.path.isEmpty, let url = Self.itemLink(contentId) else { return }
+        handleDeepLink(url)
     }
     #endif
 
@@ -213,6 +220,7 @@ extension AppRootModel {
         Task { await ImageSizeCapability.shared.refresh() }
         Task { await RequestsFeatureStore.shared.refresh() }
         Task { await UICustomizationPreferences.shared.refresh() }
+        NotificationCenter.default.post(name: .titlePagesShouldRefresh, object: nil)
         #if os(tvOS)
         NotificationCenter.default.post(name: .homeSectionsShouldRefresh, object: nil)
         #else

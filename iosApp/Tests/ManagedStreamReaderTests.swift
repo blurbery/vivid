@@ -114,6 +114,13 @@ private final class ScriptedOrigin: URLProtocol {
     override func stopLoading() { isStopped.withLock { $0 = true } }
 }
 
+/// The device's uptime, plus time a test says the app spent suspended.
+private final class JumpingClock: Sendable {
+    private let away = Mutex(0.0)
+    var now: Double { ProcessInfo.processInfo.systemUptime + away.withLock { $0 } }
+    func jump(by seconds: Double) { away.withLock { $0 += seconds } }
+}
+
 final class ManagedStreamReaderTests: XCTestCase {
     private let url = URL(string: "https://silo.example/api/v2/stream/session")!
     private var file = Data()
@@ -161,10 +168,11 @@ final class ManagedStreamReaderTests: XCTestCase {
                             refresh: @escaping @Sendable () async -> [String: String]? = { nil },
                             window: Int = 16 << 20, chunkSize: Int = 8 << 20, maxParallel: Int = 4,
                             rampBytes: Int = 1 << 20,
-                            retry: VividManagedStreamRetryPolicy = VividManagedStreamRetryPolicy(maxStallSeconds: 5)) -> VividManagedStreamReader {
+                            retry: VividManagedStreamRetryPolicy = VividManagedStreamRetryPolicy(maxStallSeconds: 5),
+                            uptime: @escaping @Sendable () -> Double = { ProcessInfo.processInfo.systemUptime }) -> VividManagedStreamReader {
         VividManagedStreamReader(source: VividManagedStreamSource(url: url, headers: headers, refresh: refresh),
                                  session: session, retry: retry, window: window, chunkSize: chunkSize,
-                                 maxParallel: maxParallel, rampBytes: rampBytes, refreshTimeout: 3)
+                                 maxParallel: maxParallel, rampBytes: rampBytes, refreshTimeout: 3, uptime: uptime)
     }
 
     private func readAll(_ reader: VividManagedStreamReader, chunk: Int = 100_000) -> Data? {
@@ -719,6 +727,29 @@ final class ManagedStreamReaderTests: XCTestCase {
         }
     }
 
+    /// A whole response is one growing buffer, so the bytes already read
+    /// have to leave its storage and not only its count.
+    func testWholeResponseReleasesTheBytesAlreadyRead() {
+        ScriptedOrigin.respond = { _, _ in
+            ScriptedOrigin.Reply(status: 200, headers: ["Content-Length": "\(self.file.count)"], body: self.file)
+        }
+        let window = 512 << 10
+        let reader = makeReader(window: window, chunkSize: 128 << 10, rampBytes: 0)
+        XCTAssertTrue(reader.open())
+        var output = Data()
+        var buffer = [UInt8](repeating: 0, count: 50_000)
+        var peak = 0
+        while true {
+            let count = buffer.withUnsafeMutableBytes { reader.read(into: $0.baseAddress!, count: 50_000) }
+            XCTAssertGreaterThanOrEqual(count, 0)
+            if count <= 0 { break }
+            output.append(contentsOf: buffer[0..<Int(count)])
+            peak = max(peak, reader.debugStorageBytes)
+        }
+        XCTAssertEqual(output, file)
+        XCTAssertLessThanOrEqual(peak, window, "Bytes already read must not stay in memory")
+    }
+
     func testJumpWithinProbeDoesNotCountAsSequentialReading() {
         ScriptedOrigin.respond = { request, _ in self.ranged(request) }
         let reader = makeReader(chunkSize: 512 << 10, rampBytes: 128 << 10)
@@ -1073,6 +1104,28 @@ final class ManagedStreamReaderTests: XCTestCase {
         let start = ProcessInfo.processInfo.systemUptime
         XCTAssertNil(readAll(reader))
         XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - start, 1.5)
+    }
+
+    /// The system can suspend the app while a read waits on the network, and
+    /// drops its connections meanwhile. The time away isn't a stall, so the
+    /// read has to reconnect on return.
+    func testSuspensionWhileAReadWaitsStillReconnects() {
+        let clock = JumpingClock()
+        ScriptedOrigin.respond = { request, index in
+            var reply = self.ranged(request)
+            if index == 0 { reply.dropAfter = 500_000 }
+            if index == 1 {
+                // The app is away for a minute, then finds the connection gone.
+                DispatchQueue.global().asyncAfter(deadline: .now() + 0.3) { clock.jump(by: 60) }
+                reply.delay = 1.5
+                reply.dropAfter = 0
+            }
+            return reply
+        }
+        let reader = makeReader(uptime: { clock.now })
+        XCTAssertTrue(reader.open())
+        XCTAssertEqual(readAll(reader), file)
+        XCTAssertEqual(ScriptedOrigin.requests.map(offset(of:)), [0, 500_000, 500_000])
     }
 
     func testCappedRangeDoesNotDeliverUndeclaredBytes() {

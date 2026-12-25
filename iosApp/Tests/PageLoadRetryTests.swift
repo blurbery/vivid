@@ -392,7 +392,9 @@ final class PageLoadRetryTests: XCTestCase {
         let source = LibraryCollectionDetailView.Source(libraryId: 1, collectionId: id, kind: .regular)
         pages.next = [
             .success(try page("a")), .failure(URLError(.cancelled)), .failure(URLError(.timedOut)),
-            .success(try page("b")), .failure(URLError(.timedOut)), .success(try page("a"))
+            .success(try page("b")), .failure(URLError(.timedOut)),
+            // The refresh reads both pages again.
+            .success(try page("a")), .success(try page("b"))
         ]
         await model.refresh(source)
         await model.loadMore()
@@ -409,7 +411,9 @@ final class PageLoadRetryTests: XCTestCase {
         await model.loadMore()
         XCTAssertTrue(model.loadMoreFailed)
         await model.refresh(source)
-        XCTAssertFalse(model.loadMoreFailed, "a new first page starts paging afresh")
+        XCTAssertFalse(model.loadMoreFailed, "a refresh starts paging afresh")
+        XCTAssertEqual(model.items.map(\.contentId), ["a", "b"], "and keeps the place scrolled to")
+        XCTAssertTrue(pages.next.isEmpty)
     }
 
     // MARK: Helpers

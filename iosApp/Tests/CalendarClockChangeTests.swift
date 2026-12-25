@@ -72,6 +72,27 @@ final class CalendarClockChangeTests: XCTestCase {
         XCTAssertEqual(CalendarMonthGrid.cells(for: month, calendar: calendar).compactMap { $0 }, days)
     }
 
+    /// Calendar loads again when this key changes, so a page left open
+    /// overnight, or taken to another time zone, doesn't stay on the old day.
+    func testTheCalendarsDayChangesAtMidnightAndWithTheTimeZone() throws {
+        for (zone, changes) in Self.changeDays {
+            let calendar = try calendar(.gregorian, zone)
+            for change in changes {
+                let start = try XCTUnwrap(CalendarStore.localDay(change, calendar: calendar))
+                let next = try XCTUnwrap(calendar.dateInterval(of: .day, for: start)?.end)
+                let key = CalendarDay(now: start, calendar: calendar).key
+                XCTAssertEqual(CalendarDay(now: next.addingTimeInterval(-1), calendar: calendar).key, key, zone)
+                XCTAssertNotEqual(CalendarDay(now: next, calendar: calendar).key, key, zone)
+            }
+        }
+        // The same moment and the same midnight, in two zones.
+        let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-07-01T04:00:00Z"))
+        XCTAssertNotEqual(
+            CalendarDay(now: now, calendar: try calendar(.gregorian, "Australia/Brisbane")).key,
+            CalendarDay(now: now, calendar: try calendar(.gregorian, "Australia/Sydney")).key
+        )
+    }
+
     /// A finale on US television on Sunday 5 April airs on Monday in Sydney,
     /// where that Sunday was 25 hours long.
     func testSeasonThatEndedOnATwentyFiveHourDayIsStillRead() throws {

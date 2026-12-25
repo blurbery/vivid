@@ -59,6 +59,41 @@ final class EditionMemoryTests: XCTestCase {
         XCTAssertEqual(EditionMemory(defaults: defaults) { "one" }.choices(for: "one"), EditionMemory.Choices())
     }
 
+    /// Cuts were kept in the standard store before they had one of their own.
+    func testCutsFromAnEarlierVersionMoveAcrossAndStaySaved() throws {
+        let (old, earlier) = try store()
+        let film = try watch("film")
+        old.pick(1, contentId: "film", seriesId: nil, in: old.state(of: film))
+        let key = "vivid.editions.v1"
+        let (_, defaults) = try store()
+
+        let first = EditionMemory(defaults: defaults, earlier: earlier) { "one" }
+        XCTAssertEqual(first.state(of: film).opening, "extended")
+        XCTAssertNotNil(earlier.data(forKey: key), "kept until a launch finds the copy saved")
+        first.pick(2, contentId: "film", seriesId: nil, in: first.state(of: film))
+
+        let second = EditionMemory(defaults: defaults, earlier: earlier) { "one" }
+        XCTAssertEqual(second.state(of: film).opening, "theatrical", "the old copy doesn't come back")
+        XCTAssertNil(earlier.data(forKey: key))
+
+        // One store for both, as when the system refuses the new one.
+        let same = EditionMemory(defaults: defaults, earlier: defaults) { "one" }
+        XCTAssertEqual(same.state(of: film).opening, "theatrical")
+        XCTAssertNotNil(defaults.data(forKey: key))
+    }
+
+    /// The older copy stays for one launch, but not for a deleted profile.
+    func testDeletingAProfileAlsoRemovesTheOlderCopy() throws {
+        let (old, earlier) = try store()
+        let film = try watch("film")
+        old.pick(1, contentId: "film", seriesId: nil, in: old.state(of: film))
+        let (_, defaults) = try store()
+        let memory = EditionMemory(defaults: defaults, earlier: earlier) { "one" }
+        memory.clear(profile: "one")
+        XCTAssertNil(earlier.data(forKey: "vivid.editions.v1"))
+        XCTAssertEqual(EditionMemory(defaults: defaults, earlier: earlier) { "one" }.activeChoices, .init())
+    }
+
     func testAutoOneCutAndNoProfileKeepNothing() throws {
         let (memory, defaults) = try store()
         let film = try watch("film")

@@ -77,6 +77,12 @@ final class OpenPlayer {
         Self.withoutAnimation { accounts().waitedForVideoClosed(continuingInWindow: continuingInWindow) }
     }
 
+    /// A full-screen player is up, whichever router presented it.
+    var isOnScreen: Bool {
+        _ = changes
+        return player.map { !$0.isDisposed } ?? false
+    }
+
     /// The video open as Vivid comes back: the one on screen, otherwise one
     /// playing in the Picture in Picture window with its player closed.
     var returningVideo: ReturningVideo? {
@@ -102,12 +108,10 @@ final class OpenPlayer {
 
     /// Links, Siri, widgets and notifications wait for Who's watching while
     /// it shows or waits for a video. One that arrives on the way back, before
-    /// the time away is looked at, waits too when a video is open: it could
-    /// otherwise take that video's place and be waited for itself.
-    var linksWait: Bool {
-        let accounts = accounts()
-        return accounts.selectionIsPending || (accounts.timeAwayAsksAgain && returningVideo != nil)
-    }
+    /// the time away is looked at, waits too: choosing a profile would close
+    /// what it opened, and it could take an open video's place and be waited
+    /// for itself.
+    var linksWait: Bool { accounts().linksWait }
 
     // MARK: A profile with a PIN
 

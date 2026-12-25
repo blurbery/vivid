@@ -564,7 +564,7 @@ extension SettingsView {
         }
 
         private func show(_ rows: [ResolvedSection]) {
-            sections = rows.filter { !$0.items.isEmpty && $0.sectionType != "smart" }
+            sections = spotlight.candidates(from: rows).filter { $0.sectionType != "smart" }
             spotlight.initializeIfNeeded(from: sections)
         }
     }

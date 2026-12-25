@@ -186,6 +186,7 @@ Movie and series details retain their original artwork-colour and glass surfaces
 Browsing cards use Home’s title size with left-aligned titles and years directly underneath the rendered title, without reserving an empty second title line at the default text size (see [Text size](#text-size)).
 The shared Captions setting offers Title & Year (the default), Title Only and Artwork Only across Home, Search, Library and library pages; episode cards retain episode information instead of a year, including with Title Only.
 Artwork Only hides it, except that Continue Watching stills, and Next Up stills on Emby and Jellyfin, always keep their series title and episode line.
+More Like This, a movie's collection row, Available to request, My Requests and the Collections and Playlists tabs follow the same setting.
 The Downloads page uses glass storage and transfer cards, live byte and speed progress, and locally fetched movie or main-series posters.
 A downloaded film with more than one edition names its edition after the year, for example "2003 · Extended", in the list, while it downloads and on its own page; a film with one edition shows only the year.
 The name is saved when the download is asked for, so downloads from before this, or started on another device, don't show one.
@@ -373,6 +374,7 @@ Season-page caching remains unchanged.
 
 Calendar, on iPhone and iPad, switches between Upcoming and Trending with the same glass control as Library's page tabs.
 Upcoming lists new episodes of series from the profile's Continue Watching, Next Up and Watchlist, and series it's caught up on, for the next 90 days, grouped by day under a two-week strip whose dots mark days with episodes.
+If the day or the time zone changes while Calendar is open or Vivid is in the background, the days that have passed go and the page loads again, on Apple TV too.
 Each row shows the series poster from the server, the season, episode and title, the air time and where the series came from, and opens the series.
 Air times come from TVmaze through Vivid's relay (see [TMDb Relay](tmdb-relay.md)) as UTC times and are shown in the device's time zone and locale, so a 9 pm US episode appears the next day in Australia.
 A streaming release with no set time keeps its listed day, and a series TVmaze doesn't know, or can't answer for at the time, uses TMDb's next air date, also without a time.
@@ -492,6 +494,9 @@ For a profile with a PIN, a finished download says "A download is ready to watch
 The Live Activity shows "Download", or how many there are, in place of the title and episode, on the Lock Screen and in the Dynamic Island, and setting a PIN while a download runs changes it straight away.
 When Vivid can't tell whether the profile has a PIN, such as when the Keychain can't be read, it uses the same wording.
 Other profiles' downloads keep their titles, and tapping either still opens the Downloads tab.
+That closes a title page, Search or Settings that was open over the tabs, and waits for an open video to close first.
+Straight after launch it also waits until the saved downloads have been read.
+With the Downloads tab hidden, the tap selects Home and leaves whatever is open over the tabs.
 
 Search, library pages, Watchlist and Favourites keep three posters per row on iPhone, filling each available cell rather than capping posters at 120 points. iPad grids adapt to the current window width.
 Search uses smaller, readable result captions with truncation for long titles; this does not change Home poster preferences.
@@ -507,6 +512,7 @@ None of it has been checked on a physical iPhone or iPad, and iCloud sync of the
 
 Home uses full-width artwork from the configured spotlight sections.
 An episode slide shows its series background when one is known, the same as Home's Continue Watching and Next Up cards.
+Selecting it opens the series at that episode.
 Sharp artwork reaches the top; there is no separate top blur or sampled-colour band.
 Home, Library and all settings pages explicitly hide the system’s top scroll-edge effect on iOS 26 and later; settings retain their navigation controls without a full-width glass bar.
 The logo is bottom-aligned above a centred line of slim year and genre pills (up to two genres) followed by the outlined age rating chip, when available, with no star rating or description.
@@ -641,6 +647,8 @@ Silo, Emby and Jellyfin each have their own Combine Continue Watching and Next U
 When the server already shows Next Up in Continue Watching (Silo's profile setting, or an older Emby Home layout), the switch is on and locked.
 When enabled, Home retains resume metadata and removes duplicate items from Next Up.
 Spotlight offers the same combined Continue Watching choice for all three, interleaving resumable and next episodes within its existing ten-item limit.
+Silo leaves a row out of Home while it has nothing in it; the row keeps its saved place even when the others are rearranged, or a library row is saved to Home, in the meantime.
+While Vivid combines the rows and Continue Watching is the one left out, the combined row keeps its place and its show or hide choice, using the row's name kept on the device.
 
 ### Settings and startup
 
@@ -1019,6 +1027,11 @@ If the season list or the chosen season's episodes can't be read, “Couldn’t 
 A season you pick stays picked when it fails, episodes already on screen stay when a refresh fails, and a season with nothing in it still says “No episodes available”.
 On a series page, once the episode on Play finishes, Play moves to the one after the last finished episode, including after autoplay and into the next season, rather than back to an earlier unwatched one.
 After a shuffle it moves to the one after its own episode, and choosing another episode or season yourself always wins, so the page stays on it when it reloads after playback.
+A page opened from Continue Watching stays on that episode's season in the same way.
+On iPhone and iPad, coming back to a title page from a person or another title keeps the season, episode, version and audio you had picked.
+When Vivid comes back from the background, the open title page is read again in place, so Resume uses a position saved on another device.
+An episode on Play that was finished on another device meanwhile counts as finished, so Play moves on.
+The first time you choose a season on a visit, or after coming back to Vivid, its kept episodes show at once and are read again unless the server has just sent them.
 On Jellyfin, a remembered episode that the server no longer lists gives way to the season's usual next episode; if the list couldn't be read, Play stays disabled.
 Downloads retain their progress rings and main-series artwork.
 Retry states use the shared glass treatment; cancelled or stale detail requests do not flash an error while closing.
@@ -1292,6 +1305,7 @@ Server reachability enters the report context only when it changes.
 Recording it on every response rewrote the exit marker each time, and because any settings write wakes iCloud preference sync, a signed-in Apple TV re-read its server settings every two to three seconds, including during playback.
 
 The exit marker and the background context are kept in their own settings store, which iCloud preference sync ignores.
+So are the edition picks and places, which playback saves every 10 seconds for a title with more than one edition.
 The marker is still rewritten every 30 seconds and after every freeze.
 While it shared the standard store, each write woke the sync's capture, which reads Keychain and both settings stores on the main thread.
 A capture that took a second or more would freeze the app, and that freeze's marker write would start the next capture 2 seconds later.
