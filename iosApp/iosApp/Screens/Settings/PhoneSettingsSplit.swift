@@ -5,19 +5,81 @@ extension EnvironmentValues {
     /// Closes Settings. Set by the page that presents it, for layouts that
     /// draw their own Close button.
     @Entry var settingsClose: (() -> Void)? = nil
-    /// The page the iPhone Duo's landscape sidebar has selected, or nil
-    /// when Settings shows its own overview.
-    @Entry var settingsDuoSelection: SettingsSplitSelection? = nil
+}
+
+/// The pages open over the Settings overview: empty on the overview, else
+/// the one page opened from it or chosen in the sidebar. Pages opened from
+/// that page aren't in it.
+///
+/// The overview stays under the page in every layout, so folding an iPhone
+/// Duo, or resizing or turning an iPad window, only shows or hides the
+/// sidebar and leaves the page, and anything opened from it, as it was.
+extension Binding where Value == [SettingsSplitSelection] {
+    /// For the navigation stack. Beside the sidebar there's no overview to go
+    /// back to, so a page that closes itself there stays, as the first page
+    /// of any stack does. Tapping two rows at once opens only the first, so
+    /// the sidebar always selects the page that's open.
+    func stackPath(besideSidebar: Bool) -> Self {
+        Binding(
+            get: { wrappedValue },
+            set: { if !besideSidebar || !$0.isEmpty { wrappedValue = Array($0.prefix(1)) } }
+        )
+    }
+
+    /// For the sidebar, which selects the page that's open.
+    var sidebarSelection: Binding<SettingsSplitSelection> {
+        Binding<SettingsSplitSelection>(
+            get: { wrappedValue.first ?? .page(.general) },
+            set: { wrappedValue = [$0] }
+        )
+    }
+
+    /// The sidebar always has a page open beside it: General, unless there
+    /// is one already.
+    func openFirstPage(besideSidebar: Bool) {
+        guard besideSidebar, wrappedValue.isEmpty else { return }
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { wrappedValue = [.page(.general)] }
+    }
+}
+
+/// A page opened from the overview, or chosen in the sidebar. Beside the
+/// sidebar it stands in for the overview underneath, with no way back to it.
+/// There the X is in the sidebar on iPad, and on the page on iPhone Duo.
+struct SettingsFirstPage: ViewModifier {
+    let model: SettingsViewModel
+    /// Told when the page comes on screen and when it's covered or closed.
+    let onVisible: (Bool) -> Void
+    /// The iPad sidebar's width, and the iPhone Duo's.
+    @Environment(\.settingsSidebarInset) private var sidebarInset
+    @Environment(\.settingsContentInset) private var contentInset
+    @Environment(\.settingsClose) private var close
+
+    private var isBesideSidebar: Bool { sidebarInset > 0 || contentInset > 0 }
+
+    func body(content: Content) -> some View {
+        // The Duo's pages hide their own back button; see `duoStripBackButton()`.
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            page(content).navigationBarBackButtonHidden(isBesideSidebar)
+        } else {
+            page(content)
+        }
+    }
+
+    private func page(_ content: Content) -> some View {
+        content
+            .environment(\.duoStripBackHidden, isBesideSidebar)
+            .duoStripCloseButton("Close settings", isShown: isBesideSidebar) { close?() }
+            .onAppear { onVisible(true) }
+            .onDisappear { onVisible(false) }
+            // The overview loads this, but a choice in the sidebar opens
+            // its page without the overview ever showing.
+            .task { if isBesideSidebar { await model.load() } }
+    }
 }
 
 /// What the Settings sidebar has selected.
-/// The detail stack's identity: a new choice in the sidebar, even of the
-/// page already open, starts that page again from its first screen.
-struct SettingsSplitStackID: Hashable {
-    let selection: SettingsSplitSelection?
-    let choice: Int
-}
-
 enum SettingsSplitSelection: Hashable {
     case page(SettingsDestination)
     case account(String)
@@ -26,15 +88,19 @@ enum SettingsSplitSelection: Hashable {
 }
 
 extension SettingsView {
-    /// Settings on iPad in a wide window: the selected page fills the
-    /// window and a glass sidebar floats over its leading edge. Below 700
-    /// points it folds to the iPhone overview.
+    /// Settings on iPad. In a wide window the open page fills the window and
+    /// a glass sidebar floats over its leading edge. Below 700 points it
+    /// folds to the iPhone overview.
     var splitOverview: some View {
         GeometryReader { proxy in
-            if proxy.size.width < 700 {
-                // Folded: the iPhone overview, with Close where iPhone has it.
-                NavigationStack {
+            let besideSidebar = proxy.size.width >= 700
+            let sidebarWidth: CGFloat = proxy.size.width >= 1000 ? 320 : 280
+            let sidebarInset = besideSidebar ? sidebarWidth + 10 : 0
+            ZStack(alignment: .topLeading) {
+                Color.black.ignoresSafeArea()
+                NavigationStack(path: $splitPath.stackPath(besideSidebar: besideSidebar)) {
                     stagedOverview
+                        // Folded: Close where iPhone has it.
                         .toolbar {
                             ToolbarItem(placement: .topBarLeading) {
                                 Button { settingsClose?() } label: {
@@ -48,39 +114,34 @@ extension SettingsView {
                             }
                         }
                 }
-            } else {
-                let sidebarWidth: CGFloat = proxy.size.width >= 1000 ? 320 : 280
-                ZStack(alignment: .topLeading) {
-                    Color.black.ignoresSafeArea()
-                    NavigationStack {
-                        splitDetail
-                    }
-                    .id(SettingsSplitStackID(selection: splitSelection, choice: splitChoice))
-                    .transition(.opacity)
-                    // The page sits beside the sidebar; its stage reaches
-                    // back under it by this much.
-                    .environment(\.settingsSidebarInset, sidebarWidth + 10)
-                    .padding(.leading, sidebarWidth + 10)
-                    SettingsSidebarUnderlay(inset: sidebarWidth + 10)
-                    SettingsSidebar(selection: $splitSelection, searchText: $searchText, unsentReports: unsentReports,
+                // Choosing a page in the sidebar starts again from its first
+                // screen. Resizing keeps the stack.
+                .id(splitChoice)
+                .transition(.opacity)
+                // The page sits beside the sidebar; its stage reaches back
+                // under it by this much.
+                .environment(\.settingsSidebarInset, sidebarInset)
+                .padding(.leading, sidebarInset)
+                if besideSidebar {
+                    SettingsSidebarUnderlay(inset: sidebarInset)
+                    SettingsSidebar(selection: $splitPath.sidebarSelection, searchText: $searchText, unsentReports: unsentReports,
                                     close: settingsClose, onChoose: { splitChoice += 1 })
                         .frame(width: sidebarWidth)
                         .padding(.leading, 10)
                         .padding(.vertical, 10)
-                }
-                .environment(\.colorScheme, .dark)
-                .tint(.white)
-                .modifier(PhoneSavedProfilesSync(isActive: true))
-                .task { await model.load() }
-                .task { await countUnsentReports() }
-                .onReceive(NotificationCenter.default.publisher(for: AppHealthStore.didChange)) { _ in
-                    Task { await countUnsentReports() }
+                        .modifier(PhoneSavedProfilesSync(isActive: true))
+                        .task { await model.load() }
+                        .task { await countUnsentReports() }
+                        .onReceive(NotificationCenter.default.publisher(for: AppHealthStore.didChange)) { _ in
+                            Task { await countUnsentReports() }
+                        }
                 }
             }
+            .environment(\.colorScheme, .dark)
+            .tint(.white)
+            .onChange(of: besideSidebar, initial: true) { $splitPath.openFirstPage(besideSidebar: besideSidebar) }
         }
     }
-
-    private var splitDetail: some View { detail(for: splitSelection) }
 
     /// The first screen of what a sidebar has selected.
     @ViewBuilder

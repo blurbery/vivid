@@ -177,6 +177,8 @@ VoiceOver offers a Refresh action on both screens.
 
 On iPhone, Settings opens with a miniature of Home above the search field, profile controls and four groups of pages.
 On iPad, a floating glass sidebar keeps the page list beside the selected page when the window is at least 700 points wide.
+Resizing the window keeps the open page, with any page opened from it, whether the sidebar shows or not.
+Below 700 points its first screen has Back to the overview; widening the window on the overview opens General.
 The [iPhone Duo](#iphone-duo) also shows two columns on its inner screen in landscape.
 See [Settings and startup](#settings-and-startup) for the controls on each page.
 
@@ -1244,7 +1246,9 @@ The minimised corner tab bar and the platter glass, both first made for the Duo,
   The same holds when an iPad turns or its window is resized; Apple TV is unchanged.
 - **Settings** uses the iPhone overview on the cover and in portrait.
   In landscape on the inner screen, the left column holds search and the page list, and the detail column starts on General.
-  Selecting a different page starts its detail column at the first screen.
+  Selecting a page starts its detail column at the first screen.
+  Folding, unfolding or rotating keeps the page that's open, with any page opened from it, and the left column selects that page.
+  So a page chosen on the inner screen stays open on the cover, with Back to the overview, and unfolding on the overview opens General.
   The side strip keeps the avatars under one glass control.
   The X closes Settings at the first screen and Back returns one level in the detail column on a pushed page.
   With more than one profile, the list includes Profiles for switching or rearranging them.
@@ -1257,6 +1261,7 @@ The minimised corner tab bar and the platter glass, both first made for the Duo,
 
 blurbery checked these layouts in the iPhone Duo simulator (iOS 27.1, Xcode 27.1), folding and turning it with Device Hub, including the half-folded player and Search.
 No physical iPhone Duo has been tested.
+Settings keeping its page across a fold was checked in the simulator on iOS 27.2 (Xcode 27.2) with Playback, Servers, a profile's own page, and pages opened from Playback, Profiles and My Requests.
 The Next Up sizes on both screens and its half-folded layout were checked in the simulator with a placeholder video, not with real playback reaching Next Up.
 The player opening in portrait on the cover screen, turning to landscape after an unfold and back to portrait after a fold was checked in the simulator on iOS 27.2 (Xcode 27.2).
 The centred player controls and loading dots on the cover screen in portrait were checked in the simulator on iOS 27.2, with Chapters tapped in the strip and its popover opening from the button.

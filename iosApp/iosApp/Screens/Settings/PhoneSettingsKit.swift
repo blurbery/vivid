@@ -110,13 +110,12 @@ private struct SettingsBesideSidebar: ViewModifier {
     @Environment(\.settingsContentInset) private var contentInset
 
     func body(content: Content) -> some View {
-        if contentInset > 0 {
-            content
-                .padding(.leading, contentInset)
-                .background { SettingsBackdrop().ignoresSafeArea() }
-        } else {
-            content
-        }
+        // Modifiers rather than branches, so a fold keeps the page's state.
+        content
+            .padding(.leading, contentInset)
+            .background {
+                if contentInset > 0 { SettingsBackdrop().ignoresSafeArea() }
+            }
     }
 }
 
