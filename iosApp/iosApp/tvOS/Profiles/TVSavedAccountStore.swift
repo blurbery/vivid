@@ -118,6 +118,9 @@ final class TVSavedAccountStore {
     /// out and deleting.
     struct Collaborators: Sendable {
         var activeServerID: @MainActor @Sendable () -> String?
+        /// The server user the live session on a server belongs to, when
+        /// it's known (see ``VividCacheScope/accountID(for:)``).
+        var liveUserID: @MainActor @Sendable (_ serverID: String) -> String?
         var serverEntry: @MainActor @Sendable (_ serverID: String) -> ServerEntry?
         var saveServer: @MainActor @Sendable (ServerEntry) -> ServerEntry?
         var restoreServer: @MainActor @Sendable (_ serverID: String) -> Void
@@ -143,6 +146,7 @@ final class TVSavedAccountStore {
 
         static let live = Collaborators(
             activeServerID: { ServerRegistry.shared.activeServerId },
+            liveUserID: { VividCacheScope.accountID(for: $0) },
             serverEntry: { ServerRegistry.shared.entry(with: $0) },
             saveServer: { ServerRegistry.shared.addOrUpdate($0) },
             restoreServer: { serverID in _ = ServerRegistry.shared.restoreEntry(forServerID: serverID) },
@@ -860,6 +864,19 @@ final class TVSavedAccountStore {
         return (saved, endsWindow)
     }
 
+    /// Whether the live session belongs to another user of `account`'s
+    /// server. One whose user isn't known counts as the account's own.
+    private func liveSessionIsAnotherUsers(than account: TVSavedAccount) -> Bool {
+        collaborators.liveUserID(account.serverID).map { $0 != account.userID } ?? false
+    }
+
+    /// Whether opening `account` has to restore its saved session, rather
+    /// than carry on with the live one.
+    func needsRestore(_ account: TVSavedAccount) -> Bool {
+        activeID != account.id || collaborators.activeServerID() != account.serverID
+            || !collaborators.isLoggedIn() || liveSessionIsAnotherUsers(than: account)
+    }
+
     func select(_ account: TVSavedAccount, router: AppRouter) async {
         guard let (saved, endsWindow) = sessionForSwitch(to: account) else { return }
         await captureCurrent(refreshMetadata: false)
@@ -873,8 +890,7 @@ final class TVSavedAccountStore {
             #if os(tvOS)
             ServerRegistry.shared.restoreEntry(forServerID: account.serverID)
             #endif
-            if activeID != account.id || ServerRegistry.shared.activeServerId != account.serverID
-                || !AuthService.shared.isLoggedIn {
+            if needsRestore(account) {
                 if ServerRegistry.shared.activeServerId != account.serverID {
                     await ServerRouteCoordinator.shared.prepareServer(id: account.serverID)
                 }
@@ -1622,7 +1638,10 @@ final class TVSavedAccountStore {
         guard let account = activeAccount, !account.requiresLogin,
               let saved = session(account.id),
               collaborators.serverEntry(account.serverID) != nil else { return false }
-        if collaborators.isLoggedIn(), collaborators.activeServerID() == account.serverID {
+        // While a sign-in, switch or deletion runs, the live session can
+        // already be the next profile's. That work finishes it.
+        if collaborators.isLoggedIn(), collaborators.activeServerID() == account.serverID,
+           busy || !liveSessionIsAnotherUsers(than: account) {
             return true
         }
         guard !keepsChosenServer, !holdsCloudRestore else { return false }

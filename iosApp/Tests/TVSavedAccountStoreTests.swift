@@ -1939,6 +1939,45 @@ final class TVSavedAccountStoreTests: XCTestCase {
 
     // MARK: iCloud: restoring the active session
 
+    func testAnotherUsersLiveSessionOnTheSameServerIsReplaced() async throws {
+        let rig = try makeRig()
+        let store = try makeStoreWithRestorableProfile(rig)
+        let profile = try XCTUnwrap(store.activeAccount)
+        rig.fakes.isLoggedIn = true
+        rig.fakes.activeServerID = profile.serverID
+
+        rig.fakes.liveUserIDs[profile.serverID] = profile.userID
+        XCTAssertFalse(store.needsRestore(profile))
+        let own = await store.restoreActiveCloudSessionIfNeeded()
+        XCTAssertTrue(own)
+        XCTAssertTrue(rig.fakes.restored.isEmpty)
+
+        rig.fakes.liveUserIDs[profile.serverID] = "someone-else"
+        XCTAssertTrue(store.needsRestore(profile), "choosing the profile must open its own session")
+        let restored = await store.restoreActiveCloudSessionIfNeeded()
+        XCTAssertTrue(restored)
+        XCTAssertEqual(rig.fakes.restored.map(\.accountID), [profile.userID])
+    }
+
+    func testOpeningAProfileRestoresItUnlessItIsAlreadyLive() throws {
+        let rig = try makeRig()
+        let server = Self.siloServerID()
+        let active = account("active", serverID: server, userID: "1")
+        let other = account("other", serverID: server, userID: "2")
+        try seed([active, other], activeID: active.id, in: rig)
+        rig.fakes.activeServerID = server
+        rig.fakes.isLoggedIn = true
+        let store = makeStore(rig)
+
+        XCTAssertFalse(store.needsRestore(active), "an unknown live user counts as the profile's own")
+        XCTAssertTrue(store.needsRestore(other))
+        rig.fakes.isLoggedIn = false
+        XCTAssertTrue(store.needsRestore(active))
+        rig.fakes.isLoggedIn = true
+        rig.fakes.activeServerID = Self.siloServerID()
+        XCTAssertTrue(store.needsRestore(active))
+    }
+
     func testRestoringNeedsAnActiveSignedInProfileWithItsSessionAndServer() async throws {
         let server = Self.siloServerID()
         func attempt(active: Bool = true, requiresLogin: Bool = false, hasSession: Bool = true,
@@ -2340,6 +2379,7 @@ private final class KeychainFaults: @unchecked Sendable {
 @MainActor
 private final class SavedAccountStoreFakes {
     var activeServerID: String?
+    var liveUserIDs: [String: String] = [:]
     var servers: [String: ServerEntry] = [:]
     var savesServers = true
     /// Servers a restore request puts back, as Apple TV does from the
@@ -2370,6 +2410,7 @@ private final class SavedAccountStoreFakes {
     var collaborators: TVSavedAccountStore.Collaborators {
         TVSavedAccountStore.Collaborators(
             activeServerID: { self.activeServerID },
+            liveUserID: { self.liveUserIDs[$0] },
             serverEntry: { self.servers[$0] },
             saveServer: { entry in
                 guard self.savesServers else { return nil }
