@@ -191,7 +191,7 @@ final class OfflineStopReportSyncTests: XCTestCase {
     /// position, so a newer place goes back after it, on a later sync too.
     @MainActor
     func testAFinishStillMarksWatchedAndKeepsANewerPlace() async {
-        let watched = Date(timeIntervalSince1970: 1_800_000_000)
+        let watched = Date(timeIntervalSince1970: 1_780_000_000)
         let later = watched.addingTimeInterval(3_600)
         var state = DownloadStoreFile.empty
         func finish() {
