@@ -243,6 +243,7 @@ extension PlayerViewModel {
             // item that has played resume in place and keep the latch.
             hasStartedPlayback = false
         }
+        if !hasStartedPlayback { forgetPausedPlace() }
         let pendingNaturalEndProgressTask = naturalEndProgressTask
         naturalEndProgressTask = nil
         qualityFallbackTask?.cancel()

@@ -784,6 +784,11 @@ A new title's speed is given to the engine before its load begins, so it opens a
 Playback reports every ten seconds from the first frame and on exit; reports are ordered so an older request cannot overwrite the final position.
 Final playback progress is reported before session stop/cleanup.
 The exception is a Silo session the server has ended for good (its paused timeout or an administrator): Vivid stops reporting into it and, unless the item had already finished, leaves for the Retry screen, as described in [Silo](../cores/silo.md).
+A title paused when Vivid goes to the background, or paused while it's there, is reported once.
+Once the server has taken that position, coming back, going to the background again and closing the player don't send it again until the viewer plays or seeks, because another device may have carried on since.
+Meanwhile the session is kept alive as it is before a first frame (a zero position Silo ignores, or the Emby and Jellyfin Ping), and closing the player ends it without a position; a download's position isn't queued again either.
+A paused position the server never took is still sent, and so is a finished title's.
+While Vivid stays on screen, a paused title keeps reporting its position.
 A successful write posts the refresh signal immediately so Home and detail views can request current resume state while teardown finishes.
 Successful watched/unwatched writes from detail pages use the same account/profile-scoped Home refresh signal.
 Home queues refreshes that arrive during an older fetch and rejects stale results on both iOS and tvOS.

@@ -755,6 +755,7 @@ Each request follows the Download over Wi-Fi only setting of the profile that is
 
 Vivid reports the real playback position from the first frame and leaves partial resume rules to each server, as Silo, Emby and Jellyfin's own apps do.
 Each server decides how far in a position must be before it keeps a resume point.
+A title left paused when Vivid leaves the screen is saved once, so coming back or closing the player doesn't replace a later position from another device; playing or seeking saves again.
 On iPhone, iPad and Apple TV, series and season pages offer Resume and Start Over only after 30 seconds and with more than five seconds left when the duration is known.
 On iPhone and iPad the same rule applies to the downloaded series button, the downloaded episode or movie page and offline playback.
 Completion is separate: 90%, a valid credits marker or verified natural end can mark even short content watched.

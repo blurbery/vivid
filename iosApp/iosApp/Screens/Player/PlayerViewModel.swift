@@ -1002,14 +1002,25 @@ class PlayerViewModel {
     /// and Jellyfin can't reset a saved resume point to a Play from
     /// Beginning start of zero.
     @ObservationIgnored var hasStartedPlayback = false
+    /// The paused position the server, or a download's queue, has already
+    /// taken. Cleared by a play, a seek or a new item. See
+    /// `isLeftPaused(at:)`.
+    @ObservationIgnored var savedPausedPlace: Double?
+    /// Whether Vivid has been in the background since playback last moved.
+    @ObservationIgnored var leftScreenSinceMoving = false
+    /// Tests replace it.
+    @ObservationIgnored var isInBackground: @MainActor () -> Bool = {
+        UIApplication.shared.applicationState == .background
+    }
     var completedPlaybackContentId: String?
     var progressIsEligible: Bool { progressIsEligible(at: currentTime) }
     /// Whether `position` may be reported. A cinema intro is never eligible:
     /// nothing about it is reported. Nor is a position that would only cost
-    /// another cut its saved one.
+    /// another cut, or another device, its saved one.
     func progressIsEligible(at position: Double) -> Bool {
         !suppressHandoffProgress && !isPlayingCinemaIntro
-            && ((hasStartedPlayback && mayReplaceSavedPlace(at: position)) || completedPlaybackContentId != nil)
+            && ((hasStartedPlayback && mayReplaceSavedPlace(at: position) && !isLeftPaused(at: position))
+                || completedPlaybackContentId != nil)
     }
     /// The longest length known of the title as the player closed, for the
     /// last word on whether its position may be reported.
@@ -1163,6 +1174,7 @@ class PlayerViewModel {
         }
         vividPlaybackController.onPlayRequested = { [weak self] in
             self?.sleepTimerStoppedPlayback = false
+            self?.forgetPausedPlace()
         }
         #if os(iOS)
         vividPlaybackController.onPictureInPictureSkip = { [weak self] epoch, seconds in
@@ -1215,6 +1227,8 @@ class PlayerViewModel {
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
                 self?.systemCaptionSettingsDidChange()
+                // Played on in the background, so it wasn't left paused.
+                if self?.isPlaying == true { self?.leftScreenSinceMoving = false }
                 #if os(tvOS)
                 self?.checkDeferredOutputRoute()
                 #endif
@@ -1239,6 +1253,8 @@ class PlayerViewModel {
                 self?.backgroundEntries &+= 1
                 #endif
                 self?.flushPlaybackProgressNow(reason: "foreground_exit")
+                // After the flush, which still has to report the pause.
+                self?.leftScreenSinceMoving = true
             }
         }
         #endif

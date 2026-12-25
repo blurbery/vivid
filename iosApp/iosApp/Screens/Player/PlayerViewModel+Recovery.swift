@@ -94,7 +94,10 @@ extension PlayerViewModel {
     func updateProtocolV3AuthenticationAfterProgress(
         _ result: PlaybackProgressReportResult
     ) async {
-        guard result == .success, protocolV3ReplanTask == nil, let prepared = activePreparedProtocolV3 else { return }
+        // A title left paused only keeps its session alive, which proves the
+        // sign-in just as well.
+        guard result == .success || (result == .deferred && isLeftPaused(at: currentTime)),
+              protocolV3ReplanTask == nil, let prepared = activePreparedProtocolV3 else { return }
         let mediaUsesHeaders = prepared.plan.nativeApiMajor == 2
             || prepared.serverFeatures.contains(PlaybackProtocolV3.headerAuthenticatedMediaFeature)
         guard mediaUsesHeaders,

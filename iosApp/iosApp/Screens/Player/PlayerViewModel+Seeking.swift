@@ -260,6 +260,7 @@ extension PlayerViewModel {
         )
         hasReachedEndOfFile = false
         sleepTimerStoppedPlayback = false
+        forgetPausedPlace()
         if Self.prismReportsSeek(source: source) {
             prismNote(.seek(to: clampedTarget))
         }

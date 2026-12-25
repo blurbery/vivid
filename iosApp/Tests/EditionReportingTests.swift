@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 #if os(tvOS)
 @testable import VividTV
@@ -129,6 +130,145 @@ final class EditionReportingTests: XCTestCase {
             XCTAssertEqual(memory.place(contentId: "film"), .init(edition: "extended", position: 900), "\(progressStatus)")
             XCTAssertEqual(memory.state(of: film).opening, "theatrical", "\(progressStatus)")
         }
+    }
+
+    // MARK: Left paused
+
+    /// A title paused at 600 s with a session to report to.
+    private func pausedPlayer() async throws -> (model: PlayerViewModel, epoch: VividPlaybackController.LoadEpoch) {
+        let fixture = try PlayerPolishFixture.make(in: self, position: 600)
+        // A Play here never asks the simulator for its audio session.
+        fixture.model.vividPlaybackController.activateAudioSession = { true }
+        fixture.model.hasStartedPlayback = true
+        fixture.model.isPlaying = false
+        await fixture.model.sessionBridge.play(try emby("live"), session: response("live"))
+        return (fixture.model, fixture.epoch)
+    }
+
+    private func wait(_ what: String, until condition: () -> Bool) async throws {
+        let deadline = Date().addingTimeInterval(5)
+        while !condition() && Date() < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(condition(), what)
+    }
+
+    /// Vivid goes to the background and comes back, `Playing/Progress` having
+    /// answered in between.
+    private func leaveAndReturn(_ model: PlayerViewModel, saves: Bool = true) async throws {
+        NotificationCenter.default.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
+        try await wait("Vivid is in the background") { model.leftScreenSinceMoving }
+        if saves { try await wait("the pause is saved") { model.savedPausedPlace == 600 } }
+        await model.sessionBridge.drainHandoffProgress()
+        NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+        try await Task.sleep(for: .milliseconds(50))
+    }
+
+    private func close(_ model: PlayerViewModel) async {
+        model.cleanup()
+        await model.waitForCleanupCompletion()
+    }
+
+    /// Paused here, carried on elsewhere: coming back and closing the player
+    /// must leave the other device's place alone.
+    func testATitleLeftPausedIsNotSavedAgain() async throws {
+        let sent = stub()
+        let model = try await pausedPlayer().model
+        XCTAssertTrue(model.progressIsEligible)
+        try await leaveAndReturn(model)
+        let paused = ["Playing@600", "Playing/Progress@600"]
+        XCTAssertEqual(sent.all, paused, "the pause itself is reported")
+
+        // The redrawn paused frame moves the clock a little.
+        model.currentTime = 600.04
+        XCTAssertFalse(model.progressIsEligible)
+        model.flushPlaybackProgressNow(reason: "test")
+        try await wait("the session is kept alive") { sent.all.last == "Playing/Ping" }
+        await close(model)
+        XCTAssertEqual(sent.all.filter { $0.contains("@") }, paused, "\(sent.all)")
+        XCTAssertEqual(sent.all.last, "Playing/Stopped")
+        XCTAssertTrue(model.contentIdsNeedingDetailRefresh.contains(PlayerPolishFixture.contentId),
+                      "its page still reloads, for the other device's place")
+    }
+
+    func testAPlayOrASeekAfterComingBackIsSaved() async throws {
+        let moves: [(String, Int, @MainActor (PlayerViewModel) -> Void)] = [
+            ("play", 600, { $0.vividPlaybackController.play() }),
+            ("seek", 900, { _ = $0.commitSeek(to: 900) }),
+            ("seek to the same place", 600, { _ = $0.commitSeek(to: 600) }),
+        ]
+        for (label, place, move) in moves {
+            let sent = stub()
+            let model = try await pausedPlayer().model
+            try await leaveAndReturn(model)
+            move(model)
+            await close(model)
+            XCTAssertTrue(sent.all.contains("Playing/Stopped@\(place)"), "\(label): \(sent.all)")
+        }
+    }
+
+    func testAnOrdinaryPauseIsStillSavedOnClosing() async throws {
+        let sent = stub()
+        let model = try await pausedPlayer().model
+        model.flushPlaybackProgressNow(reason: "test")
+        try await wait("the pause is saved") { model.savedPausedPlace == 600 }
+        XCTAssertTrue(model.progressIsEligible, "Vivid never left the screen")
+        await close(model)
+        XCTAssertTrue(sent.all.contains("Playing/Stopped@600"), "\(sent.all)")
+    }
+
+    /// The server never took the pause, so closing is the last chance.
+    func testAPauseTheServerRefusedIsSavedOnClosing() async throws {
+        let sent = stub { $0 == "Playing/Progress" ? 500 : 204 }
+        let model = try await pausedPlayer().model
+        try await leaveAndReturn(model, saves: false)
+        XCTAssertNil(model.savedPausedPlace)
+        await close(model)
+        XCTAssertTrue(sent.all.contains("Playing/Stopped@600"), "\(sent.all)")
+    }
+
+    func testAFinishedTitleLeftPausedIsStillReported() async throws {
+        stub()
+        let model = try await pausedPlayer().model
+        try await leaveAndReturn(model)
+        XCTAssertFalse(model.progressIsEligible)
+        model.completedPlaybackContentId = PlayerPolishFixture.contentId
+        XCTAssertTrue(model.progressIsEligible)
+        model.completedPlaybackContentId = nil
+    }
+
+    /// Paused from the Lock Screen or Picture in Picture, after Vivid left.
+    func testAPauseInTheBackgroundIsSavedThenAndNotAgain() async throws {
+        let sent = stub()
+        let (model, epoch) = try await pausedPlayer()
+        model.isPlaying = true
+        try await leaveAndReturn(model, saves: false)
+        XCTAssertFalse(model.leftScreenSinceMoving, "still playing on return")
+
+        NotificationCenter.default.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
+        let playing = ["Playing@600", "Playing/Progress@600", "Playing/Progress@600"]
+        try await wait("Vivid is in the background") { model.leftScreenSinceMoving && sent.all == playing }
+        model.isInBackground = { true }
+        model.handleVividEvent(.init(epoch: epoch, event: .state(.paused)))
+        let reported = playing + ["Playing/Progress@600"]
+        try await wait("the pause is saved") { model.savedPausedPlace == 600 && sent.all == reported }
+        await close(model)
+        XCTAssertEqual(sent.all.filter { $0.contains("@") }, reported, "\(sent.all)")
+    }
+
+    /// Saving it again would date it after the other device's viewing.
+    func testADownloadLeftPausedIsNotQueuedAgain() async throws {
+        let model = try PlayerPolishFixture.make(in: self, position: 600, offline: true).model
+        let recorder = try XCTUnwrap(model.testRecorder)
+        let context = try XCTUnwrap(model.offlinePlaybackContext)
+        let queued = PlayerTestRecorder.Entry.offlineProgress(position: 600, completed: false)
+        model.hasStartedPlayback = true
+        model.isPlaying = false
+        try await leaveAndReturn(model)
+        XCTAssertEqual(recorder.entries, [queued])
+        model.recordOfflineProgress(context: context)
+        XCTAssertEqual(recorder.entries, [queued])
+        model.commitSeek(to: 900)
+        model.recordOfflineProgress(context: context)
+        XCTAssertEqual(recorder.entries.last, .offlineProgress(position: 900, completed: false))
     }
 
     // MARK: An hour in one cut, a look at another
