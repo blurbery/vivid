@@ -111,11 +111,13 @@ struct RequestAlert: Equatable {
         return await center.deliveredNotifications().contains { namesTitle($0.request) }
     }
 
-    /// The alerts about these profiles that name a title.
-    static func named(_ requests: [UNNotificationRequest], ofScopes components: Set<String>) -> [UNNotificationRequest] {
-        requests.filter {
-            namesTitle($0)
-                && !components.isDisjoint(with: $0.content.userInfo[profilesKey] as? [String] ?? [])
+    /// The alerts that name a title and are about anyone not in `open`, the
+    /// profiles known to have no PIN. One that doesn't say who counts too.
+    static func named(_ requests: [UNNotificationRequest], unlessAllIn open: Set<String>) -> [UNNotificationRequest] {
+        requests.filter { request in
+            guard namesTitle(request) else { return false }
+            guard let profiles = request.content.userInfo[profilesKey] as? [String], !profiles.isEmpty else { return true }
+            return !open.isSuperset(of: profiles)
         }
     }
 
@@ -128,11 +130,12 @@ struct RequestAlert: Equatable {
         return UNNotificationRequest(identifier: request.identifier, content: content, trigger: request.trigger)
     }
 
-    /// The rule New Episode Alerts follow: an alert still pending becomes
-    /// plain, or goes when iOS won't replace it, and one already shown goes.
-    static func hideTitles(ofScopes components: Set<String>) async {
+    /// As New Episode Alerts do: an alert still pending becomes plain, or goes
+    /// when iOS won't replace it, and one already shown goes. Theirs keep a
+    /// shown name while a PIN can't be read; these don't.
+    static func hideTitles(unlessAllIn open: Set<String>) async {
         let center = UNUserNotificationCenter.current()
-        for request in named(await center.pendingNotificationRequests(), ofScopes: components) {
+        for request in named(await center.pendingNotificationRequests(), unlessAllIn: open) {
             do {
                 guard let plain = hidingTitles(in: request) else { throw CancellationError() }
                 try await center.add(plain)
@@ -141,7 +144,7 @@ struct RequestAlert: Equatable {
             }
         }
         // Last, so one that was delivered meanwhile goes too.
-        let shown = named(await center.deliveredNotifications().map(\.request), ofScopes: components).map(\.identifier)
+        let shown = named(await center.deliveredNotifications().map(\.request), unlessAllIn: open).map(\.identifier)
         if !shown.isEmpty { center.removeDeliveredNotifications(withIdentifiers: shown) }
     }
 

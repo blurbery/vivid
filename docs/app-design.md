@@ -448,7 +448,7 @@ Episodes arriving together for one series share an alert that opens the first ma
 Alerts for new episodes on the server never show titles, even without a PIN.
 Request alerts follow the PIN rule New Episode Alerts use, described below: a profile with a PIN, or one Vivid can't be sure about, gets "A request is ready to watch." or "A request was declined." with no heading.
 Silo's My Requests covers every profile on the account, so a request made by another profile is named only when that profile has no PIN either, and one Silo recorded no profile for is never named.
-When any of those profiles gets a PIN, request alerts already shown that name its titles are cleared, and one still on its way changes to the plain wording.
+When any of those profiles gets a PIN, is removed from the device or can no longer be checked, request alerts already shown that name its titles are cleared, and one still on its way changes to the plain wording.
 Vivid starts no new availability checks while the saved profile picker or return lock is up.
 When either appears, Vivid cancels the scan and discards late results, although a server request already in progress may finish.
 A tap waits for profile selection, unlock or the player to close, then checks the library item again before opening its details.

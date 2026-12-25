@@ -19,6 +19,8 @@ final class RequestAlertTests: XCTestCase {
         lazy var defaults = UserDefaults(suiteName: suite)!
         /// Absent means no PIN; nil means it can't be told.
         var pins: [String: Bool?] = [:]
+        /// The profiles on this device.
+        var saved = ["profile"]
         var hits: [AvailabilityHit] = []
         var locked = false
         var playable = true
@@ -52,9 +54,10 @@ final class RequestAlertTests: XCTestCase {
                 return self.pins.keys.contains(scope.profileID) ? self.pins[scope.profileID]! : false
             }
             env.anyNamesTitle = { [unowned self] in self.showsTitle }
-            env.scopesWithPIN = { [unowned self] in
+            env.scopesWithoutPIN = { [unowned self] in
                 self.pinReads += 1
-                return self.pins.filter { $0.value == true }.keys.map { EpisodeAirScope(serverID: "server", profileID: $0) }
+                return self.saved.filter { !self.pins.keys.contains($0) || self.pins[$0]! == false }
+                    .map { EpisodeAirScope(serverID: "server", profileID: $0) }
             }
             env.hideTitles = { [unowned self] in self.hidden.append($0) }
             env.capture = {
@@ -159,33 +162,36 @@ final class RequestAlertTests: XCTestCase {
         XCTAssertEqual(w.posted.count, 2)
     }
 
-    func testALaterPINHidesOnlyThatProfilesNamedAlerts() async throws {
+    func testAnAlertKeepsItsTitleOnlyWhileEveryProfileInItHasNoPIN() async throws {
         let w = World()
         defer { w.clean() }
+        let child = EpisodeAirScope(serverID: "server", profileID: "child")
+        w.saved = ["profile", "child", "unknown"]
         w.pins = ["profile": true, "unknown": nil]
         await w.coordinator.profilePINsMayHaveChanged().value
         XCTAssertEqual(w.pinReads, 0, "no alert names anything, so no PIN is read")
         XCTAssertEqual(w.hidden, [])
         w.showsTitle = true
         await w.coordinator.profilePINsMayHaveChanged().value
-        XCTAssertEqual(w.hidden, [[w.scope.identifierComponent]])
+        XCTAssertEqual(w.hidden, [[child.identifierComponent]])
 
-        let child = EpisodeAirScope(serverID: "server", profileID: "child")
-        let other = EpisodeAirScope(serverID: "server", profileID: "other")
+        let mine = w.scope.identifierComponent
+        let theirs = child.identifierComponent
         func request(_ hit: AvailabilityHit, names: Bool, id: String = "vivid.available.one") throws -> UNNotificationRequest {
             let content = UNMutableNotificationContent()
             try XCTUnwrap(RequestAlert.plan([hit]).first).write(to: content, scope: w.scope, namesTitles: names)
             return UNNotificationRequest(identifier: id, content: content, trigger: nil)
         }
         let named = try request(film("Heat", by: "child"), names: true)
-        for scope in [w.scope, child] {
-            XCTAssertEqual(RequestAlert.named([named], ofScopes: [scope.identifierComponent]).count, 1)
+        XCTAssertTrue(RequestAlert.named([named], unlessAllIn: [mine, theirs, "other"]).isEmpty)
+        // Either one gets a PIN, or is removed from this device.
+        for open in [[mine], [theirs], []] as [Set<String>] {
+            XCTAssertEqual(RequestAlert.named([named], unlessAllIn: open).count, 1)
         }
-        XCTAssertTrue(RequestAlert.named([named], ofScopes: [other.identifierComponent]).isEmpty)
         let plain = try request(film("Heat"), names: false)
-        XCTAssertTrue(RequestAlert.named([plain], ofScopes: [w.scope.identifierComponent]).isEmpty)
+        XCTAssertTrue(RequestAlert.named([plain], unlessAllIn: []).isEmpty)
         let download = try request(film("Heat"), names: true, id: "download-completed-1")
-        XCTAssertTrue(RequestAlert.named([download], ofScopes: [w.scope.identifierComponent]).isEmpty)
+        XCTAssertTrue(RequestAlert.named([download], unlessAllIn: []).isEmpty)
 
         let result = try XCTUnwrap(RequestAlert.hidingTitles(in: named))
         XCTAssertEqual(result.identifier, named.identifier)

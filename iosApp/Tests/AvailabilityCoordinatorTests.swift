@@ -72,7 +72,7 @@ final class AvailabilityCoordinatorTests: XCTestCase {
             env.playable = { [unowned self] hit, _ in self.playable && hit.contentID != self.unavailable }
             env.requestItem = { [unowned self] _, _ in self.item }
             env.hasPIN = { _ in true }
-            env.scopesWithPIN = { [] }
+            env.scopesWithoutPIN = { [] }
             env.anyNamesTitle = { false }
             env.hideTitles = { _ in }
             env.episodeToPlay = { _, _ in nil }
