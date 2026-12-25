@@ -875,10 +875,13 @@ class PlayerViewModel {
     /// The speed remembered for the series playing, or picked during this
     /// episode. See `takeSeriesSpeed(for:)`.
     var seriesSpeed: SeriesSpeed?
-    /// A speed picked while nothing says yet what is opening. It plays at
-    /// once and is saved by `takeSeriesSpeed(for:)`, unless the load fails or
-    /// another title is chosen instead.
+    /// A speed picked before `speedTitle` has opened. It plays at once and is
+    /// saved when the title opens, unless the load fails or another title is
+    /// chosen instead.
     var speedPickedWhileLoading: Double?
+    /// The title those two are for, from when it is asked for. See
+    /// `expectSpeed(for:)`.
+    @ObservationIgnored var speedTitle: String?
     /// The cut playing, for a title with more than one. Nil without a saved
     /// profile to keep its place for.
     @ObservationIgnored var editionPlay: EditionMemory.Play?

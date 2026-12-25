@@ -53,11 +53,7 @@ extension PlayerViewModel {
         } else {
             handoffSpeed = nil
             let speed = PlayerSettings.clampPlaybackSpeed(rate)
-            if currentWatchDetail == nil {
-                speedPickedWhileLoading = speed
-            } else if !rememberSeriesSpeed(speed) {
-                settings.setPlaybackSpeed(speed)
-            }
+            if titleHasOpened { saveSpeed(speed) } else { speedPickedWhileLoading = speed }
         }
         vividPlaybackController.setSpeed(prismEffectivePlaybackSpeed)
         scheduleHideControls()

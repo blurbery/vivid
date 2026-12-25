@@ -140,6 +140,7 @@ extension PlayerViewModel {
               mayAskForCinemaIntros(request: request, resumePositionOverride: resumePositionOverride) else {
             return false
         }
+        expectSpeed(for: request)
         let start = vividPlaybackController.pendingStart(startOrigin ?? presentationStartOrigin)
         let source = cinemaIntroSource
         let provider = source.provider()

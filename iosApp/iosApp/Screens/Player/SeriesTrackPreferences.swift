@@ -80,7 +80,8 @@ extension PlayerViewModel {
     /// The speed the episode playing has of its own.
     struct SeriesSpeed {
         let profile: String?
-        let contentId: String
+        /// Nil while the title loads: its details can still change the rate.
+        let contentId: String?
         /// Nil follows the saved speed.
         var rate: Double?
     }
@@ -93,28 +94,52 @@ extension PlayerViewModel {
         return offlinePlaybackContext?.seriesKey
     }
 
+    /// Called as a title is asked for. Its speed is its own from here: the
+    /// title before it leaves neither its series' speed nor a pick behind.
+    /// Cinema intros are part of their movie's start, and a reload asks for
+    /// the same title.
+    func expectSpeed(for request: LoadRequest) {
+        let title = request.cinemaIntro == nil ? request.contentId : cinemaIntroQueue?.feature.contentId
+        guard title != speedTitle else { return }
+        speedTitle = title
+        speedPickedWhileLoading = nil
+        // The queue and Next Up name the series before the server does.
+        let series = pendingQueueEntry?.contentId == title ? pendingQueueEntry?.seriesId
+            : nextUpEpisode?.contentId == title ? nextUpEpisode?.seriesId : nil
+        seriesSpeed = SeriesSpeed(profile: seriesProfileID, contentId: nil, rate: rememberedSpeed(series))
+    }
+
+    private func rememberedSpeed(_ series: String?) -> Double? {
+        series.flatMap { seriesTracks.choices(for: seriesProfileID)[$0]?.speed }.map(PlayerSettings.clampPlaybackSpeed)
+    }
+
     /// Called as each load learns what it opens. A reload of the same episode
     /// keeps the speed it plays at, so a reset made meanwhile waits for the
-    /// next start. A speed picked before this was known is saved here, for
-    /// the series or as a film's.
+    /// next start.
     func takeSeriesSpeed(for detail: WatchDetail) {
-        if seriesSpeed?.contentId != detail.contentId || seriesSpeed?.profile != seriesProfileID {
-            seriesSpeed = SeriesSpeed(
-                profile: seriesProfileID, contentId: detail.contentId,
-                rate: seriesForSpeed(detail).flatMap { seriesTracks.choices(for: seriesProfileID)[$0]?.speed }
-                    .map(PlayerSettings.clampPlaybackSpeed)
-            )
-        }
-        guard let picked = speedPickedWhileLoading else { return }
+        if let seriesSpeed, seriesSpeed.contentId == detail.contentId, seriesSpeed.profile == seriesProfileID { return }
+        seriesSpeed = SeriesSpeed(profile: seriesProfileID, contentId: detail.contentId,
+                                  rate: rememberedSpeed(seriesForSpeed(detail)))
+    }
+
+    /// Whether the title loaded has reached its first picture or sound, so a
+    /// speed picked now can be saved.
+    var titleHasOpened: Bool {
+        currentWatchDetail != nil && activeVividLoadEpoch != nil && startedVividLoadEpoch == activeVividLoadEpoch
+    }
+
+    /// Saves a speed picked for the title that has opened: its series', or
+    /// the saved speed.
+    func saveSpeed(_ speed: Double) {
         speedPickedWhileLoading = nil
-        if !rememberSeriesSpeed(picked) { settings.setPlaybackSpeed(picked) }
+        if !rememberSeriesSpeed(speed) { settings.setPlaybackSpeed(speed) }
     }
 
     /// Remembers a speed picked during an episode for its series, leaving the
     /// saved speed to everything else. Normal speed forgets it, and is saved
     /// as well so that the next episode is normal too. False for a film, or
     /// without a profile to remember it for: the pick is then the saved speed.
-    func rememberSeriesSpeed(_ speed: Double) -> Bool {
+    private func rememberSeriesSpeed(_ speed: Double) -> Bool {
         guard let profile = seriesProfileID, let detail = currentWatchDetail,
               let series = seriesForSpeed(detail) else { return false }
         seriesSpeed = SeriesSpeed(profile: profile, contentId: detail.contentId, rate: speed)

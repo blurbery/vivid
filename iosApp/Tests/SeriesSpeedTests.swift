@@ -203,7 +203,12 @@ final class SeriesSpeedTests: XCTestCase {
 
     func testAResetLeavesTheEpisodePlayingAlone() async throws {
         let (model, store) = try player(savedSpeed: 1)
+        let epoch = model.activeVividLoadEpoch
+        try await load(PlayerPolishFixture.contentId, series: "fixture-series", in: model)
+        // Playing again, as if its stream had opened.
+        model.activeVividLoadEpoch = epoch
         model.setPlaybackSpeed(1.5)
+        XCTAssertEqual(speed(of: "fixture-series", in: store), 1.5)
         store.update(profile: "one", series: "fixture-series") { $0.speed = nil }
 
         // As a quality change or a retry.
@@ -215,45 +220,100 @@ final class SeriesSpeedTests: XCTestCase {
 
     // MARK: Picking while a title loads
 
-    /// The next episode, and a reload of the same one.
-    func testAPickWhileAnEpisodeLoadsIsItsSeries() async throws {
-        for contentId in ["fixture-episode-2", PlayerPolishFixture.contentId] {
-            for picked in [2, 1] as [Double] {
+    func testAPickWhileATitleLoadsIsSavedWhenItOpens() throws {
+        for (type, picked) in [("episode", 2), ("episode", 1), ("movie", 2)] as [(String, Double)] {
+            let (model, store) = try player(savedSpeed: 1.25)
+            store.update(profile: "one", series: "fixture-series") { $0.speed = 1.5 }
+            model.startedVividLoadEpoch = nil
+            model.currentWatchDetail = nil
+            model.setPlaybackSpeed(picked)
+            XCTAssertEqual(model.prismEffectivePlaybackSpeed, picked, "shown at once")
+
+            let detail = try PlayerPolishFixture.watchDetail(type: type)
+            model.currentWatchDetail = detail
+            model.takeSeriesSpeed(for: detail)
+            XCTAssertEqual(model.prismEffectivePlaybackSpeed, picked)
+            XCTAssertEqual(speed(of: "fixture-series", in: store), 1.5, "it can still fail to open")
+            XCTAssertEqual(model.settings.playbackSpeed, 1.25)
+
+            model.handleVividEvent(.init(epoch: try XCTUnwrap(model.activeVividLoadEpoch), event: .firstFrame))
+            let isFilm = type == "movie"
+            XCTAssertEqual(speed(of: "fixture-series", in: store), isFilm ? 1.5 : picked == 1 ? nil : picked)
+            XCTAssertEqual(model.settings.playbackSpeed, isFilm || picked == 1 ? picked : 1.25)
+            XCTAssertEqual(model.prismEffectivePlaybackSpeed, picked)
+            XCTAssertEqual(model.vividPlaybackController.requestedRate, Float(picked))
+        }
+    }
+
+    /// Before the title's details arrive, and after them: the prepared
+    /// session names no stream, so its load always ends there.
+    func testAPickIsDroppedWhenTheLoadFails() async throws {
+        for (contentId, series, own) in [("fixture-episode-2", "fixture-series", 1.5), ("film", nil, 1.25)]
+            as [(String, String?, Double)] {
+            for hasDetails in [false, true] {
                 let (model, store) = try player(savedSpeed: 1.25)
-                model.setPlaybackSpeed(1.5)
-                try await load(contentId, series: "fixture-series", in: model) {
-                    model.setPlaybackSpeed(picked)
-                    XCTAssertEqual(model.prismEffectivePlaybackSpeed, picked, "shown at once")
-                    XCTAssertEqual(model.settings.playbackSpeed, 1.25, "not yet known to be a film")
+                store.update(profile: "one", series: "fixture-series") { $0.speed = 1.5 }
+                try await load(contentId, series: series, in: model) {
+                    model.setPlaybackSpeed(2)
+                    XCTAssertEqual(model.prismEffectivePlaybackSpeed, 2)
+                    if !hasDetails { throw URLError(.badServerResponse) }
                 }
-                XCTAssertEqual(speed(of: "fixture-series", in: store), picked == 1 ? nil : picked)
-                XCTAssertEqual(model.settings.playbackSpeed, picked == 1 ? 1 : 1.25)
-                XCTAssertEqual(model.prismEffectivePlaybackSpeed, picked)
-                XCTAssertEqual(model.vividPlaybackController.requestedRate, Float(picked))
-                XCTAssertEqual(model.vividPlaybackController.engine.openingRate, Float(picked))
+                // The engine was still to open at the pick.
+                if hasDetails { XCTAssertEqual(model.vividPlaybackController.engine.openingRate, 2) }
+                XCTAssertEqual(speed(of: "fixture-series", in: store), 1.5)
+                XCTAssertEqual(model.settings.playbackSpeed, 1.25)
+                try await load(contentId, series: series, in: model)
+                XCTAssertEqual(model.prismEffectivePlaybackSpeed, own)
             }
         }
     }
 
-    func testAPickWhileAFilmLoadsIsTheSavedSpeed() async throws {
-        let (model, store) = try player(savedSpeed: 1)
-        try await load("film", series: nil, in: model) { model.setPlaybackSpeed(1.5) }
-        XCTAssertTrue(store.choices(for: "one").isEmpty)
-        XCTAssertEqual(model.settings.playbackSpeed, 1.5)
-        XCTAssertEqual(model.vividPlaybackController.engine.openingRate, 1.5)
+    /// A title loading shows its own speed when Next Up or the queue names
+    /// its series, and the saved one until its details say, never the speed
+    /// of the series before it.
+    func testTheSpeedOfTheTitleBeforeIsNotShownWhileAnotherLoads() async throws {
+        for (contentId, series, shown) in [("fixture-episode-2", "fixture-series", 1.5), ("other", "other-series", 1.25)] {
+            let (model, _) = try player(savedSpeed: 1.25)
+            model.setPlaybackSpeed(1.5)
+            try await load(contentId, series: series, in: model) {
+                XCTAssertEqual(model.prismEffectivePlaybackSpeed, shown, contentId)
+                throw URLError(.badServerResponse)
+            }
+            XCTAssertEqual(model.prismEffectivePlaybackSpeed, shown, contentId)
+        }
     }
 
-    func testAPickIsDroppedWhenTheLoadFails() async throws {
-        let (model, store) = try player(savedSpeed: 1.25)
-        try await load("fixture-episode-2", series: "fixture-series", in: model) {
+    /// Nothing has begun to load while a film's cinema intros are looked up.
+    func testAPickDuringTheIntroLookupIsForThatFilmOnly() async throws {
+        for (contentId, expected) in [("film", 2), ("other-film", 1.25)] as [(String, Double)] {
+            let (model, _) = try player(savedSpeed: 1.25)
+            let settings = model.settings
+            let introsEnabled = settings.cinemaIntrosEnabled
+            settings.cinemaIntrosEnabled = true
+            defer { settings.cinemaIntrosEnabled = introsEnabled }
+            model.cinemaIntroSource = PlayerViewModel.CinemaIntroSource(
+                provider: { .emby },
+                plan: { _, _, _ in
+                    try? await Task.sleep(for: .seconds(600))
+                    return nil
+                }
+            )
+            model.lastLoadRequest = nil
+            model.currentWatchDetail = nil
+            let film = PlayerViewModel.LoadRequest(
+                contentId: "film", preferredFileId: nil, preferredAudioTrackIndex: nil,
+                preferredSubtitleTrackIndex: nil, preferredSidecarSubtitleTrackId: nil, startFromBeginning: true
+            )
+            XCTAssertTrue(model.beginCinemaIntroLookup(for: film, resumePositionOverride: nil))
             model.setPlaybackSpeed(2)
-            throw URLError(.badServerResponse)
+            XCTAssertEqual(model.prismEffectivePlaybackSpeed, 2)
+
+            // The film itself, or a title a Prism group moved to.
+            try await load(contentId, series: nil, in: model) {
+                XCTAssertEqual(model.prismEffectivePlaybackSpeed, expected, contentId)
+            }
+            XCTAssertEqual(model.vividPlaybackController.engine.openingRate, Float(expected), contentId)
         }
-        XCTAssertEqual(model.prismEffectivePlaybackSpeed, 1.25)
-        try await load("fixture-episode-2", series: "fixture-series", in: model)
-        XCTAssertEqual(model.prismEffectivePlaybackSpeed, 1.25)
-        XCTAssertTrue(store.choices(for: "one").isEmpty)
-        XCTAssertEqual(model.settings.playbackSpeed, 1.25)
     }
 
     func testAPickIsDroppedWhenAnotherTitleIsChosen() async throws {
