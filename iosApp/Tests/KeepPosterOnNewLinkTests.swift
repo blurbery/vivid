@@ -105,6 +105,28 @@ final class KeepPosterOnNewLinkTests: XCTestCase {
         XCTAssertFalse(poster.frames.contains { $0.hasPrefix("blank") })
     }
 
+    /// The view doesn't hear of a move to another of the server's addresses,
+    /// so a failure there has to clear the picture from the address left.
+    @MainActor
+    func testAFailureAtAnotherAddressClearsThePicture() async throws {
+        _ = useStubPipeline()
+        RenewedLinkStub.answer { url, _ in url.query?.contains("sig=new") == true ? (404, 0) : (200, 8) }
+        let moved = Self.request("version=1&exp=200&sig=new", path: "/moved/poster")
+        for (address, expected) in [(nil, "8 failed"), (moved, "blank failed")] {
+            let poster = Poster(Self.old)
+            let window = try await show(PosterView(poster: poster))
+            defer { window.isHidden = true }
+            try await waitUntil("The first picture shows") { poster.frames.last == "8" }
+            poster.requestInUse = address
+            poster.change(to: Self.renewed)
+            try await waitUntil("The new link failed") { poster.frames.last?.hasSuffix(" failed") == true }
+            try await Task.sleep(for: .milliseconds(100))
+            XCTAssertEqual(poster.frames.last, expected)
+            XCTAssertEqual(poster.frames.first, "8", "The picture stays up until the load fails")
+        }
+        XCTAssertEqual(RenewedLinkStub.count(moved.url), 1)
+    }
+
     // MARK: - Helpers
 
     private static func request(_ query: String, path: String = "/poster", scope: String = "renewal-test") -> VividImageRequest {
@@ -139,6 +161,9 @@ final class KeepPosterOnNewLinkTests: XCTestCase {
     fileprivate final class Poster {
         private(set) var request: VividImageRequest
         @ObservationIgnored private(set) var frames: [String] = []
+        /// What `request` becomes at the server's address in use, once that
+        /// has moved. Not observed, as the app's isn't.
+        @ObservationIgnored var requestInUse: VividImageRequest?
 
         init(_ request: VividImageRequest) { self.request = request }
 
@@ -158,7 +183,8 @@ final class KeepPosterOnNewLinkTests: XCTestCase {
         let poster: Poster
 
         var body: some View {
-            VividLazyImage(request: poster.request, transaction: Transaction(animation: nil)) { state in
+            VividLazyImage(request: poster.request, transaction: Transaction(animation: nil),
+                           currentRequest: { poster.requestInUse ?? $0 }) { state in
                 let _ = poster.drew(state)
                 if let image = state.image { image.resizable() } else { Color.clear }
             }

@@ -611,6 +611,7 @@ It keeps the saved ones, which let those title pages open without waiting, and r
 A launch uses the saved details even when their links have expired, so the title page still opens without the server, with whatever artwork is on disk.
 A visible poster keeps showing its current picture while Vivid decodes the renewed link in the same profile with the same image treatment.
 On Apple TV that applies only at the same size, and each view lets go of the old picture as the new one arrives.
+Apple TV also lets go of it if the load fails after Vivid has moved to another of the server's addresses.
 
 Vivid uses `max-age`, then `Expires`, or four hours if neither gives a lifetime.
 It subtracts a non-negative `Age` in seconds, ignores a negative one and caps the remaining time at 30 days before checking again.

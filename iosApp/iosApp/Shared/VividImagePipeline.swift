@@ -2241,7 +2241,11 @@ struct VividLazyImage<Content: View>: View {
                     try Task.checkCancellation()
                     withTransaction(transaction) { loaded = LoadedImage(request: request, image: image) }
                 } catch {
-                    if !Task.isCancelled { failure = error }
+                    guard !Task.isCancelled else { return }
+                    // Kept only while its renewed link loads: a picture from
+                    // an address left meanwhile isn't shown after a failure.
+                    if !keepsImageAcrossSizes, currentRequest(request) != request { loaded = nil }
+                    failure = error
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
