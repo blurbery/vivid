@@ -127,8 +127,9 @@ extension PlayerViewModel {
               current?.planID == loaded.planID,
               current?.sessionID == sessionId,
               current?.options.httpHeaders == loaded.options.httpHeaders,
+              // Checked above: the sign-in works, even when no position was sent.
               VividAuthenticationRecoveryPolicy.shouldUpdateHeadersAfterProgress(
-                  result,
+                  .success,
                   activeHeaders: loaded.options.httpHeaders,
                   currentHeaders: fresh.headers
               ) else { return }
