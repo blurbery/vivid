@@ -1404,6 +1404,37 @@ final class TVSavedAccountStoreTests: XCTestCase {
         XCTAssertEqual(uploaded(true), signIns)
     }
 
+    func testAnUnreadableHouseholdRecordDeletesNoHouseholdMember() {
+        let server = Self.siloServerID()
+        let viewer = account("viewer", serverID: server)
+        let member = account("member", serverID: server, siloProfileID: "child")
+        let gone = account("gone", serverID: server, siloProfileID: "guest")
+        let deletion = VividCloudAccountTombstone(deletedAt: Self.seededAt)
+        let local = Dictionary(uniqueKeysWithValues: [viewer, member].map {
+            (Self.identity($0), Self.envelope($0, session: Self.session($0.username), changedAt: Self.later))
+        })
+        /// The old removals of the server, or of the two member cards, that
+        /// this device still keeps.
+        func deleted(server serverDeleted: Bool, signIns: [String: Date] = [:], readable: Bool) -> Set<String> {
+            var vault = VividCloudAccountVault()
+            VividCloudAccountSync.mergeDeletions(
+                into: &vault, resurrections: signIns, local: local,
+                profiles: serverDeleted ? [:] : [Self.identity(member): deletion, Self.identity(gone): deletion],
+                servers: serverDeleted ? [server: deletion] : [:],
+                unreadable: readable ? [] : [Self.identity(member)]
+            )
+            return Set(vault.tombstones.keys)
+        }
+
+        XCTAssertEqual(deleted(server: true, readable: false), [Self.identity(viewer)])
+        XCTAssertEqual(deleted(server: false, readable: false), [Self.identity(gone)], "one no longer saved here still goes")
+        // With the record read, a real deletion applies and a later sign-in beats it.
+        XCTAssertEqual(deleted(server: true, readable: true), [Self.identity(viewer), Self.identity(member)])
+        let signIns = [Self.identity(member): Self.later]
+        XCTAssertEqual(deleted(server: true, signIns: signIns, readable: true), [Self.identity(viewer)])
+        XCTAssertEqual(deleted(server: false, signIns: signIns, readable: true), [Self.identity(gone)])
+    }
+
     func testLegacySeerrMigrationRequiresAConfirmedEmptyDestination() throws {
         let faults = KeychainFaults()
         let rig = try makeRig(faults: faults)

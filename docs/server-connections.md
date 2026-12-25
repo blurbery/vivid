@@ -1042,6 +1042,7 @@ Playlists haven't been checked against live servers or in the app yet.
 
 When iCloud is available, Vivid stores saved server accounts, login sessions and optional Vivid PIN records in an encrypted-values record (`account-vault-v1`) in the user’s private CloudKit database.
 Silo household members' cards go in a second record, `account-vault-profiles-v1` (see [Silo household profiles](#silo-household-profiles)); deletion records and shared preferences stay in the first.
+When the second record can't be read, sync carries on without it and adds no deletion for a household member saved on the device, because a later sign-in recorded there can't be seen.
 The same vault is used on iPhone, iPad and Apple TV.
 Sync runs during startup, when the app becomes active, and after account authentication, sign-out, PIN, profile-order or deletion changes.
 After server setup (first run, or Other server on the sign-in screen, which Apple TV calls Use another server) or choosing a server from the server list, sync doesn't restore the previously active saved profile over it until a saved profile on that server is active, so leaving Vivid mid-sign-in keeps the sign-in screen and what was typed.

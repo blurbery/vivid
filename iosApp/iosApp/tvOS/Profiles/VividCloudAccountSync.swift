@@ -207,7 +207,12 @@ final class VividCloudAccountSync {
                 let scopes = store.accounts + vault.accounts.values.map(\.account)
                 let resurrections = vault.accounts.compactMapValues(\.authenticatedAt)
                     .merging(loadResurrections(), uniquingKeysWith: max)
-                mergeDeletions(into: &vault, resurrections: resurrections)
+                // Without the household record, a member's later sign-in there
+                // can't be seen, so an old deletion here proves nothing.
+                let unreadable = profileState == nil
+                    ? Set(store.accounts.filter { $0.siloProfileID != nil }.map { VividCloudAccountIdentity.key(for: $0) }) : []
+                Self.mergeDeletions(into: &vault, resurrections: resurrections, local: store.cloudSnapshot(),
+                                    profiles: loadTombstones(), servers: loadServerTombstones(), unreadable: unreadable)
                 vault.preferences = try VividHomeScope.applyingResets(
                     to: vault.preferences ?? [:], local: captured.entries, accounts: scopes,
                     profiles: profileResets, servers: vault.serverTombstones ?? [:], writer: preferences.writer
@@ -270,14 +275,19 @@ final class VividCloudAccountSync {
     }
 
     /// Adds this device's server deletions and profile deletions to the
-    /// vault and retires deletions that a later sign-in beat.
-    private func mergeDeletions(into vault: inout VividCloudAccountVault, resurrections: [String: Date]) {
-        for (serverID, deletion) in loadServerTombstones() {
+    /// vault and retires deletions that a later sign-in beat. No deletion is
+    /// added for `unreadable`, the household members saved here while their
+    /// record can't be read: theirs waits for a sync that can read it.
+    static func mergeDeletions(into vault: inout VividCloudAccountVault, resurrections: [String: Date],
+                               local: [String: VividCloudAccountEnvelope],
+                               profiles: [String: VividCloudAccountTombstone],
+                               servers: [String: VividCloudAccountTombstone], unreadable: Set<String>) {
+        for (serverID, deletion) in servers {
             if vault.serverTombstones?[serverID].map({ $0.deletedAt >= deletion.deletedAt }) == true { continue }
             if vault.serverTombstones == nil { vault.serverTombstones = [:] }
             vault.serverTombstones?[serverID] = deletion
         }
-        vault.applyServerDeletions(local: store.cloudSnapshot(), authentications: resurrections)
+        vault.applyServerDeletions(local: local.filter { !unreadable.contains($0.key) }, authentications: resurrections)
 
         for (identity, signedInAt) in resurrections {
             if let tombstone = vault.tombstones[identity],
@@ -285,7 +295,7 @@ final class VividCloudAccountSync {
                 vault.tombstones.removeValue(forKey: identity)
             }
         }
-        for (identity, tombstone) in loadTombstones() {
+        for (identity, tombstone) in profiles where !unreadable.contains(identity) {
             guard VividCloudDeletionPolicy.tombstoneWins(deletedAt: tombstone.deletedAt,
                                                         explicitAuthenticationAt: resurrections[identity]) else { continue }
             if let existing = vault.tombstones[identity], existing.deletedAt >= tombstone.deletedAt { continue }
