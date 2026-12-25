@@ -245,8 +245,10 @@ extension PlayerViewModel {
         qualityFallbackTask = nil
         playbackFallbackGate.update(buffering: false, eligible: false, now: ProcessInfo.processInfo.systemUptime)
         // A title decides its quality once: a later load of it keeps the
-        // decision, whatever the network is by then.
-        let startQuality = isNewItem ? self.startQuality(for: request) : (lastLoadRequest ?? request).startQuality
+        // decision, whatever the network is by then. So does a Retry of a
+        // queued repeat that never played, which counts as a new item.
+        let startQuality = !isNewItem ? (lastLoadRequest ?? request).startQuality
+            : request.startIntent != nil ? request.startQuality : self.startQuality(for: request)
         if isNewItem {
             playbackFallbackMode = request.preferredQualityOverride.map {
                 PlaybackFallbackMode(rawValue: $0)

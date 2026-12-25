@@ -132,6 +132,30 @@ final class MobileDataQualityTests: XCTestCase {
         }
     }
 
+    /// A queued copy of the title that's playing is a new start, but trying it
+    /// again after it failed isn't another one.
+    func testARetriedRepeatInTheQueueKeepsItsQuality() throws {
+        for startsOnMobileData in [true, false] {
+            let model = try player(choice: hd.rawValue, onMobileData: startsOnMobileData)
+            let entry = PlaybackQueueEntry(contentId: film, title: "Film")
+            model.beginFreshLoad(request: request(for: film), progressPosition: nil)
+            var again = request(for: film)
+            again.startFromBeginning = true
+            model.pendingQueueEntry = entry
+            model.beginFreshLoad(request: again, progressPosition: nil)
+            XCTAssertEqual(try asked(of: model).mobileDataQuality != nil, startsOnMobileData)
+
+            model.isOnMobileData = { !startsOnMobileData }
+            model.pendingQueueEntry = entry
+            model.beginFreshLoad(request: try XCTUnwrap(model.lastLoadRequest), progressPosition: nil)
+            XCTAssertEqual(try asked(of: model).mobileDataQuality != nil, startsOnMobileData, "Retry")
+
+            model.pendingQueueEntry = entry
+            model.beginFreshLoad(request: again, progressPosition: nil)
+            XCTAssertEqual(try asked(of: model).mobileDataQuality != nil, !startsOnMobileData, "another repeat")
+        }
+    }
+
     // MARK: - The viewer's pick, and the next episode
 
     func testAPickInThePlayerWinsForTheTitle() throws {
