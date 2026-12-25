@@ -642,6 +642,7 @@ When the server already shows Next Up in Continue Watching (Silo's profile setti
 When enabled, Home retains resume metadata and removes duplicate items from Next Up.
 Spotlight offers the same combined Continue Watching choice for all three, interleaving resumable and next episodes within its existing ten-item limit.
 Silo leaves a row out of Home while it has nothing in it; the row keeps its saved place even when the others are rearranged, or a library row is saved to Home, in the meantime.
+While Vivid combines the rows and Continue Watching is the one left out, the combined row keeps its place and its show or hide choice, using the row's name kept on the device.
 
 ### Settings and startup
 

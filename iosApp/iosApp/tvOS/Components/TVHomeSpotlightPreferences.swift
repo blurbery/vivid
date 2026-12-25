@@ -212,7 +212,15 @@ final class TVHomeSpotlightPreferences {
     private var storageKey: String? { currentKey() }
 
     nonisolated private static func storageKey(server: String, profile: String) -> String {
-        "tvos.homeSpotlight.v1.\(server).\(profile)"
+        storageKey(account: "\(server).\(profile)")
+    }
+
+    nonisolated private static func storageKey(account: String) -> String { "tvos.homeSpotlight.v1." + account }
+
+    /// The Continue Watching row ID kept for a server and profile, joined as
+    /// in the storage keys.
+    nonisolated static func savedResumeRowID(account: String, in defaults: SharedDefaults) -> String? {
+        defaults.string(forKey: resumeRowKey(storageKey(account: account)))
     }
 
     /// Beside the choice, but never synced through iCloud.

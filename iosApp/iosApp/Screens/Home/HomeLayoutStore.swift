@@ -26,6 +26,17 @@ final class HomeSectionPreferences {
         rememberedRows.first { $0.sectionType == "continue_watching" }?.id
     }
 
+    /// What the merged row is called on `provider`. Silo leaves an empty
+    /// Continue Watching row out, so its name then comes from this device's
+    /// copy, or the merged row would lose its place and its visibility. Emby
+    /// and Jellyfin send the row even when it's empty.
+    func resumeRowID(for provider: MediaServerProvider) -> String? {
+        if let serverResumeRowID { return serverResumeRowID }
+        let prefix = "tvos.homeSections.v2."
+        guard provider == .silo, let loadedKey, loadedKey.hasPrefix(prefix) else { return nil }
+        return TVHomeSpotlightPreferences.savedResumeRowID(account: String(loadedKey.dropFirst(prefix.count)), in: defaults)
+    }
+
     /// Whether Vivid merges Continue Watching and Next Up into one row for
     /// `provider`. Silo's own merge, when it's on, is the server's.
     func combinesNextUp(for provider: MediaServerProvider) -> Bool {
@@ -310,7 +321,7 @@ final class HomeSectionPreferences {
         let combines = combinesNextUp(for: provider)
         // Home drops empty rows before this and the editor doesn't, so the
         // merged row takes the server's own Continue Watching ID in both.
-        let resumeID = serverResumeRowID
+        let resumeID = combines ? resumeRowID(for: provider) : nil
         let kept = Self.combinedSections(sections, enabled: combines, provider: provider, resumeID: resumeID).filter { section in
             guard includingHidden || !section.items.isEmpty else { return false }
             guard provider == .emby, section.sectionType != "smart" else { return true }
