@@ -52,8 +52,8 @@ extension DownloadEngine {
         /// one whose profile's file couldn't be read before Vivid closed.
         /// Only that launch knew whose they were, and they download again.
         /// Called before the session can stage a new one.
-        static func clearStaging() {
-            let files = (try? FileManager.default.contentsOfDirectory(at: stagingDirectory(), includingPropertiesForKeys: nil)) ?? []
+        static func clearStaging(_ folder: URL = stagingDirectory()) {
+            let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
             for file in files where file.lastPathComponent.hasPrefix("task-") && file.pathExtension == "bin" { remove(file) }
         }
 

@@ -443,11 +443,12 @@ final class DownloadStoreKeptTests: XCTestCase {
     }
 
     func testVideosAnEarlierLaunchLeftStagedAreDeleted() throws {
-        let staged = Disk.stagedFile(taskIdentifier: .max)
-        let other = Disk.stagingDirectory().appendingPathComponent("\(UUID().uuidString).keep")
-        defer { try? FileManager.default.removeItem(at: other) }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let staged = folder.appendingPathComponent("task-7.bin"), other = folder.appendingPathComponent("7.keep")
         for file in [staged, other] { try Data([1]).write(to: file) }
-        Disk.clearStaging()
+        Disk.clearStaging(folder)
         XCTAssertFalse(FileManager.default.fileExists(atPath: staged.path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: other.path))
     }
