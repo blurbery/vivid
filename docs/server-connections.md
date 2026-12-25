@@ -1483,6 +1483,9 @@ The baseline's Simkl side only changes from library reads, never from Vivid's wr
 A request that fails is tried again on the next check.
 A watchlist pass that stops part-way, such as when Vivid goes to the background or the profile changes, runs again on the next check.
 Vivid only adds titles Simkl's own lookup already found, so a `not_found` answer is rare; such a title isn't offered again until it leaves and rejoins the watchlist.
+The baseline also remembers what Vivid last asked Simkl for, so the next read that shows it counts as Vivid's own change.
+Adding a title and taking it off again before Simkl's next read still takes it off Plan to Watch, and taking one off and adding it back returns it.
+Only a title Simkl accepted from Vivid counts as added, so one Simkl already planned isn't taken off this way.
 Each pass changes at most 32 titles and removes at most 10 from the server watchlist.
 Server writes are read back before the baseline moves.
 Media-server credentials are never sent to Simkl.
@@ -1546,7 +1549,7 @@ While removals wait for a later check, a title also taken off in Vivid keeps its
 A 502, 504 or 520 to 524 reply to `/sync/history` can come after Trakt recorded the plays, so it's treated like a lost reply: unconfirmed, not sent again.
 Each pass changes at most 32 titles and removes at most 10 from the server watchlist.
 Server writes are read back before the baseline moves, and the baseline's Trakt side only changes from watchlist reads.
-The baseline also remembers what Vivid last asked Trakt for, so the next read that shows it counts as Vivid's own change: adding a title and removing it again before Trakt's next read still removes it from Trakt, where Simkl's rules would leave it.
+The baseline also remembers what Vivid last asked Trakt for, so the next read that shows it counts as Vivid's own change: adding a title and removing it again before Trakt's next read still removes it from Trakt, as with Simkl.
 Media-server credentials are never sent to Trakt.
 
 ### Plugin verification
@@ -1575,6 +1578,7 @@ Both simulations also put the old settings back after another account signs in, 
 It makes the same profile switch checks as the Simkl one, with a series' seasons in place of the ID lookup.
 The MDBList, Simkl and Trakt simulations also search for titles with 100, 101 and 1,050 results, and check that the last stops after two pages, that the exact match among 100 is still found and that a watchlist of 150 is read to its end.
 They check that Emby and Jellyfin aren't asked again for titles their listings identify, that the same titles are matched as on Silo, and that a watch keeps the time it's given.
+The Simkl one also undoes a watchlist addition and a removal before the next check.
 On 17 December 2026 ([PR #450](https://github.com/blurbery/vivid/pull/450), revision 03159af) a live sign-in with a secretless Development Trakt app connected and synced on an iPhone 18 Pro simulator (iOS 27.2), and a test script confirmed that Trakt accepts the device-code sign-in, a token refresh and a revoke without a client secret.
 A Production Trakt app, Apple TV and physical devices haven't been tested live.
 The following record dates from [PR #8](https://github.com/blurbery/vivid/pull/8) (merged 11 September 2026), which added MDBList and OpenSubtitles: the owner reported testing the preceding plugin build on iPhone and Apple TV, and that PR's follow-up fixes passed targeted checks, signed device builds and remote iOS tests/tvOS build checks; those follow-up builds were not installed.

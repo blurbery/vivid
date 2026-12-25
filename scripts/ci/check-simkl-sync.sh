@@ -1,7 +1,7 @@
 #!/bin/bash
 # Runs Vivid's real Simkl client and sync store against a simulated Simkl and
 # a simulated media server: sign-in, the first sync, completed watches, the
-# watchlist rules, wrong and genuine watchlist drops, token renewal, the daily limit and disconnecting. A second
+# watchlist rules, changes undone before the next check, wrong and genuine watchlist drops, token renewal, the daily limit and disconnecting. A second
 # process runs what happens to watches finished after a sign-in ends, and to
 # answers that arrive after a profile switch. Nothing reaches the network.
 set -euo pipefail
@@ -2040,6 +2040,65 @@ extension SimklSyncStore: TrackerStore {}
             try await pass()
             check(Set(server.watchlist) == all.subtracting(["w-1"]),
                   "it leaves Vivid at the next check after \(switches ? "a profile switch" : "leaving Vivid") (\(server.watchlist.count) left)")
+        }
+
+        for provider in [MediaServerProvider.silo, .emby] {
+            step("\n21. A watchlist change is undone in Vivid before the next check (\(provider))")
+            MediaServerProvider.current = provider
+            defer { MediaServerProvider.current = .silo }
+            server.items["w-43"] = ItemDetail(contentId: "w-43", type: "movie", title: "Title 43", tmdbId: "1043", userData: UserData(played: false))
+            func status(_ simkl: Int) -> String? { fake.lock.withLock { fake.library[simkl]?.status } }
+            func removals() -> [String] { fake.lock.withLock { fake.removals } }
+            /// Title 43 is known to Simkl, but isn't on either list.
+            func start() async throws {
+                fake.lock.withLock {
+                    let ids: [String: Any] = ["simkl": 1043, "tmdb": "1043"]
+                    fake.titles[1043] = .init(simkl: 1043, type: "movies", ids: ids, listed: ids, name: "Title 43", animeType: nil)
+                }
+                try await matched()
+            }
+            for cleared in provider == .silo ? [false, true] : [false] {
+                let when = cleared ? " with the saved library cleared" : ""
+                try await start()
+                server.watchlist.append("w-43")
+                try await pass()
+                check(status(1043) == "plantowatch", "Title 43 is added in Vivid, and goes to Simkl")
+                server.watchlist.removeAll { $0 == "w-43" }
+                if cleared { clearCache() }
+                for _ in 0..<2 { try await pass() }
+                check(status(1043) == nil && removals() == ["Title 43"], "taken off again, it leaves Simkl\(when) (\(removals()))")
+                check(Set(server.watchlist) == all, "and doesn't come back to Vivid")
+
+                try await start()
+                server.watchlist.removeAll { $0 == "w-2" }
+                try await pass()
+                check(status(1002) == nil, "Title 2 is taken off in Vivid, and leaves Simkl")
+                server.watchlist.append("w-2")
+                if cleared { clearCache() }
+                for _ in 0..<2 { try await pass() }
+                check(status(1002) == "plantowatch" && Set(server.watchlist) == all, "added back, it returns to Simkl\(when)")
+            }
+
+            try await start()
+            server.watchlist.append("w-43")
+            try await pass()
+            fake.lock.withLock { fake.watchedElsewhere(1043) }
+            server.watchlist.removeAll { $0 == "w-43" }
+            for _ in 0..<2 { try await pass() }
+            check(status(1043) == "completed" && removals().isEmpty, "one finished on Simkl since Vivid added it keeps its history")
+
+            // Simkl already plans it, which the read leaves out, so Vivid
+            // doesn't add it and mustn't take it off either.
+            try await start()
+            fake.lock.withLock { fake.put(1043, "plantowatch"); fake.omitted = [1043]; fake.planAdds = [] }
+            server.watchlist.append("w-43")
+            try await pass()
+            check(fake.lock.withLock { fake.planAdds.isEmpty }, "one Simkl already plans isn't added")
+            fake.lock.withLock { fake.omitted = []; fake.put(1043, "plantowatch") }
+            server.watchlist.removeAll { $0 == "w-43" }
+            for _ in 0..<2 { try await pass() }
+            check(status(1043) == "plantowatch" && removals().isEmpty, "nor taken off, as Vivid never put it there")
+            server.items["w-43"] = nil
         }
 
         print("\nAcross the whole run")

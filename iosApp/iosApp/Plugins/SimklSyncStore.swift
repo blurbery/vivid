@@ -123,6 +123,11 @@ final class SimklSyncStore {
         /// The library type Simkl listed it under. Nil in a baseline saved
         /// before this was kept.
         var type: String?
+        /// What Vivid last asked Simkl for: true after an addition Simkl took,
+        /// false after a removal. The next read that shows it is Vivid's own
+        /// change, not one made on Simkl, so a change in Vivid since then
+        /// still goes through.
+        var sent: Bool?
     }
     /// The library and the activities snapshot it reflects, kept together
     /// in Caches. If the system clears it, the next sync reads it again.
@@ -1012,8 +1017,10 @@ final class SimklSyncStore {
             // on another device, so it is left alone on both sides: adding
             // it back would undo that removal everywhere.
             if previous == nil, !isLocal, remote?.isPlanToWatch == true, removedElsewhere.contains(id) { continue }
+            let planned = remote?.isPlanToWatch == true
+            let previousRemote = previous.map { $0.sent == planned ? planned : $0.remote }
             let action = SimklWatchlistPolicy.action(local: isLocal, remote: remote, mapped: simkl != nil,
-                previousLocal: previous?.local, previousRemote: previous?.remote)
+                previousLocal: previous?.local, previousRemote: previousRemote)
             // Taking a title off Simkl deletes its watch history too, so one
             // whose details may be old waits for the next check, which reads
             // the whole library again, or a day if that has just left it out.
@@ -1049,6 +1056,7 @@ final class SimklSyncStore {
             case .removeRemote:
                 if let remote {
                     updated.local = false
+                    updated.sent = false
                     remoteRemoves.append((id, remote, updated))
                 }
             case .addLocal:
@@ -1081,9 +1089,16 @@ final class SimklSyncStore {
                 try await validateContext()
             }
             let additions = remoteAdds.map(\.1).filter { item in item.ids.simkl.map { !tracked.contains($0) } ?? true }
-            _ = try await authorised(scope) { try await self.client.addToPlanToWatch(additions, token: $0) }
+            let accepted = try await authorised(scope) { try await self.client.addToPlanToWatch(additions, token: $0) }
             try await validateContext()
-            for (id, _, updated) in remoteAdds { state.watchlist[id] = updated }
+            // One left as it was, or that Simkl didn't take, isn't Vivid's to
+            // take off again if it turns up on Plan to Watch later.
+            let added = Set(accepted.compactMap { additions[$0].ids.simkl })
+            for (id, item, updated) in remoteAdds {
+                var updated = updated
+                if let simkl = item.ids.simkl, added.contains(simkl) { updated.sent = true }
+                state.watchlist[id] = updated
+            }
             try save()
         }
         if !remoteRemoves.isEmpty {
