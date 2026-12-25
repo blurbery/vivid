@@ -354,13 +354,14 @@ extension PlaybackSessionBridge {
     }
 
     /// A receiver plan as the bridge keeps it, with every signed stream
-    /// reference (`st`) taken out of its URLs: only the receiver needs them,
-    /// and session state reaches logs and errors. Internal for its test.
+    /// reference (`st`) taken out of its URLs' queries and paths: only the
+    /// receiver needs them, and session state reaches logs and errors.
+    /// Internal for its test.
     static func planWithoutStreamReferences(_ plan: PlaybackV3Plan) throws -> PlaybackV3Plan {
         func strip(_ value: Any) -> Any {
             switch value {
             case let text as String:
-                return text.contains("st=") ? SiloAirPlayReceiver.strippingStreamReference(text) : text
+                return SiloAirPlayReceiver.strippingStreamReference(text)
             case let list as [Any]:
                 return list.map(strip)
             case let object as [String: Any]:

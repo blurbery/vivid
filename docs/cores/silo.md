@@ -301,8 +301,10 @@ On iPhone and iPad, AirPlay to a video receiver is offered only on native v2 Sil
 Its capabilities leave out `header_authenticated_media_v1` and `authorized_media_origins_v1` and offer only what the receiver plays: HLS with H.264 (up to 1080p) or HEVC (up to 2160p) video and AAC, AC-3 or E-AC-3 audio, or an original MP4, MOV or M4V file.
 Dolby Vision and HDR10+ are transcoded to H.264 at up to 1080p, while HDR10 and HLG HEVC can be copied.
 Silo then returns relative stream URLs carrying its signed stream reference (`st`), which Vivid resolves against the API base and hands to the receiver.
+An original file carries it in the query, and HLS in the path (`/playback/transcode/{session}/st/{st}/master.m3u8`), so the playlist's relative segment addresses keep it.
+Servers from before that change put it in the query for HLS too, and Vivid accepts both.
 The reference isn't the account token: it only works for that playback session while the sign-in is active, for at most 24 hours, and stops working when the session stops.
-Vivid never logs or stores these URLs, and keeps the receiver's plan with `st` removed.
+Vivid never logs or stores these URLs, and keeps the receiver's plan with `st` removed from both places.
 Receiver subtitles are burned in only; external and stored subtitle files and OpenSubtitles downloads don't reach the receiver.
 Silo replans aren't used during a hand-off, and a replan after an AirPlay route change waits until Vivid knows whether the receiver takes video.
 blurbery checked the receiver attempt against a native v2 Silo server with an Apple TV 4K.
