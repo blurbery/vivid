@@ -527,7 +527,7 @@ private struct SmartHomeFilterPage: View {
     private var choices: some View {
         SmartHomeFacetOptions(draft: draft) { facets in
             ForEach(CatalogFacet.available(for: draft.row.mediaType) + CatalogFacet.homeRules, id: \.self) { facet in
-                let options = facets.homeRowPairs(for: facet, offered: rules, chosen: draft.row.filters,
+                let options = facets.homeRowPairs(for: facet, offered: rules, chosen: filters,
                                                   hasProfile: AuthService.shared.hasProfile)
                 if !options.isEmpty {
                     #if os(tvOS)
