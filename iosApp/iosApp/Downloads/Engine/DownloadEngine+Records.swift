@@ -327,6 +327,10 @@ extension DownloadEngine {
         /// The event whose viewing earned the watched write, when this one
         /// only carries it over. Nil means the event itself.
         var watchedWriteOwner: UUID?
+        /// When the title was really finished here, once `position` holds a
+        /// newer place the server had, to put back after the watched mark.
+        /// Saved, so a sync cut off in between still knows both.
+        var earlierFinish: Date?
 
         /// A sync only settles the watched write of the viewing it sent.
         var watchedWriteID: UUID { watchedWriteOwner ?? id }

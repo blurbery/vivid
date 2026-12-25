@@ -101,6 +101,7 @@ extension DownloadEngine.QueuedProgress {
         event.positionSent = nil
         event.needsWatchedWrite = true
         event.finishedThisViewing = false
+        event.earlierFinish = watchedMarkDate
         return event
     }
 
@@ -117,6 +118,7 @@ extension DownloadEngine.QueuedProgress {
     /// didn't keep its own time, so that one is dated now.
     var watchedMarkDate: Date {
         let now = Date()
+        if let earlierFinish { return min(earlierFinish, now) }
         return finishedThisViewing == true ? min(updatedAt, now) : now
     }
 }
@@ -218,8 +220,6 @@ extension DownloadManager {
         var finishedSince = Set<String>()
         // The server has the newer place, so the queued one counts as sent.
         var overtaken = Set<String>()
-        // When a finish the newer place follows really ended, for the trackers.
-        var finishDates: [String: Date] = [:]
         for (index, event) in batch.enumerated() {
             guard let place = newer[event.mediaItemId] else { continue }
             guard completed.contains(event.mediaItemId), !place.completed else {
@@ -230,7 +230,6 @@ extension DownloadManager {
             // The mark is still owed and clears the server's position, so
             // the newer place goes back after it. Saved first, so a sync cut
             // off between the two still puts it back.
-            finishDates[event.mediaItemId] = event.watchedMarkDate
             batch[index] = event.finishedBefore(place)
             var queue = readQueue()
             if let queued = queue.firstIndex(where: { $0.id == event.id }) {
@@ -277,9 +276,9 @@ extension DownloadManager {
             guard isCurrent() else { return }
             do {
                 if settled.contains(event.mediaItemId) {
-                    try await noteWatched(event.mediaItemId, finishDates[event.mediaItemId] ?? event.watchedMarkDate)
+                    try await noteWatched(event.mediaItemId, event.watchedMarkDate)
                 } else {
-                    try await markWatched(event.mediaItemId, finishDates[event.mediaItemId] ?? event.watchedMarkDate)
+                    try await markWatched(event.mediaItemId, event.watchedMarkDate)
                 }
             } catch {
                 blocked.insert(event.mediaItemId)
@@ -334,9 +333,9 @@ extension DownloadManager {
             guard isCurrent() else { return }
             do {
                 if settled.contains(id) {
-                    try await noteWatched(id, finishDates[id] ?? event.watchedMarkDate)
+                    try await noteWatched(id, event.watchedMarkDate)
                 } else {
-                    try await markWatched(id, finishDates[id] ?? event.watchedMarkDate)
+                    try await markWatched(id, event.watchedMarkDate)
                 }
             } catch {
                 watchedFailed.insert(id)
@@ -658,8 +657,11 @@ extension DownloadEngine {
             return rows.filter { id, place in
                 guard let event = queue.first(where: { $0.mediaItemId == id }), let playedAt = place.updatedAt,
                       playedAt > event.updatedAt.addingTimeInterval(clockAllowance) else { return false }
-                // A watched title with no place can be this event's own mark.
-                if place.positionSeconds <= 0 { return place.completed && !event.isWatchedWriteSent }
+                // A watched title with no place can be this event's own mark,
+                // even one whose answer never arrived.
+                if place.positionSeconds <= 0 {
+                    return place.completed && !event.isWatchedWriteSent && event.earlierFinish == nil
+                }
                 // This event's own stop, sent earlier without its answer
                 // being saved, leaves the server where the event is.
                 if abs(place.positionSeconds - event.position) < 5 { return false }

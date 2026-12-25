@@ -1,5 +1,21 @@
 import Foundation
 
+/// Takes watchlist changes one at a time, in the order they were asked for.
+actor JellyfinWatchlistEdits {
+    static let shared = JellyfinWatchlistEdits()
+    private var last: Task<Void, Never>?
+
+    func inTurn(_ edit: @escaping @Sendable () async throws -> Void) async throws {
+        let previous = last
+        let task = Task { () -> Result<Void, Error> in
+            await previous?.value
+            do { try await edit(); return .success(()) } catch { return .failure(error) }
+        }
+        last = Task { _ = await task.value }
+        try await task.value.get()
+    }
+}
+
 /// Titles with several versions on Jellyfin 12 and later. Each version is an
 /// item of its own there, with its own place and favourite flag, and every
 /// list but Continue Watching holds only the title's primary version. Older

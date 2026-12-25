@@ -473,6 +473,16 @@ extension JellyfinAdapter {
     /// `ProviderWatchlistStore`, whoever makes it. A version the list can't
     /// show is saved as the one it can.
     private func watchlistRoute(id rawID: String, method: String) async throws -> Any {
+        guard method != "GET" else { return try await answerWatchlist(id: rawID, method: method) }
+        // Finding the listed version takes a moment, so taps are taken in
+        // turn: an add undone straight away can't land after its undo.
+        try await JellyfinWatchlistEdits.shared.inTurn { [self] in
+            _ = try await answerWatchlist(id: rawID, method: method)
+        }
+        return [String: Any]()
+    }
+
+    private func answerWatchlist(id rawID: String, method: String) async throws -> Any {
         let id = try JellyfinConnection.id(rawID)
         switch method {
         case "GET":

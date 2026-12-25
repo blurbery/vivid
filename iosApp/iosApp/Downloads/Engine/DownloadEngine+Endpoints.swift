@@ -174,17 +174,24 @@ extension VividAPI {
                       auth identity: CapturedOrdinaryRequestAuth) async throws -> [ProgressPullItem] {
         guard !queued.isEmpty, DownloadEngine.ProgressRules.readsCurrentState(
             MediaServerProvider.forServerID(identity.account.serverId)) else { return [] }
-        do {
-            return try await currentProgress(mediaItemIds: queued.map(\.mediaItemId), auth: identity)
-        } catch let error as HTTPError where error.isPermanentRejection {
-            return []
-        } catch HTTPError.invalidResponse {
-            return []
-        } catch EmbyError.invalidResponse, JellyfinError.invalidResponse {
-            return []
-        } catch is DecodingError {
-            return []
+        let ids = queued.map(\.mediaItemId)
+        var places: [ProgressPullItem] = []
+        // A hundred at a time, so one bad answer costs only its own titles.
+        for start in stride(from: 0, to: ids.count, by: 100) {
+            do {
+                places += try await currentProgress(
+                    mediaItemIds: Array(ids[start..<min(start + 100, ids.count)]), auth: identity)
+            } catch let error as HTTPError where error.isPermanentRejection {
+                continue
+            } catch HTTPError.invalidResponse {
+                continue
+            } catch EmbyError.invalidResponse, JellyfinError.invalidResponse {
+                continue
+            } catch is DecodingError {
+                continue
+            }
         }
+        return places
     }
 
     /// The titles whose owed watched mark must not be sent, because Silo

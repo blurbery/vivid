@@ -213,6 +213,17 @@ final class OfflineStopReportSyncTests: XCTestCase {
         XCTAssertEqual(retried.stops, [4_800])
         XCTAssertTrue(state.progressQueue.isEmpty)
 
+        // The mark was taken but its answer never came. The server's own row
+        // then looks like a later finish, and the newer place would be lost.
+        finish()
+        let unanswered = await flush(&state, places: { [self.place(4_800, at: later)] }, markFails: true)
+        XCTAssertEqual(unanswered.calls, ["watch"])
+        XCTAssertEqual(state.progressQueue.first?.watchedMarkDate, watched, "The trackers still get the real time")
+        let settled = await flush(&state, places: { [self.place(0, completed: true, at: later.addingTimeInterval(7_200))] })
+        XCTAssertEqual(settled.calls, ["watch", "stop"])
+        XCTAssertEqual(settled.stops, [4_800])
+        XCTAssertTrue(state.progressQueue.isEmpty)
+
         finish()
         let already = await flush(&state, places: { [self.place(0, completed: true, at: later)] })
         XCTAssertEqual(already.calls, ["note"], "Already watched there, so nothing is sent")
@@ -242,7 +253,7 @@ final class OfflineStopReportSyncTests: XCTestCase {
 
     @MainActor
     private func flush(_ state: inout DownloadStoreFile, places: () throws -> [ProgressPullItem],
-                       stopFails: Bool = false) async -> (calls: [String], stops: [Double]) {
+                       stopFails: Bool = false, markFails: Bool = false) async -> (calls: [String], stops: [Double]) {
         var queue = state.progressQueue
         var calls: [String] = []
         var stops: [Double] = []
@@ -252,7 +263,10 @@ final class OfflineStopReportSyncTests: XCTestCase {
             readQueue: { queue }, saveQueue: { queue = $0 },
             serverPlaces: { _ in try answer.get() },
             noteWatched: { _, _ in calls.append("note") },
-            markWatched: { _, _ in calls.append("watch") },
+            markWatched: { _, _ in
+                calls.append("watch")
+                if markFails { throw URLError(.timedOut) }
+            },
             sendPositions: { items in
                 calls.append("stop")
                 if stopFails { throw URLError(.timedOut) }
