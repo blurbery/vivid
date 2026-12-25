@@ -431,7 +431,9 @@ final class TVLoginPreparation {
             // Marks the saved account as needing sign-in, so iCloud sync can't
             // restore its session on this or another device.
             await store.signOut(router: router)
-            guard store.activeID == nil else {
+            // A failed sign-out leaves this account active. After one that
+            // worked, sync can already have made another profile active.
+            guard store.activeID != account.id else {
                 fail(.unknown)
                 return
             }
