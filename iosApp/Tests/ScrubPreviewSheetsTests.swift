@@ -352,6 +352,29 @@ final class ScrubPreviewSheetsTests: XCTestCase {
         _ = await parked.value
     }
 
+    /// Asking a session for a task once it has been invalidated ends the app,
+    /// so this crashes rather than fails when a download gets that far.
+    func testShuttingDownAsADownloadStartsAsksForNothing() async throws {
+        let jpeg = try XCTUnwrap(Self.sheetJPEG(columns: 4, rows: 2, cell: 20))
+        SheetStub.configure { _ in (200, jpeg) }
+        let sheets = try XCTUnwrap(Self.sheets(count: 8, columns: 4, rows: 2))
+
+        // Before the download has run at all.
+        let store = ScrubPreviewSheetStore(sheets: sheets, session: Self.stubSession())
+        store.prefetch(0)
+        store.shutdown()
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(SheetStub.requests().count, 0)
+
+        // As the very next thing the main actor does after it.
+        for _ in 0..<200 {
+            let store = ScrubPreviewSheetStore(sheets: sheets, session: Self.stubSession())
+            store.prefetch(0)
+            await Task { @MainActor in store.shutdown() }.value
+        }
+        try await Task.sleep(for: .milliseconds(50))
+    }
+
     func testAnOversizedSheetIsRefused() async throws {
         SheetStub.configure { _ in (200, Data(count: 17 * 1024 * 1024)) }
         let sheets = try XCTUnwrap(Self.sheets(count: 8, columns: 4, rows: 2))

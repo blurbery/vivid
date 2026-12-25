@@ -314,6 +314,8 @@ final class ScrubPreviewSheetStore {
         let limit = Self.maximumSheetBytes
         let epoch = dataEpoch
         let task = Task { @MainActor [weak self] () -> Fetched in
+            // Shut down before this ran: its session takes no more requests.
+            guard self?.isShutDown == false else { return .failed }
             let fetched = await ScrubPreviewFetch.fetch(request, session: session, limit: limit) { from, to in
                 !carriesHeaders && PlainHTTPRedirectGuard.allows(from: from, to: to)
             }.body
@@ -534,15 +536,22 @@ enum ScrubPreviewFetch {
     /// queue, and cancels as soon as it passes `limit`, so an oversized
     /// reply is never held whole. Cancelling the calling task stops the
     /// request, and one cancelled before it starts ends straight away.
+    ///
+    /// It starts the request on the caller's actor. Asking a session that has
+    /// been invalidated for a task crashes, so a caller whose session can be
+    /// must check that just before calling, and nothing may run in between.
     static func fetch(
         _ request: URLRequest,
         session: URLSession,
         limit: Int,
+        isolation: isolated (any Actor)? = #isolation,
         allowsRedirect: @escaping @Sendable (URL?, URL?) -> Bool
     ) async -> Reply {
         let running = RunningTask()
         return await withTaskCancellationHandler {
-            await withCheckedContinuation { continuation in
+            // Captured so that this closure stays on the caller's actor too.
+            _ = isolation
+            return await withCheckedContinuation { continuation in
                 let task = session.dataTask(with: request)
                 task.delegate = SheetReceiver(limit: limit, allowsRedirect: allowsRedirect, continuation: continuation)
                 running.start(task)
