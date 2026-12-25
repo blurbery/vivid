@@ -287,6 +287,7 @@ extension DownloadManager {
                 state.records[row.id] = record
             } else {
                 var record = newRecord(from: row, type: ask.type)
+                record.localStatus = Self.restartStatus(row.status, hasMedia: false)
                 if single {
                     record.title = ask.title
                     record.subtitle = ask.subtitle
@@ -339,6 +340,15 @@ extension DownloadManager {
             bytesDownloaded: 0, type: type, preparation: row.status == "preparing" ? row.preparation : nil,
             registeredAt: row.createdAt ?? Date(), downloadedAt: row.completedAt
         )
+    }
+
+    /// A record for a row found in the server's list. One the server has as
+    /// already fetched waits for Retry, so a restored device doesn't start
+    /// its whole list again by itself.
+    func foundRecord(from row: ServerDownloadRow) -> DownloadRecord {
+        var record = newRecord(from: row, type: row.episodeId != nil ? "episode" : nil)
+        record.follow(serverStatus: row.status)
+        return record
     }
 
     /// Takes a server row into its record. A newer revision, or a different

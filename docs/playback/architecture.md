@@ -684,6 +684,8 @@ The scan behind the Downloads page's storage total also checks that each finishe
 It runs when a profile's downloads are loaded, after a download finishes or is deleted, and when a download can't be played because its video or manifest isn't found.
 A download whose video is gone shows as Failed, so Retry fetches it again; its record, watch progress and other files stay, and nothing is fetched until the person asks.
 Retry also fetches its saved subtitle files that are gone with it, but not the ones still there.
+A backup holds neither the videos nor `store.json`, but a restored iPhone or iPad can still have the server's rows for its downloads.
+A row the server lists as downloading or completed that this device has no video for also shows as Failed, so nothing starts again by itself.
 A video only counts as gone when the system says there is no such file while the profile's `store.json`, in the same folder, can be read, and a second look on the main actor agrees.
 Any other error, as before the device is first unlocked or in a folder that can't be opened, changes nothing.
 On an Emby account that uses sync conversion the server may have cleaned up the converted file, and then Retry can fail too; Retry With Options on the title's page asks for a new one.

@@ -204,6 +204,10 @@ struct DownloadRecord: Codable, Identifiable, Hashable, Sendable {
                 if localStatus == .preparing { localStatus = .failed }
             } else if status == "ready", localStatus == .preparing || localStatus == .registering {
                 localStatus = .queued
+            } else if localStatus == .registering, mediaFilename == nil {
+                // The server has it as fetched, but this device has no video,
+                // as after a restore from a backup.
+                mediaWentMissing()
             }
         case "preparing":
             if reopened, localStatus == .failed { localStatus = .preparing }

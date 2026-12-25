@@ -44,7 +44,7 @@ extension DownloadManager {
             state.records[id] = record
         }
         for row in rows where state.records[row.id] == nil && !notBack.contains(row.id) {
-            state.records[row.id] = newRecord(from: row, type: row.episodeId != nil ? "episode" : nil)
+            state.records[row.id] = foundRecord(from: row)
         }
         file = state
         persist()

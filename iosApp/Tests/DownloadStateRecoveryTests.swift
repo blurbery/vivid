@@ -133,6 +133,42 @@ final class DownloadStateRecoveryTests: XCTestCase {
         XCTAssertEqual(preparing.localStatus, .queued)
     }
 
+    // MARK: Rows with nothing on this device
+
+    /// A restored device has the server's rows, but neither the videos nor
+    /// the saved list.
+    func testARowTheServerHasAsFetchedWaitsForRetryWhenItsVideoIsNotHere() throws {
+        let manager = DownloadManager(
+            store: DownloadEngine.Store(), transfers: DownloadEngine.Transfers(configuration: .ephemeral),
+            activeScope: { DownloadScope(serverId: "", profileId: "") }
+        )
+        for status in ["completed", "downloading"] {
+            var state = DownloadStoreFile.empty
+            state.records["d1"] = manager.foundRecord(from: try row(status))
+            XCTAssertEqual(state.records["d1"]?.localStatus, .failed, status)
+            XCTAssertEqual(state.records["d1"]?.lastError, DownloadRecord.missingMedia, status)
+            state.records["d1"]?.follow(serverStatus: status)
+            XCTAssertEqual(state.records["d1"]?.localStatus, .failed, "A later sync doesn't start it")
+            XCTAssertTrue(state.retryFailed(recordId: "d1"))
+            XCTAssertEqual(state.records["d1"]?.localStatus, .queued)
+        }
+        XCTAssertEqual(manager.foundRecord(from: try row("ready")).localStatus, .queued, "Monitoring's new episodes start")
+        XCTAssertEqual(manager.foundRecord(from: try row("preparing")).localStatus, .preparing)
+    }
+
+    func testARowAnEarlierVersionLeftQueuedForEverCanBeRetried() {
+        var stuck = record("stuck", status: .registering, media: nil)
+        stuck.follow(serverStatus: "completed")
+        XCTAssertEqual(stuck.localStatus, .failed)
+
+        var saved = record("saved", status: .registering)
+        saved.follow(serverStatus: "completed")
+        XCTAssertEqual(saved.mediaFilename, "media.mp4", "A video on the device is never forgotten")
+        var finished = record("finished", status: .completed)
+        finished.follow(serverStatus: "completed")
+        XCTAssertEqual(finished.localStatus, .completed)
+    }
+
     // MARK: Revoked while transferring
 
     func testARevocationLeavesARunningTransferToFinish() {
