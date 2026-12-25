@@ -267,6 +267,27 @@ final class DownloadStateRecoveryTests: XCTestCase {
         }
     }
 
+    // MARK: Silo's watch history
+
+    func testHistoryIsReadOnlyWhileADownloadOrAnUnsentViewingUsesIt() {
+        var state = DownloadStoreFile.empty
+        XCTAssertTrue(state.hasNoUseForHistory)
+        XCTAssertFalse(state.forgetHistory(), "nothing to save")
+
+        state.records["film"] = record("film", status: .failed, media: nil)
+        XCTAssertFalse(state.hasNoUseForHistory)
+        state.records = [:]
+        state.recordOfflineProgress(mediaItemId: "film", position: 60, duration: 600, completed: false)
+        XCTAssertFalse(state.hasNoUseForHistory, "its place is still to be sent")
+
+        state.progressQueue = []
+        state.progressCursor = "cursor"
+        XCTAssertTrue(state.hasNoUseForHistory)
+        XCTAssertTrue(state.forgetHistory(), "an old watched mark can't delete a later download")
+        XCTAssertTrue(state.localProgress.isEmpty)
+        XCTAssertNil(state.progressCursor, "a change feed starts from the beginning again")
+    }
+
     // MARK: Delete Watched Episodes on Silo
 
     private func watchedState(mode: String = MonitoringRule.everySeason.rawValue,

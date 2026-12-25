@@ -307,6 +307,13 @@ extension DownloadManager {
             let server = identity.account.serverURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
             if let url = URL(string: server + "/api/v1/progress"),
                try await SiloAPIDiscovery.shared.usesV2(for: url, session: .shared) {
+                guard generation == self.generation else { return }
+                // The snapshot is the profile's whole history, which only
+                // downloads use.
+                guard !file.hasNoUseForHistory else {
+                    if file.forgetHistory() { persist() }
+                    return
+                }
                 try await pullSiloSnapshot(identity)
                 return
             }
@@ -318,6 +325,13 @@ extension DownloadManager {
             return
         }
         try await pullChangeFeed(identity)
+    }
+
+    /// A profile's first download asks Silo for its place and watched state,
+    /// which aren't read while there are no downloads.
+    func pullHistoryForFirstDownload() {
+        guard scopeProvider == .silo, !file.records.isEmpty else { return }
+        Task { await pullProgress() }
     }
 
     /// Silo's v1 change feed since the stored cursor.
@@ -489,6 +503,22 @@ extension DownloadManager {
             }
             throw error
         }
+    }
+}
+
+extension DownloadStoreFile {
+    /// Nothing is downloaded and no offline viewing waits to be sent.
+    var hasNoUseForHistory: Bool { records.isEmpty && progressQueue.isEmpty }
+
+    /// Drops the server's history from the file. It's no longer kept current,
+    /// and an old watched mark could delete an episode downloaded again.
+    /// False when there was none.
+    mutating func forgetHistory() -> Bool {
+        guard !localProgress.isEmpty || progressBootstrap != nil else { return false }
+        localProgress = [:]
+        progressBootstrap = nil
+        progressCursor = nil
+        return true
     }
 }
 

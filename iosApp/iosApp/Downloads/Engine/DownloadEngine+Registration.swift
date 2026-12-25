@@ -300,8 +300,10 @@ extension DownloadManager {
                 state.records[row.id] = record
             }
         }
+        let hadNone = file.records.isEmpty
         file = state
         persist()
+        if hadNone { pullHistoryForFirstDownload() }
         runQueue()
         startPreparationPoll()
     }

@@ -46,8 +46,10 @@ extension DownloadManager {
         for row in rows where state.records[row.id] == nil && !notBack.contains(row.id) {
             state.records[row.id] = foundRecord(from: row)
         }
+        let hadNone = file.records.isEmpty
         file = state
         persist()
+        if hadNone { pullHistoryForFirstDownload() }
         if !completions.isEmpty {
             Task {
                 for completion in completions {
