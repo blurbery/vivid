@@ -387,6 +387,19 @@ final class RequestAlertTests: XCTestCase {
         XCTAssertEqual(last.declined, [])
     }
 
+    func testTheFirstRequestEverIsToldWhenItIsDeclinedBetweenTwoChecks() async throws {
+        let empty = try await scan([], nil)
+        XCTAssertEqual(empty.declined, [])
+        try await Task.sleep(for: .milliseconds(5))
+        let made = Date()
+        try await Task.sleep(for: .milliseconds(5))
+        let rows = [row("first", .declined, created: made)]
+        let next = try await scan(rows, empty.data)
+        XCTAssertEqual(next.declined, ["Film first"])
+        let again = try await scan(rows, next.data)
+        XCTAssertEqual(again.declined, [])
+    }
+
     func testARequestDeclinedBeforeTheUpdateStaysSilentHoweverLongItWasWatched() async throws {
         let old = Date(timeIntervalSinceNow: -Self.day)
         let key = EpisodeAirNotifications.shortHash("movie:949:one")

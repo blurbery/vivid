@@ -140,6 +140,9 @@ enum RequestAlertScanner {
         }
         let now = Date()
         state.prune(now: now)
+        // Watching starts with the first list read, even an empty one, so a
+        // request made and declined before the next check is still told.
+        if state.declinesSince == nil { state.declinesSince = started }
         if let anchor = state.anchor, let index = keys.firstIndex(of: anchor) { state.offset = index }
         var hits: [AvailabilityHit] = []
         // The page itself says what was declined, so all of it is read now.
