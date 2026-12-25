@@ -73,7 +73,8 @@ final class TVSavedAccountStore {
     private(set) var isRestoringCloudSession = false
     /// A sync is signing out of a session whose saved profile was deleted or
     /// signed out elsewhere. A capture would save that profile again.
-    private var isEndingCloudSession = false
+    /// A profile chosen meanwhile waits for it.
+    @ObservationIgnored private(set) var endingCloudSession: Task<Void, Never>?
     private(set) var contentRevision = UUID()
     /// Changes when a sync ends the session in use, whose video can't carry
     /// on for whoever comes next. The root view closes it.
@@ -645,7 +646,7 @@ final class TVSavedAccountStore {
         // A pending choice owns the live session until it commits. Its commit
         // runs inside the sign-in that holds `busy`.
         func blocked() -> Bool {
-            pending == nil ? busy || isEndingCloudSession || pendingProfileChoice != nil : pendingProfileChoice != pending
+            pending == nil ? busy || endingCloudSession != nil || pendingProfileChoice != nil : pendingProfileChoice != pending
         }
         guard !blocked(), AuthService.shared.isLoggedIn,
               let server = ServerRegistry.shared.activeServerId,
@@ -904,6 +905,9 @@ final class TVSavedAccountStore {
         // Before the restore, which cancels requests and then refuses any
         // from the sign-in it replaces, the window's last position included.
         if endsWindow { await collaborators.endPictureInPicture() }
+        // Until then the session a sync is ending still looks live, and could
+        // be taken for this profile's.
+        await endingCloudSession?.value
         do {
             #if os(tvOS)
             ServerRegistry.shared.restoreEntry(forServerID: account.serverID)
@@ -1509,9 +1513,10 @@ final class TVSavedAccountStore {
         }
         if losesActiveSession {
             lostSessionRevision += 1
-            isEndingCloudSession = true
-            _ = await collaborators.signOut()
-            isEndingCloudSession = false
+            let ending = Task { _ = await collaborators.signOut() }
+            endingCloudSession = ending
+            await ending.value
+            endingCloudSession = nil
         }
         for serverID in result.orphanedServerIDs
         where VividCloudDeletionPolicy.canRemoveServer(serverID, remainingAccounts: accounts) {

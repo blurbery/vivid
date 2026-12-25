@@ -106,6 +106,7 @@ struct ContentView: View {
                 PlaybackQueue.shared.sessionChanged(locked: router.authState != .authenticated)
             }
             .onChange(of: TVSavedAccountStore.shared.lostSessionRevision) { _, _ in
+                PlayerIdentityBoundary.endEngagedVideoPictureInPicture()
                 router.presentedPlayer = nil
             }
             .onChange(of: TVSavedAccountStore.shared.activeID) { _, _ in

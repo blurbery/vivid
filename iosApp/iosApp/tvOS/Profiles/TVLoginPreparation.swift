@@ -432,7 +432,12 @@ final class TVLoginPreparation {
         let abandonedChoice = store.abandonProfileChoice()
         // The profile was deleted on another device meanwhile, and the active
         // one is now somebody else's, which mustn't be signed out for it.
+        // With nothing signed in, preparing again could only fail.
         if !abandonedChoice, let preparedAccountID, !store.accounts.contains(where: { $0.id == preparedAccountID }) {
+            await store.endingCloudSession?.value
+            if !AuthService.shared.isLoggedIn {
+                if ServerRegistry.shared.hasActiveServer { router.resetToLogin() } else { router.resetToServerSetup() }
+            }
             cancel()
             return
         }

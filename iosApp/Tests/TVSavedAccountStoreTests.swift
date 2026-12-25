@@ -1342,9 +1342,13 @@ final class TVSavedAccountStoreTests: XCTestCase {
         let vault = Self.vault([Self.envelope(deleted, session: Self.session("back"), changedAt: Date())],
                                deleting: [deleted, alsoDeleted])
         let revision = store.contentRevision
+        var choicesWait = false
+        rig.fakes.whileSigningOut = { choicesWait = store.endingCloudSession != nil }
 
         let result = await store.applyCloudVault(vault)
 
+        XCTAssertTrue(choicesWait, "a profile chosen during the sign-out waits for it")
+        XCTAssertNil(store.endingCloudSession)
         XCTAssertEqual(store.accounts, [kept])
         XCTAssertNil(rig.keychain.get(Self.sessionAccount(deleted.id)))
         XCTAssertNil(rig.keychain.get(Self.pinAccount(deleted.id)))
