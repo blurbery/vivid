@@ -138,6 +138,20 @@ final class TVSeriesPosterPlayTests: XCTestCase {
         XCTAssertEqual(TVDetailPlaybackRules.openingEpisode(of: cache.viewModel(for: id))?.contentId, episodeID(1, 3))
     }
 
+    /// The page was left on season 2, and the season it opens on has no files.
+    func testASeasonLeftOpenIsNotPlayedWhenTheOpeningOneHasNothing() async throws {
+        let server = await makeServer(seasons: [season(1), season(2)], pages: [
+            1: [episode(1, 1, files: "[]")], 2: [episode(2, 1)],
+        ])
+        let cache = ItemDetailCache { ItemDetailViewModel(requests: server.requests) }
+        let model = cache.viewModel(for: id)
+        await model.loadDetail(contentId: id)
+        await model.selectSeason(try XCTUnwrap(model.seasons.first { $0.seasonNumber == 2 }))
+        let start = await TVDetailPlaybackRules.readSeriesStart(seriesId: id, cache: cache, memory: try makeMemory())
+        XCTAssertNil(start, "the page opens instead")
+        XCTAssertEqual(model.episodes.first?.contentId, episodeID(2, 1))
+    }
+
     func testNothingToPlayAndFailedReadsFindNothing() async throws {
         let memory = try makeMemory()
         let server = await makeServer(seasons: [season(1)], pages: [1: [episode(1, 1, files: "[]")]])

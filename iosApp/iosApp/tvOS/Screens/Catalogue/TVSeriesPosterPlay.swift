@@ -122,7 +122,9 @@ extension ItemDetailViewModel {
         guard let number = Self.openingSeason(of: seasons)?.seasonNumber else { return nil }
         let fresh = await refreshPlayedSeasons(seriesId: seriesId, seasonNumbers: [number])
         guard !Task.isCancelled, fresh.contains(number) else { return nil }
-        return TVDetailPlaybackRules.openingEpisode(of: self)
+        // Only that season's: a page left on another one still lists it, and
+        // the viewer didn't choose it here.
+        return TVDetailPlaybackRules.nextUpEpisode(in: episodesBySeason[number] ?? [])
     }
 }
 
