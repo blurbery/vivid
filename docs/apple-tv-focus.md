@@ -125,7 +125,8 @@ Another replaces the suggestion in place without moving focus back to Play.
 The system handles movement between buttons, closing the filter menu and going back to Library.
 Selecting a library card pushes that library's page onto the navigation stack; a library is not a sub-tab.
 Calendar's sub-tab row works like Library's: one scroll view holds both sub-tabs so the row stays mounted.
-Entering Calendar lands on the current sub-tab, and only Up to the top menu is a boundary hand-up.
+Entering Calendar lands on the current sub-tab, once for each entry, and only Up to the top menu is a boundary hand-up.
+Coming back from a title leaves focus where the navigation stack restores it, as in Library.
 Its Calendar pill, where Library keeps Filter and A–Z, opens a month view whose day buttons and month arrows are the only focus targets; days with nothing on them aren't focusable.
 Trending posters put only the artwork in the native card button, with a 24-point gap above the captions so the focus lift never covers the title.
 Trending's All, Movies and Series filters are a row of their own under the sub-tabs, with the Filter pill at its right end; the row's focus section is the page's full width, so Up from any poster lands on a filter.

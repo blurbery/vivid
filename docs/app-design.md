@@ -373,6 +373,7 @@ Season-page caching remains unchanged.
 
 Calendar, on iPhone and iPad, switches between Upcoming and Trending with the same glass control as Library's page tabs.
 Upcoming lists new episodes of series from the profile's Continue Watching, Next Up and Watchlist, and series it's caught up on, for the next 90 days, grouped by day under a two-week strip whose dots mark days with episodes.
+If the day or the time zone changes while Calendar is open or Vivid is in the background, the days that have passed go and the page loads again, on Apple TV too.
 Each row shows the series poster from the server, the season, episode and title, the air time and where the series came from, and opens the series.
 Air times come from TVmaze through Vivid's relay (see [TMDb Relay](tmdb-relay.md)) as UTC times and are shown in the device's time zone and locale, so a 9 pm US episode appears the next day in Australia.
 A streaming release with no set time keeps its listed day, and a series TVmaze doesn't know, or can't answer for at the time, uses TMDb's next air date, also without a time.

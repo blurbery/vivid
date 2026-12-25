@@ -45,6 +45,9 @@ struct TVCalendarView: View {
     @State private var libraryTitles: [String: String] = [:]
     /// The profile `libraryTitles` was read for.
     @State private var markedContext: String?
+    @State private var lastAppliedFocusRequest = 0
+    /// The day the lists were loaded for.
+    @State private var today = CalendarDay()
     @FocusState private var focusedTab: Page?
     @FocusState private var monthFocused: Bool
     @Environment(AppRouter.self) private var router
@@ -164,18 +167,15 @@ struct TVCalendarView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(.top, VividTheme.Skyline.barTopInset + 82)
-        .task(id: "\(tmdb.contextKey):\(page.rawValue):\(page == .trending ? filters.filter.key : "")") {
+        .tracksCalendarDay($today)
+        .task(id: loadKey) {
             switch page {
             case .upcoming: await store.loadUpcoming()
             case .trending: await store.loadTrendingAfterFilterChange()
             }
         }
-        .onChange(of: focusRequest) { _, request in
-            if request > 0, !isTopMenuFocused { focusedTab = page }
-        }
-        .onAppear {
-            if focusRequest > 0, !isTopMenuFocused { focusedTab = page }
-        }
+        .onChange(of: focusRequest) { applyFocusRequest() }
+        .onAppear { applyFocusRequest() }
         .onChange(of: page) { _, _ in cancelOpening() }
         .onChange(of: tmdb.contextKey) { _, _ in cancelOpening() }
         .onDisappear(perform: cancelLookup)
@@ -199,6 +199,19 @@ struct TVCalendarView: View {
                     selectedTitle = nil
                 }
         }
+    }
+
+    /// Another profile, page, filter or day loads the page again.
+    private var loadKey: String {
+        "\(tmdb.contextKey):\(page.rawValue):\(page == .trending ? filters.filter.key : ""):\(today.key)"
+    }
+
+    /// Each request lands once, on the current sub-tab. Coming back from a
+    /// title leaves focus where the navigation stack restores it.
+    private func applyFocusRequest() {
+        guard focusRequest > 0, focusRequest != lastAppliedFocusRequest, !isTopMenuFocused else { return }
+        lastAppliedFocusRequest = focusRequest
+        focusedTab = page
     }
 
     // MARK: Tab row

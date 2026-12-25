@@ -214,7 +214,7 @@ final class CalendarStore {
     /// Picks up a server or profile switch: drops the old lists and any load
     /// still on its way, and shows what's saved for the new profile.
     private func prepare(_ context: String) {
-        guard loadedContext != context else { return }
+        guard loadedContext != context else { return dropPastDays() }
         loadedContext = context
         upcomingLoad?.task.cancel()
         upcomingLoad = nil
@@ -240,6 +240,15 @@ final class CalendarStore {
         popularMoviesFailed = false
         trendingMoviesUnchecked = false
         popularMoviesUnchecked = false
+    }
+
+    /// Takes days that have passed off the lists on hand, as after a night
+    /// with Vivid open, without waiting for the load that replaces them.
+    private func dropPastDays() {
+        let today = Calendar.current.startOfDay(for: Date())
+        if upcoming.contains(where: { $0.day < today }) { upcoming.removeAll { $0.day < today } }
+        if allTrendingSeries.contains(where: { $0.day < today }) { allTrendingSeries.removeAll { $0.day < today } }
+        if allTrendingMovies.contains(where: { $0.day < today }) { allTrendingMovies.removeAll { $0.day < today } }
     }
 
     // MARK: Upcoming
