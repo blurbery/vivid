@@ -706,6 +706,8 @@ extension PlayerViewModel {
         if drainQueuedProtocolV3TrackChange(canIssue: canIssue) { return }
         guard let seekTarget = pendingProtocolV3SeekReanchorPosition else { return }
         pendingProtocolV3SeekReanchorPosition = nil
+        // Already made on the stream that's playing.
+        if let made = pendingSeekMadeOnEpoch, made == vividPlaybackController.activeLoadEpoch { return }
         if canIssue {
             // This seek was asked for earlier, so it doesn't undo a sleep
             // timer that has stopped playback since.
@@ -755,6 +757,7 @@ extension PlayerViewModel {
                 // Quick seeks inside the window: the latest one wins, sent
                 // once the route change in flight is done.
                 pendingProtocolV3SeekReanchorPosition = position
+                pendingSeekMadeOnEpoch = nil
                 return true
             }
             if requeueWhenBusy {
@@ -820,7 +823,10 @@ extension PlayerViewModel {
                     if let nextRoute {
                         // The failed candidate may have consumed the queued
                         // seek. Check it against the next route's window too.
-                        if let latestSeek { self.pendingProtocolV3SeekReanchorPosition = latestSeek }
+                        if let latestSeek {
+                            self.pendingProtocolV3SeekReanchorPosition = latestSeek
+                            self.pendingSeekMadeOnEpoch = nil
+                        }
                         self.attemptProtocolV3Replan(
                             position: latestSeek ?? nextRoute.position,
                             classification: nextRoute.classification,
@@ -928,12 +934,7 @@ extension PlayerViewModel {
                 }
                 // No candidate reached the engine. Keep the live position,
                 // rather than restoring the snapshot from before the request.
-                // A seek it could make has landed, and mustn't be repeated.
-                if let seek = self.pendingProtocolV3SeekReanchorPosition,
-                   let timeline = self.vividPlaybackController.activeSpec?.timeline,
-                   case .local = timeline.seekDisposition(forSourceTime: seek) {
-                    self.pendingProtocolV3SeekReanchorPosition = nil
-                }
+                // A seek it has already made isn't repeated (`drainQueuedProtocolV3Work`).
                 self.isLoading = false
                 self.startProgressReporting()
                 if completesQualitySwitch {

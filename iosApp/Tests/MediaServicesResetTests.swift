@@ -572,6 +572,29 @@ final class MediaServicesResetTests: XCTestCase {
         XCTAssertEqual(model.currentTime, 20, accuracy: 0.5)
     }
 
+    /// The replacement is playing, with only its last report on the way, so a
+    /// skip made then is the replacement's own.
+    func testASeekMadeOnTheReplacementIsNotRepeated() async throws {
+        let player = try await openSiloPlayer(canSeekAnywhere: true, reanchors: true)
+        let model = player.model
+        let answer = try XCTUnwrap(model.openedSource?.prepared)
+        player.recorder.replanAnswer = { answer }
+        player.recorder.afterReplanBridgeCommit = { [weak model] in
+            model?.commitSeek(to: 20)
+            // Making the seek again would clear this.
+            model?.savedPausedPlace = 20
+        }
+        XCTAssertTrue(model.attemptProtocolV3Replan(
+            position: 10, classification: "audio_track_changed", message: "test"))
+        await settleRebuild(model)
+        await model.seekReplanTask?.value
+
+        XCTAssertNil(model.error)
+        XCTAssertNil(model.pendingProtocolV3SeekReanchorPosition)
+        XCTAssertEqual(model.savedPausedPlace, 20, "the seek isn't made twice")
+        XCTAssertEqual(player.controller.engine.clock.currentTime, 20, accuracy: 0.5)
+    }
+
     /// No answer came: Retry opens at the seek, not where the change was
     /// asked for.
     func testASeekMadeDuringAFailedReplanIsKeptForRetry() async throws {

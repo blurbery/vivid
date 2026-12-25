@@ -293,6 +293,7 @@ extension PlayerViewModel {
             // to seek locally or request a new plan.
             resetRebuildSeek?.target = clampedTarget
             pendingProtocolV3SeekReanchorPosition = clampedTarget
+            pendingSeekMadeOnEpoch = nil
         }
         if awaitingReplacement || rebuildAfterMediaServicesResetIfNeeded(seekRequiresReplan: requiresReplan) {
             seekReplanTask?.cancel()
@@ -316,6 +317,7 @@ extension PlayerViewModel {
             && !vividPlaybackController.isAirPlayHandOffEngaged
         if pendingProtocolV3SeekReanchorPosition != nil || (awaitsReplacementPlan && !requiresReplan) {
             pendingProtocolV3SeekReanchorPosition = clampedTarget
+            pendingSeekMadeOnEpoch = requiresReplan ? nil : vividPlaybackController.activeLoadEpoch
         }
         if resetRebuildSeek?.generation == streamLoadGeneration {
             resetRebuildSeek?.target = clampedTarget

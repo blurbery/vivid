@@ -86,7 +86,7 @@ extension PlaybackSessionBridge {
                     return .transientFailure
                 }
             }
-            let result = await writeSiloProgress(sessionId: sid, position: eligible ? position : 0, isPaused: isPaused)
+            let result = await writeSiloProgress(sessionId: sid, position: eligible ? position : 0, isPaused: isPaused, eligible: eligible)
             return await writeCompletion(
                 after: !eligible && result == .success ? .deferred : result,
                 contentId: pendingCompletion,
@@ -172,10 +172,16 @@ extension PlaybackSessionBridge {
         }
     }
 
-    private func writeSiloProgress(sessionId sid: String, position: Double, isPaused: Bool) async -> PlaybackProgressReportResult {
+    private func writeSiloProgress(sessionId sid: String, position: Double, isPaused: Bool, eligible: Bool) async -> PlaybackProgressReportResult {
         do {
             try await playbackAPI.reportPlaybackProgress(sessionId: sid, report: ProgressReport(position: position, isPaused: isPaused))
-            if position > 0 { positionedSiloSessions.insert(sid) }
+            if !eligible {
+                // Its place may be older than another device's by now, so
+                // however this session ends, it ends without one.
+                positionedSiloSessions.remove(sid)
+            } else if position > 0 {
+                positionedSiloSessions.insert(sid)
+            }
         } catch {
             return noteSiloProgressFailure(error, sessionId: sid)
         }

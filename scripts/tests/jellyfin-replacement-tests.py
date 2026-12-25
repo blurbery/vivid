@@ -235,7 +235,7 @@ actor Bridge {
     func stopStaleSession(_ id: String) {}
     func emitProtocolV3Event(active: String, sessionId: String, event: String, classification: String?, fallbackReason: String?, diagnostics: [String: String]) async {}
     static func isPlaybackSessionMissing(_ error: Error) -> Bool { false }
-    func writeSiloProgress(sessionId: String, position: Double, isPaused: Bool) async -> PlaybackProgressReportResult { .transientFailure }
+    func writeSiloProgress(sessionId: String, position: Double, isPaused: Bool, eligible: Bool = true) async -> PlaybackProgressReportResult { .transientFailure }
     func writeCompletion(after result: PlaybackProgressReportResult, contentId: String?, playback: EmbyPlayback?, completions: ProgressCompletions? = nil) async -> PlaybackProgressReportResult { result }
     func writeJellyfinCompletion(after result: PlaybackProgressReportResult, contentId: String?, playback: JellyfinPlayback?, completions: ProgressCompletions? = nil) async -> PlaybackProgressReportResult {
         if let contentId, let playback {

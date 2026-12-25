@@ -56,6 +56,10 @@ class PlayerViewModel {
     /// The latest seek reanchor asked for while a replan was running.
     @ObservationIgnored
     var pendingProtocolV3SeekReanchorPosition: Double?
+    /// The load that has already been asked to make that seek itself, so only
+    /// a later one repeats it. Nil while it waits for a server or an engine.
+    @ObservationIgnored
+    var pendingSeekMadeOnEpoch: VividPlaybackController.LoadEpoch?
     /// The load epoch whose startup milestone has run. Video loads reach it
     /// on the first frame; audio-only loads have no picture and reach it when
     /// the audio route starts playing. Both go through one latch per epoch,
