@@ -533,6 +533,8 @@ On a hot device (thermal state `.serious` or worse), a picture larger than 1080p
 The next episode only inherits Original or a capped mode (including a buffering fallback), and not when [Mobile Data](#mobile-data) decides it.
 On Auto or another Settings quality it resolves its quality afresh, exactly as pressing Play on it would, so Auto plays each episode's best version (4K or 1080p) directly instead of being pinned to the previous episode's resolution and transcoded down to it.
 On Apple TV HD, Emby and Jellyfin still transcode a version beyond the device's decode limits, such as 4K, so Auto doesn't play it directly there.
+On Auto and Original, a file picked by hand or resumed from Continue Watching is asked for without its resolution, so the server doesn't shrink a file that is taller than its label (Silo calls a 2560x1440 file 1080p) and the player marks Auto or Original.
+On an older saved preset, from before the capped modes, a file picked by hand is still asked for at its own resolution.
 Silo's v2 API leaves Original out of a plan's qualities, because it plans Original as Auto, so Vivid keeps the choice itself: Original stays marked in the player and carries to the next episode, even when the server has to convert the file.
 
 When a title has more than one edition (cut), Vivid settles the edition first, and quality only picks the version inside it.

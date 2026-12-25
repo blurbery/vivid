@@ -137,10 +137,12 @@ extension PlaybackSessionBridge {
         let rememberedQuality = prefersLastUsedVersion
             ? normalizedQualityPreference(detail.userData?.lastResolution)
             : nil
-        let quality = preferredQualityOverride.map { ApplePlaybackQuality.protocolV3QualityId($0) }
+        let choice = preferredQualityOverride.map { ApplePlaybackQuality.protocolV3QualityId($0) }
             ?? savedQuality.fallbackMode?.rawValue
-            ?? rememberedQuality
-            ?? normalizedQualityPreference(savedQuality.id)
+        // The quality last played helps pick the file below. It's never the
+        // viewer's own quality.
+        let ownQuality = choice ?? normalizedQualityPreference(savedQuality.id)
+        let quality = choice ?? rememberedQuality ?? ownQuality
         // A carried choice repeats the cap its playback ran with. Only a
         // fresh choice in the player takes its cap from the chosen tier.
         let bitrateCap = AppleQualityAxes.resolvedBitrateCap(
@@ -229,14 +231,17 @@ extension PlaybackSessionBridge {
         }
 
         // The server plans from this quality. An explicit choice in the player
-        // goes as it is, not as a rung worked out from the chosen file.
-        let sendsQualityAsIs = preferredQualityOverride != nil || PlaybackFallbackMode.matching(quality) != nil
+        // goes as it is, not as a rung worked out from the chosen file. So do
+        // Auto and Original, which leave the file as it is: its resolution is
+        // only a label (Silo calls a 2560x1440 file 1080p), and asking for it
+        // would have the server shrink the picture to that size and the
+        // player show it as the viewer's quality.
+        let sendsQualityAsIs = choice != nil || ownQuality == nil || ownQuality == ApplePlaybackQuality.originalId
         let fileWasChosen = preferredFileId != nil
             || (prefersLastUsedVersion && version.fileId == detail.userData?.resumeFileId)
         let planningQuality = sendsQualityAsIs
-            ? quality
+            ? ownQuality
             : requestedQualityPreference(preferredQuality: quality, selectedVersion: version, hasManualSelection: fileWasChosen)
-        let standsInForAuto = quality == nil && fileWasChosen && version.resolution == nil
 
         #if DEBUG
         let testProfileId = debugStartProfileId
@@ -298,8 +303,7 @@ extension PlaybackSessionBridge {
                 route: .silo(SiloStartPlan(
                     detail: detail, version: version, profileId: profileId, quality: planningQuality,
                     bitrateKbps: bitrateCap, startPosition: startAt, audioOrdinal: audioOrdinal,
-                    subtitleIndex: subtitles.ffmpegStreamIndex, subtitleCombinedIndex: subtitles.combinedIndex,
-                    standsInForAuto: standsInForAuto
+                    subtitleIndex: subtitles.ffmpegStreamIndex, subtitleCombinedIndex: subtitles.combinedIndex
                 )),
                 preparedUse: preparedUse
             )

@@ -51,7 +51,7 @@ extension PlaybackSessionBridge {
                     for: request, version: version, seriesId: plan.detail.seriesId,
                     settingsLanguage: settingsLanguage, indexesApply: false
                 ),
-                subtitleIndex: nil, subtitleCombinedIndex: nil, standsInForAuto: plan.standsInForAuto
+                subtitleIndex: nil, subtitleCombinedIndex: nil
             )
         }
         var starts: [SiloStartPlan] = []
@@ -86,7 +86,6 @@ extension PlaybackSessionBridge {
                 selectedVersion: plan.version,
                 profileId: plan.profileId,
                 qualityPreference: plan.quality,
-                qualityStandsInForAuto: plan.standsInForAuto,
                 bandwidthCapKbps: plan.bitrateKbps,
                 startPosition: plan.startPosition,
                 audioTrackIndex: plan.audioOrdinal,
