@@ -304,12 +304,13 @@ export function createSite(fetcher = (...input) => fetch(...input), store = () =
     return items.map(item => item.status === 'accepted' && newest.get(text(item)) !== item ? {...item, replaced: true} : item);
   }
   // Accepted wording that Vivid now has is fixed. So is wording that has been
-  // replaced since, by a later report or by hand.
+  // replaced since, by a later report or by hand, which `superseded` marks.
   function settled({replaced, ...item}, translations) {
     if (item.status !== 'accepted') return item;
     const value = translations?.[item.id];
     const now = isObject(value) ? value[item.form] : value;
-    return replaced || now === item.decision.wording || hasMovedOn(item, now) ? {...item, status: 'fixed'} : item;
+    if (now === item.decision.wording) return {...item, status: 'fixed'};
+    return replaced || hasMovedOn(item, now) ? {...item, status: 'fixed', superseded: true} : item;
   }
   // What everyone sees leaves out Crowdin's numbers.
   const forEveryone = ({report: _report, stringId: _stringId, language: _language, decision, ...item}) => ({...item, ...(decision ? {decision: {wording: decision.wording, reason: decision.reason, at: decision.at}} : {})});

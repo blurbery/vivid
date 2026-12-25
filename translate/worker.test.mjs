@@ -247,6 +247,8 @@ test('older accepted wording never replaces newer wording', async () => {
     // Changed by hand since.
     files.nl.a = 'Start';
     assert.deepEqual([await toApply(), (await seen()).map(([, status]) => status)], [[], ['fixed', 'fixed', 'fixed']]);
+    // None of them is in Vivid now, so none may say it is.
+    assert.deepEqual((await (await get('/api/raised?language=nl', cookie)).json()).items.map(item => item.superseded), [true, true, true]);
   } finally { files.nl.a = 'Speel'; }
 });
 
