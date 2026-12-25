@@ -145,9 +145,7 @@ final class HomeSectionPreferences {
                 return String(localized: "Home is full. Hide a row in Home Sections first.")
             }
             if hasServerList {
-                let current = editorSections(rememberedRows).map(\.id)
-                let listed = Set(current)
-                orderedSectionIds = current + orderedSectionIds.filter { !listed.contains($0) }
+                orderedSectionIds = keepingUnlistedRows(in: editorSections(rememberedRows).map(\.id))
             }
             orderedSectionIds.append(row.id)
             smartRows.append(row)
@@ -441,13 +439,21 @@ final class HomeSectionPreferences {
     func setOrder(_ sectionIds: [String]) {
         var listed = Set<String>()
         let leading = sectionIds.filter { listed.insert($0).inserted }
-        let order = leading + orderedSectionIds.filter { !listed.contains($0) }
+        let order = keepingUnlistedRows(in: leading)
         guard order != orderedSectionIds else { return }
         orderedSectionIds = order
         sync.mergedAdditions = nil
         ruleSync.mergedAdditions = nil
         layoutRevision &+= 1
         save(layoutEdited: true)
+    }
+
+    /// `order` with the saved rows it leaves out, each after the row it was
+    /// saved after. Silo doesn't send a row while it's empty, so Continue
+    /// Watching can be missing while someone arranges the others, and it has
+    /// to come back where it was.
+    private func keepingUnlistedRows(in order: [String]) -> [String] {
+        Self.placing(Set(orderedSectionIds).subtracting(order), savedIn: orderedSectionIds, into: order)
     }
 
     func setCombineEmbyNextUp(_ enabled: Bool) {
@@ -594,6 +600,7 @@ final class HomeSectionPreferences {
     /// Puts the rows with rules back among the layout's own. Each follows
     /// the nearest row it was saved after that the layout still lists, so it
     /// keeps its place when an older version reorders the rows it can see.
+    /// `keepingUnlistedRows` uses it the same way for rows the server left out.
     nonisolated static func placing(_ ruleIDs: Set<String>, savedIn saved: [String], into order: [String]) -> [String] {
         var result = order.filter { !ruleIDs.contains($0) }
         for (index, id) in saved.enumerated() where ruleIDs.contains(id) && !result.contains(id) {

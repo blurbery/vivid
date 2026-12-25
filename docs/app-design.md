@@ -641,6 +641,7 @@ Silo, Emby and Jellyfin each have their own Combine Continue Watching and Next U
 When the server already shows Next Up in Continue Watching (Silo's profile setting, or an older Emby Home layout), the switch is on and locked.
 When enabled, Home retains resume metadata and removes duplicate items from Next Up.
 Spotlight offers the same combined Continue Watching choice for all three, interleaving resumable and next episodes within its existing ten-item limit.
+Silo leaves a row out of Home while it has nothing in it; the row keeps its saved place even when the others are rearranged, or a library row is saved to Home, in the meantime.
 
 ### Settings and startup
 
