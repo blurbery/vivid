@@ -10,7 +10,7 @@ import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {build} from './build.mjs';
 import {checkSuggestion} from './public/rules.js';
-import {acceptedReports} from './worker.mjs';
+import {acceptedReports, hasMovedOn} from './worker.mjs';
 
 export const format = value => JSON.stringify(value, null, 2).replace(/^(\s*"(?:[^"\\]|\\.)*"):/gm, '$1 :');
 
@@ -45,6 +45,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     if (now === wording) continue;
     if (!string || now === undefined || checkSuggestion(string.en, wording, {form: report.form})) {
       console.log(`Skipped, because the English has changed: ${report.language} “${wording}”`);
+      continue;
+    }
+    if (hasMovedOn(report, now)) {
+      console.log(`Skipped, because the text has changed since: ${report.language} “${wording}”`);
       continue;
     }
     if (!files.has(string.file)) files.set(string.file, []);

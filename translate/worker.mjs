@@ -277,7 +277,7 @@ export function createSite(fetcher = (...input) => fetch(...input), store = () =
   // Every report this site saved, newest first, with where it stands.
   const allReports = env => remembered(`raised-${env.CROWDIN_PROJECT}`, 30, async () => {
     const [me, comments] = await Promise.all([ownAccount(env), readAll(env, `/projects/${env.CROWDIN_PROJECT}/comments?type=issue`)]);
-    return comments.map(comment => asReport(comment, me)).filter(Boolean).sort((a, b) => b.at.localeCompare(a.at));
+    return markReplaced(comments.map(comment => asReport(comment, me)).filter(Boolean)).sort((a, b) => b.at.localeCompare(a.at));
   });
   const ownAccount = async env => {
     const response = await askCrowdin(env, '/user');
@@ -294,11 +294,22 @@ export function createSite(fetcher = (...input) => fetch(...input), store = () =
     const status = decision?.status ?? (comment.issueStatus === 'resolved' && !reopened ? 'checked' : 'open');
     return {...item, report: comment.id, stringId: comment.stringId, language: appLanguages[comment.languageId] ?? comment.languageId, at: comment.createdAt, status, ...(decision ? {decision} : {})};
   }
-  // Accepted wording that Vivid now has is fixed.
-  function settled(item, translations) {
+  // Only the newest accepted wording for a piece of text still counts.
+  function markReplaced(items) {
+    const newest = new Map();
+    const text = item => JSON.stringify([item.language, item.id, item.form ?? null]);
+    for (const item of items) {
+      if (item.status === 'accepted' && !(newest.get(text(item))?.decision.at > item.decision.at)) newest.set(text(item), item);
+    }
+    return items.map(item => item.status === 'accepted' && newest.get(text(item)) !== item ? {...item, replaced: true} : item);
+  }
+  // Accepted wording that Vivid now has is fixed. So is wording that has been
+  // replaced since, by a later report or by hand.
+  function settled({replaced, ...item}, translations) {
+    if (item.status !== 'accepted') return item;
     const value = translations?.[item.id];
     const now = isObject(value) ? value[item.form] : value;
-    return item.status === 'accepted' && now === item.decision.wording ? {...item, status: 'fixed'} : item;
+    return replaced || now === item.decision.wording || hasMovedOn(item, now) ? {...item, status: 'fixed'} : item;
   }
   // What everyone sees leaves out Crowdin's numbers.
   const forEveryone = ({report: _report, stringId: _stringId, language: _language, decision, ...item}) => ({...item, ...(decision ? {decision: {wording: decision.wording, reason: decision.reason, at: decision.at}} : {})});
@@ -348,7 +359,7 @@ export function createSite(fetcher = (...input) => fetch(...input), store = () =
       const all = await allReports(env);
       const other = all.map(entry => settled(entry, translations)).find(entry => entry.report !== item.report && entry.language === item.language && entry.id === item.id && entry.form === item.form && entry.status === 'accepted' && entry.decision.wording !== wording);
       if (other) throw new Refused(409, 'conflict', {wording: other.decision.wording});
-      decision = {status: 'accepted', wording, ...await approve(send, item, string, wording), at: new Date().toISOString()};
+      decision = {status: 'accepted', wording, from: item.form ? value[item.form] : value, ...await approve(send, item, string, wording), at: new Date().toISOString()};
     }
     if (body.action === 'decline') decision = {status: 'declined', reason: optionalText(body.reason, limits.note, 'note') || undefined, at: new Date().toISOString()};
     if (body.action === 'reopen' && previous.decision?.approval) {
@@ -497,8 +508,12 @@ export function createSite(fetcher = (...input) => fetch(...input), store = () =
   };
 }
 
-// For apply.mjs. Oldest first.
-export const acceptedReports = async env => (await createSite().allReports(env)).filter(item => item.status === 'accepted').reverse();
+// Whether the text has changed since its new wording was accepted. Reports
+// accepted before that text was kept can't tell.
+export const hasMovedOn = (item, now) => item.decision.from !== undefined && now !== undefined && now !== item.decision.from;
+
+// For apply.mjs. Oldest first, one for each piece of text.
+export const acceptedReports = async (env, site = createSite()) => (await site.allReports(env)).filter(item => item.status === 'accepted' && !item.replaced).reverse();
 
 const {fetch: handle} = createSite();
 export default {fetch: handle};
