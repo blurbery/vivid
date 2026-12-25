@@ -55,9 +55,15 @@ final class SeriesTrackPreferences {
 
     /// Forgets the speeds alone, for Reset Playback Settings.
     func clearSpeeds(profile: String) {
-        for (series, choice) in choices(for: profile) where choice.speed != nil {
-            update(profile: profile, series: series) { $0.speed = nil }
+        let saved = choices(for: profile)
+        guard saved.values.contains(where: { $0.speed != nil }) else { return }
+        let kept = saved.compactMapValues { choice -> Choice? in
+            var choice = choice
+            choice.speed = nil
+            return choice.isEmpty ? nil : choice
         }
+        values[profile] = kept.isEmpty ? nil : kept
+        save()
     }
 
     private func save() {
