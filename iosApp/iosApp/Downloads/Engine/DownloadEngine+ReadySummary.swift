@@ -6,8 +6,10 @@ extension DownloadEngine {
     /// failed. Worked out from the scope's state in memory, so nothing is
     /// read from disk for it.
     struct ReadySummary: Equatable, Sendable {
-        /// Downloads Play can start, watched or not: the video is on the
-        /// device, with the playback details saved beside it.
+        /// Downloads the saved record says Play can start, watched or not: a
+        /// finished video with its playback details. No file is looked at
+        /// here, so one whose video has gone counts until the storage scan
+        /// fails it, and missing playback details aren't noticed.
         let ready: Int
         /// The ready ones not yet finished.
         let unwatched: Int
@@ -20,7 +22,11 @@ extension DownloadEngine {
         /// A length a server got wrong, a day or more, counts as unknown.
         private static let longestLength: Double = 86_400
 
-        init<Records: Sequence>(records: Records, progress: [String: SavedProgress])
+        /// `startsOver` says whether a copy plays from its beginning because
+        /// the saved position was made on another cut. It's asked only about a
+        /// position Play would otherwise resume from.
+        init<Records: Sequence>(records: Records, progress: [String: SavedProgress],
+                                startsOver: (DownloadRecord, Double) -> Bool = { _, _ in false })
             where Records.Element == DownloadRecord {
             var ready = 0
             var unwatched = 0
@@ -39,13 +45,22 @@ extension DownloadEngine {
                     continue
                 }
                 // Where Play would pick up, by the cut-offs it uses.
-                let position = LeafItemUserData.resumePosition(saved?.position, duration: length) ?? 0
+                var position = LeafItemUserData.resumePosition(saved?.position, duration: length) ?? 0
+                if position > 0, startsOver(record, position) { position = 0 }
                 seconds += max(0, length - position)
             }
             self.ready = ready
             self.unwatched = unwatched
             self.failed = failed
             secondsToWatch = everyLengthKnown ? seconds : nil
+        }
+
+        /// With the rule the player and the offline pages go by for a place
+        /// saved on another cut, read from what's already in memory.
+        @MainActor
+        init<Records: Sequence>(records: Records, progress: [String: SavedProgress], choices: EditionMemory.Choices)
+            where Records.Element == DownloadRecord {
+            self.init(records: records, progress: progress) { $0.startsOver(from: $1, choices: choices) }
         }
 
         /// The copy's own length, else the one the player saved for it.
@@ -84,7 +99,8 @@ extension DownloadStoreFile {
 extension DownloadManager {
     /// The numbers for the top of the Downloads page.
     var readySummary: DownloadEngine.ReadySummary {
-        DownloadEngine.ReadySummary(records: file.records.values, progress: file.localProgress)
+        DownloadEngine.ReadySummary(records: file.records.values, progress: file.localProgress,
+                                    choices: EditionMemory.shared.activeChoices)
     }
 
     /// Retry for every failed download at once. The queue then starts them

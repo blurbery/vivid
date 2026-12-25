@@ -132,6 +132,50 @@ final class DownloadReadySummaryTests: XCTestCase {
         XCTAssertEqual(summary([record("film", length: 5370)]).minutesToWatch, 90)
     }
 
+    // MARK: Another cut's place
+
+    /// A copy plays from its beginning when the saved place was made on
+    /// another cut, so that place isn't taken off its length.
+    @MainActor
+    func testAPlaceSavedOnAnotherCutIsNotTakenOffTheTime() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let memory = EditionMemory(defaults: defaults) { "one" }
+        let film = UUID().uuidString
+        memory.keep(EditionState.Place(edition: "theatrical", position: 3_600), contentId: film)
+        func copy(_ edition: String?) -> DownloadRecord {
+            var made = record(film, length: 9_000)
+            made.edition = edition
+            return made
+        }
+        func seconds(_ edition: String?, at position: Double = 3_600) -> Double? {
+            DownloadEngine.ReadySummary(records: [copy(edition)], progress: [film: progress(position)],
+                                        choices: memory.activeChoices).secondsToWatch
+        }
+
+        XCTAssertEqual(seconds("extended"), 9_000, "it starts from its beginning")
+        XCTAssertEqual(seconds("theatrical"), 5_400, "the cut the place was saved on")
+        XCTAssertEqual(seconds(nil), 5_400, "a cut that can't be told resumes, as Play does")
+        XCTAssertEqual(seconds("extended", at: 900), 8_100, "its own place")
+        // With no rule to ask, the place comes off whichever cut the copy is.
+        XCTAssertEqual(summary([copy("extended")], [film: progress(3_600)]).secondsToWatch, 5_400)
+    }
+
+    func testTheCutIsOnlyAskedAboutAPlacePlayWouldResume() {
+        var asked: [String] = []
+        let result = DownloadEngine.ReadySummary(
+            records: [record("resumable"), record("finished"), record("barely-started"), record("untouched")],
+            progress: ["resumable": progress(600), "finished": progress(600, completed: true),
+                       "barely-started": progress(10)]
+        ) { record, _ in
+            asked.append(record.id)
+            return true
+        }
+        XCTAssertEqual(asked, ["resumable"])
+        XCTAssertEqual(result.secondsToWatch, 3 * 3600)
+    }
+
     // MARK: Wording
 
     #if os(iOS)
