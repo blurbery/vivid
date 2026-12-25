@@ -1312,6 +1312,7 @@ TMDb shows Connected with a green dot whenever TMDb is available.
 OpenSubtitles accepts a personal consumer API key in Plugins.
 It validates the key before saving it in this device’s Keychain, scoped to the server account and profile and synced through the encrypted private iCloud account vault.
 During playback, open Subtitles → Find on OpenSubtitles, choose a language code and search, then choose a matching release to download and use.
+OpenSubtitles lists Chinese and Portuguese only by region, so `zh` is sent as `zh-cn` (`zh-tw` for Traditional) and `pt` as both `pt-br` and `pt-pt`.
 On Apple TV the menu shows the current language as one row that opens its own language list, with the results directly underneath.
 Searches use the title and, for episodes, season and episode numbers.
 Search text is trimmed and lowercased to match the API’s canonical URLs; credential-bearing redirects are accepted only for the same HTTPS search endpoint.
