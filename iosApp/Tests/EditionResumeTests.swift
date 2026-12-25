@@ -172,6 +172,31 @@ final class EditionResumeTests: XCTestCase {
         }
     }
 
+    /// The page still has details from before Extended was watched, naming a
+    /// third cut as finished, until fresh ones name Extended. Neither is newer
+    /// than the pick.
+    func testAPickOutlastsThePagesOldDetailsToo() throws {
+        let cuts = #"[{"fileId":1,"editionKey":"extended"},{"fileId":2,"editionKey":"theatrical"},{"fileId":3,"editionKey":"imax"}]"#
+        let versions = try watch("film", versions: cuts).versions
+        let memory = try store()
+        func state(_ lastFile: Int) throws -> EditionState {
+            let finished = try JSONDecoder().decode(LeafItemUserData.self, from: Data(
+                #"{"played":true,"lastFileId":\#(lastFile)}"#.utf8))
+            return memory.state(contentId: "film", seriesId: nil, versions: versions, userData: finished)
+        }
+        let extended = try play("extended", in: memory)
+        let sentAt = ContinuousClock.now
+        memory.pick(2, contentId: "film", seriesId: nil, in: try state(3))
+        // The last timed report, then the closing one.
+        memory.notePlace(3_590, for: extended, sentAt: sentAt)
+        memory.notePlace(3_600, for: extended, isFinished: true, sentAt: sentAt)
+        XCTAssertEqual(try state(3).opening, "theatrical", "the page's old details")
+        XCTAssertEqual(try state(1).opening, "theatrical", "the fresh ones")
+        // Finished again after the pick, it moves.
+        memory.notePlace(7_190, for: extended, isFinished: true)
+        XCTAssertEqual(try state(1).opening, "extended")
+    }
+
     /// Silo names a file as soon as it starts, watched or not.
     func testAFileOnlyStartedDoesNotReplaceThePick() throws {
         let memory = try store()

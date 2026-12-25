@@ -47,8 +47,15 @@ final class EditionMemory {
     private var values: [String: Choices]
     /// How often each profile was deleted since Vivid opened.
     @ObservationIgnored private var deletions: [String: Int] = [:]
-    /// When each profile last picked a film's cut, since Vivid opened.
-    @ObservationIgnored private var pickedAt: [String: [String: ContinuousClock.Instant]] = [:]
+    /// Each profile's last pick of a film's cut, since Vivid opened.
+    @ObservationIgnored private var picks: [String: [String: Pick]] = [:]
+
+    private struct Pick {
+        let madeAt = ContinuousClock.now
+        /// The cut named as last played when it was made, once a report sent
+        /// before it has changed that. A page's details can still name it.
+        var playedBefore: String?
+    }
 
     init(defaults: UserDefaults = .standard,
          activeProfile: @escaping @MainActor () -> String? = { TVSavedAccountStore.shared.activeID }) {
@@ -87,8 +94,15 @@ final class EditionMemory {
 
     func state(contentId: String, seriesId: String?, versions: [FileVersion],
                userData: LeafItemUserData?) -> EditionState {
-        choices(for: activeProfile()).state(contentId: contentId, seriesId: seriesId, versions: versions,
-                                            userData: userData)
+        let profile = activeProfile()
+        var choices = self.choices(for: profile)
+        let state = choices.state(contentId: contentId, seriesId: seriesId, versions: versions, userData: userData)
+        // Details from before the pick say nothing against it.
+        guard let profile, let before = picks[profile]?[contentId]?.playedBefore, state.lastPlayed == before else {
+            return state
+        }
+        choices.titles[contentId]?.playedWhenChosen = before
+        return choices.state(contentId: contentId, seriesId: seriesId, versions: versions, userData: userData)
     }
 
     /// The cuts of the episode a series or season page plays. `listed` is its
@@ -129,7 +143,7 @@ final class EditionMemory {
             title.playedWhenChosen = state.lastPlayed
             for index in title.places.indices { title.places[index].isWatched = false }
             choices.titles[contentId] = title
-            pickedAt[profile, default: [:]][contentId] = .now
+            picks[profile, default: [:]][contentId] = Pick()
         }
         save(choices, for: profile)
     }
@@ -145,9 +159,12 @@ final class EditionMemory {
         guard owner(play.owner.profile) == play.owner else { return }
         var choices = self.choices(for: play.owner.profile)
         var title = choices.titles[play.contentId] ?? .init()
-        let isBeforePick = pickedAt[play.owner.profile]?[play.contentId].map { sentAt < $0 } ?? false
+        let isBeforePick = picks[play.owner.profile]?[play.contentId].map { sentAt < $0.madeAt } ?? false
         if isBeforePick {
             // The server names it as last played now, which isn't news either.
+            if title.playedWhenChosen != play.edition {
+                picks[play.owner.profile]?[play.contentId]?.playedBefore = title.playedWhenChosen
+            }
             title.playedWhenChosen = play.edition
         } else if isFinished, play.isWatched, !play.isEpisode, title.chosen != nil {
             title.chosen = play.edition
@@ -183,7 +200,7 @@ final class EditionMemory {
     /// Called as the saved profile is deleted, here or on another device.
     func clear(profile: String) {
         deletions[profile, default: 0] += 1
-        pickedAt[profile] = nil
+        picks[profile] = nil
         save(Choices(), for: profile)
     }
 
