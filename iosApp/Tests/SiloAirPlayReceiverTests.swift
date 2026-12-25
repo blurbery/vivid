@@ -202,6 +202,8 @@ final class SiloAirPlayReceiverTests: XCTestCase {
             SiloAirPlayReceiver.strippingStreamReference("https://media.example.com/silo" + signed),
             "https://media.example.com/silo" + plain
         )
+        let lookalike = "https://media.example.com/playback/transcode/proxy/st/mount"
+        XCTAssertEqual(SiloAirPlayReceiver.strippingStreamReference(lookalike + signed), lookalike + plain)
         // The rest of a plan goes through this too, and stays as it is.
         for text in ["Who is it?", "/films/st/title.mkv", "What? / st / Why?&", plain, ""] {
             XCTAssertEqual(SiloAirPlayReceiver.strippingStreamReference(text), text)

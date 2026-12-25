@@ -326,11 +326,12 @@ enum SiloAirPlayReceiver {
     }
 
     /// `path` without the `st/{reference}` that Silo puts after an HLS
-    /// session: `/playback/transcode/{session}/st/{reference}/…`.
+    /// session: `/playback/transcode/{session}/st/{reference}/…`. The last
+    /// match is Silo's own route, whatever a reverse proxy puts before it.
     private static func strippingPathReference(_ path: Substring) -> String {
         var segments = path.split(separator: "/", omittingEmptySubsequences: false)
         let names = segments.map { String($0).removingPercentEncoding ?? String($0) }
-        guard let start = names.indices.first(where: {
+        guard let start = names.indices.last(where: {
             $0 + 4 < names.count && names[$0] == "playback" && names[$0 + 1] == "transcode" && names[$0 + 3] == "st"
         }) else { return String(path) }
         segments.removeSubrange((start + 3)...(start + 4))
