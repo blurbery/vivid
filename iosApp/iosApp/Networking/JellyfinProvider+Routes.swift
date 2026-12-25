@@ -318,7 +318,9 @@ extension JellyfinAdapter {
             let info = try await libraryInfo(library)
             query["ParentId"] = info.id
             // Mobile Browse omits the type even for a single-purpose library.
-            if input["jellyfin_watch_status"] == "inProgress", query["IncludeItemTypes"] == "Movie,Series" {
+            // Before Jellyfin 12, a series' watched state is worked out from
+            // its episodes only when Series is the one type asked for.
+            if input["jellyfin_watch_status"] != nil, query["IncludeItemTypes"] == "Movie,Series" {
                 if info.type == "movies" { query["IncludeItemTypes"] = "Movie" }
                 if info.type == "tvshows" { query["IncludeItemTypes"] = "Series" }
             }
