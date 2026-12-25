@@ -847,7 +847,7 @@ If Silo posters from the index have expired, Vivid searches up to three of those
 If the first server search fails, Search keeps any saved matches, labels them as saved and offers Try Again.
 If a later page fails, Try Again below the grid retries that page without clearing earlier results.
 The index is as old as the last library read, normally under a day.
-A newer title shows when the server matches the query as typed, but while the index finds other titles the pieces below don't run, so until the next read `spiderman` can miss a newly added Spider-Man film.
+A newer title shows when the server matches the query as typed, but while the index matches other titles as typed the pieces below don't run, so until the next read `spiderman` can miss a newly added Spider-Man film.
 A removed title can show until the next read.
 The index loads when Search opens and is kept for the session; a search before it has loaded, or one it finds nothing for as typed, falls back to the pieces below.
 A title found only by its year or initials doesn't stop the pieces, so a newer title that matches as typed still shows.
