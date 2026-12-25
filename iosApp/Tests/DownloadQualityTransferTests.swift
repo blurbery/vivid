@@ -441,6 +441,7 @@ final class DownloadQualityTransferTests: XCTestCase {
         let streams: [[String: Any]] = [
             ["Type": "Subtitle", "Index": 2, "Codec": "srt", "IsExternal": false, "Language": "eng"],
             ["Type": "Subtitle", "Index": 3, "Codec": "PGSSUB", "IsExternal": false],
+            ["Type": "Subtitle", "Index": 4, "Codec": "mov_text", "IsExternal": false],
         ]
         let sources: [[String: Any]] = [["Id": "source-1", "Size": 1234, "RunTimeTicks": 18_000_000_000, "MediaStreams": streams]]
         let items: [[String: Any]] = [["Id": "episode-1", "Name": "One", "Type": "Episode", "MediaSources": sources]]
@@ -450,7 +451,9 @@ final class DownloadQualityTransferTests: XCTestCase {
         }
 
         let converted = try XCTUnwrap(EmbyDownloads.convertedBatchEpisodes(items, body: body, format: .twoMbps, adapter: adapter).first)
-        XCTAssertEqual(subtitleIndexes(converted), [2], "Only the text subtitle can be saved as a file")
+        XCTAssertEqual(subtitleIndexes(converted), [2, 4], "Only the text subtitles can be saved as files")
+        let saved = (converted.entry["manifest"] as? [String: Any])?["subtitles"] as? [[String: Any]]
+        XCTAssertEqual(saved?.map { $0["format"] as? String }, ["srt", "srt"], "MP4's own text is asked for as SubRip")
         XCTAssertNil(StreamedTranscodeDownload.format(of: converted.entry), "A converted episode isn't streamed")
         XCTAssertEqual(converted.row["contentId"] as? String, "series-1")
 

@@ -214,9 +214,10 @@ class PlayerViewModel {
 
     var audioTracks: [PlayerTrack] = []
     /// True while `audioTracks` holds the file's catalogue tracks instead of
-    /// the engine's: a Silo plan whose stream carries only the selected
-    /// audio. Those rows are picked through a server replan and their
-    /// `trackId` is not an engine track id.
+    /// the engine's: a Silo plan, or an Emby or Jellyfin transcode, whose
+    /// stream carries only the selected audio. Those rows are picked through
+    /// a server replan or a reload and their `trackId` is not an engine track
+    /// id.
     var audioTracksAreCatalogueRows = false
     var subtitleTracks: [PlayerTrack] = []
     /// The preferred subtitle language for the current item, read when it

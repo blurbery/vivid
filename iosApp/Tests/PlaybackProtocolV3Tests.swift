@@ -2095,7 +2095,7 @@ final class PlaybackProtocolV3Tests: XCTestCase {
     }
 
     /// Emby, Jellyfin and downloads have no Silo plan: the engine's tracks
-    /// are listed untouched, a transcode's single track included.
+    /// are listed untouched, unless the load is said to be a transcode.
     func testAudioPickerWithoutAPlanIsTheEnginesTracks() {
         let version = makeVersion(
             container: "mkv",

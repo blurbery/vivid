@@ -232,6 +232,39 @@ final class ServerSubtitleBurnInTests: XCTestCase {
         await model.waitForCleanupCompletion()
     }
 
+    /// The title page names an embedded track by its stream index. A
+    /// transcode lists that stream as a file or a burn-in row instead.
+    func testATitlePageChoiceFindsItsRowOnATranscode() async throws {
+        func sidecar(_ index: Int) -> Int64 { SubtitleTrackIdSpace.makeSidecarTrackId(urlIndex: index) }
+        let model = try transcodingModel(burned: nil)
+        model.subtitleTracks.append(PlayerTrack(
+            trackId: sidecar(2), kind: .sub, title: nil, lang: "eng", codec: "srt", audioChannelCount: nil, bitrate: nil,
+            isDefault: false, isForced: false, isHearingImpaired: false, isExternal: true, isSelected: false,
+            ffIndex: nil, srcId: 2))
+        XCTAssertEqual(model.subtitleRow(forDetailChoice: 2, plan: nil)?.trackId, sidecar(2), "text")
+        XCTAssertEqual(model.subtitleRow(forDetailChoice: 3, plan: nil)?.trackId, sidecar(3), "PGS")
+        XCTAssertNil(model.subtitleRow(forDetailChoice: 4, plan: nil))
+
+        // The server was asked for the burn-in and didn't give it. Choosing
+        // it again by itself would reload for it over and over.
+        model.serverTranscodeSubtitles = ServerTranscodeSubtitles(burnedIndex: nil, failedIndex: 3,
+                                                                  failureIsTemporary: true, copiesVideo: false)
+        XCTAssertNil(model.subtitleRow(forDetailChoice: 3, plan: nil))
+
+        // Anything but a transcode never lands on a file with that number.
+        model.serverTranscodeSubtitles = nil
+        XCTAssertNil(model.subtitleRow(forDetailChoice: 2, plan: nil))
+        await finish(model)
+    }
+
+    /// MP4's own text subtitles have no file format, so SubRip is asked for.
+    func testMP4TextSubtitlesAreAskedForAsSubRip() {
+        XCTAssertEqual(["mov_text", "TX3G", "subrip", "ASS", "webvtt"].map(ServerSubtitleSidecars.mediaServerFormat),
+                       ["srt", "srt", "srt", "ass", "vtt"])
+        XCTAssertNil(ServerSubtitleSidecars.mediaServerFormat("PGSSUB"))
+        XCTAssertFalse(ServerSubtitleSidecars.isMountable(codec: "mov_text"), "Silo's own rule is unchanged")
+    }
+
     func testTheBurnedRowStaysSelectedAndCarriesItsServerIndex() async throws {
         let model = try transcodingModel(burned: 3)
         let row = SubtitleTrackIdSpace.makeSidecarTrackId(urlIndex: 3)

@@ -36,9 +36,6 @@ actor EmbyDownloads {
     /// Every stored registration of one account, by download ID.
     private typealias Store = [String: Entry]
 
-    /// Text subtitle codecs the server can hand over as a file.
-    private static let textSubtitleCodecs: Set<String> = ["srt", "subrip", "ass", "ssa", "vtt", "webvtt"]
-
     // MARK: Routes
 
     /// `sending`, so the JSON reply can leave the actor. Every reply is made
@@ -506,8 +503,7 @@ actor EmbyDownloads {
             let external = stream["IsExternal"] as? Bool == true
             guard stream["Type"] as? String == "Subtitle", external || !keepsEmbedded,
                   let index = stream["Index"] as? Int, let codec = stream["Codec"] as? String,
-                  textSubtitleCodecs.contains(codec.lowercased()) else { return nil }
-            let format = ServerSubtitleSidecars.format(codec)
+                  let format = ServerSubtitleSidecars.mediaServerFormat(codec) else { return nil }
             let url = try EmbyConnection.url(serverURL: serverURL,
                                              path: "/Videos/\(EmbyConnection.id(itemID))/\(sourceID)/Subtitles/\(index)/Stream.\(format)")
             var subtitle: [String: Any] = ["fetchUrl": url.absoluteString, "format": format, "external": external]

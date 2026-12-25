@@ -6,9 +6,11 @@ import OSLog
 ///
 /// On a Silo (Protocol V3) plan the server owns audio switches: the pick is
 /// sent up as a replan and comes back as a new plan, so it is never applied
-/// locally first. Everything else is applied straight to the engine. The
-/// automatic subtitle pick lives in `+SubtitlePreferences`, OpenSubtitles
-/// files in `+OpenSubtitles`, and server burn-in in `+ServerBurnIn`.
+/// locally first. An Emby or Jellyfin transcode carries one audio track, so an
+/// audio pick there reloads it. Everything else is applied straight to the
+/// engine. The automatic subtitle pick lives in `+SubtitlePreferences`,
+/// OpenSubtitles files in `+OpenSubtitles`, and server burn-in in
+/// `+ServerBurnIn`.
 extension PlayerViewModel {
     // MARK: - Audio
 
@@ -29,12 +31,20 @@ extension PlayerViewModel {
         }
         #endif
         guard activePreparedProtocolV3 != nil else {
+            let isPlaying = track.trackId == selectedAudioId
             viewingAudioLanguage = viewingAudioLanguage(for: track)
             pendingAudioFfIndex = nil
             selectedAudioId = track.trackId
             audioPickedForCurrentItem = true
             reapplyAutomaticSubtitlePolicy()
-            applyAudioTrackSelection(track.trackId, reason: "user_selection")
+            if !audioTracksAreCatalogueRows {
+                applyAudioTrackSelection(track.trackId, reason: "user_selection")
+            } else if !isPlaying {
+                // An Emby or Jellyfin transcode carries one audio track, so
+                // the server is asked for a stream with this one.
+                recordAudioTrackSelectionBreadcrumb(track.trackId, reason: "user_selection", viaServerReplan: true)
+                reloadServerTranscode()
+            }
             scheduleHideControls()
             return
         }
@@ -127,9 +137,9 @@ extension PlayerViewModel {
 
     /// The catalogue ordinal of the engine's selected audio track. It counts
     /// only when the engine's list lines up with the catalogue's, since a
-    /// transcode can carry fewer audio tracks than the file. On a packaged
-    /// Silo plan the picker lists the catalogue's own rows, which always line
-    /// up, so this is the ticked row's ordinal.
+    /// transcode can carry fewer audio tracks than the file. When the picker
+    /// lists the catalogue's own rows (`audioTracksAreCatalogueRows`) they
+    /// always line up, so this is the ticked row's ordinal.
     var engineCatalogAudioOrdinal: Int? {
         guard let selected = audioTracks.first(where: { $0.trackId == selectedAudioId }),
               audioTracks.count == (currentSelectedVersion?.audioTracks?.count ?? 0) else {

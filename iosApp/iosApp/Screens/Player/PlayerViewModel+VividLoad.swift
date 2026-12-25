@@ -525,6 +525,17 @@ extension PlayerViewModel {
     /// The row a detail-page choice names, if this load lists it: one of the
     /// engine's embedded tracks, or a server subtitle file by its ID.
     func subtitleRow(forDetailChoice id: Int64, plan: PlaybackV3Plan?) -> PlayerTrack? {
+        // An Emby or Jellyfin transcode carries none of the file's subtitle
+        // streams. The server's file or burn-in row for the same stream
+        // stands in, keyed by its stream index in the sidecar ID space. A
+        // burn-in this load already asked for and didn't get isn't picked
+        // again: a queued title keeps its choice until its first frame and
+        // would reload for it over and over.
+        if plan == nil, let transcode = serverTranscodeSubtitles, !SubtitleTrackIdSpace.isSidecar(id) {
+            guard let index = Int(exactly: id), index >= 0, index != transcode.failedIndex else { return nil }
+            let rowID = SubtitleTrackIdSpace.makeSidecarTrackId(urlIndex: index)
+            return subtitleTracks.first { $0.trackId == rowID }
+        }
         if let track = subtitleTracks.first(where: {
             // A row in the sidecar ID space is a server file whatever it
             // reads as: the choice names a file beside the media by its
@@ -781,16 +792,20 @@ extension PlayerViewModel {
             )
         }
         // A Silo plan that isn't the original file carries one unnamed audio
-        // stream, so the picker lists the file's tracks from the catalogue.
+        // stream, as an Emby or Jellyfin transcode does, so the picker lists
+        // the file's tracks from the catalogue.
+        let transcodeAudioOrdinal = serverTranscodeSubtitles == nil ? nil : loadAudioOrdinal
         audioTracksAreCatalogueRows = ApplePlaybackV3PlanAdapter.audioPickerListsCatalogue(
             vividTracks: vividAudioTracks,
             plan: activePreparedProtocolV3?.plan,
-            version: currentSelectedVersion
+            version: currentSelectedVersion,
+            transcodeAudioOrdinal: transcodeAudioOrdinal
         )
         audioTracks = ApplePlaybackV3PlanAdapter.audioPickerTracks(
             vividTracks: vividAudioTracks,
             plan: activePreparedProtocolV3?.plan,
-            version: currentSelectedVersion
+            version: currentSelectedVersion,
+            transcodeAudioOrdinal: transcodeAudioOrdinal
         )
         // External tracks the engine holds are listed only when they're ours:
         // an OpenSubtitles file, a server file in the sidecar ID space or a
@@ -930,9 +945,10 @@ extension PlayerViewModel {
     }
 
     /// Applies the held audio pick once the engine lists a matching track.
-    /// Catalogue rows are picker state for server replans: the server already
-    /// sent the plan's audio as the stream's only track, so there's nothing
-    /// to apply and no engine id to publish as the selection.
+    /// Catalogue rows are picker state for server replans and transcode
+    /// reloads: the server already sent the chosen audio as the stream's only
+    /// track, so there's nothing to apply and no engine id to publish as the
+    /// selection.
     private func applyPendingAudioPick(from vividAudioTracks: [PlayerTrack], loadIsEstablished: Bool) {
         guard !audioTracksAreCatalogueRows,
               let wantedIndex = pendingAudioFfIndex,
