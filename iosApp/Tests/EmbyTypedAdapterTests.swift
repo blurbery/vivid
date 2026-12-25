@@ -472,7 +472,6 @@ final class EmbyTypedAdapterTests: XCTestCase {
             ("/api/v1/catalog", [:]),
             ("/api/v1/catalog", ["type": "movie", "sort": "title", "order": "desc", "offset": "5", "limit": "7"]),
             ("/api/v1/catalog", ["emby_watch_status": "inProgress", "name_prefix": "#"]),
-            ("/api/v1/favorites", ["offset": "0", "limit": "20"]),
             ("/api/v1/watchlist", [:]),
         ]
         for (path, query) in routes {

@@ -381,7 +381,6 @@ final class JellyfinTypedAdapterTests: XCTestCase {
             ("/api/v1/catalog", ["type": "series", "offset": "8", "limit": "4", "order": "desc"]),
             ("/api/v1/catalog", ["collection_id": "c0ffee", "offset": "0"]),
             ("/api/v1/catalog", ["jellyfin_watch_status": "unwatched", "name_prefix": "T"]),
-            ("/api/v1/favorites", ["offset": "0", "limit": "20"]),
             ("/api/v1/watchlist", [:]),
         ]
         for (path, query) in routes {
@@ -556,6 +555,8 @@ final class JellyfinTypedAdapterTests: XCTestCase {
         let adapter = adapter { _ in
             (200, Self.page([#"{"Id":"\#(id)","Name":"Pilot","Type":"Episode","SeriesName":"Northern Line","ParentIndexNumber":1,"IndexNumber":2}"#], total: 1))
         }
+        let typed = try await adapter.typedAnswer(method: "GET", path: "/api/v1/favorites", query: [:], expecting: CatalogResponse.self)
+        XCTAssertNil(typed, "the JSON route adds the series")
         let raw = try await adapter.route(method: "GET", path: "/api/v1/favorites", query: [:], body: nil)
         let item = try JellyfinAdapter.decode(raw, as: CatalogResponse.self).items.first
         XCTAssertEqual(item?.posterTitle, "Northern Line")
