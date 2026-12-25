@@ -1,5 +1,9 @@
 import XCTest
+#if os(tvOS)
+@testable import VividTV
+#else
 @testable import Vivid
+#endif
 
 /// Where a `vivid://` link lands: behind Who's watching it waits for the same
 /// profile, and otherwise it opens in front of whatever covers the screen.
