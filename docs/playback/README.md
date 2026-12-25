@@ -582,7 +582,24 @@ Both switches are saved on the device for the server and profile and don't sync 
 The softened preview is the still decoded at 64 by 36 points (multiplied by the screen scale) and blurred once in the image pipeline, then cached like any other decoded image, so no blur filter runs per frame and the full-size decode is skipped; if the blur cannot be produced the card shows its placeholder rather than the sharp still.
 Home rows, search, the player and Top Shelf are unchanged.
 
-### Mobile Data
+## Direct-stream recovery
+
+Lucid Engine owns media transport on both platforms.
+Vivid handles credential renewal through its bounded reload boundary, preserving the current position.
+When iOS or tvOS restarts its media services, which leaves the engine dead, Vivid opens the same source again on a new engine at the player's position, with the viewer's tracks, and keeps it paused until the viewer presses Play.
+That covers Silo plans, Emby, Jellyfin and other URL streams, and downloads.
+A reset leaves Next Up in place at the end of a title, even if an AirPlay receiver disconnects.
+Keep Watching plays the last ten seconds, while a seek alone leaves the player paused.
+A transfer awaiting acceptance holds up the sender’s rebuild, and an earlier acceptance on the receiving device cannot start playback after a reset.
+If Picture in Picture closed the player, the rebuild waits for the full-screen player to return and uses the latest position requested during that wait.
+Vivid checks for audio output changes again after the rebuild if the route changed while it waited or opened the stream.
+If Silo lacks reanchoring support for a progressive remux, Vivid starts a fresh session at the saved position.
+If a route fails or Silo reports the session missing during a replan, the next route or renewal uses the latest seek.
+A newer load cancels a pending renewal.
+If a committed AirPlay receiver loses its session in a reset and local playback fails to open, Retry resumes at the saved position.
+See [After a media services reset](../cores/player-engine.md#after-a-media-services-reset).
+
+## Mobile Data
 
 Settings > Playback > Mobile Data on iPhone and iPad picks the quality for titles started on mobile data.
 It offers Same as Wi-Fi, which is the default and follows Quality, and Quality's five choices.
@@ -602,23 +619,6 @@ It keeps the file that's already open: when a title has a separate file for each
 Title pages still show the version Quality would choose.
 The choice is kept with Quality, for this profile on this device, and isn't synced.
 Reset Playback Settings puts it back to Same as Wi-Fi.
-
-## Direct-stream recovery
-
-Lucid Engine owns media transport on both platforms.
-Vivid handles credential renewal through its bounded reload boundary, preserving the current position.
-When iOS or tvOS restarts its media services, which leaves the engine dead, Vivid opens the same source again on a new engine at the player's position, with the viewer's tracks, and keeps it paused until the viewer presses Play.
-That covers Silo plans, Emby, Jellyfin and other URL streams, and downloads.
-A reset leaves Next Up in place at the end of a title, even if an AirPlay receiver disconnects.
-Keep Watching plays the last ten seconds, while a seek alone leaves the player paused.
-A transfer awaiting acceptance holds up the sender’s rebuild, and an earlier acceptance on the receiving device cannot start playback after a reset.
-If Picture in Picture closed the player, the rebuild waits for the full-screen player to return and uses the latest position requested during that wait.
-Vivid checks for audio output changes again after the rebuild if the route changed while it waited or opened the stream.
-If Silo lacks reanchoring support for a progressive remux, Vivid starts a fresh session at the saved position.
-If a route fails or Silo reports the session missing during a replan, the next route or renewal uses the latest seek.
-A newer load cancels a pending renewal.
-If a committed AirPlay receiver loses its session in a reset and local playback fails to open, Retry resumes at the saved position.
-See [After a media services reset](../cores/player-engine.md#after-a-media-services-reset).
 
 ## Audio selection and startup
 
