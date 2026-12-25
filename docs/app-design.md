@@ -676,7 +676,8 @@ The overview stops tracking the scroll distance once the miniature has faded out
 General and Home keep the miniature above their controls, while Playback and Subtitles use a film frame to preview changes.
 The miniature and the film frame use the Home rows Vivid already holds; when a sign-in, profile switch or watched change has dropped them, opening either one joins Home's own request for them.
 On iPad, the stage extends under a floating glass sidebar and the detail column opens on General.
-Below 700 points wide, the window uses the iPhone overview and a single navigation stack.
+Below 700 points wide, the window uses the iPhone overview.
+Both share one navigation stack, so resizing the window keeps the open page.
 Settings search on iPhone and iPad matches page titles, row titles and fixed search terms.
 Searching for “autoplay” finds Auto-Play Next Episode, “autoskip” finds both Auto-Skip controls and “buffering” finds Quality in the Streaming section.
 Each language has its own search terms, such as “Mobilfunk” for Download over Wi-Fi Only in German, and those lists keep the English ones too.
