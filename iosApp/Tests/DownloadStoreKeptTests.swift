@@ -442,6 +442,16 @@ final class DownloadStoreKeptTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: Disk.file("media.mp4", scope: a, downloadId: "a1")), Data([1, 2, 3]))
     }
 
+    func testVideosAnEarlierLaunchLeftStagedAreDeleted() throws {
+        let staged = Disk.stagedFile(taskIdentifier: .max)
+        let other = Disk.stagingDirectory().appendingPathComponent("\(UUID().uuidString).keep")
+        defer { try? FileManager.default.removeItem(at: other) }
+        for file in [staged, other] { try Data([1]).write(to: file) }
+        Disk.clearStaging()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: staged.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: other.path))
+    }
+
     func testSigningOutWithAnUnreadableFileKeepsItAndPausesItLater() async throws {
         var state = DownloadStoreFile.empty
         state.records["done"] = try film("done", in: a, duration: 5_400)

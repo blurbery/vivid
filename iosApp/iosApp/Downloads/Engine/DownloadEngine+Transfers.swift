@@ -129,6 +129,7 @@ extension DownloadEngine {
             configuration.isDiscretionary = false
             configuration.allowsCellularAccess = true
             configuration.httpMaximumConnectionsPerHost = 4
+            if configuration.identifier != nil { DownloadEngine.Disk.clearStaging() }
             session = URLSession(
                 configuration: configuration,
                 delegate: DownloadSessionDelegate(continuation: continuation),
