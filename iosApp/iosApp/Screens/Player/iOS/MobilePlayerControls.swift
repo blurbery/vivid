@@ -19,12 +19,14 @@ import SwiftUI
 /// they hide five seconds after the last interaction while playing, and
 /// button presses, open popovers and the AirPlay route sheet hold them up. A
 /// background tap within 1.5 seconds of the controls appearing keeps them up.
-/// This view owns only presentation, screen brightness and system volume.
+/// This view owns only presentation and system volume. Screen brightness is
+/// `PlayerView`'s, so it lasts while Next Up stands in for these controls.
 /// The invisible gestures (double-tap skip, hold for 2x, pinch) live in
 /// `MobilePlayerGestureLayer` underneath.
 struct MobilePlayerControls: View {
     let viewModel: PlayerViewModel
     let onDismiss: () -> Void
+    let brightness: MobilePlayerBrightness
     /// The iPhone Duo half folded like a laptop. The controls then fill the
     /// lower half as a deck that stays up, and the video plays above it.
     var tabletop: DuoTabletop? = nil
@@ -42,7 +44,6 @@ struct MobilePlayerControls: View {
     /// and the total duration otherwise. Tapping the label flips it.
     @State private var showsRemainingTime = true
     @State var pictureInPicture = PictureInPictureCoordinator.shared
-    @State private var brightness = MobilePlayerBrightness()
     @State private var systemVolume = MobilePlayerSystemVolume()
 
     enum PlayerPopover { case quality, audio, subtitles, song, chapters, more }
@@ -97,7 +98,6 @@ struct MobilePlayerControls: View {
             .receive(on: DispatchQueue.main)) { _ in
             systemVolume.refresh()
         }
-        .onDisappear { brightness.restore() }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { viewportSize = $0 }
         .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { safeArea = $0 }
         .onChange(of: activePopover) { _, value in

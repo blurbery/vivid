@@ -236,7 +236,7 @@ There is no mobile Info pill.
 Tap the picture to reveal vertical brightness and volume controls on the left and right.
 Drag either capsule up to increase its level or down to decrease it; percentages show the current levels.
 These controls support VoiceOver adjustments and stay visible during a drag.
-Brightness adjusts the player's screen and restores its previous level on exit unless it was changed elsewhere.
+Brightness adjusts the player's screen and keeps the level through Next Up and the next episode, then restores the previous one on exit unless it was changed elsewhere.
 If brightness changes externally, the next player adjustment uses that newer level as its restore point.
 Volume adjusts the system output through Apple's native volume control and follows the physical volume buttons and Control Centre.
 Audio outputs without volume control disable the slider.

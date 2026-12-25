@@ -96,7 +96,8 @@ struct MobilePlayerLevelControl: View {
     }
 }
 
-/// Brightness belongs to the player's screen and survives chrome auto-hide.
+/// Brightness belongs to the player's screen and survives chrome auto-hide
+/// and Next Up.
 /// Restore it on exit only if the viewer has not since changed it elsewhere.
 @MainActor @Observable
 final class MobilePlayerBrightness {
@@ -106,7 +107,12 @@ final class MobilePlayerBrightness {
     private var lastAppliedValue: CGFloat?
 
     func attach(to screen: UIScreen) {
-        guard self.screen !== screen else { return }
+        guard self.screen !== screen else {
+            // The controls are back after Next Up, and heard of no change
+            // made meanwhile.
+            refresh()
+            return
+        }
         restore()
         self.screen = screen
         refresh()

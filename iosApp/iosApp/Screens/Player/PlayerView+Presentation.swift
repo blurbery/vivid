@@ -80,6 +80,7 @@ extension PlayerView {
         peekHideTask = nil
         #endif
         #if os(iOS)
+        brightness.restore()
         player.playerPresentationDidDisappear()
         orientation.deactivatePlayer()
         #else
