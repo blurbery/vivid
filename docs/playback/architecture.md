@@ -648,6 +648,8 @@ The registration stores the track's stream index, and the manifest, every retry 
 The response has no length, so Vivid estimates the size from the bitrate and runtime and records the actual size when the transfer finishes.
 If the runtime is missing or the estimate is too large to store, the size stays unknown until then.
 An interrupted transfer restarts unless Apple's downloader has usable resume data.
+That data is saved beside the download as `resume.bin`, so closing Vivid before the automatic retry, or using Retry once the retries run out, continues from the part already on the device.
+It isn't saved when the server's address couldn't be reached, or for another failure before any bytes arrived, so the download then starts again at the address in use.
 An Emby account that may only use sync transcoding falls back to native conversion: Vivid registers the installation as a sync target, negotiates its advertised options, creates one conversion job per movie or episode, polls until the complete file and its metadata are ready, then downloads `/Sync/JobItems/{Id}/File`.
 Completed transfers retain acknowledgement retries, and offline deletions retain hidden cleanup records.
 Reconciliation discards results after an account/profile generation change. tvOS does not offer downloads.

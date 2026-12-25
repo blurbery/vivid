@@ -475,6 +475,7 @@ Deleting a Silo profile on Apple TV removes all of its cached artwork, whichever
 Image caches are keyed by that address, so moving fetches artwork again rather than using the copy saved under the other address.
 Top Shelf uses the address Vivid last used and doesn't check the others itself.
 A download that was already transferring keeps its original address, and so does a retry that resumes it; only a download prepared again from the start uses the address in use.
+Once its automatic retries run out because that address can't be reached, Retry prepares it again.
 
 The list travels with the saved server inside each of its profiles' iCloud records, so it reaches every device with a profile on that server; a server with no saved profile doesn't sync.
 When two devices' lists differ, the one changed most recently wins.

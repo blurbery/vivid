@@ -135,6 +135,7 @@ extension DownloadManager {
             return
         }
         record.taskIdentifier = nil
+        let moved = progressPublishedAt[id] != nil
         clearRate(id)
         switch status {
         case 409?:
@@ -163,9 +164,17 @@ extension DownloadManager {
             report(record, stage: .transfer, status: 401, urlErrorCode: nil, error: "http")
             runQueue()
         default:
+            // Saved for a relaunch before the retry, and for the person's own
+            // Retry once these run out.
+            if let resumeData, Self.keepsResumeData(urlErrorCode: urlErrorCode, moved: moved),
+               let url = fileURL(named: DownloadEngine.Disk.resumeFileName, forRecord: id),
+               (try? resumeData.write(to: url, options: .atomic)) != nil {
+                record.resumeDataFilename = DownloadEngine.Disk.resumeFileName
+            }
             if record.retryCount < 4 {
                 record.retryCount += 1
                 file.records[id] = record
+                persist()
                 scheduleRetry(id, resumeData: resumeData, refreshesSignIn: false)
                 return
             }
@@ -185,6 +194,25 @@ extension DownloadManager {
             }
             report(record, stage: .transfer, status: failedStatus, urlErrorCode: urlErrorCode, error: token)
             runQueue()
+        }
+    }
+
+    /// Whether an interrupted transfer's resume data is saved. It continues at
+    /// the address the transfer began with, so after a failure that can mean
+    /// the address stopped answering, the download starts again at the one in
+    /// use. Any other failure keeps it only when this transfer had received
+    /// something (`moved`), so data that can't be used isn't tried for ever.
+    static func keepsResumeData(urlErrorCode: Int?, moved: Bool) -> Bool {
+        guard let urlErrorCode else { return moved }
+        switch URLError.Code(rawValue: urlErrorCode) {
+        case .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed:
+            return false
+        case .cancelled, .networkConnectionLost, .notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff,
+             .callIsActive, .backgroundSessionWasDisconnected:
+            // Cut short. Progress made while Vivid was closed isn't seen here.
+            return true
+        default:
+            return moved
         }
     }
 
