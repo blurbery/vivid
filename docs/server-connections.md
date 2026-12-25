@@ -1428,6 +1428,7 @@ Simkl titles reach the server watchlist only after a title search with an exact 
 A search with more than 100 results counts as unmatched, and Vivid stops reading its pages once it has more than that; watchlists are always read to the end.
 Additions go through `POST /sync/add-to-list`, and only for titles Simkl doesn't have at all, so a title Simkl tracks as Watching, Completed, On Hold or Dropped is never moved.
 Removals go through `POST /sync/history/remove` by Simkl ID alone, and only for a Plan to Watch title with no watched episodes and no last-watched date in a library read from the same check, because that endpoint also deletes history.
+Vivid reads the title's type again just before, and a title that read no longer shows as only planned waits for the next check.
 Simkl moving a title out of Plan to Watch after it's watched leaves it on the server watchlist; only a deletion from the Simkl library or a move to Dropped removes it there.
 The watchlist runs before completed watches in each check, so a title is never removed after its watch is sent.
 The baseline's Simkl side only changes from library reads, never from Vivid's writes.

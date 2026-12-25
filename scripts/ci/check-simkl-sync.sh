@@ -1617,6 +1617,23 @@ extension SimklSyncStore: TrackerStore {}
             for _ in 0..<2 { try await pass() }
             check(Set(server.watchlist) == all.subtracting(["w-3"]) && planned() == 39, "a title taken off in Vivid meanwhile stays off, and leaves Simkl")
 
+            // Finished on Simkl, which leaves it out of what changed, and
+            // taken off in Vivid. A removal would delete that watch.
+            try await matched()
+            fake.lock.withLock { fake.watchedElsewhere(1005) }
+            server.watchlist.removeAll { $0 == "w-5" }
+            fake.lock.withLock { fake.lost["movies"] = [true] }
+            if cached {
+                for _ in 0..<3 {
+                    try await pass()
+                    fake.lock.withLock { fake.lost = [:] }
+                }
+                check(fake.lock.withLock { fake.library[1005]?.status } == "completed",
+                      "\(what), a film finished on Simkl keeps its history when Simkl leaves it out of what changed")
+                check(!server.watchlist.contains("w-5"), "and it stays off in Vivid")
+            }
+            fake.lock.withLock { fake.lost = [:] }
+
             try await matched()
             server.watchlist.removeAll { ["w-1", "w-9"].contains($0) }
             try await lose([true, true])

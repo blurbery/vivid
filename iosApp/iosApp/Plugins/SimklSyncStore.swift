@@ -1073,6 +1073,22 @@ final class SimklSyncStore {
             try save()
         }
         if !remoteRemoves.isEmpty {
+            // The saved library can be behind, and a removal deletes watch
+            // history, so each title must still be only planned in a fresh
+            // read of its type. Any other waits for the whole library.
+            var planned = Set<Int>()
+            for type in Set(remoteRemoves.map(\.1.type)).sorted() {
+                let fresh = try await authorised(scope) { try await self.client.library(type, dateFrom: nil, token: $0) }
+                try await validateContext()
+                planned.formUnion(fresh.filter { $0.isPlanToWatch && !$0.hasHistory }.map(\.simkl))
+            }
+            if remoteRemoves.contains(where: { !planned.contains($0.1.simkl) }) {
+                remoteRemoves.removeAll { !planned.contains($0.1.simkl) }
+                moreWatchlistWork = true
+                rereadsLibrary = true
+            }
+        }
+        if !remoteRemoves.isEmpty {
             _ = try await authorised(scope) { try await self.client.removeFromLibrary(remoteRemoves.map(\.1), token: $0) }
             try await validateContext()
             for (id, _, updated) in remoteRemoves { state.watchlist[id] = updated }
