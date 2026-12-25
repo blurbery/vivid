@@ -428,7 +428,14 @@ final class VividManagedStreamReader: NSObject, @unchecked Sendable {
                     Self.logger.error("Managed stream credential refused after refresh")
                     return -1
                 }
-                guard refreshLocked(deadline: Date().addingTimeInterval(min(refreshTimeout, remaining))) else { return -1 }
+                let limit = min(refreshTimeout, remaining)
+                guard refreshLocked(deadline: Date().addingTimeInterval(limit)) else {
+                    guard !cancelled, wasSuspended(since: now, waiting: limit) else { return -1 }
+                    // The time away isn't the refresh's, so it's asked again.
+                    head.authAttempts -= 1
+                    head.stallStarted = nil
+                    continue
+                }
                 reconnectCount += 1
                 Self.logger.info("Managed stream credential refreshed; resuming offset=\(head.received, privacy: .public)")
                 for segment in segments where segment.state == .ended(.authentication) {

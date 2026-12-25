@@ -163,7 +163,7 @@ mpv's file reader already sets that for every file it opens, so direct play alwa
 A piped stream is never reconnected that way, because it would restart from its first byte, and a source that can't be opened still fails at once.
 Silo's direct path doesn't get the added reconnect option, so its server HLS reconnects as before and a lost path still goes straight to a replan.
 On the direct path, an original file gets the 30-second timeout only when Lucid serves it.
-Vivid's managed reader normally serves it and allows 45 seconds without progress while Lucid waits for bytes.
+Vivid's managed reader normally serves it and allows 45 seconds without progress while Lucid waits for bytes, not counting time the system has Vivid suspended.
 
 When the reader gives up, mpv ends the stream early; it never reports a lost connection as a typed error.
 An Emby, Jellyfin or other URL stream is then opened again with the same URL, headers and server session at the playback position, with the tracks that were playing (`PlayerViewModel+StreamReopen.swift`).
