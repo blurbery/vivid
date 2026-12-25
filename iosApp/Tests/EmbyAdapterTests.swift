@@ -290,10 +290,12 @@ final class EmbyAdapterTests: XCTestCase {
     func testProgressRouteReadsTheCurrentStateOfTheNamedItems() async throws {
         let paths = LoadedRows()
         let ids = LoadedRows()
+        let fields = LoadedRows()
         let adapter = stubbedAdapter { request in
             let components = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!
             paths.append(components.path)
             ids.append(components.queryItems?.first { $0.name == "Ids" }?.value ?? "")
+            fields.append(components.queryItems?.first { $0.name == "Fields" }?.value ?? "")
             return (200, ["Items": [
                 // Emby clears the position when it marks an item played.
                 ["Id": "episode-1", "SeriesId": "series-1", "RunTimeTicks": 26_000_000_000,
@@ -308,6 +310,8 @@ final class EmbyAdapterTests: XCTestCase {
         let progress = try HTTPClient.makeJSONDecoder().decode(ProgressPullResponse.self, from: data).progress
         XCTAssertEqual(paths.take(sorted: false), ["/emby/Users/user-1/Items"])
         XCTAssertEqual(ids.take(sorted: false), ["episode-1,episode-2"])
+        XCTAssertEqual(fields.take(sorted: false), ["UserDataLastPlayedDate"], "Emby's lists leave the date out unless asked")
+        XCTAssertEqual(progress.map(\.updatedAt), [CalendarStore.serverDate("2026-10-11T22:14:03Z"), nil])
         XCTAssertEqual(progress.map(\.mediaItemId), ["episode-1", "episode-2"], "Unsafe IDs are dropped")
         XCTAssertEqual(progress.map(\.completed), [true, false])
         XCTAssertEqual(progress.map(\.positionSeconds), [0, 600])

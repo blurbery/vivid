@@ -348,6 +348,10 @@ That rests on Emby's last open-source server: how current Emby handles a stop wi
 The report carries no `PlaySessionId`, so it can't end a transcode, and no `MediaSourceId`, so it updates the downloaded item itself.
 Emby's own apps have reported offline plays through its sync service (`/Sync/OfflineActions`), which in Emby's last open-source server ran the same resume calculation and kept the original play time; Vivid doesn't use it because it belongs to Emby's Downloads and Sync feature and couldn't be confirmed to work without Emby Premiere.
 Offline completion still follows with the separate watched write; if that fails, retries repeat only the watched write, not a stop Emby has acknowledged once Vivid has saved that acknowledgement.
+A stop carries no time of its own, so before sending any Vivid reads the queued titles' state and compares Emby's last played date with when each was watched offline.
+When Emby's is more than a minute later and its place is further on, or the title is watched there, the old stop isn't sent.
+An offline finish still sends its watched mark if Emby doesn't have the title watched; the mark clears the position, so a newer place Emby had is sent again after it.
+Without a date the stop goes as before, and if the state can't be read the queue waits for the next sync.
 A stop whose answer never arrived, or whose acknowledgement wasn't saved before the app closed, stays queued and can be sent again.
 A stop Emby refuses outright (a 4xx other than 401, 408 or 429, or a 401 while the sign-in still works) is reported back as an error, so it doesn't hold up the rest of the queue and leaves it after the usual retries, unless the item was watched to the end.
 Offline progress still waiting to be sent keeps its local state, and marking an item unwatched on the server clears it on the device.

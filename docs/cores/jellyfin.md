@@ -390,6 +390,11 @@ Progress from offline playback goes to Jellyfin at the next download sync as a p
 The report carries no `PlaySessionId`, so it can't end a transcode, and no `MediaSourceId`, so it updates the downloaded item itself.
 Jellyfin records the sync time as the last played date when it keeps a position or marks the title played, logs the stop in its activity log and notifies plugins such as webhooks, and a report for an item it no longer has changes nothing and is accepted, so partial progress for it leaves the queue.
 Offline completion still follows with the separate watched write, which keeps its queue entry until that write succeeds; retries repeat only the watched write, not a stop Jellyfin has acknowledged once Vivid has saved that acknowledgement.
+A stop carries no time of its own, so before sending any Vivid reads the queued titles' state and compares Jellyfin's last played date with when each was watched offline.
+When Jellyfin's is more than a minute later and its place is further on, or the title is watched there, the old stop isn't sent.
+An offline finish still sends its watched mark if Jellyfin doesn't have the title watched; the mark clears the position, so a newer place Jellyfin had is sent again after it.
+Without a date the stop goes as before, and if the state can't be read the queue waits for the next sync.
+Up to 10.11 Jellyfin's date is when the last play started, so a play already running elsewhere when the offline viewing ended doesn't count as newer.
 A stop whose answer never arrived, or whose acknowledgement wasn't saved before the app closed, stays queued and can be sent again.
 A stop Jellyfin refuses outright for another reason (a 4xx other than 401, 408 or 429, or a 401 while the sign-in still works) is reported back as an error, so it doesn't hold up the rest of the queue and leaves it after the usual retries, unless the item was watched to the end.
 Offline progress still waiting to be sent keeps its local state, and marking an item unwatched on the server clears it on the device.

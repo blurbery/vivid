@@ -59,12 +59,14 @@ struct JellyfinAdapter {
     static func progress(_ raw: [String: Any]) -> [String: Any]? {
         guard let id = raw["Id"] as? String, (try? JellyfinConnection.id(id)) != nil else { return nil }
         let user = raw["UserData"] as? [String: Any] ?? [:]
-        return [
+        var row: [String: Any] = [
             "mediaItemId": id,
             "positionSeconds": seconds(user["PlaybackPositionTicks"]),
             "durationSeconds": seconds(raw["RunTimeTicks"]),
             "completed": user["Played"] as? Bool ?? false,
         ]
+        row["updatedAt"] = MediaServerItem.playedAt(user["LastPlayedDate"])
+        return row
     }
 
     static func decode<T: Decodable>(_ value: Any, as type: T.Type = T.self) throws -> T {

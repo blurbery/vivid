@@ -88,6 +88,22 @@ extension DownloadEngine.QueuedProgress {
         positionSent == true || (needsWatchedWrite ?? (saved?.completed == true))
     }
 
+    /// Whether the server took the watched mark this stop carried, leaving
+    /// only the position to send.
+    fileprivate var isWatchedWriteSent: Bool { needsWatchedWrite == false && watchedWriteOwner != nil }
+
+    /// This finish, with a newer place the server has as the viewing that
+    /// came after it.
+    fileprivate func finishedBefore(_ place: ProgressPullItem) -> Self {
+        var event = self
+        event.position = place.positionSeconds
+        event.updatedAt = place.updatedAt ?? updatedAt
+        event.positionSent = nil
+        event.needsWatchedWrite = true
+        event.finishedThisViewing = false
+        return event
+    }
+
     /// Whether this stop, which owes a watched mark, is from a viewing after
     /// the one that finished the title. Vivid 1.0.3 and older didn't say, so
     /// theirs counts only in the title's first half, never near its credits.
@@ -156,6 +172,7 @@ extension DownloadManager {
             batch, completed: completed, isCurrent: { generation == self.generation },
             readQueue: { self.file.progressQueue },
             saveQueue: { self.file.progressQueue = $0; self.persist() },
+            serverPlaces: { try await VividAPI.shared.serverPlaces(for: $0, auth: identity) },
             watchedOnServer: { try await VividAPI.shared.watchedOnServer($0, auth: identity) },
             finishEarlier: { try await VividAPI.shared.finishEarlier($0, auth: identity) },
             noteWatched: { try await VividAPI.shared.noteServerHasWatch(contentId: $0, expectedAuth: identity) },
@@ -169,18 +186,53 @@ extension DownloadManager {
         isCurrent: @MainActor () -> Bool,
         readQueue: @MainActor () -> [DownloadEngine.QueuedProgress],
         saveQueue: @MainActor ([DownloadEngine.QueuedProgress]) -> Void,
+        serverPlaces: @MainActor ([DownloadEngine.QueuedProgress]) async throws -> [ProgressPullItem] = { _ in [] },
         watchedOnServer: @MainActor ([DownloadEngine.QueuedProgress]) async throws -> Set<String> = { _ in [] },
         finishEarlier: @MainActor ([DownloadEngine.QueuedProgress]) async throws -> DownloadEngine.EarlierFinishes = { _ in .init() },
         noteWatched: @MainActor (String) async throws -> Void = { _ in },
         markWatched: @MainActor (String) async throws -> Void,
         sendPositions: @MainActor ([SyncProgressItem]) async throws -> [SyncProgressResult]
     ) async {
+        // Emby and Jellyfin take a stop as happening now, so one that would
+        // replace a newer place from another device isn't sent. When the
+        // server can't say, the queue waits for the next flush.
+        let places: [ProgressPullItem]
+        do {
+            places = try await serverPlaces(batch)
+        } catch {
+            return
+        }
+        guard isCurrent() else { return }
+        let newer = DownloadEngine.ProgressRules.newerPlaces(places, than: batch)
+        var batch = batch
+        // Watched on the server since, so nothing is left to send.
+        var finishedSince = Set<String>()
+        // The server has the newer place, so the queued one counts as sent.
+        var overtaken = Set<String>()
+        for (index, event) in batch.enumerated() {
+            guard let place = newer[event.mediaItemId] else { continue }
+            guard completed.contains(event.mediaItemId), !place.completed else {
+                overtaken.insert(event.mediaItemId)
+                if place.completed { finishedSince.insert(event.mediaItemId) }
+                continue
+            }
+            // The mark is still owed and clears the server's position, so
+            // the newer place goes back after it. Saved first, so a sync cut
+            // off between the two still puts it back.
+            batch[index] = event.finishedBefore(place)
+            var queue = readQueue()
+            if let queued = queue.firstIndex(where: { $0.id == event.id }) {
+                queue[queued] = batch[index]
+                saveQueue(queue)
+            }
+        }
         // Marking watched can reset the server's position. Settle an earlier
         // viewing first, including legacy events whose viewing is unknown.
         var blocked = Set<String>()
         var remaining = completed
         let earlier = batch.filter {
             $0.finishedThisViewing != true && $0.positionSent != true && completed.contains($0.mediaItemId)
+                && !overtaken.contains($0.mediaItemId)
         }
         // A mark can also clear a newer position from another device, so one
         // the server doesn't need isn't sent. When it can't say, the event
@@ -229,21 +281,22 @@ extension DownloadManager {
             if let index = queue.firstIndex(where: { $0.mediaItemId == event.mediaItemId }),
                queue[index].watchedWriteID == event.watchedWriteID {
                 queue[index].needsWatchedWrite = false
+                queue[index].watchedWriteOwner = event.watchedWriteID
                 saveQueue(queue)
             }
         }
         guard isCurrent() else { return }
-        let batch = batch.filter { !blocked.contains($0.mediaItemId) }
+        batch.removeAll { blocked.contains($0.mediaItemId) }
         guard !batch.isEmpty else { return }
         // Emby and Jellyfin turn each into a stop report, so an acknowledged
         // position is never sent again.
-        let items = batch.filter { $0.positionSent != true }.map {
+        let items = batch.filter { $0.positionSent != true && !overtaken.contains($0.mediaItemId) }.map {
             SyncProgressItem(mediaItemId: $0.mediaItemId, position: $0.position, duration: $0.duration,
                              forceOverwrite: false, updatedAt: $0.updatedAt)
         }
-        let results: [SyncProgressResult]
+        var results = overtaken.map { SyncProgressResult(mediaItemId: $0, status: "ok", error: nil) }
         do {
-            results = items.isEmpty ? [] : try await sendPositions(items)
+            if !items.isEmpty { results += try await sendPositions(items) }
         } catch {
             return
         }
@@ -262,6 +315,7 @@ extension DownloadManager {
             } catch {
                 watchedFailed = Set(owed.map(\.mediaItemId))
             }
+            settled.formUnion(finishedSince)
         }
         for id in owed.map(\.mediaItemId).sorted() where !watchedFailed.contains(id) {
             guard isCurrent() else { return }
@@ -571,6 +625,29 @@ extension DownloadEngine {
                       row.positionSeconds <= 0 || (row.updatedAt ?? .distantPast) > event.updatedAt else { return nil }
                 return event.mediaItemId
             })
+        }
+
+        /// How much later the server's date has to be to count as newer. Its
+        /// clock and the device's can differ a little.
+        static let clockAllowance: TimeInterval = 60
+
+        /// The server's places that queued viewings mustn't replace, by item:
+        /// played clearly later, and further on or finished. A place that's
+        /// later but no further on doesn't count for a viewing that stopped
+        /// partway, so a server clock that runs fast can't cost the device's
+        /// newer progress. One without a date never counts.
+        static func newerPlaces(_ places: [ProgressPullItem], than queue: [QueuedProgress]) -> [String: ProgressPullItem] {
+            let rows = Dictionary(places.map { ($0.mediaItemId, $0) }, uniquingKeysWith: { first, _ in first })
+            return rows.filter { id, place in
+                guard let event = queue.first(where: { $0.mediaItemId == id }), let playedAt = place.updatedAt,
+                      playedAt > event.updatedAt.addingTimeInterval(clockAllowance) else { return false }
+                // A watched title with no place can be this event's own mark.
+                if place.positionSeconds <= 0 { return place.completed && !event.isWatchedWriteSent }
+                // This event's own stop, sent earlier without its answer
+                // being saved, leaves the server where the event is.
+                if abs(place.positionSeconds - event.position) < 5 { return false }
+                return event.finishedThisViewing == true || place.positionSeconds > event.position
+            }
         }
 
         /// The queue after a flush. A replacement keeps its newer position

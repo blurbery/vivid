@@ -166,6 +166,27 @@ extension VividAPI {
         return results
     }
 
+    /// Emby's and Jellyfin's current state of the queued titles, which take a
+    /// stop report without the time it was watched. Empty, with nothing read,
+    /// for Silo, which compares the times itself, and when the server answers
+    /// but not with something readable: the queue then goes as it is.
+    func serverPlaces(for queued: [DownloadEngine.QueuedProgress],
+                      auth identity: CapturedOrdinaryRequestAuth) async throws -> [ProgressPullItem] {
+        guard !queued.isEmpty, DownloadEngine.ProgressRules.readsCurrentState(
+            MediaServerProvider.forServerID(identity.account.serverId)) else { return [] }
+        do {
+            return try await currentProgress(mediaItemIds: queued.map(\.mediaItemId), auth: identity)
+        } catch let error as HTTPError where error.isPermanentRejection {
+            return []
+        } catch HTTPError.invalidResponse {
+            return []
+        } catch EmbyError.invalidResponse, JellyfinError.invalidResponse {
+            return []
+        } catch is DecodingError {
+            return []
+        }
+    }
+
     /// The titles whose owed watched mark must not be sent, because Silo
     /// already has them watched. Reads Silo v2's completed list, newest change
     /// first, only as far back as the oldest event: a row no newer than its

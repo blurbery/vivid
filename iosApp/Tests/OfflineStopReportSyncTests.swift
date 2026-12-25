@@ -119,6 +119,115 @@ final class OfflineStopReportSyncTests: XCTestCase {
         XCTAssertTrue(state.progressQueue.isEmpty)
     }
 
+    // MARK: - A newer place on the server
+
+    /// Emby and Jellyfin date a stop when it arrives, so an old one would
+    /// move the place another device has reached since.
+    @MainActor
+    func testALateStopNeverReplacesANewerPlaceFurtherOn() async {
+        let watched = Date(timeIntervalSince1970: 1_800_000_000)
+        func outcome(_ place: ProgressPullItem?, position: Double = 1_800) async -> (stops: [Double], left: Int) {
+            var state = DownloadStoreFile.empty
+            state.recordOfflineProgress(mediaItemId: first, position: position, duration: 7_200, completed: false, watchedAt: watched)
+            let sync = await flush(&state, places: { place.map { [$0] } ?? [] })
+            return (sync.stops, state.progressQueue.count)
+        }
+        let later = watched.addingTimeInterval(3_600)
+        let further = await outcome(place(4_800, at: later))
+        XCTAssertEqual(further.stops, [], "The place reached on another device stays")
+        XCTAssertEqual(further.left, 0, "and the old viewing isn't kept")
+        let finished = await outcome(place(0, completed: true, at: later))
+        XCTAssertEqual(finished.stops, [])
+        XCTAssertEqual(finished.left, 0)
+
+        for (place, why) in [
+            (nil, "No row"), (place(4_800, at: nil), "No date"), (place(4_800, at: watched.addingTimeInterval(-60)), "Played earlier"),
+            (place(4_800, at: watched.addingTimeInterval(20)), "Within what two clocks can differ by"),
+            (place(600, at: later), "Not as far on, so nothing moves back"), (place(1_800, at: later), "This stop, sent before"),
+        ] as [(ProgressPullItem?, String)] {
+            let sent = await outcome(place)
+            XCTAssertEqual(sent.stops, [1_800], why)
+            XCTAssertEqual(sent.left, 0, why)
+        }
+    }
+
+    /// A finish still marks the title watched. The mark clears the server's
+    /// position, so a newer place goes back after it, on a later sync too.
+    @MainActor
+    func testAFinishStillMarksWatchedAndKeepsANewerPlace() async {
+        let watched = Date(timeIntervalSince1970: 1_800_000_000)
+        let later = watched.addingTimeInterval(3_600)
+        var state = DownloadStoreFile.empty
+        func finish() {
+            state = .empty
+            state.recordOfflineProgress(mediaItemId: first, position: 7_100, duration: 7_200, completed: true, watchedAt: watched)
+        }
+        finish()
+        let kept = await flush(&state, places: { [self.place(4_800, at: later)] })
+        XCTAssertEqual(kept.calls, ["watch", "stop"])
+        XCTAssertEqual(kept.stops, [4_800])
+        XCTAssertTrue(state.progressQueue.isEmpty)
+
+        finish()
+        let cutOff = await flush(&state, places: { [self.place(4_800, at: later)] }, stopFails: true)
+        XCTAssertEqual(cutOff.calls, ["watch", "stop"])
+        // Emby may date the title by the mark just sent.
+        let retried = await flush(&state, places: { [self.place(0, completed: true, at: later.addingTimeInterval(7_200))] })
+        XCTAssertEqual(retried.calls, ["stop"], "The mark isn't sent twice, and it isn't taken for a newer viewing")
+        XCTAssertEqual(retried.stops, [4_800])
+        XCTAssertTrue(state.progressQueue.isEmpty)
+
+        finish()
+        let already = await flush(&state, places: { [self.place(0, completed: true, at: later)] })
+        XCTAssertEqual(already.calls, ["note"], "Already watched there, so nothing is sent")
+        XCTAssertTrue(state.progressQueue.isEmpty)
+
+        for older in [[], [place(4_800, at: watched.addingTimeInterval(-60))], [place(7_100, at: later)]] {
+            finish()
+            let usual = await flush(&state, places: { older })
+            XCTAssertEqual(usual.calls, ["stop", "watch"])
+            XCTAssertEqual(usual.stops, [7_100])
+            XCTAssertTrue(state.progressQueue.isEmpty)
+        }
+    }
+
+    @MainActor
+    func testTheQueueWaitsWhenTheServersPlacesCannotBeRead() async {
+        var state = DownloadStoreFile.empty
+        state.recordOfflineProgress(mediaItemId: first, position: 1_800, duration: 7_200, completed: false)
+        let sync = await flush(&state, places: { throw URLError(.timedOut) })
+        XCTAssertEqual(sync.calls, [])
+        XCTAssertEqual(state.progressQueue.map(\.attempts), [0])
+    }
+
+    private func place(_ position: Double, completed: Bool = false, at date: Date?) -> ProgressPullItem {
+        ProgressPullItem(mediaItemId: first, positionSeconds: position, durationSeconds: 7_200, completed: completed, updatedAt: date)
+    }
+
+    @MainActor
+    private func flush(_ state: inout DownloadStoreFile, places: () throws -> [ProgressPullItem],
+                       stopFails: Bool = false) async -> (calls: [String], stops: [Double]) {
+        var queue = state.progressQueue
+        var calls: [String] = []
+        var stops: [Double] = []
+        let answer = Result { try places() }
+        await DownloadManager.sendProgressQueue(
+            queue, completed: DownloadEngine.ProgressRules.watchedWrites(queue, local: state.localProgress), isCurrent: { true },
+            readQueue: { queue }, saveQueue: { queue = $0 },
+            serverPlaces: { _ in try answer.get() },
+            noteWatched: { _ in calls.append("note") },
+            markWatched: { _ in calls.append("watch") },
+            sendPositions: { items in
+                calls.append("stop")
+                if stopFails { throw URLError(.timedOut) }
+                stops += items.map(\.position)
+                return items.map { SyncProgressResult(mediaItemId: $0.mediaItemId, status: "ok", error: nil) }
+            }
+        )
+        state.progressQueue = queue
+        return (calls, stops)
+    }
+
     func testRecordingARewatchCarriesOnlyAnUnsentCompletion() throws {
         var state = DownloadStoreFile.empty
         state.recordOfflineProgress(mediaItemId: first, position: 2_600, duration: 2_600, completed: true)

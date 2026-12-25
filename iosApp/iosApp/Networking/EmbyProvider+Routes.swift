@@ -587,6 +587,7 @@ extension EmbyAdapter {
         guard !ids.isEmpty else { return ["progress": []] }
         let raw = try await connection.object("GET", "/Users/\(userID)/Items", query: [
             "Ids": ids.joined(separator: ","), "Recursive": "true", "EnableUserData": "true", "EnableImages": "false",
+            "Fields": Self.lastPlayedField,
         ])
         return ["progress": (raw["Items"] as? [[String: Any]] ?? []).compactMap(Self.progress)]
     }
