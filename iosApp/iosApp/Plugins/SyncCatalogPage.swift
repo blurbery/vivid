@@ -25,7 +25,16 @@ struct SyncCatalogPage: Decodable {
         let started: Bool?
 
         private enum CodingKeys: String, CodingKey { case contentId, type, title, tmdbId, imdbId, tvdbId, userData }
-        private struct UserData: Decodable { let played: Bool?; let isInProgress: Bool?; let positionSeconds: Double? }
+        private struct UserData: Decodable {
+            let played: Bool?
+            let isInProgress: Bool?
+            let positionSeconds: Double?
+
+            var isStarted: Bool {
+                if played == true || isInProgress == true { return true }
+                return (positionSeconds ?? 0) > 0
+            }
+        }
 
         init(from decoder: Decoder) throws {
             let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -36,9 +45,8 @@ struct SyncCatalogPage: Decodable {
             tmdbId = try? values.decode(String.self, forKey: .tmdbId)
             imdbId = try? values.decode(String.self, forKey: .imdbId)
             tvdbId = try? values.decode(String.self, forKey: .tvdbId)
-            started = (try? values.decode(UserData.self, forKey: .userData)).map {
-                $0.played == true || $0.isInProgress == true || ($0.positionSeconds ?? 0) > 0
-            }
+            let userData = try? values.decode(UserData.self, forKey: .userData)
+            started = userData?.isStarted
         }
     }
 
