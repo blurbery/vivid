@@ -1396,13 +1396,14 @@ Simkl sync follows Simkl's activity-gated pattern.
 Each check reads `/sync/activities` first and stops there when nothing has moved.
 The first check reads the whole library (`/sync/all-items/movies`, `shows` and `anime`, splitting by status if Simkl says it's too large); later ones read only the types whose status timestamps moved, with `date_from` set to the saved snapshot, and compare `extended=simkl_ids_only` lists only when `removed_from_list` moved.
 A list that's empty, or missing more than a quarter of that type's cached titles (and more than five), isn't trusted: Vivid reads that type again in full, and only a title missing from both replies counts as gone.
+A reply that isn't readable JSON, such as one cut short, fails the check and changes nothing.
 The library and its snapshot are kept together in Caches; if the system clears them, the next check reads the library again.
 A copy saved by App Store 1.0.3 or earlier is read again too, because those versions could save an empty library after one bad reply; the checkpoint, sign-in and waiting watches stay.
 That read is compared with the titles the saved baseline has on Plan to Watch, and is made even when Simkl sends no activity timestamp if there are any; one missing that many of a type is made once more, again keeping a title found in either.
 The baseline remembers each title's Simkl type for this; one saved before that counts anime with shows, or with movies for an anime film.
 If a title with no saved type is missing, the library is read a second time however few are missing, since an empty anime list wouldn't show among the shows.
 When a second read still shows such a drop, the next check reads the library again before making the rest of the removals.
-While reads are leaving titles out, a title to add to Simkl is first looked for in the ID list, and one Simkl already tracks is left as it is.
+A title to add to Simkl is first looked for in the ID list, since a read can leave one out, and one Simkl already tracks is left as it is.
 A title that's missing from such a read, though the cache or the saved baseline had it, is looked for in the ID list, and only one missing from both counts as gone.
 That covers the first read after an update or after the system clears the cache, and a title with no saved type is looked for among the anime too.
 Until a full read shows it again, a removal in Vivid waits, and the library is read again for it at the next check, then at most once a day.

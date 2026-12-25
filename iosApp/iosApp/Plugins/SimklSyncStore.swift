@@ -1068,15 +1068,13 @@ final class SimklSyncStore {
             // A title Simkl can't find comes back in not_found. It isn't
             // offered again until it leaves and rejoins the watchlist.
             //
-            // A library whose reads left titles out may lack one Simkl tracks,
-            // and adding that one would move it to Plan to Watch. The ID list
+            // A read can leave out a title Simkl tracks without a sign, and
+            // adding that one would move it to Plan to Watch. The ID list
             // says which those are, and they're left as they are.
             var tracked = Set<Int>()
-            if cache?.unsettled == true || cache?.unconfirmed?.isEmpty == false {
-                for type in ["movies", "shows", "anime"] {
-                    tracked.formUnion(try await authorised(scope) { try await self.client.libraryIDs(type, token: $0) })
-                    try await validateContext()
-                }
+            for type in ["movies", "shows", "anime"] {
+                tracked.formUnion(try await authorised(scope) { try await self.client.libraryIDs(type, token: $0) })
+                try await validateContext()
             }
             let additions = remoteAdds.map(\.1).filter { item in item.ids.simkl.map { !tracked.contains($0) } ?? true }
             _ = try await authorised(scope) { try await self.client.addToPlanToWatch(additions, token: $0) }

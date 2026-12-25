@@ -254,6 +254,8 @@ final class FakeSimkl: @unchecked Sendable {
     var failedActivities = 0
     /// Titles a full read leaves out by mistake, though the ID list has them.
     var omitted: Set<Int> = []
+    /// Library replies are cut short, so they aren't JSON.
+    var cutShort = false
 
     var requests: [String] = []
     var lastHistoryBody: [String: Any] = [:]
@@ -416,6 +418,7 @@ final class FakeSimkl: @unchecked Sendable {
         let type = parts[2]
         let status = parts.count > 3 ? parts[3] : nil
         let key = type == "movies" ? "movie" : "show"
+        if cutShort { return Data("{\"\(type)\":[{\"sta".utf8) }
         if lost[type]?.isEmpty == false, lost[type]!.removeFirst() { return [String: Any]() }
         let rows = library.filter { simkl, entry in
             titles[simkl]?.type == type && (status == nil || entry.status == status)
@@ -576,7 +579,7 @@ final class FakeSimklProtocol: URLProtocol, @unchecked Sendable {
             client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost))
             return
         }
-        let data = json.flatMap { try? JSONSerialization.data(withJSONObject: $0) } ?? Data()
+        let data = json as? Data ?? json.flatMap { try? JSONSerialization.data(withJSONObject: $0) } ?? Data()
         client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: "HTTP/1.1",
             headerFields: headers.merging(["Content-Type": "application/json"]) { current, _ in current })!, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: data)
@@ -1618,6 +1621,19 @@ extension SimklSyncStore: TrackerStore {}
                 try await pass()
                 check(fake.lock.withLock { fake.library[1041]?.status } == "completed", "nor when two checks in a row leave it out")
 
+                // A film Vivid never had, left out of the read on its own:
+                // everything expected is there, so nothing looks wrong.
+                try await matched()
+                fake.lock.withLock {
+                    fake.put(1041, "completed", lastWatched: "2026-01-02T00:00:00Z")
+                    fake.omitted = [1041]
+                }
+                clearCache()
+                server.watchlist.append("w-41")
+                try await pass()
+                fake.lock.withLock { fake.omitted = [] }
+                check(fake.lock.withLock { fake.library[1041]?.status } == "completed", "nor when it's the only one a read leaves out")
+
                 // Everything else is really gone, from the server too, so the
                 // library stays empty, which mustn't hold a new title back.
                 let everything = server.items
@@ -1648,6 +1664,18 @@ extension SimklSyncStore: TrackerStore {}
             try await lose([true])
             for _ in 0..<2 { try await pass() }
             check(Set(server.watchlist) == all.subtracting(["w-3"]) && planned() == 39, "a title taken off in Vivid meanwhile stays off, and leaves Simkl")
+
+            // Every reply cut short, for as many reads as a check makes.
+            try await matched()
+            if !cached { clearCache() }
+            fake.lock.withLock {
+                fake.cutShort = true
+                for type in ["movies", "shows", "anime"] { _ = fake.touch(type, "removed_from_list") }
+            }
+            try? await pass()
+            fake.lock.withLock { fake.cutShort = false }
+            check(Set(server.watchlist) == all && planned() == 40,
+                  "\(what), replies cut short take nothing off (\(server.watchlist.count) left)")
 
             // Finished on Simkl, which leaves it out of what changed, and
             // taken off in Vivid. A removal would delete that watch.

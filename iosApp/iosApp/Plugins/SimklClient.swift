@@ -447,6 +447,9 @@ final class SimklClient: @unchecked Sendable {
         try Task.checkCancellation()
         guard let http = response as? HTTPURLResponse else { throw SimklFailure.invalidResponse }
         let json = data.isEmpty ? nil : try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
+        // A successful reply that isn't readable JSON, such as one cut short,
+        // is never read as an empty library.
+        if json == nil, !data.isEmpty, (200..<300).contains(http.statusCode) { throw SimklFailure.invalidResponse }
         return (http.statusCode, json, http)
     }
 
