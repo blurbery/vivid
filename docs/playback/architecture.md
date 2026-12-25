@@ -364,7 +364,7 @@ A direct play never asks: Lucid draws these tracks itself, and the server would 
 Silo plans and their subtitle intent are not involved.
 `PlaybackConversionReason` turns a server's reason for converting into the Reason row in Stats, from a fixed list of codes.
 Silo's comes from the plan's `decision_reason`, and Emby's and Jellyfin's from the `TranscodeReasons` in the first PlaybackInfo answer, together with the size and bitrate Vivid asked for.
-A code outside the list, or one that covers several causes (`container_normalization`, `copy_routes_exhausted`, `DirectPlayError`), shows no row.
+A code outside the list, or one that covers several causes (`container_normalization`, `copy_routes_exhausted`, `DirectPlayError`), gives no reason by itself, though what Vivid asked for still can: a smaller picture is Selected quality.
 The player reads the reason from what the current load was opened with, so a plan that's still loading, or was rolled back, never shows.
 The burned-in row stays selected while the engine shows nothing; choosing any other track, Off or an OpenSubtitles file reloads without it, and cycling or toggling subtitles skips burn-in rows.
 A burn-in the server answers without confirming, or a burned-in stream that fails to open for a reason that points at the transcode (which reloads once without it instead of ending playback), drops that row until another item plays and shows a notice.
