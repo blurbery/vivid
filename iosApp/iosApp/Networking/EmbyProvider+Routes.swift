@@ -358,6 +358,9 @@ extension EmbyAdapter {
         switch input["source"] {
         case "favorites":
             query["Filters"] = "IsFavorite"
+            // The heart is offered on seasons and episodes too. Favourites
+            // can also hold people and collections, so the types stay named.
+            if input["type"] == nil { query["IncludeItemTypes"] = "Movie,Series,Season,Episode" }
         case "watchlist":
             let ids = watchlistIDs
             guard !ids.isEmpty else { return .emptyWatchlist }

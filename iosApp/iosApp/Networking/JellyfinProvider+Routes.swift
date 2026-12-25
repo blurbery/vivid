@@ -355,6 +355,11 @@ extension JellyfinAdapter {
         }
         if input["source"] == "favorites", input["jellyfin_watch_status"] != "inProgress" {
             query["Filters"] = "IsFavorite"
+            // The heart is offered on seasons and episodes too. Favourites
+            // can also hold people and collections, so the types stay named.
+            if input["type"] == nil, query["IncludeItemTypes"] == "Movie,Series" {
+                query["IncludeItemTypes"] = "Movie,Series,Season,Episode"
+            }
         }
         if let watchlist, query["Ids"] == nil {
             query["Ids"] = watchlist.joined(separator: ",")
