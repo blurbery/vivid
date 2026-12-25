@@ -1018,6 +1018,12 @@ final class SimklSyncStore {
                 rereadsLibrary = true
                 continue
             }
+            // A library that looked wrong may lack a title Simkl tracks, and
+            // adding that one would move it. It waits for the next read.
+            if action == .addRemote, cache?.unsettled == true {
+                moreWatchlistWork = true
+                continue
+            }
             if action != .none {
                 // A limited batch bounds the effect of any one sync.
                 guard mutations < 32, action != .removeLocal || localRemovals < 10 else {
@@ -1080,7 +1086,10 @@ final class SimklSyncStore {
             for type in Set(remoteRemoves.map(\.1.type)).sorted() {
                 let fresh = try await authorised(scope) { try await self.client.library(type, dateFrom: nil, token: $0) }
                 try await validateContext()
-                planned.formUnion(fresh.filter { $0.isPlanToWatch && !$0.hasHistory }.map(\.simkl))
+                // A large library is read one list at a time, so a title
+                // finished meanwhile can be in two.
+                let tracked = Set(fresh.filter { !$0.isPlanToWatch || $0.hasHistory }.map(\.simkl))
+                planned.formUnion(Set(fresh.map(\.simkl)).subtracting(tracked))
             }
             if remoteRemoves.contains(where: { !planned.contains($0.1.simkl) }) {
                 remoteRemoves.removeAll { !planned.contains($0.1.simkl) }

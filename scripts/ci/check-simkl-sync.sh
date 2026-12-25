@@ -1599,11 +1599,16 @@ extension SimklSyncStore: TrackerStore {}
                     fake.titles[1041] = .init(simkl: 1041, type: "movies", ids: ids, listed: ids, name: "Title 41", animeType: nil)
                     fake.put(1041, "completed", lastWatched: "2026-01-02T00:00:00Z")
                 }
-                try await lose([true, true])
-                server.watchlist.append("w-41")
-                for _ in 0..<2 { try await pass() }
-                check(fake.lock.withLock { fake.library[1041]?.status } == "completed",
-                      "\(what), a finished title both reads left out isn't moved to Plan to Watch when it's added in Vivid")
+                for addsFirst in [false, true] {
+                    if addsFirst { server.watchlist.append("w-41") }
+                    try await lose([true, true])
+                    if !addsFirst { server.watchlist.append("w-41") }
+                    for _ in 0..<2 { try await pass() }
+                    check(fake.lock.withLock { fake.library[1041]?.status } == "completed",
+                          "\(what), a finished title both reads left out isn't moved to Plan to Watch when it's added in Vivid \(addsFirst ? "before" : "after") them")
+                    server.watchlist.removeAll { $0 == "w-41" }
+                    try await pass()
+                }
                 server.items["w-41"] = nil
                 fake.lock.withLock { fake.titles[1041] = nil }
                 try await matched()
