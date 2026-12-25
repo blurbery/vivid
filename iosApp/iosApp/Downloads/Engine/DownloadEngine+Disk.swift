@@ -237,12 +237,15 @@ extension DownloadEngine {
             return state
         }
 
-        /// Writes the scope's state, logging a failure.
-        func save(_ state: DownloadStoreFile, to scope: DownloadScope) {
+        /// Writes the scope's state, logging a failure. True when written.
+        @discardableResult
+        func save(_ state: DownloadStoreFile, to scope: DownloadScope) -> Bool {
             do {
                 try write(state, to: scope)
+                return true
             } catch {
                 log.error("Couldn't save the downloads store: \(error.localizedDescription, privacy: .public)")
+                return false
             }
         }
 

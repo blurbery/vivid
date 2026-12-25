@@ -30,13 +30,16 @@ extension DownloadStoreFile {
     /// Replace the position, but keep an unsent completion until the server accepts it.
     /// Returns whether the title became watched locally.
     /// `watchedAt` is when a viewing that waited for this file was watched. It
-    /// keeps that time, and gives way to a later one unless it finished the title.
+    /// keeps that time, and gives way to a later one still queued. One that
+    /// finished the title then only marks it watched.
     @discardableResult
     mutating func recordOfflineProgress(mediaItemId: String, position: Double, duration: Double, completed: Bool,
                                         watchedAt: Date? = nil) -> Bool {
         guard !mediaItemId.isEmpty, position.isFinite, position >= 0 else { return false }
-        if let watchedAt, !completed,
-           progressQueue.contains(where: { $0.mediaItemId == mediaItemId && $0.updatedAt > watchedAt }) { return false }
+        if let watchedAt,
+           let later = progressQueue.firstIndex(where: { $0.mediaItemId == mediaItemId && $0.updatedAt > watchedAt }) {
+            return completed && finishBefore(later)
+        }
         let now = watchedAt ?? Date()
         var entry = localProgress[mediaItemId]
             ?? SavedProgress(position: 0, duration: duration, completed: false, updatedAt: now)
@@ -55,6 +58,27 @@ extension DownloadStoreFile {
             finishedThisViewing: completed,
             watchedWriteOwner: completed || !pending ? nil : previous?.watchedWriteID
         ))
+        return newlyCompleted
+    }
+
+    /// Marks a queued viewing's title watched by an earlier one that finished
+    /// it, leaving the queued position and time. Returns whether the title
+    /// became watched locally.
+    private mutating func finishBefore(_ index: Int) -> Bool {
+        var queued = progressQueue[index]
+        var entry = localProgress[queued.mediaItemId] ?? SavedProgress(
+            position: queued.position, duration: queued.duration, completed: false, updatedAt: queued.updatedAt
+        )
+        if !queued.requiresWatchedWrite(saved: entry) {
+            // A new event, so a sync already sending the old one can't settle it.
+            queued.id = UUID()
+            queued.needsWatchedWrite = true
+            queued.watchedWriteOwner = nil
+            progressQueue[index] = queued
+        }
+        let newlyCompleted = !entry.completed
+        entry.completed = true
+        localProgress[queued.mediaItemId] = entry
         return newlyCompleted
     }
 }

@@ -13,7 +13,8 @@ import XCTest
 final class DownloadStoreKeptTests: XCTestCase {
     private typealias Disk = DownloadEngine.Disk
 
-    /// The device's files, with reads a test can hold or make fail.
+    /// The device's files, with reads a test can hold or make fail, and saves
+    /// that can fail.
     private final class Reads: @unchecked Sendable {
         final class Hold: Sendable {
             private let arrived = DispatchSemaphore(value: 0)
@@ -38,6 +39,7 @@ final class DownloadStoreKeptTests: XCTestCase {
         private let lock = NSLock()
         private var holds: [(suffix: String, skipping: Int, hold: Hold)] = []
         private var unreadable: Set<String> = []
+        private var isFull = false
 
         /// Holds the next read of a file whose path ends in `suffix`, after
         /// letting `skipping` of them through.
@@ -51,6 +53,14 @@ final class DownloadStoreKeptTests: XCTestCase {
             lock.withLock {
                 if readable { unreadable.remove(url.path) } else { unreadable.insert(url.path) }
             }
+        }
+
+        /// No save fits while the device is full.
+        func setFull(_ full: Bool) { lock.withLock { isFull = full } }
+
+        func write(_ data: Data, to url: URL) throws {
+            if lock.withLock({ isFull }) { throw CocoaError(.fileWriteOutOfSpace) }
+            try data.write(to: url, options: .atomic)
         }
 
         func read(_ url: URL) throws -> Data {
@@ -84,7 +94,8 @@ final class DownloadStoreKeptTests: XCTestCase {
 
     private func makeManager() -> DownloadManager {
         DownloadManager(
-            store: DownloadEngine.Store(readData: { [reads] in try reads.read($0) }),
+            store: DownloadEngine.Store(writeData: { [reads] in try reads.write($0, to: $1) },
+                                        readData: { [reads] in try reads.read($0) }),
             transfers: DownloadEngine.Transfers(configuration: .ephemeral),
             activeScope: { [unowned self] in viewer }
         )
@@ -325,6 +336,27 @@ final class DownloadStoreKeptTests: XCTestCase {
         XCTAssertEqual(state.localProgress["a1"]?.position, 1_010)
         record(5_400, 5, finished: true)
         XCTAssertEqual(state.localProgress["a1"]?.completed, true, "a finish always counts")
+        // The later stop keeps its place, and now owes the server the watch.
+        XCTAssertEqual(state.localProgress["a1"]?.position, 1_010)
+        XCTAssertEqual(state.localProgress["a1"]?.updatedAt, watched.addingTimeInterval(10))
+        XCTAssertEqual(state.progressQueue.map(\.position), [1_010])
+        XCTAssertEqual(state.progressQueue.map(\.updatedAt), [watched.addingTimeInterval(10)])
+        XCTAssertEqual(DownloadEngine.ProgressRules.watchedWrites(state.progressQueue, local: [:]), ["a1"])
+    }
+
+    /// The later stop was being sent when the finish arrived.
+    func testALateFinishOutlivesASyncOfTheLaterStop() {
+        let watched = Date(timeIntervalSinceReferenceDate: 5_000)
+        var state = DownloadStoreFile.empty
+        state.recordOfflineProgress(mediaItemId: "a1", position: 1_010, duration: 5_400, completed: false,
+                                    watchedAt: watched.addingTimeInterval(10))
+        let sent = state.progressQueue
+        state.recordOfflineProgress(mediaItemId: "a1", position: 5_400, duration: 5_400, completed: true, watchedAt: watched)
+        let left = DownloadEngine.ProgressRules.queueAfterFlush(
+            state.progressQueue, sent: sent, results: ["a1": SyncProgressResult(mediaItemId: "a1", status: "ok", error: nil)],
+            watchedFailed: [], completed: [], retryLimit: 4
+        )
+        XCTAssertEqual(DownloadEngine.ProgressRules.watchedWrites(left, local: [:]), ["a1"])
     }
 
     // MARK: A file that can't be read
@@ -403,6 +435,75 @@ final class DownloadStoreKeptTests: XCTestCase {
         XCTAssertEqual(try onDisk(b).progressCursor, "first, second")
         XCTAssertEqual(Array(try onDisk(b).records.keys), ["b1"])
         XCTAssertEqual(try onDisk(b).progressQueue.map(\.mediaItemId), ["b1"])
+    }
+
+    /// One change waits for an unreadable file, the next meets a full device,
+    /// and both are still made, once each and in order, when there's room.
+    func testChangesWaitForASaveThatSucceeds() async throws {
+        try save(["a1"], in: a)
+        let saved = try save(["b1"], in: b)
+        reads.setReadable(false, Disk.storeFile(b))
+        let manager = makeManager()
+        viewer = a
+        _ = await manager.activateScopeIfNeeded()
+        await manager.changeState(of: b) { $0.progressCursor = ($0.progressCursor ?? "") + "1" }
+        await saves(of: manager)
+        reads.setReadable(true, Disk.storeFile(b))
+        reads.setFull(true)
+        await manager.changeState(of: b) { $0.progressCursor = ($0.progressCursor ?? "") + "2" }
+        await saves(of: manager)
+        XCTAssertEqual(try bytes(b), saved)
+
+        reads.setFull(false)
+        await manager.changeState(of: b) { $0.progressCursor = ($0.progressCursor ?? "") + "3" }
+        await saves(of: manager)
+        XCTAssertEqual(try onDisk(b).progressCursor, "123")
+        viewer = b
+        _ = await manager.activateScopeIfNeeded()
+        XCTAssertEqual(manager.file.progressCursor, "123")
+    }
+
+    /// The device is still full when the profile is opened: its list has the
+    /// change at once, and leaving before a save fits doesn't lose it.
+    func testAChangeSurvivesOpeningItsProfileOnAFullDevice() async throws {
+        try save(["a1"], in: a)
+        try save(["b1"], in: b)
+        let manager = makeManager()
+        viewer = a
+        _ = await manager.activateScopeIfNeeded()
+        reads.setFull(true)
+        await manager.changeState(of: b) { $0.progressCursor = ($0.progressCursor ?? "") + "1" }
+        for _ in 0..<2 {
+            viewer = b
+            _ = await manager.activateScopeIfNeeded()
+            manager.persist()
+            await saves(of: manager)
+            XCTAssertEqual(manager.file.progressCursor, "1")
+            viewer = a
+            _ = await manager.activateScopeIfNeeded()
+        }
+        XCTAssertNil(try onDisk(b).progressCursor)
+
+        // Once either kind of save fits, opening it again doesn't repeat it.
+        for (checked, expected) in [(false, "1"), (true, "11")] {
+            if checked { await manager.changeState(of: b) { $0.progressCursor = ($0.progressCursor ?? "") + "1" } }
+            viewer = b
+            _ = await manager.activateScopeIfNeeded()
+            await saves(of: manager)
+            reads.setFull(false)
+            if checked { try await manager.checkedSave(manager.file) } else { manager.persist() }
+            await saves(of: manager)
+            XCTAssertEqual(try onDisk(b).progressCursor, expected)
+            viewer = a
+            _ = await manager.activateScopeIfNeeded()
+            viewer = b
+            _ = await manager.activateScopeIfNeeded()
+            XCTAssertEqual(manager.file.progressCursor, expected)
+            viewer = a
+            _ = await manager.activateScopeIfNeeded()
+            await saves(of: manager)
+            reads.setFull(true)
+        }
     }
 
     /// The transfer finishes for a profile that isn't open, whose file can't

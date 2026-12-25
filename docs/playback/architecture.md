@@ -667,10 +667,12 @@ A completed download the server still lists as pending is reported again on the 
 Each profile's download list, series monitoring and unsent offline progress are in its `store.json`.
 While that file is being read after a switch, nothing is saved for the profile, and work left over from the profile before it stops.
 Only a missing file counts as an empty list.
-When the file is there but can't be read, or is damaged, Vivid never saves over it or deletes it: that profile's downloads stay unloaded, the Downloads page shows Couldn't Check Downloads with Try Again, and Vivid reads the file again each time it checks downloads, as on returning to the app.
+When the file is there but can't be read, or is damaged so that it can't be decoded as a whole, Vivid never saves over it or deletes it: that profile's downloads stay unloaded, the Downloads page shows Couldn't Check Downloads with Try Again, and Vivid reads the file again each time it checks downloads, as on returning to the app.
+A single download record that can't be decoded is different: it's left out, the rest of the list loads, and the next save drops that record from the file.
 Changes meant for the file meanwhile, such as a finished transfer or a monitoring change, wait in memory until it can be read.
 If Vivid closes first, a transfer that finished is downloaded again.
-A file that is damaged for good keeps that profile's downloads unavailable, as there is no recovery option yet.
+A change made to a profile that isn't open, such as a monitoring change or watch progress, also stays in memory until it's written, so a full device doesn't lose it while Vivid is running.
+A file damaged that badly for good keeps that profile's downloads unavailable, as there is no recovery option yet.
 A download still open when the profile changes saves its last position to the profile it was opened in.
 
 The scan behind the Downloads page's storage total also checks that each finished download's video is still on the device.

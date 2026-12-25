@@ -97,9 +97,9 @@ final class DownloadManager {
     @ObservationIgnored private var scopeActivation = DownloadEngine.ScopeActivation()
     @ObservationIgnored private var holdingEvents = true
     @ObservationIgnored private var heldEvents: [DownloadEngine.TransferEvent] = []
-    /// Changes asked for while their scope's file couldn't be read, made
-    /// once it can be.
-    @ObservationIgnored private var heldChanges: [DownloadScope: [@Sendable (inout DownloadStoreFile) -> Void]] = [:]
+    /// Changes to scopes that weren't loaded, in the order asked. Each stays
+    /// until a file with it is written, so a failed read or write loses none.
+    @ObservationIgnored private var heldChanges: [DownloadScope: [DownloadEngine.HeldChange]] = [:]
     @ObservationIgnored private var completionHandler: (() -> Void)?
     @ObservationIgnored private var scopeLoad: DownloadEngine.ScopeLoad?
     @ObservationIgnored private var storageScans = DownloadEngine.StorageScans()
@@ -186,10 +186,11 @@ final class DownloadManager {
         hasUnsavedProgress = false
         lastSaveAt = Date()
         let state = file
+        let held = heldChanges[scope] ?? []
         let previous = saveChain
         saveChain = Task { @MainActor in
             await previous?.value
-            await store.save(state, to: scope)
+            if await store.save(state, to: scope) { heldChangesWritten(held, to: scope) }
         }
     }
 
@@ -214,29 +215,31 @@ final class DownloadManager {
         let previous = saveChain
         saveChain = Task { @MainActor in
             await previous?.value
-            heldChanges[scope, default: []].append(change)
+            heldChanges[scope, default: []].append(DownloadEngine.HeldChange(make: change))
             guard var state = await store.loadForActivation(scope) else { return }
-            makeHeldChanges(to: &state, of: scope)
-            await store.save(state, to: scope)
+            let held = heldChanges[scope] ?? []
+            for change in held { change.make(&state) }
+            if await store.save(state, to: scope) { heldChangesWritten(held, to: scope) }
         }
     }
 
-    /// True when any change was waiting for the scope's file.
-    @discardableResult
-    private func makeHeldChanges(to state: inout DownloadStoreFile, of scope: DownloadScope) -> Bool {
-        guard let changes = heldChanges.removeValue(forKey: scope) else { return false }
-        for change in changes { change(&state) }
-        return true
+    /// The scope's file has these changes now, so they mustn't be made again.
+    private func heldChangesWritten(_ written: [DownloadEngine.HeldChange], to scope: DownloadScope) {
+        guard !written.isEmpty else { return }
+        let ids = Set(written.map(\.id))
+        heldChanges[scope]?.removeAll { ids.contains($0.id) }
     }
 
     /// The same ordered write, throwing its failure. Used by the Silo
     /// progress snapshot, which may write a staged copy of the state.
     func checkedSave(_ state: DownloadStoreFile) async throws {
         guard let scope = loadedScope else { throw HTTPError.requestIdentityChanged }
+        let held = heldChanges[scope] ?? []
         let previous = saveChain
         let write = Task { @MainActor () async throws -> Void in
             await previous?.value
             try await store.write(state, to: scope)
+            heldChangesWritten(held, to: scope)
         }
         saveChain = Task { @MainActor in _ = try? await write.value }
         try await write.value
@@ -301,9 +304,11 @@ final class DownloadManager {
                     return false
                 }
                 scopeLoad = nil
-                let changed = makeHeldChanges(to: &state, of: target)
+                // Made once per load, as only a load reads a file without them.
+                let held = heldChanges[target] ?? []
+                for change in held { change.make(&state) }
                 file = state
-                if changed { persist() }
+                if !held.isEmpty { persist() }
                 installedHere = true
                 break
             }
@@ -697,6 +702,12 @@ extension DownloadEngine {
                 return await store.loadForActivation(scope)
             }
         }
+    }
+
+    /// A change waiting to reach its scope's file.
+    struct HeldChange: Sendable {
+        let id = UUID()
+        let make: @Sendable (inout DownloadStoreFile) -> Void
     }
 
     struct RateSample {
