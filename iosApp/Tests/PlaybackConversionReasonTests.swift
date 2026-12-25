@@ -13,13 +13,14 @@ final class PlaybackConversionReasonTests: XCTestCase {
     // MARK: - Silo
 
     /// A plan for a 4K, 60 Mbps source, sent at `height` lines.
-    private func plan(_ decision: String, delivery: String = Delivery.transcodeHLS, height: Int = 2_160) throws -> PlaybackV3Plan {
+    private func plan(_ decision: String, delivery: String = Delivery.transcodeHLS, height: Int = 2_160,
+                      bitrate: Int? = 60_000) throws -> PlaybackV3Plan {
         let base = PlaybackEndFixtures.plan(sessionId: "fixture", durationSeconds: 3_600, delivery: delivery)
         var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(base)) as? [String: Any])
         json["decisionReason"] = decision
         var source = try XCTUnwrap(json["source"] as? [String: Any])
         source["height"] = 2_160
-        source["bitrateKbps"] = 60_000
+        source["bitrateKbps"] = bitrate
         json["source"] = source
         var recipe = try XCTUnwrap(json["effectiveRecipe"] as? [String: Any])
         recipe["height"] = height
@@ -57,6 +58,15 @@ final class PlaybackConversionReasonTests: XCTestCase {
         XCTAssertEqual(try silo("quality_fixed_rung", quality: "2160p", cap: .inEffect(nil)), .videoFormat)
         XCTAssertEqual(try silo("quality_fixed_rung", height: 2_159, quality: "2160p", cap: .inEffect(80_000)), .videoFormat)
         XCTAssertNil(try silo("quality_fixed_rung", quality: "2160p", cap: .savedSetting))
+    }
+
+    func testSiloFiguresThatSayNothingGiveNoReason() throws {
+        XCTAssertNil(try silo("quality_fixed_rung", height: 0, quality: "2160p"))
+        XCTAssertEqual(try silo("quality_fixed_rung", height: .max, quality: "2160p"), .videoFormat)
+        for bitrate in [nil, 0] as [Int?] {
+            let plan = try plan("quality_fixed_rung", bitrate: bitrate)
+            XCTAssertNil(PlaybackConversionReason.silo(plan: plan, qualityID: "2160p", bandwidthCap: .inEffect(20_000)))
+        }
     }
 
     func testASiloBitrateLimitNamesItsOwnerOnlyWhenKnown() throws {

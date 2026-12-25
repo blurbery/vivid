@@ -55,11 +55,14 @@ enum PlaybackConversionReason: Equatable, Sendable {
         case "quality_fixed_rung":
             // Also sent when the file already fits the chosen quality and is
             // encoded for its format.
-            guard encodesVideo, let height = plan.source.height, let sent = plan.effectiveRecipe.height else { return nil }
+            guard encodesVideo, let height = plan.source.height, height > 0,
+                  let sent = plan.effectiveRecipe.height, sent > 0 else { return nil }
             // An odd height is encoded one line shorter.
-            if sent + 1 < height { return .selectedQuality }
+            if sent < height - 1 { return .selectedQuality }
             guard case .inEffect(let cap) = bandwidthCap else { return nil }
-            return cap.map { (plan.source.bitrateKbps ?? .max) > $0 } == true ? .selectedQuality : .videoFormat
+            guard let cap else { return .videoFormat }
+            guard let bitrate = plan.source.bitrateKbps, bitrate > 0 else { return nil }
+            return bitrate > cap ? .selectedQuality : .videoFormat
         case "quality_bandwidth_cap":
             switch bandwidthCap {
             // Vivid asked for no cap, so this one is the server's.
