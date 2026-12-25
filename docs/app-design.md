@@ -186,6 +186,7 @@ Movie and series details retain their original artwork-colour and glass surfaces
 Browsing cards use Home’s title size with left-aligned titles and years directly underneath the rendered title, without reserving an empty second title line at the default text size (see [Text size](#text-size)).
 The shared Captions setting offers Title & Year (the default), Title Only and Artwork Only across Home, Search, Library and library pages; episode cards retain episode information instead of a year, including with Title Only.
 Artwork Only hides it, except that Continue Watching stills, and Next Up stills on Emby and Jellyfin, always keep their series title and episode line.
+More Like This, a movie's collection row, Available to request, My Requests and the Collections and Playlists tabs follow the same setting.
 The Downloads page uses glass storage and transfer cards, live byte and speed progress, and locally fetched movie or main-series posters.
 A downloaded film with more than one edition names its edition after the year, for example "2003 · Extended", in the list, while it downloads and on its own page; a film with one edition shows only the year.
 The name is saved when the download is asked for, so downloads from before this, or started on another device, don't show one.

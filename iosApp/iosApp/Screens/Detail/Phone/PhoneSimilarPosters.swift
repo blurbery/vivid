@@ -131,16 +131,18 @@ struct MobileCollectionSection: View {
     }
 }
 
-/// A rail of poster cards sized by the card style setting.
+/// A rail of poster cards sized by the card style setting, with Home's
+/// caption choice.
 struct MobilePosterRail: View {
     let items: [SimilarPosterItem]
     let onSelect: (SimilarPosterItem) -> Void
 
     @State private var preferences = UICustomizationPreferences.shared
+    @State private var homeCards = TVHomeCardPreferences.shared
 
     var body: some View {
-        let presentation = preferences.cardPresentation
-        let width = VividTheme.posterCardWidth * presentation.posterSize.scale
+        let caption = homeCards.presentation.caption
+        let width = VividTheme.posterCardWidth * preferences.cardPresentation.posterSize.scale
         let height = width * VividTheme.posterCardHeight / VividTheme.posterCardWidth
         ScrollView(.horizontal, showsIndicators: false) {
             LazyHStack(alignment: HorizontalMediaRailLayout.cardAlignment, spacing: 12) {
@@ -148,7 +150,7 @@ struct MobilePosterRail: View {
                     Button {
                         onSelect(item)
                     } label: {
-                        card(item, width: width, height: height, caption: presentation.caption)
+                        card(item, width: width, height: height, caption: caption)
                     }
                     .buttonStyle(.plain)
                     .accessibilityElement(children: .ignore)

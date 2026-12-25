@@ -474,7 +474,7 @@ private struct ForYouCollectionCard: View {
             .frame(width: width, height: height)
             .clipShape(RoundedRectangle(cornerRadius: VividTheme.smallCornerRadius))
 
-            if UICustomizationPreferences.shared.cardPresentation.caption.showsTitle {
+            if TVHomeCardPreferences.shared.presentation.caption.showsTitle {
                 Text(collection.name)
                     .homePosterTitleStyle()
             }

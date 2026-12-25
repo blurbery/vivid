@@ -85,8 +85,12 @@ struct RequestResultCard: View {
     private let ribbonInset: CGFloat = 6
     #endif
 
+    /// Size from the profile; the caption follows Home's choice, as on a
+    /// library card.
     private var presentation: CardPresentationPreference {
-        UICustomizationPreferences.shared.cardPresentation
+        var value = UICustomizationPreferences.shared.cardPresentation
+        value.caption = TVHomeCardPreferences.shared.presentation.caption
+        return value
     }
 
     private var cardWidth: CGFloat {
@@ -128,7 +132,9 @@ struct RequestResultCard: View {
             .buttonStyle(.card)
             .accessibilityLabel(accessibilityText)
             .modifier(RequestCancelMenu(isOffered: offersCancel, action: onCancel))
-            caption
+            if presentation.caption.showsTitle {
+                caption
+            }
         }
         .frame(width: cardWidth, alignment: .leading)
         #else
