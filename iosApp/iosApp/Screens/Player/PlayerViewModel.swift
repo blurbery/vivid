@@ -665,7 +665,7 @@ class PlayerViewModel {
     /// by the next fresh load.
     @ObservationIgnored var sleepTimerHoldsPendingLoad = false
     /// A timed sleep timer ran out and nothing has been asked for since, so
-    /// Apple TV may sleep (`allowsDeviceSleep`). Playing, a seek, a start the
+    /// Apple TV may sleep (`allowsDeviceSleep`). Play, a seek, a start the
     /// viewer asked for or another item clears it; a recovery that reopens
     /// the paused item doesn't.
     var sleepTimerStoppedPlayback = false
@@ -1113,6 +1113,9 @@ class PlayerViewModel {
         }
         vividPlaybackController.onControllerEvent = { [weak self] event in
             self?.handleVividControllerEvent(event)
+        }
+        vividPlaybackController.onPlayRequested = { [weak self] in
+            self?.sleepTimerStoppedPlayback = false
         }
         #if os(iOS)
         vividPlaybackController.onPictureInPictureSkip = { [weak self] epoch, seconds in

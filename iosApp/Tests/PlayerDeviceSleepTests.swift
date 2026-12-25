@@ -44,7 +44,9 @@ final class PlayerDeviceSleepTests: XCTestCase {
         model.handleVividEvent(.init(epoch: epoch, event: .state(.paused)))
         XCTAssertTrue(model.allowsDeviceSleep)
 
-        model.vividPlaybackController.play()
+        // From the press, as playback can take a while to come back.
+        model.togglePlayPause()
+        XCTAssertFalse(model.allowsDeviceSleep)
         model.handleVividEvent(.init(epoch: epoch, event: .state(.playing)))
         XCTAssertFalse(model.allowsDeviceSleep)
 
@@ -53,19 +55,54 @@ final class PlayerDeviceSleepTests: XCTestCase {
         XCTAssertFalse(model.allowsDeviceSleep)
     }
 
+    func testTheRemotesPlayCommandKeepsTheScreenAwakeFromThePress() throws {
+        let (model, epoch) = try player()
+        stopWithTimer(model, epoch)
+        model.handleNowPlayingPlay()
+        XCTAssertFalse(model.allowsDeviceSleep)
+    }
+
     func testASeekAfterTheTimerKeepsTheScreenAwake() throws {
         let (model, epoch) = try player()
         stopWithTimer(model, epoch)
         model.seekTo(seconds: 600)
         XCTAssertFalse(model.allowsDeviceSleep)
+
+        // Sent again once a replan is done, it is still the viewer's.
+        model.pendingProtocolV3SeekReanchorPosition = 600
+        model.drainQueuedProtocolV3Work(seekSource: "queuedReanchor")
+        XCTAssertFalse(model.allowsDeviceSleep)
     }
 
-    func testOnlyAStartSomebodyAskedForEndsTheTimersStop() throws {
+    func testASeekQueuedBeforeTheTimerStillLandsAndAllowsSleep() throws {
+        let (model, epoch) = try player()
+        model.pendingProtocolV3SeekReanchorPosition = 600
+        stopWithTimer(model, epoch)
+        model.drainQueuedProtocolV3Work(seekSource: "queuedReanchor")
+        XCTAssertEqual(model.currentTime, 600)
+        XCTAssertTrue(model.allowsDeviceSleep)
+    }
+
+    /// A recovery that reopens the paused title looks up its next episode
+    /// again, which can't play.
+    func testALookupAfterTheTimerAllowsSleep() throws {
+        let (model, epoch) = try player()
+        stopWithTimer(model, epoch)
+        model.nextUpAutoplayCancelled = false
+        model.isLoadingNextUpEpisode = true
+        XCTAssertTrue(model.allowsDeviceSleep)
+    }
+
+    func testOnlyAStartSomebodyAskedForEndsTheTimersStop() async throws {
         let (model, epoch) = try player()
         stopWithTimer(model, epoch)
 
         // Renewing a lost session reopens the paused title by itself.
+        // `PlayerLoadHoldTests` covers one that opens; this one fails.
         load(PlayerPolishFixture.contentId, in: model, origin: .recovery, startOrigin: .automatic)
+        XCTAssertTrue(model.allowsDeviceSleep)
+        await model.freshLoadTask?.value
+        XCTAssertNotNil(model.error)
         XCTAssertTrue(model.allowsDeviceSleep)
 
         load(PlayerPolishFixture.contentId, in: model, origin: .userInitiated,

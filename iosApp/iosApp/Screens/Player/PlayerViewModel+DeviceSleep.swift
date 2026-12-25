@@ -7,12 +7,13 @@ extension PlayerViewModel {
     /// The player keeps the screen awake, through an ordinary pause too,
     /// until nobody is expected back: the sleep timer has stopped playback,
     /// or playback has ended (`nextUpScreenVideoEnded` also covers a next
-    /// episode that failed to start). Anything playing, a Next Up count, or a
-    /// next episode still being looked up that could start one, keeps it
-    /// awake.
+    /// episode that failed to start from Next Up). Anything playing or a Next
+    /// Up count keeps it awake. So does a lookup at the end that could start
+    /// a count, but not one after the timer's stop.
     var allowsDeviceSleep: Bool {
-        guard !isPlaying, nextUpCountdownTask == nil,
-              !isLoadingNextUpEpisode || nextUpAutoplayCancelled else { return false }
-        return sleepTimerStoppedPlayback || hasReachedEndOfFile || nextUpScreenVideoEnded
+        guard !isPlaying, nextUpCountdownTask == nil else { return false }
+        if sleepTimerStoppedPlayback { return true }
+        guard !isLoadingNextUpEpisode || nextUpAutoplayCancelled else { return false }
+        return hasReachedEndOfFile || nextUpScreenVideoEnded
     }
 }
