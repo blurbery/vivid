@@ -240,9 +240,12 @@ struct TVPluginSyncRows<Progress: View>: View {
 
     var body: some View {
         if let sync {
-            Button(action: sync) { TVSettingsRowLabel(title: "Sync now") }
+            Button { if !syncing { sync() } } label: { TVSettingsRowLabel(title: "Sync now") }
                 .buttonStyle(TVSettingsPaneRowStyle())
-                .tvSettingsEnabled(!syncing)
+                // Dimmed but not disabled while syncing: a disabled control
+                // can't hold focus on tvOS, so focus would jump to Disconnect,
+                // which the next press would choose.
+                .opacity(syncing ? 0.45 : 1)
         }
         VStack(alignment: .leading, spacing: 12) {
             if syncing { progress }

@@ -317,6 +317,8 @@ final class PlayerTestRecorder {
     /// A local session in place of the server's fresh start or replan and commit.
     var resetPlayback: PreparedPlayback?
     var resetReplanError: HTTPError?
+    /// Silo's answer to any other replan, once the test is ready to give it.
+    var replanAnswer: (@MainActor () async throws -> PreparedPlayback)?
     var syncRenewalProgress: (@MainActor () async -> Void)?
     var promoteResetCandidate = false
     var beforeRecoveryReadinessCheck: (@MainActor () async -> Void)?

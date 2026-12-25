@@ -39,6 +39,9 @@ extension PlayerViewModel {
                 updateQualityFallback(buffering: false)
                 isPlaying = false
                 pushNowPlayingSnapshot()
+                // Paused from the Lock Screen or Picture in Picture: Vivid is
+                // suspended long before the next ten-second report.
+                if isInBackground() { flushPlaybackProgressNow(reason: "background_pause") }
             case .idle, .ended, .error:
                 updateQualityFallback(buffering: false)
                 isPlaying = false

@@ -183,9 +183,7 @@ extension PlayerViewModel {
 
     /// VoiceOver's escape gesture on the player itself. From inside an
     /// open popover or sheet the gesture stays in that presentation and
-    /// never gets here, so this doesn't ask `touchControlsPinned`: Next Up
-    /// can leave that set after removing the popover, which would block
-    /// Escape.
+    /// never gets here, so this doesn't ask `touchControlsPinned`.
     /// Returns whether it closed the player.
     @discardableResult
     func voiceOverEscaped(close: () -> Void) -> Bool {

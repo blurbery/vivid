@@ -240,6 +240,31 @@ final class HomeFeedBehaviourTests: XCTestCase {
         XCTAssertEqual(emby.arrangedSections([c, a, b]).map(\.id), ["c", "a", "b"])
     }
 
+    /// Silo leaves a row out while it's empty, so the editors arrange Home
+    /// without it.
+    @MainActor
+    func testARowTheServerLeftOutKeepsItsPlaceWhileHomeIsArranged() throws {
+        let key = layoutKey()
+        defer { SharedDefaults.shared.removeObject(forKey: key) }
+        let resume = makeRow("resume", type: "continue_watching", total: 1, items: [try makeItem("resume-item")])
+        let others = try ["a", "b", "c"].map { try oneItemRow($0) }
+        let store = makeLayoutStore(key: key)
+        store.enforceVisibleRowLimit(in: [resume] + others, provider: .silo)
+        store.enforceVisibleRowLimit(in: others, provider: .silo)
+
+        let saved = SmartHomeRow(id: "smart:films", name: "Films", libraryId: 7,
+                                 libraryName: "Films", filters: .none, mediaType: .movie)
+        XCTAssertNil(store.saveSmartRow(saved, expectedKey: key))
+        XCTAssertEqual(store.orderedSectionIds, ["resume", "a", "b", "c", saved.id])
+
+        store.setOrder(["b", "a", "c", saved.id])
+        XCTAssertEqual(store.orderedSectionIds, ["resume", "b", "a", "c", saved.id])
+
+        let reopened = makeLayoutStore(key: key)
+        reopened.enforceVisibleRowLimit(in: [resume] + others, provider: .silo)
+        XCTAssertEqual(reopened.editorSections([resume] + others).map(\.id), ["resume", "b", "a", "c", saved.id])
+    }
+
     @MainActor
     func testUnchangedLayoutWritesIdenticalBytesAndKeepsOutsideChanges() throws {
         let key = layoutKey()

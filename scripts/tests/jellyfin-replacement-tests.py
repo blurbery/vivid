@@ -113,7 +113,7 @@ struct SavedQuality: Equatable, Sendable {
     var bitrateKbps: Int?
 }
 enum PlaybackFallbackMode: String { case auto; static func matching(_ s: String?) -> Self? { nil } }
-enum ApplePlaybackQuality { static func protocolV3QualityId(_ s: String?) -> String { "auto" } }
+enum ApplePlaybackQuality { static let originalId = "original"; static func protocolV3QualityId(_ s: String?) -> String { "auto" } }
 enum CarriedBandwidthCap: Equatable { case savedSetting; case inEffect(Int?) }
 enum AppleQualityAxes { static func resolvedBitrateCap(qualityOverride: String?, carriedCap: CarriedBandwidthCap?, fallbackBitrateKbps: Int?) -> Int? { nil } }
 enum VividInitialAudioPreference {
@@ -235,7 +235,7 @@ actor Bridge {
     func stopStaleSession(_ id: String) {}
     func emitProtocolV3Event(active: String, sessionId: String, event: String, classification: String?, fallbackReason: String?, diagnostics: [String: String]) async {}
     static func isPlaybackSessionMissing(_ error: Error) -> Bool { false }
-    func writeSiloProgress(sessionId: String, position: Double, isPaused: Bool) async -> PlaybackProgressReportResult { .transientFailure }
+    func writeSiloProgress(sessionId: String, position: Double, isPaused: Bool, eligible: Bool = true) async -> PlaybackProgressReportResult { .transientFailure }
     func writeCompletion(after result: PlaybackProgressReportResult, contentId: String?, playback: EmbyPlayback?, completions: ProgressCompletions? = nil) async -> PlaybackProgressReportResult { result }
     func writeJellyfinCompletion(after result: PlaybackProgressReportResult, contentId: String?, playback: JellyfinPlayback?, completions: ProgressCompletions? = nil) async -> PlaybackProgressReportResult {
         if let contentId, let playback {

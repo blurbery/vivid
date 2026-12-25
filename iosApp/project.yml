@@ -255,6 +255,8 @@ targets:
       # Loads and a Prism group during a hold. The cases for the iPhone and
       # iPad router, pages and queue sheet are compiled out on Apple TV.
       - path: Tests/PlayerLoadHoldTests.swift
+      # Where a link lands, and that it waits behind Who's watching.
+      - path: Tests/LinksOpenRightTests.swift
       - path: Tests/PrismHoldTests.swift
       - path: Tests/VividSubtitleCueCursorTests.swift
       - path: Tests/SubtitleParsingOffMainTests.swift
@@ -269,6 +271,7 @@ targets:
       - path: Tests/OfflineMissingEpisodeTests.swift
       - path: Tests/DeviceMonitoringTests.swift
       - path: Tests/DownloadStateRecoveryTests.swift
+      - path: Tests/DownloadTransferRecoveryTests.swift
       - path: Tests/DownloadMissingFileTests.swift
       # Telling Silo, Emby and Jellyfin apart from a server's public reply.
       - path: Tests/ServerTypeDetectionTests.swift
@@ -406,6 +409,8 @@ targets:
         buildPhase: resources
       # Audio through reloads, next episodes and Emby and Jellyfin reports.
       - path: Tests/PlayerAudioContinuityTests.swift
+      # An Emby or Jellyfin title closed during early credits.
+      - path: Tests/CreditsCompletionTests.swift
       # And through a quality change that opens another file of the title.
       - path: Tests/QualityChangeTrackTests.swift
       # Shared loading and launch models, with stand-in servers and storage:

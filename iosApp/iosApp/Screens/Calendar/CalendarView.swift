@@ -19,6 +19,8 @@ struct CalendarView: View {
     @State private var tmdb = TVTMDbStore.shared
     @State private var filters = CalendarTrendingFilterStore.shared
     @State private var page: Page = .upcoming
+    /// The day the lists were loaded for.
+    @State private var today = CalendarDay()
     @State private var refreshState = PageRefreshState.idle
     @State private var trendingFilter: TrendingFilter = .all
     @State private var selectedTitle: TrendingTitle?
@@ -110,7 +112,7 @@ struct CalendarView: View {
     }
 
     private var loadKey: String {
-        "\(tmdb.contextKey):\(page.rawValue):\(page == .trending ? filters.filter.key : "")"
+        "\(tmdb.contextKey):\(page.rawValue):\(page == .trending ? filters.filter.key : ""):\(today.key)"
     }
 
     private var showsLoadingDots: Bool {
@@ -194,6 +196,7 @@ struct CalendarView: View {
         .background(VividAppBackdrop())
         .toolbar(.hidden, for: .navigationBar)
         .onChange(of: loadKey) { refreshState = .idle }
+        .tracksCalendarDay($today)
         .task(id: loadKey) {
             switch page {
             case .upcoming: await store.loadUpcoming()

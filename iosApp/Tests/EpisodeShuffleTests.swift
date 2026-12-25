@@ -275,6 +275,29 @@ final class EpisodeShuffleTests: XCTestCase {
     }
 
     @MainActor
+    func testFinishingALaterEpisodeLeavesPlayOnTheUnwatchedOne() throws {
+        let seasons = try (1...2).map { number in
+            try JSONDecoder().decode(Season.self, from: Data(
+                #"{"contentId":"s\#(number)","seasonNumber":\#(number),"episodeCount":2}"#.utf8))
+        }
+        var watched = episode("shuffled", season: 2, number: 1, files: [file])
+        watched.userData = LeafItemUserData(played: true)
+        func outcome(_ completed: Set<String>, target: EpisodeListItem) -> TVDetailPlaybackRules.CompletionOutcome? {
+            TVDetailPlaybackRules.completionOutcome(
+                completed: completed, activeEpisodeId: "target", seasons: seasons,
+                pages: [1: [target, episode("after", season: 1, number: 2, files: [file])], 2: [watched]]
+            )
+        }
+        var target = episode("target", season: 1, number: 1, files: [file])
+        let shuffled = outcome(["shuffled"], target: target)
+        XCTAssertNil(shuffled?.activeEpisodeId)
+        XCTAssertNotEqual(shuffled?.staysPending, true)
+
+        target.userData = LeafItemUserData(played: true)
+        XCTAssertEqual(outcome(["target", "shuffled"], target: target)?.activeEpisodeId, "after")
+    }
+
+    @MainActor
     func testTVResumeWindowIgnoresShortAndNearlyFinishedPositions() {
         XCTAssertNil(TVDetailPlaybackRules.resumePosition(30, duration: 100))
         XCTAssertEqual(TVDetailPlaybackRules.resumePosition(31, duration: 100), 31)

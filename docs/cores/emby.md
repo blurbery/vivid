@@ -157,6 +157,9 @@ Vivid treats an episode that Emby marks as missing, virtual or offline as having
 Next Up names it when it passes over it; see [Playback](../playback/README.md).
 
 Home, See All, library browsing and search request card metadata and user data without cast, chapters, taglines, media sources, streams, child counts or the primary image aspect ratio.
+Emby leaves ratings, the content rating and the release or air date out of a list unless `Fields` names them ([since 4.2](https://emby.media/community/index.php?/topic/74601-42-new-optional-fields/)), and the last played date too (since 4.8.1, as `UserDataLastPlayedDate`).
+Card lists ask for `OfficialRating`, `CommunityRating`, `CriticRating` and `PremiereDate`, season and episode lists ask for `PremiereDate`, and only Home, the Calendar's watch history and the downloads' progress ask for the last played date.
+Emby's post names list requests in general, and the season and episode lists haven't been checked on their own against a live server.
 Season and detail requests keep their counts, and playback keeps the full file details.
 A series' season list leaves out cast, chapters and file details, and a season's episode list leaves out cast and chapters, because their rows never show them.
 Apple TV reads favourites from episode lists when available and rechecks the shown episodes on return.
@@ -202,6 +205,8 @@ Legacy library-navigation tiles, audio and live-TV sections are not mapped into 
 Emby media lists explicitly request `ProductionYear` for Home, Search, library pages, Watchlist and Favourites.
 Poster cards display the returned year when **Title & Year** is selected, and series cards in poster grids show a span built from `Status` and `EndDate` instead ("2021 - Present", "2005 - 2017"); **Title Only** and **Artwork Only** retain their existing behaviour.
 The year arrives in the existing list response, without additional per-poster metadata requests.
+Favourites lists movies, series, seasons and episodes, because the heart is offered on all four; the types stay named so favourite people and collections don't appear there.
+A favourite episode shows its series' poster and title with the "S1 E2 · Title" line, as in a playlist.
 Items without a server-provided year have no year caption.
 
 ## Playback and settings
@@ -229,11 +234,14 @@ Without Emby's stills, iPhone and iPad read scrub previews from the stream where
 The route, its required `Width` parameter, its item-only addressing and its sign-in requirement were checked against the API description an Emby 4.10 server publishes.
 The test server had no generated preview files, so the BIF layout Vivid reads (taken from the published format description), the available widths, `Range` support on this route and the `mediasource_{item id}` naming have not been verified against a live server; they are covered by tests on files made in the tests only.
 Its device profile comes from the shared [decode capabilities](../../iosApp/iosApp/Shared/AppleDecodeCapabilities.swift) and is named `Vivid` in the request, the same as Jellyfin's. On Apple TV 4K, iPhone and iPad it offers direct play of H.264, HEVC, AV1, MPEG-2 and VP9 with no device resolution limit, and Lucid Engine chooses hardware or software decoding when the file loads.
+It also offers MP2 audio, and MPEG-4 Part 2 video (XviD and DivX as `mpeg4`, DivX 3 as `msmpeg4v3`) up to 1080p, 30 fps, 8-bit and 20 Mbps, which Lucid decodes in software where the device has no hardware decoder for it.
+VC-1 isn't offered: its decoder runs on one thread, and a Blu-ray remux hasn't been shown to play in real time on the oldest supported devices, so Emby converts it.
+The MPEG-4 and MP2 formats are covered by request tests and haven't been tried with real files on a live Emby server.
 Every Emby item loads with video on, even when the server's details leave out the video codec, so a missing codec never costs the picture, Picture in Picture or Emby's own seek-bar previews.
 Vivid asks VideoToolbox once whether the device decodes AV1 in hardware (`VTIsHardwareDecodeSupported`).
 Without it, as on chips older than the A17 Pro and M3, the profile adds the AV1 software limits Apple TV HD uses: Main profile, up to 10-bit, 1080p, 30 fps and 3 Mbps.
 AV1 outside those limits, such as 4K, 1080p60 or a bitrate over 3 Mbps, is left for Emby to transcode instead of being decoded on the CPU, to HEVC or H.264 depending on the server and what Vivid asks for, and HDR AV1 may arrive as SDR; if the account can't transcode, it won't play.
-The profile keeps no device resolution limit for the other codecs, and a device with AV1 hardware still direct plays AV1 at any size.
+Apart from MPEG-4 Part 2, the profile keeps no device resolution limit for the other codecs, and a device with AV1 hardware still direct plays AV1 at any size.
 VP9 isn't probed: its VideoToolbox decoder is a supplemental one that reports no hardware unless the app registers it, and Vivid doesn't, so VP9 keeps direct playing as before.
 These limits are covered by request tests only; which devices report AV1 hardware hasn't been checked on hardware or against a live Emby server.
 On Apple TV HD and the simulators the request has an overall 1920×1080 ceiling and only offers the codecs VideoToolbox decodes in hardware (H.264 on Apple TV HD's A8, which has no hardware HEVC decoder) plus three software decoders, each kept within the limits Vivid's test files cover: AV1 (Main profile, up to 10-bit) and VP9 (Profile 0, 8-bit) up to 1080p at 30 fps and 3 Mbps, and MPEG-2 (Main profile, 8-bit) up to 720×480 at 31 fps and 7 Mbps.
@@ -261,6 +269,7 @@ It releases a transcode even if the stop report fails.
 A request test covers direct play and transcoding, but the resulting resume point hasn't been verified on a live Emby server.
 Vivid adds no viewing threshold of its own to progress: Emby's own per-library resume settings decide which positions it keeps as resume points (Emby's server is closed source, so Vivid hasn't checked their exact behaviour).
 Vivid's separate completion policy still marks a title played at 90%, at a credits marker or on a natural end.
+Emby can keep a position reported during credits that start before 90% as a resume point, so when a finished title is closed Vivid sends the played action again if it has one, which clears it.
 Transcoded-session cleanup uses Emby's active-encoding endpoint.
 The player's Stream badge on Apple TV reads each video stream's `ExtendedVideoType` and `ExtendedVideoSubtype` (for example `DoviProfile81`) to show the Dolby Vision profile (DV P8.1), HDR10+, HDR10 or HLG, and falls back to `VideoRange` on servers that don't send them.
 Detail pages, version pickers and Continue Watching in the Apple TV Home focus info show the same label.
@@ -284,6 +293,9 @@ These are Vivid preferences, not a claim that Emby synchronises them between its
 The shared player exposes embedded subtitles, text subtitle files Emby keeps beside the media (SRT, VTT, ASS and SSA) and device-local caption preferences.
 Those files are fetched with the account's request headers, and redirects are refused so credentials never follow them elsewhere.
 When Emby transcodes, its text subtitle streams are offered the same way.
+MP4 text subtitles (`mov_text`) have no file format of their own, so Vivid asks for them as SRT, for a transcode and for a smaller download.
+Emby's open-source 3.0 server converts them that way; current versions haven't been checked.
+A transcode carries one audio track, so the Audio menu lists the file's tracks, and choosing another reloads playback at the same point with that track.
 Each row is named by Emby's `DisplayTitle`, and also carries the stream's own `Title`, which only tells Vivid's automatic pick whether a track holds just signs and songs; a smaller download saves both.
 PGS, VobSub and DVB tracks can't travel beside a transcode, so on a transcode they're listed after the others and Emby draws the chosen one into the video: choosing one, or Auto choosing one, reloads playback at the same point with Emby burning it in, and choosing anything else reloads without it.
 Vivid only plays that burn-in once Emby's transcode URL confirms it (`SubtitleMethod=Encode` for that stream).
@@ -292,7 +304,7 @@ If the burn-in request fails (a dropped connection, a timeout or an HTTP error),
 Subtitle style and delay don't change a burned-in track.
 Direct play is unchanged, as Lucid Engine draws these tracks itself.
 The burn-in request and its fallback are covered by request tests; the URL fields were read from a live Emby 4.10 server's logs, but playback with a burned-in track hasn't been checked on a device.
-The detail-page subtitle menus list the same files beside the embedded tracks, and a choice made there is applied when playback starts.
+The detail-page subtitle menus list the same files beside the embedded tracks, and a choice made there is applied when playback starts, on a transcode too.
 Connecting OpenSubtitles in Plugins also enables manual subtitle search and temporary SRT downloads on iOS and tvOS.
 Arbitrary file imports and subtitle translation are not offered.
 The five shared [quality choices](../playback/README.md#quality-controls) feed native PlaybackInfo negotiation: Vivid’s kbps ceiling converts to Emby’s bps, and each mode keeps its resolution ceiling.
@@ -344,6 +356,11 @@ That rests on Emby's last open-source server: how current Emby handles a stop wi
 The report carries no `PlaySessionId`, so it can't end a transcode, and no `MediaSourceId`, so it updates the downloaded item itself.
 Emby's own apps have reported offline plays through its sync service (`/Sync/OfflineActions`), which in Emby's last open-source server ran the same resume calculation and kept the original play time; Vivid doesn't use it because it belongs to Emby's Downloads and Sync feature and couldn't be confirmed to work without Emby Premiere.
 Offline completion still follows with the separate watched write; if that fails, retries repeat only the watched write, not a stop Emby has acknowledged once Vivid has saved that acknowledgement.
+A stop carries no time of its own, so before sending any Vivid reads the queued titles' state and compares Emby's last played date with when each was watched offline.
+When Emby's is more than a minute later and its place is further on, or the title is watched there, the old stop isn't sent.
+An offline finish still sends its watched mark if Emby doesn't have the title watched; the mark clears the position, so a newer place Emby had is sent again after it.
+Without a date the stop goes as before, and so does one whose state the server refuses or answers unreadably.
+If the server can't be reached or has failed, the queue waits for the next sync.
 A stop whose answer never arrived, or whose acknowledgement wasn't saved before the app closed, stays queued and can be sent again.
 A stop Emby refuses outright (a 4xx other than 401, 408 or 429, or a 401 while the sign-in still works) is reported back as an error, so it doesn't hold up the rest of the queue and leaves it after the usual retries, unless the item was watched to the end.
 Offline progress still waiting to be sent keeps its local state, and marking an item unwatched on the server clears it on the device.
@@ -385,6 +402,7 @@ The combined row is titled Continue Watching and replaces the separate Next Up r
 This Vivid setting is saved per server/profile, participates in the existing private iCloud preference sync, defaults to off and is available for Emby on iPhone, iPad and Apple TV, except where it's locked on because the older Emby Home already merges the rows.
 Jellyfin has a separate provider-scoped preference for the same combined-row behaviour.
 The combined row retains the Continue Watching row’s identity and position when that row exists.
+Hiding it on Home leaves out both requests, unless it's chosen for Spotlight, which loads both.
 If the optional Next Up request fails, loaded Home rows remain available; cancellation and account changes still stop the request.
 Turning it off restores Emby’s usual rows.
 It does not change server watch history or resume positions.
@@ -413,7 +431,7 @@ No separate media probe is added.
 The selected language is Settings > Playback > Audio Language, or the language of a track picked earlier in the viewing or saved on the device for the series; Emby's own default audio stream isn't used for streaming.
 Progress reports (`/Sessions/Playing`, `/Sessions/Playing/Progress` and the stop) send the stream indexes of the playing audio and of the viewer's subtitle selection: the audio track switched to, a server subtitle file's stream index, an embedded subtitle's index when the file plays directly, or -1 for none or an OpenSubtitles file.
 A skip-back replay's track isn't reported: while one is showing, the report is what it would be for the selection the replay goes back to (-1 for Off).
-On a transcode, the audio (its single track can't be matched to the file's) and an embedded subtitle keep the indexes the session started with; a server subtitle file, Off and an OpenSubtitles file are still reported as they are.
+On a transcode, the audio is the one track the session asked for, and an embedded subtitle keeps the index the session started with; a server subtitle file, Off and an OpenSubtitles file are still reported as they are.
 Whether Emby keeps these for its other clients hasn't been checked against a live server.
 
 Compatible AC-3 selection and TrueHD 7.1 source playback have been verified with Emby in development builds.

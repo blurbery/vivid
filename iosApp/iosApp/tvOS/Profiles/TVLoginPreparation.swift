@@ -185,6 +185,8 @@ final class TVLoginPreparation {
     private(set) var isSigningOut = false
     private(set) var showsWelcome = false
     private var router: AppRouter?
+    /// The saved profile being prepared, if it was saved already.
+    private var preparedAccountID: String?
     private let completionKey = "vivid.didCompleteFirstLoginPreparation"
 
     /// Longest Home waits for a first Studios & Networks load.
@@ -196,6 +198,7 @@ final class TVLoginPreparation {
         showsWelcome = !UserDefaults.standard.bool(forKey: completionKey)
         chosenProfile = nil
         isNewSignIn = newSignIn
+        preparedAccountID = TVSavedAccountStore.shared.activeID
         isPresented = true
         await prepare()
     }
@@ -427,11 +430,24 @@ final class TVLoginPreparation {
         let store = TVSavedAccountStore.shared
         // A new saved profile that was never saved has nothing to mark.
         let abandonedChoice = store.abandonProfileChoice()
+        // The profile was deleted on another device meanwhile, and the active
+        // one is now somebody else's, which mustn't be signed out for it.
+        // With nothing signed in, preparing again could only fail.
+        if !abandonedChoice, let preparedAccountID, !store.accounts.contains(where: { $0.id == preparedAccountID }) {
+            await store.endingCloudSession?.value
+            if !AuthService.shared.isLoggedIn {
+                if ServerRegistry.shared.hasActiveServer { router.resetToLogin() } else { router.resetToServerSetup() }
+            }
+            cancel()
+            return
+        }
         if let account = store.activeAccount, account.serverID == ServerRegistry.shared.activeServerId {
             // Marks the saved account as needing sign-in, so iCloud sync can't
             // restore its session on this or another device.
             await store.signOut(router: router)
-            guard store.activeID == nil else {
+            // A failed sign-out leaves this account active. After one that
+            // worked, sync can already have made another profile active.
+            guard store.activeID != account.id else {
                 fail(.unknown)
                 return
             }
@@ -461,6 +477,7 @@ final class TVLoginPreparation {
         isNewSignIn = false
         failure = nil
         failedServerName = nil
+        preparedAccountID = nil
         router = nil
     }
 }

@@ -17,17 +17,23 @@ struct EmbyAdapter {
 
     var userID: String { connection.userID! }
 
-    static let fields = "ProductionYear,Overview,Genres,Studios,People,ProviderIds,MediaSources,MediaStreams,Chapters,DateCreated,UserData,SortName,Taglines,ChildCount,RecursiveItemCount,PrimaryImageAspectRatio"
+    /// Emby's lists leave out a date, rating or last played date that isn't
+    /// named here, as they do the year. A single item sends them all.
+    static let fields = "ProductionYear,PremiereDate,Overview,Genres,Studios,People,ProviderIds,MediaSources,MediaStreams,Chapters,DateCreated,UserData,SortName,Taglines,ChildCount,RecursiveItemCount,PrimaryImageAspectRatio"
     /// A season's episode list. Its rows (`EpisodeListItem`) hold no cast,
     /// crew or chapters, so it leaves those out of `fields`.
-    static let episodeFields = "ProductionYear,Overview,Genres,Studios,ProviderIds,MediaSources,MediaStreams,DateCreated,UserData,SortName,Taglines,ChildCount,RecursiveItemCount,PrimaryImageAspectRatio"
+    static let episodeFields = "ProductionYear,PremiereDate,Overview,Genres,Studios,ProviderIds,MediaSources,MediaStreams,DateCreated,UserData,SortName,Taglines,ChildCount,RecursiveItemCount,PrimaryImageAspectRatio"
     /// A series' season list. Its rows (`Season`) hold no files either.
-    static let seasonFields = "ProductionYear,Overview,Genres,Studios,ProviderIds,DateCreated,UserData,SortName,Taglines,ChildCount,RecursiveItemCount,PrimaryImageAspectRatio"
+    static let seasonFields = "ProductionYear,PremiereDate,Overview,Genres,Studios,ProviderIds,DateCreated,UserData,SortName,Taglines,ChildCount,RecursiveItemCount,PrimaryImageAspectRatio"
     /// Grid and search pages never show cast, chapters or file details, so
     /// they skip the heaviest fields, matching Jellyfin's browse requests.
-    static let browseFields = "ProductionYear,Overview,Genres,Studios,ProviderIds,DateCreated,UserData,SortName,Status,EndDate"
-    /// Home and See All use the same card metadata as the grid.
-    static let homeFields = browseFields
+    static let browseFields = "ProductionYear,PremiereDate,OfficialRating,CommunityRating,CriticRating,Overview,Genres,Studios,ProviderIds,DateCreated,UserData,SortName,Status,EndDate"
+    /// What a list needs to send `UserData.LastPlayedDate`, from Emby 4.8.1.
+    /// Older servers ignore the name.
+    static let lastPlayedField = "UserDataLastPlayedDate"
+    /// Home and See All use the same card metadata as the grid, and when each
+    /// card was last played.
+    static let homeFields = browseFields + "," + lastPlayedField
 
     // MARK: - Values
 
@@ -56,12 +62,14 @@ struct EmbyAdapter {
     static func progress(_ raw: [String: Any]) -> [String: Any]? {
         guard let id = raw["Id"] as? String, (try? EmbyConnection.id(id)) != nil else { return nil }
         let user = raw["UserData"] as? [String: Any] ?? [:]
-        return [
+        var row: [String: Any] = [
             "mediaItemId": id,
             "positionSeconds": seconds(user["PlaybackPositionTicks"]),
             "durationSeconds": seconds(raw["RunTimeTicks"]),
             "completed": user["Played"] as? Bool ?? false,
         ]
+        row["updatedAt"] = MediaServerItem.playedAt(user["LastPlayedDate"])
+        return row
     }
 
     static func decode<T: Decodable>(_ value: Any, as type: T.Type = T.self) throws -> T {
@@ -489,7 +497,10 @@ struct EmbyAdapter {
 
     /// A page of items as a catalogue response. Without a `path` it searches
     /// the user's whole library.
-    func items(_ path: String? = nil, query: [String: String] = [:]) async throws -> [String: Any] {
+    /// `showsSeriesPosters` gives an episode its series' poster in place of
+    /// its own still, for a poster grid.
+    func items(_ path: String? = nil, query: [String: String] = [:],
+               showsSeriesPosters: Bool = false) async throws -> [String: Any] {
         var defaults = ["UserId": userID, "Fields": Self.fields, "EnableUserData": "true"]
         if path == nil { defaults["Recursive"] = "true" }
         let merged = defaults.merging(query) { _, new in new }
@@ -497,7 +508,13 @@ struct EmbyAdapter {
         guard let raw = try data.isEmpty ? [:] : JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw EmbyError.invalidResponse
         }
-        let converted = try convert(raw["Items"] as? [[String: Any]] ?? [])
+        let rows = raw["Items"] as? [[String: Any]] ?? []
+        var converted = try convert(rows)
+        if showsSeriesPosters {
+            for (index, row) in rows.enumerated() {
+                if let poster = seriesPoster(row) { converted[index]["posterUrl"] = poster }
+            }
+        }
         let total = raw["TotalRecordCount"] as? Int ?? converted.count
         let start = Int(merged["StartIndex"] ?? "0") ?? 0
         return ["items": converted, "total": total, "totalExact": true, "hasMore": start + converted.count < total]

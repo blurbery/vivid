@@ -243,6 +243,7 @@ extension PlayerViewModel {
             // item that has played resume in place and keep the latch.
             hasStartedPlayback = false
         }
+        if !hasStartedPlayback { forgetPausedPlace() }
         let pendingNaturalEndProgressTask = naturalEndProgressTask
         naturalEndProgressTask = nil
         qualityFallbackTask?.cancel()
@@ -559,7 +560,8 @@ extension PlayerViewModel {
                 Self.logger.error("Load failed: \(PlaybackFailureText.logReason(error), privacy: .public)")
                 if let burnedInLoad,
                    self.fallBackFromFailedServerBurnIn(burnedInLoad, error: error, request: request, origin: origin,
-                                                       startOrigin: self.vividPlaybackController.resolvedStart(start)) {
+                                                       startOrigin: self.vividPlaybackController.resolvedStart(start),
+                                                       preservePlayIntent: preservePlayIntent) {
                     return
                 }
                 let copy = await self.downloadedCopy(for: request, after: error)

@@ -38,6 +38,15 @@ struct TVCatalogItemIndex {
         }
         return items.firstIndex { $0.contentId == contentId }
     }
+
+    /// Where focus goes when the title it was on has left `items`: the title
+    /// now in its place, or the last one. Nil while the title is still
+    /// listed. Asked before the map is rebuilt for `items`.
+    func neighbour(of contentId: String, in items: [BrowseItem]) -> String? {
+        guard let position = positions[contentId], !items.isEmpty,
+              index(of: contentId, in: items) == nil else { return nil }
+        return items[min(position, items.count - 1)].contentId
+    }
 }
 
 /// The poster grid For You, Movies, Series, Search and the other catalogue
@@ -54,12 +63,23 @@ struct TVCatalogGrid: View {
     let fixedColumnCount: Int?
     let cardWidth: CGFloat
     let prefersDefaultFocusOnFirstItem: Bool
+    /// Focus is on one of the page's other controls, not in the grid.
+    let isFocusElsewhere: Bool
+    /// A card's hold menu saved a favourite or watchlist change.
+    let onUserStateChanged: ((TVTitleStateChange) -> Void)?
 
     @State private var measuredWidth: CGFloat?
     @State private var visibleRows: Set<Int> = []
     @State private var itemIndex = TVCatalogItemIndex()
     @State private var artwork = TVPosterArtworkWindow()
     @State private var isOnScreen = false
+    /// The card whose page was opened last.
+    @State private var openedId: String?
+    /// That card, from coming back until focus lands in the grid again.
+    @State private var returningId: String?
+    /// Saved hold menu changes, kept until the closing menu has given focus
+    /// back, so a page that drops the title never drops it under the menu.
+    @State private var savedChanges: [TVTitleStateChange] = []
     @FocusState private var focusedId: String?
     @Namespace private var scope
     @Environment(\.displayScale) private var displayScale
@@ -79,7 +99,9 @@ struct TVCatalogGrid: View {
         columnCount: Int = 6,
         fixedColumnCount: Int? = nil,
         cardWidth: CGFloat = VividTheme.posterCardWidth,
-        prefersDefaultFocusOnFirstItem: Bool = false
+        prefersDefaultFocusOnFirstItem: Bool = false,
+        isFocusElsewhere: Bool = false,
+        onUserStateChanged: ((TVTitleStateChange) -> Void)? = nil
     ) {
         self.items = items
         self.isLoading = isLoading
@@ -91,6 +113,8 @@ struct TVCatalogGrid: View {
         self.fixedColumnCount = fixedColumnCount
         self.cardWidth = cardWidth
         self.prefersDefaultFocusOnFirstItem = prefersDefaultFocusOnFirstItem
+        self.isFocusElsewhere = isFocusElsewhere
+        self.onUserStateChanged = onUserStateChanged
     }
 
     // The grid and the spinner are siblings, so callers' modifiers reach both.
@@ -163,8 +187,9 @@ struct TVCatalogGrid: View {
                     prefersDefaultFocus: prefersDefaultFocusOnFirstItem && start == 0,
                     scope: scope,
                     focus: $focusedId,
-                    onSelect: onItemTap,
+                    onSelect: open,
                     onPlay: play,
+                    onUserStateChanged: keepSavedChange,
                     onCardAppear: checkNearEnd
                 )
                 .equatable()
@@ -183,9 +208,17 @@ struct TVCatalogGrid: View {
         .focusSection()
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { measuredWidth = $0 }
         .onChange(of: TVCatalogItemIndex.Signature(items), initial: true) {
+            // The focused title left the list, so its neighbour takes focus.
+            let left = focusedId ?? (isFocusElsewhere ? nil : returningId)
+            let neighbour = left.flatMap { itemIndex.neighbour(of: $0, in: items) }
             itemIndex.rebuild(items)
+            if let neighbour { focusedId = neighbour }
+        }
+        .onChange(of: canReportSavedChanges) { _, isReady in
+            if isReady { reportSavedChanges() }
         }
         .onChange(of: focusedId) {
+            if focusedId != nil { returningId = nil }
             guard let focusedId, let index = itemIndex.index(of: focusedId, in: items) else { return }
             checkNearEnd(index)
             TVAdaptiveAmbience.shared.focused(artwork: items[index].posterUrl)
@@ -199,12 +232,15 @@ struct TVCatalogGrid: View {
         }
         .onAppear {
             isOnScreen = true
+            returningId = openedId
+            openedId = nil
             updateArtwork()
         }
         .onDisappear {
             isOnScreen = false
             artwork.clear()
             visibleRows = []
+            reportSavedChanges()
         }
     }
 
@@ -215,6 +251,29 @@ struct TVCatalogGrid: View {
         if index >= items.count - leadRows * columns {
             onNearEnd(index)
         }
+    }
+
+    private func open(_ item: BrowseItem) {
+        openedId = item.contentId
+        onItemTap(item)
+    }
+
+    /// Nil when the page doesn't ask, so its cards don't report either.
+    private var keepSavedChange: ((TVTitleStateChange) -> Void)? {
+        guard onUserStateChanged != nil else { return nil }
+        return { savedChanges.append($0) }
+    }
+
+    /// The closing hold menu has given focus back.
+    private var canReportSavedChanges: Bool {
+        guard !savedChanges.isEmpty else { return false }
+        return focusedId != nil || isFocusElsewhere
+    }
+
+    private func reportSavedChanges() {
+        let changes = savedChanges
+        savedChanges = []
+        for change in changes { onUserStateChanged?(change) }
     }
 
     private func play(_ item: BrowseItem) {
@@ -302,6 +361,7 @@ private struct PosterRow: View, Equatable {
     let focus: FocusState<String?>.Binding
     let onSelect: (BrowseItem) -> Void
     let onPlay: (BrowseItem) -> Void
+    let onUserStateChanged: ((TVTitleStateChange) -> Void)?
     let onCardAppear: (Int) -> Void
 
     nonisolated static func == (lhs: PosterRow, rhs: PosterRow) -> Bool {
@@ -345,7 +405,8 @@ private struct PosterRow: View, Equatable {
                     defaultFocusNamespace: scope,
                     focusBinding: focus,
                     focusContentId: item.contentId,
-                    contentId: item.contentId
+                    contentId: item.contentId,
+                    onUserStateChanged: onUserStateChanged
                 )
                 .frame(maxWidth: .infinity)
                 .onAppear { onCardAppear(start + offset) }

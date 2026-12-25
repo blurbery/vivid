@@ -28,6 +28,17 @@ final class TVCatalogGridIndexTests: XCTestCase {
         XCTAssertNil(index.index(of: "a", in: replaced))
     }
 
+    func testARemovedTitlesNeighbourIsTheOneNowInItsPlace() throws {
+        var index = TVCatalogItemIndex()
+        index.rebuild(try items(["a", "b", "c", "d"]))
+        XCTAssertEqual(index.neighbour(of: "b", in: try items(["a", "c", "d"])), "c")
+        XCTAssertEqual(index.neighbour(of: "a", in: try items(["b", "c", "d"])), "b")
+        XCTAssertEqual(index.neighbour(of: "d", in: try items(["a", "b", "c"])), "c", "The last one hands back")
+        XCTAssertNil(index.neighbour(of: "b", in: try items(["b", "c"])), "Still listed, so focus stays")
+        XCTAssertNil(index.neighbour(of: "b", in: []))
+        XCTAssertNil(index.neighbour(of: "never listed", in: try items(["a"])))
+    }
+
     func testSignatureTracksAppendsAndReplacements() throws {
         let base = TVCatalogItemIndex.Signature(try items(["a", "b"]))
         XCTAssertEqual(base, TVCatalogItemIndex.Signature(try items(["a", "b"])))

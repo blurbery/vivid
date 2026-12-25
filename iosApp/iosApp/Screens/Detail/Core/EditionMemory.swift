@@ -9,7 +9,16 @@ import Observation
 @MainActor
 @Observable
 final class EditionMemory {
-    static let shared = EditionMemory()
+    /// A store of its own, which iCloud preference sync ignores. Every
+    /// progress report saves a place here, and a write to the standard store
+    /// makes that sync read every synced setting on the main thread. Nil only
+    /// if the system refuses the suite.
+    ///
+    /// `nonisolated(unsafe)` only because the SDK doesn't mark `UserDefaults`
+    /// `Sendable`. It's documented as thread-safe, and this is a constant.
+    nonisolated(unsafe) static let store = UserDefaults(suiteName: "com.blurbery.vivid.editions")
+
+    static let shared = EditionMemory(earlier: .standard)
 
     /// One profile's picks. Films and episodes go by content ID, and a cut
     /// picked on an episode is its series'.
@@ -42,6 +51,8 @@ final class EditionMemory {
     }
 
     private let defaults: UserDefaults
+    /// An older version's store, until its copy has gone.
+    @ObservationIgnored private var earlier: UserDefaults?
     private let activeProfile: @MainActor () -> String?
     private let key = "vivid.editions.v1"
     private var values: [String: Choices]
@@ -57,10 +68,21 @@ final class EditionMemory {
         var playedBefore: String?
     }
 
-    init(defaults: UserDefaults = .standard,
+    /// `earlier` is where an older version kept the cuts. They're copied over
+    /// the first time, and removed from there once a later launch finds them
+    /// in `defaults`, so being cut off in between loses nothing.
+    init(defaults: UserDefaults = EditionMemory.store ?? .standard, earlier: UserDefaults? = nil,
          activeProfile: @escaping @MainActor () -> String? = { TVSavedAccountStore.shared.activeID }) {
         self.defaults = defaults
         self.activeProfile = activeProfile
+        if let earlier, earlier !== defaults, let saved = earlier.data(forKey: key) {
+            if defaults.data(forKey: key) == nil {
+                defaults.set(saved, forKey: key)
+                self.earlier = earlier
+            } else {
+                earlier.removeObject(forKey: key)
+            }
+        }
         values = defaults.data(forKey: key).flatMap {
             try? JSONDecoder().decode([String: Choices].self, from: $0)
         } ?? [:]
@@ -202,6 +224,11 @@ final class EditionMemory {
         deletions[profile, default: 0] += 1
         picks[profile] = nil
         save(Choices(), for: profile)
+        // A deleted profile goes from the older copy too.
+        if let earlier {
+            earlier.removeObject(forKey: key)
+            self.earlier = nil
+        }
     }
 
     private func save(_ choices: Choices, for profile: String) {

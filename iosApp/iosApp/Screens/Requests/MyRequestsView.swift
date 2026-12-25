@@ -111,8 +111,11 @@ struct MyRequestsView: View {
             #if os(iOS)
             MobilePageLoadingDots()
             #else
-            centredOnScreen(LoadingView()
-                .frame(maxWidth: .infinity, maxHeight: .infinity))
+            // Focusable, as the empty page is: Back needs something in focus.
+            LoadingView()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .focusable()
+                .focusEffectDisabled()
             #endif
         } else {
             #if os(tvOS)
@@ -123,6 +126,8 @@ struct MyRequestsView: View {
                     .padding(.vertical, 21)
                     .accessibilityElement(children: .combine)
             }
+            .focusable()
+            .focusEffectDisabled()
             .frame(maxWidth: 1200)
             .frame(maxHeight: .infinity, alignment: .top)
             .padding(.top, 22)

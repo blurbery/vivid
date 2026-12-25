@@ -123,6 +123,11 @@ final class SimklSyncStore {
         /// The library type Simkl listed it under. Nil in a baseline saved
         /// before this was kept.
         var type: String?
+        /// What Vivid last asked Simkl for: true after an addition Simkl took,
+        /// false after a removal. The next read that shows it is Vivid's own
+        /// change, not one made on Simkl, so a change in Vivid since then
+        /// still goes through.
+        var sent: Bool?
     }
     /// The library and the activities snapshot it reflects, kept together
     /// in Caches. If the system clears it, the next sync reads it again.
@@ -501,14 +506,15 @@ final class SimklSyncStore {
     }
 
     // Only called after the originating server confirms a completed watch.
-    func completedWatch(contentID: String, expected: CapturedOrdinaryRequestAuth?) async {
+    // `watchedAt` is when it finished, which for a download can be days ago.
+    func completedWatch(contentID: String, watchedAt: Date = Date(), expected: CapturedOrdinaryRequestAuth?) async {
         guard let expected, let current = await TokenStore.shared.captureOrdinaryRequestAuth(),
               current.account == expected.account, current.profileId == expected.profileId else { return }
         reload()
         if isServerManaged { dropEndedSignIn(scope: loadedScope ?? "") }
         guard hasLocalConnection || waitsForSignIn, state.exported[contentID] == nil else { return }
         if state.sendable[contentID] == nil {
-            state.pendingCompletions[contentID] = PendingCompletion(watchedAt: ISO8601DateFormatter().string(from: Date()))
+            state.pendingCompletions[contentID] = PendingCompletion(watchedAt: ISO8601DateFormatter().string(from: watchedAt))
         }
         if waitsForSignIn { trimEndedQueue() }
         do {
@@ -805,10 +811,15 @@ final class SimklSyncStore {
         func validateContext() async throws {
             try await validate(scope: scope, revision: generation, auth: auth)
         }
+        // Titles already identified in this pass. Emby's and Jellyfin's listings
+        // identify theirs; one listed without an ID Vivid can use isn't here,
+        // so it's asked for by itself, as every title is on Silo.
+        var details: [String: Target] = [:]
+        let listingsIdentify = MediaServerProvider.forServerID(auth.account.serverId) != .silo
         /// Every page, or for a title search with a limit, only until it has
         /// more results than that. A watchlist is never read with one.
-        func catalog(path: String, query: [String: String] = [:], limit: Int? = nil) async throws -> [BrowseItem] {
-            var items: [BrowseItem] = []
+        func catalog(path: String, query: [String: String] = [:], limit: Int? = nil) async throws -> [SyncCatalogPage.Row] {
+            var items: [SyncCatalogPage.Row] = []
             var seen = Set<String>()
             var offset = 0
             var snapshot: String?
@@ -817,12 +828,16 @@ final class SimklSyncStore {
                 var q = query.merging(["offset": String(offset), "limit": "100"]) { _, new in new }
                 if let snapshot { q["snapshot"] = snapshot }
                 let raw = try await HTTPClient.shared.requestData(method: "GET", path: path, query: q, requestIdentity: identity)
-                let response = try Self.decoder().decode(CatalogResponse.self, from: raw.data)
+                let response = try Self.decoder().decode(SyncCatalogPage.self, from: raw.data)
                 try await validateContext()
                 if snapshot == nil { snapshot = response.snapshot }
                 for item in response.items {
                     guard seen.insert(item.contentId).inserted else { throw SimklFailure.incomplete }
                     items.append(item)
+                    if listingsIdentify, let kind = Self.kind(item.type) {
+                        let ids = SimklIDs(tmdb: item.tmdbId, imdb: item.imdbId, tvdb: item.tvdbId)
+                        if ids.hasExternal { details[item.contentId] = Target(kind: kind, ids: ids) }
+                    }
                 }
                 if let limit, items.count > limit { return items }
                 offset += response.items.count
@@ -832,7 +847,6 @@ final class SimklSyncStore {
             }
             throw SimklFailure.incomplete
         }
-        var details: [String: Target] = [:]
         var missingDetails = Set<String>()
         func target(_ contentID: String) async throws -> Target? {
             try await validateContext()
@@ -843,12 +857,7 @@ final class SimklSyncStore {
                     requestIdentity: identity)
                 let item = try Self.decoder().decode(ItemDetail.self, from: raw.data)
                 try await validateContext()
-                let kind: SimklKind
-                switch item.type {
-                case "movie": kind = .movie
-                case "series": kind = .show
-                default: missingDetails.insert(contentID); return nil
-                }
+                guard let kind = Self.kind(item.type) else { missingDetails.insert(contentID); return nil }
                 let resolved = Target(kind: kind, ids: SimklIDs(tmdb: item.tmdbId, imdb: item.imdbId, tvdb: item.tvdbId))
                 details[contentID] = resolved
                 return resolved
@@ -1008,8 +1017,10 @@ final class SimklSyncStore {
             // on another device, so it is left alone on both sides: adding
             // it back would undo that removal everywhere.
             if previous == nil, !isLocal, remote?.isPlanToWatch == true, removedElsewhere.contains(id) { continue }
+            let planned = remote?.isPlanToWatch == true
+            let previousRemote = previous.map { $0.sent == planned ? planned : $0.remote }
             let action = SimklWatchlistPolicy.action(local: isLocal, remote: remote, mapped: simkl != nil,
-                previousLocal: previous?.local, previousRemote: previous?.remote)
+                previousLocal: previous?.local, previousRemote: previousRemote)
             // Taking a title off Simkl deletes its watch history too, so one
             // whose details may be old waits for the next check, which reads
             // the whole library again, or a day if that has just left it out.
@@ -1045,6 +1056,7 @@ final class SimklSyncStore {
             case .removeRemote:
                 if let remote {
                     updated.local = false
+                    updated.sent = false
                     remoteRemoves.append((id, remote, updated))
                 }
             case .addLocal:
@@ -1077,9 +1089,16 @@ final class SimklSyncStore {
                 try await validateContext()
             }
             let additions = remoteAdds.map(\.1).filter { item in item.ids.simkl.map { !tracked.contains($0) } ?? true }
-            _ = try await authorised(scope) { try await self.client.addToPlanToWatch(additions, token: $0) }
+            let accepted = try await authorised(scope) { try await self.client.addToPlanToWatch(additions, token: $0) }
             try await validateContext()
-            for (id, _, updated) in remoteAdds { state.watchlist[id] = updated }
+            // One left as it was, or that Simkl didn't take, isn't Vivid's to
+            // take off again if it turns up on Plan to Watch later.
+            let added = Set(accepted.compactMap { additions[$0].ids.simkl })
+            for (id, item, updated) in remoteAdds {
+                var updated = updated
+                if let simkl = item.ids.simkl, added.contains(simkl) { updated.sent = true }
+                state.watchlist[id] = updated
+            }
             try save()
         }
         if !remoteRemoves.isEmpty {
@@ -1304,6 +1323,14 @@ final class SimklSyncStore {
                             defaults: SharedDefaults = .shared) -> Bool {
         guard let data = try? JSONEncoder().encode(tokens), let text = String(data: data, encoding: .utf8) else { return false }
         return PendingCredentialDeletions(defaults: defaults, keychain: keychain).save(text, for: key)
+    }
+
+    private static func kind(_ type: String) -> SimklKind? {
+        switch type {
+        case "movie": .movie
+        case "series": .show
+        default: nil
+        }
     }
 
     private static func decoder() -> JSONDecoder {

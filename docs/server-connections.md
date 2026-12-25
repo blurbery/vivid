@@ -268,6 +268,7 @@ The posters are small copies each device saves for itself when a profile's Home 
 
 Manage Servers and Add Profile share the registered server list.
 Choosing another server in Manage Servers opens the profile last used there.
+While that server is still signed in and exactly one saved profile matches the sign-in, that profile becomes the active one straight away, even while the server can't be reached, so searches, remembered tracks and a later removal of the server use the right profile.
 When that saved profile has a Vivid PIN, Vivid asks for it on [the pad](#pin-entry) first and then switches to the profile; Cancel leaves the current server and profile as they were.
 When Vivid can't tell which saved profile would open, for example because the Keychain can't be read, or that profile has to sign in again, and one on that server has a Vivid PIN, it shows Who's watching instead.
 A server with no saved profile, no profile with a Vivid PIN or no saved session switches straight away and asks for whatever it still needs.
@@ -317,8 +318,12 @@ A video playing only in the Picture in Picture window doesn't keep the rest of V
 Returning from the window to the full player opens it over Who's watching, and closing it shows Who's watching again.
 With a PIN, the window's title plays to its end without Next Up, then the window closes and no other title starts.
 A window left paused on a profile with a PIN closes when you come back, with its progress saved.
+When a sync ends the session in use, because its profile was deleted or signed out on another device, the window closes too.
+
 Opening another saved profile with its PIN also closes the window, and the switch waits up to two seconds for its last position to be sent.
 A switch Vivid can already tell will fail, because the profile's session or server is missing, leaves the window playing.
+
+On Apple TV, Who's watching closes a video left open, with its progress saved, and it doesn't open again once a profile is chosen.
 
 Vivid links, Siri, widgets, Spotlight and notifications opened meanwhile wait, and open only if the same profile is chosen.
 A search asked for while a video is open waits for the player to close, and it too opens only for the profile that was watching.
@@ -346,7 +351,11 @@ Vivid asks WidgetKit to reload only when something the widgets read has changed,
 While the device is locked, the cards' titles, details, progress, artwork and page dots (how many cards there are) are redacted, and they appear once it's unlocked.
 Tapping the middle of a Home Screen widget's card, anywhere on a widget with one card, or a Lock Screen widget opens `vivid://play/<id>` for a movie or episode in Continue Watching and `vivid://item/<id>` for anything else, and the app queues the link behind the profile lock like any other.
 While the server can't be reached, a Play link plays the downloaded copy, if the profile has one, once that lock allows it.
-A link that arrives while the saved-profile picker is showing waits for the choice, and opens only if the same profile is chosen.
+A link that arrives while the saved-profile picker is showing, or on a return that is about to show it, waits for the choice, and opens only if the same profile is chosen.
+On iPhone and iPad a title opens in front of Search and any title already open there.
+Links to a title's page, Downloads or a search never stop a video: they wait until it closes.
+A Play link takes the place of the app's own player, but waits for a video playing over Search.
+On Apple TV a title chosen in Top Shelf follows the same profile rule, and closes a player left open so the title isn't hidden behind it.
 A Play link counts as an automatic start from the time it arrives.
 It cannot end a [playback hold](cores/player-engine.md#interruptions-and-lost-headphones), and the title opens paused if a hold began while the link waited, even if the interruption has since ended.
 
@@ -475,6 +484,7 @@ Deleting a Silo profile on Apple TV removes all of its cached artwork, whichever
 Image caches are keyed by that address, so moving fetches artwork again rather than using the copy saved under the other address.
 Top Shelf uses the address Vivid last used and doesn't check the others itself.
 A download that was already transferring keeps its original address, and so does a retry that resumes it; only a download prepared again from the start uses the address in use.
+Once its automatic retries run out because that address can't be reached, Retry prepares it again.
 
 The list travels with the saved server inside each of its profiles' iCloud records, so it reaches every device with a profile on that server; a server with no saved profile doesn't sync.
 When two devices' lists differ, the one changed most recently wins.
@@ -831,10 +841,12 @@ An unavailable library or unsupported choice clears the results and keeps the de
 
 On iPhone and iPad, Watchlist and Favourites show the cached first page while refreshing and load more titles as you scroll.
 A refresh reloads as many titles as you have already scrolled through, so you keep your place.
+On Apple TV both lists refresh the same way when you come back from a title, when a tracker plugin's sync changes the Watchlist and when iCloud brings in a change to an Emby or Jellyfin watchlist.
+Removing a title from the list with its poster's hold menu takes it off straight away on every device.
 If a later page fails, Try Again keeps the titles already shown and retries that page.
 Applying a filter still loads all matching titles.
 A refresh that fails keeps the titles on screen, with or without a filter.
-With a filter on, a refresh the server refuses because the list isn't there or isn't allowed clears them and shows the error.
+With a filter on, a refresh the server refuses because the list isn't there or isn't allowed clears them and shows the error; on Apple TV it does that without a filter too.
 Emby refusing an account outside its allowed hours clears a filtered list too, and shows the message about when the account can be used.
 Changing the filter, server or profile never keeps the earlier titles.
 
@@ -1026,7 +1038,7 @@ An episode in a playlist shows its series' poster and title with an "S1 E2 · Ti
 Playlists has A–Z and no Filter, and its cards are the Collections cards, A to Z, skipping a leading The, A or An.
 A playlist opens on the collection page, 60 titles at a time.
 On Apple TV, a later page that fails for any reason other than the server refusing the list, described below, leaves Try Again below the titles, and it isn't asked for again until that's pressed.
-Refreshing a collection or playlist keeps its titles until the new first page arrives, then swaps both the titles and the paging in together.
+Refreshing a collection or playlist, which coming back from a title does too, reads as many titles as you had already scrolled through and keeps the old ones on screen until all of them arrive, then swaps both the titles and the paging in together.
 If the refresh fails, the titles stay and later pages carry on from them; if the server answers a refresh or a later page by saying the collection isn't there or isn't allowed, the page clears and shows the error.
 Emby refusing an account outside its allowed hours clears the page too, and shows the message about when the account can be used.
 Each time Playlists opens it shows the last list it loaded, if any, while it loads the list again.
@@ -1041,6 +1053,8 @@ Playlists haven't been checked against live servers or in the app yet.
 
 When iCloud is available, Vivid stores saved server accounts, login sessions and optional Vivid PIN records in an encrypted-values record (`account-vault-v1`) in the user’s private CloudKit database.
 Silo household members' cards go in a second record, `account-vault-profiles-v1` (see [Silo household profiles](#silo-household-profiles)); deletion records and shared preferences stay in the first.
+When the second record can't be read, sync carries on without it and adds no deletion for a household member saved on the device, because a later sign-in recorded there can't be seen.
+If another device has deleted such a member, the whole sync waits until the second record can be read.
 The same vault is used on iPhone, iPad and Apple TV.
 Sync runs during startup, when the app becomes active, and after account authentication, sign-out, PIN, profile-order or deletion changes.
 After server setup (first run, or Other server on the sign-in screen, which Apple TV calls Use another server) or choosing a server from the server list, sync doesn't restore the previously active saved profile over it until a saved profile on that server is active, so leaving Vivid mid-sign-in keeps the sign-in screen and what was typed.
@@ -1056,6 +1070,8 @@ Deleting a saved account on mobile or Apple TV writes a dated tombstone, whether
 Every device applies that tombstone before uploading its local accounts, which prevents a stale iPhone, iPad or Apple TV from adding the deleted account back.
 The saved server remains when another saved account still references it.
 Deletion reaches another device at its next successful iCloud sync; an offline device may retain the card until then.
+When sync deletes or signs out the profile in use, or picks the active profile itself, Who's watching shows first by the same rule as a cold launch: when several profiles are saved, or the only one has a Vivid PIN or has to sign in.
+A single profile without a PIN opens by itself.
 Deleting a saved profile, on this device or another, also removes what only this device kept for it.
 Vivid clears its own MDBList, Simkl and Trakt sync records and the cached answer about which trackers Silo manages for that profile.
 Deleting a saved profile leaves the [server's tracker connections](#trackers-a-silo-server-syncs-itself) in place.
@@ -1312,6 +1328,7 @@ TMDb shows Connected with a green dot whenever TMDb is available.
 OpenSubtitles accepts a personal consumer API key in Plugins.
 It validates the key before saving it in this device’s Keychain, scoped to the server account and profile and synced through the encrypted private iCloud account vault.
 During playback, open Subtitles → Find on OpenSubtitles, choose a language code and search, then choose a matching release to download and use.
+OpenSubtitles lists Chinese and Portuguese only by region, so `zh` is sent as `zh-cn` (`zh-tw` for Traditional) and `pt` as both `pt-br` and `pt-pt`.
 On Apple TV the menu shows the current language as one row that opens its own language list, with the results directly underneath.
 Searches use the title and, for episodes, season and episode numbers.
 Search text is trimmed and lowercased to match the API’s canonical URLs; credential-bearing redirects are accepted only for the same HTTPS search endpoint.
@@ -1368,11 +1385,17 @@ It uses `GET /api/v1/watchlist/{id}` (`GET /api/v2/watchlist/{id}` on v2), where
 This keeps Vivid from adding a hidden title on every pass or treating it as a removal and taking it off the tracker.
 On Emby and Jellyfin the watchlist is Vivid's own, so a confirmed title missing from the read counts as removed only once it's off that saved list.
 A title skipped because the list changed between pages, or that the server left out, is never taken off a tracker.
+Emby's and Jellyfin's listings already give each title's TMDb, IMDb and TVDB IDs and watched state, so matching reads them from the watchlist and search pages.
+Only a title missing from those pages, or listed without an ID the tracker takes, is asked for by itself.
+Trakt also asks for a Jellyfin film by itself before taking it off Vivid's watchlist, because Jellyfin 12 keeps a place on each version and the listing shows only one.
+On Silo each title is asked for as before.
 
 For MDBList, Connect validates the API key and shows Connected without waiting for watchlist work.
 Vivid doesn't scan the media server or MDBList for past watches.
 Movies and individual episodes completed or marked watched in Vivid are queued for MDBList after the media server confirms the watched write.
-Offline completions join this path after their queued server update succeeds.
+Offline completions join this path after their queued server update succeeds, dated when the viewing ended (or now, if the device's clock was ahead).
+If a finished download was started again before Vivid was back online, only the later viewing's time is kept, so that finish is dated when it's sent.
+Simkl and Trakt get the same times.
 Pending sends retain their original timestamp across retries, and confirmed exports are deduplicated.
 Repeat plays are not exported as separate rewatches.
 Missing IDs and unconfirmed matches stay queued without blocking later items or watchlists.
@@ -1477,6 +1500,9 @@ The baseline's Simkl side only changes from library reads, never from Vivid's wr
 A request that fails is tried again on the next check.
 A watchlist pass that stops part-way, such as when Vivid goes to the background or the profile changes, runs again on the next check.
 Vivid only adds titles Simkl's own lookup already found, so a `not_found` answer is rare; such a title isn't offered again until it leaves and rejoins the watchlist.
+The baseline also remembers what Vivid last asked Simkl for, so the next read that shows it counts as Vivid's own change.
+Adding a title and taking it off again before Simkl's next read still takes it off Plan to Watch, and taking one off and adding it back returns it.
+Only a title Simkl accepted from Vivid counts as added, so one Simkl already planned isn't taken off this way.
 Each pass changes at most 32 titles and removes at most 10 from the server watchlist.
 Server writes are read back before the baseline moves.
 Media-server credentials are never sent to Simkl.
@@ -1540,7 +1566,7 @@ While removals wait for a later check, a title also taken off in Vivid keeps its
 A 502, 504 or 520 to 524 reply to `/sync/history` can come after Trakt recorded the plays, so it's treated like a lost reply: unconfirmed, not sent again.
 Each pass changes at most 32 titles and removes at most 10 from the server watchlist.
 Server writes are read back before the baseline moves, and the baseline's Trakt side only changes from watchlist reads.
-The baseline also remembers what Vivid last asked Trakt for, so the next read that shows it counts as Vivid's own change: adding a title and removing it again before Trakt's next read still removes it from Trakt, where Simkl's rules would leave it.
+The baseline also remembers what Vivid last asked Trakt for, so the next read that shows it counts as Vivid's own change: adding a title and removing it again before Trakt's next read still removes it from Trakt, as with Simkl.
 Media-server credentials are never sent to Trakt.
 
 ### Plugin verification
@@ -1564,10 +1590,12 @@ The Trakt one does the same with a title left out once.
 Both start from an empty copy as 1.0.3 saved it, and check that nothing is removed, that the waiting watch is sent and that a real removal still arrives.
 Live Simkl accounts haven't been tested: a code was requested with Vivid's client ID, but no sign-in was approved.
 Trakt is covered by focused unit tests (`TraktClientTests`) of the availability guard, the device-code and token answers, token refresh and rotation, per-scope Keychain storage, request bodies, response confirmation, error mapping and the watchlist rules.
-`scripts/ci/check-trakt-sync.sh` runs the real client and sync store against a simulated Trakt and media server, but only for wrong and genuine watchlist drops, with and without the cache, and for watches finished after a sign-in ends: signing in again to the same or another account, Disconnect, a lost reply and a Silo server taking over.
+`scripts/ci/check-trakt-sync.sh` runs the real client and sync store against a simulated Trakt and media server, but not signing in: it covers wrong and genuine watchlist drops, with and without the cache, and watches finished after a sign-in ends: signing in again to the same or another account, Disconnect, a lost reply and a Silo server taking over.
 Both simulations also put the old settings back after another account signs in, as a power cut can, and check that the first account's film is never sent, and that films saved without an account are neither sent nor deleted.
 It makes the same profile switch checks as the Simkl one, with a series' seasons in place of the ID lookup.
 The MDBList, Simkl and Trakt simulations also search for titles with 100, 101 and 1,050 results, and check that the last stops after two pages, that the exact match among 100 is still found and that a watchlist of 150 is read to its end.
+They check that Emby and Jellyfin aren't asked again for titles their listings identify, that the same titles are matched as on Silo, and that a watch keeps the time it's given.
+The Simkl one also undoes a watchlist addition and a removal before the next check.
 On 17 December 2026 ([PR #450](https://github.com/blurbery/vivid/pull/450), revision 03159af) a live sign-in with a secretless Development Trakt app connected and synced on an iPhone 18 Pro simulator (iOS 27.2), and a test script confirmed that Trakt accepts the device-code sign-in, a token refresh and a revoke without a client secret.
 A Production Trakt app, Apple TV and physical devices haven't been tested live.
 The following record dates from [PR #8](https://github.com/blurbery/vivid/pull/8) (merged 11 September 2026), which added MDBList and OpenSubtitles: the owner reported testing the preceding plugin build on iPhone and Apple TV, and that PR's follow-up fixes passed targeted checks, signed device builds and remote iOS tests/tvOS build checks; those follow-up builds were not installed.
@@ -1764,6 +1792,7 @@ Vivid supports Silo as a third-party media provider.
 Its transport probes the public `/api/v2/system/info` document for each server base URL.
 A supported v2 response selects the native v2 API; a missing discovery endpoint or the older HTML fallback retains v1.
 Authentication, service and network failures do not trigger a downgrade.
+When a proxy answers discovery for a server that is down (408, 429, or a 5xx other than 501), the request fails with that status, as it would if the request itself had met it, so error pages, downloaded copies and sign-in treat it as a server failure.
 A result is reused for 60 seconds.
 For up to ten minutes an older result is used straight away while a background check refreshes it; beyond that, requests wait for a fresh check.
 Discovery sends no saved account or profile credentials.
@@ -1801,6 +1830,7 @@ The OpenSubtitles embedded-track probe does the same retry when its proxy stream
 Once a retried plan's first frame plays, Vivid stops asking that server for proxy origins until the app restarts, so later plays start on the API origin, as before, rather than waiting for the proxy to fail again; if the server then refuses a start because its routing allows only proxy egress, Vivid asks for proxy origins again straight away.
 Download registries and monitors consume every cursor page before reconciliation; file status reports retain the downloaded revision.
 Native v2 progress bootstrap stages a complete account/profile replacement before publishing it, preserving pending offline events and downloaded files.
+It reads the profile's whole history, so it's skipped, and the saved copy dropped, while the profile has no downloads and no offline viewing waiting to be sent; the first download reads it again.
 The older progress flow remains available for v1 servers.
 
 Silo theme music is v2 only.

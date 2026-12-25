@@ -162,8 +162,10 @@ final class CalendarStore {
     /// True for the moment between a filter change and its reload.
     private(set) var isWaitingForFilterReload = false
     @ObservationIgnored private var filterWait = 0
-    /// A Trending load is for one server, profile and filter.
-    private var trendingLoadKey: String { context + "|" + trendingFilter.key }
+    /// A Trending load is for one server, profile, filter and day.
+    private var trendingLoadKey: String {
+        context + "|" + trendingFilter.key + "|" + Self.dayString(Date(), calendar: .current)
+    }
     /// False after a server or profile switch until the next load, while
     /// `upcoming` still holds the previous profile's episodes. An empty list
     /// only counts once a load for this context has finished, since the
@@ -214,7 +216,7 @@ final class CalendarStore {
     /// Picks up a server or profile switch: drops the old lists and any load
     /// still on its way, and shows what's saved for the new profile.
     private func prepare(_ context: String) {
-        guard loadedContext != context else { return }
+        guard loadedContext != context else { return dropPastDays() }
         loadedContext = context
         upcomingLoad?.task.cancel()
         upcomingLoad = nil
@@ -240,6 +242,15 @@ final class CalendarStore {
         popularMoviesFailed = false
         trendingMoviesUnchecked = false
         popularMoviesUnchecked = false
+    }
+
+    /// Takes days that have passed off the lists on hand, as after a night
+    /// with Vivid open, without waiting for the load that replaces them.
+    private func dropPastDays() {
+        let today = Calendar.current.startOfDay(for: Date())
+        if upcoming.contains(where: { $0.day < today }) { upcoming.removeAll { $0.day < today } }
+        if allTrendingSeries.contains(where: { $0.day < today }) { allTrendingSeries.removeAll { $0.day < today } }
+        if allTrendingMovies.contains(where: { $0.day < today }) { allTrendingMovies.removeAll { $0.day < today } }
     }
 
     // MARK: Upcoming
@@ -308,7 +319,8 @@ final class CalendarStore {
                     break
                 }
             }
-            upcoming = Self.upcoming(for: candidates, saved: saved.series, window: window)
+            // The day can have changed during the lookup.
+            upcoming = Self.upcoming(for: candidates, saved: saved.series, window: Self.upcomingWindow())
         }
         fetchedContext = context
         // Keeps the file small: a series that's gone and due would be looked
@@ -512,6 +524,22 @@ final class CalendarStore {
     /// `caughtUpDays`.
     nonisolated static let historyPages = 4
 
+    /// A page of an Emby or Jellyfin account's played episodes, the last
+    /// played first.
+    nonisolated static func nativeHistoryQuery(_ provider: MediaServerProvider, page: Int) -> [String: String] {
+        var query = [
+            "Recursive": "true", "IncludeItemTypes": "Episode", "Filters": "IsPlayed",
+            "SortBy": "DatePlayed", "SortOrder": "Descending", "Limit": String(nativeHistoryPageSize),
+            "StartIndex": String(page * nativeHistoryPageSize),
+            "EnableUserData": "true", "EnableImages": "false", "EnableTotalRecordCount": "false",
+        ]
+        // Emby leaves the played date out of a list unless it's asked for.
+        if provider == .emby { query["Fields"] = EmbyAdapter.lastPlayedField }
+        return query
+    }
+
+    nonisolated static let nativeHistoryPageSize = 200
+
     /// Recently watched series from the server's watch history, or nil when
     /// it can't be read. An optional read: nothing here signs anyone out.
     /// History is newest first, so it's read a page at a time until a page
@@ -522,16 +550,11 @@ final class CalendarStore {
         var watches: [RecentWatch] = []
         switch MediaServerProvider.active {
         case .jellyfin, .emby:
-            let pageSize = 200
-            var query = [
-                "Recursive": "true", "IncludeItemTypes": "Episode", "Filters": "IsPlayed",
-                "SortBy": "DatePlayed", "SortOrder": "Descending", "Limit": String(pageSize),
-                "EnableUserData": "true", "EnableImages": "false", "EnableTotalRecordCount": "false",
-            ]
             for page in 0..<historyPages {
-                query["StartIndex"] = String(page * pageSize)
+                let provider = MediaServerProvider.active
+                let query = nativeHistoryQuery(provider, page: page)
                 let data: Data?
-                if MediaServerProvider.active == .jellyfin {
+                if provider == .jellyfin {
                     guard let connection = try? await JellyfinConnection.current(), let user = connection.userID else { return nil }
                     data = await connection.optionalData("/Items", query: query.merging(["UserId": user]) { _, new in new })
                 } else {
@@ -541,7 +564,7 @@ final class CalendarStore {
                 guard let data else { return page == 0 ? nil : caughtUpSeries(watches, now: now) }
                 let rows = nativeRecentWatches(data)
                 watches += rows
-                guard nativeRowCount(data) == pageSize, let oldest = rows.map(\.watchedAt).min(), oldest >= since else { break }
+                guard nativeRowCount(data) == nativeHistoryPageSize, let oldest = rows.map(\.watchedAt).min(), oldest >= since else { break }
             }
         case .silo:
             var cursor: String?
@@ -1022,9 +1045,11 @@ final class CalendarStore {
         trendingLoad = nil
         // A file saved before the Popular rails has none yet, so it loads
         // now rather than in 6 hours, and lists read for other filter
-        // choices load now too.
+        // choices or on an earlier day, whose dates have moved on, load now
+        // too.
         if !force, saved.popularSeries != nil, saved.popularMovies != nil, !trendingNeedsFilterReload,
-           let trendingLoadedAt, Date().timeIntervalSince(trendingLoadedAt) < 6 * 60 * 60 { return }
+           let trendingLoadedAt, Calendar.current.isDateInToday(trendingLoadedAt),
+           Date().timeIntervalSince(trendingLoadedAt) < 6 * 60 * 60 { return }
         guard TVTMDbStore.shared.isConfigured else { return }
         let task = Task { await fetchTrending(context: context, filter: filter, key: key) }
         trendingLoad = (key, task)

@@ -457,6 +457,7 @@ final class DetailDismissalNavigationTests: XCTestCase {
             #"{"contentId":"manual-season","seasonNumber":1,"episodeCount":0}"#.utf8
         ))
         model.episodesBySeason[1] = []
+        model.currentSeasonPages = [1]
         let load = Task {
             await model.loadContinueWatchingStructure(
                 contentId: detail.contentId, seasonNumber: 3,

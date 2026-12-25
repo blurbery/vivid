@@ -131,6 +131,12 @@ struct MediaServerItem {
         return number
     }
 
+    /// An item's last played date for a progress row, or nil when the server
+    /// sent none that reads as a date, so one bad date can't fail the page.
+    static func playedAt(_ raw: Any?) -> String? {
+        (raw as? String).flatMap(CalendarStore.serverDate)?.ISO8601Format()
+    }
+
     static func count(_ value: Int?) -> Int? {
         guard let value, value >= 0 else { return nil }
         return value

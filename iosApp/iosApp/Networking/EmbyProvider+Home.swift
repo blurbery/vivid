@@ -86,8 +86,8 @@ extension EmbyAdapter {
     /// sources. Spotlight with no saved choice fetches every row once so it
     /// can choose; `loadHomeSections` fills in for a missing one. With Next Up
     /// combined into Continue Watching, both feed the combined row while it's
-    /// visible, and neither is fetched while it's hidden (unless Spotlight
-    /// uses it).
+    /// visible or Spotlight uses it. Otherwise neither is fetched while it's
+    /// hidden, unless Spotlight uses that one.
     static func requiredHomeSectionIDs(
         _ sections: [[String: Any]], hidden: Set<String>, spotlight: [String]?, combine: Bool
     ) -> Set<String> {
@@ -100,7 +100,7 @@ extension EmbyAdapter {
         let next = sections.filter { $0["sectionType"] as? String == "next_up" }
         let playbackIDs = Set((resume + next).compactMap { $0["id"] as? String })
         let combinedID = resume.first?["id"] as? String ?? "continue_watching"
-        if hidden.contains(combinedID) {
+        if hidden.contains(combinedID), !spotlightIDs.contains(combinedID) {
             required.subtract(playbackIDs.subtracting(spotlightIDs))
         } else {
             required.formUnion(playbackIDs)

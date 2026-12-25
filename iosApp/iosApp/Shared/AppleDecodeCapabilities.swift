@@ -236,8 +236,9 @@ enum AppleDecodeCapabilities {
 
 /// The video limits sent in Emby and Jellyfin PlaybackInfo requests. Devices
 /// whose engine claim is trusted send the plain codec list, with an envelope
-/// only for a codec they decode in software alone; the others send one
-/// envelope per codec from their attestation.
+/// only for a codec they decode in software alone (AV1 without hardware, and
+/// MPEG-4 Part 2); the others send one envelope per codec from their
+/// attestation.
 struct DeviceProfileVideoLimits: Equatable, Sendable {
     struct Envelope: Equatable, Sendable {
         let codec: String
@@ -251,13 +252,33 @@ struct DeviceProfileVideoLimits: Equatable, Sendable {
     }
 
     let videoCodecs: [String]
+    let audioCodecs: [String]
     let maxWidth: Int?
     let maxHeight: Int?
     let envelopes: [Envelope]
 
     private static let directPlayCodecs = ["h264", "hevc", "av1", "mpeg2video", "vp9"]
+    private static let directPlayAudioCodecs = [
+        "aac", "ac3", "eac3", "flac", "alac", "mp3", "opus", "vorbis", "truehd", "dts", "pcm_s16le", "pcm_s24le",
+    ]
 
-    static let declared = DeviceProfileVideoLimits(videoCodecs: directPlayCodecs, maxWidth: nil, maxHeight: nil, envelopes: [])
+    /// MPEG-4 Part 2 (XviD and DivX) and the older DivX 3, for trusted devices
+    /// only. Lucid decodes them in software, so they're kept to the size, rate
+    /// and bitrate the oldest supported chips have plenty of room for. VC-1
+    /// isn't offered: its decoder runs on one thread and a Blu-ray remux may
+    /// be too much for those chips.
+    private static let declaredMPEG4Envelopes = ["mpeg4", "msmpeg4v3"].map {
+        Envelope(codec: $0, width: 1_920, height: 1_080, frameRate: 30, bitDepth: 8, profiles: [], bitrate: 20_000_000)
+    }
+
+    static let declared: DeviceProfileVideoLimits = trusted(envelopes: [])
+
+    private static func trusted(envelopes: [Envelope]) -> DeviceProfileVideoLimits {
+        DeviceProfileVideoLimits(
+            videoCodecs: directPlayCodecs + declaredMPEG4Envelopes.map(\.codec),
+            audioCodecs: directPlayAudioCodecs + ["mp2"],
+            maxWidth: nil, maxHeight: nil, envelopes: envelopes + declaredMPEG4Envelopes)
+    }
 
     static let current = make(
         mode: AppleDecodeCapabilities.streamingVideoCapabilityMode,
@@ -281,8 +302,7 @@ struct DeviceProfileVideoLimits: Equatable, Sendable {
                 declaredSoftwareLimits.first { $0.codec == codec && !$0.hardware }
                     .map { envelope(codec: codec, entry: $0, maxWidth: nil, maxHeight: nil) }
             }
-            guard !envelopes.isEmpty else { return declared }
-            return DeviceProfileVideoLimits(videoCodecs: directPlayCodecs, maxWidth: nil, maxHeight: nil, envelopes: envelopes)
+            return trusted(envelopes: envelopes)
         }
         let envelopes = directPlayCodecs.compactMap { codec -> Envelope? in
             let entries = attestation.filter { $0.codec == codec }
@@ -290,7 +310,8 @@ struct DeviceProfileVideoLimits: Equatable, Sendable {
             return envelope(codec: codec, entry: entry, maxWidth: maxWidth, maxHeight: maxHeight)
         }
         return DeviceProfileVideoLimits(
-            videoCodecs: envelopes.map(\.codec), maxWidth: maxWidth, maxHeight: maxHeight, envelopes: envelopes)
+            videoCodecs: envelopes.map(\.codec), audioCodecs: directPlayAudioCodecs,
+            maxWidth: maxWidth, maxHeight: maxHeight, envelopes: envelopes)
     }
 
     private static func envelope(codec: String, entry: AppleVideoDecodeCapability,

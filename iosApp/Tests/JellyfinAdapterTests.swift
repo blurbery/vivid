@@ -119,6 +119,7 @@ final class JellyfinAdapterTests: XCTestCase {
         XCTAssertEqual(progress.map(\.completed), [true, false])
         XCTAssertEqual(progress.map(\.positionSeconds), [0, 600])
         XCTAssertEqual(progress.map(\.durationSeconds), [2_600, 2_600])
+        XCTAssertEqual(progress.map(\.updatedAt), [CalendarStore.serverDate("2026-10-11T22:14:03Z"), nil])
 
         do {
             _ = try await adapter.route(method: "GET", path: "/api/v1/progress", query: ["since": "cursor"], body: nil)

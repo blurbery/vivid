@@ -45,6 +45,26 @@ final class TVLibraryGridRefreshTests: XCTestCase {
         XCTAssertTrue(first.hasRequestedFirstPage)
     }
 
+    /// The answer can be from before a change saved while it was on its way.
+    func testAChangeSavedDuringTheRefreshOutlivesItsAnswer() async throws {
+        let id = library(990_111)
+        let json = #"{"items":[{"content_id":"a","type":"movie","title":"a","user_state":{"played":false,"is_favorite":false,"in_watchlist":false}}],"has_more":false}"#
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let response = try decoder.decode(CatalogResponse.self, from: Data(json.utf8))
+        await seedCache(libraryId: id, response)
+        var opened: TVLibraryGridViewModel?
+        let model = TVLibraryGridViewModel(libraryId: id, libraryType: "movies") { _ in
+            opened?.apply(TVTitleStateChange(contentId: "a", isFavorite: true))
+            opened?.apply(TVTitleStateChange(contentId: "a", inWatchlist: true))
+            return response
+        }
+        opened = model
+        await model.refreshFirstPage()
+        XCTAssertEqual(model.items.first?.userState, MediaItemUserState(isFavorite: true, inWatchlist: true))
+        opened = nil
+    }
+
     func testReopenedGridShowsNewTitlesAndPagesFromTheFreshSnapshot() async throws {
         let id = library(990_101)
         await seedCache(libraryId: id, try page(["a", "b"], snapshot: "old", hasMore: true))
@@ -114,6 +134,39 @@ final class TVLibraryGridRefreshTests: XCTestCase {
         await model.refreshFirstPage()
         XCTAssertEqual(requests, 2)
         XCTAssertEqual(model.items.map(\.contentId), ["a", "b", "c"])
+    }
+
+    /// The grid isn't loaded again on coming back from a title, so a change
+    /// made on its page is marked on the card, and nothing else moves.
+    func testAChangeMadeOnATitlesPageIsMarkedInPlace() async throws {
+        let json = #"""
+            {"items":[
+            {"content_id":"a","type":"movie","title":"a","user_state":{"played":false,"is_favorite":true,"in_watchlist":false}},
+            {"content_id":"b","type":"movie","title":"b","user_state":{"played":true,"is_favorite":false,"in_watchlist":false}},
+            {"content_id":"c","type":"movie","title":"c"}
+            ],"has_more":true}
+            """#
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let first = try decoder.decode(CatalogResponse.self, from: Data(json.utf8))
+        var requests = 0
+        let model = TVLibraryGridViewModel(libraryId: library(990_601), libraryType: "movies") { _ in
+            requests += 1
+            return first
+        }
+        await model.loadInitial()
+
+        model.apply(TVTitleStateChange(contentId: "a", played: true))
+        model.apply(TVTitleStateChange(contentId: "a", inWatchlist: true))
+        model.apply(TVTitleStateChange(contentId: "b", played: false))
+        model.apply(TVTitleStateChange(contentId: "c", played: true))
+        model.apply(TVTitleStateChange(contentId: "elsewhere", played: true))
+        XCTAssertEqual(model.items.map(\.contentId), ["a", "b", "c"])
+        XCTAssertEqual(model.items[0].userState, MediaItemUserState(played: true, isFavorite: true, inWatchlist: true))
+        XCTAssertEqual(model.items[1].userState, MediaItemUserState())
+        XCTAssertNil(model.items[2].userState, "The server gives this one no state to change")
+        XCTAssertEqual(requests, 1)
+        XCTAssertTrue(model.hasMore)
     }
 
     func testSortKeepsTheLetterAndAllRestoresTitleAscending() async throws {

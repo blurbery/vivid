@@ -619,6 +619,7 @@ const stateChip = report => e(`span.state.state-${statusOf(report)}`, statusName
 function outcome(report, names, code) {
   const status = statusOf(report);
   if (status === 'open') return null;
+  if (report.superseded) return [e('span.outcome', 'Changed again since')];
   const wording = report.decision?.wording;
   const different = typeof wording === 'string' && wording && wording !== report.suggestion;
   return [

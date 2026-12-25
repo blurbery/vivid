@@ -94,7 +94,10 @@ extension PlayerViewModel {
     func updateProtocolV3AuthenticationAfterProgress(
         _ result: PlaybackProgressReportResult
     ) async {
-        guard result == .success, protocolV3ReplanTask == nil, let prepared = activePreparedProtocolV3 else { return }
+        // A title left paused only keeps its session alive, which proves the
+        // sign-in just as well.
+        guard result == .success || (result == .deferred && isLeftPaused(at: currentTime)),
+              protocolV3ReplanTask == nil, let prepared = activePreparedProtocolV3 else { return }
         let mediaUsesHeaders = prepared.plan.nativeApiMajor == 2
             || prepared.serverFeatures.contains(PlaybackProtocolV3.headerAuthenticatedMediaFeature)
         guard mediaUsesHeaders,
@@ -124,8 +127,9 @@ extension PlayerViewModel {
               current?.planID == loaded.planID,
               current?.sessionID == sessionId,
               current?.options.httpHeaders == loaded.options.httpHeaders,
+              // Checked above: the sign-in works, even when no position was sent.
               VividAuthenticationRecoveryPolicy.shouldUpdateHeadersAfterProgress(
-                  result,
+                  .success,
                   activeHeaders: loaded.options.httpHeaders,
                   currentHeaders: fresh.headers
               ) else { return }
@@ -702,6 +706,8 @@ extension PlayerViewModel {
         if drainQueuedProtocolV3TrackChange(canIssue: canIssue) { return }
         guard let seekTarget = pendingProtocolV3SeekReanchorPosition else { return }
         pendingProtocolV3SeekReanchorPosition = nil
+        // Already made on the stream that's playing.
+        if let made = pendingSeekMadeOnEpoch, made == vividPlaybackController.activeLoadEpoch { return }
         if canIssue {
             // This seek was asked for earlier, so it doesn't undo a sleep
             // timer that has stopped playback since.
@@ -751,6 +757,7 @@ extension PlayerViewModel {
                 // Quick seeks inside the window: the latest one wins, sent
                 // once the route change in flight is done.
                 pendingProtocolV3SeekReanchorPosition = position
+                pendingSeekMadeOnEpoch = nil
                 return true
             }
             if requeueWhenBusy {
@@ -816,7 +823,10 @@ extension PlayerViewModel {
                     if let nextRoute {
                         // The failed candidate may have consumed the queued
                         // seek. Check it against the next route's window too.
-                        if let latestSeek { self.pendingProtocolV3SeekReanchorPosition = latestSeek }
+                        if let latestSeek {
+                            self.pendingProtocolV3SeekReanchorPosition = latestSeek
+                            self.pendingSeekMadeOnEpoch = nil
+                        }
                         self.attemptProtocolV3Replan(
                             position: latestSeek ?? nextRoute.position,
                             classification: nextRoute.classification,
@@ -850,6 +860,9 @@ extension PlayerViewModel {
                     mayResend: self.resendAfterSuspension(generation: generation)
                 )
                 #if DEBUG
+                if resetSource == nil, answer == nil, let replanAnswer = self.testRecorder?.replanAnswer {
+                    answer = try await replanAnswer()
+                }
                 if resetSource != nil, answer == nil {
                     if let error = self.testRecorder?.resetReplanError { throw error }
                     answer = self.testRecorder?.resetPlayback
@@ -921,6 +934,7 @@ extension PlayerViewModel {
                 }
                 // No candidate reached the engine. Keep the live position,
                 // rather than restoring the snapshot from before the request.
+                // A seek it has already made isn't repeated (`drainQueuedProtocolV3Work`).
                 self.isLoading = false
                 self.startProgressReporting()
                 if completesQualitySwitch {
@@ -956,8 +970,10 @@ extension PlayerViewModel {
                 }
                 guard generation == self.streamLoadGeneration else { return }
                 undo.apply(to: self)
-                let resetTarget = resetSource == nil ? nil : self.resetRebuildSeek?.target
-                if let target = resetTarget {
+                // The latest seek made meanwhile, whoever recovers from here.
+                let latestSeek = resetSource == nil
+                    ? self.pendingProtocolV3SeekReanchorPosition : self.resetRebuildSeek?.target
+                if let target = latestSeek {
                     self.currentTime = target
                     self.pendingProtocolV3SeekReanchorPosition = target
                 }
@@ -971,9 +987,9 @@ extension PlayerViewModel {
                 }
                 if PlaybackSessionBridge.isPlaybackSessionMissing(error),
                    self.attemptStaleSessionRenewal(reason: "protocol_v3_replan_missing_session",
-                                                   observedPosition: resetTarget ?? position) {
+                                                   observedPosition: latestSeek ?? position) {
                     // The fresh session owns this seek. Don't drain it against the missing session.
-                    if resetTarget != nil { self.pendingProtocolV3SeekReanchorPosition = nil }
+                    if latestSeek != nil { self.pendingProtocolV3SeekReanchorPosition = nil }
                     return
                 }
                 if !answered, let failureFallback {
@@ -1070,6 +1086,10 @@ extension PlayerViewModel {
         let subtitleToRestore = resolvedSubtitleTrackIndexForResume()
         let sessionBeforeReplan = activePlaybackSessionId
         let replacementPlan = replacement.protocolV3?.plan
+        // A second subtitle's track id names the same track only in the same
+        // file of the same item. A reset checks its own source below.
+        let opensAnotherFile = currentWatchDetail?.contentId != replacement.watchDetail.contentId
+            || currentSelectedVersion?.fileId != replacement.selectedVersion.fileId
         activePlaybackSessionId = replacement.session.sessionId
         currentWatchDetail = replacement.watchDetail
         currentSelectedVersion = replacement.selectedVersion
@@ -1121,6 +1141,7 @@ extension PlayerViewModel {
         var committed = await sessionBridge.commitPendingProtocolV3Transition(replacement)
         #if DEBUG
         if resetSource != nil, testRecorder?.resetPlayback != nil { committed = true }
+        if resetSource == nil, testRecorder?.replanAnswer != nil { committed = true }
         #endif
         guard committed else { throw CancellationError() }
         #if DEBUG
@@ -1138,6 +1159,12 @@ extension PlayerViewModel {
                 selectedSecondarySubtitleId = nil
                 applySecondarySubtitleTrackSelection(nil)
             }
+        } else {
+            // The new engine starts with none. This also clears a track the
+            // replacement doesn't carry, so the menu never ticks a missing one.
+            // Not before now: a replacement that fails leaves the old choice.
+            if opensAnotherFile { selectedSecondarySubtitleId = nil }
+            applySecondarySubtitleTrackSelection(selectedSecondarySubtitleId)
         }
         onCommit()
         if completesQualitySwitch {

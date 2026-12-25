@@ -210,7 +210,7 @@ final class CloudSyncKeychainReadTests: XCTestCase {
         let server = ServerEntry(id: account.serverID, url: "https://silo.example.invalid", fetchedName: nil,
                                  lastUsedAt: Date(timeIntervalSinceReferenceDate: 0))
         return TVSavedAccountStore(defaults: defaults, keychain: fake.keychain, collaborators: .init(
-            activeServerID: { nil }, serverEntry: { $0 == server.id ? server : nil }, saveServer: { $0 },
+            activeServerID: { nil }, liveUserID: { _ in nil }, serverEntry: { $0 == server.id ? server : nil }, saveServer: { $0 },
             restoreServer: { _ in }, adoptNewerAddresses: { _ in }, removeServer: { _ in true },
             isLoggedIn: { false }, signOut: { true }, restoreSession: { _, _, _ in }, resetLaunchBehavior: {},
             signedInAfterDeletion: { _, _ in false }, pendingProfileDeletions: { [:] },

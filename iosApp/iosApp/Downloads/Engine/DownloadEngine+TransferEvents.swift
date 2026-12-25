@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(UIKit)
+import UIKit
+#endif
 
 extension DownloadManager {
     // MARK: Matching
@@ -55,11 +58,51 @@ extension DownloadManager {
         let instant = Double(bytes - sample.bytes) / elapsed
         transferRates[id] = transferRates[id].map { $0 + 0.3 * (instant - $0) } ?? instant
         rateSamples[id] = DownloadEngine.RateSample(bytes: bytes, at: now)
+        watchForStall(id)
+    }
+
+    /// Drops the rate of a transfer that stops moving. The system holds one
+    /// that has lost its network without a word, so its last speed and time
+    /// left would stay on screen. Looks are counted rather than timed, so the
+    /// time Vivid spends suspended counts as one, and in the background the
+    /// Live Activity keeps its estimate.
+    private func watchForStall(_ id: String) {
+        guard rateWatches[id] == nil else { return }
+        rateWatches[id] = DownloadEngine.Running { [weak self] running in
+            var last = self?.rateSamples[id]?.at
+            var quiet = 0
+            while quiet < 10 {
+                guard let interval = self?.rateWatchInterval else { return }
+                try? await Task.sleep(for: interval)
+                guard !Task.isCancelled, let self, self.rateWatches[id]?.id == running else { return }
+                let latest = self.rateSamples[id]?.at
+                quiet = latest == last && !Self.isInBackground ? quiet + 1 : 0
+                last = latest
+            }
+            guard let self else { return }
+            self.rateWatches[id] = nil
+            // The next bytes start a new measurement.
+            self.rateSamples[id] = nil
+            self.transferRates[id] = nil
+            #if os(iOS)
+            if self.file.records[id] != nil { self.syncLiveActivity() }
+            #endif
+        }
+    }
+
+    private static var isInBackground: Bool {
+        #if canImport(UIKit)
+        UIApplication.shared.applicationState == .background
+        #else
+        false
+        #endif
     }
 
     /// Forgets a record's rate, and its last progress time so the next
     /// progress shows at once.
     func clearRate(_ id: String) {
+        rateWatches[id]?.task.cancel()
+        rateWatches[id] = nil
         rateSamples[id] = nil
         transferRates[id] = nil
         progressPublishedAt[id] = nil
@@ -135,6 +178,7 @@ extension DownloadManager {
             return
         }
         record.taskIdentifier = nil
+        let moved = progressPublishedAt[id] != nil
         clearRate(id)
         switch status {
         case 409?:
@@ -163,9 +207,17 @@ extension DownloadManager {
             report(record, stage: .transfer, status: 401, urlErrorCode: nil, error: "http")
             runQueue()
         default:
+            // Saved for a relaunch before the retry, and for the person's own
+            // Retry once these run out.
+            if let resumeData, Self.keepsResumeData(urlErrorCode: urlErrorCode, moved: moved),
+               let url = fileURL(named: DownloadEngine.Disk.resumeFileName, forRecord: id),
+               (try? resumeData.write(to: url, options: .atomic)) != nil {
+                record.resumeDataFilename = DownloadEngine.Disk.resumeFileName
+            }
             if record.retryCount < 4 {
                 record.retryCount += 1
                 file.records[id] = record
+                persist()
                 scheduleRetry(id, resumeData: resumeData, refreshesSignIn: false)
                 return
             }
@@ -185,6 +237,25 @@ extension DownloadManager {
             }
             report(record, stage: .transfer, status: failedStatus, urlErrorCode: urlErrorCode, error: token)
             runQueue()
+        }
+    }
+
+    /// Whether an interrupted transfer's resume data is saved. It continues at
+    /// the address the transfer began with, so after a failure that can mean
+    /// the address stopped answering, the download starts again at the one in
+    /// use. Any other failure keeps it only when this transfer had received
+    /// something (`moved`), so data that can't be used isn't tried for ever.
+    static func keepsResumeData(urlErrorCode: Int?, moved: Bool) -> Bool {
+        guard let urlErrorCode else { return moved }
+        switch URLError.Code(rawValue: urlErrorCode) {
+        case .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed:
+            return false
+        case .cancelled, .networkConnectionLost, .notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff,
+             .callIsActive, .backgroundSessionWasDisconnected:
+            // Cut short. Progress made while Vivid was closed isn't seen here.
+            return true
+        default:
+            return moved
         }
     }
 
@@ -407,8 +478,10 @@ extension DownloadManager {
         flushServerDeletes()
     }
 
-    /// A repeated delete gets 404, which counts as deleted.
+    /// A repeated delete gets 404, which counts as deleted, unless the server
+    /// is answering everything that way.
     func flushServerDeletes() {
+        guard !serverLostDownloads else { return }
         Task { @MainActor in
             guard let scope = currentScope, let identity = await scopeIdentity() else { return }
             var deleted: Set<String> = []

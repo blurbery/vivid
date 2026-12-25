@@ -27,7 +27,7 @@ struct TVEpisodeRail: View {
     static let defaultCardWidth: CGFloat = 400
     static let defaultCardHeight: CGFloat = defaultCardWidth * 9 / 16
 
-    @State private var preferences = UICustomizationPreferences.shared
+    @State private var homeCards = TVHomeCardPreferences.shared
     @FocusState private var focusedId: String?
     @Environment(EpisodeReveals.self) private var reveals: EpisodeReveals?
 
@@ -80,12 +80,12 @@ struct TVEpisodeRail: View {
     }
 
     var body: some View {
-        let presentation = preferences.cardPresentation
+        let caption = homeCards.presentation.caption
         ScrollViewReader { proxy in
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: cardSpacing) {
                     ForEach(shownEpisodes, id: \.contentId) { episode in
-                        card(for: episode, width: cardWidth, caption: presentation.caption)
+                        card(for: episode, width: cardWidth, caption: caption)
                             .id(episode.contentId)
                     }
                 }

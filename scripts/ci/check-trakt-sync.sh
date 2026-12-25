@@ -32,6 +32,8 @@ client = (temporary/'TraktClient.swift').read_text()
 unset = 'static let credentials = parse(info: Bundle.main.infoDictionary ?? [:])'
 assert unset in client
 (temporary/'TraktClient.swift').write_text(client.replace(unset, 'static let credentials = parse(info: ["VividTraktClientID": "test-client"])'))
+page = (plugins/'SyncCatalogPage.swift').read_text()
+(temporary/'Page.swift').write_text(page.removeprefix('#if os(iOS) || os(tvOS)\n').removesuffix('#endif\n'))
 trackers = (plugins/'SiloServerTrackers.swift').read_text()
 start = trackers.index('@MainActor\nfinal class TrackerSyncWakeup {')
 end = trackers.index('\n}\n', start) + 3
@@ -275,6 +277,9 @@ extension TraktSyncStore: TrackerStore {}
         profiles.clearCache()
         await SearchLimitCheck(checkpointKey: checkpointKey, open: { TraktSyncStore(client: client) },
                                list: { series in fake.set([5, 6, 7] + Array(series)) }).run()
+        await ListedTitlesCheck(checkpointKey: checkpointKey, open: { TraktSyncStore(client: client) },
+                                list: { series in fake.set([5, 6, 7] + Array(series)) },
+                                received: { fake.lock.withLock { fake.changes } }, clearCache: { removeCacheFiles() }).run()
     }
 
     static func run() async throws {
@@ -376,6 +381,21 @@ extension TraktSyncStore: TrackerStore {}
                   "three titles taken off Trakt leave Vivid at the next check, \(cached ? "without" : "after") a second read")
         }
 
+        for provider in [MediaServerProvider.silo, .emby] {
+            print("\nThree films leave Trakt, one finished and one started in Vivid (\(provider))")
+            MediaServerProvider.current = provider
+            defer { MediaServerProvider.current = .silo }
+            try await matched(true)
+            server.items["w-1"]?.userData = UserData(played: true)
+            server.items["w-2"]?.userData = UserData(played: false, positionSeconds: 60)
+            server.itemsRead = []
+            fake.set(4...40)
+            try await pass()
+            check(Set(server.watchlist) == all.subtracting(["w-3"]), "only the one nobody has started leaves Vivid (\(server.watchlist.count) left)")
+            check(server.itemsRead.count == (provider == .silo ? 40 : 0), "after asking for \(server.itemsRead.count) titles one by one")
+            for number in 1...2 { server.items["w-\(number)"]?.userData = UserData(played: false) }
+        }
+
         print("\nApp Store 1.0.3 saved an empty watchlist just before the update, and Trakt has recovered")
         server.items["t-90"] = ItemDetail(contentId: "t-90", type: "movie", title: "Title 90", tmdbId: "1090", userData: UserData(played: true))
         /// What 1.0.3 saved for the first six films, in its own format.
@@ -465,6 +485,6 @@ extension TraktSyncStore: TrackerStore {}
 }
 SWIFT
 swiftc -module-cache-path "$test_dir/module-cache" -parse-as-library \
-  "$test_dir/TraktClient.swift" "$test_dir/SimklClient.swift" "$test_dir/Store.swift" "$test_dir/Pending.swift" "$test_dir/Wakeup.swift" \
+  "$test_dir/TraktClient.swift" "$test_dir/SimklClient.swift" "$test_dir/Store.swift" "$test_dir/Page.swift" "$test_dir/Pending.swift" "$test_dir/Wakeup.swift" \
   "$test_dir/StandIns.swift" "$test_dir/Simulation.swift" -o "$test_dir/vivid-trakt-simulation"
 "$test_dir/vivid-trakt-simulation"

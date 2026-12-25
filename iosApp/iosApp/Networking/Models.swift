@@ -31,14 +31,16 @@ struct BrowseItem: Codable, Identifiable, Hashable {
     /// When a series ended, from Emby and Jellyfin (`EndDate`).
     let endDate: String?
     /// An episode's series and numbers, sent only by Emby's and Jellyfin's
-    /// playlist routes, the poster grids that list episodes.
+    /// playlist and favourites routes, the poster grids that list episodes.
     /// It has a key of its own, so every other catalogue answer decodes as
     /// it always has.
     var episodeContext: EpisodeContext? = nil
     var seriesTitle: String? { episodeContext?.seriesTitle }
     var seasonNumber: Int? { episodeContext?.seasonNumber }
     var episodeNumber: Int? { episodeContext?.episodeNumber }
-    let userState: MediaItemUserState?
+    /// Settable so a grid that keeps its titles can take a change made
+    /// elsewhere (`TVLibraryGridViewModel.apply`).
+    var userState: MediaItemUserState?
     let overlaySummary: OverlaySummary?
     var id: String { contentId }
 

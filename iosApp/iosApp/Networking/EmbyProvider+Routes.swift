@@ -304,7 +304,9 @@ extension EmbyAdapter {
         case .emptyWatchlist:
             return ["items": [], "total": 0, "hasMore": false]
         case .items(let query):
-            return try await items(query: query)
+            guard input["source"] == "favorites" else { return try await items(query: query) }
+            // Its episodes read as they do in a playlist.
+            return EpisodeContext.adding(to: try await items(query: query, showsSeriesPosters: true))
         }
     }
 
@@ -358,6 +360,9 @@ extension EmbyAdapter {
         switch input["source"] {
         case "favorites":
             query["Filters"] = "IsFavorite"
+            // The heart is offered on seasons and episodes too. Favourites
+            // can also hold people and collections, so the types stay named.
+            if input["type"] == nil { query["IncludeItemTypes"] = "Movie,Series,Season,Episode" }
         case "watchlist":
             let ids = watchlistIDs
             guard !ids.isEmpty else { return .emptyWatchlist }
@@ -584,6 +589,7 @@ extension EmbyAdapter {
         guard !ids.isEmpty else { return ["progress": []] }
         let raw = try await connection.object("GET", "/Users/\(userID)/Items", query: [
             "Ids": ids.joined(separator: ","), "Recursive": "true", "EnableUserData": "true", "EnableImages": "false",
+            "Fields": Self.lastPlayedField,
         ])
         return ["progress": (raw["Items"] as? [[String: Any]] ?? []).compactMap(Self.progress)]
     }

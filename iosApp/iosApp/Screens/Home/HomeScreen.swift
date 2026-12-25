@@ -435,8 +435,12 @@ struct HomeView: View {
     }
 
     private func openSpotlightItem(_ item: SectionItem) {
-        let destination = item.type == "episode" ? (item.seriesId ?? item.contentId) : item.contentId
-        openItem(destination, item)
+        if item.type == "episode" {
+            // The series at this episode, the same as its Continue Watching card.
+            router.presentContinueWatchingDetail(for: item)
+        } else {
+            openItem(item.contentId, item)
+        }
     }
 
     // MARK: Pull to refresh

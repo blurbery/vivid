@@ -30,7 +30,7 @@ Fixes are saved to Vivid's [Crowdin project](https://crowdin.com/project/vivid-a
   <tbody>
     <tr><td>Open</td><td>Nobody has looked at it yet</td></tr>
     <tr><td>Accepted</td><td>The wording is approved and coming in an update</td></tr>
-    <tr><td>Fixed</td><td>The site's copy of Vivid has the accepted wording</td></tr>
+    <tr><td>Fixed</td><td>The site's copy of Vivid has the accepted wording, or the text has been changed again since</td></tr>
     <tr><td>Declined</td><td>It isn't changing, with a reason when there is one</td></tr>
   </tbody>
 </table>
@@ -92,10 +92,13 @@ An issue resolved by hand in Crowdin shows as Checked instead.
    CROWDIN_TOKEN=... node apply.mjs --write
    ```
    It changes only the accepted text, and skips anything whose English has since changed in a way the wording no longer fits.
+   When several reports were accepted for one piece of text, only the newest counts, and one is skipped when its text has been changed by hand since.
+   Reports accepted before the site kept the text they replace can't be checked for that, so look for those in the list before using `--write`.
    Don't replace a catalog with Crowdin's export: Crowdin leaves out text that is the same as English, and the project doesn't hold strings the app no longer uses.
 2. Run [the translation check](localisation.md#the-translation-check) and open a pull request.
 3. Deploy the site after it merges.
    Accepted reports then show as Fixed.
+   Until then the site still has the old text, so wording accepted for a text that just changed is skipped next time; reopen it after the deployment and accept it again.
 
 New or changed app strings also have to be uploaded to the Crowdin project before anyone can send fixes for them.
 Until then the site refuses fixes for a new string.

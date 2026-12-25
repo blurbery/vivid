@@ -265,6 +265,7 @@ final class VividManagedStreamReader: NSObject, @unchecked Sendable {
     private let maxParallel: Int
     private let rampBytes: Int64
     private let refreshTimeout: Double
+    private let uptime: @Sendable () -> Double
     private let condition = NSCondition()
 
     // Guarded by `condition`.
@@ -297,7 +298,8 @@ final class VividManagedStreamReader: NSObject, @unchecked Sendable {
     init(source: VividManagedStreamSource, session: URLSession? = nil,
          retry: VividManagedStreamRetryPolicy = VividManagedStreamRetryPolicy(),
          window: Int = 64 << 20, chunkSize: Int = 8 << 20, maxParallel: Int = 4,
-         rampBytes: Int = 1 << 20, refreshTimeout: Double = 15) {
+         rampBytes: Int = 1 << 20, refreshTimeout: Double = 15,
+         uptime: @escaping @Sendable () -> Double = { ProcessInfo.processInfo.systemUptime }) {
         self.source = source
         self.session = session ?? Self.makeSession()
         ownsSession = session == nil
@@ -307,6 +309,7 @@ final class VividManagedStreamReader: NSObject, @unchecked Sendable {
         self.maxParallel = max(1, maxParallel)
         self.rampBytes = Int64(max(0, rampBytes))
         self.refreshTimeout = refreshTimeout
+        self.uptime = uptime
     }
 
     deinit {
@@ -370,7 +373,11 @@ final class VividManagedStreamReader: NSObject, @unchecked Sendable {
                     // slice of the entire movie or copying on every read.
                     let consumed = position - head.start
                     if consumed >= min(chunkSize, window / 2) || position == head.received {
-                        head.data.removeFirst(Int(consumed))
+                        // Not `removeFirst`: on `Data` that only moves the
+                        // start index, and later appends keep every byte
+                        // already read in the same storage.
+                        let start = head.data.startIndex
+                        head.data.removeSubrange(start..<(start + Int(consumed)))
                         head.start = position
                         condition.broadcast()
                     }
@@ -381,7 +388,7 @@ final class VividManagedStreamReader: NSObject, @unchecked Sendable {
             }
             // Include connection setup and waits for the first byte in the
             // same deadline as back-off. Only progress on this range resets it.
-            let now = ProcessInfo.processInfo.systemUptime
+            let now = uptime()
             let started = head.stallStarted ?? now
             head.stallStarted = started
             let remaining = retry.maxStallSeconds - (now - started)
@@ -396,13 +403,21 @@ final class VividManagedStreamReader: NSObject, @unchecked Sendable {
             case .idle:
                 startLocked(head)
             case .connecting, .streaming:
-                condition.wait(until: Date().addingTimeInterval(remaining))
+                let step = min(remaining, Self.stallStep)
+                condition.wait(until: Date().addingTimeInterval(step))
+                if wasSuspended(since: now, waiting: step) { head.stallStarted = nil }
             case .ended(.complete), .ended(.fatal):
                 if head.sourceMissing { source.setMissing(true) }
                 return -1
             case .ended(.transient):
                 head.attempts += 1
-                guard waitForRetryLocked(head, deadline: Date().addingTimeInterval(remaining)) else { return -1 }
+                let backOff = min(remaining, max(0, (head.retryAt ?? now) - now))
+                let isDue = waitForRetryLocked(head, deadline: Date().addingTimeInterval(remaining))
+                if wasSuspended(since: now, waiting: backOff) {
+                    head.stallStarted = nil
+                    continue
+                }
+                guard isDue else { return -1 }
                 reconnectCount += 1
                 Self.logger.info("Managed stream reconnect offset=\(head.received, privacy: .public) attempt=\(head.attempts, privacy: .public)")
                 startLocked(head)
@@ -413,7 +428,14 @@ final class VividManagedStreamReader: NSObject, @unchecked Sendable {
                     Self.logger.error("Managed stream credential refused after refresh")
                     return -1
                 }
-                guard refreshLocked(deadline: Date().addingTimeInterval(min(refreshTimeout, remaining))) else { return -1 }
+                let limit = min(refreshTimeout, remaining)
+                guard refreshLocked(deadline: Date().addingTimeInterval(limit)) else {
+                    guard !cancelled, wasSuspended(since: now, waiting: limit) else { return -1 }
+                    // The time away isn't the refresh's, so it's asked again.
+                    head.authAttempts -= 1
+                    head.stallStarted = nil
+                    continue
+                }
                 reconnectCount += 1
                 Self.logger.info("Managed stream credential refreshed; resuming offset=\(head.received, privacy: .public)")
                 for segment in segments where segment.state == .ended(.authentication) {
@@ -462,6 +484,15 @@ final class VividManagedStreamReader: NSObject, @unchecked Sendable {
         return segments.reduce(0) { $0 + Int(max(0, $1.received - max($1.start, position))) }
     }
 
+    #if DEBUG
+    /// The storage behind the buffered bytes, the part before them included,
+    /// for tests that check consumed bytes are released.
+    var debugStorageBytes: Int {
+        condition.lock(); defer { condition.unlock() }
+        return segments.reduce(0) { $0 + $1.data.endIndex }
+    }
+    #endif
+
     /// Interrupts current and future reads. Never blocks.
     func cancel() {
         condition.lock()
@@ -473,11 +504,25 @@ final class VividManagedStreamReader: NSObject, @unchecked Sendable {
 
     // MARK: Transport
 
+    /// The longest a stalled read sleeps before it looks at the clock again.
+    private static let stallStep = 1.0
+    /// How late a wait must end before it counts as the app being suspended,
+    /// well past anything a busy device adds.
+    private static let suspensionMargin = 2.0
+
+    /// Whether the system suspended the app during a wait of `seconds` that
+    /// began at `start`. `systemUptime` runs on while the app is suspended,
+    /// so without this the time away counts as a stall, and a read gives up
+    /// on return before it can reconnect.
+    private func wasSuspended(since start: Double, waiting seconds: Double) -> Bool {
+        uptime() - start > seconds + Self.suspensionMargin
+    }
+
     /// Data and completion callbacks from any request can wake the condition.
     /// Check the deadline again before reconnecting, even after a broadcast.
     private func waitForRetryLocked(_ head: Segment, deadline: Date) -> Bool {
         while !cancelled, segments.first === head, Date() < deadline {
-            let remaining = (head.retryAt ?? 0) - ProcessInfo.processInfo.systemUptime
+            let remaining = (head.retryAt ?? 0) - uptime()
             if remaining <= 0 { return true }
             condition.wait(until: min(deadline, Date().addingTimeInterval(remaining)))
         }
@@ -495,7 +540,7 @@ final class VividManagedStreamReader: NSObject, @unchecked Sendable {
         }
         guard allowsReadAhead else { return }
         guard !segments.contains(where: { $0.state == .ended(.fatal) || $0.state == .ended(.authentication) }) else { return }
-        let now = ProcessInfo.processInfo.systemUptime
+        let now = uptime()
         for segment in segments.dropFirst() where segment.state == .ended(.transient) {
             guard !segment.retriedAhead else { continue }
             if let retryAt = segment.retryAt, retryAt > now { continue }
@@ -576,7 +621,7 @@ final class VividManagedStreamReader: NSObject, @unchecked Sendable {
         segment.requestID = 0
         segment.state = .ended(outcome)
         if outcome == .transient {
-            segment.retryAt = ProcessInfo.processInfo.systemUptime + retry.delay(forAttempt: segment.attempts + 1)
+            segment.retryAt = uptime() + retry.delay(forAttempt: segment.attempts + 1)
         }
     }
 

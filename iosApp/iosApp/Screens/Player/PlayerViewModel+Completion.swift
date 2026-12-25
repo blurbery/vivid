@@ -74,7 +74,9 @@ extension PlayerViewModel {
     /// and its season page are included because Apple TV keeps the combined
     /// series page loaded while its episode plays.
     func recordCurrentPlaybackMutation(markedCompleted: Bool, pendingSender: Bool = false) {
-        guard progressIsEligible || pendingSender else { return }
+        // A place left paused isn't sent again, but the pages still reload:
+        // it was saved here, and another device may have moved it since.
+        guard progressIsEligible || pendingSender || isLeftPaused(at: currentTime) else { return }
         let currentContentId = currentWatchDetail?.contentId ?? lastLoadRequest?.contentId
         if let currentContentId, !currentContentId.isEmpty {
             contentIdsNeedingDetailRefresh.insert(currentContentId)

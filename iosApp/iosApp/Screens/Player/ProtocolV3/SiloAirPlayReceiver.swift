@@ -15,8 +15,8 @@ enum SiloAirPlayReceiverError: Error, Equatable {
     /// is in the query. The receiver must only ever get the session-scoped
     /// reference.
     case credentialInQuery
-    /// A query parameter other than `st` and `seek` on an API URL, or any
-    /// query on a proxy URL.
+    /// A query parameter other than `st` and `seek` on an API URL, a second
+    /// `st` on one that has it in its path, or any query on a proxy URL.
     case unexpectedQuery
     /// An API-origin URL without its signed `st` reference, which the
     /// receiver could only fetch with headers it can't send.
@@ -40,8 +40,9 @@ enum SiloAirPlayReceiverError: Error, Equatable {
 ///
 /// The receiver can't send headers, so its attempt leaves out
 /// `header_authenticated_media_v1`. Silo then signs every plan URL with a
-/// session-scoped stream reference (`st`) that the `/api/v2` delivery routes
-/// accept without an account credential. The reference names the attempt's
+/// session-scoped stream reference (`st`), in the query or, for HLS on newer
+/// servers, in the path, that the `/api/v2` delivery routes accept without
+/// an account credential. The reference names the attempt's
 /// own playback session, is bound to the login session that started it,
 /// lasts at most 24 hours and dies when the session is stopped.
 enum SiloAirPlayReceiver {
@@ -237,10 +238,12 @@ enum SiloAirPlayReceiver {
     /// The absolute URL the receiver fetches for a plan's stream URL.
     ///
     /// Accepted:
-    /// - `/stream/{session}?st=…` and `/playback/transcode/{session}/master.m3u8?st=…`,
+    /// - `/stream/{session}?st=…`, `/playback/transcode/{session}/st/{st}/master.m3u8`
+    ///   and, from older servers, `/playback/transcode/{session}/master.m3u8?st=…`,
     ///   relative (with or without the leading `/api/v2`) or absolute on the
     ///   API base, for exactly `sessionId`. The result is on `apiBase` with
-    ///   the original `st` (and an optional `seek`) query, byte for byte.
+    ///   the original path and query (`st` and an optional `seek`), byte for
+    ///   byte.
     /// - A signed proxy-form URL, `/stream/direct/{token}`, `/stream/remux/{token}`,
     ///   `/stream/remux/audio-v2/{token}` or `/stream/transcode/{token}/master.m3u8`,
     ///   on the API base's own origin, with no userinfo and no query.
@@ -296,25 +299,43 @@ enum SiloAirPlayReceiver {
         return try proxyURL(components: components)
     }
 
-    /// The plan's stream URL without its signed `st` reference, everything
-    /// else (path, other query items, their order and encoding) unchanged.
-    /// For session state that's stored or logged: only the receiver needs
-    /// the reference, and `receiverURL` reads it from the plan itself.
+    /// The plan's stream URL without its signed `st` reference, whether it's
+    /// in the query or in an HLS path, everything else (the rest of the path,
+    /// other query items, their order and encoding) unchanged. Both HLS forms
+    /// come out the same. For session state that's stored or logged: only the
+    /// receiver needs the reference, and `receiverURL` reads it from the plan
+    /// itself.
     static func strippingStreamReference(_ planStreamURL: String) -> String {
-        guard let questionMark = planStreamURL.firstIndex(of: "?") else { return planStreamURL }
-        let head = planStreamURL[..<questionMark]
-        var query = planStreamURL[planStreamURL.index(after: questionMark)...]
+        let pathEnd = planStreamURL.firstIndex { $0 == "?" || $0 == "#" } ?? planStreamURL.endIndex
+        let path = strippingPathReference(planStreamURL[..<pathEnd])
+        let rest = planStreamURL[pathEnd...]
+        guard rest.first == "?" else { return path + rest }
+        var query = rest.dropFirst()
         var fragment = Substring("")
         if let hash = query.firstIndex(of: "#") {
             fragment = query[hash...]
             query = query[..<hash]
         }
-        let kept = query.split(separator: "&", omittingEmptySubsequences: false).filter { pair in
+        let pairs = query.split(separator: "&", omittingEmptySubsequences: false)
+        let kept = pairs.filter { pair in
             let name = pair.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false).first ?? ""
             return (String(name).removingPercentEncoding ?? String(name)) != "st"
         }
-        let rebuilt = kept.joined(separator: "&")
-        return String(head) + (rebuilt.isEmpty ? "" : "?" + rebuilt) + fragment
+        guard kept.count < pairs.count else { return path + rest }
+        return path + (kept.isEmpty ? "" : "?" + kept.joined(separator: "&")) + fragment
+    }
+
+    /// `path` without the `st/{reference}` that Silo puts after an HLS
+    /// session: `/playback/transcode/{session}/st/{reference}/…`. The last
+    /// match is Silo's own route, whatever a reverse proxy puts before it.
+    private static func strippingPathReference(_ path: Substring) -> String {
+        var segments = path.split(separator: "/", omittingEmptySubsequences: false)
+        let names = segments.map { String($0).removingPercentEncoding ?? String($0) }
+        guard let start = names.indices.last(where: {
+            $0 + 4 < names.count && names[$0] == "playback" && names[$0 + 1] == "transcode" && names[$0 + 3] == "st"
+        }) else { return String(path) }
+        segments.removeSubrange((start + 3)...(start + 4))
+        return segments.joined(separator: "/")
     }
 
     /// An `http(s)` base with a host, no userinfo, query or fragment, whose
@@ -336,6 +357,10 @@ enum SiloAirPlayReceiver {
     }
 
     /// An API delivery route for the attempt's own session, signed with `st`.
+    ///
+    /// Silo puts an HLS reference in the path, so a playlist's relative
+    /// segment addresses keep it. Servers from before that, and every
+    /// `/stream` route, have it in the query.
     private static func apiOriginURL(
         path: String,
         components: URLComponents,
@@ -347,11 +372,17 @@ enum SiloAirPlayReceiver {
         }
         let segments = decodedSegments(path)
         let pathSession: String
+        var isSignedInPath = false
         switch segments.count {
         case 3 where segments[1] == "stream":
             pathSession = segments[2]
         case 5 where segments[1] == "playback" && segments[2] == "transcode" && segments[4] == "master.m3u8":
             pathSession = segments[3]
+        case 7 where segments[1] == "playback" && segments[2] == "transcode" && segments[4] == "st"
+            && segments[6] == "master.m3u8":
+            guard !segments[5].isEmpty else { throw SiloAirPlayReceiverError.missingStreamReference }
+            pathSession = segments[3]
+            isSignedInPath = true
         default:
             throw SiloAirPlayReceiverError.unsupportedPath
         }
@@ -364,7 +395,7 @@ enum SiloAirPlayReceiver {
                 throw SiloAirPlayReceiverError.unexpectedQuery
             }
             switch item.name {
-            case "st": break
+            case "st" where !isSignedInPath: break
             case "seek":
                 guard let seconds = Double(value), seconds.isFinite, seconds >= 0 else {
                     throw SiloAirPlayReceiverError.unexpectedQuery
@@ -373,12 +404,11 @@ enum SiloAirPlayReceiver {
                 throw SiloAirPlayReceiverError.unexpectedQuery
             }
         }
-        guard seen.contains("st"), let query = components.percentEncodedQuery else {
-            throw SiloAirPlayReceiverError.missingStreamReference
-        }
-        // The query is copied as it came, so the signed reference can't be
-        // re-encoded on the way through.
-        guard let url = URL(string: base.url.absoluteString + path + "?" + query) else {
+        guard isSignedInPath || seen.contains("st") else { throw SiloAirPlayReceiverError.missingStreamReference }
+        // The path and query are copied as they came, so the signed reference
+        // can't be re-encoded on the way through.
+        let query = components.percentEncodedQuery.map { "?" + $0 } ?? ""
+        guard let url = URL(string: base.url.absoluteString + path + query) else {
             throw SiloAirPlayReceiverError.malformedURL
         }
         return url

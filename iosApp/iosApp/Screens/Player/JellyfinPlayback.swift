@@ -125,7 +125,7 @@ final class JellyfinPlayback {
                 "Type": "Video",
                 "Container": "mkv,mp4,m4v,mov,avi,ts,m2ts,webm",
                 "VideoCodec": device.videoCodecs.joined(separator: ","),
-                "AudioCodec": "aac,ac3,eac3,flac,alac,mp3,opus,vorbis,truehd,dts,pcm_s16le,pcm_s24le",
+                "AudioCodec": device.audioCodecs.joined(separator: ","),
             ]],
             "TranscodingProfiles": transcode.profiles(for: .jellyfin(version: serverVersion), source: source),
             "SubtitleProfiles": [
@@ -168,7 +168,8 @@ final class JellyfinPlayback {
         let adapter = JellyfinAdapter(connection: connection)
         // The server's own skip markers ride along on each media source.
         let raw = await adapter.addingMediaSegments(
-            to: try await adapter.rawItem(contentID, fields: JellyfinAdapter.playbackFields))
+            to: try await adapter.addingVersionState(
+                to: adapter.rawItem(contentID, fields: JellyfinAdapter.playbackFields)))
         let payload = try await adapter.watchWithPreferences(raw)
         let detail = try JSONDecoder().decode(WatchDetail.self, from: JSONSerialization.data(withJSONObject: payload))
         try await connection.validate()
@@ -237,8 +238,7 @@ final class JellyfinPlayback {
         for track in playable["MediaStreams"] as? [[String: Any]] ?? []
         where track["Type"] as? String == "Subtitle" && (track["IsExternal"] as? Bool == true || !direct) {
             guard let index = track["Index"] as? Int, let codec = track["Codec"] as? String,
-                  ServerSubtitleSidecars.isMountable(codec: codec) else { continue }
-            let format = ServerSubtitleSidecars.format(codec)
+                  let format = ServerSubtitleSidecars.mediaServerFormat(codec) else { continue }
             let subtitleURL = try JellyfinConnection.url(
                 serverURL: connection.serverURL,
                 path: "/Videos/\(itemPathID)/\(JellyfinConnection.id(sourceID))/Subtitles/\(index)/Stream.\(format)")

@@ -38,6 +38,8 @@ Consecutive episodes retain the existing display-criteria reuse.
 Apple TV testing confirmed the earlier switch; other display routes and extended episode chaining remain unverified.
 
 The iOS adapter exposes its sample-buffer layer to the Picture in Picture coordinator and honours background-playback preferences.
+A load that starts while the Picture in Picture window is up, such as the next episode or a reopened stream, gives its new core the Picture in Picture state before the file opens, so the window keeps its subtitles.
+If Picture in Picture has closed the full-screen player, that load waits for the player to return, because Lucid needs a window to open in, and closing the Picture in Picture window ends it.
 Scrub previews use the server's preview sheets first, on every platform; see [Tracks, subtitles and previews](../playback/architecture.md#tracks-subtitles-and-previews).
 Without them, native AVAsset frame extraction supplies iOS scrub previews for formats Apple can read.
 Sources AVFoundation cannot play are excluded from AVAsset image generation; timeline scrubbing remains available.
@@ -655,10 +657,12 @@ Only bytes delivered to Lucid reset the stall deadline.
 Vivid retries a transient failure from the first missing byte after 250 ms, doubling the delay up to four seconds.
 A range ahead of Lucid gets one retry, then waits until Lucid needs it.
 Vivid stops retrying a stalled head range after 45 seconds without progress.
+Time the app spends suspended during a wait or back-off doesn't count, so a read held up when the viewer left the app starts a fresh 45 seconds on return and can reconnect.
 A file of unknown length uses one range at a time and reuses only bytes already received on a forward seek.
 When a 206 response extends beyond the requested range, Vivid keeps only the range and ends the request.
 If the server ignores the first range and returns the whole file with a 200, Vivid reads that response sequentially without seeking.
 The reader pauses the transfer and waits for space when its buffer fills, on a session private to that reader.
+It releases the bytes Lucid has read as it goes, so memory stays bounded however long the file is.
 Once a range has been accepted, a 200 fails the read even at byte zero because Lucid has already registered a seekable stream.
 It used to read one open-ended request, ended at 64 MiB and restarted at 16 MiB, and before that it suspended the request, but URLSession kept delivering a fast transfer after `suspend()`, so on a fast link one stream could take in gigabytes and the system closed the app for low memory.
 Stopping the player cancels every read straight away, including one still connecting. libmpv can still cancel a stream for a moment after closing it, so each stream's handle is a number Vivid never reuses rather than the reader's address, and that late cancel finds nothing instead of a released reader.

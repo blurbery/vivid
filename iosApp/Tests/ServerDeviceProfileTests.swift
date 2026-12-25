@@ -8,7 +8,8 @@ import XCTest
 
 /// Emby and Jellyfin PlaybackInfo requests carry the device's decode limits.
 /// Apple TV HD only direct plays what its attestation covers, up to 1080p;
-/// Apple TV 4K, iPhone and iPad keep the profile they had before.
+/// Apple TV 4K, iPhone and iPad keep the profile they had before, plus MP2
+/// audio and bounded MPEG-4 Part 2.
 final class ServerDeviceProfileTests: XCTestCase {
 
     /// Apple TV HD's A8 decodes H.264 in hardware and nothing else, so its
@@ -39,7 +40,8 @@ final class ServerDeviceProfileTests: XCTestCase {
             let profile = try XCTUnwrap(body["DeviceProfile"] as? [String: Any], core)
             let codecs = try directPlayCodecs(profile)
             XCTAssertEqual(codecs, ["h264", "av1", "mpeg2video", "vp9"], core)
-            XCTAssertTrue(Set(codecs).isDisjoint(with: ["hevc", "vc1", "vp8", "mpeg4"]), core)
+            XCTAssertTrue(Set(codecs).isDisjoint(with: ["hevc", "vc1", "vp8", "mpeg4", "msmpeg4v3"]), core)
+            XCTAssertFalse(try directPlayAudioCodecs(profile).contains("mp2"), core)
             let codecProfiles = try XCTUnwrap(profile["CodecProfiles"] as? [[String: Any]], core)
             XCTAssertEqual(limits(codecProfiles, codec: nil), ["Width": "1920", "Height": "1080"], core)
             XCTAssertEqual(limits(codecProfiles, codec: "h264"),
@@ -330,16 +332,16 @@ final class ServerDeviceProfileTests: XCTestCase {
         let device = trustedDevice(av1Hardware: false)
         XCTAssertNil(device.maxWidth)
         XCTAssertNil(device.maxHeight)
-        XCTAssertEqual(device.envelopes.map(\.codec), ["av1"])
+        XCTAssertEqual(device.envelopes.map(\.codec), ["av1", "mpeg4", "msmpeg4v3"])
         for (core, body) in bodies(source: uhdAV1, quality: nil, device: device) {
             // Emby and Jellyfin decide on the codec profile; nothing is forced off.
             XCTAssertEqual(body["EnableDirectPlay"] as? Bool, true, core)
             XCTAssertEqual(body["EnableDirectStream"] as? Bool, true, core)
             XCTAssertNil(body["AllowVideoStreamCopy"], core)
             let profile = try XCTUnwrap(body["DeviceProfile"] as? [String: Any], core)
-            XCTAssertEqual(try directPlayCodecs(profile), ["h264", "hevc", "av1", "mpeg2video", "vp9"], core)
+            XCTAssertEqual(try directPlayCodecs(profile), ["h264", "hevc", "av1", "mpeg2video", "vp9", "mpeg4", "msmpeg4v3"], core)
             let codecProfiles = try XCTUnwrap(profile["CodecProfiles"] as? [[String: Any]], core)
-            XCTAssertEqual(codecProfiles.count, 1, core)
+            XCTAssertEqual(codecProfiles.count, 3, core)
             XCTAssertNil(limits(codecProfiles, codec: nil), "no device-wide ceiling: \(core)")
             XCTAssertEqual(limits(codecProfiles, codec: "av1"),
                            ["Width": "1920", "Height": "1080", "VideoFramerate": "30", "VideoBitDepth": "10",
@@ -353,9 +355,31 @@ final class ServerDeviceProfileTests: XCTestCase {
         }
     }
 
+    /// XviD, DivX and MP2 files play untouched on trusted devices, as they do
+    /// on Silo, with MPEG-4 kept to what software decoding has room for.
+    /// VC-1 is still converted.
+    func testTrustedDevicesDirectPlayMPEG4AndMP2() throws {
+        for av1 in [false, true] {
+            for (core, body) in bodies(source: fullHDH264, quality: nil, device: trustedDevice(av1Hardware: av1)) {
+                let profile = try XCTUnwrap(body["DeviceProfile"] as? [String: Any], core)
+                let codecs = try directPlayCodecs(profile)
+                XCTAssertTrue(Set(codecs).isSuperset(of: ["mpeg4", "msmpeg4v3"]), core)
+                XCTAssertFalse(codecs.contains("vc1"), core)
+                XCTAssertTrue(try directPlayAudioCodecs(profile).contains("mp2"), core)
+                let codecProfiles = try XCTUnwrap(profile["CodecProfiles"] as? [[String: Any]], core)
+                for codec in ["mpeg4", "msmpeg4v3"] {
+                    XCTAssertEqual(limits(codecProfiles, codec: codec),
+                                   ["Width": "1920", "Height": "1080", "VideoFramerate": "30", "VideoBitDepth": "8",
+                                    "VideoBitrate": "20000000"], "\(core) \(codec)")
+                }
+            }
+        }
+    }
+
     func testOnlyAV1HardwareDecidesTheEnvelope() {
         for vp9 in [false, true] {
-            XCTAssertEqual(trustedDevice(av1Hardware: false, vp9Hardware: vp9).envelopes.map(\.codec), ["av1"])
+            XCTAssertEqual(trustedDevice(av1Hardware: false, vp9Hardware: vp9).envelopes.map(\.codec),
+                           ["av1", "mpeg4", "msmpeg4v3"])
             XCTAssertEqual(trustedDevice(av1Hardware: true, vp9Hardware: vp9), .declared)
         }
     }
@@ -377,10 +401,9 @@ final class ServerDeviceProfileTests: XCTestCase {
                     let codecProfiles = try XCTUnwrap(actualProfile["CodecProfiles"] as? [[String: Any]], core)
                     let legacyCodecProfiles = legacyProfile["CodecProfiles"] as? [[String: Any]] ?? []
                     XCTAssertEqual(codecProfiles.count, legacyCodecProfiles.count + 1, core)
-                    if let first = legacyCodecProfiles.first {
-                        XCTAssertEqual(codecProfiles.first as NSDictionary?, first as NSDictionary, core)
-                    }
-                    XCTAssertEqual(codecProfiles.last?["Codec"] as? String, "av1", core)
+                    // The device's own AV1 limit goes ahead of the MPEG-4 ones.
+                    let withoutAV1 = codecProfiles.filter { $0["Codec"] as? String != "av1" }
+                    XCTAssertEqual(withoutAV1 as NSArray, legacyCodecProfiles as NSArray, core)
                     for key in ["CodecProfiles", "TranscodingProfiles"] {
                         legacyProfile[key] = nil
                         actualProfile[key] = nil
@@ -394,8 +417,9 @@ final class ServerDeviceProfileTests: XCTestCase {
         }
     }
 
-    /// Apple TV 4K, iPhone and iPad with AV1 hardware must send
-    /// exactly the request they sent before Apple TV HD had its own limits.
+    /// Apple TV 4K, iPhone and iPad with AV1 hardware must send exactly the
+    /// request they sent before Apple TV HD had its own limits, apart from
+    /// the MPEG-4 and MP2 formats added since.
     /// Every Apple TV 4K generation and a range of iPhones and iPads are
     /// compared with `legacyBody`, across sources, every quality choice and
     /// both bitrate paths.
@@ -457,14 +481,15 @@ final class ServerDeviceProfileTests: XCTestCase {
 
     /// The Emby and Jellyfin PlaybackInfo body as `main` built it at 07ae0da,
     /// before the device limits, kept verbatim apart from the profile name the
-    /// two cores used (and with `connection.userID` and `sourceID` inlined).
+    /// two cores used (and with `connection.userID` and `sourceID` inlined) and
+    /// the MPEG-4 and MP2 formats added since.
     private static func legacyBody(name: String, start: Double, audioIndex: Int?, subtitleIndex: Int?,
                                    bitrateKbps: Int?, source: [String: Any], quality: String?) -> [String: Any] {
         var body: [String: Any] = ["UserId":"user", "MediaSourceId":"source", "StartTimeTicks":EmbyPlayback.ticks(start),
             "IsPlayback":true, "AutoOpenLiveStream":false, "EnableDirectPlay":true, "EnableDirectStream":true, "EnableTranscoding":true,
             "SubtitleStreamIndex":subtitleIndex ?? -1,
             "DeviceProfile": ["Name":name, "MaxStreamingBitrate": (bitrateKbps ?? 200_000) * 1000,
-                "DirectPlayProfiles":[["Type":"Video", "Container":"mkv,mp4,m4v,mov,avi,ts,m2ts,webm", "VideoCodec":"h264,hevc,av1,mpeg2video,vp9", "AudioCodec":"aac,ac3,eac3,flac,alac,mp3,opus,vorbis,truehd,dts,pcm_s16le,pcm_s24le"]],
+                "DirectPlayProfiles":[["Type":"Video", "Container":"mkv,mp4,m4v,mov,avi,ts,m2ts,webm", "VideoCodec":"h264,hevc,av1,mpeg2video,vp9,mpeg4,msmpeg4v3", "AudioCodec":"aac,ac3,eac3,flac,alac,mp3,opus,vorbis,truehd,dts,pcm_s16le,pcm_s24le,mp2"]],
                 "TranscodingProfiles":[["Type":"Video", "Container":"ts", "Protocol":"hls", "VideoCodec":"h264", "AudioCodec":"aac", "Context":"Streaming", "MaxAudioChannels":"2", "MinSegments":2, "SegmentLength":6]],
                 "SubtitleProfiles":[["Format":"srt", "Method":"External"], ["Format":"ass", "Method":"External"], ["Format":"ssa", "Method":"External"], ["Format":"vtt", "Method":"External"], ["Format":"pgssub", "Method":"Embed"], ["Format":"dvdsub", "Method":"Embed"]]]]
         if let bitrateKbps, bitrateKbps > 0 { body["MaxStreamingBitrate"] = bitrateKbps * 1000 }
@@ -477,8 +502,20 @@ final class ServerDeviceProfileTests: XCTestCase {
         let height = ApplePlaybackQuality.requestOptions.first { $0.id == quality }?.resolution
             .split(separator:"p").first.flatMap { Int($0) }
         var profile = body["DeviceProfile"] as? [String:Any] ?? [:]
+        let mpeg4Limits: [(String, String)] = [("Width", "1920"), ("Height", "1080"), ("VideoFramerate", "30"),
+                                               ("VideoBitDepth", "8"), ("VideoBitrate", "20000000")]
+        var mpeg4Conditions: [[String:Any]] = []
+        for (property, value) in mpeg4Limits {
+            mpeg4Conditions.append(["Condition":"LessThanEqual", "Property":property, "Value":value, "IsRequired":false])
+        }
+        var mpeg4: [[String:Any]] = []
+        for codec in ["mpeg4", "msmpeg4v3"] {
+            mpeg4.append(["Type":"Video", "Codec":codec, "Conditions":mpeg4Conditions])
+        }
+        profile["CodecProfiles"] = mpeg4
         if let height {
-            profile["CodecProfiles"] = [["Type":"Video","Conditions":[["Condition":"LessThanEqual","Property":"Height","Value":String(height),"IsRequired":false]]]]
+            let overall: [String:Any] = ["Type":"Video","Conditions":[["Condition":"LessThanEqual","Property":"Height","Value":String(height),"IsRequired":false]]]
+            profile["CodecProfiles"] = [overall] + mpeg4
             var transcodes = profile["TranscodingProfiles"] as? [[String:Any]] ?? []
             for index in transcodes.indices { transcodes[index]["MaxHeight"] = height }
             profile["TranscodingProfiles"] = transcodes
@@ -515,6 +552,11 @@ final class ServerDeviceProfileTests: XCTestCase {
     private func directPlayCodecs(_ profile: [String: Any]) throws -> [String] {
         let directPlay = try XCTUnwrap((profile["DirectPlayProfiles"] as? [[String: Any]])?.first)
         return (directPlay["VideoCodec"] as? String ?? "").split(separator: ",").map(String.init)
+    }
+
+    private func directPlayAudioCodecs(_ profile: [String: Any]) throws -> [String] {
+        let directPlay = try XCTUnwrap((profile["DirectPlayProfiles"] as? [[String: Any]])?.first)
+        return (directPlay["AudioCodec"] as? String ?? "").split(separator: ",").map(String.init)
     }
 
     /// Each condition's property and value, for the profile with that codec

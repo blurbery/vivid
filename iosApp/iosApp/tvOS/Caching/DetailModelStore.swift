@@ -2,6 +2,15 @@
 import Foundation
 import Combine
 
+/// A watched, favourite or watchlist change saved on a title's page, or its
+/// watched state after playback. Whatever didn't change is nil.
+struct TVTitleStateChange {
+    let contentId: String
+    var played: Bool?
+    var isFavorite: Bool?
+    var inWatchlist: Bool?
+}
+
 /// Keeps the detail page models of recently opened titles, so going back to
 /// one paints at once, and warms the data a focused card would open.
 @MainActor
@@ -10,6 +19,10 @@ final class ItemDetailCache {
 
     /// Advances only after a successful watched, favourite or watchlist write.
     @Published private(set) var editRevision = 0
+
+    /// Sent after each successful write made on a detail page, so a grid
+    /// under the page can mark its own card without loading again.
+    let titleChanges = PassthroughSubject<TVTitleStateChange, Never>()
 
     private static let capacity = 20
 
@@ -165,6 +178,16 @@ final class ItemDetailCache {
             await model.reloadKeepingSeason(contentId: id, freshSeasons: fresh)
         }
         return Set(ordered)
+    }
+
+    /// Whether a kept title is watched, after playback reloaded it. Nil when
+    /// its page isn't kept or the server doesn't say.
+    func isPlayed(_ contentId: String) -> Bool? {
+        guard let model = models[contentId], let detail = model.detail, detail.contentId == contentId else { return nil }
+        if let played = detail.userData?.played { return played }
+        guard detail.type == "series", !model.seasons.isEmpty,
+              model.seasons.allSatisfy({ $0.userData != nil }) else { return nil }
+        return model.seasons.allSatisfy { $0.userData?.played == true }
     }
 
     func clearAll() {

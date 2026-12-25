@@ -423,7 +423,7 @@ The remembered window and host view are kept.
 This is a requirement: a later `dispose(preserveDisplayCriteria: false)` on tvOS then clears the display criteria through the remembered window, which is how the TV leaves the previous title's mode when a load fails to start and the player closes.
 A later `dispose` still calls its completion.
 
-What the adapter does next, for context, all in the same main-actor turn: it applies its subtitle settings (about sixteen `setProperty` calls), connects the host view to the core (only from then on does `layoutSubviews` call `updateFrame()`), sets the layer's `videoGravity`, calls `setVisible(true)`, wraps the layer for Picture in Picture on iOS (not for audio-only loads), calls `setLogLevel("v")` in `VIVID_P8_TRIAL` builds or `setLogLevel("warn")` otherwise, registers its 21 observations, then issues `loadfile`.
+What the adapter does next, for context, all in the same main-actor turn: while Picture in Picture is active it hands the new core that state (section 9.5), then it applies its subtitle settings (about sixteen `setProperty` calls), connects the host view to the core (only from then on does `layoutSubviews` call `updateFrame()`), sets the layer's `videoGravity`, calls `setVisible(true)`, wraps the layer for Picture in Picture on iOS (not for audio-only loads), calls `setLogLevel("v")` in `VIVID_P8_TRIAL` builds or `setLogLevel("warn")` otherwise, registers its 21 observations, then issues `loadfile`.
 
 Vivid never calls `initialize` twice on one core (section 13).
 
@@ -1428,6 +1428,8 @@ Reproduce this as is; add no arbitration.
 - Flag flow: the coordinator sets the adapter's `pictureInPictureActive` synchronously in will-start (so it is already true when the scene's did-enter-background arrives during an automatic start), again in did-start, and to false in did-stop, failed-to-start and session teardown.
   Every assignment, changed or not, makes the adapter, in order: set the core's `isPipActive`; record it in the session recorder; call `setPipSubtitleCompositing(_:)` with the same value; call `externalDisplayDidChange()`; call `updateFrame()`.
   The bridge must read `isPipActive` at the moment each notification or refresh runs.
+  A load while Picture in Picture is up assigns nothing, so straight after a successful `initialize` the adapter sets the new core's `isPipActive` and calls `setPipSubtitleCompositing(true)` itself.
+  With Picture in Picture off it does neither, so an ordinary load makes no extra property write.
 - `setPipSubtitleCompositing(_:)`: on iOS, send `avfoundation-pip-composite-osd` = `yes` or `no` as an asynchronous string property set, on every call (not only on changes), ignoring the result; failures are silent.
   On tvOS, do nothing.
 - Effects while active: subtitles are composited into the samples in frame space so the Picture in Picture window shows them; the container is never placed on an external screen (it returns to the host view and the cover view is removed); entering the background keeps video running; foreground and activation skip the `vid` restore and the presentation restore.

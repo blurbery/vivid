@@ -490,6 +490,128 @@ final class MediaServicesResetTests: XCTestCase {
         try await assertStaysPaused(model.vividPlaybackController)
     }
 
+    // MARK: An ordinary Silo replan
+
+    /// An audio, quality or output change opens a new engine, which starts
+    /// with no second subtitle.
+    func testAReplanKeepsTheSecondSubtitleOnlyInTheSameFile() async throws {
+        for sameFile in [true, false] {
+            let file = try VividPlaybackBoundaryTests().embeddedMediaFixture(secondAudio: true, durationSeconds: 30)
+            addTeardownBlock { try? FileManager.default.removeItem(at: file) }
+            let model = makeModel()
+            try await open(file, in: model, playing: false)
+            model.offlinePlaybackContext = nil
+            let secondary = try XCTUnwrap(model.subtitleTracks.last)
+            model.selectSecondarySubtitle(secondary)
+            XCTAssertTrue(model.vividPlaybackController.engine.isSecondarySubtitleActive)
+            let playing = try XCTUnwrap(model.openedSource?.prepared)
+            if !sameFile {
+                // Another version was playing until now.
+                model.currentSelectedVersion = FileVersion(
+                    fileId: 43, fileName: "other.mkv", resolution: nil, codecVideo: nil, codecAudio: "pcm", hdr: false,
+                    container: "mkv", fileSize: 1_000, duration: 30, bitrate: 768_000, videoTracks: nil,
+                    audioTracks: nil, subtitleTracks: nil, chapters: nil)
+            }
+            model.testRecorder?.replanAnswer = { playing }
+
+            XCTAssertTrue(model.attemptProtocolV3Replan(
+                position: 0, classification: "audio_track_changed", message: "test"))
+            await settleRebuild(model)
+
+            XCTAssertNil(model.error)
+            XCTAssertEqual(model.selectedSecondarySubtitleId, sameFile ? secondary.trackId : nil)
+            XCTAssertEqual(model.vividPlaybackController.engine.isSecondarySubtitleActive, sameFile)
+        }
+    }
+
+    /// The old stream plays on while Silo answers, and can be skipped.
+    func testASeekMadeDuringAReplanIsRepeatedOnTheReplacement() async throws {
+        let player = try await openSiloPlayer(canSeekAnywhere: true, reanchors: true)
+        let model = player.model
+        let answer = try XCTUnwrap(model.openedSource?.prepared)
+        player.recorder.replanAnswer = { [weak model] in
+            model?.commitSeek(to: 15)
+            model?.commitSeek(to: 20)
+            return answer
+        }
+        XCTAssertTrue(model.attemptProtocolV3Replan(
+            position: 10, classification: "audio_track_changed", message: "test"))
+        await settleRebuild(model)
+        await model.seekReplanTask?.value
+
+        XCTAssertNil(model.error)
+        XCTAssertNil(model.pendingProtocolV3SeekReanchorPosition)
+        XCTAssertEqual(replanClassifications(player.recorder), ["audio_track_changed"])
+        XCTAssertEqual(model.currentTime, 20, accuracy: 0.5)
+        XCTAssertEqual(player.controller.engine.clock.currentTime, 20, accuracy: 0.5)
+    }
+
+    /// Silo refuses the change, so the old stream carries on from the seek
+    /// it already made.
+    func testASeekMadeDuringARefusedChangeIsNotRepeated() async throws {
+        let player = try await openSiloPlayer(canSeekAnywhere: true, reanchors: true)
+        let model = player.model
+        model.startedVividLoadEpoch = model.activeVividLoadEpoch
+        let plan = try XCTUnwrap(model.activePreparedProtocolV3)
+        player.recorder.replanAnswer = { [weak model, siloSessionId] in
+            model?.commitSeek(to: 20)
+            // Making the seek again would clear this.
+            model?.savedPausedPlace = 20
+            throw PlaybackSessionBridge.RefusedPickerChange(
+                sessionID: siloSessionId,
+                stamp: .init(playback: plan.playbackAttemptId, plan: plan.planAttemptId, key: plan.planAttemptKey),
+                limit: nil)
+        }
+        XCTAssertTrue(model.attemptProtocolV3Replan(
+            position: 10, classification: "quality_changed", message: "test", completesQualitySwitch: true))
+        await model.protocolV3ReplanTask?.value
+
+        XCTAssertNil(model.error)
+        XCTAssertNil(model.pendingProtocolV3SeekReanchorPosition)
+        XCTAssertEqual(model.savedPausedPlace, 20, "the seek isn't made twice")
+        XCTAssertEqual(model.currentTime, 20, accuracy: 0.5)
+    }
+
+    /// The replacement is playing, with only its last report on the way, so a
+    /// skip made then is the replacement's own.
+    func testASeekMadeOnTheReplacementIsNotRepeated() async throws {
+        let player = try await openSiloPlayer(canSeekAnywhere: true, reanchors: true)
+        let model = player.model
+        let answer = try XCTUnwrap(model.openedSource?.prepared)
+        player.recorder.replanAnswer = { answer }
+        player.recorder.afterReplanBridgeCommit = { [weak model] in
+            model?.commitSeek(to: 20)
+            // Making the seek again would clear this.
+            model?.savedPausedPlace = 20
+        }
+        XCTAssertTrue(model.attemptProtocolV3Replan(
+            position: 10, classification: "audio_track_changed", message: "test"))
+        await settleRebuild(model)
+        await model.seekReplanTask?.value
+
+        XCTAssertNil(model.error)
+        XCTAssertNil(model.pendingProtocolV3SeekReanchorPosition)
+        XCTAssertEqual(model.savedPausedPlace, 20, "the seek isn't made twice")
+        XCTAssertEqual(player.controller.engine.clock.currentTime, 20, accuracy: 0.5)
+    }
+
+    /// No answer came: Retry opens at the seek, not where the change was
+    /// asked for.
+    func testASeekMadeDuringAFailedReplanIsKeptForRetry() async throws {
+        let player = try await openSiloPlayer(canSeekAnywhere: true, reanchors: true)
+        let model = player.model
+        player.recorder.replanAnswer = { [weak model] in
+            model?.commitSeek(to: 20)
+            throw RebuildFailed()
+        }
+        XCTAssertTrue(model.attemptProtocolV3Replan(
+            position: 10, classification: "audio_track_changed", message: "test"))
+        await settleRebuild(model)
+
+        XCTAssertNotNil(model.error)
+        XCTAssertEqual(model.currentTime, 20, accuracy: 0.01)
+    }
+
     func testFailedResetHandBackOffersRetryAtTheReceiversPosition() async throws {
         let player = try await openPlayer(playing: false)
         let model = player.model

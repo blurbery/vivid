@@ -219,7 +219,7 @@ final class PlayerAudioContinuityTests: XCTestCase {
     }
 
     /// The same load on the original file keeps the engine's own list and
-    /// selection, as do Emby, Jellyfin and downloads, which have no plan.
+    /// selection, as do downloads and Emby and Jellyfin direct plays.
     func testAdoptingADirectPlayInventoryKeepsTheEnginesTracks() async throws {
         let (model, _) = try siloModel(delivery: PlaybackProtocolV3.PlanDelivery.originalHTTP, playing: 1)
         publishEngineAudio(model, streamIndexes: [1, 2, 3], selected: 2)
@@ -231,7 +231,7 @@ final class PlayerAudioContinuityTests: XCTestCase {
         XCTAssertEqual(model.selectedAudioId, 2)
         XCTAssertEqual(model.resolvedAudioTrackIndexForResume(), 1)
 
-        // No plan: a transcode's single track is listed as it is.
+        // No plan and no transcode: a single track is listed as it is.
         model.activePreparedProtocolV3 = nil
         publishEngineAudio(model, streamIndexes: [1], selected: 1)
         model.adoptVividInventory()
@@ -239,6 +239,59 @@ final class PlayerAudioContinuityTests: XCTestCase {
         XCTAssertEqual(model.audioTracks.map(\.trackId), [1])
         XCTAssertEqual(model.selectedAudioId, 1)
         await finish(model)
+    }
+
+    /// An Emby or Jellyfin transcode carries one audio track too, so its
+    /// menu lists the file's, and a pick asks the server for a stream with
+    /// that track at the same place.
+    func testPickingAudioOnAnEmbyOrJellyfinTranscodeReloadsWithIt() async throws {
+        let (model, recorder) = try siloModel(delivery: transcode, playing: 0)
+        model.activePreparedProtocolV3 = nil
+        model.serverTranscodeSubtitles = ServerTranscodeSubtitles(burnedIndex: nil, failedIndex: nil, copiesVideo: false)
+        model.loadAudioOrdinal = 1
+        model.currentTime = 600
+        model.lastLoadRequest = PlayerViewModel.LoadRequest(
+            contentId: "fixture-movie", preferredFileId: 42, preferredAudioTrackIndex: 1,
+            preferredSubtitleTrackIndex: nil, preferredSidecarSubtitleTrackId: nil, startFromBeginning: false)
+        var reloads: [PlayerViewModel.LoadRequest] = []
+        model.debugFreshLoadInterceptor = { request, _ in
+            reloads.append(request)
+            return true
+        }
+        publishEngineAudio(model, streamIndexes: [1], selected: 1)
+        model.adoptVividInventory()
+
+        XCTAssertTrue(model.audioTracksAreCatalogueRows)
+        XCTAssertEqual(model.audioTracks.map(\.lang), ["eng", "jpn", "fra"])
+        XCTAssertEqual(model.selectedAudioId, 2, "the track the load asked for")
+        XCTAssertEqual(model.resolvedAudioTrackIndexForResume(), 1)
+
+        model.selectAudio(try XCTUnwrap(model.audioTracks.first { $0.srcId == 1 }))
+        XCTAssertTrue(reloads.isEmpty, "it's already playing")
+
+        model.selectAudio(try XCTUnwrap(model.audioTracks.last))
+        XCTAssertEqual(reloads.map(\.preferredAudioTrackIndex), [2])
+        XCTAssertEqual(reloads.first?.preferredFileId, 42)
+        XCTAssertEqual(recorder.freshResumePosition, 600)
+        XCTAssertEqual(audioReplans(recorder), [])
+        XCTAssertEqual(model.viewingAudioLanguage, "fra", "next episodes follow the pick")
+        await finish(model)
+    }
+
+    /// The engine's list stands when the stream carries more than one track,
+    /// or the file has only one to offer.
+    func testATranscodeKeepsTheEnginesTracksWhenThereIsNothingElseToList() async throws {
+        for (streams, catalogue) in [([1, 2, 3], ["eng", "jpn", "fra"]), ([1], ["eng"])] as [([Int64], [String?])] {
+            let (model, _) = try siloModel(delivery: transcode, playing: 0, catalogue: catalogue)
+            model.activePreparedProtocolV3 = nil
+            model.serverTranscodeSubtitles = ServerTranscodeSubtitles(burnedIndex: nil, failedIndex: nil, copiesVideo: false)
+            model.loadAudioOrdinal = 0
+            publishEngineAudio(model, streamIndexes: streams, selected: 1)
+            model.adoptVividInventory()
+            XCTAssertFalse(model.audioTracksAreCatalogueRows)
+            XCTAssertEqual(model.audioTracks.map(\.trackId), streams)
+            await finish(model)
+        }
     }
 
     /// A held audio pick is for the engine's own tracks. On a transcode its

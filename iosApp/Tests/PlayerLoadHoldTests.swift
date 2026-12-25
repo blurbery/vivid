@@ -790,10 +790,8 @@ final class PlayerLoadHoldTests: XCTestCase {
 
     func testAnExternalPlayLinkNeverEndsAHold() async throws {
         let root = AppRootModel()
-        #if os(iOS)
         root.returnLocked = { false }
         root.selectingAccount = { false }
-        #endif
         let url = try XCTUnwrap(URL(string: "vivid://play/movie"))
         hold.holdUntilPlay()
         root.handleDeepLink(url)
@@ -811,11 +809,9 @@ final class PlayerLoadHoldTests: XCTestCase {
 
     func testReplacingOrRejectingAPlayLinkStopsWaitingForItsPlayer() throws {
         let model = AppRootModel()
-        #if os(iOS)
         model.returnLocked = { false }
         model.selectingAccount = { false }
         model.selectedAccount = { "owner" }
-        #endif
         let url = try XCTUnwrap(URL(string: "vivid://play/movie"))
         model.handleDeepLink(url)
         XCTAssertEqual(model.pendingDeepLink, url)

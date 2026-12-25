@@ -98,16 +98,51 @@ final class SiloV2TransportTests: XCTestCase {
         XCTAssertEqual(SiloV2TransportStub.requests().count, 1)
     }
 
-    func testUnsupportedDiscoveryRemainsCompatibilityFailure() async throws {
-        let http = await makeClient()
-        SiloV2TransportStub.configure { _ in (503, [:], "{}") }
-        do {
-            _ = try await http.requestData(method: "GET", path: "/api/v1/downloads")
-            XCTFail("Expected a compatibility failure")
-        } catch SiloAPICompatibility.Failure.unsupportedStatus(let status) {
-            XCTAssertEqual(status, 503)
+    /// A proxy answering for a server that is down is the server's failure,
+    /// as it is once discovery has an answer. Nothing goes out as v1.
+    func testDiscoveryMeetingADownServerIsAnHTTPFailure() async throws {
+        for status in [408, 429, 500, 502, 503, 504, 522, 530] {
+            let http = await makeClient()
+            SiloV2TransportStub.configure { _ in (status, [:], "<html></html>") }
+            do {
+                _ = try await http.requestData(method: "GET", path: "/api/v1/downloads")
+                XCTFail("Expected HTTP \(status)")
+            } catch {
+                XCTAssertEqual((error as? HTTPError)?.statusCode, status)
+                XCTAssertEqual(ErrorState(error).statusCode, status)
+            }
+            XCTAssertEqual(SiloV2TransportStub.requests().map { $0.url?.path }, ["/api/v2/system/info"])
         }
-        XCTAssertEqual(SiloV2TransportStub.requests().count, 1)
+    }
+
+    func testOtherDiscoveryStatusesRemainCompatibilityFailures() async throws {
+        for status in [401, 403, 501] {
+            let http = await makeClient()
+            SiloV2TransportStub.configure { _ in (status, [:], "{}") }
+            do {
+                _ = try await http.requestData(method: "GET", path: "/api/v1/downloads")
+                XCTFail("Expected a compatibility failure")
+            } catch SiloAPICompatibility.Failure.unsupportedStatus(let code) {
+                XCTAssertEqual(code, status)
+            }
+            XCTAssertEqual(SiloV2TransportStub.requests().count, 1)
+        }
+    }
+
+    /// A sign-in moves on to the server's next address, and a sign-out that
+    /// never reached the server is known not to have.
+    func testSignInAndSignOutKnowADownServerFromDiscovery() async throws {
+        let http = await makeClient()
+        SiloV2TransportStub.configure { _ in (502, [:], "") }
+        do {
+            _ = try await http.loginSavedAccount(
+                serverURL: "http://silo-v2-test.invalid", username: "viewer", password: "test")
+            XCTFail("Expected HTTP 502")
+        } catch {
+            XCTAssertEqual(LoginPreparationFailure.classify(error, enteredPIN: false), .unreachable)
+        }
+        let delivered = await http.logoutSession(serverURL: "http://silo-v2-test.invalid", accessToken: "fake")
+        XCTAssertFalse(delivered)
     }
 
     private func makeClient() async -> HTTPClient {

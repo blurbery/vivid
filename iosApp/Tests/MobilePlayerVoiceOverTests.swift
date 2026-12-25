@@ -166,6 +166,27 @@ final class MobilePlayerVoiceOverTests: XCTestCase {
         XCTAssertFalse(model.needsVoiceOverReveal(isHalfFolded: false))
     }
 
+    // MARK: Next Up over an open popover
+
+    /// Next Up removes the controls, popover and all, so nothing else would
+    /// end the pin: the controls never hid again and the keyboard was dead.
+    func testNextUpEndsAPopoversPin() throws {
+        let model = try PlayerPolishFixture.make(in: self, position: 3_580).model
+        model.isVoiceOverRunning = { false }
+        model.pinControlsVisible()
+        model.touchControlPressed = true
+
+        model.updateNextUpPresentation(for: 3_580)
+        XCTAssertTrue(model.showNextUpScreen)
+        XCTAssertFalse(model.touchControlsPinned)
+        XCTAssertFalse(model.touchControlPressed)
+
+        XCTAssertTrue(model.keepWatchingCurrentEpisode())
+        XCTAssertFalse(model.touchControlsPinned)
+        XCTAssertNotNil(model.hideControlsTask, "the auto-hide runs again")
+        XCTAssertEqual(model.hideControlsTask?.isCancelled, false)
+    }
+
     // MARK: Escape
 
     func testEscapeClosesThePlayerEvenWithAStalePin() {

@@ -260,6 +260,7 @@ extension PlayerViewModel {
         )
         hasReachedEndOfFile = false
         sleepTimerStoppedPlayback = false
+        forgetPausedPlace()
         if Self.prismReportsSeek(source: source) {
             prismNote(.seek(to: clampedTarget))
         }
@@ -292,6 +293,7 @@ extension PlayerViewModel {
             // to seek locally or request a new plan.
             resetRebuildSeek?.target = clampedTarget
             pendingProtocolV3SeekReanchorPosition = clampedTarget
+            pendingSeekMadeOnEpoch = nil
         }
         if awaitingReplacement || rebuildAfterMediaServicesResetIfNeeded(seekRequiresReplan: requiresReplan) {
             seekReplanTask?.cancel()
@@ -306,7 +308,17 @@ extension PlayerViewModel {
         // reanchor queued behind a replan or a reset rebuild takes this
         // target instead of overtaking it once the new engine has opened,
         // and so does a rebuild still on its way to opening.
-        if pendingProtocolV3SeekReanchorPosition != nil { pendingProtocolV3SeekReanchorPosition = clampedTarget }
+        // The stream playing while Silo plans its replacement can make this
+        // seek, but the replacement opens where the plan was asked for. So the
+        // seek is queued too, and repeated there. A same-route reopen reads
+        // the position again itself.
+        let awaitsReplacementPlan = protocolV3ReplanTask != nil && activePreparedProtocolV3 != nil
+            && authenticationReloadGeneration != streamLoadGeneration
+            && !vividPlaybackController.isAirPlayHandOffEngaged
+        if pendingProtocolV3SeekReanchorPosition != nil || (awaitsReplacementPlan && !requiresReplan) {
+            pendingProtocolV3SeekReanchorPosition = clampedTarget
+            pendingSeekMadeOnEpoch = requiresReplan ? nil : vividPlaybackController.activeLoadEpoch
+        }
         if resetRebuildSeek?.generation == streamLoadGeneration {
             resetRebuildSeek?.target = clampedTarget
         }

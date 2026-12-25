@@ -76,6 +76,13 @@ final class TVHomeSpotlightPreferences {
         return sources.filter { $0.sectionType == Self.rebuiltRowType || !rebuilt.contains($0.id) }
     }
 
+    /// The rows Settings offers for the spotlight: those with items, and
+    /// those hidden on Home, which Emby lists without loading their items.
+    func candidates(from sections: [ResolvedSection]) -> [ResolvedSection] {
+        let home = self.home()
+        return sections.filter { !$0.items.isEmpty || !home.isVisible($0.id) }
+    }
+
     /// Home's combined rows. When Vivid merges the rows, the combined
     /// Continue Watching row takes turns between resume and next-up items,
     /// so a full resume row can't crowd every next episode out of the ten
@@ -212,7 +219,15 @@ final class TVHomeSpotlightPreferences {
     private var storageKey: String? { currentKey() }
 
     nonisolated private static func storageKey(server: String, profile: String) -> String {
-        "tvos.homeSpotlight.v1.\(server).\(profile)"
+        storageKey(account: "\(server).\(profile)")
+    }
+
+    nonisolated private static func storageKey(account: String) -> String { "tvos.homeSpotlight.v1." + account }
+
+    /// The Continue Watching row ID kept for a server and profile, joined as
+    /// in the storage keys.
+    nonisolated static func savedResumeRowID(account: String, in defaults: SharedDefaults) -> String? {
+        defaults.string(forKey: resumeRowKey(storageKey(account: account)))
     }
 
     /// Beside the choice, but never synced through iCloud.

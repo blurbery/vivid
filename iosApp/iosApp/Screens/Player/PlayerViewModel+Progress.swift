@@ -36,7 +36,10 @@ extension PlayerViewModel {
                     completedContentId: self.completedPlaybackContentId,
                     skipsConfirmedCompletion: true
                 )
-                if result == .success, let play { self.editionMemory.notePlace(position, for: play, sentAt: sentAt) }
+                if result == .success {
+                    if let play { self.editionMemory.notePlace(position, for: play, sentAt: sentAt) }
+                    self.notePlaceSaved(position)
+                }
                 if result == .missingSession {
                     _ = self.attemptStaleSessionRenewal(reason: "progress", observedPosition: self.currentTime)
                 } else if case .sessionEnded(let end) = result {
@@ -72,14 +75,40 @@ extension PlayerViewModel {
         let completedContentId = completedPlaybackContentId
         Self.logger.debug("Flushing playback progress (\(reason, privacy: .public))")
         let sentAt = ContinuousClock.now
-        Task { [sessionBridge, editionMemory, editionPlay] in
+        Task { [weak self, sessionBridge, editionMemory, editionPlay] in
             let result = await sessionBridge.reportProgress(
                 position: position, isPaused: isPaused, eligible: eligible, completedContentId: completedContentId
             )
-            if result == .success, let editionPlay {
-                editionMemory.notePlace(position, for: editionPlay, sentAt: sentAt)
-            }
+            guard result == .success else { return }
+            if let editionPlay { editionMemory.notePlace(position, for: editionPlay, sentAt: sentAt) }
+            self?.notePlaceSaved(position)
         }
+    }
+
+    // MARK: Left paused
+
+    /// Whether `position` is where the title was left paused when Vivid went
+    /// off screen, and is already saved. Another device may have carried on
+    /// since, so it isn't saved again, by the timer or on closing, until the
+    /// viewer plays or seeks here. The session is still kept alive.
+    func isLeftPaused(at position: Double) -> Bool {
+        guard leftScreenSinceMoving, !isPlaying, let savedPausedPlace else { return false }
+        // Coming back redraws the paused frame, which can shift the clock a
+        // little. A real seek clears the place instead (`commitSeek`).
+        return abs(position - savedPausedPlace) < 1
+    }
+
+    /// Notes a position that was saved, if the player is paused there.
+    private func notePlaceSaved(_ position: Double) {
+        guard !isPlaying, abs(position - currentTime) < 1 else { return }
+        savedPausedPlace = position
+    }
+
+    /// The viewer played or seeked, or another item is loading: whatever the
+    /// position is from here, it's this device's to save.
+    func forgetPausedPlace() {
+        savedPausedPlace = nil
+        leftScreenSinceMoving = isInBackground()
     }
 
     /// Queues one progress sample for a download's next sync. `position`
@@ -87,7 +116,8 @@ extension PlayerViewModel {
     /// state rather than the last tick, and `markCompleted` marks it watched
     /// on a natural end even when the file's duration never resolved.
     /// Nothing is saved before the item's first picture unless it's watched,
-    /// nor a position that would only cost another cut its own.
+    /// nor a position that would only cost another cut its own, nor one left
+    /// paused again: its new date would beat a later place from elsewhere.
     func recordOfflineProgress(
         context: OfflinePlaybackContext,
         position: Double? = nil,
@@ -95,8 +125,10 @@ extension PlayerViewModel {
     ) {
         let watched = markCompleted || completedPlaybackContentId != nil
         let position = position ?? currentTime
-        guard (hasStartedPlayback && mayReplaceSavedPlace(at: position)) || watched else { return }
+        guard (hasStartedPlayback && mayReplaceSavedPlace(at: position) && !isLeftPaused(at: position))
+                || watched else { return }
         guard position.isFinite, position >= 0 else { return }
+        notePlaceSaved(position)
         if let editionPlay { editionMemory.notePlace(position, for: editionPlay, isFinished: watched) }
         let duration = duration.isFinite && duration > 0 ? duration : 0
         #if DEBUG

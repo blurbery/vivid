@@ -414,8 +414,9 @@ actor VividAPI {
     /// server works out the episodes. The request is pinned to the account
     /// and profile captured first, or with `expectedAuth`, sent only while
     /// that sign-in and profile are still current. Only a confirmed watch
-    /// goes on to MDBList, Simkl and Trakt.
-    func setWatched(contentId: String, played: Bool, expectedAuth: CapturedOrdinaryRequestAuth? = nil) async throws {
+    /// goes on to MDBList, Simkl and Trakt, dated `watchedAt`.
+    func setWatched(contentId: String, played: Bool, watchedAt: Date = Date(),
+                    expectedAuth: CapturedOrdinaryRequestAuth? = nil) async throws {
         #if os(iOS) || os(tvOS)
         let captured: CapturedOrdinaryRequestAuth?
         if let expectedAuth {
@@ -436,7 +437,7 @@ actor VividAPI {
             path: "/api/v1/watched/\(contentId)",
             requestIdentity: identity
         )
-        if played { await sendWatchToTrackers(contentId: contentId, auth: auth) }
+        if played { await sendWatchToTrackers(contentId: contentId, watchedAt: watchedAt, auth: auth) }
         #endif
         #if os(iOS)
         // Emby and Jellyfin series monitoring keeps the next unwatched
@@ -449,20 +450,20 @@ actor VividAPI {
     /// An offline watch Silo already recorded from its position: it goes on
     /// to MDBList, Simkl and Trakt as a confirmed mark does, with nothing
     /// sent to the server.
-    func noteServerHasWatch(contentId: String, expectedAuth: CapturedOrdinaryRequestAuth) async throws {
+    func noteServerHasWatch(contentId: String, watchedAt: Date = Date(), expectedAuth: CapturedOrdinaryRequestAuth) async throws {
         #if os(iOS) || os(tvOS)
         guard let auth = await tokenStore.currentOrdinaryRequestAuth(matchingIdentityOf: expectedAuth) else {
             throw HTTPError.requestIdentityChanged
         }
-        await sendWatchToTrackers(contentId: contentId, auth: auth)
+        await sendWatchToTrackers(contentId: contentId, watchedAt: watchedAt, auth: auth)
         #endif
     }
 
     #if os(iOS) || os(tvOS)
-    private func sendWatchToTrackers(contentId: String, auth: CapturedOrdinaryRequestAuth) async {
-        await MDBListSyncStore.shared.completedWatch(contentID: contentId, expected: auth)
-        await SimklSyncStore.shared.completedWatch(contentID: contentId, expected: auth)
-        await TraktSyncStore.shared.completedWatch(contentID: contentId, expected: auth)
+    private func sendWatchToTrackers(contentId: String, watchedAt: Date, auth: CapturedOrdinaryRequestAuth) async {
+        await MDBListSyncStore.shared.completedWatch(contentID: contentId, watchedAt: watchedAt, expected: auth)
+        await SimklSyncStore.shared.completedWatch(contentID: contentId, watchedAt: watchedAt, expected: auth)
+        await TraktSyncStore.shared.completedWatch(contentID: contentId, watchedAt: watchedAt, expected: auth)
     }
     #endif
 

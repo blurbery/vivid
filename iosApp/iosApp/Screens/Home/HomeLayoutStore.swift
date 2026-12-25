@@ -26,6 +26,17 @@ final class HomeSectionPreferences {
         rememberedRows.first { $0.sectionType == "continue_watching" }?.id
     }
 
+    /// What the merged row is called on `provider`. Silo leaves an empty
+    /// Continue Watching row out, so its name then comes from this device's
+    /// copy, or the merged row would lose its place and its visibility. Emby
+    /// and Jellyfin send the row even when it's empty.
+    func resumeRowID(for provider: MediaServerProvider) -> String? {
+        if let serverResumeRowID { return serverResumeRowID }
+        let prefix = "tvos.homeSections.v2."
+        guard provider == .silo, let loadedKey, loadedKey.hasPrefix(prefix) else { return nil }
+        return TVHomeSpotlightPreferences.savedResumeRowID(account: String(loadedKey.dropFirst(prefix.count)), in: defaults)
+    }
+
     /// Whether Vivid merges Continue Watching and Next Up into one row for
     /// `provider`. Silo's own merge, when it's on, is the server's.
     func combinesNextUp(for provider: MediaServerProvider) -> Bool {
@@ -145,9 +156,7 @@ final class HomeSectionPreferences {
                 return String(localized: "Home is full. Hide a row in Home Sections first.")
             }
             if hasServerList {
-                let current = editorSections(rememberedRows).map(\.id)
-                let listed = Set(current)
-                orderedSectionIds = current + orderedSectionIds.filter { !listed.contains($0) }
+                orderedSectionIds = keepingUnlistedRows(in: editorSections(rememberedRows).map(\.id))
             }
             orderedSectionIds.append(row.id)
             smartRows.append(row)
@@ -312,7 +321,7 @@ final class HomeSectionPreferences {
         let combines = combinesNextUp(for: provider)
         // Home drops empty rows before this and the editor doesn't, so the
         // merged row takes the server's own Continue Watching ID in both.
-        let resumeID = serverResumeRowID
+        let resumeID = combines ? resumeRowID(for: provider) : nil
         let kept = Self.combinedSections(sections, enabled: combines, provider: provider, resumeID: resumeID).filter { section in
             guard includingHidden || !section.items.isEmpty else { return false }
             guard provider == .emby, section.sectionType != "smart" else { return true }
@@ -441,13 +450,21 @@ final class HomeSectionPreferences {
     func setOrder(_ sectionIds: [String]) {
         var listed = Set<String>()
         let leading = sectionIds.filter { listed.insert($0).inserted }
-        let order = leading + orderedSectionIds.filter { !listed.contains($0) }
+        let order = keepingUnlistedRows(in: leading)
         guard order != orderedSectionIds else { return }
         orderedSectionIds = order
         sync.mergedAdditions = nil
         ruleSync.mergedAdditions = nil
         layoutRevision &+= 1
         save(layoutEdited: true)
+    }
+
+    /// `order` with the saved rows it leaves out, each after the row it was
+    /// saved after. Silo doesn't send a row while it's empty, so Continue
+    /// Watching can be missing while someone arranges the others, and it has
+    /// to come back where it was.
+    private func keepingUnlistedRows(in order: [String]) -> [String] {
+        Self.placing(Set(orderedSectionIds).subtracting(order), savedIn: orderedSectionIds, into: order)
     }
 
     func setCombineEmbyNextUp(_ enabled: Bool) {
@@ -594,6 +611,7 @@ final class HomeSectionPreferences {
     /// Puts the rows with rules back among the layout's own. Each follows
     /// the nearest row it was saved after that the layout still lists, so it
     /// keeps its place when an older version reorders the rows it can see.
+    /// `keepingUnlistedRows` uses it the same way for rows the server left out.
     nonisolated static func placing(_ ruleIDs: Set<String>, savedIn saved: [String], into order: [String]) -> [String] {
         var result = order.filter { !ruleIDs.contains($0) }
         for (index, id) in saved.enumerated() where ruleIDs.contains(id) && !result.contains(id) {
