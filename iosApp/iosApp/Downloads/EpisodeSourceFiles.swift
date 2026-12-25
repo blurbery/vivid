@@ -51,6 +51,7 @@ extension EpisodeListItem {
             files: files,
             hidesSpoilers: hidesSpoilers,
             hidesTitle: hidesTitle,
+            hidesOwnTitle: hidesOwnTitle,
             hasEveryFile: true
         )
     }

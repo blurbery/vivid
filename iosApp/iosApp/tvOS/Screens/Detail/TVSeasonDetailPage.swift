@@ -19,6 +19,7 @@ struct TVSeasonDetailPage: View {
 
     @FocusState private var heroFocus: TVDetailHeroFocus?
     @Namespace private var scope
+    @Environment(EpisodeReveals.self) private var reveals: EpisodeReveals?
     @State private var seasonRowFocused = false
     @State private var retryHadFocus = false
     /// Play no longer claims focus once Try Again has had it.
@@ -179,7 +180,7 @@ struct TVSeasonDetailPage: View {
             TVDetailMoreMenuRows.startOver { playEpisode(episode.contentId, true) }
         }
         if let nextUpEpisode {
-            TVQueueMenuRows(episode: nextUpEpisode)
+            TVQueueMenuRows(episode: viewModel.titleHiddenIfNeeded(nextUpEpisode, reveals: reveals))
         }
         TVDetailMoreMenuRows.favorite(isFavorite: viewModel.isFavorite, action: actions.toggleFavorite)
         if let episode = nextUpEpisode {

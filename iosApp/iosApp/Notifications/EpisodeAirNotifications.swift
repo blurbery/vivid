@@ -509,6 +509,9 @@ final class EpisodeAirNotifications {
         let pending = await center.pendingRequests()
         let diff: EpisodeAirDiff
         if let scope, defaults.bool(forKey: scope.preferenceKey), LocalNotificationAuthorization.allowsAlerts(status) {
+            // Read with the scope, before anything waits: the profile can
+            // change meanwhile, and the next one's choice isn't this one's.
+            let hidesNames = hidesEpisodeNames()
             if let episodes = currentEpisodes() {
                 let now = now()
                 let record = announcedRecord(scope)
@@ -517,7 +520,7 @@ final class EpisodeAirNotifications {
                 let announced = record.filter { $0.value <= now }
                     .merging(await center.deliveredEpisodeKeys()) { _, delivered in delivered }
                 let planned = Self.plan(episodes, scope: scope, now: now, calendar: .current, announced: announced,
-                                        isPrivate: isPrivate(scope) != false, hidesEpisodeNames: hidesEpisodeNames())
+                                        isPrivate: isPrivate(scope) != false, hidesEpisodeNames: hidesNames)
                 saveAnnouncedRecord(Self.announced(record, planned: planned, now: now), scope: scope)
                 diff = Self.diff(planned: planned, pending: pending)
             } else {
@@ -525,7 +528,7 @@ final class EpisodeAirNotifications {
                 // doesn't mean nothing is coming: keep this profile's alerts
                 // and remove only other profiles'. Names to hide go now, as
                 // the list may not load for a while.
-                if hidesEpisodeNames() { await center.hideEpisodeNames(ofScope: scope.identifierComponent) }
+                if hidesNames { await center.hideEpisodeNames(ofScope: scope.identifierComponent) }
                 diff = EpisodeAirDiff(remove: Self.identifiers(pending.map(\.identifier), outside: scope.identifierComponent), add: [])
             }
         } else {
@@ -709,7 +712,8 @@ final class EpisodeAirNotifications {
     }
 
     /// The alerts of this profile that name an episode, again with only its
-    /// number. An alert for several episodes names none of them. The number
+    /// number. An alert for several episodes names none of them, and can have
+    /// fewer keys than episodes, as one with no number has none. The number
     /// comes from the episode's key, so one that has no number is left with
     /// "New episode" until the next plan.
     nonisolated static func hidingEpisodeNames(
@@ -717,13 +721,25 @@ final class EpisodeAirNotifications {
     ) -> [UNNotificationRequest] {
         titled(requests, ofScopes: [component]).compactMap { request in
             let episodes = request.content.userInfo[episodesKey] as? [String] ?? []
-            guard episodes.count < 2 else { return nil }
+            guard episodes.count < 2, !isForSeveral(request.content.body) else { return nil }
             let numbers = episodes.first?.split(separator: ":").dropFirst().compactMap { Int($0) } ?? []
             let line = numbers.count == 2
                 ? UpcomingEpisode.episodeLine(season: numbers[0], number: numbers[1], name: nil) : ""
             let hidden = body(forLine: line)
             guard hidden != request.content.body else { return nil }
             return replacingText(of: request, title: request.content.title, body: hidden)
+        }
+    }
+
+    /// Whether this is the text of an alert for several episodes. The count and
+    /// season are read from the text, as in `isPlain`.
+    nonisolated private static func isForSeveral(_ body: String) -> Bool {
+        let numbers = body.split { !$0.isWholeNumber }.compactMap { digits in
+            Int(digits.compactMap(\.wholeNumberValue).map(String.init).joined())
+        }
+        let seasons: [Int?] = [nil] + numbers.map(Optional.some)
+        return numbers.contains { count in
+            count > 1 && seasons.contains { severalBody(count: count, season: $0) == body }
         }
     }
 
@@ -750,14 +766,18 @@ final class EpisodeAirNotifications {
     nonisolated static func body(for episodes: [UpcomingEpisode], hidesEpisodeNames: Bool = false) -> String {
         guard episodes.count == 1, let episode = episodes.first else {
             let seasons = Set(episodes.map(\.season))
-            if seasons.count == 1, let season = seasons.first ?? nil {
-                return String(localized: "\(episodes.count) new episodes of Season \(String(season))",
-                              comment: "New Episode Alerts: several episodes of one season out at once")
-            }
-            return String(localized: "\(episodes.count) new episodes",
-                          comment: "New Episode Alerts: several episodes of a series out at once")
+            return severalBody(count: episodes.count, season: seasons.count == 1 ? seasons.first ?? nil : nil)
         }
         return body(forLine: episode.episodeLine(hidingName: hidesEpisodeNames))
+    }
+
+    nonisolated private static func severalBody(count: Int, season: Int?) -> String {
+        if let season {
+            return String(localized: "\(count) new episodes of Season \(String(season))",
+                          comment: "New Episode Alerts: several episodes of one season out at once")
+        }
+        return String(localized: "\(count) new episodes",
+                      comment: "New Episode Alerts: several episodes of a series out at once")
     }
 
     nonisolated private static func body(forLine line: String) -> String {

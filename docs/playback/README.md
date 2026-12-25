@@ -577,7 +577,7 @@ The Calendar doesn't know how far the viewer is, so it hides the name of every u
 Home, Top Shelf, the widgets, the Downloads list and an episode's own page keep the title.
 While titles are hidden, a covered episode's menu has Reveal, which shows its title, preview and description until the page is closed.
 An upcoming episode has no menu, so it has no Reveal.
-A hidden episode added to the queue from its card is listed there by season and number only.
+A hidden episode added to the queue, from its card or from Play or More on its series or season page, is listed there by season and number only.
 Both switches are saved on the device for the server and profile and don't sync through iCloud, and Reset Playback Settings turns them off.
 The softened preview is the still decoded at 64 by 36 points (multiplied by the screen scale) and blurred once in the image pipeline, then cached like any other decoded image, so no blur filter runs per frame and the full-size decode is skipped; if the blur cannot be produced the card shows its placeholder rather than the sharp still.
 Home rows, search, the player and Top Shelf are unchanged.

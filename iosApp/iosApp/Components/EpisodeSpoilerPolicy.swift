@@ -188,6 +188,7 @@ extension EpisodeListItem {
             files: files,
             hidesSpoilers: true,
             hidesTitle: hidingTitle,
+            hidesOwnTitle: hidingTitle && EpisodeCardCaption.ownTitle(title) != nil,
             hasEveryFile: hasEveryFile,
             isUpcoming: isUpcoming
         )
@@ -202,6 +203,35 @@ final class EpisodeReveals {
 
     func reveal(_ episode: EpisodeListItem) {
         episodeIds.insert(episode.contentId)
+    }
+}
+
+extension ItemDetailViewModel {
+    /// The loaded episode pages, with the selected season's current list in
+    /// its slot. An empty list with no page kept is a season that failed to
+    /// load.
+    var loadedEpisodePages: [Int: [EpisodeListItem]] {
+        var pages = episodesBySeason
+        if !isLoadingEpisodes, !episodes.isEmpty, let selectedSeason {
+            pages[selectedSeason.seasonNumber] = episodes
+        }
+        return pages
+    }
+
+    /// `episode` without its title whenever its card hides it, for the other
+    /// places a page names it: the queue, from Play and More, and iPhone and
+    /// iPad's Media Information.
+    func titleHiddenIfNeeded(
+        _ episode: EpisodeListItem, reveals: EpisodeReveals?,
+        hidesTitles: Bool = PlayerSettings.shared.hidesEpisodeTitles
+    ) -> EpisodeListItem {
+        guard hidesTitles else { return episode }
+        let position = EpisodeSpoilerPolicy.currentPosition(
+            seasons: seasons, pages: loadedEpisodePages, upcoming: shownUpcoming
+        )
+        return EpisodeSpoilerPolicy.cover(
+            [episode], after: position, hidingTitles: true, revealed: reveals?.episodeIds ?? []
+        ).first ?? episode
     }
 }
 

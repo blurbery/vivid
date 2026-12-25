@@ -770,6 +770,27 @@ final class EpisodeAirNotificationTests: XCTestCase {
         XCTAssertEqual(addedAfter, added)
     }
 
+    /// A profile switch while an alert is being planned doesn't bring back
+    /// the names the profile it's for hides.
+    func testTitleHidingStaysWithTheProfileBeingPlannedFor() async {
+        let center = FakeEpisodeAirCenter()
+        let session = Session()
+        session.scope = scope
+        session.hidesNames = true
+        session.episodes = [scope: [episode("mine", number: 3, name: "Pilot", day: 1, at: Date().addingTimeInterval(86_400))]]
+        let alerts = makeAlerts(center: center, session: session, defaults: freshDefaults())
+        await alerts.sessionChanged(isAuthenticated: true)
+        await alerts.setEnabled(true)
+        await center.onReadingDelivered {
+            session.scope = EpisodeAirScope(serverID: "server-a", profileID: "profile-2")
+            session.hidesNames = false
+        }
+        await alerts.reschedule().value
+        XCTAssertFalse(session.hidesNames, "the profile didn't change while planning")
+        let bodies = await center.ourAlerts().map(\.body)
+        XCTAssertEqual(bodies, ["New episode: S1 · E3"])
+    }
+
     /// Only this profile's own alerts lose a name, a profile with a PIN keeps
     /// its plain wording, and several episodes at once name none.
     func testOnlyAlertsThatNameAnEpisodeAreRewritten() {
@@ -785,6 +806,9 @@ final class EpisodeAirNotificationTests: XCTestCase {
             request("mine.b.1", body: "New episode: Special Day", episodes: []),
             request("mine.c.1", body: "New episode: S1 · E4", episodes: ["c:1:4"]),
             request("mine.d.1", body: "2 new episodes of Season 1", episodes: ["d:1:1", "d:1:2"]),
+            // An episode with no number has no key.
+            request("mine.f.1", body: "2 new episodes of Season 1", episodes: ["f:1:1"]),
+            request("mine.g.1", body: "3 new episodes", episodes: []),
             request("other.a.1", body: "New episode: S1 · E2 · Pilot", episodes: ["a:1:2"]),
             Self.request("vivid.episodeAir.mine.e.1", title: EpisodeAirNotifications.privateTitle,
                          body: EpisodeAirNotifications.privateBody(count: 1)),
@@ -889,7 +913,18 @@ private actor FakeEpisodeAirCenter: EpisodeAirNotificationScheduling {
         }
     }
 
-    func deliveredEpisodeKeys() -> [String: Date] { [:] }
+    private var readingDelivered: (@MainActor @Sendable () -> Void)?
+
+    /// Runs `change` once, while the shown alerts are being read.
+    func onReadingDelivered(_ change: @escaping @MainActor @Sendable () -> Void) { readingDelivered = change }
+
+    func deliveredEpisodeKeys() async -> [String: Date] {
+        if let change = readingDelivered {
+            readingDelivered = nil
+            await change()
+        }
+        return [:]
+    }
 
     func removeDeliveredRequests(outside scopeComponent: String?) {
         deliveredRemovals.append(scopeComponent)

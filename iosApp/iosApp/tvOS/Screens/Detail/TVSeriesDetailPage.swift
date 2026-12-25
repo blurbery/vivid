@@ -216,7 +216,7 @@ struct TVSeriesDetailPage: View {
             TVDetailMoreMenuRows.startOver { playEpisode(target.contentId, true) }
         }
         if let playTarget {
-            TVQueueMenuRows(episode: playTarget)
+            TVQueueMenuRows(episode: viewModel.titleHiddenIfNeeded(playTarget, reveals: reveals))
         }
         TVDetailMoreMenuRows.shuffle(action: shuffle)
         TVDetailMoreMenuRows.favorite(isFavorite: viewModel.isFavorite, action: actions.toggleFavorite)
@@ -263,14 +263,7 @@ struct TVSeriesDetailPage: View {
         return pages
     }
 
-    private var loadedPages: [Int: [EpisodeListItem]] {
-        var pages = viewModel.episodesBySeason
-        // An empty list with no page kept is a season that failed to load.
-        if !viewModel.isLoadingEpisodes, !viewModel.episodes.isEmpty, let selected = viewModel.selectedSeason {
-            pages[selected.seasonNumber] = viewModel.episodes
-        }
-        return pages
-    }
+    private var loadedPages: [Int: [EpisodeListItem]] { viewModel.loadedEpisodePages }
 
     /// With spoilers hidden, the seasons the viewer hasn't reached, which
     /// show the series synopsis instead of their own.

@@ -99,6 +99,58 @@ final class HiddenEpisodeTitleTests: XCTestCase {
         XCTAssertFalse(PlayerSettings.savedHidesEpisodeTitles(scopeID: "another-profile", defaults: defaults))
     }
 
+    /// An untitled episode's card never had the number's own line, so it
+    /// keeps no space for one, and can still be revealed.
+    func testAnUntitledEpisodeHasNoTitleToMakeRoomFor() throws {
+        let hidden = try episode(3).coveringSpoilers(hidingTitle: true)
+        XCTAssertTrue(hidden.hidesTitle && hidden.hidesOwnTitle)
+        for title in ["null", "\"  \""] {
+            let json = #"{"contentId":"e","seasonNumber":1,"episodeNumber":3,"title":\#(title)}"#
+            let untitled = try JSONDecoder().decode(EpisodeListItem.self, from: Data(json.utf8)).coveringSpoilers(hidingTitle: true)
+            XCTAssertTrue(untitled.hidesTitle)
+            XCTAssertFalse(untitled.hidesOwnTitle)
+        }
+    }
+
+    /// Play and More on a season the viewer hasn't reached name its first
+    /// episode to the queue as the episode's card does.
+    @MainActor
+    func testPlayAndMoreQueueAnEpisodeAsItsCardShowsIt() throws {
+        func season(_ number: Int) throws -> Season {
+            let userData = #"{"played":false,"watchedCount":0,"unplayedCount":1}"#
+            let json = #"{"contentId":"season-\#(number)","seasonNumber":\#(number),"episodeCount":1,"userData":\#(userData)}"#
+            return try JSONDecoder().decode(Season.self, from: Data(json.utf8))
+        }
+        let model = ItemDetailViewModel()
+        model.seasons = [try season(1), try season(2)]
+        model.selectedSeason = model.seasons[1]
+        let ahead = try episode(1, season: 2)
+        model.episodes = [ahead]
+        model.episodesBySeason = [2: [ahead]]
+        let hidden = model.titleHiddenIfNeeded(ahead, reveals: nil, hidesTitles: true)
+        XCTAssertTrue(hidden.hidesTitle)
+        XCTAssertNil(hidden.title)
+        XCTAssertEqual(model.titleHiddenIfNeeded(ahead, reveals: nil, hidesTitles: false), ahead)
+        let reveals = EpisodeReveals()
+        reveals.reveal(ahead)
+        XCTAssertEqual(model.titleHiddenIfNeeded(ahead, reveals: reveals, hidesTitles: true), ahead)
+        // The season the viewer is up to.
+        let current = try episode(1)
+        model.episodesBySeason[1] = [current]
+        XCTAssertEqual(model.titleHiddenIfNeeded(current, reveals: nil, hidesTitles: true), current)
+
+        #if os(iOS)
+        let json = #"{"contentId":"season-2","type":"season","title":"Season 2"}"#
+        let detail = try JSONDecoder().decode(ItemDetail.self, from: Data(json.utf8))
+        let action = MobileDetailSession(model: model).queueAction(for: ahead, in: detail, covered: {
+            model.titleHiddenIfNeeded($0, reveals: nil, hidesTitles: true)
+        })
+        let entry = try XCTUnwrap(action)()
+        XCTAssertTrue(entry.hidesTitle)
+        XCTAssertFalse(entry.displayTitle.contains("Secret"))
+        #endif
+    }
+
     /// The number is already in the row, so it isn't said twice.
     func testTheQueueDoesNotRepeatAHiddenTitlesNumber() {
         var entry = PlaybackQueueEntry(contentId: "e", title: "Episode 5", seriesTitle: "Show", seasonNumber: 1, episodeNumber: 5)

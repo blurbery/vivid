@@ -96,7 +96,7 @@ struct MobileEpisodeList: View {
                             .foregroundStyle(Color.vividTextTertiary)
                     }
                     // As on the carousel's cards, so the row keeps its height.
-                    if episode.hidesTitle { numberLabel(episode).hidden() }
+                    if episode.hidesOwnTitle { numberLabel(episode).hidden() }
                 }
                 .padding(.vertical, 2)
                 .frame(maxWidth: .infinity, alignment: .leading)

@@ -483,20 +483,10 @@ struct MobileSeriesPage: View {
         .padding(.horizontal, 16)
     }
 
-    /// The card in the middle of the rail names the episode here too, so
-    /// this line hides the title whenever that card does.
+    /// The card in the middle of the rail is named in Media Information and
+    /// the queue too, so they hide the title whenever that card does.
     private func titleHiddenIfNeeded(_ episode: EpisodeListItem) -> EpisodeListItem {
-        guard PlayerSettings.shared.hidesEpisodeTitles else { return episode }
-        var pages = model.episodesBySeason
-        if !model.isLoadingEpisodes, let selected = model.selectedSeason {
-            pages[selected.seasonNumber] = model.episodes
-        }
-        let position = EpisodeSpoilerPolicy.currentPosition(
-            seasons: model.seasons, pages: pages, upcoming: model.shownUpcoming
-        )
-        return EpisodeSpoilerPolicy.cover(
-            [episode], after: position, hidingTitles: true, revealed: reveals?.episodeIds ?? []
-        ).first ?? episode
+        model.titleHiddenIfNeeded(episode, reveals: reveals)
     }
 
     /// "S1 · E2 [em dash] Title", without the title when the title is nil.

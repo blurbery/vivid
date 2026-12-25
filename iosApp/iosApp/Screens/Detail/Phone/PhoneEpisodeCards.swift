@@ -271,7 +271,7 @@ struct MobileEpisodeCarousel: View {
             // A hidden title shows the number in its place, so the number's
             // own line would repeat it. Its space goes to the bottom, and the
             // card keeps its height next to the others and on Reveal.
-            if episode.hidesTitle { numberLabel(episode).hidden() }
+            if episode.hidesOwnTitle { numberLabel(episode).hidden() }
         }
     }
 

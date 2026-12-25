@@ -13,6 +13,7 @@ struct MobileSeasonPage: View {
     /// tapped, which the start is judged by when the episode arrives.
     @State private var pendingPlay: ViewerStartStamp?
     @Environment(AppRouter.self) private var router
+    @Environment(EpisodeReveals.self) private var reveals: EpisodeReveals?
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     private var model: ItemDetailViewModel { session.model }
@@ -87,6 +88,11 @@ struct MobileSeasonPage: View {
         return String(localized: "Play E\(String(episode.episodeNumber))")
     }
 
+    /// The queue hides the title whenever the episode's card does.
+    private func titleHiddenIfNeeded(_ episode: EpisodeListItem) -> EpisodeListItem {
+        model.titleHiddenIfNeeded(episode, reveals: reveals)
+    }
+
     private var actions: some View {
         VStack(spacing: 12) {
             PhoneDetailPrimaryActions(stackedSpacing: 12) {
@@ -97,7 +103,7 @@ struct MobileSeasonPage: View {
                     fullWidth: true,
                     resumeProgress: MobileDetailControls.resumeProgress(for: nextUpEpisode, position: session.resumePosition(nextUpEpisode)),
                     startOver: startOverAction,
-                    queueEntry: session.queueAction(for: nextUpEpisode, in: detail)
+                    queueEntry: session.queueAction(for: nextUpEpisode, in: detail, covered: titleHiddenIfNeeded)
                 )
                 .disabled(!session.canPlayEpisode(nextUpEpisode))
             } selectors: {
@@ -163,7 +169,7 @@ struct MobileSeasonPage: View {
         MobilePageMoreButton(startOver: startOverAction)
         MobileMoreMenu {
             MobileStartOverMenuButton(action: startOverAction)
-            if let makeEntry = session.queueAction(for: nextUpEpisode, in: detail) {
+            if let makeEntry = session.queueAction(for: nextUpEpisode, in: detail, covered: titleHiddenIfNeeded) {
                 MobileQueueActions(makeEntry: makeEntry)
             }
             MobileFavoriteMenuButton(isFavorite: model.isFavorite) {
