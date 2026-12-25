@@ -84,7 +84,10 @@ struct MainTabView: View {
             .onReceive(NotificationCenter.default.publisher(for: .userLibrariesDidRefresh)) { notification in
                 applyRefreshedLibraries(notification)
             }
-            .onChange(of: router.requestedTab) {
+            .onChange(of: showsSearchPage, initial: true) {
+                router.isSearchPageOpen = showsSearchPage
+            }
+            .onChange(of: router.requestedTab, initial: true) {
                 applyRequestedTab()
             }
             .onChange(of: router.requestedSearch, initial: true) {
@@ -440,8 +443,20 @@ struct MainTabView: View {
         guard var tab = router.requestedTab else { return }
         // For You now lives in the Library tab.
         if tab == .recommendations { tab = .libraries }
-        selectedID = resolvedRequestedMainTabDestination(tab, visibleDestinations: visibleDestinations)
+        let destination = resolvedRequestedMainTabDestination(tab, visibleDestinations: visibleDestinations)
+        // Downloads is asked for from outside the app, whatever is open. With
+        // its tab hidden there is nothing to uncover.
+        if destination == .app(.downloads) { uncoverTabs() }
+        selectedID = destination
         router.requestedTab = nil
+    }
+
+    /// Closes what a link can find open over the tabs: titles, Search and
+    /// Settings. Links wait for a player before they get here.
+    private func uncoverTabs() {
+        router.dismissTitles()
+        if showsSearchPage { dismissSearch() }
+        if showsSettingsPage { dismissSettings() }
     }
 
     /// Opens Search with the requested words, or runs them on the Search
@@ -456,8 +471,7 @@ struct MainTabView: View {
     private func openRequestedMyRequests() {
         guard router.requestsMyRequests else { return }
         router.requestsMyRequests = false
-        if showsSearchPage { dismissSearch() }
-        if showsSettingsPage { dismissSettings() }
+        uncoverTabs()
         router.navigate(to: .myRequests)
     }
 

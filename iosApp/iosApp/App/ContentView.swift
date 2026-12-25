@@ -43,21 +43,23 @@ struct ContentView: View {
             .onReceive(NotificationCenter.default.publisher(for: .vividDeepLink)) { notification in
                 model.receiveDeepLink(notification)
             }
-            #if os(iOS)
             .onReceive(NotificationCenter.default.publisher(for: .vividSavedProfileChosen)) { _ in
                 guard model.router.authState == .authenticated else { return }
+                #if os(iOS)
                 model.episodeAlertsSessionChanged()
+                #endif
                 model.openPendingDeepLink()
             }
+            #if os(iOS)
             .modifier(PendingSelectionModifier())
             .onChange(of: RequestAlertScanner.sourceID) { _, _ in
                 guard router.authState == .authenticated, !RequestAlertScanner.sourcePending,
                       EpisodeAirNotifications.shared.requestsEnabled else { return }
                 AvailabilityNotifications.shared.refresh(scope: EpisodeAirNotifications.activeScope(), force: true)
             }
-            // A search that waited for the player opens once it closes.
-            .onChange(of: router.presentedPlayer == nil) { _, closed in
-                guard closed, router.authState == .authenticated, !TVSavedAccountStore.shared.showsSelector else { return }
+            // A link that waited for the player opens once it closes.
+            .onChange(of: model.isVideoOpen) { _, isOpen in
+                guard !isOpen, router.authState == .authenticated, !TVSavedAccountStore.shared.showsSelector else { return }
                 model.openPendingDeepLink()
             }
             #endif

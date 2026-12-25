@@ -255,6 +255,8 @@ targets:
       # Loads and a Prism group during a hold. The cases for the iPhone and
       # iPad router, pages and queue sheet are compiled out on Apple TV.
       - path: Tests/PlayerLoadHoldTests.swift
+      # Where a link lands, and that it waits behind Who's watching.
+      - path: Tests/LinksOpenRightTests.swift
       - path: Tests/PrismHoldTests.swift
       - path: Tests/VividSubtitleCueCursorTests.swift
       - path: Tests/SubtitleParsingOffMainTests.swift

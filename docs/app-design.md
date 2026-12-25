@@ -492,6 +492,9 @@ For a profile with a PIN, a finished download says "A download is ready to watch
 The Live Activity shows "Download", or how many there are, in place of the title and episode, on the Lock Screen and in the Dynamic Island, and setting a PIN while a download runs changes it straight away.
 When Vivid can't tell whether the profile has a PIN, such as when the Keychain can't be read, it uses the same wording.
 Other profiles' downloads keep their titles, and tapping either still opens the Downloads tab.
+That closes a title page, Search or Settings that was open over the tabs, and waits for an open video to close first.
+Straight after launch it also waits until the saved downloads have been read.
+With the Downloads tab hidden, the tap selects Home and leaves whatever is open over the tabs.
 
 Search, library pages, Watchlist and Favourites keep three posters per row on iPhone, filling each available cell rather than capping posters at 120 points. iPad grids adapt to the current window width.
 Search uses smaller, readable result captions with truncation for long titles; this does not change Home poster preferences.

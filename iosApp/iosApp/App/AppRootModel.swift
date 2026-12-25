@@ -30,12 +30,21 @@ final class AppRootModel {
         }
     }
     @ObservationIgnored var pendingLinkStart: ViewerStartStamp?
+    @ObservationIgnored var returnLocked = { ProfileLaunchPreferences.shared.requiresSelectionAfterBackground() }
+    @ObservationIgnored var selectingAccount = { TVSavedAccountStore.shared.linksWait }
+    @ObservationIgnored var selectedAccount = { TVSavedAccountStore.shared.activeAccount?.id }
     #if os(iOS)
     @ObservationIgnored var availabilityTap: Task<Void, Never>?
+    /// A Downloads link waiting for the saved downloads to be read.
+    @ObservationIgnored var downloadsTap: Task<Void, Never>?
+    /// Reads the profile's saved downloads if they aren't yet. True when it
+    /// has downloads.
+    @ObservationIgnored var loadDownloads: @MainActor () async -> Bool = {
+        await DownloadManager.shared.activateScopeIfNeeded()
+        return DownloadManager.shared.downloadsEnabled
+    }
     @ObservationIgnored var resolveAvailability: @MainActor (URL) async -> AvailabilityTarget? = { await AvailabilityNotifications.shared.resolve($0) }
-    @ObservationIgnored var returnLocked = { ProfileLaunchPreferences.shared.requiresSelectionAfterBackground() }
-    @ObservationIgnored var selectingAccount = { OpenPlayer.shared.linksWait }
-    @ObservationIgnored var selectedAccount = { TVSavedAccountStore.shared.activeAccount?.id }
+    @ObservationIgnored var openPlayer = OpenPlayer.shared
     @ObservationIgnored var downloadedCopies = DownloadedCopies.live
     #endif
     /// The player settings this model reloads once the server or profile
@@ -45,8 +54,8 @@ final class AppRootModel {
     /// Asked for when needed, so the model doesn't create them at launch.
     @ObservationIgnored var playerSettings: @MainActor () -> PlayerSettings = { .shared }
     /// The saved profile that was active when a link was queued behind the
-    /// saved-profile picker or an open player, empty when a search behind a
-    /// player had none. The link opens only for that profile. Set after
+    /// saved-profile picker or an open player, empty when one behind a player
+    /// had none. The link opens only for that profile. Set after
     /// `pendingDeepLink`, which clears it.
     @ObservationIgnored var pendingDeepLinkAccountID: String?
     @ObservationIgnored var isApplyingReturnLock = false

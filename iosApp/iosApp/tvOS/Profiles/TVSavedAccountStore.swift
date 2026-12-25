@@ -535,6 +535,10 @@ final class TVSavedAccountStore {
             && (accounts.count > 1 || activeID.map { hasPIN($0) } == true)
     }
 
+    /// Whether a link has to wait for Who's watching: it's showing or due, or
+    /// the link arrived on the way back, before the time away was looked at.
+    var linksWait: Bool { selectionIsPending || timeAwayAsksAgain }
+
     private func askWhoIsWatching() {
         unlockedID = nil
         showsSelector = true
@@ -1126,10 +1130,8 @@ final class TVSavedAccountStore {
         } else {
             router.resetToHome()
         }
-        #if os(iOS)
         // A link that waited behind the picker can open now Home is set up.
         NotificationCenter.default.post(name: .vividSavedProfileChosen, object: nil)
-        #endif
     }
 
     // MARK: Signing out and expiry

@@ -170,6 +170,29 @@ final class AppRouter {
     /// signs in, resets and navigates the app rather than that page.
     @ObservationIgnored weak var appRouter: AppRouter?
 
+    #if os(iOS)
+    /// The router of the Search page over this one, set on the app's own
+    /// router as the page appears. It counts only while the page is open,
+    /// which the shell keeps up to date.
+    @ObservationIgnored weak var searchRouter: AppRouter?
+    @ObservationIgnored var isSearchPageOpen = false
+
+    /// The router whose titles and players show in front: Search's while its
+    /// page is open, otherwise this one. Only one full-screen cover shows at a
+    /// time, so a title or player asked for on the router behind would wait,
+    /// unseen, until the one in front closed.
+    var front: AppRouter {
+        guard isSearchPageOpen, presentedPlayer == nil, presentedItemDetail == nil, let searchRouter else { return self }
+        return searchRouter
+    }
+
+    /// Closes every title open over the tabs, Search's included.
+    func dismissTitles() {
+        dismissItemDetail()
+        searchRouter?.dismissItemDetail()
+    }
+    #endif
+
     /// Why the next sign-in state change happens, for its breadcrumb.
     @ObservationIgnored private var stagedReason: String?
 
@@ -253,6 +276,10 @@ final class AppRouter {
 
     func resetToHome() {
         recordScreen("home", action: "reset")
+        #if os(iOS)
+        // The shell is rebuilt without its Search page.
+        isSearchPageOpen = false
+        #endif
         stackRootReplacements += 1
         path = NavigationPath()
         setAuthState(.authenticated, reason: "resetToHome")

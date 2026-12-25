@@ -536,7 +536,9 @@ Typing still works afterwards: the words can be edited in the search field like 
 Holding the button still opens Siri.
 
 tvOS never gives apps the Siri button itself, so this uses App Intents' in-app search (`ShowInAppSearchResultsIntent`, tvOS 17.2 and later): tvOS runs `SearchVividIntent` with the spoken words, and Vivid hands them to its own `vivid://search?q=` link.
-That link waits behind sign-in, profile selection and the background profile lock like a Top Shelf link, then Search replaces whatever screens were open, exactly as if Search had been picked in the top bar.
+That link waits behind sign-in, profile selection and the background profile lock like a Top Shelf link.
+A Top Shelf title opens only for the profile it was chosen under, while a search opens for whichever profile is chosen.
+Then Search replaces whatever screens were open, exactly as if Search had been picked in the top bar.
 Back returns focus to the bar.
 A playing video closes the way Menu closes it, so its progress is saved first.
 Search resets to Top Results so an earlier Movies or Series filter can't hide the title.

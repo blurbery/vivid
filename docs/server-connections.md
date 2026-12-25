@@ -346,7 +346,11 @@ Vivid asks WidgetKit to reload only when something the widgets read has changed,
 While the device is locked, the cards' titles, details, progress, artwork and page dots (how many cards there are) are redacted, and they appear once it's unlocked.
 Tapping the middle of a Home Screen widget's card, anywhere on a widget with one card, or a Lock Screen widget opens `vivid://play/<id>` for a movie or episode in Continue Watching and `vivid://item/<id>` for anything else, and the app queues the link behind the profile lock like any other.
 While the server can't be reached, a Play link plays the downloaded copy, if the profile has one, once that lock allows it.
-A link that arrives while the saved-profile picker is showing waits for the choice, and opens only if the same profile is chosen.
+A link that arrives while the saved-profile picker is showing, or on a return that is about to show it, waits for the choice, and opens only if the same profile is chosen.
+On iPhone and iPad a title opens in front of Search and any title already open there.
+Links to a title's page, Downloads or a search never stop a video: they wait until it closes.
+A Play link takes the place of the app's own player, but waits for a video playing over Search.
+On Apple TV a title chosen in Top Shelf follows the same profile rule, and closes a player left open so the title isn't hidden behind it.
 A Play link counts as an automatic start from the time it arrives.
 It cannot end a [playback hold](cores/player-engine.md#interruptions-and-lost-headphones), and the title opens paused if a hold began while the link waited, even if the interruption has since ended.
 

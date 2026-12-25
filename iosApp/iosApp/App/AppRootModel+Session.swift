@@ -109,11 +109,12 @@ extension AppRootModel {
 
     #if os(tvOS)
     /// Reopens the title whose trailer went to YouTube, unless a link is
-    /// already taking the person somewhere.
+    /// already taking the person somewhere. It opens as a link does, so it
+    /// waits behind Who's watching for the same profile.
     private func reopenTrailerTitle(hadPendingLink: Bool) {
         let contentId = TVTrailerReturnStore.shared.consumeColdLaunchRestore()
-        guard let contentId, !hadPendingLink, router.path.isEmpty else { return }
-        router.navigate(to: .itemDetail(contentId: contentId))
+        guard let contentId, !hadPendingLink, router.path.isEmpty, let url = Self.itemLink(contentId) else { return }
+        handleDeepLink(url)
     }
     #endif
 
