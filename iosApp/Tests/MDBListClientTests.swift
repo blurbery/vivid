@@ -137,6 +137,20 @@ final class MDBListClientTests: XCTestCase {
         XCTAssertNil(OpenSubtitlesClient.canonicalSearchRedirect(original: original, proposed: canonical))
     }
 
+    /// Every code sent is one from `GET /api/v1/infos/languages`, which has
+    /// Chinese and Portuguese only by region.
+    func testOpenSubtitlesSearchAsksForLanguagesItLists() {
+        let query = OpenSubtitleQuery(title: "Film", type: "movie", season: nil, episode: nil)
+        for (code, sent) in [
+            ("zh", "zh-cn"), ("zh-hans", "zh-cn"), ("zh-hans-hk", "zh-cn"), ("zh-hant", "zh-tw"), ("zh-hant-hk", "zh-tw"),
+            ("zh-hk", "zh-tw"), ("zh-cn", "zh-cn"), ("zh-tw", "zh-tw"), ("zh-ca", "zh-ca"), ("ze", "ze"),
+            ("pt", "pt-br,pt-pt"), ("pt-br", "pt-br"), ("pt-pt", "pt-pt"),
+            ("en", "en"), ("az-az", "az-az"), ("en,pt", "en,pt-br,pt-pt"), ("zh-cn,zh-tw", "zh-cn,zh-tw"),
+        ] {
+            XCTAssertEqual(query.parameters(language: code)["languages"], sent, code)
+        }
+    }
+
     func testOpenSubtitlesUsesCanonicalSearchTextForMoana() {
         let query = OpenSubtitleQuery(title: "  Moana  ", type: "movie", season: nil, episode: nil)
         XCTAssertEqual(query.parameters(language: "en")["query"], "moana")

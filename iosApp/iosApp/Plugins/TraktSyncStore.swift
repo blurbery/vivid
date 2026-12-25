@@ -637,14 +637,15 @@ final class TraktSyncStore {
     }
 
     // Only called after the originating server confirms a completed watch.
-    func completedWatch(contentID: String, expected: CapturedOrdinaryRequestAuth?) async {
+    // `watchedAt` is when it finished, which for a download can be days ago.
+    func completedWatch(contentID: String, watchedAt: Date = Date(), expected: CapturedOrdinaryRequestAuth?) async {
         guard TraktApp.isAvailable, let expected, let current = await TokenStore.shared.captureOrdinaryRequestAuth(),
               current.account == expected.account, current.profileId == expected.profileId else { return }
         reload()
         if isServerManaged { dropEndedSignIn(scope: loadedScope ?? "") }
         guard hasLocalConnection || waitsForSignIn, state.exported[contentID] == nil else { return }
         if state.sendable[contentID] == nil {
-            state.pendingCompletions[contentID] = PendingCompletion(watchedAt: ISO8601DateFormatter().string(from: Date()))
+            state.pendingCompletions[contentID] = PendingCompletion(watchedAt: ISO8601DateFormatter().string(from: watchedAt))
         }
         if waitsForSignIn { trimEndedQueue() }
         do {
@@ -881,10 +882,15 @@ final class TraktSyncStore {
         func validateContext() async throws {
             try await validate(scope: scope, revision: generation, auth: auth)
         }
+        // Titles already identified in this pass. Emby's and Jellyfin's listings
+        // identify theirs; one listed without an ID Vivid can use isn't here,
+        // so it's asked for by itself, as every title is on Silo.
+        var details: [String: Target] = [:]
+        let listingsIdentify = MediaServerProvider.forServerID(auth.account.serverId) != .silo
         /// Every page, or for a title search with a limit, only until it has
         /// more results than that. A watchlist is never read with one.
-        func catalog(path: String, query: [String: String] = [:], limit: Int? = nil) async throws -> [BrowseItem] {
-            var items: [BrowseItem] = []
+        func catalog(path: String, query: [String: String] = [:], limit: Int? = nil) async throws -> [SyncCatalogPage.Row] {
+            var items: [SyncCatalogPage.Row] = []
             var seen = Set<String>()
             var offset = 0
             var snapshot: String?
@@ -893,12 +899,16 @@ final class TraktSyncStore {
                 var q = query.merging(["offset": String(offset), "limit": "100"]) { _, new in new }
                 if let snapshot { q["snapshot"] = snapshot }
                 let raw = try await HTTPClient.shared.requestData(method: "GET", path: path, query: q, requestIdentity: identity)
-                let response = try Self.decoder().decode(CatalogResponse.self, from: raw.data)
+                let response = try Self.decoder().decode(SyncCatalogPage.self, from: raw.data)
                 try await validateContext()
                 if snapshot == nil { snapshot = response.snapshot }
                 for item in response.items {
                     guard seen.insert(item.contentId).inserted else { throw TraktFailure.incomplete }
                     items.append(item)
+                    if listingsIdentify, let kind = Self.kind(item.type), let started = item.started {
+                        let ids = TraktIDs(tmdb: item.tmdbId, imdb: item.imdbId, tvdb: item.tvdbId)
+                        if ids.hasExternal { details[item.contentId] = Target(kind: kind, ids: ids, started: started) }
+                    }
                 }
                 if let limit, items.count > limit { return items }
                 offset += response.items.count
@@ -908,7 +918,6 @@ final class TraktSyncStore {
             }
             throw TraktFailure.incomplete
         }
-        var details: [String: Target] = [:]
         var missingDetails = Set<String>()
         func target(_ contentID: String) async throws -> Target? {
             try await validateContext()
@@ -919,12 +928,7 @@ final class TraktSyncStore {
                     requestIdentity: identity)
                 let item = try Self.decoder().decode(ItemDetail.self, from: raw.data)
                 try await validateContext()
-                let kind: TraktKind
-                switch item.type {
-                case "movie": kind = .movie
-                case "series": kind = .show
-                default: missingDetails.insert(contentID); return nil
-                }
+                guard let kind = Self.kind(item.type) else { missingDetails.insert(contentID); return nil }
                 let data = item.userData
                 let started = data?.played == true || data?.isInProgress == true || (data?.positionSeconds ?? 0) > 0
                 let resolved = Target(kind: kind, ids: TraktIDs(tmdb: item.tmdbId, imdb: item.imdbId, tvdb: item.tvdbId),
@@ -1387,6 +1391,14 @@ final class TraktSyncStore {
     private static func removeCache(_ scope: String) {
         guard let url = cacheURL(scope) else { return }
         try? FileManager.default.removeItem(at: url)
+    }
+
+    private static func kind(_ type: String) -> TraktKind? {
+        switch type {
+        case "movie": .movie
+        case "series": .show
+        default: nil
+        }
     }
 
     private static func decoder() -> JSONDecoder {

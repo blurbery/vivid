@@ -17,12 +17,27 @@ struct OpenSubtitleQuery: Equatable, Sendable {
     let episode: Int?
 
     func parameters(language: String) -> [String: String] {
-        var query = ["query": title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), "languages": language, "type": type == "episode" ? "episode" : "movie"]
+        var query = ["query": title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), "languages": Self.languages(for: language), "type": type == "episode" ? "episode" : "movie"]
         if type == "episode" {
             if let season { query["season_number"] = String(season) }
             if let episode { query["episode_number"] = String(episode) }
         }
         return query
+    }
+
+    /// OpenSubtitles lists Chinese and Portuguese only by region, so it has no
+    /// `zh` or `pt`. Chinese alone means Simplified, as it does on Apple's
+    /// systems, and Portuguese alone asks for both kinds. Every other code,
+    /// including each one in a typed list, goes as it is.
+    static func languages(for codes: String) -> String {
+        codes.split(separator: ",", omittingEmptySubsequences: false).map { code in
+            let parts = code.lowercased().split { "-_ ".contains($0) }
+            if parts == ["pt"] { return "pt-br,pt-pt" }
+            // `zh-ca` is OpenSubtitles' own code for Cantonese.
+            guard parts.first == "zh", parts != ["zh", "ca"] else { return String(code) }
+            if parts.contains("hans") { return "zh-cn" }
+            return parts.contains { ["hant", "tw", "hk", "mo"].contains($0) } ? "zh-tw" : "zh-cn"
+        }.joined(separator: ",")
     }
 }
 
