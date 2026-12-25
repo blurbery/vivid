@@ -684,6 +684,7 @@ extension ItemDetailViewModel {
         episodeFavoriteEdits[contentId, default: 0] += 1
         episodeFavoriteStates[contentId] = isFavorite
         dropStaleCacheEntries(contentId: contentId)
+        ItemDetailCache.shared.titleChanges.send(.init(contentId: contentId, isFavorite: isFavorite))
         return true
     }
 

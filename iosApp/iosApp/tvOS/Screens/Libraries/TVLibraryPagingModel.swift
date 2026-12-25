@@ -84,6 +84,19 @@ final class TVLibraryGridViewModel {
         await fetch(reset: true)
     }
 
+    /// Marks one title's card with a change made elsewhere, in place, so the
+    /// grid keeps its order, its length and the viewer's focus.
+    func apply(_ change: TVTitleStateChange) {
+        guard let index = items.firstIndex(where: { $0.contentId == change.contentId }),
+              let state = items[index].userState else { return }
+        let changed = MediaItemUserState(
+            played: change.played ?? state.played,
+            isFavorite: change.isFavorite ?? state.isFavorite,
+            inWatchlist: change.inWatchlist ?? state.inWatchlist
+        )
+        if changed != state { items[index].userState = changed }
+    }
+
     // MARK: Filter
 
     /// Every A–Z choice, including All, switches to Title A to Z.

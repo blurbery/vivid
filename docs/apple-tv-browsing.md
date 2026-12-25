@@ -455,6 +455,7 @@ A library added later appears at the end of the row.
 Opening a library paints its saved first page straight away, then fetches that page again once and swaps the new one in behind the posters already showing.
 The saved page is kept in memory until the app quits or the profile changes, and later pages are fenced to the time the first page loaded, so without this refetch a newly added title stayed hidden everywhere in the grid until the sort changed or the app restarted.
 Coming back from a title or returning to Vivid with a grid on screen doesn't refetch, and once the grid has loaded past its first page it is left as it is, so your place in the list is kept; opening the library again, changing the sort or filter, or choosing a letter loads it fresh.
+A watched, Favourites or Watchlist change made on a title's page, and a title finished in the player, is marked on its poster in place instead.
 If a later page fails, the posters stay in place and Try Again below the grid requests the same page.
 The spinner replaces Try Again during the request, and a sort or filter change starts a fresh grid without the old retry.
 
@@ -473,9 +474,9 @@ Each sub-tab has an independent native A–Z menu; choosing All restores the unf
 Collections has A–Z too: a name is filed by the same sort key that orders the grid, so a leading The, A or An is ignored, and "#" takes names that don't start with A to Z.
 Watchlist and Favourites also have a native Filter menu left of A–Z (Show, Original Language and Anime), and Silo Collections has one in the same place (Source; Emby and Jellyfin have none), as described in [App Design](app-design.md).
 Each sub-tab keeps its own filter and shows "Filter · n" when filters are on.
-If a later page of Watchlist, Favourites, a collection or a playlist fails, the posters stay and Try Again below the grid asks for that page, as on a library page; moving through the posters doesn't ask again until it's pressed.
 Coming back from a title refreshes Watchlist, Favourites, a collection or a playlist as far as you had scrolled, behind the posters already showing, so you keep your place (see [Watchlist and Favourites](server-connections.md#watchlist-and-favourites)).
 Holding a poster on Watchlist or Favourites and removing it from that list takes it out of the grid once the server has saved the change.
+If a later page of Watchlist, Favourites, a collection or a playlist fails, the posters stay and Try Again below the grid asks for that page, as on a library page; moving through the posters doesn't ask again until it's pressed.
 A collection or playlist the server says isn't there or isn't allowed clears instead and shows the error.
 When Watchlist or Favourites has nothing to show and a filter or an A–Z letter is chosen, it says "No titles match these filters"; with neither, it says "Your watchlist is empty" or "Your favourites are empty".
 Playlists, only on Emby and Jellyfin, shows the server's video playlists on the Collections cards in one Playlists group, A to Z, skipping a leading The, A or An, with A–Z and no Filter; audio playlists are left out.

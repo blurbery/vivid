@@ -18,6 +18,9 @@ extension ItemDetailViewModel {
                 try await VividAPI.shared.delete("/api/v1/favorites/\(contentId)")
             }
             dropStaleCacheEntries(contentId: contentId)
+            #if os(tvOS)
+            ItemDetailCache.shared.titleChanges.send(.init(contentId: contentId, isFavorite: isFavorite))
+            #endif
         } catch {
             isFavorite.toggle()
             storeUserState(for: contentId)
@@ -37,6 +40,9 @@ extension ItemDetailViewModel {
                 try await VividAPI.shared.delete("/api/v1/watchlist/\(contentId)")
             }
             dropStaleCacheEntries(contentId: contentId)
+            #if os(tvOS)
+            ItemDetailCache.shared.titleChanges.send(.init(contentId: contentId, inWatchlist: inWatchlist))
+            #endif
         } catch {
             inWatchlist.toggle()
             storeUserState(for: contentId)
@@ -192,6 +198,13 @@ extension ItemDetailViewModel {
             }
             dropStaleCacheEntries(contentId: target, seriesId: seriesIdInUse, seasonNumber: targetSeasonNumber,
                                   changesWatched: true)
+            #if os(tvOS)
+            ItemDetailCache.shared.titleChanges.send(.init(contentId: target, played: played))
+            // Marking episodes or a season can finish the series, or undo that.
+            if let detail, detail.type == "series", detail.contentId != target, !seasons.isEmpty {
+                ItemDetailCache.shared.titleChanges.send(.init(contentId: detail.contentId, played: isWatched))
+            }
+            #endif
             refreshHome()
             succeeded = true
         } catch {

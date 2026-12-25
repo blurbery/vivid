@@ -1,3 +1,4 @@
+import Combine
 import XCTest
 #if os(tvOS)
 @testable import VividTV
@@ -127,6 +128,36 @@ final class SeriesPageAfterPlaybackTests: XCTestCase {
         XCTAssertEqual(position(of: 1, in: model), 2_100)
         let cached = ResponseCache.shared.get(CacheKey.itemEpisodes(seriesId: id, seasonNumber: 2), as: EpisodesResponse.self)
         XCTAssertEqual(cached?.episodes.first?.userData?.positionSeconds, 2_100)
+    }
+
+    func testASavedWatchedChangeIsSentToTheGridUnderThePage() async throws {
+        let server = await makeServer()
+        var requests = server.requests
+        requests.setWatched = { _, _ in }
+        let model = await openSecondSeason(ItemDetailViewModel(requests: requests))
+        let series = id
+        var sent: [Bool?] = []
+        let watch = ItemDetailCache.shared.titleChanges.filter { $0.contentId == series }.sink { sent.append($0.played) }
+        defer { watch.cancel() }
+
+        await model.toggleSeriesWatched()
+        XCTAssertEqual(sent, [true])
+        _ = await model.setEpisodeWatched(contentId: episodeID(2, 1), played: false)
+        XCTAssertEqual(sent, [true, false], "An unwatched episode leaves the series unwatched")
+    }
+
+    func testARefusedWatchedChangeIsNotSent() async throws {
+        let server = await makeServer()
+        var requests = server.requests
+        requests.setWatched = { _, _ in throw URLError(.timedOut) }
+        let model = await openSecondSeason(ItemDetailViewModel(requests: requests))
+        let series = id
+        var sent = 0
+        let watch = ItemDetailCache.shared.titleChanges.filter { $0.contentId == series }.sink { _ in sent += 1 }
+        defer { watch.cancel() }
+
+        await model.toggleSeriesWatched()
+        XCTAssertEqual(sent, 0)
     }
 
     func testAnOldWatchedChangeIsNotReappliedByAFavourite() async throws {

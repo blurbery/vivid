@@ -38,7 +38,9 @@ struct BrowseItem: Codable, Identifiable, Hashable {
     var seriesTitle: String? { episodeContext?.seriesTitle }
     var seasonNumber: Int? { episodeContext?.seasonNumber }
     var episodeNumber: Int? { episodeContext?.episodeNumber }
-    let userState: MediaItemUserState?
+    /// Settable so a grid that keeps its titles can take a change made
+    /// elsewhere (`TVLibraryGridViewModel.apply`).
+    var userState: MediaItemUserState?
     let overlaySummary: OverlaySummary?
     var id: String { contentId }
 

@@ -79,6 +79,13 @@ extension TVMainTabView {
             .fullScreenCover(item: $smartDraft) { SmartHomeEditor($0) }
             .onAppear { ensureModel() }
             .task(id: library.id) { await openLibrary() }
+            // The grid isn't loaded again on coming back from a title, so
+            // what changed there is marked on its card.
+            .onReceive(ItemDetailCache.shared.titleChanges) { model?.apply($0) }
+            .onReceive(NotificationCenter.default.publisher(for: .tvPlaybackStateDidRefresh)) { notification in
+                guard let event = notification.object as? TVPlaybackStateRefreshEvent else { return }
+                applyPlayback(event)
+            }
         }
 
         // MARK: Content
@@ -104,9 +111,27 @@ extension TVMainTabView {
                     onItemTap: { router.navigate(to: .itemDetail(browseItem: $0)) },
                     onNearEnd: { _ in Task { await model.loadMoreIfNeeded() } },
                     onRetry: model.loadMoreFailed ? { Task { await model.loadMoreIfNeeded(retry: true) } } : nil,
-                    fixedColumnCount: VividTheme.Skyline.posterGridColumns
+                    fixedColumnCount: VividTheme.Skyline.posterGridColumns,
+                    // Kept in the list too, or the next change to the title
+                    // would put the card back to what the list last held.
+                    onUserStateChanged: { contentId, state in
+                        model.apply(TVTitleStateChange(
+                            contentId: contentId, isFavorite: state.isFavorite, inWatchlist: state.inWatchlist
+                        ))
+                    }
                 )
                 .padding(.horizontal, 80)
+            }
+        }
+
+        /// Titles whose page is kept were read again after playback. One
+        /// played straight from its poster is only known to have finished.
+        private func applyPlayback(_ event: TVPlaybackStateRefreshEvent) {
+            for id in event.refreshedContentIds {
+                model?.apply(TVTitleStateChange(contentId: id, played: ItemDetailCache.shared.isPlayed(id)))
+            }
+            for id in event.completions.keys where !event.refreshedContentIds.contains(id) {
+                model?.apply(TVTitleStateChange(contentId: id, played: true))
             }
         }
 
