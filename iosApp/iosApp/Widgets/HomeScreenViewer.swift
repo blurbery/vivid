@@ -74,9 +74,9 @@ struct HomeScreenViewer: Equatable, Sendable {
 /// Tells the Home Screen surfaces that who's watching, or whether they may be
 /// shown, may have changed: a sign-in or sign-out, a profile or server switch,
 /// a PIN, a launch setting, or Vivid leaving the screen. Called from the same
-/// places that ask Apple TV to reload Top Shelf. New Episode Alerts and the
-/// downloads Live Activity hear about it too, so a new PIN takes the names out
-/// of them.
+/// places that ask Apple TV to reload Top Shelf. New Episode Alerts, Request
+/// Alerts and the downloads Live Activity hear about it too, so a new PIN takes
+/// the names out of them.
 ///
 /// Off while unit tests run, so tests that build Home, Calendar or profile
 /// state on their own defaults never touch the device's real widget
@@ -95,6 +95,7 @@ enum HomeScreenSurfaces {
         // saved profiles these read are still being set up.
         Task { @MainActor in
             EpisodeAirNotifications.shared.profilePINsMayHaveChanged()
+            AvailabilityNotifications.shared.profilePINsMayHaveChanged()
             DownloadManager.shared.profilePINsMayHaveChanged()
         }
     }

@@ -271,6 +271,9 @@ final class EmbyPlayback {
             activeQualityId: quality ?? ApplePlaybackQuality.autoId, bandwidthCap: .inEffect(bitrateKbps),
             nativeAudioStreamIndex: direct ? audioIndex.flatMap(Int32.init(exactly:)) : nil,
             nativeHLS: !direct, isGrowingStream: chosen.isGrowingStream, transcodeSubtitles: transcodeSubtitles,
+            serverConversionReason: direct ? nil : PlaybackConversionReason.mediaServer(
+                transcodingURL: offer.transcodingURL, body: body, source: source, qualityID: quality,
+                drawsSubtitle: transcodeSubtitles?.burnedIndex != nil),
             nativeQualityOptions: playable["SupportsTranscoding"] as? Bool == true
                 ? ApplePlaybackQuality.settingsOptions
                 : [ApplePlaybackQuality.auto, ApplePlaybackQuality.original],

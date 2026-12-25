@@ -14,6 +14,8 @@ struct MobileHeroContent {
     var eyebrow: String? = nil
     var sourceTokens: [String] = []
     var ageRating: String? = nil
+    /// Silo's advisory age, a symbol and the age after the age rating.
+    var advisory: SiloAdvisoryAge.Label? = nil
     var overview: String? = nil
     var credit: String? = nil
     var factsTokens: [String] = []
@@ -29,7 +31,7 @@ struct MobileHeroContent {
     }
 
     var hasRatingRow: Bool {
-        ageRating != nil || tmdbScore != nil
+        ageRating != nil || tmdbScore != nil || advisory != nil
     }
 
     /// The backdrop, else the poster, else nothing.
@@ -169,8 +171,10 @@ private struct MobileHeroMetadataBlock: View {
                     MetadataPillRow(tokens: pills)
                 }
                 if content.hasRatingRow {
-                    HStack(spacing: 8) {
-                        MobileRatingRowItems(content: content)
+                    AdvisoryAgeFitting(advisory: content.advisory) { advisory in
+                        HStack(spacing: 8) {
+                            MobileRatingRowItems(content: content, advisory: advisory)
+                        }
                     }
                 }
             }
@@ -179,13 +183,20 @@ private struct MobileHeroMetadataBlock: View {
     }
 }
 
-/// The age rating chip and TMDb score that follow the pills.
+/// The age rating chip and TMDb score that follow the pills, with Silo's
+/// advisory age after the chip when the row has room for it.
 private struct MobileRatingRowItems: View {
     let content: MobileHeroContent
+    var advisory: SiloAdvisoryAge.Label? = nil
 
     var body: some View {
         if let rating = content.ageRating {
             ContentRatingChip(rating: rating)
+        }
+        if let advisory {
+            AdvisoryAgeText(label: advisory)
+                .vividFont(size: 13, weight: .semibold)
+                .foregroundStyle(Color.vividTextPrimary)
         }
         if let score = content.tmdbScore {
             TMDbRatingBadge(
@@ -384,19 +395,44 @@ private struct MobileTabletHeading: View {
 
     var body: some View {
         let parts = content.headingTokens + MobileHeroRules.genreParts(content.sourceTokens)
-        if !parts.isEmpty || content.ageRating != nil {
-            HStack(spacing: 8) {
-                if let first = parts.first {
-                    Text(Self.heading(first: first, rest: Array(parts.dropFirst()), size: VividTextStyle(size: 15).scaledSize(for: dynamicTypeSize)))
-                        .vividFont(size: 15, weight: .medium)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                }
-                if let rating = content.ageRating {
-                    MobileTextBadge(text: rating, isFilled: false)
+        if !parts.isEmpty || content.ageRating != nil || content.advisory != nil {
+            AdvisoryAgeFitting(advisory: content.advisory) { advisory in
+                HStack(spacing: 8) {
+                    if let advisory, content.ageRating == nil, let first = parts.first {
+                        // No badge stands between the genres and the age,
+                        // so the age follows the heading's own middle dot.
+                        HStack(spacing: 0) {
+                            headingLine(first: first, rest: Array(parts.dropFirst()))
+                            advisoryText(advisory, joinsHeading: true)
+                        }
+                    } else {
+                        if let first = parts.first {
+                            headingLine(first: first, rest: Array(parts.dropFirst()))
+                        }
+                        if let rating = content.ageRating {
+                            MobileTextBadge(text: rating, isFilled: false)
+                        }
+                        if let advisory {
+                            advisoryText(advisory, joinsHeading: false)
+                        }
+                    }
                 }
             }
         }
+    }
+
+    private func headingLine(first: String, rest: [String]) -> some View {
+        Text(Self.heading(first: first, rest: rest, size: VividTextStyle(size: 15).scaledSize(for: dynamicTypeSize)))
+            .vividFont(size: 15, weight: .medium)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+    }
+
+    /// Semibold and primary like the line's first part, so it stands out.
+    private func advisoryText(_ advisory: SiloAdvisoryAge.Label, joinsHeading: Bool) -> some View {
+        AdvisoryAgeText(label: advisory, joinsHeading: joinsHeading)
+            .vividFont(size: 15, weight: .semibold)
+            .foregroundStyle(Color.vividTextPrimary)
     }
 
     /// The first part semibold and primary, the rest at the line's medium
@@ -682,8 +718,10 @@ private struct MobileExpandedHero<Actions: View, UnderOverview: View>: View {
             MobileTitleBlock(content: content, alignment: .leading, logoHeight: 122)
                 .frame(maxWidth: 430, alignment: .leading)
             if !pills.isEmpty || content.hasRatingRow {
-                MetadataPillRow(tokens: pills, centresLines: false) {
-                    MobileRatingRowItems(content: content)
+                AdvisoryAgeFitting(advisory: content.advisory) { advisory in
+                    MetadataPillRow(tokens: pills, centresLines: false) {
+                        MobileRatingRowItems(content: content, advisory: advisory)
+                    }
                 }
             }
             if let overview = content.overview, !overview.isEmpty {

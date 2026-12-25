@@ -38,9 +38,9 @@ final class CloudServerDeletionTests: XCTestCase {
         XCTAssertEqual(Set(vault.accounts.keys), ["kept", "other"])
         XCTAssertEqual(Array(resets.keys), ["cloud"])
         let layouts = try XCTUnwrap(resets["cloud"])
-        XCTAssertEqual(layouts.count, 2)
-        for version in ["v1", "v2"] {
-            let name = "defaults|tvos.homeSections.\(version).emby.viewer"
+        XCTAssertEqual(layouts.count, 3)
+        for list in ["homeSections.v1", "homeSections.v2", "homeSectionsRules.v1"] {
+            let name = "defaults|tvos.\(list).emby.viewer"
             let stale = VividCloudPreference(value: Data([1]), modifiedAt: .distantFuture, writer: "offline")
             let merged = VividCloudPreferencePolicy.merge([name: stale], layouts)
             XCTAssertEqual(merged[name], .homeDeletion(at: deletedAt, writer: "phone"))

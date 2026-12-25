@@ -181,6 +181,8 @@ A poster's look-up is shared while it runs and its colour remembered, up to 400 
 `TVFocusRing` reads the button's focus from the environment and builds its stroke only while focused, so a focus move re-evaluates two small views and only the focused card observes the Adaptive ring colour or looks one up.
 Search, Calendar, a person's page and the Spotlight draw no ring, except the cast photos in Search's People row, which are the Cast & Crew rail's cards and keep its ring.
 Resume progress is inside the artwork button so it moves with the native effect.
+So are the loading dots a series poster shows while Play/Pause finds its episode: they never change the card's size, focus target or ring.
+That wait belongs to the focused poster, and losing focus cancels it; nothing moves focus because of it.
 Trailer and cast captions sit outside the native card button; its effect follows only the thumbnail or portrait poster.
 The Cast & Crew rail's group dividers are plain views with no focus target, so directional movement goes straight from one poster to the next and the first person in the first group stays the rail's default focus.
 More Like This uses the same Large poster size as Home, including its loading placeholders.
@@ -490,6 +492,9 @@ Each has one white page heading; Spotlight and Home Sections retain their Done b
 [Saved library rows](server-connections.md#saved-library-rows) open in a glass panel from the library filter menu or the pencil in Home Sections.
 The Filter menu keeps **Save to Home** available while filter options load and offers **Retry filters** if they fail.
 Back dismisses the editor without saving.
+A saved row that gains its first rule or loses its last gets a new ID while its page is open.
+Home Sections keeps naming its buttons by the old ID, so the pencil that opened the page is still there when it closes.
+This has not been checked on an Apple TV or its simulator.
 On Home, saved rows use the same media row views and focus memory as server rows.
 Results arrive together after the queries finish.
 Moving focus does not start catalogue requests.

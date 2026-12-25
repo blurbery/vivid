@@ -72,6 +72,12 @@ class PlayerViewModel {
     var offlineNextUpLookup: @MainActor (OfflineNextUp.Current) -> DownloadRecord? = { current in
         DownloadManager.shared.offlineNextUp(after: current)
     }
+    /// Whether a download beside that episode has no number, which makes a
+    /// gap uncertain.
+    @ObservationIgnored
+    var offlineUnnumberedLookup: @MainActor (OfflineNextUp.Current) -> Bool = { current in
+        DownloadManager.shared.hasUnnumberedEpisode(besides: current)
+    }
     /// The requests that find the next episode while streaming. Tests replace
     /// them so no server is reached.
     @ObservationIgnored
@@ -230,7 +236,11 @@ class PlayerViewModel {
         didSet { if selectedAudioId != oldValue { reportPlayingTracksToServer() } }
     }
     var selectedSubtitleId: Int64? {
-        didSet { if selectedSubtitleId != oldValue { reportPlayingTracksToServer() } }
+        didSet {
+            guard selectedSubtitleId != oldValue else { return }
+            reportPlayingTracksToServer()
+            remoteSubtitlesDidChange()
+        }
     }
     var selectedSecondarySubtitleId: Int64?
     /// The replay showing subtitles after a skip back, if one is. Its track
@@ -262,6 +272,9 @@ class PlayerViewModel {
     var qualityFallbackTask: Task<Void, Never>?
     /// The device's heat and power state. Tests replace it.
     @ObservationIgnored var heatReading: @MainActor () -> PlaybackHeatReading = { .current }
+    /// Whether the network counts as mobile data: cellular, or a Personal
+    /// Hotspot, which uses another device's. Tests replace it.
+    @ObservationIgnored var isOnMobileData: @MainActor () -> Bool = { ConnectionMonitor.shared.isOnMobileData }
     /// The transcode a hot device asked for, kept so it's asked once per
     /// item and doesn't become the next episode's quality (see
     /// `respondToDeviceHeat`).
@@ -303,7 +316,7 @@ class PlayerViewModel {
     var scrubPreviewImageSourceTime: Double?
     /// True while the iOS touch-and-hold fast-forward gesture is engaged.
     /// The temporary rate goes straight to the engine and is never saved, so
-    /// letting go always restores `settings.playbackSpeed`.
+    /// letting go always restores the viewer's speed.
     var isHoldFastForwarding = false
     /// The group's speed while a Prism session runs, which wins over the
     /// saved speed without replacing it. Nil without a session.
@@ -545,19 +558,24 @@ class PlayerViewModel {
         default: return delivery.replacingOccurrences(of: "_", with: " ").capitalized
         }
     }
-    /// `activeRouteLabel` in the app's language.
+    /// The delivery the player's panels show. An Emby or Jellyfin load always
+    /// says it plays the original, which playback decisions rely on, so for a
+    /// server transcode it comes from the prepared playback instead.
+    var displayedDelivery: String? {
+        guard let spec = vividPlaybackController.activeSpec else { return nil }
+        guard spec.delivery == PlaybackProtocolV3.PlanDelivery.originalHTTP, spec.options.nativeRemoteHLS else {
+            return spec.delivery
+        }
+        return openedPlayback?.serverHLSDelivery
+    }
+    /// The route in the app's language: Original, or what Stats' Delivery row
+    /// says. `activeRouteLabel` still names an Emby or Jellyfin transcode
+    /// Original.
     var activeRouteDisplayLabel: String {
-        guard let delivery = vividPlaybackController.activeSpec?.delivery else {
-            return VividPlaybackEngineIdentity.name
-        }
-        switch delivery {
-        case PlaybackProtocolV3.PlanDelivery.originalHTTP:
+        if displayedDelivery == PlaybackProtocolV3.PlanDelivery.originalHTTP {
             return String(localized: "route.original", defaultValue: "Original", comment: "Playback route: the original file, played as it is")
-        case PlaybackProtocolV3.PlanDelivery.remuxProgressive: return String(localized: "Server Remux", comment: "Playback route")
-        case PlaybackProtocolV3.PlanDelivery.remuxHLS: return String(localized: "Server Remux HLS", comment: "Playback route")
-        case PlaybackProtocolV3.PlanDelivery.transcodeHLS: return String(localized: "Server Transcode HLS", comment: "Playback route")
-        default: return activeRouteLabel
         }
+        return VividPlaybackStatsSourceMetadata.deliveryLabel(displayedDelivery) ?? VividPlaybackEngineIdentity.name
     }
     /// One line describing the route, for the player HUD.
     var playbackRouteDisplay: String {
@@ -573,14 +591,14 @@ class PlayerViewModel {
             ),
         ]
     }
-    var routeDecisionSummary: String? {
-        activePreparedProtocolV3?.plan.decisionReason
-            .replacingOccurrences(of: "_", with: " ")
-            .capitalized
+    /// What the controller's current load was opened with, so a plan still
+    /// being loaded, or the title before, never speaks for it in Stats.
+    var openedPlayback: PreparedPlayback? {
+        guard let source = openedSource, source.epoch == vividPlaybackController.activeLoadEpoch else { return nil }
+        return source.prepared
     }
-    var routeWarnings: [String] {
-        activePreparedProtocolV3?.plan.degradationWarnings.map(\.message) ?? []
-    }
+    /// Why the server converts the stream that's open.
+    var conversionReason: PlaybackConversionReason? { openedPlayback?.conversionReason }
     var supportsSecondarySubtitles: Bool { backendCapabilities.supportsSecondarySubtitles }
     /// `subtitleTracks` grouped by language and sorted by preferred format,
     /// for display. The stored array stays in source order, which the
@@ -664,6 +682,11 @@ class PlayerViewModel {
     /// that load must come up paused. Cleared by the load that reads it and
     /// by the next fresh load.
     @ObservationIgnored var sleepTimerHoldsPendingLoad = false
+    /// A timed sleep timer ran out and nothing has been asked for since, so
+    /// Apple TV may sleep (`allowsDeviceSleep`). Play, a seek, a start the
+    /// viewer asked for or another item clears it; a recovery that reopens
+    /// the paused item doesn't.
+    var sleepTimerStoppedPlayback = false
     /// The item being reloaded is an episode. A reload clears
     /// `currentWatchDetail` until its replacement is prepared, and moving on
     /// before then still leaves an episode. Cleared by a new item.
@@ -672,6 +695,15 @@ class PlayerViewModel {
     /// Apple TV withdraws Now Playing when a video ends, so tvOS doesn't
     /// badge a finished item. True until something plays again.
     var nowPlayingWithdrawnAtEnd = false
+    /// The subtitles offered to system remotes: the list last handed to Now
+    /// Playing, its identifiers, and the pending update. See
+    /// `+RemoteSubtitles`.
+    @ObservationIgnored var remoteSubtitleList: RemoteSubtitleList?
+    @ObservationIgnored var remoteSubtitleCatalogue = RemoteSubtitleCatalogue()
+    @ObservationIgnored var remoteSubtitleSync: Task<Void, Never>?
+    /// The viewer's last subtitle, for a remote's On after Off, and the
+    /// series or title it was shown on (as `subtitleDelaySource`).
+    @ObservationIgnored var lastShownSubtitle: (track: PlayerTrack, source: String?)?
     /// Poster and backdrop URLs the presenter supplies, so Now Playing can
     /// show artwork without fetching the catalogue item just for them. Set
     /// through `applyArtworkURLHints`. Nil falls back to a fetch in
@@ -838,10 +870,15 @@ class PlayerViewModel {
     /// it for the next sync, so nothing on this path reaches a server session
     /// or progress endpoint.
     struct OfflinePlaybackContext {
+        /// The server and profile the download belongs to.
+        var scope: DownloadScope? = nil
         let downloadId: String
         let mediaItemId: String
         /// The download's series, for a manifest that names none.
         var seriesKey: String? = nil
+        /// The last episode number the file holds, or nil when that isn't
+        /// known, and then Next Up names no gap after it.
+        var lastEpisodeNumber: Int? = nil
     }
     var offlinePlaybackContext: OfflinePlaybackContext?
     /// Track picks held for this load (FFmpeg stream indexes; -1 for subtitles
@@ -870,6 +907,18 @@ class PlayerViewModel {
     @ObservationIgnored var viewingProfile: @MainActor () -> String? = { TVSavedAccountStore.shared.activeID }
     /// The cuts `seriesProfileID` picked. Tests replace it.
     @ObservationIgnored var editionMemory = EditionMemory.shared
+    /// What `seriesProfileID` remembered for each series. Tests replace it.
+    @ObservationIgnored var seriesTracks = SeriesTrackPreferences.shared
+    /// The speed remembered for the series playing, or picked during this
+    /// episode. See `takeSeriesSpeed(for:)`.
+    var seriesSpeed: SeriesSpeed?
+    /// A speed picked before `speedTitle` has opened. It plays at once and is
+    /// saved when the title opens, unless the load fails or another title is
+    /// chosen instead.
+    var speedPickedWhileLoading: Double?
+    /// The title those two are for, from when it is asked for. See
+    /// `expectSpeed(for:)`.
+    @ObservationIgnored var speedTitle: String?
     /// The cut playing, for a title with more than one. Nil without a saved
     /// profile to keep its place for.
     @ObservationIgnored var editionPlay: EditionMemory.Play?
@@ -1027,6 +1076,9 @@ class PlayerViewModel {
     #if os(iOS) || os(tvOS)
     var openSubtitleFiles = OpenSubtitleSessionFiles()
     #endif
+    /// Goes up each time the viewer picks a subtitle or Off, so a download
+    /// chosen before a newer pick can't replace it.
+    @ObservationIgnored var subtitlePickCount = 0
     /// Silo subtitle files for the current load, by sidecar track ID: text
     /// files beside the media, and text subtitles Silo stores (downloaded,
     /// uploaded or AI-made). They're fetched only when chosen, because each
@@ -1108,6 +1160,9 @@ class PlayerViewModel {
         }
         vividPlaybackController.onControllerEvent = { [weak self] event in
             self?.handleVividControllerEvent(event)
+        }
+        vividPlaybackController.onPlayRequested = { [weak self] in
+            self?.sleepTimerStoppedPlayback = false
         }
         #if os(iOS)
         vividPlaybackController.onPictureInPictureSkip = { [weak self] epoch, seconds in
@@ -1506,6 +1561,9 @@ class PlayerViewModel {
         let refreshHome = refreshHomeAfterPlaybackWrite
         #endif
         let finalPlay = editionPlay
+        // The title's page is back before the server answers, so another cut
+        // can be picked there meanwhile.
+        let closedAt = ContinuousClock.now
         let scrubPreviewShutdown = disposeVividPlayback()
 
         cleanupCompletionTask = Task {
@@ -1530,7 +1588,8 @@ class PlayerViewModel {
                     completedContentId: finalCompletedContentId
                 )
                 if progressResult == .success, let finalPlay {
-                    editionMemory.notePlace(finalPosition, for: finalPlay, isFinished: finalCompletedContentId != nil)
+                    editionMemory.notePlace(finalPosition, for: finalPlay, isFinished: finalCompletedContentId != nil,
+                                            sentAt: closedAt)
                 }
                 #if os(iOS) || os(tvOS)
                 if progressResult == .success {
@@ -1554,7 +1613,8 @@ class PlayerViewModel {
                 // The final report can be lost and Stop still arrive, with
                 // the same position.
                 if progressResult != .success, finalProgressEligible, stopProgressResult == .success, let finalPlay {
-                    editionMemory.notePlace(finalPosition, for: finalPlay, isFinished: finalCompletedContentId != nil)
+                    editionMemory.notePlace(finalPosition, for: finalPlay, isFinished: finalCompletedContentId != nil,
+                                            sentAt: closedAt)
                 }
                 #if os(iOS) || os(tvOS)
                 if progressResult != .success {

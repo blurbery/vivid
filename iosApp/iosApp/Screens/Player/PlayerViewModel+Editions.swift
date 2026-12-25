@@ -25,7 +25,8 @@ extension PlayerViewModel {
         if let copy = request.offlineDownloadId.flatMap({ DownloadManager.shared.record(withId: $0) }) {
             edition = copy.knownEdition
             kept = placeOfAnotherCut(than: edition, contentId: detail.contentId,
-                                     saved: DownloadManager.shared.savedProgress(for: copy.leafMediaItemId)?.position)
+                                     saved: DownloadManager.shared.savedProgress(for: copy.leafMediaItemId)?.position,
+                                     holder: request.resumeEdition)
         } else if request.cinemaIntro == nil {
             let state = editionMemory.choices(for: seriesProfileID).state(
                 contentId: detail.contentId, seriesId: detail.type == "episode" ? detail.seriesId : nil,
@@ -71,17 +72,24 @@ extension PlayerViewModel {
 
     /// The place another cut than `edition` may still have in the title: the
     /// one `saved` was made on, else the last of any other. Nil when `saved`
-    /// is this cut's own, or nothing is known.
-    func placeOfAnotherCut(than edition: String?, contentId: String, saved: Double?) -> EditionState.Place? {
-        guard let edition, let title = rememberedTitle(contentId) else { return nil }
+    /// is this cut's own, or nothing is known. `holder` is the cut the page
+    /// knew the server's position to be of, which leaves none to protect when
+    /// it's this one.
+    func placeOfAnotherCut(than edition: String?, contentId: String, saved: Double?,
+                           holder: String? = nil) -> EditionState.Place? {
+        guard let edition, edition != holder, let title = rememberedTitle(contentId) else { return nil }
         if let saved, let place = title.place(at: saved) { return place.edition == edition ? nil : place }
         return title.places.last { $0.edition != edition }
     }
 
     /// Whether a downloaded copy starts at its beginning because the position
-    /// it would resume from was made on another cut.
-    func copyStartsOver(_ copy: DownloadRecord?, from position: Double?) -> Bool {
+    /// it would resume from was made on another cut. `edition` is the cut the
+    /// page knew it to be of, with the server naming it. The position alone
+    /// can look like another cut's from close by. It counts only while the
+    /// copy is still of that cut.
+    func copyStartsOver(_ copy: DownloadRecord?, from position: Double?, madeOn edition: String? = nil) -> Bool {
         guard let copy, let position else { return false }
+        if let edition, copy.knownEdition == edition { return false }
         return copy.startsOver(from: position, choices: editionMemory.choices(for: seriesProfileID))
     }
 

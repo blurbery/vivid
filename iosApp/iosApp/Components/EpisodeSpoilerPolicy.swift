@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import SwiftUI
 
 /// Hides what the viewer hasn't reached yet when Hide Episode Spoilers is on.
@@ -101,15 +102,24 @@ enum EpisodeSpoilerPolicy {
     }
 
     /// Copies of `episodes` with the future ones covered: the overview is
-    /// scrambled and the card blurs the still. The title stays readable.
-    static func cover(_ episodes: [EpisodeListItem], after position: Position?) -> [EpisodeListItem] {
+    /// scrambled and the card blurs the still. The title stays readable
+    /// unless `hidingTitles`, for Hide Episode Titles Too. The episodes in
+    /// `revealed`, by content ID, are left as they are.
+    static func cover(
+        _ episodes: [EpisodeListItem], after position: Position?, hidingTitles: Bool = false, revealed: Set<String> = []
+    ) -> [EpisodeListItem] {
         guard position != nil else { return episodes }
-        return episodes.map { isFuture($0, after: position) ? $0.coveringSpoilers() : $0 }
+        return episodes.map {
+            isFuture($0, after: position) && !revealed.contains($0.contentId)
+                ? $0.coveringSpoilers(hidingTitle: hidingTitles) : $0
+        }
     }
 
-    static func cover(_ pages: [Int: [EpisodeListItem]], after position: Position?) -> [Int: [EpisodeListItem]] {
+    static func cover(
+        _ pages: [Int: [EpisodeListItem]], after position: Position?, hidingTitles: Bool = false, revealed: Set<String> = []
+    ) -> [Int: [EpisodeListItem]] {
         guard position != nil else { return pages }
-        return pages.mapValues { cover($0, after: position) }
+        return pages.mapValues { cover($0, after: position, hidingTitles: hidingTitles, revealed: revealed) }
     }
 
     private static func inOrder(_ episodes: [EpisodeListItem]) -> [EpisodeListItem] {
@@ -156,14 +166,16 @@ private extension EpisodeSpoilerPolicy.Position {
 
 extension EpisodeListItem {
     /// The same episode with its overview swapped for random letters of the
-    /// same shape, and `hidesSpoilers` set so cards blur the still. The title,
-    /// identifiers, numbering, dates and user data are unchanged.
-    func coveringSpoilers() -> EpisodeListItem {
+    /// same shape, and `hidesSpoilers` set so cards blur the still. The
+    /// identifiers, numbering, dates and user data are unchanged, and so is
+    /// the title unless `hidingTitle`. Without one, cards and VoiceOver fall
+    /// back to "Episode 5", as they do for an untitled episode.
+    func coveringSpoilers(hidingTitle: Bool = false) -> EpisodeListItem {
         EpisodeListItem(
             contentId: contentId,
             seasonNumber: seasonNumber,
             episodeNumber: episodeNumber,
-            title: title,
+            title: hidingTitle ? nil : title,
             overview: overview.map { SpoilerText.scramble($0, seed: contentId) },
             airDate: airDate,
             runtime: runtime,
@@ -175,9 +187,70 @@ extension EpisodeListItem {
             userData: userData,
             files: files,
             hidesSpoilers: true,
+            hidesTitle: hidingTitle,
+            hidesOwnTitle: hidingTitle && EpisodeCardCaption.ownTitle(title) != nil,
             hasEveryFile: hasEveryFile,
             isUpcoming: isUpcoming
         )
+    }
+}
+
+/// The hidden episodes the viewer chose Reveal for. A detail page makes one
+/// and hands it to its cards, so it lasts for that visit and isn't saved.
+@MainActor @Observable
+final class EpisodeReveals {
+    private(set) var episodeIds: Set<String> = []
+
+    func reveal(_ episode: EpisodeListItem) {
+        episodeIds.insert(episode.contentId)
+    }
+}
+
+extension ItemDetailViewModel {
+    /// The loaded episode pages, with the selected season's current list in
+    /// its slot. An empty list with no page kept is a season that failed to
+    /// load.
+    var loadedEpisodePages: [Int: [EpisodeListItem]] {
+        var pages = episodesBySeason
+        if !isLoadingEpisodes, !episodes.isEmpty, let selectedSeason {
+            pages[selectedSeason.seasonNumber] = episodes
+        }
+        return pages
+    }
+
+    /// `episode` without its title whenever its card hides it, for the other
+    /// places a page names it: the queue, from Play and More, and iPhone and
+    /// iPad's Media Information.
+    func titleHiddenIfNeeded(
+        _ episode: EpisodeListItem, reveals: EpisodeReveals?,
+        hidesTitles: Bool = PlayerSettings.shared.hidesEpisodeTitles
+    ) -> EpisodeListItem {
+        guard hidesTitles else { return episode }
+        let position = EpisodeSpoilerPolicy.currentPosition(
+            seasons: seasons, pages: loadedEpisodePages, upcoming: shownUpcoming
+        )
+        return EpisodeSpoilerPolicy.cover(
+            [episode], after: position, hidingTitles: true, revealed: reveals?.episodeIds ?? []
+        ).first ?? episode
+    }
+}
+
+/// The Reveal row of an episode's menu, while Hide Episode Titles Too hides
+/// that episode.
+struct EpisodeRevealButton: View {
+    let episode: EpisodeListItem
+    let reveals: EpisodeReveals?
+
+    var body: some View {
+        if episode.hidesTitle, let reveals {
+            Button { reveals.reveal(episode) } label: {
+                Label {
+                    Text("Reveal", comment: "Episode menu: shows the title, preview and description hidden as spoilers")
+                } icon: {
+                    Image(systemName: "eye")
+                }
+            }
+        }
     }
 }
 

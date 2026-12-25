@@ -271,7 +271,11 @@ extension PlayerViewModel {
             let prepared = self.airPlayRequestSelections.removeValue(forKey: request)
             if result == .committed, self.vividPlaybackController.isAirPlayHandOffEngaged {
                 // The receiver now plays what this request was prepared with.
-                if let prepared { self.airPlayReceiverSelection = prepared.selection }
+                if let prepared {
+                    self.airPlayReceiverSelection = prepared.selection
+                    // The quality menu shows what the receiver plays.
+                    if self.airPlayReceiverSavedQuality != nil { self.activeQualityId = prepared.selection.activeQualityId }
+                }
                 if isSilo, !self.isDisposed, let sessionId = stream.serverSessionId {
                     self.airPlayReceiverSessionId = sessionId
                     await self.realtimeClient.bind(sessionId: sessionId)
@@ -324,13 +328,14 @@ extension PlayerViewModel: AirPlayReceiverStreamSource {
         guard let detail = currentWatchDetail, let version = currentSelectedVersion else {
             throw CancellationError()
         }
-        let qualityOverride = lastLoadRequest?.preferredQualityOverride
+        let saved = airPlayReceiverSavedQuality
+        let qualityOverride = saved == nil ? lastLoadRequest?.preferredQualityOverride : nil
         return try await sessionBridge.prepareAirPlayReceiverSession(
             detail: detail,
             version: version,
             audioOrdinal: resolvedAudioTrackIndexForResume(),
             subtitleStreamIndex: resolvedSubtitleTrackIndexForResume(),
-            qualityId: qualityOverride.map { ApplePlaybackQuality.protocolV3QualityId($0) },
+            qualityId: (saved?.id ?? qualityOverride).map { ApplePlaybackQuality.protocolV3QualityId($0) },
             bitrateKbps: AppleQualityAxes.resolvedBitrateCap(
                 qualityOverride: qualityOverride,
                 carriedCap: lastLoadRequest?.carriedBandwidthCap,
@@ -361,6 +366,7 @@ struct AirPlayReceiverSelection {
     let hasExplicitSubtitleChoice: Bool
     let activeQualityId: String
     let playbackFallbackMode: PlaybackFallbackMode?
+    let startQuality: StartQuality
     let preferredQualityOverride: String?
     let carriedBandwidthCap: CarriedBandwidthCap?
 
@@ -372,8 +378,10 @@ struct AirPlayReceiverSelection {
         pendingSubtitleFfIndex = player.pendingSubtitleFfIndex
         pendingSidecarSubtitleTrackId = player.pendingSidecarSubtitleTrackId
         hasExplicitSubtitleChoice = player.hasExplicitSubtitleChoice
-        activeQualityId = player.activeQualityId
+        activeQualityId = player.airPlayReceiverSavedQuality.map { ApplePlaybackQuality.protocolV3QualityId($0.id) }
+            ?? player.activeQualityId
         playbackFallbackMode = player.playbackFallbackMode
+        startQuality = player.lastLoadRequest?.startQuality ?? StartQuality()
         preferredQualityOverride = player.lastLoadRequest?.preferredQualityOverride
         carriedBandwidthCap = player.lastLoadRequest?.carriedBandwidthCap
     }
@@ -390,6 +398,7 @@ struct AirPlayReceiverSelection {
         player.hasExplicitSubtitleChoice = hasExplicitSubtitleChoice
         player.activeQualityId = activeQualityId
         player.playbackFallbackMode = playbackFallbackMode
+        player.lastLoadRequest?.startQuality = startQuality
         player.lastLoadRequest?.preferredQualityOverride = preferredQualityOverride
         player.lastLoadRequest?.carriedBandwidthCap = carriedBandwidthCap
     }

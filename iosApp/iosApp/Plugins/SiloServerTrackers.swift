@@ -13,20 +13,26 @@ struct ServerTrackerConnection: Decodable, Equatable, Sendable {
     let connected: Bool
     let lastError: String?
     let lastInboundSyncAt: Date?
+    let lastProgressSyncAt: Date?
     let lastOutboundSyncAt: Date?
+    let lastFavoritesSyncAt: Date?
     let lastWatchlistSyncAt: Date?
 
     init(connected: Bool, lastError: String? = nil) {
         self.connected = connected
         self.lastError = lastError
         lastInboundSyncAt = nil
+        lastProgressSyncAt = nil
         lastOutboundSyncAt = nil
+        lastFavoritesSyncAt = nil
         lastWatchlistSyncAt = nil
     }
 
-    /// When the server last synced this connection, either way.
+    /// When the server last synced any part of this connection, either way.
+    /// It dates each part on its own.
     var lastSynced: Date? {
-        [lastInboundSyncAt, lastOutboundSyncAt, lastWatchlistSyncAt].compactMap { $0 }.max()
+        [lastInboundSyncAt, lastProgressSyncAt, lastOutboundSyncAt, lastFavoritesSyncAt, lastWatchlistSyncAt]
+            .compactMap { $0 }.max()
     }
 }
 

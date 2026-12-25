@@ -74,7 +74,7 @@ One connection on the server works across all the apps and devices that use that
   <tbody>
     <tr><td><strong>Already connected</strong></td><td>The page shows <strong>Connected</strong> without asking for a key or sign-in.
     There's no <strong>Sync now</strong>: the server syncs on its own schedule (Silo syncs about every hour and allows a manual sync once an hour), and watchlist changes you make in Vivid reach the tracker straight away through the server.
-    The page says when the server last synced, or that its last sync failed.</td></tr>
+    The page says when the server last synced anything (history, resume points, favourites or the watchlist), or that its last sync failed.</td></tr>
     <tr><td><strong>Offered but not connected</strong></td><td>For a new connection, Vivid sends your MDBList key to Silo or asks Silo for a Simkl or Trakt sign-in code.
     If Vivid already syncs that tracker itself, it carries on until you connect it on the server.</td></tr>
     <tr><td><strong>Connected later</strong></td><td>When Vivid sees the server connection, it removes its own connection and sync records for that tracker and profile.</td></tr>
@@ -343,6 +343,7 @@ These tips cover Vivid's own Simkl connection.
   Vivid carries on from where it was for the same Simkl account.
   Movies and episodes you finish in the meantime wait on this device, up to the latest 500, and are sent to Simkl with the time you finished them once you sign in again.
   If you sign in to a different Simkl account, or your Silo server connects Simkl for your profile, they're dropped instead.
+  Vivid also keeps your Simkl account's ID with the sign-in on this device, so they can't go to the other account, even if the device loses power while you're signing in.
 - **"Simkl's daily request limit was reached.
   Sync will continue after it resets."**
   Simkl gives each account a daily request allowance, shared by every app you've connected to it.
@@ -455,6 +456,7 @@ These tips cover Vivid's own Trakt connection.
   Vivid carries on from where it was for the same Trakt account.
   Movies and episodes you finish in the meantime wait on this device, up to the latest 500, and are sent to Trakt with the time you finished them once you sign in again.
   If you sign in to a different Trakt account, or your Silo server connects Trakt for your profile, they're dropped instead.
+  Vivid also keeps your Trakt account's ID with the sign-in on this device, so they can't go to the other account, even if the device loses power while you're signing in.
 - **"Sync finished.
   Your Trakt watchlist is full, so some titles weren't added.
   Make room on Trakt or upgrade your Trakt account."**
@@ -556,6 +558,7 @@ This works with Silo, Emby and Jellyfin on iPhone, iPad and Apple TV.
   They don't match your exact file, so choose a release that matches yours.
   If the timing is still off, use **Subtitle Delay**: in the player settings on Apple TV, or at the top of the Subtitles popover on iPhone and iPad.
   It moves that subtitle up to 10 seconds either way and remembers the setting.
+- If you pick another subtitle or Off in the player while a file is still downloading, your newer choice stays.
 - Downloaded subtitles stay on your device.
   Nothing is uploaded to your server.
 - Disconnecting removes the key for this server and profile and forgets the subtitle Vivid remembered for each title.

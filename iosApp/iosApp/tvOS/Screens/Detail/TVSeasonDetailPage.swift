@@ -19,6 +19,7 @@ struct TVSeasonDetailPage: View {
 
     @FocusState private var heroFocus: TVDetailHeroFocus?
     @Namespace private var scope
+    @Environment(EpisodeReveals.self) private var reveals: EpisodeReveals?
     @State private var seasonRowFocused = false
     @State private var retryHadFocus = false
     /// Play no longer claims focus once Try Again has had it.
@@ -73,7 +74,10 @@ struct TVSeasonDetailPage: View {
     /// The file Play starts: the pick, else the entry page's choice for the
     /// next-up episode, so the selectors and summary describe what plays.
     private var currentVersion: FileVersion? {
-        TVDetailPlaybackRules.effectiveVersion(of: nextUp.detail, filePick: picks.fileId)
+        TVDetailPlaybackRules.effectiveVersion(
+            of: nextUp.detail, filePick: picks.fileId,
+            listed: nextUp.detail?.contentId == nextUpEpisode?.contentId ? nextUpEpisode?.userData : nil
+        )
     }
 
     /// The position Play resumes `episode` from, when it belongs to the cut
@@ -179,7 +183,7 @@ struct TVSeasonDetailPage: View {
             TVDetailMoreMenuRows.startOver { playEpisode(episode.contentId, true) }
         }
         if let nextUpEpisode {
-            TVQueueMenuRows(episode: nextUpEpisode)
+            TVQueueMenuRows(episode: viewModel.titleHiddenIfNeeded(nextUpEpisode, reveals: reveals))
         }
         TVDetailMoreMenuRows.favorite(isFavorite: viewModel.isFavorite, action: actions.toggleFavorite)
         if let episode = nextUpEpisode {

@@ -23,7 +23,8 @@ final class DownloadManager {
     private(set) var downloadsEnabled = false
     /// A capability is stored for the scope.
     private(set) var hasDownloadAnswer = false
-    /// The last capability check failed while none was known.
+    /// The last capability check failed while none was known, or the active
+    /// scope's saved downloads couldn't be read.
     private(set) var hasFailedCheck = false
     /// Bytes used by the scope's folder.
     private(set) var bytesOnDisk: Int64 = 0
@@ -45,6 +46,8 @@ final class DownloadManager {
     // MARK: Work in flight
 
     let transfers: DownloadEngine.Transfers
+    let store: DownloadEngine.Store
+    @ObservationIgnored private let activeScope: @MainActor () async -> DownloadScope
     #if os(iOS)
     let liveActivity: DownloadLiveActivityController
     #endif
@@ -94,6 +97,9 @@ final class DownloadManager {
     @ObservationIgnored private var scopeActivation = DownloadEngine.ScopeActivation()
     @ObservationIgnored private var holdingEvents = true
     @ObservationIgnored private var heldEvents: [DownloadEngine.TransferEvent] = []
+    /// Changes to scopes that weren't loaded, in the order asked. Each stays
+    /// until a file with it is written, so a failed read or write loses none.
+    @ObservationIgnored private var heldChanges: [DownloadScope: [DownloadEngine.HeldChange]] = [:]
     @ObservationIgnored private var completionHandler: (() -> Void)?
     @ObservationIgnored private var scopeLoad: DownloadEngine.ScopeLoad?
     @ObservationIgnored private var storageScans = DownloadEngine.StorageScans()
@@ -103,8 +109,12 @@ final class DownloadManager {
     @ObservationIgnored private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
     #endif
 
-    private init() {
-        transfers = DownloadEngine.Transfers()
+    /// The app uses `shared`. Tests pass their own files, session and viewer.
+    init(store: DownloadEngine.Store = .shared, transfers: DownloadEngine.Transfers = DownloadEngine.Transfers(),
+         activeScope: @escaping @MainActor () async -> DownloadScope = { await DownloadScope.current() }) {
+        self.store = store
+        self.transfers = transfers
+        self.activeScope = activeScope
         #if os(iOS)
         liveActivity = DownloadLiveActivityController()
         #endif
@@ -169,15 +179,18 @@ final class DownloadManager {
     // MARK: Saving
 
     /// Saves the scope state as it is now. Saves finish in the order asked.
+    /// Nothing is saved while the scope's file is still being read: the state
+    /// in memory isn't that scope's yet and would replace it.
     func persist() {
-        guard let scope = currentScope else { return }
+        guard let scope = loadedScope else { return }
         hasUnsavedProgress = false
         lastSaveAt = Date()
         let state = file
+        let held = heldChanges[scope] ?? []
         let previous = saveChain
         saveChain = Task { @MainActor in
             await previous?.value
-            await DownloadEngine.Store.shared.save(state, to: scope)
+            if await store.save(state, to: scope) { heldChangesWritten(held, to: scope) }
         }
     }
 
@@ -191,9 +204,10 @@ final class DownloadManager {
     /// request was sent for. Once that scope is current and loaded (waiting
     /// for a load in progress), the change goes into memory; otherwise into
     /// its file, after the saves already asked for, as every save is ordered.
+    /// A file that can't be read is left alone and the change waits for it.
     func changeState(of scope: DownloadScope, _ change: @escaping @Sendable (inout DownloadStoreFile) -> Void) async {
-        if currentScope == scope, scopeLoad?.scope == scope { await activateScopeIfNeeded() }
-        if currentScope == scope, scopeLoad == nil {
+        while currentScope == scope, loadedScope != scope { await activateScopeIfNeeded() }
+        if loadedScope == scope {
             change(&file)
             persist()
             return
@@ -201,20 +215,31 @@ final class DownloadManager {
         let previous = saveChain
         saveChain = Task { @MainActor in
             await previous?.value
-            var state = await DownloadEngine.Store.shared.load(scope)
-            change(&state)
-            await DownloadEngine.Store.shared.save(state, to: scope)
+            heldChanges[scope, default: []].append(DownloadEngine.HeldChange(make: change))
+            guard var state = await store.loadForActivation(scope) else { return }
+            let held = heldChanges[scope] ?? []
+            for change in held { change.make(&state) }
+            if await store.save(state, to: scope) { heldChangesWritten(held, to: scope) }
         }
+    }
+
+    /// The scope's file has these changes now, so they mustn't be made again.
+    private func heldChangesWritten(_ written: [DownloadEngine.HeldChange], to scope: DownloadScope) {
+        guard !written.isEmpty else { return }
+        let ids = Set(written.map(\.id))
+        heldChanges[scope]?.removeAll { ids.contains($0.id) }
     }
 
     /// The same ordered write, throwing its failure. Used by the Silo
     /// progress snapshot, which may write a staged copy of the state.
     func checkedSave(_ state: DownloadStoreFile) async throws {
-        guard let scope = currentScope else { throw HTTPError.requestIdentityChanged }
+        guard let scope = loadedScope else { throw HTTPError.requestIdentityChanged }
+        let held = heldChanges[scope] ?? []
         let previous = saveChain
         let write = Task { @MainActor () async throws -> Void in
             await previous?.value
-            try await DownloadEngine.Store.shared.write(state, to: scope)
+            try await store.write(state, to: scope)
+            heldChangesWritten(held, to: scope)
         }
         saveChain = Task { @MainActor in _ = try? await write.value }
         try await write.value
@@ -222,20 +247,20 @@ final class DownloadManager {
 
     // MARK: Scope
 
-    /// Loads the active scope's saved state. False without a server or profile.
+    /// Loads the active scope's saved state. False without a server or
+    /// profile, when the scope was left meanwhile, and when its file can't be
+    /// read: the scope then stays unloaded, the Downloads page offers Try
+    /// Again, and every later activation reads the file again.
     @discardableResult
     func activateScopeIfNeeded() async -> Bool {
-        let serverId = ServerRegistry.shared.activeServerId ?? ""
-        let profileId = await TokenStore.shared.getProfileId() ?? ""
+        let target = await activeScope()
         guard scopeActivation.request() else { return false }
-        guard !serverId.isEmpty, !profileId.isEmpty else {
+        guard !target.serverId.isEmpty, !target.profileId.isEmpty else {
             deactivate()
             releaseHeldEvents()
             return false
         }
-        let target = DownloadScope(serverId: serverId, profileId: profileId)
-        let loadingTarget = scopeLoad?.scope == target
-        if target == currentScope, !loadingTarget, !(file.records.isEmpty && file.capability == nil) {
+        if target == loadedScope {
             releaseHeldEvents()
             return true
         }
@@ -263,7 +288,7 @@ final class DownloadManager {
             load = pending
         } else {
             scopeLoad?.task.cancel()
-            load = DownloadEngine.ScopeLoad(target)
+            load = DownloadEngine.ScopeLoad(target, from: store, after: saveChain)
             scopeLoad = load
         }
         var installedHere = false
@@ -272,13 +297,18 @@ final class DownloadManager {
             guard currentScope == target else { return false }
             guard let pending = scopeLoad, pending.scope == target else { break }
             if pending.id == load.id {
-                scopeLoad = nil
-                guard let state else {
+                guard var state else {
                     deactivate()
+                    hasFailedCheck = true
                     releaseHeldEvents()
                     return false
                 }
+                scopeLoad = nil
+                // Made once per load, as only a load reads a file without them.
+                let held = heldChanges[target] ?? []
+                for change in held { change.make(&state) }
                 file = state
+                if !held.isEmpty { persist() }
                 installedHere = true
                 break
             }
@@ -290,7 +320,7 @@ final class DownloadManager {
             refreshStorageUsage()
             await fillMissingDetails()
         }
-        return true
+        return loadedScope == target
     }
 
     /// Leaves the scope: stops its work and empties the state. Files on disk
@@ -472,8 +502,8 @@ final class DownloadManager {
         }
         deactivate()
         guard let scope else { return }
-        enqueueStoreChange { [transfers] in
-            let tasks = await DownloadEngine.Store.shared.stopForSignOut(scope)
+        enqueueStoreChange { [transfers, store] in
+            let tasks = await store.stopForSignOut(scope)
             await transfers.cancelForSignOut(scope, legacyTasks: tasks)
         }
         await saveChain?.value
@@ -498,6 +528,12 @@ final class DownloadManager {
     /// Feeds an event back through the normal path, held while events are.
     func redeliver(_ event: DownloadEngine.TransferEvent) {
         receive(event)
+    }
+
+    /// Keeps the event of a transfer whose own scope's file can't be read.
+    /// The next activation, of any scope, tries it again.
+    func holdUntilReadable(_ event: DownloadEngine.TransferEvent) {
+        heldEvents.append(event)
     }
 
     private func releaseHeldEvents() {
@@ -540,11 +576,11 @@ final class DownloadManager {
         }
         let scan = storageScans.begin(scope)
         let videos = file.savedVideos
-        Task.detached(priority: .utility) {
+        Task.detached(priority: .utility) { [weak self] in
             let folder = DownloadEngine.Disk.scopeDirectory(scope)
             let total = DownloadEngine.Disk.bytesUnder(folder)
             let missing = DownloadEngine.Disk.missingMedia(videos, in: folder)
-            await DownloadManager.shared.publishStorage(total, missing: missing, scan: scan)
+            await self?.publishStorage(total, missing: missing, scan: scan)
         }
     }
 
@@ -652,16 +688,26 @@ extension DownloadEngine {
         }
     }
 
-    /// A shared read of one scope's file.
+    /// A shared read of one scope's file, once the changes already asked for
+    /// are saved, so none of them is missing from it.
     struct ScopeLoad {
         let scope: DownloadScope
         let id = UUID()
         let task: Task<DownloadStoreFile?, Never>
 
-        init(_ scope: DownloadScope) {
+        init(_ scope: DownloadScope, from store: Store, after saves: Task<Void, Never>?) {
             self.scope = scope
-            task = Task { await Store.shared.loadForActivation(scope) }
+            task = Task {
+                await saves?.value
+                return await store.loadForActivation(scope)
+            }
         }
+    }
+
+    /// A change waiting to reach its scope's file.
+    struct HeldChange: Sendable {
+        let id = UUID()
+        let make: @Sendable (inout DownloadStoreFile) -> Void
     }
 
     struct RateSample {

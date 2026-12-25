@@ -172,7 +172,10 @@ extension HomeRowPageRequest {
             try SmartHomeQuery.validate(row, provider: provider, libraries: libraries)
         }
         try Task.checkCancellation()
-        return try await SmartHomeQuery.page(query(section: section, offset: offset, snapshot: snapshot), auth: auth)
+        var hasHomeRules = false
+        if case .smart(let row) = source { hasHomeRules = row.filters.hasHomeRules }
+        return try await SmartHomeQuery.page(query(section: section, offset: offset, snapshot: snapshot), auth: auth,
+                                             hasHomeRules: hasHomeRules)
     }
 }
 
@@ -269,9 +272,13 @@ final class HomeRowPageModel {
         self.fetch = fetch
     }
 
-    func removeDismissedShow(_ item: SectionItem) {
-        guard isCurrent(), let id = item.dismissalSeriesID else { return }
-        items.removeAll { $0.dismissalSeriesID == id }
+    /// Takes a removed title off the page, with its show's other cards when
+    /// the whole show went. The offset counts what the server sent, so paging
+    /// carries on from the same place.
+    func removeDismissed(_ item: SectionItem) {
+        guard isCurrent() else { return }
+        let show = item.dismissalSeriesID
+        items.removeAll { $0.contentId == item.contentId || (show != nil && $0.dismissalSeriesID == show) }
     }
 
     func load() async {

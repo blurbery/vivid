@@ -50,7 +50,7 @@ extension JellyfinAdapter {
             break
         }
         if let id = route.capture("catalog/items/*") {
-            return try await catalogItem(id, extras: query["extras"] == "1")
+            return try await catalogItem(id, extras: query["extras"] == "1", includesPageDetails: query["page_details"] == "1")
         }
         // Search's People row, in `JellyfinProvider+People.swift`.
         if path == "/api/v1/people", method == "GET" {
@@ -157,7 +157,8 @@ extension JellyfinAdapter {
     /// version in its totals is recounted from its grouped episode rows.
     /// `preloaded` is the item's reply when the typed answer has already
     /// read it.
-    func catalogItem(_ id: String, extras: Bool, preloaded: [String: Any]? = nil) async throws -> [String: Any] {
+    func catalogItem(_ id: String, extras: Bool, includesPageDetails: Bool = false,
+                     preloaded: [String: Any]? = nil) async throws -> [String: Any] {
         // A movie's or series' own trailers and extras come with its detail
         // when the page asking shows them (`extras=1`, from Apple TV's
         // detail page). They're optional and never fail it. Other readers,
@@ -169,6 +170,7 @@ extension JellyfinAdapter {
             value = await addingExtras(to: value, raw: raw)
             try await connection.validate()
         }
+        if includesPageDetails { value["pageDetails"] = await pageDetails(raw) }
         guard raw["Type"] as? String == "Season",
               raw["RecursiveItemCount"] is Int,
               let series = raw["SeriesId"] as? String,
@@ -198,7 +200,7 @@ extension JellyfinAdapter {
     private func seasons(_ rawSeries: String) async throws -> [String: Any] {
         let series = try JellyfinConnection.id(rawSeries)
         let query = [
-            "UserId": userID, "Fields": Self.fields, "EnableUserData": "true", "Recursive": "false",
+            "UserId": userID, "Fields": Self.seasonFields, "EnableUserData": "true", "Recursive": "false",
             "IncludeItemTypes": "Season", "SortBy": "SortName", "SortOrder": "Ascending",
         ]
         async let result = connection.object("GET", "/Shows/\(series)/Seasons", query: query)
@@ -221,6 +223,8 @@ extension JellyfinAdapter {
             }
             return [String: Any]()
         }
+        MetadataRequestPool.shared.noteUserDataWrite()
+        defer { MetadataRequestPool.shared.noteUserDataWrite() }
         let list = kind == "favorites" ? "FavoriteItems" : "PlayedItems"
         return try await connection.request(method == "DELETE" ? "DELETE" : "POST", "/User\(list)/\(JellyfinConnection.id(id))")
     }
@@ -250,6 +254,7 @@ extension JellyfinAdapter {
     private static let catalogFilterKeys = [
         "search": "SearchTerm", "q": "SearchTerm", "genre": "Genres", "genres": "Genres",
         "year": "Years", "years": "Years", "content_rating": "OfficialRatings", "studio": "StudioIds",
+        "min_score": "MinCommunityRating",
     ]
 
     private static let catalogSorts = [
@@ -374,6 +379,18 @@ extension JellyfinAdapter {
     }
 
     // MARK: - Watch details
+
+    /// `ItemDetail.pageDetails` from the item's own reply: the favourite flag
+    /// as the favourites route answers it and, for a title that plays, what
+    /// the watch route answers.
+    func pageDetails(_ raw: [String: Any]) async -> [String: Any] {
+        let user = raw["UserData"] as? [String: Any]
+        var value: [String: Any] = ["isFavorite": user?["IsFavorite"] as? Bool ?? false]
+        if !["Series", "Season"].contains(raw["Type"] as? String ?? "") {
+            value["watch"] = try? await watchWithPreferences(raw)
+        }
+        return value
+    }
 
     func watchWithPreferences(_ raw: [String: Any]) async throws -> [String: Any] {
         let preferenceID = raw["SeriesId"] as? String ?? raw["Id"] as? String ?? ""

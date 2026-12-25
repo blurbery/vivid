@@ -21,6 +21,12 @@ pending = (root/'iosApp/iosApp/tvOS/Profiles/PendingCredentialDeletions.swift').
 (temporary/'Pending.swift').write_text(pending.removeprefix('#if os(tvOS) || os(iOS)\n').removesuffix('#endif\n'))
 for name in ['TraktClient.swift', 'SimklClient.swift']:
     (temporary/name).write_text((plugins/name).read_text())
+# The Simkl client escapes plus signs with the helper the media servers use.
+request = (root/'iosApp/iosApp/Networking/HTTPClient+RequestBuilding.swift').read_text()
+start = request.index('extension URLComponents {')
+end = request.index('\n}\n', start) + 3
+with (temporary/'SimklClient.swift').open('a') as client:
+    client.write(request[start:end])
 # Trakt stays off without a client ID, which only the app's build settings have.
 client = (temporary/'TraktClient.swift').read_text()
 unset = 'static let credentials = parse(info: Bundle.main.infoDictionary ?? [:])'
@@ -50,6 +56,8 @@ final class FakeTrakt: @unchecked Sendable {
     var stamp = 0
     /// Whether each of the next replies for a type comes back empty.
     var lost: [String: [Bool]] = [:]
+    /// Titles the next reply for their type leaves out.
+    var omittedOnce = Set<Int>()
     var requests: [String] = []
     var tokenNumber = 1
     var refreshAllowed = true
@@ -67,7 +75,8 @@ final class FakeTrakt: @unchecked Sendable {
 
     private func rows(_ type: String, _ kind: String, _ numbers: Set<Int>) -> Any {
         if lost[type]?.isEmpty == false, lost[type]!.removeFirst() { return [Any]() }
-        return numbers.sorted().map { number -> [String: Any] in
+        defer { omittedOnce.subtract(numbers) }
+        return numbers.subtracting(omittedOnce).sorted().map { number -> [String: Any] in
             ["type": kind, kind: ["title": "Title \(number)", "ids": ["trakt": number, "tmdb": 1000 + number]]]
         }
     }
@@ -362,8 +371,75 @@ extension TraktSyncStore: TrackerStore {}
             fake.set(4...40)
             let before = reads()
             try await pass()
-            check(Set(server.watchlist) == all.subtracting(["w-1", "w-2", "w-3"]) && reads() == before + 1,
-                  "three titles taken off Trakt leave Vivid at the next check, without a second read")
+            // With nothing saved, any missing title is asked about twice.
+            check(Set(server.watchlist) == all.subtracting(["w-1", "w-2", "w-3"]) && reads() == before + (cached ? 1 : 2),
+                  "three titles taken off Trakt leave Vivid at the next check, \(cached ? "without" : "after") a second read")
+        }
+
+        print("\nApp Store 1.0.3 saved an empty watchlist just before the update, and Trakt has recovered")
+        server.items["t-90"] = ItemDetail(contentId: "t-90", type: "movie", title: "Title 90", tmdbId: "1090", userData: UserData(played: true))
+        /// What 1.0.3 saved for the first six films, in its own format.
+        func upgrade() {
+            server.watchlist = (1...6).map { "w-\($0)" }
+            server.writes = []
+            fake.set(1...6)
+            fake.lock.withLock { fake.plays = [] }
+            let stamp = "stamp-\(fake.lock.withLock { fake.stamp })"
+            try! Data(#"{"accountID":"tester","activities":{"all":"\#(stamp)","watchlist":{"movies":"\#(stamp)"}},"items":{}}"#.utf8).write(to: cacheFiles[0])
+            let entries = (1...6).map { #""w-\#($0)":{"ids":{"tmdb":\#(1000 + $0),"trakt":\#($0)},"kind":"movie","local":true,"remote":true}"# }
+            let checked = Date().addingTimeInterval(-25 * 3600).timeIntervalSinceReferenceDate
+            let old = #"{"accountID":"tester","exported":{},"failures":0,"lastFullWatchlistCheck":\#(checked),"pendingCompletions":{"t-90":{"attempts":0,"watchedAt":"2026-12-01T08:00:00Z"}},"skipped":[],"unmapped":[],"unmatched":{},"watchlist":{\#(entries.joined(separator: ","))},"watchlistWorkPending":false}"#
+            UserDefaults.standard.set(Data(old.utf8), forKey: checkpointKey)
+        }
+        for stopped in [false, true] {
+            upgrade()
+            if stopped {
+                server.heldItem = "w-6"
+                await interrupt(try reopened(), bySwitchingProfile: false) { server.heldItem = nil }
+            }
+            for _ in 0..<2 { try await pass() }
+            check(server.watchlist.count == 6 && server.writes.isEmpty && planned() == 6,
+                  "nothing leaves either list\(stopped ? ", even if the first check is stopped" : "") (\(server.watchlist.count) left)")
+            check(fake.lock.withLock { fake.plays } == ["Title 90 at 2026-12-01T08:00:00Z"], "and the waiting watch is sent")
+        }
+        let readsOnce = reads()
+        try await pass()
+        check(reads() == readsOnce, "the watchlist is read again only once")
+        upgrade()
+        // No new timestamp, so only dropping the old copy shows the change.
+        fake.lock.withLock { fake.listed = [3, 4, 5, 6] }
+        try await pass()
+        check(server.watchlist == ["w-3", "w-4", "w-5", "w-6"], "two really taken off Trakt leave Vivid at the first check (\(server.watchlist))")
+        fake.lock.withLock { fake.plays = [] }
+
+        for cleared in [false, true] {
+            print("\nThe first read \(cleared ? "after the saved watchlist is cleared" : "after an update") leaves a title out")
+            /// 1.0.3 and later versions before this one saved the same fields.
+            func dropCopy() throws {
+                if cleared { return clearCache() }
+                var saved = try JSONSerialization.jsonObject(with: Data(contentsOf: cacheFiles[0])) as! [String: Any]
+                saved["isChecked"] = nil
+                check(Set(saved.keys) == ["accountID", "activities", "items"], "the saved watchlist is as an older version left it")
+                try JSONSerialization.data(withJSONObject: saved).write(to: cacheFiles[0])
+            }
+            try await matched(true)
+            try dropCopy()
+            server.writes = []
+            let before = reads()
+            fake.lock.withLock { fake.listed.remove(2); fake.omittedOnce = [12] }
+            try await pass()
+            check(server.writes == ["DELETE w-2"], "only Title 2, really taken off Trakt, leaves Vivid (\(server.writes))")
+            for _ in 0..<2 { try await pass() }
+            check(server.writes == ["DELETE w-2"] && planned() == 39 && reads() == before + 2, "with one more read, and none later (\(reads() - before))")
+
+            try await matched(true)
+            server.watchlist.removeAll { $0 == "w-12" }
+            try dropCopy()
+            fake.lock.withLock { fake.omittedOnce = [12] }
+            try await pass()
+            fake.lock.withLock { fake.stamp += 1 }
+            for _ in 0..<2 { try await pass() }
+            check(Set(server.watchlist) == all.subtracting(["w-12"]) && planned() == 39, "one just taken off in Vivid stays off, and leaves Trakt")
         }
 
         for switches in [false, true] {

@@ -115,27 +115,33 @@ final class OpenSubtitlesStore {
         return results
     }
 
-    /// A file downloaded earlier this session is reused, so it doesn't count
-    /// against the download limit again.
+    /// The chosen file, once it's known to read as subtitles. One downloaded
+    /// earlier this session is reused, so it doesn't count against the
+    /// download limit again.
     func download(_ result: OpenSubtitleResult, expectedRevision: UUID) async throws -> Data {
         reload()
         guard isConnected, let scope, revision == expectedRevision else { throw OpenSubtitlesError.context }
-        if let cached = downloads.value(for: result.id) { return cached }
-        let data = try await client.download(result, key: key)
+        let data: Data
+        if let cached = downloads.value(for: result.id) {
+            data = cached
+        } else {
+            data = try await client.download(result, key: key)
+            guard self.scope == scope, revision == expectedRevision else { throw OpenSubtitlesError.context }
+            downloads.insert(data, for: result.id)
+        }
+        let isReadable = await OpenSubtitlesClient.checkReadable(data)
         guard self.scope == scope, revision == expectedRevision else { throw OpenSubtitlesError.context }
-        downloads.insert(data, for: result.id)
+        guard isReadable else { throw OpenSubtitlesError.file }
         return data
     }
 
     // MARK: Picks from the detail page
 
-    /// Keeps a downloaded subtitle for when this item plays. Only a file
-    /// that parses as subtitles is kept.
+    /// Keeps a subtitle from `download`, which has checked it, for when this
+    /// item plays.
     func stage(_ result: OpenSubtitleResult, data: Data, context: OpenSubtitlePlaybackContext) throws {
         reload()
         guard isConnected, context.fileID != nil else { throw OpenSubtitlesError.context }
-        guard OpenSubtitlesClient.isSubtitle(data), let text = String(data: data, encoding: .utf8),
-              !VividSubtitleLoader.parse(text).isEmpty else { throw OpenSubtitlesError.file }
         pendingSelection = PendingSelection(context: context, result: result, data: data,
                                             revision: revision, expires: Date().addingTimeInterval(1800))
     }

@@ -102,7 +102,7 @@ extension DownloadManager {
     /// The record's saved manifest, read off the main actor.
     func readManifest(for record: DownloadRecord) async -> OfflineManifest? {
         guard let name = record.manifestFilename, let url = fileURL(named: name, forRecord: record.id) else { return nil }
-        return await DownloadEngine.Store.shared.readManifest(at: url)
+        return await store.readManifest(at: url)
     }
 
     /// The length of every copy, and an episode's season, number and series
@@ -114,9 +114,14 @@ extension DownloadManager {
                 && ($0.duration == nil || $0.seriesId != nil && ($0.seasonNumber == nil || $0.seriesTitle == nil))
         }
         guard !lacking.isEmpty else { return }
+        let generation = self.generation
         var readAny = false
         for record in lacking {
-            guard let manifest = await readManifest(for: record), var current = file.records[record.id] else { continue }
+            let manifest = await readManifest(for: record)
+            // The scope was left meanwhile, even if it's back. Its next load
+            // fills in what's still missing.
+            guard generation == self.generation else { return }
+            guard let manifest, var current = file.records[record.id] else { continue }
             readAny = true
             let before = current
             // The server may have replaced the file while this read.

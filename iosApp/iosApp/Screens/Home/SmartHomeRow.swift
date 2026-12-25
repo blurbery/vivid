@@ -70,6 +70,7 @@ struct SmartHomeEditor: View {
     #if os(tvOS)
     @State private var formHeight = TVSettingsLayout.scaled(400)
     #endif
+    @State private var rules = SiloCatalogRules.alwaysOffered(by: .active)
     @State private var checkingSort = false
     @State private var confirmingRemoval = false
     @State private var error: String?
@@ -91,6 +92,11 @@ struct SmartHomeEditor: View {
             }
         }
         .disabled(checkingSort)
+        .task {
+            // The settings editor's Filter page asks for itself.
+            guard !draft.editing else { return }
+            rules = await SiloCatalogRules.offered()
+        }
         .onChange(of: row.filters) { old, new in
             guard !draft.editing, row.name == SmartHomeDraft.suggestion(row.libraryName, old) else { return }
             row.name = SmartHomeDraft.suggestion(row.libraryName, new)
@@ -377,8 +383,9 @@ struct SmartHomeEditor: View {
         } else {
             SmartHomeFacetOptions(draft: draft) { facets in
                 Menu {
-                    ForEach(CatalogFacet.available(for: row.mediaType), id: \.self) { facet in
-                        let options = facets.optionPairs(for: facet, hasProfile: AuthService.shared.hasProfile)
+                    ForEach(CatalogFacet.available(for: row.mediaType) + CatalogFacet.homeRules, id: \.self) { facet in
+                        let options = facets.homeRowPairs(for: facet, offered: rules, chosen: draft.row.filters,
+                                                          hasProfile: AuthService.shared.hasProfile)
                         if !options.isEmpty {
                             Menu(facet.title) {
                                 ForEach(options, id: \.value) { option in
@@ -482,8 +489,13 @@ private struct SmartHomeFacetOptions<Content: View>: View {
 private struct SmartHomeFilterPage: View {
     let draft: SmartHomeDraft
     @Binding var filters: CatalogFilterState
+    @State private var rules = SiloCatalogRules.alwaysOffered(by: .active)
 
     var body: some View {
+        page.task { rules = await SiloCatalogRules.offered() }
+    }
+
+    @ViewBuilder private var page: some View {
         #if os(tvOS)
         SmartHomeSettingsPage(title: "Filter") {
             choices
@@ -514,8 +526,9 @@ private struct SmartHomeFilterPage: View {
 
     private var choices: some View {
         SmartHomeFacetOptions(draft: draft) { facets in
-            ForEach(CatalogFacet.available(for: draft.row.mediaType), id: \.self) { facet in
-                let options = facets.optionPairs(for: facet, hasProfile: AuthService.shared.hasProfile)
+            ForEach(CatalogFacet.available(for: draft.row.mediaType) + CatalogFacet.homeRules, id: \.self) { facet in
+                let options = facets.homeRowPairs(for: facet, offered: rules, chosen: filters,
+                                                  hasProfile: AuthService.shared.hasProfile)
                 if !options.isEmpty {
                     #if os(tvOS)
                     TVSettingsSectionHeader(facet.title)

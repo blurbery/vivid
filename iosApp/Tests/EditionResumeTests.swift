@@ -146,6 +146,57 @@ final class EditionResumeTests: XCTestCase {
         XCTAssertEqual(memory.state(of: try watch("film", position: 3_630, lastFile: 2)).opening, "theatrical")
     }
 
+    /// The player closes on Extended and Theatrical is picked before the
+    /// server answers. The answer is older news than the pick.
+    func testAReportSentBeforeAPickLeavesThePick() throws {
+        for isFinished in [false, true] {
+            let memory = try store()
+            let extended = try play("extended", in: memory)
+            memory.notePlace(3_590, for: extended)
+            let sentAt = ContinuousClock.now
+            memory.pick(2, contentId: "film", seriesId: nil, in: memory.state(of: try watch("film", position: nil)))
+            memory.notePlace(3_600, for: extended, isFinished: isFinished, sentAt: sentAt)
+            XCTAssertEqual(memory.place(contentId: "film"), Place(edition: "extended", position: 3_600))
+            for lastFile in [1, nil] {
+                let state = memory.state(of: try watch("film", lastFile: lastFile))
+                XCTAssertEqual(state.opening, "theatrical")
+                XCTAssertEqual(state.positionEdition, "extended", "its place is still its own")
+            }
+            // Finished, and Silo says so.
+            let done = try JSONDecoder().decode(LeafItemUserData.self, from: Data(#"{"played":true,"lastFileId":1}"#.utf8))
+            XCTAssertEqual(memory.state(contentId: "film", seriesId: nil, versions: try watch("film").versions,
+                                        userData: done).opening, "theatrical")
+            // Watched again since the pick, Extended counts as ever.
+            memory.notePlace(3_640, for: extended)
+            XCTAssertEqual(memory.state(of: try watch("film", position: 3_640, lastFile: 1)).opening, "extended")
+        }
+    }
+
+    /// The page still has details from before Extended was watched, naming a
+    /// third cut as finished, until fresh ones name Extended. Neither is newer
+    /// than the pick.
+    func testAPickOutlastsThePagesOldDetailsToo() throws {
+        let cuts = #"[{"fileId":1,"editionKey":"extended"},{"fileId":2,"editionKey":"theatrical"},{"fileId":3,"editionKey":"imax"}]"#
+        let versions = try watch("film", versions: cuts).versions
+        let memory = try store()
+        func state(_ lastFile: Int) throws -> EditionState {
+            let finished = try JSONDecoder().decode(LeafItemUserData.self, from: Data(
+                #"{"played":true,"lastFileId":\#(lastFile)}"#.utf8))
+            return memory.state(contentId: "film", seriesId: nil, versions: versions, userData: finished)
+        }
+        let extended = try play("extended", in: memory)
+        let sentAt = ContinuousClock.now
+        memory.pick(2, contentId: "film", seriesId: nil, in: try state(3))
+        // The last timed report, then the closing one.
+        memory.notePlace(3_590, for: extended, sentAt: sentAt)
+        memory.notePlace(3_600, for: extended, isFinished: true, sentAt: sentAt)
+        XCTAssertEqual(try state(3).opening, "theatrical", "the page's old details")
+        XCTAssertEqual(try state(1).opening, "theatrical", "the fresh ones")
+        // Finished again after the pick, it moves.
+        memory.notePlace(7_190, for: extended, isFinished: true)
+        XCTAssertEqual(try state(1).opening, "extended")
+    }
+
     /// Silo names a file as soon as it starts, watched or not.
     func testAFileOnlyStartedDoesNotReplaceThePick() throws {
         let memory = try store()
@@ -410,6 +461,50 @@ final class EditionResumeTests: XCTestCase {
         XCTAssertEqual(copy(file: 1, edition: nil, of: id).ownProgress(saved, memory: memory)?.position, 3_600)
     }
 
+    /// Extended was left at 600 s here, and Silo has Theatrical at 615, from
+    /// another device. The page knows whose 615 is; the number alone doesn't
+    /// say. The same number with nobody to vouch for it is still checked.
+    func testACopyResumesAtAPlaceItsPageKnowsIsItsOwn() throws {
+        let memory = try store()
+        let id = UUID().uuidString
+        memory.keep(Place(edition: "extended", position: 600), contentId: id)
+        let theatrical = copy(file: 2, edition: "theatrical", of: id)
+
+        func startsOver(_ edition: String?, of copy: DownloadRecord) throws -> Bool {
+            let model = try player(memory)
+            model.viewingProfile = { "one" }
+            var asked: PlayerViewModel.LoadRequest?
+            model.debugFreshLoadInterceptor = { request, _ in
+                asked = request
+                return true
+            }
+            model.loadAndPlay(contentId: id, startFromBeginning: false, resumePositionOverride: 615, edition: edition,
+                              offlineDownloadId: "copy")
+            let request = try XCTUnwrap(asked)
+            XCTAssertNil(request.edition, "a download chooses no file by its cut")
+            // A Retry before the first picture still knows.
+            let retry = request.copyForRecovery(preferredFileId: nil, preferredAudioTrackIndex: nil,
+                                                preferredSubtitleTrackIndex: nil, preferredSidecarSubtitleTrackId: nil,
+                                                offlineDownloadId: "copy")
+            XCTAssertEqual(retry.resumeEdition, request.resumeEdition)
+            return model.copyStartsOver(copy, from: 615, madeOn: request.resumeEdition)
+        }
+        XCTAssertFalse(try startsOver("theatrical", of: theatrical))
+        XCTAssertTrue(try startsOver(nil, of: theatrical))
+        // Resumed there, it reports from the first second: the position it
+        // replaces is its own. Otherwise Extended's place is left alone.
+        let model = try player(memory)
+        func held(_ holder: String?) -> Place? {
+            model.placeOfAnotherCut(than: "theatrical", contentId: id, saved: nil, holder: holder)
+        }
+        XCTAssertNil(held("theatrical"))
+        XCTAssertEqual(held(nil)?.edition, "extended")
+        XCTAssertEqual(held("extended")?.edition, "extended")
+        // The download is of another cut by the time it opens.
+        memory.keep(Place(edition: "theatrical", position: 615), contentId: id)
+        XCTAssertTrue(try startsOver("theatrical", of: copy(file: 1, edition: "extended", of: id)))
+    }
+
     func testAPageUsesACopyOnlyOfThePickedCut() throws {
         let versions = try watch("film").versions
         let extended = WantedVersion(fileId: 1, versions: versions)
@@ -441,6 +536,32 @@ final class EditionResumeTests: XCTestCase {
     // MARK: Pages
 
     #if os(tvOS)
+    /// A Theatrical file was picked, and a library update removed it while the
+    /// page was open. Extended has the saved place. Theatrical's other file
+    /// plays.
+    func testAPickedFileThatHasGoneKeepsItsCut() throws {
+        func offered(_ versions: String) throws -> [Int] {
+            let route = TVDetailPlaybackRules.playerRoute(contentId: "film", fileId: 2, audio: 1, subtitle: nil,
+                                                          fromBeginning: true, resume: nil, edition: "theatrical")
+            guard case .playerWithFile(_, let file, let audio, _, let fromBeginning, _, let edition) = route else {
+                XCTFail("a picked file is named")
+                return []
+            }
+            XCTAssertEqual(audio, 1)
+            XCTAssertTrue(fromBeginning)
+            var request = Bridge.StartRequest(contentId: "film", preferredFileId: file, startFromBeginning: fromBeginning)
+            request.edition = edition
+            let fresh = try watch("film", versions: versions, lastFile: 1)
+            return Bridge.offeredVersions(for: request, in: Bridge.editions(of: fresh, for: request)).map(\.fileId)
+        }
+        XCTAssertEqual(try offered(films.replacingOccurrences(of: #""fileId":2"#, with: #""fileId":9"#)), [9, 3])
+        XCTAssertEqual(try offered(films), [1, 2, 3], "still there, so it's found by name")
+        XCTAssertEqual(
+            TVDetailPlaybackRules.playerRoute(contentId: "e1", fileId: nil, audio: nil, subtitle: nil,
+                                              fromBeginning: false, resume: 60, edition: "extended"),
+            .player(contentId: "e1", startFromBeginning: false, resumePosition: 60, edition: "extended"))
+    }
+
     func testPlayStartsAnotherCutAtItsBeginning() throws {
         let memory = try store()
         func startsOver(_ detail: ItemDetail, pick: Int?) -> Bool {
@@ -525,6 +646,62 @@ final class EditionResumeTests: XCTestCase {
         XCTAssertEqual(page.resumePosition(episode), 3_600)
     }
 
+    /// Theatrical was watched on another device. The episode list says so,
+    /// while the episode's own details are still the ones from before, on
+    /// their way or after a failed read.
+    func testTheListsNewerProgressChoosesTheNextEpisodesCut() throws {
+        func listed(_ lastFile: String) throws -> [EpisodeListItem] {
+            [try JSONDecoder().decode(EpisodeListItem.self, from: Data(
+                #"{"contentId":"e1","seasonNumber":1,"episodeNumber":1,"userData":{"positionSeconds":3600,"durationSeconds":7200\#(lastFile)}}"#.utf8))]
+        }
+        func played(_ page: MobileDetailSession) -> AppRouter.PlayerPresentation? {
+            let router = AppRouter()
+            page.playEpisode("e1", fromBeginning: false, isSeries: false, router: router)
+            return router.presentedPlayer
+        }
+        let memory = try store()
+        let page = session(memory)
+        page.model.episodes = try listed(#","lastFileId":2"#)
+        let old = try watch("e1", type: "episode", position: 600, lastFile: 1)
+        let new = try watch("e1", type: "episode", lastFile: 2)
+        for (detail, isLoading) in [(old, true), (old, false), (new, false)] {
+            page.nextUpDetail = detail
+            page.isLoadingNextUp = isLoading
+            XCTAssertEqual(page.effectiveNextUpVersion?.fileId, 2)
+            XCTAssertEqual(page.resumePosition(page.model.episodes.first), 3_600)
+            let start = try XCTUnwrap(played(page))
+            XCTAssertEqual(start.edition, "theatrical")
+            XCTAssertEqual(start.resumePosition, 3_600)
+            XCTAssertFalse(start.startFromBeginning)
+        }
+
+        // With the server away, the cut that has a copy.
+        let away = session(memory, isReachable: false, records: [copy(file: 1, edition: "extended", of: "e1")])
+        away.model.episodes = page.model.episodes
+        away.nextUpDetail = old
+        XCTAssertEqual(away.effectiveNextUpVersion?.fileId, 1)
+
+        // A pick is still a pick, here and as the series' cut on a new page.
+        page.nextUpDetail = old
+        page.chooseNextUpVersion(1)
+        let reopened = session(memory)
+        reopened.model.episodes = page.model.episodes
+        reopened.nextUpDetail = old
+        for page in [page, reopened] {
+            XCTAssertEqual(page.effectiveNextUpVersion?.fileId, 1)
+            XCTAssertEqual(played(page)?.startFromBeginning, true)
+            XCTAssertNil(played(page)?.resumePosition)
+        }
+
+        // Emby's and Jellyfin's lists name no file, so the details choose.
+        let kept = try store()
+        kept.keep(Place(edition: "extended", position: 3_600), contentId: "e1")
+        let emby = session(kept)
+        emby.model.episodes = try listed("")
+        emby.nextUpDetail = try watch("e1", type: "episode", position: nil)
+        XCTAssertEqual(emby.effectiveNextUpVersion?.fileId, 2)
+    }
+
     /// With the server away the page opens on the cut that's on the device.
     func testAwayFromTheServerThePageOpensOnTheDownloadedCut() throws {
         let film = try item("film", lastFile: 2)
@@ -570,6 +747,37 @@ final class EditionResumeTests: XCTestCase {
         XCTAssertEqual(away.resumePosition(film), 3_600)
         XCTAssertEqual(started(film, on: away)?.offlineDownloadId, "other")
         XCTAssertEqual(started(film, on: away)?.resumePosition, 3_600)
+    }
+
+    /// Silo's 615 s is Theatrical's, though Extended was left close by.
+    func testThePageTellsTheCopyWhoseThePositionIs() throws {
+        for isReachable in [true, false] {
+            func start(_ lastFile: Int?, unsent: Double? = nil, fromBeginning: Bool = false) throws -> AppRouter.PlayerPresentation {
+                let memory = try store()
+                memory.keep(Place(edition: "extended", position: 600), contentId: "film")
+                let film = try item("film", position: 615, lastFile: lastFile)
+                let page = session(memory, isReachable: isReachable, unsent: unsent,
+                                   records: [copy(file: 2, edition: "theatrical")])
+                page.chooseMovieVersion(2, detail: film)
+                let router = AppRouter()
+                page.playMovie(contentId: "film", detail: film, fromBeginning: fromBeginning, router: router)
+                if isReachable { page.playOffline(try XCTUnwrap(page.pendingOffline), router: router) }
+                let player = try XCTUnwrap(router.presentedPlayer)
+                XCTAssertEqual(player.offlineDownloadId, "copy")
+                return player
+            }
+            let resumed = try start(2)
+            XCTAssertEqual(resumed.resumePosition, 615)
+            XCTAssertEqual(resumed.edition, "theatrical")
+            XCTAssertFalse(resumed.startFromBeginning)
+            // Nobody knows these: Start Over, an unsent viewing, and a server
+            // that names no file.
+            let over = try start(2, fromBeginning: true)
+            XCTAssertTrue(over.startFromBeginning)
+            XCTAssertNil(over.edition)
+            XCTAssertNil(try start(2, unsent: 640).edition)
+            XCTAssertNil(try start(nil).edition)
+        }
     }
 
     /// The server's place is this cut's as well: the further of the two.

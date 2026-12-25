@@ -37,6 +37,8 @@ struct MediaCard: View {
     let showsFocusRing: Bool
     let action: () -> Void
     let playAction: (() -> Void)?
+    /// Apple TV only: `playAction` plays a series, so the menu offers it too.
+    let playsSeries: Bool
     let focusedItemId: FocusState<String?>.Binding?
     let contentId: String?
     let onSetWatched: ((Bool) async -> Bool)?
@@ -78,6 +80,7 @@ struct MediaCard: View {
         showsFocusRing: Bool = false,
         action: @escaping () -> Void,
         playAction: (() -> Void)? = nil,
+        playsSeries: Bool = false,
         focusedItemId: FocusState<String?>.Binding? = nil,
         contentId: String? = nil,
         onSetWatched: ((Bool) async -> Bool)? = nil,
@@ -98,6 +101,7 @@ struct MediaCard: View {
         self.showsFocusRing = showsFocusRing
         self.action = action
         self.playAction = playAction
+        self.playsSeries = playsSeries
         self.focusedItemId = focusedItemId
         self.contentId = contentId
         self.onSetWatched = onSetWatched
@@ -322,10 +326,12 @@ struct MediaCard: View {
         focusBound(
             Button(action: action) {
                 artwork(size, pillPadding: 10)
+                    .overlay { TVSeriesPlayDots(contentId: playsSeries ? contentId : nil, isFocused: isCardFocused) }
                     .overlay { if showsFocusRing { TVFocusRing() } }
             }
             .buttonStyle(.card)
         )
+        .tvSeriesPlayWait(playsSeries ? contentId : nil, isFocused: isCardFocused)
         .onPlayPauseCommand(perform: playAction)
         .modifier(CardContextMenu(isEnabled: hasContextMenu) { contextMenuItems })
         .accessibilityElement(children: .ignore)
@@ -343,6 +349,9 @@ struct MediaCard: View {
 
     @ViewBuilder
     private var contextMenuItems: some View {
+        if playsSeries, let playAction {
+            TVPlayNextEpisodeButton(action: playAction)
+        }
         if onSetWatched != nil {
             Button(action: toggleWatched) {
                 if isWatched {

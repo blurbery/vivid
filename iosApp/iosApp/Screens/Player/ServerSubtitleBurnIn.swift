@@ -134,10 +134,15 @@ enum ServerSubtitleBurnIn {
         guard let source = sourceVideoCodec.map(normalisedVideoCodec), !source.isEmpty,
               (listed.isEmpty ? ["h264"] : listed).contains(source) else { return false }
         if query["allowvideostreamcopy"]?.lowercased() == "false" { return false }
-        let reasons = (query["transcodereasons"] ?? "").split(separator: ",")
+        let reasons = transcodeReasons(transcodingURL: transcodingURL)
+        return !reasons.isEmpty && reasons.allSatisfy(videoCopyReasons.contains)
+    }
+
+    /// The transcode URL's `TranscodeReasons`, in lowercase.
+    static func transcodeReasons(transcodingURL: String?) -> [String] {
+        (queryValues(transcodingURL)["transcodereasons"] ?? "").split(separator: ",")
             .map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
             .filter { !$0.isEmpty }
-        return !reasons.isEmpty && reasons.allSatisfy(videoCopyReasons.contains)
     }
 
     /// Picker rows for the file's bitmap tracks on a transcode. They use the

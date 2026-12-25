@@ -1,27 +1,30 @@
 import Foundation
 
 /// The session's fixed source details that the engine can't infer from the
-/// media: where it streams from, how it's delivered, the container, the
-/// playback rate and the secondary subtitle's name.
+/// media: where it streams from, how it's delivered and why it's converted,
+/// the container, the playback rate and the secondary subtitle's name.
 struct VividPlaybackStatsSourceMetadata: Equatable {
     let source: String?
     let delivery: String?
     let container: String?
     let playbackRate: Double?
     let secondarySubtitleLabel: String?
+    let conversionReason: String?
 
     init(
         sourceURL: URL?,
         delivery: String?,
         container: String?,
         playbackRate: Double?,
-        secondarySubtitleLabel: String? = nil
+        secondarySubtitleLabel: String? = nil,
+        conversionReason: String? = nil
     ) {
         source = Self.sourceLabel(for: sourceURL)
         self.delivery = Self.deliveryLabel(delivery)
         self.container = Self.containerLabel(container)
         self.playbackRate = playbackRate
         self.secondarySubtitleLabel = secondarySubtitleLabel
+        self.conversionReason = conversionReason
     }
 
     private static func sourceLabel(for url: URL?) -> String? {
@@ -31,14 +34,14 @@ struct VividPlaybackStatsSourceMetadata: Equatable {
         return url.scheme?.uppercased()
     }
 
-    private static func deliveryLabel(_ value: String?) -> String? {
-        guard let value = normalized(value) else { return nil }
-        switch value.lowercased() {
-        case "original_http": return String(localized: "Original HTTP", comment: "Playback stats delivery")
-        case "remux_hls": return String(localized: "Remux HLS", comment: "Playback stats delivery")
-        case "transcode_hls": return String(localized: "Transcode HLS", comment: "Playback stats delivery")
-        default:
-            return value.replacingOccurrences(of: "_", with: " ")
+    static func deliveryLabel(_ value: String?) -> String? {
+        switch value {
+        case PlaybackProtocolV3.PlanDelivery.originalHTTP: return String(localized: "Original HTTP", comment: "Playback stats delivery")
+        case PlaybackProtocolV3.PlanDelivery.remuxProgressive: return String(localized: "Remux")
+        case PlaybackProtocolV3.PlanDelivery.remuxHLS: return String(localized: "Remux HLS", comment: "Playback stats delivery")
+        case PlaybackProtocolV3.PlanDelivery.transcodeHLS: return String(localized: "Transcode HLS", comment: "Playback stats delivery")
+        // A plan with any other delivery is refused before it loads.
+        default: return nil
         }
     }
 
@@ -184,6 +187,7 @@ enum VividPlaybackStatsProjection {
             route: routeLabel(snapshot.route),
             source: source.source,
             delivery: source.delivery,
+            reason: source.conversionReason,
             container: source.container,
             video: videoStream(snapshot),
             audio: audioStream(track: activeAudio, decoder: snapshot.activeAudioDecoder, outputFormat: snapshot.audioOutputFormat),

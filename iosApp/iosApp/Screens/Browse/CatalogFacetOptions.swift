@@ -65,7 +65,21 @@ struct CatalogFacets {
         case .audioLanguage: return Self.languagePairs(audioLanguages)
         case .subtitleLanguage: return Self.languagePairs(subtitleLanguages)
         case .originalLanguage: return Self.languagePairs(originalLanguages)
+        // The same lengths as Choose for Me.
+        case .runtime: return [30, 60, 90, 120].map { (String($0), CatalogFilterState.runtimeLabel($0)) }
+        case .dateAdded: return [7, 14, 30, 90].map { (String($0), CatalogFilterState.dateAddedLabel($0)) }
+        case .score: return [8, 7, 6, 5].map { (String($0), "\($0)+") }
         }
+    }
+
+    /// The choices for a saved Home row. A rule this server doesn't run isn't
+    /// offered, but one already chosen stays listed so it can be cleared.
+    func homeRowPairs(
+        for facet: CatalogFacet, offered: Set<CatalogFacet>, chosen: CatalogFilterState, hasProfile: Bool
+    ) -> [(value: String, label: String)] {
+        let pairs = optionPairs(for: facet, hasProfile: hasProfile)
+        guard CatalogFacet.homeRules.contains(facet), !offered.contains(facet) else { return pairs }
+        return pairs.filter { chosen.isSelected(facet, value: $0.value) }
     }
 
     private static func pairs(_ values: [String]) -> [(value: String, label: String)] {

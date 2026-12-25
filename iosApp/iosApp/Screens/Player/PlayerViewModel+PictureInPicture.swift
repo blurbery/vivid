@@ -58,6 +58,22 @@ extension PlayerViewModel {
         cleanup()
     }
 
+    /// Returns once `cleanup()` has sent its last writes, or after `limit`.
+    /// Writes still running then are left to finish, not cancelled.
+    func waitForCleanupCompletion(upTo limit: Duration) async {
+        let (finished, continuation) = AsyncStream.makeStream(of: Void.self)
+        Task {
+            await waitForCleanupCompletion()
+            continuation.finish()
+        }
+        let timer = Task {
+            try? await Task.sleep(for: limit)
+            continuation.finish()
+        }
+        for await _ in finished {}
+        timer.cancel()
+    }
+
     /// Answers AVKit's restore request for this session.
     func restorePictureInPictureUserInterface(_ completion: @escaping (Bool) -> Void) {
         guard !isDisposed else {

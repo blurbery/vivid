@@ -703,7 +703,11 @@ extension PlayerViewModel {
         guard let seekTarget = pendingProtocolV3SeekReanchorPosition else { return }
         pendingProtocolV3SeekReanchorPosition = nil
         if canIssue {
+            // This seek was asked for earlier, so it doesn't undo a sleep
+            // timer that has stopped playback since.
+            let stoppedBySleepTimer = sleepTimerStoppedPlayback
             commitSeek(to: seekTarget, source: seekSource)
+            sleepTimerStoppedPlayback = stoppedBySleepTimer
         }
     }
 

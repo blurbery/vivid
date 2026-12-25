@@ -316,6 +316,9 @@ final class DemuxerCacheBudgetTests: XCTestCase {
             try? waitFor(handle, seconds: 0.5, lines: &result.cacheLines) { false }
             result.backBytesAfterShed = backBufferBytes(handle)
         }
+        // Opening the file logs a seek of its own, and on a busy machine it
+        // can still be unread here. Only lines after this are the skip back's.
+        try readLog(handle, seconds: 5)
         XCTAssertGreaterThanOrEqual(mpv_command_string(handle, "seek -\(seconds) relative"), 0)
         var seekLines: [String] = []
         var seek: SkipBack.Seek?
@@ -346,6 +349,20 @@ final class DemuxerCacheBudgetTests: XCTestCase {
             lines.append(text.trimmingCharacters(in: .whitespacesAndNewlines))
             onLine(text)
         }
+    }
+
+    /// Reads every log line written so far. mpv delivers its log in order, so
+    /// once a line printed now arrives, everything before it has been read.
+    private static func readLog(_ handle: OpaquePointer, seconds: Double) throws {
+        let marker = "DemuxerCacheBudgetTests-\(UUID().uuidString)"
+        XCTAssertGreaterThanOrEqual(mpv_command_string(handle, "print-text \(marker)"), 0)
+        let deadline = Date().addingTimeInterval(seconds)
+        while Date() < deadline {
+            guard let event = mpv_wait_event(handle, 0.05)?.pointee, event.event_id == MPV_EVENT_LOG_MESSAGE,
+                  let message = event.data?.load(as: mpv_event_log_message.self) else { continue }
+            if let text = message.text.map({ String(cString: $0) }), text.contains(marker) { return }
+        }
+        throw Timeout()
     }
 
     /// Everything mpv holds that isn't ahead of the playhead.

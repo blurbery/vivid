@@ -15,11 +15,13 @@ enum TVDetailPlaybackRules {
         return position
     }
 
-    /// The version a detail would play for a file pick.
-    static func effectiveVersion(of detail: ItemDetail?, filePick: Int?,
+    /// The version a detail would play for a file pick. `listed` is the
+    /// episode's progress in a series or season page's list.
+    static func effectiveVersion(of detail: ItemDetail?, filePick: Int?, listed: LeafItemUserData? = nil,
                                  memory: EditionMemory = .shared) -> FileVersion? {
         guard let detail else { return nil }
-        return memory.state(of: detail)
+        return memory.state(contentId: detail.contentId, seriesId: detail.type == "episode" ? detail.seriesId : nil,
+                            versions: detail.versions ?? [], userData: detail.userData, listed: listed)
             .version(picked: filePick, preferredQualityId: PlayerSettings.shared.preferredQuality)
     }
 
@@ -61,6 +63,18 @@ enum TVDetailPlaybackRules {
         pick.fileID ?? shown?.fileId
     }
 
+    /// The player page Play opens. A named file is played whatever `edition`
+    /// says. If it has gone by the time it starts, another file of that cut
+    /// takes its place, not the cut that was last played.
+    static func playerRoute(contentId: String, fileId: Int?, audio: Int?, subtitle: Int?, fromBeginning: Bool,
+                            resume: Double?, edition: String?) -> Route {
+        guard let fileId else {
+            return .player(contentId: contentId, startFromBeginning: fromBeginning, resumePosition: resume, edition: edition)
+        }
+        return .playerWithFile(contentId: contentId, fileId: fileId, audioTrackIndex: audio, subtitleTrackIndex: subtitle,
+                               startFromBeginning: fromBeginning, resumePosition: resume, edition: edition)
+    }
+
     /// An audio pick survives only as a valid track index of the version.
     static func sanitisedAudio(_ pick: Int?, version: FileVersion?) -> Int? {
         guard let pick, let version else { return nil }
@@ -95,6 +109,74 @@ enum TVDetailPlaybackRules {
     /// The episode in progress, else the first unwatched, else the first.
     static func nextUpEpisode(in episodes: [EpisodeListItem]) -> EpisodeListItem? {
         EpisodeShuffleQueue.defaultEpisode(episodes)
+    }
+
+    /// The episode Play starts on a series the viewer hasn't chosen one in:
+    /// the next one of the season the page opens on, whichever season a kept
+    /// model was left browsing, else of the season it shows.
+    static func openingEpisode(of model: ItemDetailViewModel) -> EpisodeListItem? {
+        if let season = ItemDetailViewModel.openingSeason(of: model.seasons),
+           let page = model.episodesBySeason[season.seasonNumber],
+           let episode = nextUpEpisode(in: page) {
+            return episode
+        }
+        return nextUpEpisode(in: model.episodes)
+    }
+
+    /// What Play hands the player for one of a series' episodes.
+    struct EpisodeStart: Equatable {
+        let contentId: String
+        var fileId: Int?
+        var audio: Int?
+        var subtitle: Int?
+        var fromBeginning = false
+        var resume: Double?
+        /// The cut that file is of, for a title with more than one.
+        var edition: String?
+    }
+
+    /// Works out a series episode's file and where it starts. `detail` is the
+    /// episode's playback detail, when there is one. Without one, or when it
+    /// has no files, the cached watch detail says which file is shown.
+    /// The progress in the page's list, `episode`, is the newer, so a cut it
+    /// names is the one that opens.
+    /// `selection` checks the page's track picks against that file.
+    static func seriesStart(
+        of episodeId: String, seriesId: String, episode: EpisodeListItem?, detail: ItemDetail?,
+        filePick: Int? = nil, fromBeginning: Bool = false, memory: EditionMemory = .shared,
+        selection: (FileVersion?) -> QueueEditionSelection = {
+            QueueEditionSelection(selected: nil, version: $0, audio: nil, audioFileID: nil)
+        }
+    ) -> EpisodeStart {
+        var version = detail?.contentId == episodeId
+            ? effectiveVersion(of: detail, filePick: filePick, listed: episode?.userData, memory: memory) : nil
+        var versions = detail?.versions
+        // When the catalogue has no files, Play uses the file shown from the
+        // watch cache, and track picks are checked against it.
+        if version == nil, detail == nil || detail?.contentId == episodeId,
+           let watch: WatchDetail = ResponseCache.shared.get(CacheKey.itemWatchDetail(episodeId)),
+           watch.contentId == episodeId, !watch.versions.isEmpty {
+            versions = watch.versions
+            version = memory.state(
+                contentId: episodeId, seriesId: seriesId, versions: watch.versions,
+                userData: detail?.userData ?? watch.userData, listed: episode?.userData
+            ).version(picked: filePick, preferredQualityId: PlayerSettings.shared.preferredQuality)
+        }
+        let fromBeginning = fromBeginning || (version != nil && startsOver(
+            version, contentId: episodeId, seriesId: seriesId, versions: versions,
+            userData: episode?.userData ?? detail?.userData, memory: memory
+        ))
+        let pick = selection(version)
+        return EpisodeStart(
+            contentId: episodeId,
+            fileId: playFileID(pick, shown: version),
+            audio: pick.audio,
+            subtitle: pick.subtitle,
+            fromBeginning: fromBeginning,
+            resume: fromBeginning ? nil
+                : resumePosition(episode?.userData?.positionSeconds, duration: episode?.userData?.durationSeconds),
+            edition: PlaybackEditions.editionId(of: version, in: versions ?? [])
+        )
     }
 
     /// The season More's Mark Season Watched changes: the Play target's,
@@ -235,7 +317,9 @@ enum TVDetailPlaybackRules {
                 effectiveSubtitleTrackSignature: watchDetail.effectiveSubtitleTrackSignature,
                 overlaySummary: item.overlaySummary,
                 videos: item.videos,
-                extras: item.extras
+                extras: item.extras,
+                advisoryAge: item.advisoryAge,
+                advisorySource: item.advisorySource
             )
         } catch {
             return nil

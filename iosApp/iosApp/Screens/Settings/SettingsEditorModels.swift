@@ -263,6 +263,10 @@ final class SettingsViewModel {
     /// Restores this device and profile's playback defaults.
     func resetPlaybackSettings() async {
         await settings.resetAllDeviceSettings()
+        // The reset names Speed, so the speeds remembered for series go too.
+        if let profile = TVSavedAccountStore.shared.activeID {
+            SeriesTrackPreferences.shared.clearSpeeds(profile: profile)
+        }
         followsDeviceCaptions = settings.subtitleMatchesSystemAppearance
         readQuality()
         audioLanguage = settings.audioLanguage

@@ -30,7 +30,7 @@ final class TVPressCaptureFocusTests: XCTestCase {
     }
 
     private func open(_ stage: Stage) async throws -> UIWindow {
-        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let scene = try await TestWindowScene.connected()
         for _ in 0..<100 where scene.activationState != .foregroundActive { try await Task.sleep(for: .milliseconds(50)) }
         try XCTSkipUnless(scene.activationState == .foregroundActive, "Focus needs the app on screen")
         let before = scene.windows.first { $0.isKeyWindow }

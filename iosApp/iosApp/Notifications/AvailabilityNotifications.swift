@@ -27,6 +27,14 @@ struct AvailabilityHit: Codable, Hashable, Sendable {
     let episode: Int?
     var requestedTMDbID: Int?
     var requestKey: String?
+    /// For an alert's text only. None of these is saved.
+    var title: String?
+    var requesterID: String?
+    var isDeclined = false
+
+    private enum CodingKeys: String, CodingKey {
+        case contentID, seriesID, season, episode, requestedTMDbID, requestKey
+    }
 
     // Routing identifies a screen. Deduplication identifies a delivery.
     var deliveryKey: String { requestKey.map { "request:" + $0 } ?? destination }
@@ -42,7 +50,8 @@ struct AvailabilityHit: Codable, Hashable, Sendable {
     }
 }
 
-/// Only the random route token leaves the app. A tap needs the same account,
+/// An alert's link carries only a random route token, and only a request alert
+/// may name a title. A tap needs the same account,
 /// profile, enabled channel and a fresh watch detail after unlocking.
 @MainActor
 final class AvailabilityNotifications {
@@ -62,7 +71,18 @@ final class AvailabilityNotifications {
             LocalNotificationAuthorization.allowsAlerts(await UNUserNotificationCenter.current().notificationSettings().authorizationStatus)
         }
         var delivered: @MainActor () async -> [String] = { await UNUserNotificationCenter.current().deliveredNotifications().map(\.request.identifier) }
-        var remove: @MainActor ([String]) -> Void = { (ids: [String]) in UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ids) }
+        var remove: @MainActor ([String]) -> Void = { (ids: [String]) in
+            UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ids)
+            UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ids)
+        }
+        /// As New Episode Alerts read it: nil when it can't be told, which
+        /// counts as a PIN for a new alert.
+        var hasPIN: @MainActor (EpisodeAirScope) -> Bool? = { (scope: EpisodeAirScope) in
+            ProfilePINCheck.current.hasPIN(serverID: scope.serverID, profileID: scope.profileID)
+        }
+        var scopesWithoutPIN: @MainActor () -> [EpisodeAirScope] = { ProfilePINCheck.current.profilesWithoutPIN }
+        var anyNamesTitle: @MainActor () async -> Bool = { await RequestAlert.anyNamesTitle() }
+        var hideTitles: @MainActor (Set<String>) async -> Void = { (open: Set<String>) in await RequestAlert.hideTitles(unlessAllIn: open) }
         var post: @MainActor (UNNotificationRequest) async throws -> Void = { (request: UNNotificationRequest) in try await UNUserNotificationCenter.current().add(request) }
         var capture: @MainActor () async -> CapturedOrdinaryRequestAuth? = { await TokenStore.shared.captureOrdinaryRequestAuth() }
         var current: @MainActor (CapturedOrdinaryRequestAuth) async -> Bool = { (auth: CapturedOrdinaryRequestAuth) in
@@ -77,6 +97,10 @@ final class AvailabilityNotifications {
         }
         var requestItem: @MainActor (String, CapturedOrdinaryRequestAuth) async -> ItemDetail? = { (id: String, auth: CapturedOrdinaryRequestAuth) in
             try? await VividAPI.shared.itemDetail(contentId: id, expectedAuth: auth)
+        }
+        /// The episode the series page's Play would start.
+        var episodeToPlay: @MainActor (String, CapturedOrdinaryRequestAuth) async -> String? = { (series: String, auth: CapturedOrdinaryRequestAuth) in
+            await SeriesPlayEpisode.find(series: series, library: .live(auth))
         }
     }
 
@@ -97,6 +121,19 @@ final class AvailabilityNotifications {
         last = nil
     }
 
+    /// A PIN may have been set, here, on another device or in Silo, or a
+    /// profile removed. An alert keeps its titles only while every profile it's
+    /// about is known to have no PIN, whoever is signed in. Removing a PIN changes nothing here. This runs on every profile and
+    /// app-state change, so PINs are read only when an alert names something.
+    /// One still being posted checks the PIN itself once it's in.
+    @discardableResult
+    func profilePINsMayHaveChanged() -> Task<Void, Never> {
+        Task {
+            guard await env.anyNamesTitle() else { return }
+            await env.hideTitles(Set(env.scopesWithoutPIN().map(\.identifierComponent)))
+        }
+    }
+
     private func finishPosting(_ token: String) {
         posting.removeValue(forKey: token)?.values.forEach { $0.resume() }
     }
@@ -107,6 +144,8 @@ final class AvailabilityNotifications {
         let items: Set<String>
         var requestKeys: Set<String>?
         var alternatives: [AvailabilityHit]?
+        /// The alert covers several titles or a decline.
+        var opensRequests: Bool?
     }
 
     struct State: Codable {
@@ -235,15 +274,22 @@ final class AvailabilityNotifications {
                 retry = retry || needsRetry
                 record.routes = record.routes.filter { $0.value.created.timeIntervalSinceNow > -30 * 86400 }
                 var complete = true
-                for group in AvailabilityHit.groups(hits.filter { !announced.contains($0.deliveryKey) }) {
+                let fresh = hits.filter { !announced.contains($0.deliveryKey) }
+                let deliveries: [(hits: [AvailabilityHit], alert: RequestAlert?)] = requests
+                    ? RequestAlert.plan(fresh).map { ($0.hits, $0) }
+                    : AvailabilityHit.groups(fresh).map { ($0, nil) }
+                for (group, alert) in deliveries {
                     guard let hit = group.first else { continue }
                     let token = UUID().uuidString
                     let content = UNMutableNotificationContent()
-                    content.body = requests ? String(localized: "A request is ready to watch.")
-                        : group.count > 1 ? String(localized: "New episodes are ready to watch.")
-                        : String(localized: "A new episode is ready to watch.")
-                    content.sound = .default
                     content.userInfo = [NotificationDeepLinkCoordinator.urlUserInfoKey: "vivid://availability/" + token]
+                    if let alert {
+                        alert.write(to: content, scope: scope, namesTitles: mayName(alert, scope: scope))
+                    } else {
+                        content.body = group.count > 1 ? String(localized: "New episodes are ready to watch.")
+                            : String(localized: "A new episode is ready to watch.")
+                    }
+                    content.sound = .default
                     let identifier = Self.prefix + token
                     // A tap can arrive during post or its final identity check.
                     // Wait for that delivery only, without persisting a phantom route.
@@ -260,12 +306,20 @@ final class AvailabilityNotifications {
                         env.remove([identifier])
                         return
                     }
+                    // A PIN set while this was posted. The next check posts it
+                    // again without the title.
+                    if let alert, !content.title.isEmpty, !mayName(alert, scope: scope) {
+                        env.remove([identifier])
+                        complete = false
+                        continue
+                    }
                     // Commit only accepted deliveries, individually so a later
                     // cancellation cannot cause earlier groups to be repeated.
                     let keys = Set(group.map(\.deliveryKey))
                     record.routes[token] = Route(hit: hit, created: Date(), items: Set(group.map(\.contentID)),
                                                  requestKeys: requests ? keys : nil,
-                                                 alternatives: group.count > 1 ? Array(group.dropFirst()) : nil)
+                                                 alternatives: group.count > 1 && alert?.opensRequests != true ? Array(group.dropFirst()) : nil,
+                                                 opensRequests: alert?.opensRequests == true ? true : nil)
                     defaults.set(try? JSONEncoder().encode(record), forKey: key)
                     announced.formUnion(keys)
                 }
@@ -283,6 +337,11 @@ final class AvailabilityNotifications {
         return !Task.isCancelled && !env.locked() && owner(scope, requests: requests) == id
     }
 
+    /// Nobody the alert is about has a PIN, or might have one.
+    private func mayName(_ alert: RequestAlert, scope: EpisodeAirScope) -> Bool {
+        alert.profiles(for: scope).allSatisfy { env.hasPIN($0) == false }
+    }
+
     private func matchesRequest(_ hit: AvailabilityHit, auth: CapturedOrdinaryRequestAuth) async -> Bool {
         guard let tmdb = hit.requestedTMDbID else { return true }
         let id = hit.seriesID ?? hit.contentID
@@ -291,7 +350,12 @@ final class AvailabilityNotifications {
             && detail.type.lowercased() == (hit.seriesID == nil ? "movie" : "series")
     }
 
-    func resolve(_ url: URL) async -> String? {
+    /// What an alert opens, checked now. The Play button goes through every
+    /// check a tap does, and opens the title's page when there is no episode
+    /// to play.
+    func resolve(_ link: URL) async -> AvailabilityTarget? {
+        let plays = RequestAlert.asksToPlay(link)
+        let url = RequestAlert.savedLink(link)
         let token = url.lastPathComponent
         if posting[token] != nil {
             let waiter = UUID()
@@ -315,13 +379,20 @@ final class AvailabilityNotifications {
             let key = requests ? scope.requestStateKey : scope.episodeStateKey
             guard let id = owner(scope, requests: requests),
                   let route = state(key, owner: id).route(for: url, owner: id, now: Date()) else { continue }
+            func stillCurrent() async -> Bool {
+                await valid(scope, requests: requests, id: id, auth: auth)
+                    && state(key, owner: id).route(for: url, owner: id, now: Date()) != nil
+            }
+            if route.opensRequests == true { return await stillCurrent() ? .myRequests : nil }
             for hit in [route.hit] + (route.alternatives ?? []) {
-                guard await valid(scope, requests: requests, id: id, auth: auth),
-                      state(key, owner: id).route(for: url, owner: id, now: Date()) != nil else { return nil }
+                guard await stillCurrent() else { return nil }
                 guard await matchesRequest(hit, auth: auth), await env.playable(hit, auth) else { continue }
-                guard await valid(scope, requests: requests, id: id, auth: auth),
-                      state(key, owner: id).route(for: url, owner: id, now: Date()) != nil else { return nil }
-                return hit.destination
+                guard await stillCurrent() else { return nil }
+                guard plays, requests else { return .item(hit.destination) }
+                guard let series = hit.seriesID else { return .play(hit.contentID) }
+                let episode = await env.episodeToPlay(series, auth)
+                guard await stillCurrent() else { return nil }
+                return episode.map { .play($0) } ?? .item(hit.destination)
             }
         }
         return nil

@@ -12,6 +12,14 @@ struct RequestAlertSnapshot: Codable {
     var finished = Set<String>()
     var seen: [String: Date] = [:]
     var progress: [String: Lookup] = [:]
+    /// Requests seen before anyone declined them, and those whose decline has
+    /// been dealt with. `waiting` can't stand in for the first: an earlier
+    /// version filled it too, and a request declined before this version first
+    /// ran stays silent. Optional, because earlier versions saved none of these.
+    var undeclined: Set<String>?
+    var declined: Set<String>?
+    /// When declines were first watched for in this source.
+    var declinesSince: Date?
 
     struct Lookup: Codable {
         var searchOffset = 0
@@ -34,11 +42,39 @@ struct RequestAlertSnapshot: Codable {
         return waiting.remove(key) != nil
     }
 
+    /// True once for each request declined since declines were first watched
+    /// for: one seen before that, or one made after it. A request without a
+    /// date of its own carries the time it was read, so a date from
+    /// `checkStarted` on isn't one to go by.
+    mutating func observe(_ key: String, isDeclined: Bool, createdAt: Date, checkStarted: Date) -> Bool {
+        let since = declinesSince ?? checkStarted
+        declinesSince = since
+        guard declined?.contains(key) != true else { return false }
+        guard isDeclined else {
+            undeclined = (undeclined ?? []).union([key])
+            return false
+        }
+        let wasSeen = undeclined?.remove(key) != nil
+        // Perhaps made while this check read the list, so the next one
+        // decides. The first check leaves nothing: it was declined already.
+        if !wasSeen, createdAt >= checkStarted, since < checkStarted { return false }
+        declined = (declined ?? []).union([key])
+        return wasSeen || (createdAt > since && createdAt < checkStarted)
+    }
+
     mutating func prune(now: Date) {
         seen = seen.filter { now.timeIntervalSince($0.value) < 90 * 86400 }
         waiting.formIntersection(seen.keys)
         finished.formIntersection(seen.keys)
         progress = progress.filter { seen[$0.key] != nil }
+        undeclined?.formIntersection(seen.keys)
+        // A forgotten decline would look new again. It was made before it was
+        // last seen, so only requests made since then can still be new.
+        if let known = declined, !known.isSubset(of: seen.keys) {
+            declined = known.intersection(seen.keys)
+            let cutoff = now.addingTimeInterval(-90 * 86400)
+            declinesSince = max(declinesSince ?? cutoff, cutoff)
+        }
     }
 }
 
@@ -93,6 +129,7 @@ enum RequestAlertScanner {
             ?? RequestAlertSnapshot(source: source)
         if state.source != source { state = RequestAlertSnapshot(source: source) }
         let list: MyMediaRequestsPage
+        let started = Date()
         do {
             list = try await page(state.cursor)
         } catch {
@@ -108,8 +145,21 @@ enum RequestAlertScanner {
         }
         let now = Date()
         state.prune(now: now)
+        // Watching starts with the first list read, even an empty one, so a
+        // request made and declined before the next check is still told.
+        if state.declinesSince == nil { state.declinesSince = started }
         if let anchor = state.anchor, let index = keys.firstIndex(of: anchor) { state.offset = index }
         var hits: [AvailabilityHit] = []
+        // The page itself says what was declined, so all of it is read now.
+        for (row, key) in zip(list.requests, keys) where watchesForDecline(row) {
+            state.seen[key] = now
+            guard state.observe(key, isDeclined: row.request.outcome == .declined, createdAt: row.request.createdAt,
+                                checkStarted: started) else { continue }
+            hits.append(AvailabilityHit(contentID: key, seriesID: nil, season: nil, episode: nil,
+                                        requestedTMDbID: row.request.tmdbId, requestKey: "declined:" + key,
+                                        title: row.hasTitle ? row.request.title : nil,
+                                        requesterID: row.request.requestedByProfileId, isDeclined: true))
+        }
         var retry = false
         var budget = 4
         for index in list.requests.indices.dropFirst(state.offset) {
@@ -133,6 +183,8 @@ enum RequestAlertScanner {
                     state.progress[key] = nil
                     hit?.requestedTMDbID = row.request.tmdbId
                     hit?.requestKey = key
+                    hit?.title = row.request.title
+                    hit?.requesterID = row.request.requestedByProfileId
                     if state.observe(key, playable: hit != nil), let hit, !hits.contains(hit) {
                         hits.append(hit)
                     }
@@ -162,6 +214,13 @@ enum RequestAlertScanner {
             && !request.id.isEmpty && !request.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && [.movie, .series].contains(request.mediaType)
             && [.pending, .approved, .queued, .downloading, .completed].contains(request.status)
+    }
+
+    /// A 4K request can be declined like any other, and one with no title
+    /// gets an alert that doesn't name it.
+    nonisolated static func watchesForDecline(_ row: MyMediaRequest) -> Bool {
+        row.isOwn && !row.request.id.isEmpty && [.movie, .series].contains(row.request.mediaType)
+            && [.active, .declined].contains(row.request.outcome)
     }
 
     enum Resolution {

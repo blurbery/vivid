@@ -194,7 +194,7 @@ final class HomeCardStartTests: XCTestCase {
         let section = ResolvedSection(id: "continue", sectionType: "continue_watching", title: "Continue Watching",
                                       featured: nil, itemLimit: nil, totalCount: nil, isCustom: nil,
                                       customized: nil, items: [item])
-        SectionRow.play(item, in: section, router: router)
+        SectionRow.play(item, in: section, router: router) { XCTFail("a film never opens its page") }
         #else
         router.presentPlayer(contentId: "movie", cardPosition: 720)
         #endif

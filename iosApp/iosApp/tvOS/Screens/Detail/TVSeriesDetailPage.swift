@@ -32,6 +32,7 @@ struct TVSeriesDetailPage: View {
     @State private var tmdbRating: TMDbRatingResult?
     @State private var offersMoreSeasons = false
     @Environment(AppRouter.self) private var router
+    @Environment(EpisodeReveals.self) private var reveals: EpisodeReveals?
 
     var body: some View {
         let playback = playbackInputs
@@ -84,7 +85,7 @@ struct TVSeriesDetailPage: View {
         let versions = listed?.versions ?? []
         let current = EditionMemory.shared.state(
             contentId: playTarget?.contentId ?? "", seriesId: detail.contentId,
-            versions: versions, userData: matching?.userData ?? listed?.userData
+            versions: versions, userData: matching?.userData ?? listed?.userData, listed: playTarget?.userData
         ).version(picked: picks.fileId, preferredQualityId: PlayerSettings.shared.preferredQuality)
         return PlaybackInputs(matching: matching, listed: listed, versions: versions, current: current)
     }
@@ -145,11 +146,13 @@ struct TVSeriesDetailPage: View {
     }
 
     private func hero(showcase: CGFloat, playback: PlaybackInputs) -> some View {
-        TVDetailHeroPanel(
+        let advisory = SiloAdvisoryAge.label(for: detail)
+        return TVDetailHeroPanel(
             layout: .showcase(height: showcase),
             poster: TVDetailHeroPoster(url: detail.posterUrl, thumbhash: detail.posterThumbhash),
             // The shell pins the logo over the page.
             logo: nil,
+            headingRoom: advisory == nil ? 0 : TVDetailCompactHeading.advisoryRoom,
             creditLine: TVHeroMetadata.creditLine(detail)
         ) {
             TVDetailCompactPrimary(
@@ -163,6 +166,7 @@ struct TVSeriesDetailPage: View {
                 ),
                 genres: TVHeroMetadata.genreTokens(detail),
                 contentRating: TVHeroMetadata.contentRating(detail),
+                advisory: advisory,
                 overview: detail.overview,
                 synopsisEnabled: playHadFocus || actionHadFocusWithoutTarget,
                 focus: $heroFocus
@@ -215,7 +219,7 @@ struct TVSeriesDetailPage: View {
             TVDetailMoreMenuRows.startOver { playEpisode(target.contentId, true) }
         }
         if let playTarget {
-            TVQueueMenuRows(episode: playTarget)
+            TVQueueMenuRows(episode: viewModel.titleHiddenIfNeeded(playTarget, reveals: reveals))
         }
         TVDetailMoreMenuRows.shuffle(action: shuffle)
         TVDetailMoreMenuRows.favorite(isFavorite: viewModel.isFavorite, action: actions.toggleFavorite)
@@ -254,19 +258,15 @@ struct TVSeriesDetailPage: View {
             let position = EpisodeSpoilerPolicy.currentPosition(
                 seasons: viewModel.seasons, pages: loadedPages, upcoming: upcoming
             )
-            pages = EpisodeSpoilerPolicy.cover(pages, after: position)
+            pages = EpisodeSpoilerPolicy.cover(
+                pages, after: position, hidingTitles: PlayerSettings.shared.hidesEpisodeTitles,
+                revealed: reveals?.episodeIds ?? []
+            )
         }
         return pages
     }
 
-    private var loadedPages: [Int: [EpisodeListItem]] {
-        var pages = viewModel.episodesBySeason
-        // An empty list with no page kept is a season that failed to load.
-        if !viewModel.isLoadingEpisodes, !viewModel.episodes.isEmpty, let selected = viewModel.selectedSeason {
-            pages[selected.seasonNumber] = viewModel.episodes
-        }
-        return pages
-    }
+    private var loadedPages: [Int: [EpisodeListItem]] { viewModel.loadedEpisodePages }
 
     /// With spoilers hidden, the seasons the viewer hasn't reached, which
     /// show the series synopsis instead of their own.

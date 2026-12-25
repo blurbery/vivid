@@ -84,6 +84,7 @@ struct MobileMoviePage: View {
         content.eyebrow = isEpisode ? nil : MobileHeroRules.eyebrow(detail)
         content.sourceTokens = MobileHeroRules.movieSourceTokens(detail)
         content.ageRating = MobileHeroRules.ageRating(detail)
+        content.advisory = SiloAdvisoryAge.label(for: detail)
         content.overview = detail.overview
         content.credit = MobileHeroRules.credit(detail)
         content.factsTokens = MobileHeroRules.movieFacts(detail, runtime: shownRuntime) + shownEdition

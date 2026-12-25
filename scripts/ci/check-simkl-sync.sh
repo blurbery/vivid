@@ -19,7 +19,11 @@ assert 'init(client: SimklClient = SimklClient())' in store
 (temporary/'Store.swift').write_text(store.removeprefix('#if os(iOS) || os(tvOS)\n').removesuffix('#endif\n'))
 pending = (root/'iosApp/iosApp/tvOS/Profiles/PendingCredentialDeletions.swift').read_text()
 (temporary/'Pending.swift').write_text(pending.removeprefix('#if os(tvOS) || os(iOS)\n').removesuffix('#endif\n'))
-(temporary/'Client.swift').write_text((root/'iosApp/iosApp/Plugins/SimklClient.swift').read_text())
+# The client escapes plus signs with the helper the media servers use.
+request = (root/'iosApp/iosApp/Networking/HTTPClient+RequestBuilding.swift').read_text()
+start = request.index('extension URLComponents {')
+end = request.index('\n}\n', start) + 3
+(temporary/'Client.swift').write_text((root/'iosApp/iosApp/Plugins/SimklClient.swift').read_text() + request[start:end])
 trackers = (root/'iosApp/iosApp/Plugins/SiloServerTrackers.swift').read_text()
 start = trackers.index('@MainActor\nfinal class TrackerSyncWakeup {')
 end = trackers.index('\n}\n', start) + 3
@@ -55,6 +59,9 @@ enum MediaServerProvider { case silo, emby, jellyfin; static func forServerID(_ 
     /// Keeps the next check waiting, then fails it once released.
     var holdsRefresh = false
     var isHoldingRefresh = false
+    /// Keeps only the next check waiting, until it's told how to end.
+    var holdsOneRefresh = false
+    var oneRefreshFails: Bool?
     static func activeContext() async -> (scope: String, auth: CapturedOrdinaryRequestAuth)? {
         guard let account = VividCloudPreferences.matchingActiveAccount, let profile = account.profile?.id,
               let auth = await TokenStore.shared.captureOrdinaryRequestAuth(), auth.profileId == profile else { return nil }
@@ -68,6 +75,14 @@ enum MediaServerProvider { case silo, emby, jellyfin; static func forServerID(_ 
             isHoldingRefresh = true
             while holdsRefresh { try? await Task.sleep(for: .milliseconds(5)) }
             throw ServerTrackerFailure.unavailable
+        }
+        if holdsOneRefresh {
+            holdsOneRefresh = false
+            isHoldingRefresh = true
+            while oneRefreshFails == nil { try? await Task.sleep(for: .milliseconds(5)) }
+            defer { oneRefreshFails = nil }
+            if oneRefreshFails == true { throw ServerTrackerFailure.unavailable }
+            return
         }
         if failRefresh { throw ServerTrackerFailure.unavailable }
     }
@@ -243,6 +258,8 @@ final class FakeSimkl: @unchecked Sendable {
     var failedActivities = 0
     /// Titles a full read leaves out by mistake, though the ID list has them.
     var omitted: Set<Int> = []
+    /// Library replies are cut short, so they aren't JSON.
+    var cutShort = false
 
     var requests: [String] = []
     var lastHistoryBody: [String: Any] = [:]
@@ -405,6 +422,7 @@ final class FakeSimkl: @unchecked Sendable {
         let type = parts[2]
         let status = parts.count > 3 ? parts[3] : nil
         let key = type == "movies" ? "movie" : "show"
+        if cutShort { return Data("{\"\(type)\":[{\"sta".utf8) }
         if lost[type]?.isEmpty == false, lost[type]!.removeFirst() { return [String: Any]() }
         let rows = library.filter { simkl, entry in
             titles[simkl]?.type == type && (status == nil || entry.status == status)
@@ -565,7 +583,7 @@ final class FakeSimklProtocol: URLProtocol, @unchecked Sendable {
             client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost))
             return
         }
-        let data = json.flatMap { try? JSONSerialization.data(withJSONObject: $0) } ?? Data()
+        let data = json as? Data ?? json.flatMap { try? JSONSerialization.data(withJSONObject: $0) } ?? Data()
         client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: "HTTP/1.1",
             headerFields: headers.merging(["Content-Type": "application/json"]) { current, _ in current })!, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: data)
@@ -812,6 +830,60 @@ final class FakeSimklProtocol: URLProtocol, @unchecked Sendable {
         connect()
         await syncAfterOpening()
         check(plays().contains("Title 9 at 2026-12-02T08:00:00Z") && sent(3) == 0, "and its own waiting film still goes")
+
+        print("\nThe power goes just after another account signs in")
+        forget()
+        accept(true)
+        connect()
+        saved = checkpoint()
+        store = open()
+        await finish(5, store)
+        check(queue.count == 1, "the first account's film waits")
+        let lastWritten = saved
+        try await store.disconnect()
+        accept(false)
+        await signIn(store)
+        // About to expire, so the next check renews it.
+        let tokenKey = checkpointKey.replacingOccurrences(of: ".state.", with: ".tokens.")
+        var tokens = try JSONSerialization.jsonObject(with: Data(SharedKeychain.values[tokenKey]!.utf8)) as! [String: Any]
+        let access = tokens["accessToken"] as? String
+        tokens["expiresAt"] = 0
+        SharedKeychain.values[tokenKey] = String(decoding: try JSONSerialization.data(withJSONObject: tokens), as: UTF8.self)
+        await syncAfterOpening()
+        check(SharedKeychain.values[tokenKey]?.contains("\"\(access!)\"") == false, "the other account's sign-in is renewed")
+        // Keychain has it, but settings go back to what was last on disk.
+        saved = lastWritten
+        store = await syncAfterOpening()
+        check(store.isConnected, "opens with the other account's sign-in")
+        check(sent(5) == 0, "which isn't sent the first account's film")
+        check(!(saved["accountID"] as! NSObject).isEqual(accountID), "or matched with the first account's lists")
+        await finish(3, store)
+        await syncAfterOpening()
+        check(sent(3) == 1 && sent(5) == 0, "and its own films are sent")
+
+        print("\nFilms saved without an account")
+        forget()
+        accept(true)
+        connect()
+        var unnamed = checkpoint()
+        unnamed["accountID"] = accountID is String ? "" as Any : 0 as Any
+        unnamed["pendingCompletions"] = ["t-8": ["watchedAt": "2026-12-03T08:00:00Z", "attempts": 0]]
+        saved = unnamed
+        await syncAfterOpening()
+        check(sent(8) == 1, "someone already signed in still has theirs sent")
+        forget()
+        unnamed["pendingCompletions"] = ["t-7": ["watchedAt": "2026-12-04T08:00:00Z", "attempts": 0]]
+        saved = unnamed
+        let already = sent(7)
+        store = open()
+        store.reload()
+        await signIn(store)
+        store = await syncAfterOpening()
+        check(sent(7) == already && queue["t-7"] == "2026-12-04T08:00:00Z", "a new sign-in isn't sent them, and they aren't deleted")
+        await finish(7, store)
+        await syncAfterOpening()
+        check(sent(7) == already + 1 && !plays().contains("Title 7 at 2026-12-04T08:00:00Z"), "watching one again sends that watch")
+        forget()
     }
 }
 
@@ -958,6 +1030,37 @@ final class FakeSimklProtocol: URLProtocol, @unchecked Sendable {
         await during("the last watchlist title is looked up", waiting: ["t-1"], watchlist: ["t-1", "t-2"],
                      isHeld: { server.isHoldingItem }, release: { server.heldItem = nil })
         await lateServerFailure()
+        await overlappingChecks()
+    }
+
+    /// Two checks for one profile start together, and the older one hears from
+    /// the server only after the newer one has finished.
+    private func overlappingChecks() async {
+        let trackers = SiloServerTrackers.shared
+        let server = HTTPClient.shared
+        for fails in [true, false] {
+            print("\nAn older \(name) check is answered after a newer one has finished, and \(fails ? "fails" : "may go on")")
+            clearCache()
+            connect(VividCloudPreferences.testScope)
+            save(checkpoint(attempts: 0), checkpointKey)
+            let store = open()
+            trackers.isHoldingRefresh = false
+            trackers.holdsOneRefresh = true
+            let older = Task { await store.sync(force: true) }
+            check(await waitUntil(20) { trackers.isHoldingRefresh }, "the older one waits")
+            await store.sync(force: true)
+            let status = store.localStatus
+            let attempt = saved(checkpointKey)["lastAttempt"] as? Double
+            let reads = server.pagesRead["/api/v1/watchlist"]
+            check(attempt != nil, "the newer one finishes")
+            trackers.oneRefreshFails = fails
+            await older.value
+            check(store.localStatus == status, "its status stays (\(store.localStatus))")
+            check(server.pagesRead["/api/v1/watchlist"] == reads && saved(checkpointKey)["lastAttempt"] as? Double == attempt,
+                  "and nothing is checked twice")
+            SharedKeychain.values = [:]
+            UserDefaults.standard.removeObject(forKey: checkpointKey)
+        }
     }
 
     /// The first profile's Silo server fails to say whether it syncs the
@@ -1471,7 +1574,7 @@ extension SimklSyncStore: TrackerStore {}
         }
         func planned() -> Int { fake.lock.withLock { fake.library.count } }
         /// Each type is read twice in a pass: the ID list then the full read
-        /// with a cache, two full reads without one.
+        /// with a cache. Without one there are two full reads, then the ID list.
         for cached in [true, false] {
             let what = cached ? "with the saved library" : "with the saved library cleared"
             func lose(_ replies: [Bool], types: [String] = ["movies", "shows", "anime"]) async throws {
@@ -1488,7 +1591,76 @@ extension SimklSyncStore: TrackerStore {}
             try await matched()
             try await lose([true])
             check(Set(server.watchlist) == all && planned() == 40, "\(what), one empty answer takes nothing off (\(server.watchlist.count) left)")
-            try await lose([true, true])
+            if !cached {
+                try await lose([true, true])
+                check(Set(server.watchlist) == all && planned() == 40,
+                      "\(what), two empty full reads take nothing off that the ID list still has (\(server.watchlist.count) left)")
+            }
+            if !cached {
+                // The ID list puts back what was planned, not what was
+                // watched, so the library is read again before it's trusted.
+                try await matched()
+                server.items["w-41"] = ItemDetail(contentId: "w-41", type: "movie", title: "Title 41", tmdbId: "1041")
+                fake.lock.withLock {
+                    let ids: [String: Any] = ["simkl": 1041, "tmdb": "1041"]
+                    fake.titles[1041] = .init(simkl: 1041, type: "movies", ids: ids, listed: ids, name: "Title 41", animeType: nil)
+                    fake.put(1041, "completed", lastWatched: "2026-01-02T00:00:00Z")
+                }
+                for addsFirst in [false, true] {
+                    if addsFirst { server.watchlist.append("w-41") }
+                    try await lose([true, true])
+                    if !addsFirst { server.watchlist.append("w-41") }
+                    for _ in 0..<2 { try await pass() }
+                    check(fake.lock.withLock { fake.library[1041]?.status } == "completed",
+                          "\(what), a finished title both reads left out isn't moved to Plan to Watch when it's added in Vivid \(addsFirst ? "before" : "after") them")
+                    server.watchlist.removeAll { $0 == "w-41" }
+                    try await pass()
+                }
+                // The same for two whole checks in a row.
+                server.watchlist.append("w-41")
+                try await lose([true, true])
+                fake.lock.withLock { for type in ["movies", "shows", "anime"] { fake.lost[type] = [true, true] } }
+                try await pass()
+                fake.lock.withLock { fake.lost = [:] }
+                try await pass()
+                check(fake.lock.withLock { fake.library[1041]?.status } == "completed", "nor when two checks in a row leave it out")
+
+                // A film Vivid never had, left out of the read on its own:
+                // everything expected is there, so nothing looks wrong.
+                try await matched()
+                fake.lock.withLock {
+                    fake.put(1041, "completed", lastWatched: "2026-01-02T00:00:00Z")
+                    fake.omitted = [1041]
+                }
+                clearCache()
+                server.watchlist.append("w-41")
+                try await pass()
+                fake.lock.withLock { fake.omitted = [] }
+                check(fake.lock.withLock { fake.library[1041]?.status } == "completed", "nor when it's the only one a read leaves out")
+
+                // Everything else is really gone, from the server too, so the
+                // library stays empty, which mustn't hold a new title back.
+                let everything = server.items
+                for number in 1...41 { server.items["w-\(number)"] = nil }
+                fake.lock.withLock { for number in 1...41 { fake.deletedElsewhere(1000 + number) } }
+                clearCache()
+                server.items["w-42"] = ItemDetail(contentId: "w-42", type: "movie", title: "Title 42", tmdbId: "1042")
+                fake.lock.withLock {
+                    let ids: [String: Any] = ["simkl": 1042, "tmdb": "1042"]
+                    fake.titles[1042] = .init(simkl: 1042, type: "movies", ids: ids, listed: ids, name: "Title 42", animeType: nil)
+                }
+                server.watchlist = ["w-42"]
+                for _ in 0..<3 { try await pass() }
+                check(fake.lock.withLock { fake.library[1042]?.status } == "plantowatch", "a new title still goes to Simkl after everything else has gone")
+                let settled = fake.lock.withLock { fake.requests.count }
+                try await pass()
+                check(fake.lock.withLock { fake.requests.count } - settled <= 1, "and the library isn't read again and again")
+                server.items = everything
+                server.items["w-41"] = nil
+                fake.lock.withLock { fake.titles[1041] = nil; fake.titles[1042] = nil }
+                try await matched()
+            }
+            try await lose(cached ? [true, true] : [true, true, true])
             check(server.watchlist.count == 30, "\(what), a whole check of them takes ten at most (\(server.watchlist.count) left)")
             try await pass()
             check(Set(server.watchlist) == all && planned() == 40, "and the next check reads again and puts them back (\(server.watchlist.count))")
@@ -1496,6 +1668,35 @@ extension SimklSyncStore: TrackerStore {}
             try await lose([true])
             for _ in 0..<2 { try await pass() }
             check(Set(server.watchlist) == all.subtracting(["w-3"]) && planned() == 39, "a title taken off in Vivid meanwhile stays off, and leaves Simkl")
+
+            // Every reply cut short, for as many reads as a check makes.
+            try await matched()
+            if !cached { clearCache() }
+            fake.lock.withLock {
+                fake.cutShort = true
+                for type in ["movies", "shows", "anime"] { _ = fake.touch(type, "removed_from_list") }
+            }
+            try? await pass()
+            fake.lock.withLock { fake.cutShort = false }
+            check(Set(server.watchlist) == all && planned() == 40,
+                  "\(what), replies cut short take nothing off (\(server.watchlist.count) left)")
+
+            // Finished on Simkl, which leaves it out of what changed, and
+            // taken off in Vivid. A removal would delete that watch.
+            try await matched()
+            fake.lock.withLock { fake.watchedElsewhere(1005) }
+            server.watchlist.removeAll { $0 == "w-5" }
+            fake.lock.withLock { fake.lost["movies"] = [true] }
+            if cached {
+                for _ in 0..<3 {
+                    try await pass()
+                    fake.lock.withLock { fake.lost = [:] }
+                }
+                check(fake.lock.withLock { fake.library[1005]?.status } == "completed",
+                      "\(what), a film finished on Simkl keeps its history when Simkl leaves it out of what changed")
+                check(!server.watchlist.contains("w-5"), "and it stays off in Vivid")
+            }
+            fake.lock.withLock { fake.lost = [:] }
 
             try await matched()
             server.watchlist.removeAll { ["w-1", "w-9"].contains($0) }
@@ -1570,7 +1771,33 @@ extension SimklSyncStore: TrackerStore {}
         for _ in 0..<3 { try await pass() }
         check(fake.lock.withLock { fake.removals.isEmpty && fake.library[1001]?.lastWatched != nil }, "its watch history stays")
 
-        step("\n18d. A title has left both the server and Simkl, and was the last of its type")
+        for later in ["a day later", "after it changes on Simkl"] {
+            step("\n18d. The same, never watched, and every full read leaves it out until \(later)")
+            try await matched()
+            fake.lock.withLock {
+                for number in 2...10 { fake.deletedElsewhere(1000 + number) }
+                fake.omitted = [1001]
+            }
+            try await pass()
+            server.watchlist.removeAll { $0 == "w-1" }
+            for _ in 0..<3 { try await pass() }
+            mark = fake.lock.withLock { fake.requests.count }
+            for _ in 0..<2 { try await pass() }
+            check(!since().contains { $0.hasPrefix("GET /sync/all-items/") }, "the library isn't read over and over for it: \(since())")
+            fake.lock.withLock { fake.omitted = [] }
+            if later == "a day later" {
+                var library = try JSONSerialization.jsonObject(with: Data(contentsOf: cacheFiles[0])) as! [String: Any]
+                if library["rereadAfter"] != nil { library["rereadAfter"] = 0 }
+                try JSONSerialization.data(withJSONObject: library).write(to: cacheFiles[0])
+            } else {
+                fake.lock.withLock { fake.put(1001, "plantowatch") }
+            }
+            for _ in 0..<3 { try await pass() }
+            check(!server.watchlist.contains("w-1"), "it doesn't come back to Vivid")
+            check(fake.lock.withLock { fake.library[1001] == nil && fake.removals == ["Title 1"] }, "and leaves Simkl")
+        }
+
+        step("\n18e. A title has left both the server and Simkl, and was the last of its type")
         try await matched()
         fake.lock.withLock { for number in 34...40 { fake.deletedElsewhere(1000 + number) } }
         for _ in 0..<3 { try await pass() }
@@ -1585,6 +1812,125 @@ extension SimklSyncStore: TrackerStore {}
         try await pass()
         check(since() == ["GET /sync/activities"], "and an idle check is one request again: \(since())")
         server.items["w-33"] = kept33
+
+        /// What App Store 1.0.3 saved for these titles, in its own format, with
+        /// a watch waiting. Only `cache` says whether it kept the library.
+        func upgrade(_ numbers: [Int], cache keepsLibrary: Bool, complete: Bool = false) async throws {
+            server.watchlist = numbers.map { "w-\($0)" }
+            fake.lock.withLock {
+                fake.library = [:]
+                for number in numbers { fake.put(1000 + number, "plantowatch") }
+                fake.removals = []
+                fake.plays = []
+            }
+            clearCache()
+            // For Simkl's current timestamps only.
+            UserDefaults.standard.set(try JSONEncoder().encode(SimklSyncStore.Checkpoint(accountID: 4242)), forKey: checkpointKey)
+            try await pass()
+            let library = try JSONSerialization.jsonObject(with: Data(contentsOf: cacheFiles[0])) as! [String: Any]
+            clearCache()
+            if keepsLibrary {
+                try JSONSerialization.data(withJSONObject: ["accountID": 4242, "activities": library["activities"]!,
+                                                            "items": complete ? library["items"]! : [String: Any]()] as [String: Any])
+                    .write(to: cacheFiles[0])
+            }
+            let entries = numbers.map { number in
+                #""w-\#(number)":{"ids":{"simkl":\#(1000 + number),"tmdb":"\#(1000 + number)"},"kind":"\#(number > 10 ? "show" : "movie")","local":true,"remote":true}"#
+            }
+            let checked = Date().addingTimeInterval(-25 * 3600).timeIntervalSinceReferenceDate
+            let old = #"{"accountID":4242,"exported":{},"failures":0,"lastFullWatchlistCheck":\#(checked),"pendingCompletions":{"t-40":{"attempts":0,"watchedAt":"2026-12-01T08:00:00Z"}},"skipped":[],"unmapped":[],"unmatched":{},"watchlist":{\#(entries.joined(separator: ","))},"watchlistWorkPending":false}"#
+            UserDefaults.standard.set(Data(old.utf8), forKey: checkpointKey)
+            server.items["t-40"] = ItemDetail(contentId: "t-40", type: "movie", title: "Title 40", tmdbId: "1009", userData: UserData(played: true))
+            server.writes = []
+        }
+
+        step("\n18f. App Store 1.0.3 kept no library and no types, and the anime list comes back empty once")
+        try await upgrade([11, 33], cache: false)
+        fake.lock.withLock { fake.lost = ["anime": [true]] }
+        try await pass()
+        fake.lock.withLock { fake.lost = [:] }
+        check(server.watchlist == ["w-11", "w-33"] && server.writes.isEmpty, "the anime stays beside the ordinary series (\(server.watchlist))")
+        check(fake.lock.withLock { fake.plays.count } == 1, "and the waiting watch is sent")
+        try await upgrade([11, 33], cache: false)
+        fake.lock.withLock { fake.deletedElsewhere(1033) }
+        try await pass()
+        check(server.watchlist == ["w-11"], "one really taken off Simkl still leaves Vivid at that check")
+
+        step("\n18g. App Store 1.0.3 saved an empty library just before the update, and Simkl has recovered")
+        for stopped in [false, true] {
+            try await upgrade(Array(1...6), cache: true)
+            if stopped {
+                server.heldItem = "w-6"
+                await interrupt(try relaunch(fresh), bySwitchingProfile: false) { server.heldItem = nil }
+            }
+            for _ in 0..<2 { try await pass() }
+            check(server.watchlist.count == 6 && server.writes.isEmpty && planned() >= 6,
+                  "nothing leaves either list\(stopped ? ", even if the first check is stopped" : "") (\(server.watchlist.count) left)")
+            check(store.isConnected && fake.lock.withLock { fake.plays.count } == 1, "the sign-in is kept and the waiting watch is sent")
+        }
+        mark = fake.lock.withLock { fake.requests.count }
+        try await pass()
+        check(since() == ["GET /sync/activities"], "and the library is read again only once: \(since())")
+        try await upgrade(Array(1...6), cache: true)
+        fake.lock.withLock { for number in 1...2 { fake.deletedElsewhere(1000 + number) } }
+        try await pass()
+        check(server.watchlist == ["w-3", "w-4", "w-5", "w-6"], "two really taken off Simkl leave Vivid at the first check (\(server.watchlist))")
+
+        /// The saved library as the version before `isChecked` left it.
+        func makeOlder() throws {
+            var library = try JSONSerialization.jsonObject(with: Data(contentsOf: cacheFiles[0])) as! [String: Any]
+            library["isChecked"] = nil
+            library["rereadAfter"] = nil
+            try JSONSerialization.data(withJSONObject: library).write(to: cacheFiles[0])
+        }
+        func fullReads() -> Int { since().filter { $0 == "GET /sync/all-items/movies" }.count }
+        for copy in ["App Store 1.0.3 left a good library", "The last version left a good library", "The saved library is cleared"] {
+            // An ordinary series, and an anime 1.0.3 kept no type for.
+            for number in [12, 35] {
+                step("\n18h. \(copy), and full reads leave out Title \(number)")
+                let untyped = copy.contains("1.0.3")
+                let numbers = untyped ? Array(1...20) + Array(33...40) : Array(1...40)
+                if untyped { try await upgrade(numbers, cache: true, complete: true) } else { try await matched() }
+                if copy.contains("last version") { try makeOlder() } else if !untyped { clearCache() }
+                server.writes = []
+                server.pagesRead = [:]
+                mark = fake.lock.withLock { fake.requests.count }
+                fake.lock.withLock { fake.omitted = [1000 + number]; fake.library[1002] = nil }
+                try await pass()
+                check(server.writes == ["DELETE w-2"] && server.watchlist.count == numbers.count - 1,
+                      "only Title 2, really taken off Simkl, leaves Vivid (\(server.writes))")
+                let state = try JSONDecoder().decode(SimklSyncStore.Checkpoint.self, from: UserDefaults.standard.data(forKey: checkpointKey)!)
+                check(state.watchlist["w-\(number)"]?.type == (number == 35 ? "anime" : "shows"), "Title \(number)'s type is known")
+                for _ in 0..<2 { try await pass() }
+                check(server.writes == ["DELETE w-2"] && fullReads() == (untyped ? 2 : 1),
+                      "later checks change nothing and don't read the library again (\(fullReads()))")
+                check(server.pagesRead[""] == nil, "the server isn't searched for a title with no name")
+                fake.lock.withLock { fake.omitted = []; fake.deletedElsewhere(1000 + number) }
+                try await pass()
+                check(!server.watchlist.contains("w-\(number)"), "once it's really taken off Simkl, it leaves Vivid")
+            }
+        }
+
+        for cleared in [false, true] {
+            step("\n18i. A title taken off in Vivid is waiting when the saved library is \(cleared ? "cleared" : "from an older version")")
+            try await matched()
+            fake.lock.withLock {
+                for number in 2...10 { fake.deletedElsewhere(1000 + number) }
+                fake.omitted = [1001]
+            }
+            try await pass()
+            server.watchlist.removeAll { $0 == "w-1" }
+            try await pass()
+            if cleared { clearCache() } else { try makeOlder() }
+            for _ in 0..<2 { try await pass() }
+            mark = fake.lock.withLock { fake.requests.count }
+            for _ in 0..<2 { try await pass() }
+            check(!since().contains { $0.hasPrefix("GET /sync/all-items/") }, "one more read, then it waits: \(since())")
+            fake.lock.withLock { fake.omitted = []; fake.put(1001, "plantowatch") }
+            for _ in 0..<2 { try await pass() }
+            check(!server.watchlist.contains("w-1"), "it doesn't come back to Vivid")
+            check(fake.lock.withLock { fake.library[1001] == nil && fake.removals == ["Title 1"] }, "and leaves Simkl")
+        }
 
         step("\n19. Three titles are taken off Plan to Watch")
         for cached in [true, false] {

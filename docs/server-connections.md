@@ -317,8 +317,11 @@ A video playing only in the Picture in Picture window doesn't keep the rest of V
 Returning from the window to the full player opens it over Who's watching, and closing it shows Who's watching again.
 With a PIN, the window's title plays to its end without Next Up, then the window closes and no other title starts.
 A window left paused on a profile with a PIN closes when you come back, with its progress saved.
+Opening another saved profile with its PIN also closes the window, and the switch waits up to two seconds for its last position to be sent.
+A switch Vivid can already tell will fail, because the profile's session or server is missing, leaves the window playing.
 
 Vivid links, Siri, widgets, Spotlight and notifications opened meanwhile wait, and open only if the same profile is chosen.
+A search asked for while a video is open waits for the player to close, and it too opens only for the profile that was watching.
 A new Prism invitation waits too, and still waits after the player closes, until a profile is chosen.
 With no video open nothing here applies, a relaunch always follows the cold launch rules, and Apple TV shows the selector whether or not a video is open.
 An unreadable PIN counts as a PIN.
@@ -352,6 +355,8 @@ Until Upcoming has loaded once for the profile, it shows its placeholder rather 
 While an Upcoming widget is on the Home Screen or Lock Screen, Vivid fills it from the Calendar saved on the device whenever the viewer may have changed, and refreshes the Calendar as visiting it would, at most every half hour, with the same lookups (see the privacy policy's Calendar section).
 
 Resume Watching opens Vivid and plays the first Continue Watching entry in the same snapshot, or only opens Vivid when the rules hide it.
+The Resume Watching control in Control Centre and on the Lock Screen runs that same action in the app, with the same checks.
+The control itself reads nothing saved, so it shows only its name and symbol, whoever is watching.
 Search Vivid hands the words to `vivid://search?q=`, as Apple TV's Siri search does.
 
 Show Library in iPhone Search (Show Library in iPad Search on iPad), in the iPhone Search or iPad Search section of Settings > General, is on by default and is kept on the device only.
@@ -609,7 +614,9 @@ When only the signature changes, Home drops the old decoded image from the cache
 On iPhone and iPad, a new signature alone doesn't make Vivid read the details of Home's spotlight titles again.
 It keeps the saved ones, which let those title pages open without waiting, and reads them again once the title changes, or once a signature has been renewed and one of their own links, cast and crew photos included, has under an hour left.
 A launch uses the saved details even when their links have expired, so the title page still opens without the server, with whatever artwork is on disk.
-On iPhone and iPad, a visible poster keeps showing its current picture while Vivid decodes the renewed link in the same profile with the same image treatment.
+A visible poster keeps showing its current picture while Vivid decodes the renewed link in the same profile with the same image treatment.
+On Apple TV that applies only at the same size, and each view lets go of the old picture as the new one arrives.
+Apple TV also lets go of it if the load fails after Vivid has moved to another of the server's addresses.
 
 Vivid uses `max-age`, then `Expires`, or four hours if neither gives a lifetime.
 It subtracts a non-negative `Age` in seconds, ignores a negative one and caps the remaining time at 30 days before checking again.
@@ -758,6 +765,12 @@ On iPhone, iPad and Apple TV, choose **Filter → Save to Home** in a library to
 On iPhone and iPad, drag the glass sheet up for more room or tap the X to cancel.
 On Apple TV, use the remote to change the settings in the glass panel and press Back to cancel.
 The temporary A–Z jump is left out.
+The row's **Filter** choices add rules that library pages don't offer: Runtime (up to 30, 60, 90 or 120 minutes), Date Added (the last 7, 14, 30 or 90 days) and TMDb Score (5+ to 8+), one value of each at a time.
+Silo offers all three, sent as `runtime` `lte`, `added_at` `in_last` and `rating_tmdb` `gte` rules.
+Emby and Jellyfin offer TMDb Score alone, sent as `MinCommunityRating`, because neither can filter by length or by when a title was added.
+Silo servers from before 8 October 2026 refuse the runtime and score rules, so Vivid offers those two only when `GET /api/v2/catalog/search/capabilities` reports `extended_query_rules`.
+A rule already chosen stays in the list so it can be cleared.
+If a server refuses a row's rules, the row shows nothing and Home Sections says the server can't use its filters.
 Use **Home Sections** to edit, reorder, hide or remove a saved row.
 Removing it leaves the titles and watch history alone.
 If a newer revision arrives while the editor is open, Vivid stops the save or removal even if the row looks the same.
@@ -768,6 +781,17 @@ When Home is full, hide a row before adding or showing another.
 Spotlight, Studios & Networks and Collections stay separate.
 
 The profile’s existing Home layout stores the row ID, name, library, filters and sort order and syncs through private iCloud preferences.
+Rows with a Runtime, Date Added or TMDb Score rule are stored and synced in a list of their own (`tvos.homeSectionsRules.v1`), beside the layout (`tvos.homeSections.v2`).
+Versions of Vivid from before the rules write the whole layout back without filters they don't know, which would turn such a row into the whole library on every device.
+They never read or change the separate list, so those rows don't appear there, and the rest of the layout keeps its format.
+The list also holds each row's place and whether it is hidden.
+When an older version reorders Home, a row with rules follows the row it was after.
+If an older version turns on a row that takes Home past the limit, a row with rules is hidden before a row that was already showing.
+A row that gains its first rule or loses its last moves between the two with a new ID, keeping its place and visibility.
+Vivid leaves the list alone if it can't read it.
+A layout or list missing from a device, such as after updating from Vivid 1.0.2, is installed from iCloud or the device's own sync record.
+It never counts as deleted; only deleting the profile does that.
+A rule added in a later version needs another list, for the same reason.
 After profile cleanup, Vivid checks for local Home changes again before applying incoming preferences.
 A deleted profile awaiting a cleanup retry cannot upload Home changes made during cleanup.
 If credential cleanup or saving the preference deletion fails, Vivid keeps the signed-out profile available for retry and does not start a new layout lifetime.
@@ -777,6 +801,7 @@ If a later profile fails, the server stays in Settings so you can retry the rema
 If Delete Profile succeeds but Vivid cannot remove the unused server, you can remove that entry separately in Manage Servers.
 Deleting a profile starts a new Home layout lifetime, identified by the deletion time.
 The encrypted preference record links the layout to its server and profile so Vivid can reset both layout versions even after an older device removes the account.
+The list of rows with rules follows its layout's lifetime, so it is reset too when an older version, which doesn't know about it, deletes the profile.
 If household profiles were unavailable during server removal, the next sync checks their layouts against the server deletion time.
 When a deletion arrives after a new sign-in, Vivid keeps rows created locally since that sign-in and drops edits to the old layout.
 When you sign in again, older devices cannot merge rows or creation counters from before that deletion into the new layout.
@@ -786,7 +811,7 @@ Removing a row takes precedence over edits to it.
 To prevent stale copies from restoring rows, each layout keeps a creation counter for each installation that has added a row.
 Rows from earlier test builds without counters still use removal IDs.
 
-Home layout uploads share a 384 KiB budget across profiles, separate from the number of visible rows.
+Home layouts and the lists of rows with rules share a 384 KiB upload budget across profiles, separate from the number of visible rows.
 It covers encoded layout values, including hidden rows and removal history.
 If an update would exceed the budget, the device keeps the change locally and retries on the next sync.
 Within the same profile lifetime, other devices keep the last synced layout until the update fits.
@@ -828,18 +853,29 @@ A query of five to eight letters and digits can have one typo (a wrong, missing,
 A query of several words also finds titles holding each word in any order, where each word of five letters or more can have its own typo (`harry poter goblet`).
 A word typed without the title's punctuation can run on past it from the start of a word, but not past a space, so `its sunny` finds It's Always Sunny in Philadelphia and `xmen past` finds X-Men: Days of Future Past.
 When the words are matched in any order like this, one with a typo has to match within one word of the title.
-It only checks the title Vivid shows, not original or alternative titles, adds at most the 100 best matches, and reads a title's first 64 letters and digits for typos, so a word starting after that only matches without one.
+A four-digit year at the start or end of a query also finds that year's titles matching the rest, so `dune 2021` finds the 2021 Dune and not the 1984 one.
+The query is always matched as typed too, and titles that match it that way, even with a typo, come before those found by their year, as Blade Runner 2049 does for `blade runner 2049`.
+The year has to be the one the server gives the title.
+A single word of three to eight letters is also tried as initials, so `lotr` and `tlotr` find The Lord of the Rings and `got` finds Game of Thrones.
+It has to spell the first letters of a whole title, or of a part set off by punctuation such as a colon (`rotk`), and with four letters or more it can stop partway (`gotg`).
+Small words such as "the", "of", "de", "la" and "und" can be typed or left out.
+Initials are letters only, so a number in the title is left out: `hsm` finds High School Musical 2, and `hsm2` doesn't.
+It only checks the title Vivid shows, not original or alternative titles, adds at most the 100 best matches as typed, 100 more by year and 20 by initials, and reads a title's first 64 letters and digits for typos, so a word starting after that only matches without one.
 
 Titles that read as the query show first: the same title, one starting with it, one with a word starting with it, or one with every word.
+Titles found by their year show next, or with the weaker matches when the rest of the query has a typo.
 The server's results for the query as typed follow, then titles that only contain the query or match it with a typo.
+When there are titles found by their year, those weaker matches show before them instead, so a year never moves one down.
+Titles found by their initials come after all of those and after the pieces' finds below.
 A server card replaces the index's card for the same title where it stands, for current artwork and watched state, and titles are only ever added after those shown, so nothing moves under focus.
 If Silo posters from the index have expired, Vivid searches up to three of those titles again after the server has answered and the search has finished, and uses the fresh cards.
 If the first server search fails, Search keeps any saved matches, labels them as saved and offers Try Again.
 If a later page fails, Try Again below the grid retries that page without clearing earlier results.
 The index is as old as the last library read, normally under a day.
-A newer title shows when the server matches the query as typed, but while the index finds other titles the pieces below don't run, so until the next read `spiderman` can miss a newly added Spider-Man film.
+A newer title shows when the server matches the query as typed, but while the index matches other titles as typed the pieces below don't run, so until the next read `spiderman` can miss a newly added Spider-Man film.
 A removed title can show until the next read.
-The index loads when Search opens and is kept for the session; a search before it has loaded, or one it finds nothing for, falls back to the pieces below.
+The index loads when Search opens and is kept for the session; a search before it has loaded, or one it finds nothing for as typed, falls back to the pieces below.
+A title found only by its year or initials doesn't stop the pieces, so a newer title that matches as typed still shows.
 
 ### Without the index
 
@@ -847,6 +883,9 @@ The server answers the query as typed, and those results come first in the serve
 Vivid also asks the server for one or two pieces of the query: the first half of its longest word, plus that whole word when the query has more than one.
 From those results it adds the titles whose letters and digits, ignoring case and accents, contain the query's, with titles that start with the query first.
 Only the first page adds them.
+The server gets a query with a year as typed, because Silo reads the year itself and the number can be part of a title.
+Emby and Jellyfin only look for it in titles, so Vivid also keeps that year's titles from the pieces' results that match the rest of the query.
+When the year is the query's longest word, as in `it 2017`, the rest of the query is one more piece.
 Later pages are the server's own, and when one holds a title already shown, the server's card replaces it where it stands.
 Until every page has loaded, the result count is the server's total or the number of titles shown, whichever is more.
 Emby and Jellyfin send each piece as their own `SearchTerm`, the same as the query.
@@ -874,9 +913,10 @@ A search that already found a match skips this step.
 > Each piece returns at most 100 titles, so a piece matching much of a large library can miss some.
 > A piece that fails adds nothing and leaves the server's own results.
 
-The index's matching is in [LibrarySearchIndex](../iosApp/iosApp/Screens/Search/LibrarySearchIndex.swift), the pieces in [SearchMatching](../iosApp/iosApp/Screens/Search/SearchMatching.swift), the result order in [SearchResultList](../iosApp/iosApp/Screens/Search/SearchResultList.swift) and the flow in [SearchViewModel](../iosApp/iosApp/Screens/Search/SearchPageModel.swift).
+The index's matching is in [LibrarySearchIndex](../iosApp/iosApp/Screens/Search/LibrarySearchIndex.swift), years in [SearchYear](../iosApp/iosApp/Screens/Search/SearchYear.swift), initials in [SearchInitials](../iosApp/iosApp/Screens/Search/SearchInitials.swift), the pieces in [SearchMatching](../iosApp/iosApp/Screens/Search/SearchMatching.swift), the result order in [SearchResultList](../iosApp/iosApp/Screens/Search/SearchResultList.swift) and the flow in [SearchViewModel](../iosApp/iosApp/Screens/Search/SearchPageModel.swift).
 `LibrarySearchIndexTests` cover the index's matching and ranking.
 `LibrarySearchJoinedWordsTests` cover words that run on past a title's punctuation.
+`SearchYearAndInitialsTests` cover years and initials, titles with a number in their name, and where Search shows each.
 `SearchPageModelTests` cover the flow with a stand-in catalogue: which answer is shown when queries overlap, the wait while typing, paging, the type filter and failures.
 `SearchMatchingTests` cover the pieces, the hyphen splits and the matching, and an Emby and a Jellyfin adapter test each check that a piece goes out as that server's `SearchTerm` and that its results are matched.
 On an Emby 4.10.2 library, read-only checks of its search index found no movie or series matching `spiderman` or `walle`, while `spide`, `oce`, `wal` and `ant` reached Spider-Man, Ocean's Eight, WALL·E and Ant-Man, each with under 100 movies and series.
@@ -1306,7 +1346,7 @@ The paths below are relative to `/api/v2/watch-providers/{provider}`.
 
 - **Already connected.** The page shows Connected without asking for a key or sign-in.
   There's no Sync now, because Silo keeps its own schedule (about hourly, with manual syncs limited to one an hour) and passes watchlist changes made through it on to the tracker straight away.
-  The status line says "Last synced" with the newest of the connection's `last_inbound_sync_at`, `last_outbound_sync_at` and `last_watchlist_sync_at`, or that the last sync failed when `last_error` is set.
+  The status line says "Last synced" with the newest of the connection's `last_inbound_sync_at`, `last_progress_sync_at`, `last_outbound_sync_at`, `last_favorites_sync_at` and `last_watchlist_sync_at`, or that the last sync failed when `last_error` is set.
   Disconnect removes the connection for every app using that profile (`DELETE /connection`) and keeps the history and lists.
 - **Offered but not connected.** For a new connection, Vivid sends the MDBList key to Silo (`POST /auth/api-key`) or asks Silo for a Simkl or Trakt code (`POST /auth/device-code`) and checks for approval (`POST /auth/poll`).
   Silo keeps the key or sign-in for the profile.
@@ -1385,6 +1425,10 @@ Vivid keeps the 7-day access token and 180-day sliding refresh token in that dev
 Tokens refresh 12 hours before they expire, or once after a 401; a refused refresh ends the local sign-in and keeps the sync checkpoint for the same Simkl account.
 The checkpoint also saves that Simkl ended the sign-in, so the plugin page still says so after Vivid is opened again, and completed watches keep joining its queue (the latest 500) while watchlist sync stays off.
 Signing in to the same account sends that queue; a different account, Disconnect, a Silo server that syncs Simkl for the profile, or removing the saved account drops it.
+The Simkl account ID is saved with the tokens in Keychain, and Vivid compares it with the checkpoint's whenever it loads them.
+If they differ, because the device lost power before iOS wrote the new checkpoint to disk, the old account's checkpoint and queue are dropped, as the sign-in had already done.
+Watches in a checkpoint that names no account stay on the device but aren't sent after a new sign-in, because they could belong to another account.
+A sign-in saved before the ID was kept carries on with the checkpoint beside it.
 Disconnecting or removing the saved account deletes the tokens and tries to revoke the grant.
 If Keychain refuses deletion during account removal, Vivid stops using the tokens and retries at the next launch or sync.
 
@@ -1392,10 +1436,17 @@ Simkl sync follows Simkl's activity-gated pattern.
 Each check reads `/sync/activities` first and stops there when nothing has moved.
 The first check reads the whole library (`/sync/all-items/movies`, `shows` and `anime`, splitting by status if Simkl says it's too large); later ones read only the types whose status timestamps moved, with `date_from` set to the saved snapshot, and compare `extended=simkl_ids_only` lists only when `removed_from_list` moved.
 A list that's empty, or missing more than a quarter of that type's cached titles (and more than five), isn't trusted: Vivid reads that type again in full, and only a title missing from both replies counts as gone.
+A reply that isn't readable JSON, such as one cut short, fails the check and changes nothing.
 The library and its snapshot are kept together in Caches; if the system clears them, the next check reads the library again.
+A copy saved by App Store 1.0.3 or earlier is read again too, because those versions could save an empty library after one bad reply; the checkpoint, sign-in and waiting watches stay.
 That read is compared with the titles the saved baseline has on Plan to Watch, and is made even when Simkl sends no activity timestamp if there are any; one missing that many of a type is made once more, again keeping a title found in either.
 The baseline remembers each title's Simkl type for this; one saved before that counts anime with shows, or with movies for an anime film.
+If a title with no saved type is missing, the library is read a second time however few are missing, since an empty anime list wouldn't show among the shows.
 When a second read still shows such a drop, the next check reads the library again before making the rest of the removals.
+A title to add to Simkl is first looked for in the ID list, since a read can leave one out, and one Simkl already tracks is left as it is.
+A title that's missing from such a read, though the cache or the saved baseline had it, is looked for in the ID list, and only one missing from both counts as gone.
+That covers the first read after an update or after the system clears the cache, and a title with no saved type is looked for among the anime too.
+Until a full read shows it again, a removal in Vivid waits, and the library is read again for it at the next check, then at most once a day.
 While removals wait for a later check, a title also taken off in Vivid keeps its baseline, so if the list comes back it's removed from Simkl rather than restored.
 Checks run on launch and foreground (at most every 15 minutes), about 90 seconds after a completed watch or watchlist edit, about hourly while the app stays open, and from Sync now (at most once a minute).
 After a failed check only Sync now runs until its backoff ends: 5 minutes after a per-second limit or write lock, otherwise 5 minutes doubling with each failure in a row up to 2 hours.
@@ -1411,6 +1462,7 @@ Each entry is confirmed from `not_found`, not the status code; an entry Vivid ca
 Unmatched entries are retried up to five times.
 An answer that arrives after the profile, account or sign-in has changed ends the check, even when it's a 404 or a failed lookup, so it never uses up a try or changes the watchlist baseline of another profile.
 When Silo fails to say whether it syncs Simkl only after such a change, the new profile's status and next check stay as they were.
+When two checks for one profile overlap while Silo is asked, only the first to get an answer runs, and a late answer to the other changes nothing.
 Entries Simkl files as another kind of title are reported.
 Watchlists sync with Simkl's Plan to Watch.
 Server titles are matched to Simkl IDs through the library by exact ID, or through Simkl's `/redirect` lookup for titles it lists under other IDs (at most 40 a check, and none after one fails; a title Simkl can't find is looked up again weekly, and a failed or deferred lookup on the next check, while a 429 or 412 answer pauses the whole check: a 429 there waits 5 minutes, since lookups don't use the daily allowance).
@@ -1418,6 +1470,7 @@ Simkl titles reach the server watchlist only after a title search with an exact 
 A search with more than 100 results counts as unmatched, and Vivid stops reading its pages once it has more than that; watchlists are always read to the end.
 Additions go through `POST /sync/add-to-list`, and only for titles Simkl doesn't have at all, so a title Simkl tracks as Watching, Completed, On Hold or Dropped is never moved.
 Removals go through `POST /sync/history/remove` by Simkl ID alone, and only for a Plan to Watch title with no watched episodes and no last-watched date in a library read from the same check, because that endpoint also deletes history.
+Vivid reads the title's type again just before, and a title that read no longer shows as only planned waits for the next check.
 Simkl moving a title out of Plan to Watch after it's watched leaves it on the server watchlist; only a deletion from the Simkl library or a move to Dropped removes it there.
 The watchlist runs before completed watches in each check, so a title is never removed after its watch is sent.
 The baseline's Simkl side only changes from library reads, never from Vivid's writes.
@@ -1446,12 +1499,14 @@ Expiry comes from Trakt's `expires_in`, counted from `created_at` when the devic
 Tokens refresh an hour before they expire, or once after a 401, one refresh at a time, and the new pair is saved before it's used; a refused refresh ends the local sign-in and keeps the sync checkpoint for the same Trakt account.
 The checkpoint also saves that Trakt ended the sign-in, so the plugin page still says so after Vivid is opened again, and completed watches keep joining its queue (the latest 500) while watchlist sync stays off.
 Signing in to the same account sends that queue; a different account, Disconnect, a Silo server that syncs Trakt for the profile, or removing the saved account drops it.
+The Trakt account ID is saved with the tokens and checked against the checkpoint in the same way as Simkl's.
 Disconnecting or removing the saved account deletes the tokens and tries to revoke the grant through `POST /oauth/revoke`.
 If Keychain refuses deletion during account removal, Vivid stops using the tokens and retries at the next launch or sync.
 
 Trakt sync reads `GET /sync/last_activities` first, and reads the watchlist (`GET /sync/watchlist/movies` and `/sync/watchlist/shows`, following Trakt's pages) only on the first check or when `movies.watchlisted_at`, `shows.watchlisted_at` or `watchlist.updated_at` moved.
 A reply that's empty, or missing more than a quarter of the cached watchlist (and more than five titles), is read once more before it's used.
 The watchlist and its snapshot are kept together in Caches; if the system clears them, the next check reads the watchlist again.
+As with Simkl, a copy saved by App Store 1.0.3 or earlier is read again.
 Checks run on Simkl's schedule, with the same backoff after a failure.
 Requests send `trakt-api-version: 2`, the client ID as `trakt-api-key` and a Vivid `User-Agent`, go one at a time, and each write starts at least 1.1 seconds after the previous one finished.
 A 429 with a `Retry-After` of 10 seconds or less is waited out and sent again, at most twice; a longer one ends the check for at least 5 minutes, or as long as Trakt asks.
@@ -1466,6 +1521,7 @@ A batch already on its way finishes and is recorded even if the check is cancell
 A token refresh still running when the profile or server changes finishes and keeps the new pair for that profile, and only a sign-in removed meanwhile (Disconnect, or the saved account deleted) has the new grant revoked.
 As with Simkl, a late answer ends the check, including a 404 or seasons that can't be read, so it never uses up a try or changes the watchlist baseline of another profile.
 A late failure to say whether Silo syncs Trakt is ignored in the same way.
+So is a late answer to one of two overlapping checks.
 A watchlist pass that stops part-way runs again on the next check, as with Simkl.
 Watchlists sync with Trakt's watchlist through `POST /sync/watchlist` and `POST /sync/watchlist/remove`, sending only IDs.
 Server titles are matched to Trakt watchlist entries by exact TMDb, IMDb or TVDB ID and then remembered by Trakt ID; Trakt titles reach the server watchlist only after a title search with an exact ID match (20 a check, unmatched ones retried daily).
@@ -1477,7 +1533,8 @@ It also stays if Vivid can't read its seasons or a season has no progress counts
 Emby and Jellyfin count a started episode as unplayed, so Vivid leaves the counts for a non-empty season unknown until at least one episode is watched.
 A 420 on an addition turns the whole batch down, so nothing is recorded: additions wait a day (Sync now ends the wait), the status says the Trakt watchlist is full, and they're sent again once the day is up; titles waiting on the hold don't count as changes, so checks meanwhile stay quick.
 A refresh that finds a newer pair saved by an earlier session for the same profile uses it instead of renewing again, and one Trakt refuses because that pair was renewed meanwhile picks up the saved one.
-A watchlist reply with no movies or no shows, or missing more than a quarter of the cached ones (and more than five), is read once more, and only a title missing from both replies counts as gone; if the system has cleared the cache, it's compared with the titles the saved baseline has on Trakt.
+A watchlist reply with no movies or no shows, or missing more than a quarter of the cached ones (and more than five), is read once more, and only a title missing from both replies counts as gone; if there's no cache, because the system cleared it or an older version saved it, it's compared with the titles the saved baseline has on Trakt.
+With no cache, a reply missing even one of those is read once more.
 When the second read still shows such a drop, the next check reads the watchlist again before making the rest of the removals.
 While removals wait for a later check, a title also taken off in Vivid keeps its baseline, so if the list comes back it's removed from Trakt rather than restored.
 A 502, 504 or 520 to 524 reply to `/sync/history` can come after Trakt recorded the plays, so it's treated like a lost reply: unconfirmed, not sent again.
@@ -1499,9 +1556,16 @@ Jellyfin routes watchlist and watched writes through its own [native core](cores
 Simkl is covered by focused unit tests of its request shapes, response parsing and watchlist rules, and by `scripts/ci/check-simkl-sync.sh`, which runs the real client and sync store against a simulated Simkl and media server: sign-in, the first sync, completed watches, each watchlist rule, an untrustworthy removal list, a wrong and a genuine drop of most titles with and without the cache, token renewal and a revoked sign-in, watches finished after a sign-in ends, the daily limit and disconnecting, while checking the request rules above.
 That script also switches profile while a film, an episode's series, a watchlist title or a Simkl ID lookup is awaited, and checks that both profiles keep their waiting watches and nothing is sent.
 It switches profile while Silo is asked who syncs Simkl too, and checks that the late failure doesn't show for the other profile or put off its check.
+Both simulations also overlap two checks for one profile and answer the older one last.
+The Simkl one leaves the same title out of several full reads in a row, and checks that it doesn't come back after being removed in Vivid.
+It also starts from a checkpoint as App Store 1.0.3 saved it, without types, and loses the anime list once.
+It leaves one title out of the first read after an update from 1.0.3 or a later version, and after the cache is cleared, and checks that only a title really taken off Simkl leaves Vivid.
+The Trakt one does the same with a title left out once.
+Both start from an empty copy as 1.0.3 saved it, and check that nothing is removed, that the waiting watch is sent and that a real removal still arrives.
 Live Simkl accounts haven't been tested: a code was requested with Vivid's client ID, but no sign-in was approved.
 Trakt is covered by focused unit tests (`TraktClientTests`) of the availability guard, the device-code and token answers, token refresh and rotation, per-scope Keychain storage, request bodies, response confirmation, error mapping and the watchlist rules.
 `scripts/ci/check-trakt-sync.sh` runs the real client and sync store against a simulated Trakt and media server, but only for wrong and genuine watchlist drops, with and without the cache, and for watches finished after a sign-in ends: signing in again to the same or another account, Disconnect, a lost reply and a Silo server taking over.
+Both simulations also put the old settings back after another account signs in, as a power cut can, and check that the first account's film is never sent, and that films saved without an account are neither sent nor deleted.
 It makes the same profile switch checks as the Simkl one, with a series' seasons in place of the ID lookup.
 The MDBList, Simkl and Trakt simulations also search for titles with 100, 101 and 1,050 results, and check that the last stops after two pages, that the exact match among 100 is still found and that a watchlist of 150 is read to its end.
 On 17 December 2026 ([PR #450](https://github.com/blurbery/vivid/pull/450), revision 03159af) a live sign-in with a secretless Development Trakt app connected and synced on an iPhone 18 Pro simulator (iOS 27.2), and a test script confirmed that Trakt accepts the device-code sign-in, a token refresh and a revoke without a client secret.
@@ -1524,12 +1588,20 @@ Vivid reads one page at a time and checks up to four requests per refresh.
 It checks the supplied library ID first, then searches by title and verifies the media type and TMDb ID.
 Each refresh checks up to three overlapping pages of eight search results per request, six seasons and twelve episodes, starting with the earliest requested season.
 Longer searches continue on later visits.
+A declined request needs no search, so every request on the page Vivid reads is checked for one.
+Vivid alerts once for a request it saw before it was declined, or one made after it began watching for declines, and it stays silent about any other, including those declined before the update that added these alerts.
+A later page of a long list is read on a later visit, so a request there that was made before Vivid began watching and declined before Vivid first saw it stays silent too.
+A request approved after all and then declined again doesn't alert twice.
+Unlike availability, this includes Seerr 4K requests.
 Vivid checks the previous page’s last result before continuing a title search.
 A title search or series scan spread over several visits can find a playable episode, but cannot establish that the series was unavailable because a file can appear without its episode ID changing.
 This can prevent an alert for a series with many placeholder episodes or seasons.
 If the season list or the current season’s episodes change, Vivid checks the changed list again before deciding the request is unavailable.
 A change to the active Seerr connection, including one from iCloud, triggers a fresh check when Request Alerts is on.
 A series alert opens the series page after checking that a matching episode is still playable.
+Its Play button then reads the season list and one season's episodes, picks the season and episode the series page would, and checks that episode's watch details.
+An alert for several titles, or for a declined request, opens My Requests.
+Silo names the profile that made each request, which decides whether the alert may show its title.
 Vivid skips Seerr 4K upgrades because a standard copy cannot confirm a 4K request.
 An item already playable on the first successful check stays silent, even if it arrived between submitting the request and opening Vivid.
 Missing metadata or different title translations can prevent a match.
@@ -1538,6 +1610,7 @@ If the status check fails, Vivid follows My Requests to the configured Seerr con
 Each source keeps its own baseline for the profile until Request Alerts is turned off.
 Vivid drops tracking records for requests it has not seen for 90 days.
 Vivid keeps the last observation on this device so a failed read does not count as a missing title.
+It holds hashed request identifiers and, for declines, when Vivid began watching, but never a title.
 Turning the corresponding availability option off clears its saved observations and links.
 
 ## Silo's own requests on Apple TV, iPhone and iPad
@@ -1587,8 +1660,13 @@ The answer is kept in memory for five minutes for that account, profile and requ
 ### My Requests
 
 My Requests lists the requests the signed-in user has made, newest first, as the same poster cards Search's "Available to request" shows, each with its status: Pending, Approved, Available, Declined, Cancelled or Failed.
+Silo marks a request completed when its downloads finish, so Vivid also reads the request's `state`: one that is still `processing`, or only `partially_available`, stays Approved until the library has it, and `available` shows as Available.
+The request page and the cards read the same `state` (`RequestLibraryState.shownStatus`), so a title My Requests calls Approved says On the way there, not In your library; once the page has found the title in the library it still says Open in Library.
+Silo's search and detail leave completed requests out, so there `state` only comes with one that is still open.
+Older Silo servers and Seerr send no `state`, so the status alone decides there, as it does for a value Vivid doesn't know.
 It uses whichever request source `MediaRequestsSource` picks for the account, so it works the same with Silo's own requests and with Seerr, and the precedence above applies: Silo when its requests are usable, otherwise Seerr.
 It opens from the My Requests button on Search, shown where the request results go whenever the account has a request source, and from Settings → Requests, which shows a My Requests row in that case too, including for a Silo account with no Seerr connection.
+On iPhone and iPad, a request alert for several titles or a declined request opens it too.
 Choosing a card opens the title's request page.
 For an available title, Vivid checks the saved library index and any supplied library ID, then searches up to eight server matches by title if needed.
 Open in Library appears only when the active profile can read a matching content ID, media type and TMDb ID.
@@ -1664,6 +1742,9 @@ For an Emby or Jellyfin account, `HTTPClient+NativeAdapters.swift` hands the req
 A `get` that names the model it decodes can take a typed answer: the adapter decodes the server's reply into its own DTOs (`EmbyDTO.swift`, `JellyfinDTO.swift`) and maps it straight to that model, with no JSON object to serialise and decode again.
 Item detail, catalogue pages (browse, search, favourites and the watchlist, but not an Emby collection's items), episode lists, Emby's season lists and Emby's episode files answer this way.
 An item detail that asks for its trailers and extras (`extras=1`, from Apple TV's detail page) stays on the JSON route, which adds them.
+So does one a title's page asks for itself (`page_details=1`), which adds the favourite flag and what the watch route answers, read from the item's own reply, so the page doesn't have to ask for them separately.
+Pages asking for the same title at the same moment share that request, but a page that asks after a favourite or watched change was sent from a menu or a page never joins one sent before it.
+Silo answers the item, its favourite flag and its watch details separately, as before.
 Every other route, and every caller that reads the raw bytes (`requestData`, `getData`), gets the adapter's Silo-shaped JSON as before.
 Jellyfin's season lists, and a Jellyfin season's detail when the season may count every version, stay on the JSON route, which recounts them from the grouped episode rows.
 `EmbyTypedAdapterTests` and `JellyfinTypedAdapterTests` serve the same replies to both paths and check that they give the same models and send the same requests.
@@ -1695,6 +1776,7 @@ Servers read a bare `+` in a query as a space, so Vivid sends one in a search or
 Silo's is escaped as each request leaves, after the v2 adapter and its paging have rebuilt the query.
 Query values Vivid takes from an artwork address the server sent keep their meaning: a bare `+` there stays a space, and `%2B` stays a plus sign.
 `QueryPlusSignTests` covers all three servers.
+OpenSubtitles searches, MDBList's cursor and key, and the date Simkl is sent are escaped the same way, and an Emby or Jellyfin address given to an AirPlay receiver keeps the server's own encoding, with only the credential replaced; `OutsideServicePlusSignTests` covers these.
 Silo v2 returns the resolution, audio language and subtitle language filter values inside `technical`, and Vivid reads them from there; replies that list them beside the other filters still work.
 Older Silo requests retain their v1 routes, including `/api/v1/auth/setup`, `/api/v1/auth/login` and `/api/v1/theme/branding`.
 Emby continues through its separate adapter.
@@ -1737,6 +1819,9 @@ Naming a missing episode in Next Up is v2 only on Silo too.
 The player reads `GET /api/v2/capabilities/unavailable-episodes`, then `GET /api/v2/catalog/items/{season}/unavailable-episodes` when Next Up may have passed over an episode; see [Missing episodes in Next Up](cores/silo.md#missing-episodes-in-next-up).
 The series, season and episode pages read the same two routes for the chosen season's episodes still to air; see [Upcoming episodes in a season](cores/silo.md#upcoming-episodes-in-a-season).
 Emby and Jellyfin list missing episodes with the others, so they get no extra request.
+
+Silo's advisory age is v2 only as well: its v2 item detail carries `advisory_age` and `advisory_source`, and its v1 detail doesn't.
+Vivid reads them from the detail it already loads for a movie or series page and shows them whenever they're there; see [Advisory age](cores/silo.md#advisory-age).
 
 The compatibility work follows the Silo v2 contract deployed from `dd8c474b40d1cc485bf37d3117f7c148a891d4a6`.
 Cast and crew identifiers remain strings, watch-state timing fields map to Vivid's existing models, and batched settings use repeated query parameters.

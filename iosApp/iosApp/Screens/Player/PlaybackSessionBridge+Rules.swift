@@ -378,6 +378,13 @@ extension PlaybackSessionBridge {
         return byRank.first ?? versions[0]
     }
 
+    /// The quality an attempt keeps from its start. On Silo v2 the menu marks
+    /// Original from the request alone, so one that only stood in for Auto
+    /// is kept as Auto there.
+    static func startedQualityId(_ quality: String?, standsInForAuto: Bool, isSiloV2: Bool) -> String {
+        isSiloV2 && standsInForAuto ? ApplePlaybackQuality.autoId : ApplePlaybackQuality.protocolV3QualityId(quality)
+    }
+
     /// The `PreparedPlayback` handed to the player for an attempt's plan.
     static func preparedPlayback(
         from attempt: SiloAttempt,
@@ -387,7 +394,8 @@ extension PlaybackSessionBridge {
     ) -> PreparedPlayback {
         let activeQuality = ApplePlaybackQuality.activeProtocolV3QualityId(
             requestedQualityId: attempt.clientQualityId,
-            availableQualities: attempt.plan.availableQualities
+            availableQualities: attempt.plan.availableQualities,
+            isSiloV2: attempt.plan.nativeApiMajor == 2
         )
         let planPart = PreparedPlaybackV3(
             playbackAttemptId: attempt.playbackAttemptId,

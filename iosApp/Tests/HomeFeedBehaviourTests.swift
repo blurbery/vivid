@@ -568,8 +568,8 @@ final class HomeFeedBehaviourTests: XCTestCase {
         defer { ResponseCache.shared.remove(CacheKey.homeSections) }
         var received: (contentId: String, stamp: String)?
         let model = HomeViewModel(
-            dismissContinueWatching: { received = ($0, $1) },
-            dismissNextUp: { _, _ in XCTFail("Next Up dismissal should not be sent") },
+            dismissContinueWatching: { id, stamp, _ in received = (id, stamp) },
+            dismissNextUp: { _, _, _ in XCTFail("Next Up dismissal should not be sent") },
             fetchHomeSections: { throw StubFailure() }
         )
 
@@ -592,8 +592,8 @@ final class HomeFeedBehaviourTests: XCTestCase {
         defer { ResponseCache.shared.remove(CacheKey.homeSections) }
         var received: (contentId: String, seriesId: String)?
         let model = HomeViewModel(
-            dismissContinueWatching: { _, _ in XCTFail("Continue Watching dismissal should not be sent") },
-            dismissNextUp: { received = ($0, $1) },
+            dismissContinueWatching: { _, _, _ in XCTFail("Continue Watching dismissal should not be sent") },
+            dismissNextUp: { id, series, _ in received = (id, series) },
             fetchHomeSections: { throw StubFailure() }
         )
 
@@ -615,11 +615,15 @@ final class HomeFeedBehaviourTests: XCTestCase {
             makeRow("latest", type: "latest", total: 1, items: [sibling])
         ])
         defer { ResponseCache.shared.remove(CacheKey.homeSections) }
-        let model = HomeViewModel(dismissContinueWatching: { _, _ in }, fetchHomeSections: { throw StubFailure() })
+        let model = HomeViewModel(dismissContinueWatching: { _, _, _ in }, fetchHomeSections: { throw StubFailure() })
         await model.dismissContinueWatchingItem(target)
-        XCTAssertEqual(model.sections.map { $0.items.map(\.contentId) }, [["other"], [], ["two"]])
-        XCTAssertEqual(model.sections.map(\.totalCount), [1, 0, 1])
-        XCTAssertEqual(cachedItemIDs(), [["other"], [], ["two"]])
+        // Which servers hide the whole show is the app's rule for its active
+        // server, and this simulator may be signed in to any of them.
+        if MediaServerProvider.active == .silo { XCTAssertTrue(target.dismissesShow) }
+        let nextUp = target.dismissesShow ? [] : ["two", "show"]
+        XCTAssertEqual(model.sections.map { $0.items.map(\.contentId) }, [["other"], nextUp, ["two"]])
+        XCTAssertEqual(model.sections.map(\.totalCount), [1, nextUp.count, 1])
+        XCTAssertEqual(cachedItemIDs(), [["other"], nextUp, ["two"]])
     }
 
     @MainActor
@@ -628,8 +632,8 @@ final class HomeFeedBehaviourTests: XCTestCase {
         prime([makeRow("continue", type: "continue_watching", total: 2, items: [target, try makeItem("other")])])
         defer { ResponseCache.shared.remove(CacheKey.homeSections) }
         let model = HomeViewModel(
-            dismissContinueWatching: { _, _ in XCTFail("Continue Watching dismissal should not be sent") },
-            dismissNextUp: { _, _ in XCTFail("Next Up dismissal should not be sent") },
+            dismissContinueWatching: { _, _, _ in XCTFail("Continue Watching dismissal should not be sent") },
+            dismissNextUp: { _, _, _ in XCTFail("Next Up dismissal should not be sent") },
             fetchHomeSections: { throw StubFailure() }
         )
 
@@ -645,7 +649,7 @@ final class HomeFeedBehaviourTests: XCTestCase {
         prime([makeRow("continue", type: "continue_watching", total: 2, items: [target, try makeItem("other")])])
         defer { ResponseCache.shared.remove(CacheKey.homeSections) }
         let model = HomeViewModel(
-            dismissContinueWatching: { _, _ in throw StubFailure() },
+            dismissContinueWatching: { _, _, _ in throw StubFailure() },
             fetchHomeSections: { throw StubFailure() }
         )
 

@@ -48,6 +48,15 @@ extension DownloadEngine {
             stagingDirectory().appendingPathComponent("task-\(taskIdentifier).bin", isDirectory: false)
         }
 
+        /// Deletes videos an earlier launch staged and never placed, such as
+        /// one whose profile's file couldn't be read before Vivid closed.
+        /// Only that launch knew whose they were, and they download again.
+        /// Called before the session can stage a new one.
+        static func clearStaging(_ folder: URL = stagingDirectory()) {
+            let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+            for file in files where file.lastPathComponent.hasPrefix("task-") && file.pathExtension == "bin" { remove(file) }
+        }
+
         static func scopeDirectory(_ scope: DownloadScope) -> URL {
             let folder = DownloadFilePaths.rootDirectory()
                 .appendingPathComponent(folderName(scope.serverId), isDirectory: true)
@@ -162,14 +171,17 @@ extension DownloadEngine {
         }()
 
         private let writeData: @Sendable (Data, URL) throws -> Void
+        private let readData: @Sendable (URL) throws -> Data
 
-        init(writeData: @escaping @Sendable (Data, URL) throws -> Void = { try $0.write(to: $1, options: .atomic) }) {
+        init(writeData: @escaping @Sendable (Data, URL) throws -> Void = { try $0.write(to: $1, options: .atomic) },
+             readData: @escaping @Sendable (URL) throws -> Data = { try Data(contentsOf: $0) }) {
             self.writeData = writeData
+            self.readData = readData
         }
 
         private func read(_ scope: DownloadScope) throws -> DownloadStoreFile {
             do {
-                let data = try Data(contentsOf: Disk.storeFile(scope))
+                let data = try readData(Disk.storeFile(scope))
                 var state = try decoder.decode(DownloadStoreFile.self, from: data)
                 state.version = 1
                 return state
@@ -184,11 +196,10 @@ extension DownloadEngine {
             "vivid.downloads.pendingStop.\(scope.serverId.utf8.count).\(scope.serverId).\(scope.profileId)"
         }
 
-        func load(_ scope: DownloadScope) -> DownloadStoreFile {
-            loadForActivation(scope) ?? .empty
-        }
-
-        /// Never reconcile an empty fallback over a file awaiting a pause.
+        /// The scope's saved state, empty when it has no file yet. Nil when
+        /// its file can't be read, or still awaits a pause: nothing may then
+        /// be saved for the scope, as that would replace a file whose
+        /// records and unsent progress were never seen.
         func loadForActivation(_ scope: DownloadScope) -> DownloadStoreFile? {
             guard !scope.serverId.isEmpty, !scope.profileId.isEmpty else { return .empty }
             let pending = UserDefaults.standard.bool(forKey: stopKey(scope))
@@ -198,7 +209,7 @@ extension DownloadEngine {
                 return try finishStop(scope, tasks: &tasks)
             } catch {
                 log.error("Couldn't load the downloads store: \(error.localizedDescription, privacy: .public)")
-                return pending ? nil : .empty
+                return nil
             }
         }
 
@@ -226,12 +237,15 @@ extension DownloadEngine {
             return state
         }
 
-        /// Writes the scope's state, logging a failure.
-        func save(_ state: DownloadStoreFile, to scope: DownloadScope) {
+        /// Writes the scope's state, logging a failure. True when written.
+        @discardableResult
+        func save(_ state: DownloadStoreFile, to scope: DownloadScope) -> Bool {
             do {
                 try write(state, to: scope)
+                return true
             } catch {
                 log.error("Couldn't save the downloads store: \(error.localizedDescription, privacy: .public)")
+                return false
             }
         }
 
@@ -248,7 +262,7 @@ extension DownloadEngine {
         }
 
         func readManifest(at url: URL) -> OfflineManifest? {
-            guard let data = try? Data(contentsOf: url) else { return nil }
+            guard let data = try? readData(url) else { return nil }
             return try? decoder.decode(OfflineManifest.self, from: data)
         }
     }

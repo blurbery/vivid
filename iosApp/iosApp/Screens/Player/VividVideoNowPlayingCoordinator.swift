@@ -33,6 +33,15 @@ final class VividVideoNowPlayingCoordinator {
         /// report work the system never sees. A host that doesn't say counts
         /// as able.
         var hasActiveLoad: () -> Bool = { true }
+        /// Subtitle choices from a remote. Without them neither command is
+        /// ever switched on.
+        var subtitles: Subtitles?
+    }
+
+    struct Subtitles {
+        /// Takes the chosen option's identifier, or nil for plain On.
+        var turnOn: (String?) -> MPRemoteCommandHandlerStatus
+        var turnOff: () -> MPRemoteCommandHandlerStatus
     }
 
     /// Where commands and metadata currently go.
@@ -70,6 +79,8 @@ final class VividVideoNowPlayingCoordinator {
     private var infoCentre: MPNowPlayingInfoCenter?
     private var registeredTargets: [(command: MPRemoteCommand, token: Any)] = []
     private var info: [String: Any] = [:]
+    /// Kept built between publishes, which happen every two seconds.
+    private var subtitleOptions: RemoteSubtitleOptions?
     private var requestedArtworkURL: URL?
     private var artworkTask: Task<Void, Never>?
 
@@ -137,6 +148,7 @@ final class VividVideoNowPlayingCoordinator {
         artworkTask = nil
         requestedArtworkURL = nil
         info = [:]
+        subtitleOptions = nil
     }
 
     /// Publishes the source-media timeline. `position` and `duration` have to
@@ -167,6 +179,18 @@ final class VividVideoNowPlayingCoordinator {
         )
         publish()
         refreshCommandAvailability()
+    }
+
+    /// Sets the subtitles a remote can choose from, or nil for none. The
+    /// commands follow at once and the list goes out with the next publish.
+    func setSubtitleOptions(_ options: RemoteSubtitleOptions?) {
+        subtitleOptions = options
+        refreshCommandAvailability()
+    }
+
+    /// Publishes again without moving the timeline.
+    func republish() {
+        publish()
     }
 
     func setArtworkURL(_ url: URL?) {
@@ -278,7 +302,44 @@ final class VividVideoNowPlayingCoordinator {
             return .success
         }
 
+        // Switched on by the availability check too, while there are subtitles.
+        addTarget(on: centre.enableLanguageOptionCommand) { [weak self] event in
+            guard let self, let change = event as? MPChangeLanguageOptionCommandEvent else { return .commandFailed }
+            return self.turnOnLanguageOption(change.languageOption)
+        }
+
+        addTarget(on: centre.disableLanguageOptionCommand) { [weak self] event in
+            guard let self, let change = event as? MPChangeLanguageOptionCommandEvent else { return .commandFailed }
+            return self.turnOffLanguageOption(change.languageOption)
+        }
+
         refreshCommandAvailability()
+    }
+
+    /// A remote can also ask for the system's Automatic option, or send one
+    /// that names nothing. Both are plain On. One with no language at all
+    /// means none is wanted, as MediaPlayer defines it.
+    func turnOnLanguageOption(_ option: MPNowPlayingInfoLanguageOption) -> MPRemoteCommandHandlerStatus {
+        let isAutomatic = option.isAutomaticLegibleLanguageOption()
+        if !isAutomatic, option.languageTag == nil { return turnOffLanguageOption(option) }
+        return answerSubtitleCommand(option) { subtitles in
+            let named = isAutomatic ? nil : option.identifier
+            return subtitles.turnOn(named?.isEmpty == false ? named : nil)
+        }
+    }
+
+    func turnOffLanguageOption(_ option: MPNowPlayingInfoLanguageOption) -> MPRemoteCommandHandlerStatus {
+        answerSubtitleCommand(option) { $0.turnOff() }
+    }
+
+    private func answerSubtitleCommand(
+        _ option: MPNowPlayingInfoLanguageOption, _ act: (Subtitles) -> MPRemoteCommandHandlerStatus
+    ) -> MPRemoteCommandHandlerStatus {
+        guard let handlers = currentHandlers else { return .commandFailed }
+        guard let subtitles = handlers.subtitles, subtitleOptions != nil,
+              option.languageOptionType == .legible else { return .noSuchContent }
+        if !handlers.hasActiveLoad() { return .noActionableNowPlayingItem }
+        return act(subtitles)
     }
 
     /// A transport command: fails with no handlers, reports nothing to act
@@ -327,6 +388,8 @@ final class VividVideoNowPlayingCoordinator {
             centre.changePlaybackPositionCommand,
             centre.stopCommand,
             centre.nextTrackCommand,
+            centre.enableLanguageOptionCommand,
+            centre.disableLanguageOptionCommand,
         ]
         for command in bound {
             command.isEnabled = false
@@ -341,6 +404,9 @@ final class VividVideoNowPlayingCoordinator {
         } else {
             centre.nextTrackCommand.isEnabled = false
         }
+        let offersSubtitles = subtitleOptions != nil && currentHandlers?.subtitles != nil
+        centre.enableLanguageOptionCommand.isEnabled = offersSubtitles
+        centre.disableLanguageOptionCommand.isEnabled = offersSubtitles
     }
 
     private func publish() {
@@ -349,7 +415,13 @@ final class VividVideoNowPlayingCoordinator {
         nativeMetadataHandler?(title, info[MPMediaItemPropertyArtwork] as? MPMediaItemArtwork)
         #endif
         guard let infoCentre else { return }
-        infoCentre.nowPlayingInfo = info.isEmpty ? nil : info
+        var published = info
+        // Never on their own: without a title there's no item to choose for.
+        if let subtitleOptions, info[MPMediaItemPropertyTitle] != nil {
+            published[MPNowPlayingInfoPropertyAvailableLanguageOptions] = [subtitleOptions.group]
+            published[MPNowPlayingInfoPropertyCurrentLanguageOptions] = subtitleOptions.current.map { [$0] } ?? []
+        }
+        infoCentre.nowPlayingInfo = published.isEmpty ? nil : published
     }
 
     // MARK: - Binding

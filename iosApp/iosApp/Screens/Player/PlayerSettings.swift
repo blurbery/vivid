@@ -141,6 +141,13 @@ final class PlayerSettings {
         didSet { storeOrRemove(maxBitrateKbps, Keys.maxBitrateKbps) }
     }
 
+    /// The quality a title starts with on mobile data, as the id of one of
+    /// ``VividQualityPresets/selectable``; nil is Same as Wi-Fi. Kept for
+    /// this device and profile like the pair above. See `mobileDataPreset`.
+    var mobileDataQualityID: String? = nil {
+        didSet { storeOrRemove(mobileDataQualityID, Keys.mobileDataQuality) }
+    }
+
     /// The stored pair as an ``ApplePlaybackQuality`` id, the rung playback
     /// asks for. Derived so a pair saved by a client with a different ladder
     /// still resolves to a rung this one can request (see AppleQualityAxes.swift).
@@ -217,6 +224,15 @@ final class PlayerSettings {
     var hideFutureEpisodeSpoilers: Bool = false {
         didSet { store(hideFutureEpisodeSpoilers, Keys.hideFutureEpisodeSpoilers) }
     }
+
+    /// Hide Episode Titles Too. Only counts while Hide Episode Spoilers is
+    /// on, so read `hidesEpisodeTitles` to decide what to show.
+    var hideFutureEpisodeTitles: Bool = false {
+        didSet { store(hideFutureEpisodeTitles, Keys.hideFutureEpisodeTitles) }
+    }
+
+    /// Whether an episode the viewer hasn't reached shows as its number.
+    var hidesEpisodeTitles: Bool { hideFutureEpisodeSpoilers && hideFutureEpisodeTitles }
 
     var nextUpPromptSeconds: Int = 30 {
         didSet { store(nextUpPromptSeconds, Keys.nextUpPromptSeconds) }
@@ -410,6 +426,7 @@ final class PlayerSettings {
             Keys.playerOrientationMode: PlayerOrientationMode.landscapeLocked.rawValue,
             Keys.autoPlayNextEpisode: true,
             Keys.hideFutureEpisodeSpoilers: false,
+            Keys.hideFutureEpisodeTitles: false,
             Keys.nextUpPromptSeconds: 30,
             Keys.cinemaIntrosEnabled: false,
         ])
@@ -617,12 +634,14 @@ final class PlayerSettings {
         // holds any cap.
         preferredQualityResolution = VividQualityPresets.normalizeResolution(savedString(Keys.preferredQuality))
         maxBitrateKbps = savedMaxBitrateKbps()
+        mobileDataQualityID = savedString(Keys.mobileDataQuality)
         audioLanguage = savedString(Keys.audioLanguage) ?? ""
         introDBEnabled = (defaults.string(forKey: VividSkipSource.defaultsKey) ?? "introdb") == "introdb"
         autoSkipIntro = savedBool(Keys.autoSkipIntro, default: false)
         autoSkipCredits = savedBool(Keys.autoSkipCredits, default: false)
         autoPlayNextEpisode = savedBool(Keys.autoPlayNextEpisode, legacyKey: Keys.legacyAutoPlayNextEpisode, default: true)
         hideFutureEpisodeSpoilers = savedBool(Keys.hideFutureEpisodeSpoilers, default: false)
+        hideFutureEpisodeTitles = savedBool(Keys.hideFutureEpisodeTitles, default: false)
         nextUpPromptSeconds = Self.clampNextUpPromptSeconds(savedInt(Keys.nextUpPromptSeconds, default: 30))
         cinemaIntrosEnabled = savedBool(Keys.cinemaIntrosEnabled, default: false)
         backgroundPlaybackEnabled = savedBool(Keys.backgroundPlaybackEnabled, default: true)
@@ -658,11 +677,13 @@ final class PlayerSettings {
         func key(_ base: String) -> String { Self.cacheKey(base, scopeID: scopeID) }
         defaults.set("auto", forKey: key(Keys.preferredQuality))
         defaults.removeObject(forKey: key(Keys.maxBitrateKbps))
+        defaults.removeObject(forKey: key(Keys.mobileDataQuality))
         defaults.set("", forKey: key(Keys.audioLanguage))
         defaults.set(false, forKey: key(Keys.autoSkipIntro))
         defaults.set(false, forKey: key(Keys.autoSkipCredits))
         defaults.set(true, forKey: key(Keys.autoPlayNextEpisode))
         defaults.set(false, forKey: key(Keys.hideFutureEpisodeSpoilers))
+        defaults.set(false, forKey: key(Keys.hideFutureEpisodeTitles))
         defaults.set(30, forKey: key(Keys.nextUpPromptSeconds))
         defaults.set(false, forKey: key(Keys.cinemaIntrosEnabled))
         defaults.set(1.0, forKey: key(Keys.playbackSpeed))
@@ -766,6 +787,7 @@ final class PlayerSettings {
         static let subtitleForced = "vivid.subtitle.forced"
         static let preferredQuality = "preferredQuality"
         static let maxBitrateKbps = "playback.maxBitrateKbps"
+        static let mobileDataQuality = "player.mobileDataQuality"
         static let audioLanguage = "preferredAudioLanguage"
         static let autoSkipIntro = "skipIntros"
         static let autoSkipCredits = "skipCredits"
@@ -796,6 +818,7 @@ final class PlayerSettings {
         static let legacyAutoPlayNextEpisode = "player.autoPlayNextEpisode"
         static let legacyMigrationOwner = "player.legacyMigrationOwner"
         static let hideFutureEpisodeSpoilers = "player.hideFutureEpisodeSpoilers"
+        static let hideFutureEpisodeTitles = "player.hideFutureEpisodeTitles"
         static let nextUpPromptSeconds = "player.nextUpPromptSeconds"
         static let cinemaIntrosEnabled = "player.cinemaIntrosEnabled"
     }
@@ -810,6 +833,15 @@ extension PlayerSettings {
         let deviceID = deviceID.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !serverURL.isEmpty, !profileID.isEmpty, !deviceID.isEmpty else { return nil }
         return Data("\(serverURL)|\(profileID)|\(deviceID)".utf8).base64EncodedString()
+    }
+
+    /// `hidesEpisodeTitles` as saved for one partition. New Episode Alerts
+    /// read it, since they can be planned after a profile switch and before
+    /// the values in memory are the new profile's.
+    static func savedHidesEpisodeTitles(scopeID: String?, defaults: UserDefaults = .standard) -> Bool {
+        [Keys.hideFutureEpisodeSpoilers, Keys.hideFutureEpisodeTitles].allSatisfy {
+            defaults.bool(forKey: cacheKey($0, scopeID: scopeID))
+        }
     }
 
     /// The Audio Language saved for one partition, which needn't be the one

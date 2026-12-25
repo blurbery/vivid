@@ -13,7 +13,13 @@ struct UserItemState {
 ///
 /// `pooled` picks `MetadataRequestPool` over a request of the page's own.
 struct ItemDetailRequests: Sendable {
-    var itemDetail: @Sendable (_ contentId: String, _ extras: Bool, _ pooled: Bool) async throws -> ItemDetail
+    typealias DetailRead = @Sendable (_ contentId: String, _ extras: Bool, _ pooled: Bool) async throws -> ItemDetail
+
+    var itemDetail: DetailRead
+    /// Emby and Jellyfin answer `itemDetail`, `watchDetail` and `isFavorite`
+    /// from the same item, so there a page asks once, for the item with its
+    /// `pageDetails`. Nil on Silo, which answers each separately.
+    var pageDetail: @Sendable () -> DetailRead? = { nil }
     var watchDetail: @Sendable (_ contentId: String, _ pooled: Bool) async throws -> WatchDetail
     var seasons: @Sendable (_ seriesId: String, _ pooled: Bool) async throws -> SeasonsResponse
     /// With a Jellyfin resume episode the request is always the page's own.
@@ -54,6 +60,14 @@ struct ItemDetailRequests: Sendable {
             pooled
                 ? try await MetadataRequestPool.shared.itemDetail(contentId: contentId, extras: extras)
                 : try await VividAPI.shared.itemDetail(contentId: contentId, extras: extras)
+        },
+        pageDetail: {
+            guard MediaServerProvider.active.usesNativeUser else { return nil }
+            return { contentId, extras, pooled in
+                pooled
+                    ? try await MetadataRequestPool.shared.itemDetail(contentId: contentId, extras: extras, pageDetails: true)
+                    : try await VividAPI.shared.itemDetail(contentId: contentId, extras: extras, pageDetails: true)
+            }
         },
         watchDetail: { contentId, pooled in
             pooled
@@ -391,17 +405,22 @@ class ItemDetailViewModel {
         let watchedTurnAtStart = successfulWatchedTurn
         let leafTurnAtStart = successfulLeafWatchedTurn
         let reads = requests
-        async let favoriteAnswer = Self.answer { try await reads.isFavorite(contentId) }
+        let pageDetail = requests.pageDetail()
+        let asksFavorite = pageDetail == nil
+        async let favoriteAnswer = asksFavorite ? Self.answer { try await reads.isFavorite(contentId) } : nil
         async let watchlistAnswer = Self.answer { try await reads.isInWatchlist(contentId) }
 
         var fetched: ItemDetail
         do {
-            fetched = try await requests.itemDetail(contentId, Self.showsExtras, pooled)
+            fetched = try await (pageDetail ?? requests.itemDetail)(contentId, Self.showsExtras, pooled)
         } catch {
             if Task.isCancelled || publishTurn != turn || Self.isCancellation(error) { return }
             if detail == nil { self.error = ErrorState(error) }
             return
         }
+
+        let pageDetails = fetched.pageDetails
+        fetched.pageDetails = nil
 
         let keepWatched = successfulWatchedTurn != watchedTurnAtStart || isWatchedWritePending
         let keepsLeafProgress = successfulLeafWatchedTurn != leafTurnAtStart
@@ -412,7 +431,10 @@ class ItemDetailViewModel {
             }
             fetched.userData = detail?.userData
         }
-        guard let published = publishCatalogue(fetched, contentId: contentId, turn: turn, pooled: pooled) else { return }
+        // Playback details from before a watched change made here aren't
+        // cached; they're asked for again.
+        guard let published = publishCatalogue(fetched, watch: keepsLeafProgress ? nil : pageDetails?.watch,
+                                               contentId: contentId, turn: turn, pooled: pooled) else { return }
         // A watched change made here since the request went out (or still
         // being sent) is newer than this payload's flag.
         if !keepWatched {
@@ -445,7 +467,7 @@ class ItemDetailViewModel {
             #endif
         }
 
-        let favorite = await favoriteAnswer
+        let favorite = await favoriteAnswer ?? pageDetails?.isFavorite
         let watchlist = await watchlistAnswer
         if let favorite, let watchlist, detail?.contentId == contentId, localChangeTurn == changeTurnAtStart {
             isFavorite = favorite
@@ -495,14 +517,17 @@ class ItemDetailViewModel {
 
     /// Publishes a fetched catalogue item, with cached playback metadata
     /// merged in for a playable item, and starts fetching fresh playback
-    /// metadata. Returns nil when a newer write has started.
-    private func publishCatalogue(_ item: ItemDetail, contentId: String, turn: Int, pooled: Bool) -> ItemDetail? {
+    /// metadata unless it came with the item (`watch`). Returns nil when a
+    /// newer write has started.
+    private func publishCatalogue(_ item: ItemDetail, watch fetchedWatch: WatchDetail?, contentId: String, turn: Int,
+                                  pooled: Bool) -> ItemDetail? {
         guard turn == publishTurn else { return nil }
         #if os(tvOS)
         PosterImageCache.prefetchVisibleMovieCast(for: item)
         #endif
         let cache = ResponseCache.shared
         let leaf = Self.isLeaf(item)
+        if leaf, let fetchedWatch { cache.set(fetchedWatch, for: CacheKey.itemWatchDetail(contentId)) }
         let published: ItemDetail
         if leaf, let watch = cache.get(CacheKey.itemWatchDetail(contentId), as: WatchDetail.self) {
             published = Self.merging(watch, into: item)
@@ -511,7 +536,7 @@ class ItemDetailViewModel {
         }
         detail = published
         cache.set(published, for: CacheKey.itemDetail(contentId))
-        if leaf {
+        if leaf, fetchedWatch == nil {
             startWatchDetailFollowUp(for: item, contentId: contentId, turn: turn, pooled: pooled)
         }
         return published
@@ -644,7 +669,8 @@ class ItemDetailViewModel {
             effectiveShowForcedSubtitles: watch.effectiveShowForcedSubtitles,
             effectiveSubtitleTrackSignature: watch.effectiveSubtitleTrackSignature,
             overlaySummary: item.overlaySummary,
-            videos: item.videos, extras: item.extras)
+            videos: item.videos, extras: item.extras,
+            advisoryAge: item.advisoryAge, advisorySource: item.advisorySource)
     }
 
     /// A lookup's answer, or nil when it failed.

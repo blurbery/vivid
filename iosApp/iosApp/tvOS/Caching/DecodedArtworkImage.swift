@@ -160,9 +160,9 @@ struct CachedAsyncImage: View {
         let animates = !source.inHomeRow && !reduceMotion && cardImage == nil
         var transaction = Transaction(animation: animates ? .easeOut(duration: VividTheme.slowDuration) : nil)
         if source.inHomeRow { transaction.disablesAnimations = true }
-        // iPhone and iPad keep the picture when its size changes or its
-        // signed link is renewed. Apple TV keeps
-        // its row memory budget: nothing there outlives its request.
+        // Every device keeps the picture when only its signed link is
+        // renewed. iPhone and iPad keep it when its size changes too; Apple
+        // TV doesn't, to stay inside its row memory budget.
         #if os(tvOS)
         let keepsImageAcrossSizes = false
         #else

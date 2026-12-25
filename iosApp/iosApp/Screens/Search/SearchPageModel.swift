@@ -34,7 +34,13 @@ enum SearchMediaType: String, CaseIterable, Identifiable {
 @MainActor
 final class SearchViewModel {
     typealias CatalogFetch = ([String: String]) async throws -> CatalogResponse
+    /// Asks for one of the query's pieces, several at a time.
+    typealias PieceFetch = @Sendable ([String: String]) async throws -> CatalogResponse
     typealias PeopleFetch = (String) async throws -> [PersonSearchResult]
+    /// The library index to search, and the saved library's details for the
+    /// content IDs it finds.
+    typealias LibraryIndex = @MainActor () -> LibrarySearchIndex?
+    typealias LibraryItems = ([String]) async -> [BrowseItem]
 
     var query = ""
     var mediaType: SearchMediaType = .all
@@ -80,7 +86,10 @@ final class SearchViewModel {
     /// the grid.
     @ObservationIgnored private var peopleSearch: Task<Void, Never>?
     private let fetchCatalog: CatalogFetch
+    private let fetchPiece: PieceFetch
     private let fetchPeople: PeopleFetch
+    private let libraryIndex: LibraryIndex
+    private let libraryItems: LibraryItems
     /// Whether the other saved profiles are searched too. The app's own
     /// setting unless a test supplies one.
     private let otherProfileSettings: OtherProfileSearchSettings
@@ -90,11 +99,17 @@ final class SearchViewModel {
     // calls another actor from a main-actor initialiser.
     init(
         fetchCatalog: @escaping CatalogFetch = { @Sendable in try await VividAPI.shared.catalog(query: $0) },
+        fetchPiece: @escaping PieceFetch = { try await VividAPI.shared.catalog(query: $0) },
         fetchPeople: @escaping PeopleFetch = { @Sendable in try await VividAPI.shared.searchPeople($0) },
+        libraryIndex: @escaping LibraryIndex = { @MainActor in StudiosNetworksStore.shared.searchIndex() },
+        libraryItems: @escaping LibraryItems = { @Sendable in await StudiosNetworksStore.shared.libraryItems($0) },
         otherProfileSettings: OtherProfileSearchSettings = .shared
     ) {
         self.fetchCatalog = fetchCatalog
+        self.fetchPiece = fetchPiece
         self.fetchPeople = fetchPeople
+        self.libraryIndex = libraryIndex
+        self.libraryItems = libraryItems
         self.otherProfileSettings = otherProfileSettings
     }
 
@@ -193,13 +208,13 @@ final class SearchViewModel {
         var matchedItems: [String: BrowseItem] = [:]
         var startedList = false
         if isReset {
-            let index = StudiosNetworksStore.shared.searchIndex()
+            let index = libraryIndex()
             let types: Set<String>? = mediaType == .all ? nil : [type]
             indexMatches = await Task.detached(priority: .userInitiated) {
                 index?.search(text, types: types, limit: Self.indexLimit) ?? []
             }.value
             guard isCurrent(token) else { return }
-            for item in await StudiosNetworksStore.shared.libraryItems(indexMatches.map(\.contentId)) {
+            for item in await libraryItems(indexMatches.map(\.contentId)) {
                 matchedItems[item.contentId] = item
             }
             guard isCurrent(token) else { return }
@@ -215,12 +230,16 @@ final class SearchViewModel {
                 startedList = true
             }
         }
-        let weaker = indexMatches.filter { !$0.isStrong }.compactMap { matchedItems[$0.contentId] }
-        let usesPieces = isReset && indexMatches.isEmpty
+        let weaker = indexMatches.filter { !$0.isStrong && $0.tier != .initials }.compactMap { matchedItems[$0.contentId] }
+        // Titles found by their initials go after everything that matches the
+        // query's letters, the pieces' finds included.
+        let byInitials = indexMatches.filter { $0.tier == .initials }.compactMap { matchedItems[$0.contentId] }
+        let usesPieces = isReset && !indexMatches.contains(where: \.matchesAsTyped)
         async let pieceItems = Self.pieceResults(
             usesPieces ? SearchMatching.pieces(of: text) : [],
             type: type,
-            query: text
+            query: text,
+            fetch: fetchPiece
         )
 
         var serverItems: [BrowseItem]?
@@ -248,10 +267,11 @@ final class SearchViewModel {
                 guard isCurrent(token) else { return }
                 list.append(found)
                 if usesPieces, !SearchMatching.hasMatch(in: list.items, query: text) {
-                    let splitItems = await Self.pieceResults(SearchMatching.splits(of: text), type: type, query: text)
+                    let splitItems = await Self.pieceResults(SearchMatching.splits(of: text), type: type, query: text, fetch: fetchPiece)
                     guard isCurrent(token) else { return }
                     list.append(splitItems)
                 }
+                list.append(byInitials)
                 show()
                 serverItems = kept
             }
@@ -261,6 +281,7 @@ final class SearchViewModel {
             if isReset {
                 if !startedList { list = SearchResultList() }
                 list.append(weaker)
+                list.append(byInitials)
                 serverTotal = nil
                 hasMore = false
                 show()
@@ -360,12 +381,14 @@ final class SearchViewModel {
 
     /// Titles found through the query's pieces: every piece is asked for at
     /// once, then the titles holding the whole query are kept.
-    private nonisolated static func pieceResults(_ pieces: [String], type: String, query: String) async -> [BrowseItem] {
+    private nonisolated static func pieceResults(
+        _ pieces: [String], type: String, query: String, fetch: @escaping PieceFetch
+    ) async -> [BrowseItem] {
         guard !pieces.isEmpty else { return [] }
         let pages = await withTaskGroup(of: (Int, [BrowseItem]).self) { group in
             for (position, piece) in pieces.enumerated() {
                 group.addTask {
-                    let response = try? await VividAPI.shared.catalog(query: pieceQuery(piece, type: type))
+                    let response = try? await fetch(pieceQuery(piece, type: type))
                     return (position, response?.items ?? [])
                 }
             }

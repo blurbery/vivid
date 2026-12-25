@@ -400,6 +400,7 @@ extension PlayerViewModel {
         // A first picture can arrive paused. Audio-only startup comes from
         // the playing event itself, before @Published stores the new state.
         if !isAudioOnlyVividLoad { isPlaying = !vividPlaybackController.isPaused }
+        if let speedPickedWhileLoading { saveSpeed(speedPickedWhileLoading) }
         applySettingsToPlayer()
         Self.logger.info(
             "[CMP-SUB] file loaded engine=VividEngine route=\(self.activeRouteLabel, privacy: .public) tracks=\(self.subtitleTracks.count, privacy: .public)"
@@ -525,10 +526,11 @@ extension PlayerViewModel {
         }
         let source = VividPlaybackStatsSourceMetadata(
             sourceURL: spec.sourceURL,
-            delivery: spec.delivery,
+            delivery: displayedDelivery,
             container: currentSelectedVersion?.container,
             playbackRate: isHoldFastForwarding ? 2 : prismEffectivePlaybackSpeed,
-            secondarySubtitleLabel: secondaryLabel
+            secondarySubtitleLabel: secondaryLabel,
+            conversionReason: conversionReason?.displayText
         )
         playbackStats = VividPlaybackStatsProjection.make(
             snapshot: VividPlaybackStatsSnapshot(engine: vividPlaybackController.engine, telemetry: telemetry),

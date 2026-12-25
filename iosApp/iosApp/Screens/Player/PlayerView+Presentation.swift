@@ -11,10 +11,8 @@ extension PlayerView {
     func presentationDidAppear() {
         ThemeMusicCenter.shared.videoPlayerDidAppear()
         #if os(tvOS)
-        // Keep the screen awake for as long as the player is up, paused or
-        // not. Playback state has no say over the idle timer here.
         isOnScreen = true
-        UIApplication.shared.isIdleTimerDisabled = scenePhase == .active
+        updateIdleTimer(for: scenePhase)
         #endif
         #if os(iOS)
         // Coming back from Picture in Picture shows this cover again for a
@@ -104,6 +102,12 @@ extension PlayerView {
     }
 
     #if os(tvOS)
+    /// Keeps the screen awake while the player is up, paused or not, until
+    /// playback has stopped for good (`PlayerViewModel.allowsDeviceSleep`).
+    func updateIdleTimer(for phase: ScenePhase) {
+        UIApplication.shared.isIdleTimerDisabled = phase == .active && !player.allowsDeviceSleep
+    }
+
     @MainActor
     private static func refreshScreensAfterPlayback(played: Set<String>, finished: [String: ContinuousClock.Instant]) async {
         // A Home request may have begun as the cover went away. Retire it

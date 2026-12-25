@@ -33,6 +33,7 @@ struct MobileSeriesPage: View {
     @State private var similarTitles = MobileSimilarTitles()
     @State private var offersMoreSeasons = false
     @Environment(AppRouter.self) private var router
+    @Environment(EpisodeReveals.self) private var reveals: EpisodeReveals?
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     private var model: ItemDetailViewModel { session.model }
@@ -114,6 +115,7 @@ struct MobileSeriesPage: View {
         content.eyebrow = MobileHeroRules.eyebrow(detail)
         content.sourceTokens = MobileHeroRules.seriesSourceTokens(detail)
         content.ageRating = MobileHeroRules.ageRating(detail)
+        content.advisory = SiloAdvisoryAge.label(for: detail)
         content.overview = detail.overview
         content.credit = MobileHeroRules.credit(detail)
         // The next-up episode's edition when it has more than one, as a
@@ -212,7 +214,7 @@ struct MobileSeriesPage: View {
                     resumeProgress: MobileDetailControls.resumeProgress(for: nextUpEpisode, position: session.resumePosition(nextUpEpisode)),
                     startOver: startOverAction,
                     shuffle: shuffleSeries,
-                    queueEntry: session.queueAction(for: nextUpEpisode, in: detail)
+                    queueEntry: session.queueAction(for: nextUpEpisode, in: detail, covered: titleHiddenIfNeeded)
                 )
                 .disabled(!session.canPlayEpisode(nextUpEpisode))
             } selectors: {
@@ -273,7 +275,7 @@ struct MobileSeriesPage: View {
         MobilePageMoreButton(startOver: startOverAction)
         MobileMoreMenu {
             MobileStartOverMenuButton(action: startOverAction)
-            if let makeEntry = session.queueAction(for: nextUpEpisode, in: detail) {
+            if let makeEntry = session.queueAction(for: nextUpEpisode, in: detail, covered: titleHiddenIfNeeded) {
                 MobileQueueActions(makeEntry: makeEntry)
             }
             MobileShuffleMenuButton(action: shuffleSeries)
@@ -468,7 +470,7 @@ struct MobileSeriesPage: View {
         VStack(alignment: .leading, spacing: 14) {
             MobileSectionHeader(title: Text("Media Information"))
             if let episode = nextUpEpisode {
-                Text(verbatim: Self.episodeCaption(episode))
+                Text(verbatim: Self.episodeCaption(titleHiddenIfNeeded(episode)))
                     .vividFont(size: 13, weight: .regular)
                     .foregroundStyle(Color.vividSecondaryText)
             }
@@ -480,6 +482,12 @@ struct MobileSeriesPage: View {
             }
         }
         .padding(.horizontal, 16)
+    }
+
+    /// The card in the middle of the rail is named in Media Information and
+    /// the queue too, so they hide the title whenever that card does.
+    private func titleHiddenIfNeeded(_ episode: EpisodeListItem) -> EpisodeListItem {
+        model.titleHiddenIfNeeded(episode, reveals: reveals)
     }
 
     /// "S1 · E2 [em dash] Title", without the title when the title is nil.

@@ -614,6 +614,7 @@ Audio holds Audio Language, Volume Boost, Boost Level, Enhanced Dialogue and, wh
 Theme Music has Play Theme Music and a Volume menu from 5% to 100% in 5% steps, with a default of 30%.
 Boost Level and Volume dim and skip focus when their switches are off.
 Episodes includes the Show Next Up menu and [Hide Episode Spoilers](playback/README.md).
+Hide Episode Titles Too sits under it, and dims and skips focus while it is off.
 Skip Times holds Intro & Credit Skipper, which applies to every profile on this Apple TV.
 Subtitles includes Show Subtitles and opens Appearance on a separate page with a live sample.
 Playback and Subtitles read local preferences without loading server-managed player settings.
@@ -771,6 +772,8 @@ Header focus scrolls again snap to the top, and entry into the supporting shelve
 The snap thresholds are unchanged; only the source of the starting-page decision differs.
 These opening-position refinements await Apple TV verification.
 Movie and series details use a compact text heading with Series or Movie, the season or released episode count for series, separate genres and an outlined content rating.
+When Silo has one for the title, its [advisory age](cores/silo.md#advisory-age) follows the content rating as a semibold parent and child symbol and the age, such as "13+", when the heading has room for it at full size.
+Only a heading with the age may run past the 900-point column, by up to 80 points (`TVDetailCompactHeading.advisoryRoom`), and the hero's clip is opened that far over the heading line alone.
 The genres and season/episode count match the muted credit text.
 
 Home cards use section payloads and artwork caches; focusing them starts no detail or playback preload.
@@ -823,7 +826,10 @@ Series and season pages show version, audio and subtitle choices from cached or 
 The season page can show those choices from the episode's cached playback response alone, even if the catalogue request fails.
 
 Play on a series or season page opens the file the page shows, such as the one a part-watched episode was last played on.
+When the file Play asks for has gone from the library since the page loaded, another file of the same edition plays if there is one.
+Without one, or when Silo can't play any of them, another edition can play instead.
 When the saved position is known to belong to another edition, it reads Play and starts from the beginning; otherwise it resumes.
+A series page opened again after browsing another season offers the next episode of the season it opens on, not of the one browsed last.
 After playback, the series Play button skips episodes with an empty file list.
 The series page also stays on the season it was showing and reads each season that played again, so Resume starts from the new saved position.
 An unfinished episode shows the position the player closed at straight away, until the server's answer replaces it.
@@ -836,6 +842,16 @@ Continue Watching carries the exact season and episode into the detail route.
 That season takes priority over cached progress, and the episode carousel refreshes its selection when the requested episode changes.
 Playback metadata for the selected episode loads its catalogue and watch requests together; cached movie pages begin refreshing watch metadata on open.
 Uncached data still requires a server response.
+
+Play/Pause on a series poster starts the episode the series page's Play would, with the same file, edition and resume point, and so does Play Next Episode at the top of the poster's hold menu.
+It works in Home's rows and their See All pages, the Library, library, collection, playlist, person and Search grids, and on studio and network pages.
+More Like This, a movie's collection rail and another profile's search results don't offer it.
+The season list, the episodes and the file details are read from the server at the press, so an episode watched elsewhere isn't offered again.
+If that takes longer than 0.3 seconds, the poster dims and shows the loading dots until the player opens.
+Another press while it waits does nothing.
+Moving focus off the poster, opening something, pressing Back, leaving Vivid or a call cancels it.
+When nothing can play or the server doesn't answer, the series page opens instead.
+Play/Pause on films and episodes starts them as before.
 
 Poster, collection, episode, trailer and cast cards use native `.card` focus without custom scaling or focus borders.
 Trailer and cast captions sit outside the artwork buttons; cast portraits retain circular button borders.

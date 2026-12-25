@@ -27,9 +27,12 @@ enum RequestBadge: Equatable {
     }
 
     /// The state of a title on a card, or nil when it can still be requested.
+    /// A state Silo gives the open request comes first, so the title reads the
+    /// same here as on My Requests.
     static func forCard(availability: RequestAvailability, request: RequestState) -> RequestBadge? {
-        if availability == .available { return .inLibrary }
-        if let status = request.status {
+        let hasState = request.state != nil && request.state != .unknown
+        if availability == .available, !hasState || request.status == nil { return .inLibrary }
+        if let status = request.shownStatus {
             return forRecord(status: status, outcome: .active, reason: request.reason)
         }
         if request.requestable { return nil }

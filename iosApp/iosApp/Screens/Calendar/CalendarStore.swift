@@ -785,14 +785,18 @@ final class CalendarStore {
     }
 
     /// Whether a TVmaze season's dates overlap the window. A day either side
-    /// covers seasons dated in another time zone.
+    /// covers seasons dated in another time zone. Counted as calendar days:
+    /// the day clocks go back is 25 hours long.
     nonisolated static func seasonOverlaps(
         premiereDate: String?, endDate: String?, window: DateInterval, calendar: Calendar = .current
     ) -> Bool {
         guard let premiere = localDay(premiereDate, calendar: calendar) else { return false }
         let lastDay = localDay(endDate, calendar: calendar)
-        return premiere <= window.end.addingTimeInterval(86_400)
-            && (lastDay.map { $0 >= window.start.addingTimeInterval(-86_400) } ?? true)
+        func dayStart(_ offset: Int, from date: Date) -> Date {
+            calendar.startOfDay(for: calendar.date(byAdding: .day, value: offset, to: date) ?? date)
+        }
+        return premiere <= dayStart(1, from: window.end)
+            && (lastDay.map { $0 >= dayStart(-1, from: window.start) } ?? true)
     }
 
     private enum Lookup: Sendable {

@@ -14,7 +14,7 @@ enum Route: Hashable {
     case itemDetail(contentId: String, tvSeed: TVItemDetailRouteSeed? = nil)
     case personDetail(personId: Int)
     case player(contentId: String, startFromBeginning: Bool, resumePosition: Double?, prefersLastUsedVersion: Bool = false, edition: String? = nil)
-    case playerWithFile(contentId: String, fileId: Int, audioTrackIndex: Int?, subtitleTrackIndex: Int?, startFromBeginning: Bool, resumePosition: Double?)
+    case playerWithFile(contentId: String, fileId: Int, audioTrackIndex: Int?, subtitleTrackIndex: Int?, startFromBeginning: Bool, resumePosition: Double?, edition: String? = nil)
     case settings
     case serverList
     case downloads

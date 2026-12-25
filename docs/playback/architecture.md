@@ -362,6 +362,10 @@ For a pick that names one of the file's bitmap tracks, the bridge sends Playback
 It plays the second answer only when its `TranscodingUrl` names the same stream with `SubtitleMethod=Encode` (or, with no method in the URL, the subtitle's `DeliveryMethod` is `Encode`), and otherwise the first answer, without subtitles.
 A direct play never asks: Lucid draws these tracks itself, and the server would otherwise transcode just for a subtitle it can't embed.
 Silo plans and their subtitle intent are not involved.
+`PlaybackConversionReason` turns a server's reason for converting into the Reason row in Stats, from a fixed list of codes.
+Silo's comes from the plan's `decision_reason`, and Emby's and Jellyfin's from the `TranscodeReasons` in the first PlaybackInfo answer, together with the size and bitrate Vivid asked for.
+A code outside the list, or one that covers several causes (`container_normalization`, `copy_routes_exhausted`, `DirectPlayError`), gives no reason by itself, though what Vivid asked for still can: a smaller picture is Selected quality.
+The player reads the reason from what the current load was opened with, so a plan that's still loading, or was rolled back, never shows.
 The burned-in row stays selected while the engine shows nothing; choosing any other track, Off or an OpenSubtitles file reloads without it, and cycling or toggling subtitles skips burn-in rows.
 A burn-in the server answers without confirming, or a burned-in stream that fails to open for a reason that points at the transcode (which reloads once without it instead of ending playback), drops that row until another item plays and shows a notice.
 A burn-in request that fails (a dropped connection, a timeout or an HTTP error) plays without it and shows a notice, but the row stays so it can be chosen again, and an open failure caused by the connection (any URL loading error), sign-in, a timeout, rate limiting or the audio session takes the usual failure path without counting against the track.
@@ -410,6 +414,7 @@ Silo's v2 list gives languages as canonical tags and leaves out rows whose langu
 
 The optional OpenSubtitles plugin downloads user-selected SRT files to temporary device storage and registers only those files as selectable external tracks.
 The API key is never forwarded to subtitle download hosts.
+A chosen file is checked off the main thread before it's used, and it's dropped if the viewer has picked another subtitle or Off, or the item has changed or closed, since it was chosen.
 Downloads are capped at 5 MiB, guarded by playback generation and connection scope, and retained with their selection across successful replacement loads for the same item, including quality changes.
 They are removed on final player disposal or when another item loads.
 These temporary track IDs are not persisted as server subtitle preferences.
@@ -664,6 +669,17 @@ Silo's Stop Monitoring deletes the subscription on the server first and keeps th
 Emby and Jellyfin rules never reach a server; see [Series monitoring on Emby and Jellyfin](#series-monitoring-on-emby-and-jellyfin).
 A completed download the server still lists as pending is reported again on the next reconcile.
 
+Each profile's download list, series monitoring and unsent offline progress are in its `store.json`.
+While that file is being read after a switch, nothing is saved for the profile, and work left over from the profile before it stops.
+Only a missing file counts as an empty list.
+When the file is there but can't be read, or is damaged so that it can't be decoded as a whole, Vivid never saves over it or deletes it: that profile's downloads stay unloaded, the Downloads page shows Couldn't Check Downloads with Try Again, and Vivid reads the file again each time it checks downloads, as on returning to the app.
+A single download record that can't be decoded is different: it's left out, the rest of the list loads, and the next save drops that record from the file.
+Changes meant for the file meanwhile, such as a finished transfer or a monitoring change, wait in memory until it can be read.
+If Vivid closes first, a transfer that finished is downloaded again.
+A change made to a profile that isn't open, such as a monitoring change or watch progress, also stays in memory until it's written, so a full device doesn't lose it while Vivid is running.
+A file damaged that badly for good keeps that profile's downloads unavailable, as there is no recovery option yet.
+A download still open when the profile changes saves its last position to the profile it was opened in.
+
 The scan behind the Downloads page's storage total also checks that each finished download's video is still on the device.
 It runs when a profile's downloads are loaded, after a download finishes or is deleted, and when a download can't be played because its video or manifest isn't found.
 A download whose video is gone shows as Failed, so Retry fetches it again; its record, watch progress and other files stay, and nothing is fetched until the person asks.
@@ -709,6 +725,7 @@ Because the stop is reported at sync time, Jellyfin treats it as a play that has
 Emby is expected to do the same.
 A stop isn't safe to repeat, so the sync never resends one the server has acknowledged: when a completed item's watched write fails, only that write is retried, a batch that fails part-way keeps the acknowledgements it already has, and only one sync sends at a time.
 A stop the server refuses outright (a 4xx other than 401, 408 or 429) counts as a rejection, so it no longer holds up the items behind it, and after the usual retries it leaves the queue.
+Silo reports each title's failure inside a successful reply, and one it calls temporary stays queued without using up a retry.
 The exception is an item watched to the end: completed entries are kept so their watched state isn't lost, and are tried again at each sync.
 A sync asked for while another is sending runs once straight afterwards.
 An acknowledgement only counts once the queue has been saved: a stop whose answer never arrived, because the response was lost or the app closed before the queue was saved, stays queued and can be sent again.
@@ -726,7 +743,8 @@ Silo, Emby and Jellyfin receive the actual playback position and a separate watc
 Each download keeps its latest position and any watched change still waiting for the server.
 When an offline viewing finishes, Vivid sends the position before marking the title watched.
 If a rewatch starts before the first viewing syncs, Vivid sends the outstanding watched change first so it cannot clear the newer position.
-Silo compares event times, so it still keeps the title watched without that position when both reach it in the same sync.
+Silo compares event times, so when it needs that watched change it still keeps the title watched without that position when both reach it in the same sync.
+Vivid asks a v2 Silo server first whether it already has the watch, and sends no watched change it doesn't need; see [Watching offline on Silo](../cores/silo.md#watching-offline-on-silo).
 If that change fails, both stay queued.
 Once the server accepts that change, a partial rewatch sends only the position.
 For older queued positions without a pending watched flag, Vivid checks the saved completion state.
@@ -761,6 +779,7 @@ Season pages also expose that episode’s watched action.
 
 Automatic session recovery preserves the latest play/pause intent instead of always starting the replacement stream.
 Speed settings remain pending while paused and are applied on explicit Play, because a non-zero AVPlayer rate also starts playback.
+A new title's speed is given to the engine before its load begins, so it opens at that speed.
 
 Playback reports every ten seconds from the first frame and on exit; reports are ordered so an older request cannot overwrite the final position.
 Final playback progress is reported before session stop/cleanup.
@@ -785,6 +804,7 @@ A title page's own Play uses its copy only when it's of the edition picked there
 A copy whose edition can't be told is used only while the server is away.
 With the server away the page opens on an edition that has a copy, keeping the usual one when it does.
 A copy starts from the beginning when the position it would resume from was made on another edition.
+A title page that knows which edition the server's position belongs to tells the player, which otherwise goes by the positions kept on the device.
 An offline viewing still waiting to sync resumes at its own place when its edition is picked, whether the page then plays the copy or streams.
 The starts that move to a copy by themselves, from Home, the widget, Siri and links, never play another edition than the one that would stream: the version last streamed since Vivid opened, or that a failed start had already chosen, else the edition holding the saved position, else the one a part-watched title was last played on, when Vivid has read the title's details.
 An edition closed before its own position is reported, while another held the position, doesn't count as streamed.
@@ -818,6 +838,9 @@ A download played offline finds its Next Up episode in [OfflineNextUp](../../ios
 It runs at the first picture, as streaming's lookup does, and again when Next Up opens and before Play Now, so a download deleted or lost meanwhile is never loaded.
 The candidate carries its download, so Play Now and autoplay load it through the same offline path (`LoadRequest.offlineDownloadId`), with no quality override or carried bandwidth cap.
 Before the outgoing download's context is cleared, `beginFreshLoad` saves its position, and its completion latch, to the offline queue, the same write closing the player makes.
+`OfflineNextUp.missingEpisodeNumber` finds a gap from the numbers of the two episodes and the last number the playing file holds (`OfflineManifest.lastEpisodeNumber`), and the candidate carries it as streaming's does, so the same screen and rules apply.
+Emby and Jellyfin manifests save that last number as `episodeNumberEnd`, from the server's `IndexNumberEnd`; older ones don't have it, and Silo's is judged from the runtime.
+Automatic playback checks for a gap again after its last look at the downloads, so a next download deleted during the countdown doesn't let it play across one.
 On Deck, the series logo and backdrop are server fetches and are skipped offline.
 While a player has a download open, from the start of its load, it holds it in `DownloadManager`, so series monitoring never deletes it on Silo, Emby or Jellyfin; a watched download kept for that reason is judged again once the player moves on or closes.
 On Silo that happens at once, and only while the download's server and profile are still the active ones; otherwise that profile's next download sync judges it.

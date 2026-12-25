@@ -352,7 +352,7 @@ struct CalendarView: View {
     /// list to that day.
     private func weekStrip(days: Set<Date>, proxy: ScrollViewProxy) -> some View {
         let today = Calendar.current.startOfDay(for: Date())
-        let dates = (0..<14).compactMap { Calendar.current.date(byAdding: .day, value: $0, to: today) }
+        let dates = CalendarMonthGrid.days(14, from: today)
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 0) {
                 ForEach(dates, id: \.self) { date in
@@ -711,7 +711,7 @@ private struct CalendarMonthSheet: View {
 private struct UpcomingEpisodeRow: View {
     let episode: UpcomingEpisode
 
-    private var episodeLine: String { episode.episodeLine }
+    private var episodeLine: String { episode.episodeLine(hidingName: PlayerSettings.shared.hidesEpisodeTitles) }
 
     var body: some View {
         HStack(spacing: 12) {

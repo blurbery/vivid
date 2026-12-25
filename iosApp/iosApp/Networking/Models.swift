@@ -435,6 +435,21 @@ struct SectionsResponse: Codable {
 
 // MARK: - Item Detail
 
+/// What a title's page shows besides the item, read by the Emby and Jellyfin
+/// adapters from the item's own reply so the page doesn't fetch it again.
+struct ItemPageDetails: Codable {
+    let isFavorite: Bool
+    /// Missing for a series or season, and when it couldn't be read.
+    let watch: WatchDetail?
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        isFavorite = try c.decode(Bool.self, forKey: .isFavorite)
+        // Playback details that don't decode mustn't fail the page.
+        watch = try? c.decodeIfPresent(WatchDetail.self, forKey: .watch)
+    }
+}
+
 struct ItemDetail: Codable {
     let contentId: String
     let type: String
@@ -491,6 +506,9 @@ struct ItemDetail: Codable {
     let effectiveShowForcedSubtitles: Bool?
     let effectiveSubtitleTrackSignature: SubtitleTrackSignature?
     let overlaySummary: OverlaySummary?
+    /// Only on a page's own Emby or Jellyfin read, which takes it out before
+    /// the item is shown or cached.
+    var pageDetails: ItemPageDetails? = nil
     /// Remote provider videos (YouTube trailers, teasers, …) for movies and
     /// series, pre-ordered by the server (trailers first, official first).
     /// Never populated for episodes.
@@ -505,6 +523,14 @@ struct ItemDetail: Codable {
     /// Local extras discovered by the scanner. Each carries its own
     /// `contentId`, playable through the normal `/watch` flow.
     var extras: [ItemExtra]? = nil
+    /// Silo's advisory: a suggested minimum viewer age and who suggested it
+    /// (`commonsense` or `mdblist`), sent together or not at all, on movies
+    /// and series only. It's a recommendation and never the certification,
+    /// and a title without one hasn't been looked up yet. Silo's v2 detail
+    /// carries it; its frozen v1 detail, Emby and Jellyfin never do. Only
+    /// `SiloAdvisoryAge` decides whether a page shows it.
+    var advisoryAge: Int? = nil
+    var advisorySource: String? = nil
 }
 
 /// A remote provider video reference (server `ItemVideoInfo`). The site
@@ -741,6 +767,12 @@ struct EpisodeListItem: Codable, Identifiable, Hashable {
     /// episode the viewer hasn't reached: cards blur the still. Never
     /// decoded or encoded.
     var hidesSpoilers = false
+    /// Set with `hidesSpoilers` when Hide Episode Titles Too also took the
+    /// title out of the copy. Never decoded or encoded.
+    var hidesTitle = false
+    /// Set with `hidesTitle` when there was a title to take out. An untitled
+    /// episode's card looks the same covered or not. Never decoded or encoded.
+    var hidesOwnTitle = false
     /// Set when `files` came from the episode itself. Emby's episode lists
     /// carry only one source per episode. Never decoded or encoded.
     var hasEveryFile = false

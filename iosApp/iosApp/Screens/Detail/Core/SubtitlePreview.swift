@@ -113,7 +113,7 @@ extension DetailPlaybackFormatting {
             ?? informativeSubtitleTitle(track)
             ?? String(localized: "Track \(ordinal + 1)")
         let titleForFlags = track.title ?? track.embeddedTitle
-        let isForced = track.forced == true || SubtitleAutoResolver.titleIndicatesForced(titleForFlags)
+        let isForced = track.forced == true || SubtitleAutoResolver.titleIndicatesForced(titleForFlags, language: track.language)
         let isHearingImpaired = track.hearingImpaired == true || SubtitleAutoResolver.titleIndicatesHearingImpaired(titleForFlags)
 
         let lowered = name.lowercased()
@@ -122,6 +122,7 @@ extension DetailPlaybackFormatting {
             || lowered.contains("hearing impaired")
         let addsSDH = isHearingImpaired && !namesAccessibility
         let addsForced = isForced && !name.localizedCaseInsensitiveContains("forced")
+            && !SubtitleAutoResolver.titleIndicatesForced(name, language: track.language)
 
         switch (addsSDH, addsForced) {
         case (true, true): return String(localized: "\(name) (SDH) (Forced)")

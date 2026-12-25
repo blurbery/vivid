@@ -132,8 +132,10 @@ extension TVSettingsView {
                                      : "Home has no populated rows to arrange yet.")
                 } else {
                     VStack(spacing: 12) {
-                        ForEach(Array(arranged.enumerated()), id: \.element.id) { index, section in
-                            row(section, index: index, count: arranged.count)
+                        // Editing a saved row can change its ID while its page is open.
+                        ForEach(arranged.enumerated().map { (id: preferences.screenID($1.id), index: $0, section: $1) },
+                                id: \.id) { item in
+                            row(item.section, id: item.id, index: item.index, count: arranged.count)
                         }
                     }
                     .focusSection()
@@ -159,7 +161,7 @@ extension TVSettingsView {
             .task { await load() }
         }
 
-        private func row(_ section: ResolvedSection, index: Int, count: Int) -> some View {
+        private func row(_ section: ResolvedSection, id: String, index: Int, count: Int) -> some View {
             let visible = preferences.isVisible(section.id)
             let custom = preferences.smartRows.first { $0.id == section.id }
             let subtitle = custom.map { Text(verbatim: preferences.smartStatus(section.id) ?? $0.libraryName) }
@@ -171,18 +173,18 @@ extension TVSettingsView {
                         move(section.id, by: -1)
                     }
                     .disabled(index == 0)
-                    .focused($focus, equals: .up(section.id))
+                    .focused($focus, equals: .up(id))
                     EditorSymbolButton(systemName: "arrow.down", label: Text("Move \(section.title) later")) {
                         move(section.id, by: 1)
                     }
                     .disabled(index == count - 1)
-                    .focused($focus, equals: .down(section.id))
+                    .focused($focus, equals: .down(id))
                 }
                 if let custom {
                     EditorSymbolButton(systemName: "pencil", label: Text("Edit")) {
                         smartDraft = SmartHomeDraft(editing: custom)
                     }
-                    .focused($focus, equals: .customise(section.id))
+                    .focused($focus, equals: .customise(id))
                 }
                 EditorSymbolButton(systemName: visible ? "eye" : "eye.slash",
                                    label: visible ? Text("Hide \(section.title)") : Text("Show \(section.title)")) {
@@ -191,7 +193,7 @@ extension TVSettingsView {
                     }
                 }
                 .disabled(!visible && preferences.visibleRowCount >= HomeSectionPreferences.maximumVisibleRows)
-                .focused($focus, equals: .eye(section.id))
+                .focused($focus, equals: .eye(id))
             }
             .focusSection()
         }
@@ -201,7 +203,8 @@ extension TVSettingsView {
             guard let index = ids.firstIndex(of: id), ids.indices.contains(index + offset) else { return }
             ids.swapAt(index, index + offset)
             let landed = index + offset
-            let target: EditorFocus? = landed == 0 ? .down(id) : landed == ids.count - 1 ? .up(id) : nil
+            let screenID = preferences.screenID(id)
+            let target: EditorFocus? = landed == 0 ? .down(screenID) : landed == ids.count - 1 ? .up(screenID) : nil
             preferences.setOrder(ids)
             // Only a boundary move disables the button that was pressed.
             if let target { focus = target }

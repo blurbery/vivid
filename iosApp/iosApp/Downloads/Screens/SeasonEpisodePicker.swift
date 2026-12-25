@@ -20,6 +20,8 @@ extension DownloadScreens {
                                 seriesId: seriesId,
                                 seriesTitle: seriesTitle,
                                 season: season,
+                                seasons: seasons,
+                                episodesBySeason: episodesBySeason,
                                 episodes: episodesBySeason[season.seasonNumber] ?? [],
                                 posterThumbhash: posterThumbhash,
                                 posterPath: posterPath
@@ -52,6 +54,9 @@ extension DownloadScreens {
         let seriesId: String
         let seriesTitle: String
         let season: Season
+        /// Only for telling which episodes the viewer hasn't reached.
+        let seasons: [Season]
+        let episodesBySeason: [Int: [EpisodeListItem]]
         let posterThumbhash: String?
         let posterPath: String?
 
@@ -70,6 +75,8 @@ extension DownloadScreens {
             seriesId: String,
             seriesTitle: String,
             season: Season,
+            seasons: [Season],
+            episodesBySeason: [Int: [EpisodeListItem]],
             episodes: [EpisodeListItem],
             posterThumbhash: String?,
             posterPath: String?
@@ -77,6 +84,8 @@ extension DownloadScreens {
             self.seriesId = seriesId
             self.seriesTitle = seriesTitle
             self.season = season
+            self.seasons = seasons
+            self.episodesBySeason = episodesBySeason
             self.posterThumbhash = posterThumbhash
             self.posterPath = posterPath
             _episodes = State(initialValue: Self.sorted(episodes))
@@ -177,7 +186,7 @@ extension DownloadScreens {
             let everySelected = !selectable.isEmpty && selectable.isSubset(of: selection)
             let toggleTitle: LocalizedStringKey = everySelected ? "Clear" : "Select All"
             return Section {
-                ForEach(episodes) { episode in
+                ForEach(listedEpisodes) { episode in
                     row(for: episode)
                 }
             } header: {
@@ -220,7 +229,8 @@ extension DownloadScreens {
                             .vividFont(size: 15, weight: .semibold)
                             .foregroundStyle(Color.vividOnSurface)
                             .lineLimit(1)
-                        Text(verbatim: detail)
+                        // The number is already in a hidden title's place.
+                        Text(verbatim: episode.hidesTitle ? runtimeText(for: episode) ?? " " : detail)
                             .vividFont(.caption)
                             .foregroundStyle(Color.vividSecondaryText)
                             .lineLimit(1)
@@ -295,6 +305,16 @@ extension DownloadScreens {
 
         // MARK: Derived
 
+        /// The rows, with Hide Episode Titles Too applied. What's downloaded
+        /// comes from `episodes`, so a download keeps its real title.
+        private var listedEpisodes: [EpisodeListItem] {
+            guard PlayerSettings.shared.hidesEpisodeTitles else { return episodes }
+            var pages = episodesBySeason
+            pages[season.seasonNumber] = episodes
+            let position = EpisodeSpoilerPolicy.currentPosition(seasons: seasons, pages: pages)
+            return EpisodeSpoilerPolicy.cover(episodes, after: position, hidingTitles: true)
+        }
+
         private var seasonVersions: [SeriesDownloadVersion] { SeriesDownloadVersion.versions(in: episodes) }
 
         private var offersSmaller: Bool { manager.offeredQualities.count > 1 }
@@ -330,10 +350,13 @@ extension DownloadScreens {
 
         private func detailLine(for episode: EpisodeListItem) -> String {
             var parts = [String(localized: "Episode \(String(episode.episodeNumber))")]
-            if let runtime = episode.runtime, runtime > 0 {
-                parts.append(String(localized: "\(runtime) min"))
-            }
+            if let runtime = runtimeText(for: episode) { parts.append(runtime) }
             return parts.joined(separator: " · ")
+        }
+
+        private func runtimeText(for episode: EpisodeListItem) -> String? {
+            guard let runtime = episode.runtime, runtime > 0 else { return nil }
+            return String(localized: "\(runtime) min")
         }
 
         private func accessibilityLabel(for episode: EpisodeListItem, detail: String) -> String {

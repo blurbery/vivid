@@ -51,7 +51,7 @@ extension PlaybackSessionBridge {
                     for: request, version: version, seriesId: plan.detail.seriesId,
                     settingsLanguage: settingsLanguage, indexesApply: false
                 ),
-                subtitleIndex: nil, subtitleCombinedIndex: nil
+                subtitleIndex: nil, subtitleCombinedIndex: nil, standsInForAuto: plan.standsInForAuto
             )
         }
         var starts: [SiloStartPlan] = []
@@ -62,8 +62,9 @@ extension PlaybackSessionBridge {
             left.removeAll { $0.fileId == next.fileId }
         }
         let position: Double?
-        if request.allowNearEndResume {
-            // A reload's position is where the cut asked for had got to.
+        if request.allowNearEndResume || request.isShuffled {
+            // A reload's position is where the cut asked for had got to, and
+            // Shuffle plays every episode from its beginning.
             position = 0
         } else if let holder = editions.positionEdition {
             // Asked before `startFromBeginning`, which a page also sends for a
@@ -85,6 +86,7 @@ extension PlaybackSessionBridge {
                 selectedVersion: plan.version,
                 profileId: plan.profileId,
                 qualityPreference: plan.quality,
+                qualityStandsInForAuto: plan.standsInForAuto,
                 bandwidthCapKbps: plan.bitrateKbps,
                 startPosition: plan.startPosition,
                 audioTrackIndex: plan.audioOrdinal,

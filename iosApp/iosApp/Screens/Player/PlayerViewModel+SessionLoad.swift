@@ -68,7 +68,7 @@ extension PlayerViewModel {
         request.prefersLastUsedVersion = prefersLastUsedVersion
         request.movieLimit = movieLimit
         request.cardPosition = cardPosition
-        request.edition = edition
+        if offlineDownloadId == nil { request.edition = edition } else { request.resumeEdition = edition }
         request.downloadStandIn = downloadStandIn
         attachPlaybackQueue(to: contentId, offline: offlineDownloadId != nil, presentationID: presentationID)
         // The presentation retains its origin even after a profile change
@@ -85,7 +85,10 @@ extension PlayerViewModel {
         // ends one.
         shuffleQueue = EpisodeShuffleHandoff.shared.take(for: contentId)
         seriesProfileID = viewingProfile()
-        if let shuffleQueue { request.edition = seriesEdition(shuffleQueue.seriesId) }
+        if let shuffleQueue {
+            request.edition = seriesEdition(shuffleQueue.seriesId)
+            request.isShuffled = startFromBeginning
+        }
         viewingSubtitlePrefs = nil
         clearSubtitleDelay()
         viewingAudioLanguage = nil
@@ -170,6 +173,7 @@ extension PlayerViewModel {
         }
         if lastLoadRequest != nil { DeviceHandoff.shared.cancelSender(self) }
         if lastLoadRequest?.contentId != request.contentId, incomingHandoff == nil { handoffSpeed = nil }
+        expectSpeed(for: request)
         PlaybackTrialTrace.requestPlay()
         if let entry = pendingQueueEntry, request.cinemaIntro == nil, entry.contentId != request.contentId {
             finishQueuedStart(started: false)
@@ -225,7 +229,7 @@ extension PlayerViewModel {
         let priorProgressEligible = progressIsEligible(at: progressPosition ?? currentTime)
         let skipPriorProgress = suppressHandoffProgress
         let priorCompletedContentId = skipPriorProgress ? nil : completedPlaybackContentId
-        let priorPlay = editionPlay
+        let (priorPlay, priorSentAt) = (editionPlay, ContinuousClock.now)
         let isNewItem = lastLoadRequest?.contentId != request.contentId
             || (pendingQueueEntry != nil && request.startFromBeginning && request.cinemaIntro == nil)
         reloadsEpisode = !isNewItem && currentItemIsEpisode
@@ -244,10 +248,15 @@ extension PlayerViewModel {
         qualityFallbackTask?.cancel()
         qualityFallbackTask = nil
         playbackFallbackGate.update(buffering: false, eligible: false, now: ProcessInfo.processInfo.systemUptime)
+        // A title decides its quality once: a later load of it keeps the
+        // decision, whatever the network is by then. So does a Retry of a
+        // queued repeat that never played, which counts as a new item.
+        let startQuality = !isNewItem ? (lastLoadRequest ?? request).startQuality
+            : request.startIntent != nil ? request.startQuality : self.startQuality(for: request)
         if isNewItem {
             playbackFallbackMode = request.preferredQualityOverride.map {
                 PlaybackFallbackMode(rawValue: $0)
-            } ?? settings.fallbackMode
+            } ?? (startQuality.mobileData ?? settings.savedQuality).fallbackMode
             playbackFallbackGate = PlaybackFallbackGate()
             failedServerBurnIns = []
         }
@@ -260,7 +269,9 @@ extension PlayerViewModel {
             startFromBeginning: request.startFromBeginning, resumePosition: resumePositionOverride,
             allowsNearEndResume: allowNearEndResume
         )
+        kept.startQuality = startQuality
         lastLoadRequest = kept
+        let decidedRequest = kept
         loadScope = playbackQueue.scopeID
         offlinePlaybackContext = nil
         // The download about to open is held from now, not once it's
@@ -316,6 +327,7 @@ extension PlayerViewModel {
         // A new load is a new request to play; an earlier hold was for the
         // load this one replaces.
         sleepTimerHoldsPendingLoad = false
+        if isNewItem || !startOrigin.isAutomatic { sleepTimerStoppedPlayback = false }
         transientRecoveryBudget.cancel()
         transientRecoveryBudget = VividTransientRecoveryBudget()
         prematureEndRecoveryGate = VividPrematureEndRecoveryGate()
@@ -366,7 +378,7 @@ extension PlayerViewModel {
                 }
                 if written == .success, priorProgressEligible, let priorPlay {
                     self.editionMemory.notePlace(progressPosition, for: priorPlay,
-                                                 isFinished: priorCompletedContentId != nil)
+                                                 isFinished: priorCompletedContentId != nil, sentAt: priorSentAt)
                 }
                 #if os(iOS) || os(tvOS)
                 if refreshOutgoingItem { self.refreshHomeAfterPlaybackWrite?() }
@@ -389,7 +401,7 @@ extension PlayerViewModel {
                 try requireCurrentLoad()
 
                 let preparation = try await self.prepareFreshPlayback(
-                    request: request,
+                    request: decidedRequest,
                     resumePositionOverride: resumePositionOverride,
                     allowNearEndResume: allowNearEndResume,
                     origin: origin
@@ -532,7 +544,7 @@ extension PlayerViewModel {
                 }
                 guard !Task.isCancelled, !self.isDisposed else { return }
                 let (stoppedAt, stoppedPlay) = (self.currentTime, self.progressIsEligible ? self.editionPlay : nil)
-                let isFinished = self.completedPlaybackContentId != nil
+                let (isFinished, sentAt) = (self.completedPlaybackContentId != nil, ContinuousClock.now)
                 let stopped = await self.sessionBridge.stopSession(
                     position: self.currentTime, isPaused: true,
                     eligible: self.progressIsEligible,
@@ -540,7 +552,7 @@ extension PlayerViewModel {
                     finalProgressAlreadyReported: self.suppressHandoffProgress
                 )
                 if stopped == .success, let stoppedPlay {
-                    self.editionMemory.notePlace(stoppedAt, for: stoppedPlay, isFinished: isFinished)
+                    self.editionMemory.notePlace(stoppedAt, for: stoppedPlay, isFinished: isFinished, sentAt: sentAt)
                 }
                 // A replacement made while stopping owns its own failure and reservation.
                 guard isCurrentLoad() else { return }
@@ -608,9 +620,11 @@ extension PlayerViewModel {
         PlaybackTrialTrace.sessionResolved(milliseconds: nil, prepared: "")
         // The position it would resume from can be another cut's.
         let copy = DownloadManager.shared.record(withId: downloadId)
+        let copyScope = DownloadManager.shared.loadedScope
         let startsOver = !allowNearEndResume && copyStartsOver(
             copy, from: resumePositionOverride
-                ?? copy.flatMap { DownloadManager.shared.savedProgress(for: $0.leafMediaItemId)?.position }
+                ?? copy.flatMap { DownloadManager.shared.savedProgress(for: $0.leafMediaItemId)?.position },
+            madeOn: resumePositionOverride == nil ? nil : request.resumeEdition
         )
         // Prepared entirely from the stored record and manifest. It has to
         // work in airplane mode, so nothing here (or anything later while
@@ -627,13 +641,16 @@ extension PlayerViewModel {
             seriesProfileID: seriesProfileID,
             audioLanguage: settings.audioLanguage
         )
-        return FreshPreparation(
+        var preparation = FreshPreparation(
             prepared: offline.prepared,
             offlineContext: OfflinePlaybackContext(downloadId: offline.downloadId, mediaItemId: offline.mediaItemId,
-                                                   seriesKey: offline.seriesKey),
+                                                   seriesKey: offline.seriesKey,
+                                                   lastEpisodeNumber: offline.lastEpisodeNumber),
             offlineArtworkURL: offline.posterFileURL,
             acceptedOfflineAudioIndex: offline.acceptedAudioTrackIndex
         )
+        preparation.offlineContext?.scope = copyScope
+        return preparation
     }
 
     /// A rejected pick must not override the local file's audio after probing,
@@ -687,11 +704,15 @@ extension PlayerViewModel {
         metadata = prepared.playerMetadata()
         currentWatchDetail = prepared.watchDetail
         carrySubtitleDelay(to: prepared.watchDetail)
+        takeSeriesSpeed(for: prepared.watchDetail)
         currentSelectedVersion = prepared.selectedVersion
         let opened = PlaybackEditions.editionId(of: prepared.selectedVersion, in: prepared.watchDetail.versions)
         // The server could only play another cut. A Retry of it mustn't use
-        // the position this start had for the one asked for.
-        if let asked = request.edition, let opened, asked != opened { lastLoadRequest?.startIntent = nil }
+        // the position this start had for the one asked for. A shuffled
+        // episode has none, and starts from the beginning again.
+        if let asked = request.edition, let opened, asked != opened {
+            lastLoadRequest?.startIntent = request.isShuffled ? .init(startFromBeginning: true) : nil
+        }
         lastLoadRequest?.edition = opened
         activePreparedProtocolV3 = prepared.protocolV3
         // A Prism group never shares an intro: a session that arrives during
@@ -699,6 +720,8 @@ extension PlayerViewModel {
         if !isPlayingCinemaIntro || PrismCenter.shared.coordinator == nil {
             PrismCenter.shared.playerPrepared(self, start: start)
         }
+        // Known now, whoever's speed it is, so the first sound is already at it.
+        vividPlaybackController.setOpeningSpeed(prismEffectivePlaybackSpeed)
         adoptProtocolV3RenewalIntent(from: prepared)
         adoptServerTranscodeSubtitles(prepared)
         // Artwork is a catalogue fetch. A download has already published its
@@ -784,13 +807,14 @@ extension PlayerViewModel {
             trackSourceFileId: request.trackSourceFileId,
             viewingAudioLanguage: viewingAudioLanguage,
             viewingAudioSource: viewingAudioSource,
-            seriesAudio: SeriesTrackPreferences.shared.choices(for: seriesProfileID).compactMapValues(\.audio),
+            seriesAudio: seriesTracks.choices(for: seriesProfileID).compactMapValues(\.audio),
             // Subtitles are never asked of the server at start: Vivid picks
             // and draws them itself once the engine lists its tracks.
             preferredSubtitleTrackIndex: -1,
             preferredProtocolV3SubtitleIndex: -1,
             initialSubtitlePreferences: nil,
             startFromBeginning: request.startFromBeginning,
+            isShuffled: request.isShuffled,
             resumePosition: resumePosition,
             cardPosition: request.cardPosition,
             allowNearEndResume: allowNearEndResume,
@@ -798,6 +822,7 @@ extension PlayerViewModel {
             movieLimit: request.movieLimit,
             preferredQualityOverride: request.preferredQualityOverride,
             carriedBandwidthCap: request.carriedBandwidthCap,
+            mobileDataQuality: request.startQuality.mobileData,
             // Emby and Jellyfin draw a bitmap pick into the video when they transcode.
             serverBurnInSubtitleIndex: serverBurnInCandidate(for: request),
             handoff: incomingHandoff?.snapshot
@@ -859,6 +884,7 @@ extension PlayerViewModel {
     }
 
     private func stopAfterRecoverableLoadFailure() {
+        speedPickedWhileLoading = nil
         disposeVividPlayback()
         isLoading = false
         isPlaying = false
@@ -873,6 +899,7 @@ extension PlayerViewModel {
     /// itself (`PlaybackFailureText.describe`).
     func finalizeTerminalPlaybackError(_ message: String, terminalReason: String? = nil, shown: String? = nil) {
         if skipFailedCinemaIntro(message) { return }
+        speedPickedWhileLoading = nil
         finishQueuedStart(started: false)
         #if DEBUG
         testRecorder?.record(.terminalError(message))
@@ -1082,6 +1109,7 @@ extension PlayerViewModel {
         audioTracks = []
         audioTracksAreCatalogueRows = false
         subtitleTracks = []
+        remoteSubtitlesDidChange()
         chapters = []
         loadedIntroDBSegments = nil
         introRange = nil
@@ -1291,6 +1319,11 @@ extension PlayerViewModel {
         if let selectedSubtitleId, SubtitleTrackIdSpace.isSidecar(selectedSubtitleId) {
             return selectedSubtitleId
         }
+        // Emby and Jellyfin: another subtitle has replaced the file this load
+        // began with, which would otherwise be put back over it. While the
+        // file is still waiting to be shown, what's selected is only the
+        // stream's own default.
+        if activePreparedProtocolV3 == nil, selectedSubtitleId != nil, pendingSidecarSubtitleTrackId == nil { return nil }
         return lastLoadRequest?.preferredSidecarSubtitleTrackId
     }
 

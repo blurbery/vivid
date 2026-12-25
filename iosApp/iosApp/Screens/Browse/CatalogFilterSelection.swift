@@ -15,6 +15,9 @@ enum CatalogFacet: String, CaseIterable, Hashable {
     case audioLanguage
     case subtitleLanguage
     case originalLanguage
+    case runtime
+    case dateAdded
+    case score
 
     var title: String {
         switch self {
@@ -31,8 +34,16 @@ enum CatalogFacet: String, CaseIterable, Hashable {
         case .audioLanguage: String(localized: "Audio Language")
         case .subtitleLanguage: String(localized: "Subtitle Language")
         case .originalLanguage: String(localized: "Original Language")
+        case .runtime: String(localized: "Runtime")
+        case .dateAdded: String(localized: "Date Added")
+        case .score: String(localized: "TMDb Score")
         }
     }
+
+    /// The rules only a saved Home row offers. A library page never does: its
+    /// remembered filters sync to older versions of Vivid, which would drop
+    /// the rule and show too much. See `HomeSectionPreferences.rulesKey(for:)`.
+    static let homeRules: [CatalogFacet] = [.runtime, .dateAdded, .score]
 
     /// Emby and Jellyfin filter on the basics only; Silo also offers the
     /// technical and metadata facets. A mixed library starts with the item type.
@@ -96,10 +107,20 @@ struct CatalogFilterState: Equatable, Codable, Hashable {
     var dolbyVision: Bool = false
     var watchStatus: WatchStatus? = nil
     var namePrefix: String? = nil
+    // The Home row rules. Optional, so a filter without them is stored just
+    // as versions of Vivid from before them store it.
+    var maxRuntimeMinutes: Int? = nil
+    var addedWithinDays: Int? = nil
+    var minimumScore: Int? = nil
 
     init() {}
 
     static let none = CatalogFilterState()
+
+    /// Whether an older version of Vivid would drop part of this filter.
+    var hasHomeRules: Bool {
+        maxRuntimeMinutes != nil || addedWithinDays != nil || minimumScore != nil
+    }
 
     var effectiveOrder: CatalogSortOrder {
         order ?? sort.defaultOrder
@@ -115,6 +136,7 @@ struct CatalogFilterState: Equatable, Codable, Hashable {
         if !decades.isEmpty { count += 1 }
         if hdr || dolbyVision { count += 1 }
         if watchStatus != nil { count += 1 }
+        count += [maxRuntimeMinutes, addedWithinDays, minimumScore].compactMap { $0 }.count
         return count
     }
 
@@ -141,6 +163,9 @@ struct CatalogFilterState: Equatable, Codable, Hashable {
         case .audioLanguage: audioLanguages
         case .subtitleLanguage: subtitleLanguages
         case .originalLanguage: originalLanguages
+        case .runtime: maxRuntimeMinutes.map { [String($0)] } ?? []
+        case .dateAdded: addedWithinDays.map { [String($0)] } ?? []
+        case .score: minimumScore.map { [String($0)] } ?? []
         }
     }
 
@@ -175,6 +200,10 @@ struct CatalogFilterState: Equatable, Codable, Hashable {
         case .audioLanguage: Self.flip(value, in: &audioLanguages)
         case .subtitleLanguage: Self.flip(value, in: &subtitleLanguages)
         case .originalLanguage: Self.flip(value, in: &originalLanguages)
+        // One limit at a time.
+        case .runtime: maxRuntimeMinutes = maxRuntimeMinutes == Int(value) ? nil : Int(value)
+        case .dateAdded: addedWithinDays = addedWithinDays == Int(value) ? nil : Int(value)
+        case .score: minimumScore = minimumScore == Int(value) ? nil : Int(value)
         }
     }
 
@@ -195,6 +224,9 @@ struct CatalogFilterState: Equatable, Codable, Hashable {
         case .audioLanguage: audioLanguages = []
         case .subtitleLanguage: subtitleLanguages = []
         case .originalLanguage: originalLanguages = []
+        case .runtime: maxRuntimeMinutes = nil
+        case .dateAdded: addedWithinDays = nil
+        case .score: minimumScore = nil
         }
     }
 
@@ -207,8 +239,8 @@ struct CatalogFilterState: Equatable, Codable, Hashable {
         self = fresh
     }
 
-    /// Emby and Jellyfin can't filter on the Silo-only facets or match any
-    /// filter, so those parts are dropped for them.
+    /// Emby and Jellyfin can't filter on the Silo-only facets, a runtime or a
+    /// span of days, or match any filter, so those parts are dropped for them.
     /// A sort the server can't run goes back to the default.
     func normalized(for provider: MediaServerProvider) -> CatalogFilterState {
         var state = self
@@ -227,6 +259,8 @@ struct CatalogFilterState: Equatable, Codable, Hashable {
         state.originalLanguages = []
         state.hdr = false
         state.dolbyVision = false
+        state.maxRuntimeMinutes = nil
+        state.addedWithinDays = nil
         return state
     }
 
@@ -262,6 +296,9 @@ struct CatalogFilterState: Equatable, Codable, Hashable {
         if hdr { parts.append("hdr") }
         if dolbyVision { parts.append("dv") }
         if let watchStatus { parts.append("ws=\(Self.encoded(watchStatus.rawValue))") }
+        if let maxRuntimeMinutes { parts.append("rt=\(maxRuntimeMinutes)") }
+        if let addedWithinDays { parts.append("ad=\(addedWithinDays)") }
+        if let minimumScore { parts.append("ms=\(minimumScore)") }
         return parts.joined(separator: "|")
     }
 
@@ -270,6 +307,15 @@ struct CatalogFilterState: Equatable, Codable, Hashable {
 
     static func decadeLabel(_ year: String) -> String {
         String(localized: "\(year)s", comment: "Decade filter option, for example 1990s")
+    }
+
+    static func runtimeLabel(_ minutes: Int) -> String {
+        String(localized: "Up to \(minutes) minutes")
+    }
+
+    static func dateAddedLabel(_ days: Int) -> String {
+        String(localized: "Last \(days) days",
+               comment: "Date Added filter option, for titles added in that time. Also part of a suggested Home row name.")
     }
 
     static func dynamicRangeLabel(_ value: String) -> String {
@@ -326,6 +372,13 @@ struct CatalogFilterState: Equatable, Codable, Hashable {
             return WatchStatus(rawValue: value)?.label ?? value
         case .audioLanguage, .subtitleLanguage, .originalLanguage:
             return languageLabel(value)
+        case .runtime:
+            return Int(value).map(runtimeLabel) ?? value
+        case .dateAdded:
+            return Int(value).map(dateAddedLabel) ?? value
+        case .score:
+            // On its own, 7+ reads as an age rating.
+            return "TMDb \(value)+"
         default:
             return value
         }

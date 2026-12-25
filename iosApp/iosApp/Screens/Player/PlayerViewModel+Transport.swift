@@ -356,6 +356,17 @@ extension PlayerViewModel {
         let resolvedQualityId = activePreparedProtocolV3 == nil
             ? ApplePlaybackQuality.normalizeStoredId(qualityId)
             : ApplePlaybackQuality.protocolV3QualityId(qualityId)
+        // A receiver given Quality in place of a Mobile Data choice already
+        // plays the quality its menu ticks. Taking that tap for a change would
+        // give Lucid the receiver's quality when it takes the title back.
+        if vividPlaybackController.isAirPlayHandOffEngaged, airPlayReceiverSavedQuality != nil,
+           resolvedQualityId == activeQualityId {
+            qualitySwitchError = nil
+            return
+        }
+        // Tapping the quality already playing isn't a new choice, and nor is
+        // one that's refused: each path below notes the pick once it stands.
+        let isViewersPick = !isFallback && resolvedQualityId != activeQualityId
         // Picking a different fallback mode counts as a change even when it
         // resolves to the quality already playing.
         let changesFallbackMode = !isFallback && playbackFallbackMode != nil
@@ -373,6 +384,7 @@ extension PlayerViewModel {
             // An AirPlay receiver has the title: it gets a new stream at this
             // quality, which Lucid also uses when it takes the title back.
             airPlayChangeKind = .quality
+            if isViewersPick { lastLoadRequest?.startQuality.isViewersPick = true }
             lastLoadRequest?.preferredQualityOverride = resolvedQualityId
             lastLoadRequest?.carriedBandwidthCap = nil
             activeQualityId = resolvedQualityId
@@ -395,7 +407,10 @@ extension PlayerViewModel {
                 message: "User selected playback quality \(resolvedQualityId).",
                 operation: PlaybackProtocolV3.ReplanOperation.qualityChange,
                 qualityPreference: resolvedQualityId,
-                completesQualitySwitch: true
+                completesQualitySwitch: true,
+                onCommitted: { [weak self] in
+                    if isViewersPick { self?.lastLoadRequest?.startQuality.isViewersPick = true }
+                }
             )
             if !replanStarted {
                 // The refusal already cleared `isQualitySwitching`; without a
@@ -410,6 +425,10 @@ extension PlayerViewModel {
             isQualitySwitching = false
             qualitySwitchError = String(localized: "Quality selection is unavailable for offline playback.")
             return
+        }
+        if isViewersPick {
+            lastLoadRequest?.startQuality.isViewersPick = true
+            request.startQuality.isViewersPick = true
         }
         request = request.copyForRecovery(
             preferredFileId: isFallback ? (currentSelectedVersion?.fileId ?? request.preferredFileId) : request.preferredFileId,
