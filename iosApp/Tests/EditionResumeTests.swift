@@ -491,6 +491,15 @@ final class EditionResumeTests: XCTestCase {
         }
         XCTAssertFalse(try startsOver("theatrical", of: theatrical))
         XCTAssertTrue(try startsOver(nil, of: theatrical))
+        // Resumed there, it reports from the first second: the position it
+        // replaces is its own. Otherwise Extended's place is left alone.
+        let model = try player(memory)
+        func held(_ holder: String?) -> Place? {
+            model.placeOfAnotherCut(than: "theatrical", contentId: id, saved: nil, holder: holder)
+        }
+        XCTAssertNil(held("theatrical"))
+        XCTAssertEqual(held(nil)?.edition, "extended")
+        XCTAssertEqual(held("extended")?.edition, "extended")
         // The download is of another cut by the time it opens.
         memory.keep(Place(edition: "theatrical", position: 615), contentId: id)
         XCTAssertTrue(try startsOver("theatrical", of: copy(file: 1, edition: "extended", of: id)))
