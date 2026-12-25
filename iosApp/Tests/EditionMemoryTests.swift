@@ -82,6 +82,18 @@ final class EditionMemoryTests: XCTestCase {
         XCTAssertNotNil(defaults.data(forKey: key))
     }
 
+    /// The older copy stays for one launch, but not for a deleted profile.
+    func testDeletingAProfileAlsoRemovesTheOlderCopy() throws {
+        let (old, earlier) = try store()
+        let film = try watch("film")
+        old.pick(1, contentId: "film", seriesId: nil, in: old.state(of: film))
+        let (_, defaults) = try store()
+        let memory = EditionMemory(defaults: defaults, earlier: earlier) { "one" }
+        memory.clear(profile: "one")
+        XCTAssertNil(earlier.data(forKey: "vivid.editions.v1"))
+        XCTAssertEqual(EditionMemory(defaults: defaults, earlier: earlier) { "one" }.activeChoices, .init())
+    }
+
     func testAutoOneCutAndNoProfileKeepNothing() throws {
         let (memory, defaults) = try store()
         let film = try watch("film")

@@ -51,6 +51,8 @@ final class EditionMemory {
     }
 
     private let defaults: UserDefaults
+    /// An older version's store, until its copy has gone.
+    @ObservationIgnored private var earlier: UserDefaults?
     private let activeProfile: @MainActor () -> String?
     private let key = "vivid.editions.v1"
     private var values: [String: Choices]
@@ -76,6 +78,7 @@ final class EditionMemory {
         if let earlier, earlier !== defaults, let saved = earlier.data(forKey: key) {
             if defaults.data(forKey: key) == nil {
                 defaults.set(saved, forKey: key)
+                self.earlier = earlier
             } else {
                 earlier.removeObject(forKey: key)
             }
@@ -221,6 +224,11 @@ final class EditionMemory {
         deletions[profile, default: 0] += 1
         picks[profile] = nil
         save(Choices(), for: profile)
+        // A deleted profile goes from the older copy too.
+        if let earlier {
+            earlier.removeObject(forKey: key)
+            self.earlier = nil
+        }
     }
 
     private func save(_ choices: Choices, for profile: String) {
