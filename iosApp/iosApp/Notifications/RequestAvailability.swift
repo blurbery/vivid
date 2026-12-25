@@ -54,8 +54,11 @@ struct RequestAlertSnapshot: Codable {
             undeclined = (undeclined ?? []).union([key])
             return false
         }
-        declined = (declined ?? []).union([key])
         let wasSeen = undeclined?.remove(key) != nil
+        // Perhaps made while this check read the list, so the next one
+        // decides. The first check leaves nothing: it was declined already.
+        if !wasSeen, createdAt >= checkStarted, since < checkStarted { return false }
+        declined = (declined ?? []).union([key])
         return wasSeen || (createdAt > since && createdAt < checkStarted)
     }
 
@@ -65,10 +68,12 @@ struct RequestAlertSnapshot: Codable {
         finished.formIntersection(seen.keys)
         progress = progress.filter { seen[$0.key] != nil }
         undeclined?.formIntersection(seen.keys)
-        // A forgotten decline would look new again, so start watching afresh.
+        // A forgotten decline would look new again. It was made before it was
+        // last seen, so only requests made since then can still be new.
         if let known = declined, !known.isSubset(of: seen.keys) {
             declined = known.intersection(seen.keys)
-            declinesSince = now
+            let cutoff = now.addingTimeInterval(-90 * 86400)
+            declinesSince = max(declinesSince ?? cutoff, cutoff)
         }
     }
 }

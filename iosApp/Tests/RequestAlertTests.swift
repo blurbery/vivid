@@ -430,6 +430,34 @@ final class RequestAlertTests: XCTestCase {
         state.prune(now: later)
         XCTAssertEqual(state.declined, [])
         XCTAssertFalse(state.observe("a", isDeclined: true, createdAt: now + 5, checkStarted: later + 1))
+        XCTAssertTrue(state.observe("new", isDeclined: true, createdAt: later - Self.day, checkStarted: later + 1),
+                      "one made and declined lately is still told")
+    }
+
+    func testForgettingADeclineNeverMovesTheStartOfWatchingBack() {
+        let start = Date()
+        var state = RequestAlertSnapshot(source: "one")
+        state.declinesSince = start
+        state.declined = ["gone"]
+        state.prune(now: start + Self.day)
+        XCTAssertEqual(state.declinesSince, start)
+    }
+
+    func testARequestMadeWhileTheListIsReadIsDecidedByTheNextCheck() {
+        let first = Date()
+        var state = RequestAlertSnapshot(source: "one")
+        XCTAssertFalse(state.observe("past", isDeclined: true, createdAt: first + 1, checkStarted: first))
+        let second = first + 100
+        XCTAssertFalse(state.observe("quick", isDeclined: true, createdAt: second + 1, checkStarted: second))
+        let third = second + 100
+        XCTAssertTrue(state.observe("quick", isDeclined: true, createdAt: second + 1, checkStarted: third))
+        XCTAssertFalse(state.observe("quick", isDeclined: true, createdAt: second + 1, checkStarted: third + 100))
+        XCTAssertFalse(state.observe("past", isDeclined: true, createdAt: first + 1, checkStarted: third),
+                       "declined by the first check, so never told")
+        // With no date of its own it always carries the time it was read.
+        for check in [third, third + 100] {
+            XCTAssertFalse(state.observe("undated", isDeclined: true, createdAt: check + 1, checkStarted: check))
+        }
     }
 }
 #endif

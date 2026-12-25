@@ -1526,7 +1526,7 @@ Each refresh checks up to three overlapping pages of eight search results per re
 Longer searches continue on later visits.
 A declined request needs no search, so every request on the page Vivid reads is checked for one.
 Vivid alerts once for a request it saw before it was declined, or one made after it began watching for declines, and it stays silent about any other, including those declined before the update that added these alerts.
-A later page of a long list is read on a later visit, so a request there that was declined before Vivid first saw it stays silent too.
+A later page of a long list is read on a later visit, so a request there that was made before Vivid began watching and declined before Vivid first saw it stays silent too.
 A request approved after all and then declined again doesn't alert twice.
 Unlike availability, this includes Seerr 4K requests.
 Vivid checks the previous page’s last result before continuing a title search.
