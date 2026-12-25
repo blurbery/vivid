@@ -1369,6 +1369,9 @@ It uses `GET /api/v1/watchlist/{id}` (`GET /api/v2/watchlist/{id}` on v2), where
 This keeps Vivid from adding a hidden title on every pass or treating it as a removal and taking it off the tracker.
 On Emby and Jellyfin the watchlist is Vivid's own, so a confirmed title missing from the read counts as removed only once it's off that saved list.
 A title skipped because the list changed between pages, or that the server left out, is never taken off a tracker.
+Emby's and Jellyfin's listings already give each title's TMDb, IMDb and TVDB IDs and watched state, so matching reads them from the watchlist and search pages.
+Only a title missing from those pages, or listed without an ID the tracker takes, is asked for by itself.
+On Silo each title is asked for as before.
 
 For MDBList, Connect validates the API key and shows Connected without waiting for watchlist work.
 Vivid doesn't scan the media server or MDBList for past watches.
@@ -1569,6 +1572,7 @@ Trakt is covered by focused unit tests (`TraktClientTests`) of the availability 
 Both simulations also put the old settings back after another account signs in, as a power cut can, and check that the first account's film is never sent, and that films saved without an account are neither sent nor deleted.
 It makes the same profile switch checks as the Simkl one, with a series' seasons in place of the ID lookup.
 The MDBList, Simkl and Trakt simulations also search for titles with 100, 101 and 1,050 results, and check that the last stops after two pages, that the exact match among 100 is still found and that a watchlist of 150 is read to its end.
+They check that Emby and Jellyfin aren't asked again for titles their listings identify and that the same titles are matched as on Silo.
 On 17 December 2026 ([PR #450](https://github.com/blurbery/vivid/pull/450), revision 03159af) a live sign-in with a secretless Development Trakt app connected and synced on an iPhone 18 Pro simulator (iOS 27.2), and a test script confirmed that Trakt accepts the device-code sign-in, a token refresh and a revoke without a client secret.
 A Production Trakt app, Apple TV and physical devices haven't been tested live.
 The following record dates from [PR #8](https://github.com/blurbery/vivid/pull/8) (merged 11 September 2026), which added MDBList and OpenSubtitles: the owner reported testing the preceding plugin build on iPhone and Apple TV, and that PR's follow-up fixes passed targeted checks, signed device builds and remote iOS tests/tvOS build checks; those follow-up builds were not installed.

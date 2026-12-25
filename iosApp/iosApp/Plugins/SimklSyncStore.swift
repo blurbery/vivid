@@ -805,10 +805,15 @@ final class SimklSyncStore {
         func validateContext() async throws {
             try await validate(scope: scope, revision: generation, auth: auth)
         }
+        // Titles already identified in this pass. Emby's and Jellyfin's listings
+        // identify theirs; one listed without an ID Vivid can use isn't here,
+        // so it's asked for by itself, as every title is on Silo.
+        var details: [String: Target] = [:]
+        let listingsIdentify = MediaServerProvider.forServerID(auth.account.serverId) != .silo
         /// Every page, or for a title search with a limit, only until it has
         /// more results than that. A watchlist is never read with one.
-        func catalog(path: String, query: [String: String] = [:], limit: Int? = nil) async throws -> [BrowseItem] {
-            var items: [BrowseItem] = []
+        func catalog(path: String, query: [String: String] = [:], limit: Int? = nil) async throws -> [SyncCatalogPage.Row] {
+            var items: [SyncCatalogPage.Row] = []
             var seen = Set<String>()
             var offset = 0
             var snapshot: String?
@@ -817,12 +822,16 @@ final class SimklSyncStore {
                 var q = query.merging(["offset": String(offset), "limit": "100"]) { _, new in new }
                 if let snapshot { q["snapshot"] = snapshot }
                 let raw = try await HTTPClient.shared.requestData(method: "GET", path: path, query: q, requestIdentity: identity)
-                let response = try Self.decoder().decode(CatalogResponse.self, from: raw.data)
+                let response = try Self.decoder().decode(SyncCatalogPage.self, from: raw.data)
                 try await validateContext()
                 if snapshot == nil { snapshot = response.snapshot }
                 for item in response.items {
                     guard seen.insert(item.contentId).inserted else { throw SimklFailure.incomplete }
                     items.append(item)
+                    if listingsIdentify, let kind = Self.kind(item.type) {
+                        let ids = SimklIDs(tmdb: item.tmdbId, imdb: item.imdbId, tvdb: item.tvdbId)
+                        if ids.hasExternal { details[item.contentId] = Target(kind: kind, ids: ids) }
+                    }
                 }
                 if let limit, items.count > limit { return items }
                 offset += response.items.count
@@ -832,7 +841,6 @@ final class SimklSyncStore {
             }
             throw SimklFailure.incomplete
         }
-        var details: [String: Target] = [:]
         var missingDetails = Set<String>()
         func target(_ contentID: String) async throws -> Target? {
             try await validateContext()
@@ -843,12 +851,7 @@ final class SimklSyncStore {
                     requestIdentity: identity)
                 let item = try Self.decoder().decode(ItemDetail.self, from: raw.data)
                 try await validateContext()
-                let kind: SimklKind
-                switch item.type {
-                case "movie": kind = .movie
-                case "series": kind = .show
-                default: missingDetails.insert(contentID); return nil
-                }
+                guard let kind = Self.kind(item.type) else { missingDetails.insert(contentID); return nil }
                 let resolved = Target(kind: kind, ids: SimklIDs(tmdb: item.tmdbId, imdb: item.imdbId, tvdb: item.tvdbId))
                 details[contentID] = resolved
                 return resolved
@@ -1304,6 +1307,14 @@ final class SimklSyncStore {
                             defaults: SharedDefaults = .shared) -> Bool {
         guard let data = try? JSONEncoder().encode(tokens), let text = String(data: data, encoding: .utf8) else { return false }
         return PendingCredentialDeletions(defaults: defaults, keychain: keychain).save(text, for: key)
+    }
+
+    private static func kind(_ type: String) -> SimklKind? {
+        switch type {
+        case "movie": .movie
+        case "series": .show
+        default: nil
+        }
     }
 
     private static func decoder() -> JSONDecoder {

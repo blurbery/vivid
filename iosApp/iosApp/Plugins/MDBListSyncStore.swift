@@ -402,10 +402,15 @@ final class MDBListSyncStore {
         func validateContext() async throws {
             try await validate(scope: scope, revision: generation, auth: auth)
         }
+        // Titles already identified in this pass. Emby's and Jellyfin's listings
+        // identify theirs; one listed without an ID Vivid can use isn't here,
+        // so it's asked for by itself, as every title is on Silo.
+        var detailCache: [String: MDBListWatchlistItem] = [:]
+        let listingsIdentify = MediaServerProvider.forServerID(auth.account.serverId) != .silo
         /// Every page, or for a title search with a limit, only until it has
         /// more results than that. A watchlist is never read with one.
-        func catalog(path: String, query: [String: String] = [:], limit: Int? = nil) async throws -> [BrowseItem] {
-            var items: [BrowseItem] = []
+        func catalog(path: String, query: [String: String] = [:], limit: Int? = nil) async throws -> [SyncCatalogPage.Row] {
+            var items: [SyncCatalogPage.Row] = []
             var seen = Set<String>()
             var offset = 0
             var snapshot: String?
@@ -414,12 +419,16 @@ final class MDBListSyncStore {
                 var q = query.merging(["offset": String(offset), "limit": "100"]) { _, new in new }
                 if let snapshot { q["snapshot"] = snapshot }
                 let raw = try await HTTPClient.shared.requestData(method: "GET", path: path, query: q, requestIdentity: identity)
-                let response = try Self.decoder().decode(CatalogResponse.self, from: raw.data)
+                let response = try Self.decoder().decode(SyncCatalogPage.self, from: raw.data)
                 try await validateContext()
                 if snapshot == nil { snapshot = response.snapshot }
                 for item in response.items {
                     guard seen.insert(item.contentId).inserted else { throw MDBListFailure.incomplete }
                     items.append(item)
+                    if listingsIdentify {
+                        detailCache[item.contentId] = Self.watchlistItem(
+                            type: item.type, title: item.title, tmdb: item.tmdbId, imdb: item.imdbId)
+                    }
                 }
                 if let limit, items.count > limit { return items }
                 offset += response.items.count
@@ -429,7 +438,6 @@ final class MDBListSyncStore {
             }
             throw MDBListFailure.incomplete
         }
-        var detailCache: [String: MDBListWatchlistItem] = [:]
         var missingDetails = Set<String>()
         func detail(_ contentID: String) async throws -> MDBListWatchlistItem? {
             try await validateContext()
@@ -440,8 +448,7 @@ final class MDBListSyncStore {
                     requestIdentity: identity)
                 let item = try Self.decoder().decode(ItemDetail.self, from: raw.data)
                 try await validateContext()
-                let resolved = MDBListWatchlistItem(type: item.type == "series" ? "show" : item.type,
-                    title: item.title, tmdb: item.tmdbId, imdb: item.imdbId)
+                let resolved = Self.watchlistItem(type: item.type, title: item.title, tmdb: item.tmdbId, imdb: item.imdbId)
                 detailCache[contentID] = resolved
                 return resolved
             } catch HTTPError.http(statusCode: 404, body: _) {
@@ -640,6 +647,11 @@ final class MDBListSyncStore {
         [("tmdb", item.tmdbId), ("imdb", item.imdbId), ("tvdb", item.tvdbId)].compactMap {
             MDBListItemID(type: item.type, provider: $0.0, value: $0.1)
         }
+    }
+
+    /// Nil for anything but a movie or series with an ID MDBList takes.
+    private static func watchlistItem(type: String, title: String, tmdb: String?, imdb: String?) -> MDBListWatchlistItem? {
+        MDBListWatchlistItem(type: type == "series" ? "show" : type, title: title, tmdb: tmdb, imdb: imdb)
     }
 
     private static func decoder() -> JSONDecoder {

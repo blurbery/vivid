@@ -24,6 +24,8 @@ request = (root/'iosApp/iosApp/Networking/HTTPClient+RequestBuilding.swift').rea
 start = request.index('extension URLComponents {')
 end = request.index('\n}\n', start) + 3
 (temporary/'Client.swift').write_text((root/'iosApp/iosApp/Plugins/SimklClient.swift').read_text() + request[start:end])
+page = (root/'iosApp/iosApp/Plugins/SyncCatalogPage.swift').read_text()
+(temporary/'Page.swift').write_text(page.removeprefix('#if os(iOS) || os(tvOS)\n').removesuffix('#endif\n'))
 trackers = (root/'iosApp/iosApp/Plugins/SiloServerTrackers.swift').read_text()
 start = trackers.index('@MainActor\nfinal class TrackerSyncWakeup {')
 end = trackers.index('\n}\n', start) + 3
@@ -46,7 +48,7 @@ struct HTTPRequestIdentity { let serverId: String; let serverURL: String; let pr
 enum HTTPError: Error { case http(statusCode: Int, body: String) }
 enum ServerTracker { case mdblist, simkl, trakt }
 enum ServerTrackerFailure: Error { case unavailable, refused, settingsNotApplied }
-enum MediaServerProvider { case silo, emby, jellyfin; static func forServerID(_ id: String?) -> Self { .silo } }
+enum MediaServerProvider { case silo, emby, jellyfin; nonisolated(unsafe) static var current = Self.silo; static func forServerID(_ id: String?) -> Self { current } }
 /// The profile's Silo server and its own tracker sync, as each check sets it.
 @MainActor final class SiloServerTrackers {
     static let shared = SiloServerTrackers()
@@ -142,8 +144,7 @@ struct ItemDetail: Codable {
     var episodeNumber: Int?
     var userData: UserData?
 }
-struct BrowseItem: Codable { var contentId: String }
-struct CatalogResponse: Codable { var items: [BrowseItem]; var hasMore: Bool?; var total: Int?; var snapshot: String? }
+struct Listing: Codable { var items: [ItemDetail]; var hasMore: Bool?; var total: Int?; var snapshot: String? }
 @MainActor final class ResponseCache { static let shared = ResponseCache(); func remove(_ key: String) {}; func invalidateAllItemMetadata() {} }
 enum CacheKey { static let watchlist = "watchlist" }
 
@@ -166,6 +167,18 @@ enum CacheKey { static let watchlist = "watchlist" }
     var writes: [String] = []
     /// How many pages of the watchlist and of each title search were read.
     var pagesRead: [String: Int] = [:]
+    /// Titles asked for by themselves, in order.
+    var itemsRead: [String] = []
+    /// Titles an Emby or Jellyfin listing leaves the IDs out of.
+    var listedWithoutIDs: Set<String> = []
+
+    /// A listing's row. Only Emby's and Jellyfin's say what a title's own answer does.
+    private func row(_ id: String) -> ItemDetail {
+        guard var item = items[id] else { return ItemDetail(contentId: id, type: "movie", title: "") }
+        if MediaServerProvider.current == .silo { return ItemDetail(contentId: id, type: item.type, title: item.title) }
+        if listedWithoutIDs.contains(id) { (item.tmdbId, item.imdbId, item.tvdbId) = (nil, nil, nil) }
+        return item
+    }
 
     func requestData(method: String, path: String, query: [String: String] = [:],
                      requestIdentity: HTTPRequestIdentity) async throws -> Response {
@@ -175,8 +188,8 @@ enum CacheKey { static let watchlist = "watchlist" }
             pagesRead[query["q"] ?? path, default: 0] += 1
             let offset = Int(query["offset"] ?? "") ?? 0
             let part = ids.dropFirst(offset).prefix(Int(query["limit"] ?? "") ?? ids.count)
-            return Response(data: try encoder.encode(CatalogResponse(items: part.map { BrowseItem(contentId: $0) },
-                                                                     hasMore: offset + part.count < ids.count, total: ids.count, snapshot: "snapshot")))
+            return Response(data: try encoder.encode(Listing(items: part.map(row),
+                                                             hasMore: offset + part.count < ids.count, total: ids.count, snapshot: "snapshot")))
         }
         if method == "GET" && path == "/api/v1/watchlist" { return try page(watchlist.filter { !hidden.contains($0) }) }
         if method == "GET" && path == "/api/v1/catalog" {
@@ -195,7 +208,9 @@ enum CacheKey { static let watchlist = "watchlist" }
             throw HTTPError.http(statusCode: 404, body: "")
         }
         if method == "GET", path.hasPrefix("/api/v1/catalog/items/") {
-            guard let item = items[String(path.dropFirst("/api/v1/catalog/items/".count))] else {
+            let id = String(path.dropFirst("/api/v1/catalog/items/".count))
+            itemsRead.append(id)
+            guard let item = items[id] else {
                 throw HTTPError.http(statusCode: 404, body: "")
             }
             return Response(data: try encoder.encode(item))
@@ -934,6 +949,63 @@ final class FakeSimklProtocol: URLProtocol, @unchecked Sendable {
     }
 }
 
+/// Emby's and Jellyfin's listings already say which title each row is, so the
+/// titles aren't asked for again. The same ones are matched as on Silo, where
+/// each is asked for, and look-alikes are still left alone.
+@MainActor struct ListedTitlesCheck {
+    let checkpointKey: String
+    let open: () -> any TrackerStore
+    /// As in `SearchLimitCheck`.
+    let list: (_ series: ClosedRange<Int>) -> Void
+    /// How many watchlist changes the tracker has received.
+    let received: () -> Int
+    let clearCache: () -> Void
+
+    func run() async {
+        let server = HTTPClient.shared
+        let series = 11...160
+        defer { MediaServerProvider.current = .silo; server.listedWithoutIDs = [] }
+        for provider in [MediaServerProvider.silo, .emby, .jellyfin] {
+            print("\nA watchlist of 150 and three searches on \(provider)")
+            MediaServerProvider.current = provider
+            server.items = [:]
+            func film(_ id: String, _ number: Int, tmdb: Int) {
+                server.items[id] = ItemDetail(contentId: id, type: "movie", title: "Title \(number)", tmdbId: String(tmdb),
+                                              userData: UserData(played: false))
+            }
+            // Title 5 is only another film of that name, Title 7 is there twice.
+            film("f5", 5, tmdb: 9005)
+            for index in 1...50 { film(String(format: "f6-%04d", index), 6, tmdb: index == 50 ? 1006 : 9100 + index) }
+            film("f7-a", 7, tmdb: 1007)
+            film("f7-b", 7, tmdb: 1007)
+            for number in series {
+                server.items["s-\(number)"] = ItemDetail(contentId: "s-\(number)", type: "series", title: "Title \(number)",
+                                                         tmdbId: String(1000 + number), userData: UserData(played: false))
+            }
+            server.watchlist = series.map { "s-\($0)" }
+            server.listedWithoutIDs = ["s-12", "f6-0050"]
+            server.writes = []
+            server.itemsRead = []
+            UserDefaults.standard.removeObject(forKey: checkpointKey)
+            clearCache()
+            list(series)
+            let before = received()
+            await open().sync(force: true)
+            check(server.writes == ["PUT f6-0050"], "only the right Title 6 joins the watchlist (\(server.writes))")
+            check(received() == before, "and nothing changes on the tracker (\(received() - before))")
+            let saved = UserDefaults.standard.data(forKey: checkpointKey)
+                .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+            check((saved["watchlist"] as? [String: Any])?.count == 151, "all 151 are matched")
+            if provider == .silo {
+                check(server.itemsRead.count == 203, "each title is asked for (\(server.itemsRead.count))")
+            } else {
+                check(server.itemsRead.sorted() == ["f6-0050", "s-12"], "only the two listed without an ID are asked for (\(server.itemsRead.count))")
+            }
+        }
+        UserDefaults.standard.removeObject(forKey: checkpointKey)
+    }
+}
+
 /// The viewer switches profile while the last answer a sync needs is still on
 /// its way. That answer is about the first profile, so it changes nothing for
 /// the second one, and both keep every watch that waits.
@@ -1253,7 +1325,7 @@ extension SimklSyncStore: TrackerStore {}
 
         profiles.connect(scope)
         profiles.clearCache()
-        await SearchLimitCheck(checkpointKey: checkpointKey, open: { SimklSyncStore(client: client) }, list: { series in
+        let list: (ClosedRange<Int>) -> Void = { series in
             fake.lock.withLock {
                 fake.library = [:]
                 for number in series {
@@ -1262,7 +1334,11 @@ extension SimklSyncStore: TrackerStore {}
                 }
                 for number in [5, 6, 7] + Array(series) { fake.put(1000 + number, "plantowatch") }
             }
-        }).run()
+        }
+        await SearchLimitCheck(checkpointKey: checkpointKey, open: { SimklSyncStore(client: client) }, list: list).run()
+        await ListedTitlesCheck(checkpointKey: checkpointKey, open: { SimklSyncStore(client: client) }, list: list,
+                                received: { fake.lock.withLock { fake.planAdds.count + fake.removals.count } },
+                                clearCache: { removeCacheFiles() }).run()
 
         let problems = fake.lock.withLock { fake.problems }
         check(problems.isEmpty, "nothing Simkl asks apps not to do: \(problems.joined(separator: "; "))")
@@ -1964,7 +2040,7 @@ extension SimklSyncStore: TrackerStore {}
 }
 SWIFT
 swiftc -module-cache-path "$test_dir/module-cache" -parse-as-library \
-  "$test_dir/Client.swift" "$test_dir/Store.swift" "$test_dir/Pending.swift" "$test_dir/Wakeup.swift" "$test_dir/Simulation.swift" -o "$test_dir/vivid-simkl-simulation"
+  "$test_dir/Client.swift" "$test_dir/Store.swift" "$test_dir/Page.swift" "$test_dir/Pending.swift" "$test_dir/Wakeup.swift" "$test_dir/Simulation.swift" -o "$test_dir/vivid-simkl-simulation"
 # Each process has its own settings domain, named after it.
 cp "$test_dir/vivid-simkl-simulation" "$test_dir/vivid-simkl-ended"
 "$test_dir/vivid-simkl-ended" ended > "$test_dir/ended.log" 2>&1 &
