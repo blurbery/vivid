@@ -162,8 +162,10 @@ final class CalendarStore {
     /// True for the moment between a filter change and its reload.
     private(set) var isWaitingForFilterReload = false
     @ObservationIgnored private var filterWait = 0
-    /// A Trending load is for one server, profile and filter.
-    private var trendingLoadKey: String { context + "|" + trendingFilter.key }
+    /// A Trending load is for one server, profile, filter and day.
+    private var trendingLoadKey: String {
+        context + "|" + trendingFilter.key + "|" + Self.dayString(Date(), calendar: .current)
+    }
     /// False after a server or profile switch until the next load, while
     /// `upcoming` still holds the previous profile's episodes. An empty list
     /// only counts once a load for this context has finished, since the
@@ -1032,9 +1034,11 @@ final class CalendarStore {
         trendingLoad = nil
         // A file saved before the Popular rails has none yet, so it loads
         // now rather than in 6 hours, and lists read for other filter
-        // choices load now too.
+        // choices or on an earlier day, whose dates have moved on, load now
+        // too.
         if !force, saved.popularSeries != nil, saved.popularMovies != nil, !trendingNeedsFilterReload,
-           let trendingLoadedAt, Date().timeIntervalSince(trendingLoadedAt) < 6 * 60 * 60 { return }
+           let trendingLoadedAt, Calendar.current.isDateInToday(trendingLoadedAt),
+           Date().timeIntervalSince(trendingLoadedAt) < 6 * 60 * 60 { return }
         guard TVTMDbStore.shared.isConfigured else { return }
         let task = Task { await fetchTrending(context: context, filter: filter, key: key) }
         trendingLoad = (key, task)
@@ -1108,8 +1112,6 @@ final class CalendarStore {
         // included. An incomplete list still shows what it has.
         trendingSeriesFailed = seriesResult?.isComplete != true
         trendingMoviesFailed = moviesResult?.isComplete != true
-        // The day can have changed during the reads.
-        dropPastDays()
         popularSeriesFailed = popularSeriesResult?.isComplete != true
         popularMoviesFailed = popularMoviesResult?.isComplete != true
         // A refresh that failed in part forgets the last good load, so the

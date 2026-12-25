@@ -26,8 +26,9 @@ struct TVMediaCard: View {
     /// card outside a grid or row that already reports for its cards.
     let reportsAdaptiveFocus: Bool
     let contentId: String?
-    /// Called once the server has saved a change made in the hold menu.
-    let onUserStateChanged: ((MediaItemUserState) -> Void)?
+    /// Called once the server has saved a change made in the hold menu, with
+    /// only the flag that was saved: the other's save can still be on its way.
+    let onUserStateChanged: ((TVTitleStateChange) -> Void)?
 
     @State private var favoriteOverride: Bool?
     @State private var watchlistOverride: Bool?
@@ -54,7 +55,7 @@ struct TVMediaCard: View {
         focusContentId: String? = nil,
         reportsAdaptiveFocus: Bool = false,
         contentId: String? = nil,
-        onUserStateChanged: ((MediaItemUserState) -> Void)? = nil
+        onUserStateChanged: ((TVTitleStateChange) -> Void)? = nil
     ) {
         self.title = title
         self.posterUrl = posterUrl
@@ -197,7 +198,7 @@ struct TVMediaCard: View {
                 contentId: contentId, isFavorite: !previous, inWatchlist: onWatchlist
             )
             if saved {
-                onUserStateChanged?(MediaItemUserState(played: isPlayed, isFavorite: !previous, inWatchlist: onWatchlist))
+                onUserStateChanged?(TVTitleStateChange(contentId: contentId, isFavorite: !previous))
             } else {
                 favoriteOverride = previous
             }
@@ -214,7 +215,7 @@ struct TVMediaCard: View {
                 contentId: contentId, isFavorite: favorite, inWatchlist: !previous
             )
             if saved {
-                onUserStateChanged?(MediaItemUserState(played: isPlayed, isFavorite: favorite, inWatchlist: !previous))
+                onUserStateChanged?(TVTitleStateChange(contentId: contentId, inWatchlist: !previous))
             } else {
                 watchlistOverride = previous
             }

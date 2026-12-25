@@ -114,11 +114,7 @@ extension TVMainTabView {
                     fixedColumnCount: VividTheme.Skyline.posterGridColumns,
                     // Kept in the list too, or the next change to the title
                     // would put the card back to what the list last held.
-                    onUserStateChanged: { contentId, state in
-                        model.apply(TVTitleStateChange(
-                            contentId: contentId, isFavorite: state.isFavorite, inWatchlist: state.inWatchlist
-                        ))
-                    }
+                    onUserStateChanged: { model.apply($0) }
                 )
                 .padding(.horizontal, 80)
             }

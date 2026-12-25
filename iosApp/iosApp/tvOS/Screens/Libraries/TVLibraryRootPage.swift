@@ -506,9 +506,9 @@ extension TVMainTabView {
 
         /// A poster's hold menu took the title off this list. The grid gives
         /// focus to the title that takes its place.
-        private func removeIfNoLongerSaved(_ contentId: String, _ state: MediaItemUserState) {
-            guard tab.isCatalogueList, !(tab == .watchlist ? state.inWatchlist : state.isFavorite),
-                  let index = items.firstIndex(where: { $0.contentId == contentId }) else { return }
+        private func removeIfNoLongerSaved(_ change: TVTitleStateChange) {
+            guard tab.isCatalogueList, (tab == .watchlist ? change.inWatchlist : change.isFavorite) == false,
+                  let index = items.firstIndex(where: { $0.contentId == change.contentId }) else { return }
             // An answer already on its way could bring the title back.
             generation += 1
             isLoading = false

@@ -66,7 +66,7 @@ struct TVCatalogGrid: View {
     /// Focus is on one of the page's other controls, not in the grid.
     let isFocusElsewhere: Bool
     /// A card's hold menu saved a favourite or watchlist change.
-    let onUserStateChanged: ((String, MediaItemUserState) -> Void)?
+    let onUserStateChanged: ((TVTitleStateChange) -> Void)?
 
     @State private var measuredWidth: CGFloat?
     @State private var visibleRows: Set<Int> = []
@@ -77,9 +77,9 @@ struct TVCatalogGrid: View {
     @State private var openedId: String?
     /// That card, from coming back until focus lands in the grid again.
     @State private var returningId: String?
-    /// A saved hold menu change, kept until the closing menu has given focus
+    /// Saved hold menu changes, kept until the closing menu has given focus
     /// back, so a page that drops the title never drops it under the menu.
-    @State private var savedChange: (contentId: String, state: MediaItemUserState)?
+    @State private var savedChanges: [TVTitleStateChange] = []
     @FocusState private var focusedId: String?
     @Namespace private var scope
     @Environment(\.displayScale) private var displayScale
@@ -101,7 +101,7 @@ struct TVCatalogGrid: View {
         cardWidth: CGFloat = VividTheme.posterCardWidth,
         prefersDefaultFocusOnFirstItem: Bool = false,
         isFocusElsewhere: Bool = false,
-        onUserStateChanged: ((String, MediaItemUserState) -> Void)? = nil
+        onUserStateChanged: ((TVTitleStateChange) -> Void)? = nil
     ) {
         self.items = items
         self.isLoading = isLoading
@@ -214,8 +214,8 @@ struct TVCatalogGrid: View {
             itemIndex.rebuild(items)
             if let neighbour { focusedId = neighbour }
         }
-        .onChange(of: canReportSavedChange) { _, isReady in
-            if isReady { reportSavedChange() }
+        .onChange(of: canReportSavedChanges) { _, isReady in
+            if isReady { reportSavedChanges() }
         }
         .onChange(of: focusedId) {
             if focusedId != nil { returningId = nil }
@@ -240,7 +240,7 @@ struct TVCatalogGrid: View {
             isOnScreen = false
             artwork.clear()
             visibleRows = []
-            reportSavedChange()
+            reportSavedChanges()
         }
     }
 
@@ -259,21 +259,21 @@ struct TVCatalogGrid: View {
     }
 
     /// Nil when the page doesn't ask, so its cards don't report either.
-    private var keepSavedChange: ((String, MediaItemUserState) -> Void)? {
+    private var keepSavedChange: ((TVTitleStateChange) -> Void)? {
         guard onUserStateChanged != nil else { return nil }
-        return { contentId, state in savedChange = (contentId, state) }
+        return { savedChanges.append($0) }
     }
 
     /// The closing hold menu has given focus back.
-    private var canReportSavedChange: Bool {
-        guard savedChange != nil else { return false }
+    private var canReportSavedChanges: Bool {
+        guard !savedChanges.isEmpty else { return false }
         return focusedId != nil || isFocusElsewhere
     }
 
-    private func reportSavedChange() {
-        guard let savedChange else { return }
-        self.savedChange = nil
-        onUserStateChanged?(savedChange.contentId, savedChange.state)
+    private func reportSavedChanges() {
+        let changes = savedChanges
+        savedChanges = []
+        for change in changes { onUserStateChanged?(change) }
     }
 
     private func play(_ item: BrowseItem) {
@@ -361,7 +361,7 @@ private struct PosterRow: View, Equatable {
     let focus: FocusState<String?>.Binding
     let onSelect: (BrowseItem) -> Void
     let onPlay: (BrowseItem) -> Void
-    let onUserStateChanged: ((String, MediaItemUserState) -> Void)?
+    let onUserStateChanged: ((TVTitleStateChange) -> Void)?
     let onCardAppear: (Int) -> Void
 
     nonisolated static func == (lhs: PosterRow, rhs: PosterRow) -> Bool {
@@ -374,11 +374,6 @@ private struct PosterRow: View, Equatable {
             && lhs.cardWidth == rhs.cardWidth
             && lhs.prefersDefaultFocus == rhs.prefersDefaultFocus
             && lhs.scope == rhs.scope
-    }
-
-    private func stateReport(for contentId: String) -> ((MediaItemUserState) -> Void)? {
-        guard let onUserStateChanged else { return nil }
-        return { state in onUserStateChanged(contentId, state) }
     }
 
     static func title(for item: BrowseItem, showsMetadata: Bool) -> String {
@@ -411,7 +406,7 @@ private struct PosterRow: View, Equatable {
                     focusBinding: focus,
                     focusContentId: item.contentId,
                     contentId: item.contentId,
-                    onUserStateChanged: stateReport(for: item.contentId)
+                    onUserStateChanged: onUserStateChanged
                 )
                 .frame(maxWidth: .infinity)
                 .onAppear { onCardAppear(start + offset) }

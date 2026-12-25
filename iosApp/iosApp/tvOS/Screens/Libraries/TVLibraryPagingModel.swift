@@ -29,6 +29,9 @@ final class TVLibraryGridViewModel {
     @ObservationIgnored private var nextOffset = 0
     @ObservationIgnored private var snapshot: String?
     @ObservationIgnored private var hasLoadedLaterPage = false
+    /// Changes made while the first page is read again, whose answer can be
+    /// from before they were saved.
+    @ObservationIgnored private var changesDuringRefresh: [TVTitleStateChange] = []
     /// Bumped by every reload; older responses change nothing.
     @ObservationIgnored private var generation = 0
 
@@ -87,6 +90,7 @@ final class TVLibraryGridViewModel {
     /// Marks one title's card with a change made elsewhere, in place, so the
     /// grid keeps its order, its length and the viewer's focus.
     func apply(_ change: TVTitleStateChange) {
+        if isRefreshing { changesDuringRefresh.append(change) }
         guard let index = items.firstIndex(where: { $0.contentId == change.contentId }),
               let state = items[index].userState else { return }
         let changed = MediaItemUserState(
@@ -181,7 +185,10 @@ final class TVLibraryGridViewModel {
 
     private func fetch(reset: Bool) async {
         let requestGeneration = generation
-        if reset { hasRequestedFirstPage = true }
+        if reset {
+            hasRequestedFirstPage = true
+            changesDuringRefresh = []
+        }
         if reset && !items.isEmpty {
             isRefreshing = true
         } else {
@@ -191,6 +198,7 @@ final class TVLibraryGridViewModel {
             if requestGeneration == generation {
                 isLoading = false
                 isRefreshing = false
+                changesDuringRefresh = []
             }
         }
 
@@ -211,6 +219,9 @@ final class TVLibraryGridViewModel {
             loadMoreFailed = false
             if reset {
                 items = response.items
+                let changes = changesDuringRefresh
+                changesDuringRefresh = []
+                for change in changes { apply(change) }
                 ResponseCache.shared.set(response, for: cacheKey)
                 nextOffset = response.items.count
                 snapshot = response.snapshot

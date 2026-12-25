@@ -10,16 +10,17 @@ extension ItemDetailViewModel {
         let contentId = detail.contentId
         localChangeTurn += 1
         isFavorite.toggle()
+        let saved = isFavorite
         storeUserState(for: contentId)
         do {
-            if isFavorite {
+            if saved {
                 try await VividAPI.shared.putVoid("/api/v1/favorites/\(contentId)")
             } else {
                 try await VividAPI.shared.delete("/api/v1/favorites/\(contentId)")
             }
             dropStaleCacheEntries(contentId: contentId)
             #if os(tvOS)
-            ItemDetailCache.shared.titleChanges.send(.init(contentId: contentId, isFavorite: isFavorite))
+            ItemDetailCache.shared.titleChanges.send(.init(contentId: contentId, isFavorite: saved))
             #endif
         } catch {
             isFavorite.toggle()
@@ -32,16 +33,17 @@ extension ItemDetailViewModel {
         let contentId = detail.contentId
         localChangeTurn += 1
         inWatchlist.toggle()
+        let saved = inWatchlist
         storeUserState(for: contentId)
         do {
-            if inWatchlist {
+            if saved {
                 try await VividAPI.shared.putVoid("/api/v1/watchlist/\(contentId)")
             } else {
                 try await VividAPI.shared.delete("/api/v1/watchlist/\(contentId)")
             }
             dropStaleCacheEntries(contentId: contentId)
             #if os(tvOS)
-            ItemDetailCache.shared.titleChanges.send(.init(contentId: contentId, inWatchlist: inWatchlist))
+            ItemDetailCache.shared.titleChanges.send(.init(contentId: contentId, inWatchlist: saved))
             #endif
         } catch {
             inWatchlist.toggle()

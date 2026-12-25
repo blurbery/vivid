@@ -836,7 +836,7 @@ Removing a title from the list with its poster's hold menu takes it off straight
 If a later page fails, Try Again keeps the titles already shown and retries that page.
 Applying a filter still loads all matching titles.
 A refresh that fails keeps the titles on screen, with or without a filter.
-With a filter on, a refresh the server refuses because the list isn't there or isn't allowed clears them and shows the error.
+With a filter on, a refresh the server refuses because the list isn't there or isn't allowed clears them and shows the error; on Apple TV it does that without a filter too.
 Emby refusing an account outside its allowed hours clears a filtered list too, and shows the message about when the account can be used.
 Changing the filter, server or profile never keeps the earlier titles.
 

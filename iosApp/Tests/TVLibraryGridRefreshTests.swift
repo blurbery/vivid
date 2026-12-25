@@ -45,6 +45,26 @@ final class TVLibraryGridRefreshTests: XCTestCase {
         XCTAssertTrue(first.hasRequestedFirstPage)
     }
 
+    /// The answer can be from before a change saved while it was on its way.
+    func testAChangeSavedDuringTheRefreshOutlivesItsAnswer() async throws {
+        let id = library(990_111)
+        let json = #"{"items":[{"content_id":"a","type":"movie","title":"a","user_state":{"played":false,"is_favorite":false,"in_watchlist":false}}],"has_more":false}"#
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let response = try decoder.decode(CatalogResponse.self, from: Data(json.utf8))
+        await seedCache(libraryId: id, response)
+        var opened: TVLibraryGridViewModel?
+        let model = TVLibraryGridViewModel(libraryId: id, libraryType: "movies") { _ in
+            opened?.apply(TVTitleStateChange(contentId: "a", isFavorite: true))
+            opened?.apply(TVTitleStateChange(contentId: "a", inWatchlist: true))
+            return response
+        }
+        opened = model
+        await model.refreshFirstPage()
+        XCTAssertEqual(model.items.first?.userState, MediaItemUserState(isFavorite: true, inWatchlist: true))
+        opened = nil
+    }
+
     func testReopenedGridShowsNewTitlesAndPagesFromTheFreshSnapshot() async throws {
         let id = library(990_101)
         await seedCache(libraryId: id, try page(["a", "b"], snapshot: "old", hasMore: true))
