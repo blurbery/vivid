@@ -385,6 +385,7 @@ The combined row is titled Continue Watching and replaces the separate Next Up r
 This Vivid setting is saved per server/profile, participates in the existing private iCloud preference sync, defaults to off and is available for Emby on iPhone, iPad and Apple TV, except where it's locked on because the older Emby Home already merges the rows.
 Jellyfin has a separate provider-scoped preference for the same combined-row behaviour.
 The combined row retains the Continue Watching row’s identity and position when that row exists.
+Hiding it on Home leaves out both requests, unless it's chosen for Spotlight, which loads both.
 If the optional Next Up request fails, loaded Home rows remain available; cancellation and account changes still stop the request.
 Turning it off restores Emby’s usual rows.
 It does not change server watch history or resume positions.
