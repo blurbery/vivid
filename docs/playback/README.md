@@ -519,6 +519,7 @@ The closed Settings Quality row shows only the selection.
 These are ceilings, not promised output bitrates or forced encoding targets; the provider may choose a lower bitrate or resolution.
 On Apple TV HD, Emby and Jellyfin also apply the device's decode limits to every choice, including Auto and Original, so 4K, HEVC and other video outside them is transcoded rather than played as the original file (see the [Emby](../cores/emby.md#playback-and-settings) and [Jellyfin](../cores/jellyfin.md#playback-and-limits) guides).
 On Apple TV 4K, iPhone and iPad without AV1 hardware, Silo, Emby and Jellyfin apply the AV1 software limit (1080p, 30 fps, 3 Mbps) to every choice in the same way, so AV1 outside it is transcoded even on Original (see the [Silo](../cores/silo.md), [Emby](../cores/emby.md#playback-and-settings) and [Jellyfin](../cores/jellyfin.md#playback-and-limits) guides).
+Emby and Jellyfin do the same with XviD and DivX video over 1080p, 30 fps, 8-bit or 20 Mbps on every device.
 This is pause-and-reload recovery, not seamless adaptive streaming.
 
 The three capped modes are opt-in and local to the device/profile.
