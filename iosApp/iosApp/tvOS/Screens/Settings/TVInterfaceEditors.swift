@@ -496,17 +496,10 @@ extension TVSettingsView {
                                : Text("Toggle spotlight source"))
         }
 
-        /// The rows that can feed the spotlight: those with items, and those
-        /// hidden on Home.
-        private func spotlightCandidates(_ rows: [ResolvedSection]) -> [ResolvedSection] {
-            let home = HomeSectionPreferences.shared
-            return rows.filter { !$0.items.isEmpty || !home.isVisible($0.id) }
-        }
-
         private func load() async {
             spotlight.refresh()
             if let cached = ResponseCache.shared.get(CacheKey.homeSections, as: SectionsResponse.self) {
-                sections = spotlightCandidates(cached.sections)
+                sections = spotlight.candidates(from: cached.sections)
                 spotlight.initializeIfNeeded(from: sections)
             }
             isLoading = sections.isEmpty
@@ -515,7 +508,7 @@ extension TVSettingsView {
             do {
                 let response = try await StartupContentPrefetcher.fetchHomeSections()
                 guard !Task.isCancelled else { return }
-                sections = spotlightCandidates(response.sections)
+                sections = spotlight.candidates(from: response.sections)
                 spotlight.initializeIfNeeded(from: sections)
             } catch {
                 if !Task.isCancelled { failed = true }

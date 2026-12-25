@@ -178,6 +178,17 @@ final class SpotlightRowChoiceTests: XCTestCase {
 
     // MARK: Emby's hidden rows
 
+    func testSettingsOffersAHiddenRowEmbyDidNotLoad() throws {
+        let home = try makeHome(hidden: ["hidden"], combined: false)
+        let spotlight = TVHomeSpotlightPreferences(defaults: try makeDefaults(), home: { home }, provider: { .emby },
+                                                   storageKey: { "spotlight" })
+        let rows = [try row("a"), try row("hidden", items: 0), try row("empty", items: 0)]
+        XCTAssertEqual(spotlight.candidates(from: rows).map(\.id), ["a", "hidden"])
+        // It can be picked, but never becomes an automatic choice.
+        spotlight.initializeIfNeeded(from: spotlight.candidates(from: rows))
+        XCTAssertEqual(spotlight.selectedRowIDs, ["a"])
+    }
+
     func testAMissingChoiceLoadsHiddenRowsOnlyWhenTheOthersCannotFillIn() async throws {
         let ids = ["a", "b", "c", "hidden"]
         // Three visible rows have titles, on every refresh.

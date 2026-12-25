@@ -76,6 +76,13 @@ final class TVHomeSpotlightPreferences {
         return sources.filter { $0.sectionType == Self.rebuiltRowType || !rebuilt.contains($0.id) }
     }
 
+    /// The rows Settings offers for the spotlight: those with items, and
+    /// those hidden on Home, which Emby lists without loading their items.
+    func candidates(from sections: [ResolvedSection]) -> [ResolvedSection] {
+        let home = self.home()
+        return sections.filter { !$0.items.isEmpty || !home.isVisible($0.id) }
+    }
+
     /// Home's combined rows. When Vivid merges the rows, the combined
     /// Continue Watching row takes turns between resume and next-up items,
     /// so a full resume row can't crowd every next episode out of the ten
