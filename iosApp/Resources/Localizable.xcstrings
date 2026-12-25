@@ -15604,43 +15604,43 @@
         }
       }
     },
-    "App privacy information · Updated 24 December 2026" : {
+    "App privacy information · Updated 25 December 2026" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Datenschutzinformationen der App · Aktualisiert am 24. Dezember 2026"
+            "value" : "Datenschutzinformationen der App · Aktualisiert am 25. Dezember 2026"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Información de privacidad de la app · Actualizada el 24 de diciembre de 2026"
+            "value" : "Información de privacidad de la app · Actualizada el 25 de diciembre de 2026"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Confidentialité de l’app · Mise à jour le 24 décembre 2026"
+            "value" : "Confidentialité de l’app · Mise à jour le 25 décembre 2026"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Appのプライバシー情報 · 2026年12月24日更新"
+            "value" : "Appのプライバシー情報 · 2026年12月25日更新"
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Privacy-informatie van de app · Bijgewerkt op 24 december 2026"
+            "value" : "Privacy-informatie van de app · Bijgewerkt op 25 december 2026"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "App 隐私信息 · 更新于 2026 年 12 月 24 日"
+            "value" : "App 隐私信息 · 更新于 2026 年 12 月 25 日"
           }
         }
       }
