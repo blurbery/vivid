@@ -213,7 +213,7 @@ struct MobileSeriesPage: View {
                     resumeProgress: MobileDetailControls.resumeProgress(for: nextUpEpisode, position: session.resumePosition(nextUpEpisode)),
                     startOver: startOverAction,
                     shuffle: shuffleSeries,
-                    queueEntry: session.queueAction(for: nextUpEpisode, in: detail)
+                    queueEntry: session.queueAction(for: nextUpEpisode, in: detail, covered: titleHiddenIfNeeded)
                 )
                 .disabled(!session.canPlayEpisode(nextUpEpisode))
             } selectors: {
@@ -274,7 +274,7 @@ struct MobileSeriesPage: View {
         MobilePageMoreButton(startOver: startOverAction)
         MobileMoreMenu {
             MobileStartOverMenuButton(action: startOverAction)
-            if let makeEntry = session.queueAction(for: nextUpEpisode, in: detail) {
+            if let makeEntry = session.queueAction(for: nextUpEpisode, in: detail, covered: titleHiddenIfNeeded) {
                 MobileQueueActions(makeEntry: makeEntry)
             }
             MobileShuffleMenuButton(action: shuffleSeries)

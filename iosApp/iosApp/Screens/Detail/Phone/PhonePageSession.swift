@@ -564,9 +564,11 @@ final class MobileDetailSession {
     }
 
     /// The More and Play menus queue exactly the episode named by Play.
-    func queueAction(for episode: EpisodeListItem?, in detail: ItemDetail) -> (() -> PlaybackQueueEntry)? {
+    /// `covered` hides its title there as its card does.
+    func queueAction(for episode: EpisodeListItem?, in detail: ItemDetail,
+                     covered: @escaping @MainActor (EpisodeListItem) -> EpisodeListItem = { $0 }) -> (() -> PlaybackQueueEntry)? {
         guard let episode, EpisodeShuffleQueue.canQueue(episode) else { return nil }
-        return { self.queueEntry(for: episode, in: detail) }
+        return { self.queueEntry(for: covered(episode), in: detail) }
     }
 
     /// A card inherits selectors only if they belong to this exact episode.
