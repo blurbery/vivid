@@ -8,10 +8,11 @@ import Foundation
 /// A title with one cut has no `editions` here and nothing below changes it:
 /// every file stays on offer and the position belongs to all of them.
 struct EditionState: Equatable, Sendable {
-    /// A position reported for a cut. The server keeps one position for the
-    /// whole title and may not take a report (Silo passes over one near the
-    /// start), so this only says whose the server's position is when that's
-    /// the position it has.
+    /// A position reported for a cut. The server gives one position for the
+    /// whole title (from Jellyfin 12, its adapter picks the version's) and
+    /// may not take a report (Silo passes over one near the start), so this
+    /// only says whose the server's position is when that's the position it
+    /// has.
     struct Place: Codable, Equatable, Sendable {
         var edition: String
         var position: Double

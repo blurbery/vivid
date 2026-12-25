@@ -347,6 +347,12 @@ A series' season list leaves out cast, chapters and file details, and a season's
 Apple TV reads favourites from episode lists when available and rechecks the shown episodes on return.
 A title's page asks Jellyfin for its item once: the favourite flag and the version, audio and subtitle choices come from the same reply.
 A film or episode already cached on Apple TV takes two requests, because its page also asks for the playback details beside the item.
+From Jellyfin 12, each version of a film or episode is an item of its own, with its own place and favourite flag, and every list but Continue Watching holds only the primary version.
+A title with several versions and no place of its own therefore asks `GET /UserItems/{id}/UserData` for each other version, and resumes the one played last, in that version.
+Its page also asks `GET /Items?Ids=` for all its versions, which answers with the listed one, for the favourite flag, and a favourite or Watchlist change to another version is made to the listed one.
+These lookups have two seconds, are skipped on older servers, and leave the item as it was when they fail.
+A season's episode list doesn't make them, so an episode part-watched in another version shows no progress bar there until its page opens.
+They follow Jellyfin's source and are covered by request tests only.
 A film or episode marked watched while its page loads has its playback details asked for again.
 A Continue Watching, Next Up or latest-library row the server answers with an error fails Home only when Home has shown that row before, in the saved Home it opens with or since the app started; Home then keeps what it shows and tries again, as before.
 A row Home has never shown is left empty instead, so one library the server can't list doesn't keep the rest of Home from loading.

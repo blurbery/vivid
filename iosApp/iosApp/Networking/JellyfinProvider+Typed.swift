@@ -8,7 +8,8 @@ import Foundation
 /// for field, sharing its query building; `JellyfinTypedAdapterTests` checks
 /// the two give the same models. Seasons, and a season's detail when it
 /// counts every version, stay with the JSON route, which recounts them from
-/// the grouped episode rows. Anything else answers through
+/// the grouped episode rows, and so does a title that may be part-watched in
+/// another version (`JellyfinProvider+Versions.swift`). Anything else answers through
 /// ``route(method:path:query:body:)``.
 extension JellyfinAdapter: MediaServerClient {
     func typedAnswer(method: String, path: String, query: [String: String], expecting: Any.Type) async throws -> MediaServerAnswer? {
@@ -22,8 +23,14 @@ extension JellyfinAdapter: MediaServerClient {
             let data = try await connection.data("GET", "/Items/\(JellyfinConnection.id(id))", query: ["Fields": Self.fields, "EnableUserData": "true"])
             let raw = try Self.decodeDTO(data, as: JellyfinItemDTO.self)
             // A season that may count every version is recounted by the
-            // JSON route, from the reply already read.
-            if raw.type == "Season", raw.recursiveItemCount != nil, raw.seriesId != nil, raw.indexNumber != nil {
+            // JSON route, from the reply already read. So is a title that
+            // may be part-watched in another version.
+            var needsJSON = raw.type == "Season" && raw.recursiveItemCount != nil && raw.seriesId != nil && raw.indexNumber != nil
+            if Self.mayResumeAnotherVersion(type: raw.type, sources: raw.mediaSources.count,
+                                            positionTicks: raw.userData?.playbackPositionTicks) {
+                needsJSON = await Self.keepsVersionsApart(connection)
+            }
+            if needsJSON {
                 guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
                     throw JellyfinError.invalidResponse
                 }
