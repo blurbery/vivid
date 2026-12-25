@@ -37,8 +37,16 @@ struct TVDetailCompactHeading: View {
     let contentRating: String?
     var advisory: SiloAdvisoryAge.Label? = nil
 
+    /// How far a heading with the advisory age may run past the hero's
+    /// 900-point text column. The synopsis wraps at the column, but nothing
+    /// stands beside the heading line, which then ends at most 1,550 points
+    /// across the 1,920-point screen. It is the least that holds a series
+    /// with two long genres, such as "Action & Adventure" and "Sci-Fi &
+    /// Fantasy", with a little over for a font that sets wider.
+    static let advisoryRoom: CGFloat = 220
+
     var body: some View {
-        AdvisoryAgeFitting(advisory: advisory) { advisory in
+        AdvisoryAgeFitting(advisory: advisory, room: Self.advisoryRoom) { advisory in
             HStack(spacing: 12) {
                 headingText
                     .font(.system(size: 29, weight: .medium))

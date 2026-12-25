@@ -145,11 +145,13 @@ struct TVSeriesDetailPage: View {
     }
 
     private func hero(showcase: CGFloat, playback: PlaybackInputs) -> some View {
-        TVDetailHeroPanel(
+        let advisory = SiloAdvisoryAge.label(for: detail)
+        return TVDetailHeroPanel(
             layout: .showcase(height: showcase),
             poster: TVDetailHeroPoster(url: detail.posterUrl, thumbhash: detail.posterThumbhash),
             // The shell pins the logo over the page.
             logo: nil,
+            headingRoom: advisory == nil ? 0 : TVDetailCompactHeading.advisoryRoom,
             creditLine: TVHeroMetadata.creditLine(detail)
         ) {
             TVDetailCompactPrimary(
@@ -163,7 +165,7 @@ struct TVSeriesDetailPage: View {
                 ),
                 genres: TVHeroMetadata.genreTokens(detail),
                 contentRating: TVHeroMetadata.contentRating(detail),
-                advisory: SiloAdvisoryAge.label(for: detail),
+                advisory: advisory,
                 overview: detail.overview,
                 synopsisEnabled: playHadFocus || actionHadFocusWithoutTarget,
                 focus: $heroFocus
