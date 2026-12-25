@@ -125,7 +125,7 @@ final class JellyfinPlayback {
                 "Type": "Video",
                 "Container": "mkv,mp4,m4v,mov,avi,ts,m2ts,webm",
                 "VideoCodec": device.videoCodecs.joined(separator: ","),
-                "AudioCodec": "aac,ac3,eac3,flac,alac,mp3,opus,vorbis,truehd,dts,pcm_s16le,pcm_s24le",
+                "AudioCodec": device.audioCodecs.joined(separator: ","),
             ]],
             "TranscodingProfiles": transcode.profiles(for: .jellyfin(version: serverVersion), source: source),
             "SubtitleProfiles": [
