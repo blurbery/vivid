@@ -134,8 +134,9 @@ final class TVSavedAccountStore {
         /// Tells Top Shelf, or the Home Screen widgets and Spotlight, that
         /// who's watching may have changed.
         var savedProfilesDidChange: @MainActor @Sendable () -> Void
-        /// Ends the video in the Picture in Picture window, which reports its last position.
-        var endPictureInPicture: @MainActor @Sendable () -> Void = {}
+        /// Ends the video in the Picture in Picture window and waits, for a
+        /// short time at most, for its last report.
+        var endPictureInPicture: @MainActor @Sendable () async -> Void = {}
 
         static let live = Collaborators(
             activeServerID: { ServerRegistry.shared.activeServerId },
@@ -169,11 +170,7 @@ final class TVSavedAccountStore {
                 HomeScreenSurfaces.viewerMayHaveChanged()
                 #endif
             },
-            endPictureInPicture: {
-                #if os(iOS)
-                PictureInPictureCoordinator.shared.endSessionForIdentityChange()
-                #endif
-            }
+            endPictureInPicture: { await PlayerIdentityBoundary.endPictureInPictureAfterLastReport() }
         )
     }
 
@@ -843,26 +840,26 @@ final class TVSavedAccountStore {
     /// The session `select` switches to, or nil when the switch can't start.
     ///
     /// Another profile's video doesn't carry on in Picture in Picture once a
-    /// PIN opens this one. It ends here, not after the switch, because its
-    /// last position has to go out under the sign-in it played with. A switch
-    /// already known to fail leaves it playing.
-    func sessionForSwitch(to account: TVSavedAccount) -> TVSavedAccountSession? {
+    /// PIN opens this one. A switch already known to fail leaves it playing.
+    func sessionForSwitch(to account: TVSavedAccount) -> (saved: TVSavedAccountSession, endsWindow: Bool)? {
         guard !busy, !account.requiresLogin, let saved = session(account.id) else { return nil }
         let enteredPIN = unlockedID == account.id
         guard !hasPIN(account.id) || enteredPIN else { return nil }
         unlockedID = nil
-        if enteredPIN, activeAccount?.id != account.id, collaborators.serverEntry(account.serverID) != nil {
-            collaborators.endPictureInPicture()
-        }
-        return saved
+        let endsWindow = enteredPIN && activeAccount?.id != account.id
+            && collaborators.serverEntry(account.serverID) != nil
+        return (saved, endsWindow)
     }
 
     func select(_ account: TVSavedAccount, router: AppRouter) async {
-        guard let saved = sessionForSwitch(to: account) else { return }
+        guard let (saved, endsWindow) = sessionForSwitch(to: account) else { return }
         await captureCurrent(refreshMetadata: false)
         guard !busy else { return }
         busy = true; error = nil
         defer { busy = false; Task { await captureCurrent() } }
+        // Before the restore, which cancels requests and then refuses any
+        // from the sign-in it replaces, the window's last position included.
+        if endsWindow { await collaborators.endPictureInPicture() }
         do {
             #if os(tvOS)
             ServerRegistry.shared.restoreEntry(forServerID: account.serverID)

@@ -317,7 +317,7 @@ A video playing only in the Picture in Picture window doesn't keep the rest of V
 Returning from the window to the full player opens it over Who's watching, and closing it shows Who's watching again.
 With a PIN, the window's title plays to its end without Next Up, then the window closes and no other title starts.
 A window left paused on a profile with a PIN closes when you come back, with its progress saved.
-Opening another saved profile with its PIN also closes the window, just before the switch, while its last position can still be sent.
+Opening another saved profile with its PIN also closes the window, and the switch waits up to two seconds for its last position to be sent.
 A switch Vivid can already tell will fail, because the profile's session or server is missing, leaves the window playing.
 
 Vivid links, Siri, widgets, Spotlight and notifications opened meanwhile wait, and open only if the same profile is chosen.

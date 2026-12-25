@@ -67,48 +67,65 @@ final class ReturnAndHandoffTests: XCTestCase {
 
     // MARK: Picture in Picture and a switch
 
-    func testOpeningAnotherProfileWithItsPINEndsTheWindowOnce() throws {
+    func testOpeningAnotherProfileWithItsPINEndsTheWindow() throws {
         let rig = try makeRig()
         XCTAssertTrue(rig.store.unlock(rig.locked.id, pin: Self.pin))
-        XCTAssertEqual(rig.ended.count, 0, "the PIN alone changes nothing")
-        XCTAssertNotNil(rig.store.sessionForSwitch(to: rig.locked))
-        XCTAssertEqual(rig.ended.count, 1)
-
+        XCTAssertEqual(rig.store.sessionForSwitch(to: rig.locked)?.endsWindow, true)
         XCTAssertNil(rig.store.sessionForSwitch(to: rig.locked), "a PIN opens the profile once")
-        XCTAssertEqual(rig.ended.count, 1)
+    }
+
+    /// The switch changes the sign-in next, so the report must be out first.
+    func testASwitchWaitsForThePlayersLastReport() async throws {
+        let player = try PlayerPolishFixture.make(in: self).model
+        let report = holdLastReport(of: player)
+        player.cleanup()
+        Task {
+            try? await Task.sleep(for: .milliseconds(100))
+            report.release.finish()
+        }
+
+        await player.waitForCleanupCompletion(upTo: .seconds(30))
+        XCTAssertEqual(report.sent.count, 1)
+    }
+
+    func testAServerThatNeverAnswersHoldsASwitchOnlyForTheLimit() async throws {
+        let player = try PlayerPolishFixture.make(in: self).model
+        let report = holdLastReport(of: player)
+        player.cleanup()
+
+        await player.waitForCleanupCompletion(upTo: .milliseconds(100))
+        XCTAssertEqual(report.sent.count, 0, "it went on without the report")
+
+        report.release.finish()
+        await player.waitForCleanupCompletion()
+        XCTAssertEqual(report.sent.count, 1, "left to finish, not cancelled")
     }
 
     func testASwitchThatCannotHappenLeavesTheWindowPlaying() throws {
         let noSession = try makeRig(savesSession: false)
         XCTAssertTrue(noSession.store.unlock(noSession.locked.id, pin: Self.pin))
         XCTAssertNil(noSession.store.sessionForSwitch(to: noSession.locked))
-        XCTAssertEqual(noSession.ended.count, 0)
 
         let signedOut = try makeRig(requiresLogin: true)
         XCTAssertTrue(signedOut.store.unlock(signedOut.locked.id, pin: Self.pin))
         XCTAssertNil(signedOut.store.sessionForSwitch(to: signedOut.locked))
-        XCTAssertEqual(signedOut.ended.count, 0)
 
         // The switch goes on, to fail with its usual message.
         let noServer = try makeRig(knowsServer: false)
         XCTAssertTrue(noServer.store.unlock(noServer.locked.id, pin: Self.pin))
-        XCTAssertNotNil(noServer.store.sessionForSwitch(to: noServer.locked))
-        XCTAssertEqual(noServer.ended.count, 0)
+        XCTAssertEqual(noServer.store.sessionForSwitch(to: noServer.locked)?.endsWindow, false)
 
         let stillLocked = try makeRig()
         XCTAssertNil(stillLocked.store.sessionForSwitch(to: stillLocked.locked))
-        XCTAssertEqual(stillLocked.ended.count, 0)
     }
 
     func testTheSameProfileOrOneWithoutAPINKeepsTheWindow() throws {
         let same = try makeRig(activeID: "locked")
         XCTAssertTrue(same.store.unlock(same.locked.id, pin: Self.pin))
-        XCTAssertNotNil(same.store.sessionForSwitch(to: same.locked))
-        XCTAssertEqual(same.ended.count, 0)
+        XCTAssertEqual(same.store.sessionForSwitch(to: same.locked)?.endsWindow, false)
 
         let plain = try makeRig(activeID: "locked")
-        XCTAssertNotNil(plain.store.sessionForSwitch(to: plain.plain))
-        XCTAssertEqual(plain.ended.count, 0)
+        XCTAssertEqual(plain.store.sessionForSwitch(to: plain.plain)?.endsWindow, false)
     }
 
     // MARK: Fixture
@@ -123,8 +140,18 @@ final class ReturnAndHandoffTests: XCTestCase {
         let store: TVSavedAccountStore
         let plain: TVSavedAccount
         let locked: TVSavedAccount
-        /// Times the Picture in Picture window was ended.
-        let ended: Counter
+    }
+
+    /// Holds the write `cleanup()` waits for first until `release` finishes.
+    /// `sent` counts it only if nothing cancelled it meanwhile.
+    private func holdLastReport(of player: PlayerViewModel) -> (sent: Counter, release: AsyncStream<Void>.Continuation) {
+        let (held, release) = AsyncStream.makeStream(of: Void.self)
+        let sent = Counter()
+        player.naturalEndProgressTask = Task { @MainActor in
+            for await _ in held {}
+            if !Task.isCancelled { sent.count += 1 }
+        }
+        return (sent, release)
     }
 
     private func makeModel(profile: String?) -> AppRootModel {
@@ -174,7 +201,6 @@ final class ReturnAndHandoffTests: XCTestCase {
             }
         }
 
-        let ended = Counter()
         var collaborators = TVSavedAccountStore.Collaborators.live
         collaborators.resetLaunchBehavior = {}
         collaborators.synchronize = {}
@@ -182,10 +208,10 @@ final class ReturnAndHandoffTests: XCTestCase {
         collaborators.serverEntry = { id in
             knowsServer ? ServerEntry(id: id, url: "https://server.invalid", fetchedName: nil, lastUsedAt: Date()) : nil
         }
-        collaborators.endPictureInPicture = { ended.count += 1 }
+        collaborators.endPictureInPicture = {}
         defaults = shared
         return Rig(store: TVSavedAccountStore(defaults: shared, keychain: keychain, collaborators: collaborators),
-                   plain: plain, locked: locked, ended: ended)
+                   plain: plain, locked: locked)
     }
 }
 #endif

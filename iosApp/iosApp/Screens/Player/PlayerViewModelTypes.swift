@@ -253,6 +253,21 @@ enum PlayerIdentityBoundary {
         PictureInPictureCoordinator.endEngagedSessionForIdentityChange()
         #endif
     }
+
+    /// The same for a profile switch that can wait before it changes the
+    /// sign-in: the video's last position and Stop go out first. A server
+    /// that doesn't answer holds the switch for `limit` at most.
+    @MainActor
+    static func endPictureInPictureAfterLastReport(limit: Duration = .seconds(2)) async {
+        #if os(iOS)
+        let coordinator = PictureInPictureCoordinator.shared
+        let player = coordinator.engagedOwner as? PlayerViewModel
+        coordinator.endSessionForIdentityChange()
+        // One still on screen ends when its cover goes, not here.
+        guard let player, player.isDisposed else { return }
+        await player.waitForCleanupCompletion(upTo: limit)
+        #endif
+    }
 }
 
 #if DEBUG
