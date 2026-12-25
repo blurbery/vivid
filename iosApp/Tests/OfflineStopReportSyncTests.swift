@@ -224,6 +224,14 @@ final class OfflineStopReportSyncTests: XCTestCase {
         XCTAssertEqual(settled.stops, [4_800])
         XCTAssertTrue(state.progressQueue.isEmpty)
 
+        // A mark sent before the newer place is on disk could lose it.
+        finish()
+        let unsaved = await flush(&state, places: { [self.place(4_800, at: later)] }, saveFails: true)
+        XCTAssertEqual(unsaved.calls, [])
+        let saved = await flush(&state, places: { [self.place(4_800, at: later)] })
+        XCTAssertEqual(saved.calls, ["watch", "stop"])
+        XCTAssertEqual(saved.stops, [4_800])
+
         finish()
         let already = await flush(&state, places: { [self.place(0, completed: true, at: later)] })
         XCTAssertEqual(already.calls, ["note"], "Already watched there, so nothing is sent")
@@ -253,7 +261,8 @@ final class OfflineStopReportSyncTests: XCTestCase {
 
     @MainActor
     private func flush(_ state: inout DownloadStoreFile, places: () throws -> [ProgressPullItem],
-                       stopFails: Bool = false, markFails: Bool = false) async -> (calls: [String], stops: [Double]) {
+                       stopFails: Bool = false, markFails: Bool = false,
+                       saveFails: Bool = false) async -> (calls: [String], stops: [Double]) {
         var queue = state.progressQueue
         var calls: [String] = []
         var stops: [Double] = []
@@ -261,6 +270,7 @@ final class OfflineStopReportSyncTests: XCTestCase {
         await DownloadManager.sendProgressQueue(
             queue, completed: DownloadEngine.ProgressRules.watchedWrites(queue, local: state.localProgress), isCurrent: { true },
             readQueue: { queue }, saveQueue: { queue = $0 },
+            confirmSaved: { if saveFails { throw CocoaError(.fileWriteOutOfSpace) } },
             serverPlaces: { _ in try answer.get() },
             noteWatched: { _, _ in calls.append("note") },
             markWatched: { _, _ in

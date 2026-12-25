@@ -399,7 +399,8 @@ Offline completion still follows with the separate watched write, which keeps it
 A stop carries no time of its own, so before sending any Vivid reads the queued titles' state and compares Jellyfin's last played date with when each was watched offline.
 When Jellyfin's is more than a minute later and its place is further on, or the title is watched there, the old stop isn't sent.
 An offline finish still sends its watched mark if Jellyfin doesn't have the title watched; the mark clears the position, so a newer place Jellyfin had is sent again after it.
-Without a date the stop goes as before, and if the state can't be read the queue waits for the next sync.
+Without a date the stop goes as before, and so does one whose state the server refuses or answers unreadably.
+If the server can't be reached or has failed, the queue waits for the next sync.
 Up to 10.11 Jellyfin's date is when the last play started, so a play already running elsewhere when the offline viewing ended doesn't count as newer.
 A stop whose answer never arrived, or whose acknowledgement wasn't saved before the app closed, stays queued and can be sent again.
 A stop Jellyfin refuses outright for another reason (a 4xx other than 401, 408 or 429, or a 401 while the sign-in still works) is reported back as an error, so it doesn't hold up the rest of the queue and leaves it after the usual retries, unless the item was watched to the end.

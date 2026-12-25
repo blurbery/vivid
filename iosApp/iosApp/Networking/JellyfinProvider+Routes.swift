@@ -236,8 +236,13 @@ extension JellyfinAdapter {
         defer { MetadataRequestPool.shared.noteUserDataWrite() }
         let list = kind == "favorites" ? "FavoriteItems" : "PlayedItems"
         let verb = method == "DELETE" ? "DELETE" : "POST"
-        if let listed { _ = try await connection.request(verb, "/User\(list)/\(listed.id)") }
-        return try await connection.request(verb, "/User\(list)/\(JellyfinConnection.id(id))")
+        let own = "/User\(list)/\(try JellyfinConnection.id(id))"
+        guard let listed else { return try await connection.request(verb, own) }
+        // The listed version's flag is the one shown, so it decides whether
+        // the change was saved.
+        let reply = try await connection.request(verb, "/User\(list)/\(listed.id)")
+        _ = try? await connection.request(verb, own)
+        return reply
     }
 
     // MARK: - Collections

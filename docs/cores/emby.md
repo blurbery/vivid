@@ -351,7 +351,8 @@ Offline completion still follows with the separate watched write; if that fails,
 A stop carries no time of its own, so before sending any Vivid reads the queued titles' state and compares Emby's last played date with when each was watched offline.
 When Emby's is more than a minute later and its place is further on, or the title is watched there, the old stop isn't sent.
 An offline finish still sends its watched mark if Emby doesn't have the title watched; the mark clears the position, so a newer place Emby had is sent again after it.
-Without a date the stop goes as before, and if the state can't be read the queue waits for the next sync.
+Without a date the stop goes as before, and so does one whose state the server refuses or answers unreadably.
+If the server can't be reached or has failed, the queue waits for the next sync.
 A stop whose answer never arrived, or whose acknowledgement wasn't saved before the app closed, stays queued and can be sent again.
 A stop Emby refuses outright (a 4xx other than 401, 408 or 429, or a 401 while the sign-in still works) is reported back as an error, so it doesn't hold up the rest of the queue and leaves it after the usual retries, unless the item was watched to the end.
 Offline progress still waiting to be sent keeps its local state, and marking an item unwatched on the server clears it on the device.

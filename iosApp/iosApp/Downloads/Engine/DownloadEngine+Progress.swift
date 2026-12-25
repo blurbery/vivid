@@ -183,6 +183,7 @@ extension DownloadManager {
             batch, completed: completed, isCurrent: { generation == self.generation },
             readQueue: { self.file.progressQueue },
             saveQueue: { self.file.progressQueue = $0; self.persist() },
+            confirmSaved: { try await self.checkedSave(self.file) },
             serverPlaces: { try await VividAPI.shared.serverPlaces(for: $0, auth: identity) },
             watchedOnServer: { try await VividAPI.shared.watchedOnServer($0, auth: identity) },
             finishEarlier: { try await VividAPI.shared.finishEarlier($0, auth: identity) },
@@ -197,6 +198,7 @@ extension DownloadManager {
         isCurrent: @MainActor () -> Bool,
         readQueue: @MainActor () -> [DownloadEngine.QueuedProgress],
         saveQueue: @MainActor ([DownloadEngine.QueuedProgress]) -> Void,
+        confirmSaved: @MainActor () async throws -> Void = {},
         serverPlaces: @MainActor ([DownloadEngine.QueuedProgress]) async throws -> [ProgressPullItem] = { _ in [] },
         watchedOnServer: @MainActor ([DownloadEngine.QueuedProgress]) async throws -> Set<String> = { _ in [] },
         finishEarlier: @MainActor ([DownloadEngine.QueuedProgress]) async throws -> DownloadEngine.EarlierFinishes = { _ in .init() },
@@ -220,6 +222,7 @@ extension DownloadManager {
         var finishedSince = Set<String>()
         // The server has the newer place, so the queued one counts as sent.
         var overtaken = Set<String>()
+        var keptPlaces = false
         for (index, event) in batch.enumerated() {
             guard let place = newer[event.mediaItemId] else { continue }
             guard completed.contains(event.mediaItemId), !place.completed else {
@@ -228,14 +231,19 @@ extension DownloadManager {
                 continue
             }
             // The mark is still owed and clears the server's position, so
-            // the newer place goes back after it. Saved first, so a sync cut
-            // off between the two still puts it back.
+            // the newer place goes back after it. On disk first, so a sync
+            // cut off between the two still puts it back.
             batch[index] = event.finishedBefore(place)
             var queue = readQueue()
             if let queued = queue.firstIndex(where: { $0.id == event.id }) {
                 queue[queued] = batch[index]
                 saveQueue(queue)
+                keptPlaces = true
             }
+        }
+        if keptPlaces {
+            do { try await confirmSaved() } catch { return }
+            guard isCurrent() else { return }
         }
         // Marking watched can reset the server's position. Settle an earlier
         // viewing first, including legacy events whose viewing is unknown.
