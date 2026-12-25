@@ -6,14 +6,15 @@ import Foundation
 /// The query has to spell the initials of a whole title, or of a part of one
 /// set off by punctuation, as `rotk` for The Lord of the Rings: The Return of
 /// the King. Four letters or more can also stop partway, as `gotg` for
-/// Guardians of the Galaxy Vol. 2. Small words and numbers in the title may
-/// be left out of the query or kept in it.
+/// Guardians of the Galaxy Vol. 2. Small words in the title may be left
+/// out of the query or kept in it. Its numbers are always left out, as `hsm`
+/// for High School Musical 2.
 struct SearchInitials {
     /// What matching initials needs to know about a word of a title.
     struct Word: OptionSet, Sendable {
         let rawValue: UInt8
 
-        /// The query may leave it out: a small word, or a number.
+        /// The query can do without it: a small word, or a number.
         static let optional = Word(rawValue: 1)
         /// It has no initial: the end of a word like It's.
         static let ignored = Word(rawValue: 2)
@@ -109,8 +110,12 @@ struct SearchInitials {
         return smallWords.contains(key) || isNumber(scalars) ? .optional : []
     }
 
+    /// Whether a word is all digits, in any script.
     private static func isNumber(_ scalars: ArraySlice<UInt32>) -> Bool {
-        scalars.allSatisfy { (0x30...0x39).contains($0) }
+        scalars.allSatisfy {
+            $0 < 0x80 ? (0x30...0x39).contains($0)
+                : Unicode.Scalar($0).map(CharacterSet.decimalDigits.contains) ?? false
+        }
     }
 
     /// A short ASCII word as one number, so looking it up allocates nothing.

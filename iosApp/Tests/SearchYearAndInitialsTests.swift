@@ -99,6 +99,37 @@ final class SearchYearAndInitialsTests: XCTestCase {
         XCTAssertEqual(alone.map(\.distance), [1])
     }
 
+    func testATitleMatchedAsTypedKeepsItsPlaceWhateverItsYear() {
+        // Both came out in 2005, but only one matches the whole query.
+        let kong = index(("King Kong", 2005), ("King Kong 2005", 2005))
+        XCTAssertEqual(kong.search("king kog 2005").map(\.contentId), ["2", "1"])
+        XCTAssertEqual(kong.search("king kog 2005", limit: 1).map(\.contentId), ["2", "1"])
+
+        // A typo in the number is still a match as typed.
+        let dune = index(("Dune", 2021), ("Dune 2020", 2021), ("Dune 2022", 1999))
+        XCTAssertEqual(dune.search("dune 2021").map(\.contentId), ["3", "2", "1"])
+        XCTAssertEqual(dune.search("dune 2021").map(\.isStrong), [true, true, true])
+        XCTAssertEqual(dune.search("dune 2021", limit: 1).map(\.contentId), ["3", "1"])
+
+        // Letters inside a word still rank ahead of a typo, as without a year.
+        let mixed = index(("Dune 2020", 1999), ("The Long Undune 2021", 1999), ("Dune", 2021))
+        XCTAssertEqual(mixed.search("dune 2021").map(\.contentId), ["2", "1", "3"])
+    }
+
+    func testATypoInOneOfSeveralWordsKeepsAYearMatchWeak() {
+        let index = index(("Harry Potter and the Goblet of Fire", 2005))
+        XCTAssertEqual(index.search("goblet harry 2005").map(\.isStrong), [true])
+
+        let typo = index.search("goblet harry poter 2005")
+        XCTAssertEqual(typo.map(\.tier), [.year])
+        XCTAssertEqual(typo.map(\.distance), [1])
+        XCTAssertEqual(typo.map(\.isStrong), [false])
+
+        // Without a year, a match in any order ranks as it always has.
+        XCTAssertEqual(index.search("goblet harry poter").map(\.distance), [0])
+        XCTAssertEqual(index.search("goblet harry poter").map(\.isStrong), [true])
+    }
+
     func testAYearBacksUpATypoButNotLettersInsideAWord() {
         let index = index(("Interstellar", 2014), ("Split", 2017), ("It Comes at Night", 2017), ("It", 2017))
 
@@ -144,6 +175,10 @@ final class SearchYearAndInitialsTests: XCTestCase {
         XCTAssertEqual(index(named: "(500) Days of Summer").search("dos").count, 1)
         XCTAssertEqual(index(named: "High School Musical 2").search("hsm").count, 1)
         XCTAssertEqual(index(named: "Guardians of the Galaxy Vol. 2").search("gotg").count, 1)
+        // A number in any script can be left out, but not typed.
+        XCTAssertEqual(index(named: "Star Wars 2013 Force").search("swf").count, 1)
+        XCTAssertEqual(index(named: "Star Wars ２０１３ Force").search("swf").count, 1)
+        XCTAssertTrue(index(named: "High School Musical 2").search("hsm2").isEmpty)
     }
 
     func testInitialsInOtherLanguages() {

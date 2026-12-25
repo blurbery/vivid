@@ -829,16 +829,18 @@ A query of several words also finds titles holding each word in any order, where
 A word typed without the title's punctuation can run on past it from the start of a word, but not past a space, so `its sunny` finds It's Always Sunny in Philadelphia and `xmen past` finds X-Men: Days of Future Past.
 When the words are matched in any order like this, one with a typo has to match within one word of the title.
 A four-digit year at the start or end of a query also finds that year's titles matching the rest, so `dune 2021` finds the 2021 Dune and not the 1984 one.
-The query is always matched as typed too, and a title with the number in its name comes first, as Blade Runner 2049 does for `blade runner 2049`.
+The query is always matched as typed too, and titles that match it that way, even with a typo, come before those found by their year, as Blade Runner 2049 does for `blade runner 2049`.
 The year has to be the one the server gives the title.
 A single word of three to eight letters is also tried as initials, so `lotr` and `tlotr` find The Lord of the Rings and `got` finds Game of Thrones.
 It has to spell the first letters of a whole title, or of a part set off by punctuation such as a colon (`rotk`), and with four letters or more it can stop partway (`gotg`).
-Numbers and small words such as "the", "of", "de", "la" and "und" can be typed or left out.
+Small words such as "the", "of", "de", "la" and "und" can be typed or left out.
+Initials are letters only, so a number in the title is left out: `hsm` finds High School Musical 2, and `hsm2` doesn't.
 It only checks the title Vivid shows, not original or alternative titles, adds at most the 100 best matches as typed, 100 more by year and 20 by initials, and reads a title's first 64 letters and digits for typos, so a word starting after that only matches without one.
 
 Titles that read as the query show first: the same title, one starting with it, one with a word starting with it, or one with every word.
 Titles found by their year show next, or with the weaker matches when the rest of the query has a typo.
 The server's results for the query as typed follow, then titles that only contain the query or match it with a typo.
+When there are titles found by their year, those weaker matches show before them instead, so a year never moves one down.
 Titles found by their initials come after all of those and after the pieces' finds below.
 A server card replaces the index's card for the same title where it stands, for current artwork and watched state, and titles are only ever added after those shown, so nothing moves under focus.
 If Silo posters from the index have expired, Vivid searches up to three of those titles again after the server has answered and the search has finished, and uses the fresh cards.

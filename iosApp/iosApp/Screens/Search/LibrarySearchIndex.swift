@@ -203,17 +203,20 @@ struct LibrarySearchIndex: Sendable {
                             func hit(_ score: Score) -> Hit {
                                 Hit(title: index, score: score, year: title.year, titleOrder: title.titleOrder)
                             }
-                            let score = asTyped.bestScore(of: title.forms, in: forms)
+                            // A title that matches as typed never counts as
+                            // one of the others, so it keeps its place.
+                            if let score = asTyped.bestScore(of: title.forms, in: forms) {
+                                hits.append(hit(score))
+                                continue
+                            }
                             var yearScore: Score?
                             for reading in byYear where reading.year == title.year {
                                 guard let found = reading.title.bestScore(of: title.forms, in: forms)?.asYear,
                                       found.beats(yearScore) else { continue }
                                 yearScore = found
                             }
-                            if let yearScore, yearScore.beats(score) {
+                            if let yearScore {
                                 yearHits.append(hit(yearScore))
-                            } else if let score {
-                                hits.append(hit(score))
                             } else if let initials, !title.forms.isEmpty {
                                 // The first form has every word, with "&" as "and".
                                 let form = forms[title.forms.lowerBound]
@@ -229,15 +232,15 @@ struct LibrarySearchIndex: Sendable {
                 }
             }
         }
+        var typed = Array(Self.best(hits, limit))
         if !yearHits.isEmpty {
-            // The number is part of these titles' names, so even with a typo
-            // they stay ahead of titles that only came out that year.
-            for index in hits.indices where [.contains, .typo].contains(hits[index].score.tier)
-                && yearReadings.contains(where: { holds(year: $0.year, title: hits[index].title) }) {
-                hits[index].score = hits[index].score.asAllWords
+            // Whatever matches the query as typed, even with a typo, stays
+            // ahead of titles that only came out that year.
+            for index in typed.indices where [.contains, .typo].contains(typed[index].score.tier) {
+                typed[index].score = typed[index].score.asAllWords
             }
         }
-        let ranked = Self.best(hits, limit) + Self.best(yearHits, limit) + Self.best(initialsHits, Self.initialsLimit)
+        let ranked = typed + Self.best(yearHits, limit) + Self.best(initialsHits, Self.initialsLimit)
         return ranked.sorted { $0.rank < $1.rank }.map {
             Match(
                 contentId: ids[$0.title], title: names[$0.title], tier: $0.score.tier,
@@ -248,14 +251,6 @@ struct LibrarySearchIndex: Sendable {
 
     private static func best(_ hits: [Hit], _ limit: Int) -> ArraySlice<Hit> {
         hits.sorted { $0.rank < $1.rank }.prefix(limit)
-    }
-
-    /// Whether one of the title's words starts with `year`.
-    private func holds(year: Int, title: Int) -> Bool {
-        let digits = String(year).unicodeScalars.map(\.value)
-        return forms[titles[title].forms].contains { form in
-            wordStarts[form.wordStarts].contains { text[form.text].dropFirst($0).starts(with: digits) }
-        }
     }
 }
 
@@ -321,6 +316,8 @@ private extension LibrarySearchIndex {
         let position: Int
         /// The form's length, so shorter titles come first.
         let length: Int
+        /// The edits an all words match needed. They don't rank it.
+        var wordEdits = 0
 
         var rank: (Int, Int, Int, Int) { (tier.rawValue, distance, position, length) }
 
@@ -331,14 +328,16 @@ private extension LibrarySearchIndex {
 
         /// This match of a query's title, for an item from the query's year.
         /// Letters from the middle of a word say too little with only a year
-        /// to back them, so those don't count.
+        /// to back them, so those don't count. The distance includes a typo in
+        /// any one word, so only a match without one is strong.
         var asYear: Score? {
-            tier == .contains ? nil : Score(tier: .year, distance: distance, position: position, length: length)
+            tier == .contains ? nil : Score(tier: .year, distance: distance + wordEdits, position: position, length: length)
         }
 
-        /// This match, ranked just after those with every word.
+        /// This match, ranked just after those with every word, with letters
+        /// inside a word still ahead of a typo.
         var asAllWords: Score {
-            Score(tier: .allWords, distance: max(distance, 1), position: position, length: length)
+            Score(tier: .allWords, distance: distance + 1, position: position, length: length)
         }
     }
 
@@ -554,6 +553,7 @@ private extension LibrarySearchIndex {
                     return nil
                 }
             }
+            var edits = 0
             // A second pass for the words without an exact start, so a title
             // the first pass rules out never reaches the typo table.
             for wordIndex in 0..<queryWordStarts.count {
@@ -567,17 +567,18 @@ private extension LibrarySearchIndex {
                     let start = starts[index]
                     let end = index + 1 < starts.count ? starts[index + 1] : title.count
                     let titleWord = UnsafeBufferPointer(rebasing: title[start..<end])
-                    if LibrarySearchIndex.typoAlignment(
+                    if let alignment = LibrarySearchIndex.typoAlignment(
                         of: word, in: titleWord, from: firstOnly, allowance: allowance, table: table
-                    ) != nil {
+                    ) {
                         found = start
+                        edits += alignment.distance
                         break
                     }
                 }
                 guard let found else { return nil }
                 position = min(position, found)
             }
-            return Score(tier: .allWords, distance: 0, position: position, length: title.count)
+            return Score(tier: .allWords, distance: 0, position: position, length: title.count, wordEdits: edits)
         }
 
         /// Typo: the query lines up with the start of a word of the form, and
