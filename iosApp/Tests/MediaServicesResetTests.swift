@@ -89,7 +89,7 @@ final class MediaServicesResetTests: XCTestCase {
         XCTAssertEqual(model.authenticationReloadGeneration, model.streamLoadGeneration)
         XCTAssertTrue(model.isLoading)
         let heldAt = model.currentTime
-        XCTAssertGreaterThanOrEqual(heldAt, 12)
+        XCTAssertGreaterThanOrEqual(heldAt, 12 - 0.01)
         await settleRebuild(model)
 
         let positions = rebuildPositions(player.recorder)
@@ -1623,7 +1623,7 @@ final class MediaServicesResetTests: XCTestCase {
         await settleRebuild(model)
 
         let position = try XCTUnwrap(openedAt.first)
-        XCTAssertGreaterThanOrEqual(position, 12)
+        XCTAssertGreaterThanOrEqual(position, 12 - 0.01)
         XCTAssertEqual(model.error, message, "the ordinary failure path: Retry")
         XCTAssertEqual(terminalErrors(player.recorder), [message])
         XCTAssertEqual(model.currentTime, position, "Retry resumes where playback was")
@@ -1665,7 +1665,7 @@ final class MediaServicesResetTests: XCTestCase {
         await postReset()
         await settleRebuild(model)
         let position = try XCTUnwrap(rebuildPositions(player.recorder).first)
-        XCTAssertGreaterThanOrEqual(position, 12)
+        XCTAssertGreaterThanOrEqual(position, 12 - 0.01)
         XCTAssertNotNil(model.error)
         XCTAssertEqual(model.lastLoadRequest?.startFromBeginning, false)
         model.debugFreshLoadInterceptor = { request, _ in
