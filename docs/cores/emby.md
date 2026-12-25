@@ -288,12 +288,15 @@ When Emby transcodes, its text subtitle streams are offered the same way.
 Each row is named by Emby's `DisplayTitle`, and also carries the stream's own `Title`, which only tells Vivid's automatic pick whether a track holds just signs and songs; a smaller download saves both.
 PGS, VobSub and DVB tracks can't travel beside a transcode, so on a transcode they're listed after the others and Emby draws the chosen one into the video: choosing one, or Auto choosing one, reloads playback at the same point with Emby burning it in, and choosing anything else reloads without it.
 Vivid only plays that burn-in once Emby's transcode URL confirms it (`SubtitleMethod=Encode` for that stream).
+MP4 text subtitles (`mov_text`) have no file format of their own, so Vivid asks for them as SRT, for a transcode and for a smaller download.
+Emby's open-source 3.0 server converts them that way; current versions haven't been checked.
+A transcode carries one audio track, so the Audio menu lists the file's tracks, and choosing another reloads playback at the same point with that track.
 If Emby answers without confirming it, or the burned-in stream itself won't open, playback carries on without subtitles, a notice says so and that track isn't offered again until another title plays.
 If the burn-in request fails (a dropped connection, a timeout or an HTTP error), or the stream fails for a network, sign-in or rate-limit reason, only that attempt is affected.
 Subtitle style and delay don't change a burned-in track.
 Direct play is unchanged, as Lucid Engine draws these tracks itself.
 The burn-in request and its fallback are covered by request tests; the URL fields were read from a live Emby 4.10 server's logs, but playback with a burned-in track hasn't been checked on a device.
-The detail-page subtitle menus list the same files beside the embedded tracks, and a choice made there is applied when playback starts.
+The detail-page subtitle menus list the same files beside the embedded tracks, and a choice made there is applied when playback starts, on a transcode too.
 Connecting OpenSubtitles in Plugins also enables manual subtitle search and temporary SRT downloads on iOS and tvOS.
 Arbitrary file imports and subtitle translation are not offered.
 The five shared [quality choices](../playback/README.md#quality-controls) feed native PlaybackInfo negotiation: Vivid’s kbps ceiling converts to Emby’s bps, and each mode keeps its resolution ceiling.

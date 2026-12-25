@@ -181,13 +181,15 @@ The player also offers text subtitle files Jellyfin keeps beside the media, and 
 Each row is named by Jellyfin's `DisplayTitle`, and also carries the stream's own `Title`, which only tells Vivid's automatic pick whether a track holds just signs and songs; a smaller download saves both.
 On a transcode the file's PGS, VobSub and DVB tracks are listed too, and Jellyfin draws the chosen one into the video: choosing one, or Auto choosing one, reloads playback at the same point with Jellyfin burning it in, and choosing anything else reloads without it.
 Vivid plays that burn-in only when the transcode URL confirms it (`SubtitleMethod=Encode` for that stream).
+MP4 text subtitles (`mov_text`) have no file format of their own, so Vivid asks for them as SRT, for a transcode and for a smaller download.
+A transcode carries one audio track, so the Audio menu lists the file's tracks, and choosing another reloads playback at the same point with that track.
 If Jellyfin answers without confirming it, or the burned-in stream itself won't open, playback carries on without subtitles, a notice says so and that track isn't offered again until another title plays.
 If the burn-in request fails (a dropped connection, a timeout or an HTTP error), or the stream fails for a network, sign-in or rate-limit reason, only that attempt is affected.
 Subtitle style and delay don't change a burned-in track, and direct play is unchanged.
 While Jellyfin transcodes, Stats gives a short reason read from `TranscodeReasons` in its transcode URL and the limits Vivid asked for; see [Why the server converts](../playback/README.md#why-the-server-converts).
 This is covered by request tests and hasn't been checked against a live Jellyfin server.
 This is covered by request tests only and hasn't been checked against a live Jellyfin server.
-The detail-page subtitle menus list the same files beside the embedded tracks, and a choice made there is applied when playback starts.
+The detail-page subtitle menus list the same files beside the embedded tracks, and a choice made there is applied when playback starts, on a transcode too.
 A new item (or a Start Over) that never reaches its first frame is retired with Jellyfin's `Failed` stop flag so it does not reset resume progress or mark a title watched.
 Recovery reloads, retries, seeks that reload the stream and quality or track changes of an item that has already started keep reporting its real position.
 From the first frame Vivid reports start, progress and stop normally with the real position, and Jellyfin's resume settings decide what is kept, as for Jellyfin's own apps: by default a play that stays under 5% resets the resume point to the start, over 90% marks the title played, and a title shorter than five minutes is marked played instead of keeping a resume point.

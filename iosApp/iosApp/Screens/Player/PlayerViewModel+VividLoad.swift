@@ -525,6 +525,17 @@ extension PlayerViewModel {
     /// The row a detail-page choice names, if this load lists it: one of the
     /// engine's embedded tracks, or a server subtitle file by its ID.
     func subtitleRow(forDetailChoice id: Int64, plan: PlaybackV3Plan?) -> PlayerTrack? {
+        // An Emby or Jellyfin transcode carries none of the file's subtitle
+        // streams. The server's file or burn-in row for the same stream
+        // stands in, keyed by its stream index in the sidecar ID space. A
+        // burn-in this load already asked for and didn't get isn't picked
+        // again: a queued title keeps its choice until its first frame and
+        // would reload for it over and over.
+        if plan == nil, let transcode = serverTranscodeSubtitles, !SubtitleTrackIdSpace.isSidecar(id) {
+            guard let index = Int(exactly: id), index >= 0, index != transcode.failedIndex else { return nil }
+            let rowID = SubtitleTrackIdSpace.makeSidecarTrackId(urlIndex: index)
+            return subtitleTracks.first { $0.trackId == rowID }
+        }
         if let track = subtitleTracks.first(where: {
             // A row in the sidecar ID space is a server file whatever it
             // reads as: the choice names a file beside the media by its

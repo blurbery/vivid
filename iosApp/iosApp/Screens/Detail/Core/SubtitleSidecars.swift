@@ -60,6 +60,15 @@ enum ServerSubtitleSidecars {
         }
     }
 
+    /// The format to ask Emby or Jellyfin for a text subtitle in, or nil for
+    /// one Vivid can't mount. MP4's own text subtitles (`mov_text`, also
+    /// called `tx3g`) have no file format, and both servers convert them to
+    /// SubRip.
+    static func mediaServerFormat(_ codec: String) -> String? {
+        if ["mov_text", "tx3g"].contains(codec.lowercased()) { return "srt" }
+        return isMountable(codec: codec) ? format(codec) : nil
+    }
+
     /// A Silo plan item the player offers as a row fetched only when chosen:
     /// a subtitle file beside the media or a stored one, sent as a text
     /// sidecar.

@@ -237,8 +237,7 @@ final class JellyfinPlayback {
         for track in playable["MediaStreams"] as? [[String: Any]] ?? []
         where track["Type"] as? String == "Subtitle" && (track["IsExternal"] as? Bool == true || !direct) {
             guard let index = track["Index"] as? Int, let codec = track["Codec"] as? String,
-                  ServerSubtitleSidecars.isMountable(codec: codec) else { continue }
-            let format = ServerSubtitleSidecars.format(codec)
+                  let format = ServerSubtitleSidecars.mediaServerFormat(codec) else { continue }
             let subtitleURL = try JellyfinConnection.url(
                 serverURL: connection.serverURL,
                 path: "/Videos/\(itemPathID)/\(JellyfinConnection.id(sourceID))/Subtitles/\(index)/Stream.\(format)")
