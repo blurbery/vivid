@@ -201,6 +201,26 @@ final class VividCloudPreferenceTests: XCTestCase {
         XCTAssertTrue(VividCloudPreferences.capturesChange(from: SharedStorage.suite))
         XCTAssertTrue(VividCloudPreferences.capturesChange(from: nil))
     }
+
+    /// A store can write a setting off the main thread while it holds a lock
+    /// the main thread wants, as an Emby or Jellyfin watchlist does. That
+    /// write must finish without the main thread, or neither ever does.
+    @MainActor
+    func testASettingIsWrittenWhileTheMainThreadIsBusy() throws {
+        let name = "tests.busyMainThread." + UUID().uuidString
+        nonisolated(unsafe) let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        addTeardownBlock { UserDefaults().removePersistentDomain(forName: name) }
+        // Gone before the write, so nothing here captures this device's own
+        // settings. What it registered still hears the write.
+        VividCloudPreferences().startObserving()
+
+        let written = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async {
+            defaults.set(true, forKey: "value")
+            written.signal()
+        }
+        XCTAssertEqual(written.wait(timeout: .now() + 5), .success)
+    }
 }
 
 extension VividCloudPreferenceTests {

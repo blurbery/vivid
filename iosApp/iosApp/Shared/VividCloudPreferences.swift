@@ -472,7 +472,11 @@ final class VividCloudPreferences {
     }
     func startObserving() {
         guard observer == nil else { return }
-        observer = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] notification in
+        // No queue: with one, whoever writes a setting waits for the main
+        // thread to run this. A store that writes off the main thread while
+        // holding its lock (`ProviderWatchlistStore`, `LocalSettingsWrites`)
+        // would then wait for a capture that is waiting for that lock.
+        observer = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: nil) { [weak self] notification in
             guard Self.capturesChange(from: notification.object) else { return }
             Task { @MainActor in self?.schedule() }
         }
