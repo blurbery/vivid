@@ -215,7 +215,8 @@ extension DownloadManager {
         do {
             try await VividAPI.shared.deleteSubscription(id: id, auth: identity)
         } catch {
-            guard DownloadEngine.MonitoringRules.deleteRemovesLocalCopy(after: error) else {
+            // A proxy answers 404 to everything while the server is stopped.
+            guard !serverLostDownloads, DownloadEngine.MonitoringRules.deleteRemovesLocalCopy(after: error) else {
                 DownloadEngine.log.error("Couldn't stop monitoring a series: \(error.localizedDescription, privacy: .private)")
                 return false
             }
