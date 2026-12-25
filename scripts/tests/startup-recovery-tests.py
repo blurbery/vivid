@@ -87,6 +87,11 @@ import Security
  func prepareColdLaunch() {}
  func restoreLocalSessionForLaunch() async throws {}
 }
+@MainActor final class DownloadManager {
+ static let shared=DownloadManager()
+ var downloadsEnabled=false
+ func activateScopeIfNeeded() async {}
+}
 @MainActor final class VividCloudAccountSync {
  static let shared=VividCloudAccountSync()
  func synchronize(router: AppRouter) async {}
