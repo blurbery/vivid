@@ -56,17 +56,22 @@ extension TVSavedAccountStore {
     func serverSwitch(to serverID: String, userID: String?, viewingProfileID: String?) -> SavedServerSwitch {
         guard hasPINProfile(on: serverID) else { return .switchServer }
         guard let userID else { return .chooseProfile }
+        let opening = savedProfiles(openedOn: serverID, userID: userID, viewingProfileID: viewingProfileID)
+        guard opening.count == 1, let account = opening.first else { return .chooseProfile }
+        guard hasPIN(account.id) else { return .switchServer }
+        return needsLogin(account) ? .chooseProfile : .enterPIN(account)
+    }
+
+    /// The saved profiles a session on `serverID` could be, normally one. A
+    /// Silo sign-in can have a saved profile for each household member.
+    func savedProfiles(openedOn serverID: String, userID: String, viewingProfileID: String?) -> [TVSavedAccount] {
         let isSilo = MediaServerProvider.forServerID(serverID) == .silo
-        // A Silo sign-in can have a saved profile for each household member.
-        let opening = accounts.filter { account in
+        return accounts.filter { account in
             guard account.serverID == serverID, account.userID == userID else { return false }
             guard isSilo else { return true }
             guard let viewingProfileID else { return account.siloProfileID == nil }
             return (account.siloProfileID ?? account.profile?.id) == viewingProfileID
         }
-        guard opening.count == 1, let account = opening.first else { return .chooseProfile }
-        guard hasPIN(account.id) else { return .switchServer }
-        return needsLogin(account) ? .chooseProfile : .enterPIN(account)
     }
 
     private func hasPINProfile(on serverID: String) -> Bool {

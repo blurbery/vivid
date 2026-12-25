@@ -877,6 +877,21 @@ final class TVSavedAccountStore {
             || !collaborators.isLoggedIn() || liveSessionIsAnotherUsers(than: account)
     }
 
+    /// Manage Servers switched to a server that was still signed in. The
+    /// saved profile it opened becomes the active one straight away, without
+    /// waiting for the server as a capture does. Nothing changes when it
+    /// can't be told which one that is, or while Silo has still to enter a
+    /// viewing profile: login preparation's capture settles that.
+    func noteServerSwitch(viewingProfileID: String?) {
+        guard collaborators.isLoggedIn(), let server = collaborators.activeServerID(),
+              let userID = collaborators.liveUserID(server),
+              viewingProfileID != nil || MediaServerProvider.forServerID(server) != .silo else { return }
+        let opened = savedProfiles(openedOn: server, userID: userID, viewingProfileID: viewingProfileID)
+        guard opened.count == 1, let account = opened.first else { return }
+        activeID = account.id
+        persist()
+    }
+
     func select(_ account: TVSavedAccount, router: AppRouter) async {
         guard let (saved, endsWindow) = sessionForSwitch(to: account) else { return }
         await captureCurrent(refreshMetadata: false)
