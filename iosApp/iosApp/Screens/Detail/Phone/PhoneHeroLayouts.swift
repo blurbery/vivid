@@ -394,10 +394,17 @@ private struct MobileTabletHeading: View {
     /// The first part keeps the line's size as Dynamic Type grows it.
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
+    /// How far a heading with the advisory age may run past the hero's
+    /// 600-point column, into the 44 points of padding beside it, so the
+    /// line still ends at least 20 points inside the window. It holds a
+    /// series whose two genres are "Action & Adventure" and "Sci-Fi &
+    /// Fantasy" at the default text size.
+    private static let advisoryRoom: CGFloat = 24
+
     var body: some View {
         let parts = content.headingTokens + MobileHeroRules.genreParts(content.sourceTokens)
         if !parts.isEmpty || content.ageRating != nil || content.advisory != nil {
-            AdvisoryAgeFitting(advisory: content.advisory) { advisory in
+            AdvisoryAgeFitting(advisory: content.advisory, room: Self.advisoryRoom) { advisory in
                 HStack(spacing: 8) {
                     if let advisory, content.ageRating == nil, let first = parts.first {
                         // No badge stands between the genres and the age,

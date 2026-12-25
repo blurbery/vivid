@@ -971,6 +971,7 @@ A title with an advisory and no age rating shows the advisory in the age rating'
 On iPad and Apple TV, where no badge then stands between the genres and the age, the age follows the heading's own middle dot, as in "Movie · Animation · Family · Common Sense 5+", so it doesn't read as one more genre; VoiceOver reads it without the dot.
 It shows only when the whole line fits at full size with it, so it is the first thing to go and never shrinks the heading, drops a pill or wraps the line, including with larger text.
 On Apple TV the heading with the age may run up to 220 points past the 900-point text column, into the empty space beside the heading line, so a series with two long genres still shows it; the heading without the age is still measured and drawn inside the column, and the synopsis, credit and technical row keep the column.
+A regular-width iPad gives it 24 points past the hero's 600-point column in the same way, inside the hero's 44 points of side padding.
 VoiceOver reads it as a sentence, such as "Common Sense suggests age 13 and up".
 Without an advisory, with the setting off, or on Emby and Jellyfin, the page is as it was.
 The Play button is a 12-point rounded rectangle.
