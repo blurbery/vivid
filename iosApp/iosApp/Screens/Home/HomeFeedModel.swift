@@ -407,8 +407,8 @@ extension SectionItem {
 
     /// What a Continue Watching removal is sent with. Without one, the card
     /// goes to Next Up's removal instead, which only Silo has. Emby reads
-    /// nothing from it and Home's rows don't ask for its last played date, so
-    /// there a part-watched title counts as having an empty one.
+    /// nothing from it and can leave the last played date out, so there a
+    /// part-watched title without one counts as having an empty one.
     var dismissalStamp: String? { dismissalStamp(on: .active) }
 
     func dismissalStamp(on provider: MediaServerProvider) -> String? {

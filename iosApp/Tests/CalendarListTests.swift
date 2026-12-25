@@ -251,6 +251,18 @@ final class CalendarListTests: XCTestCase {
                        "Jellyfin's seven fractional digits still parse")
     }
 
+    /// Emby leaves `LastPlayedDate` out of a list that doesn't name it, and
+    /// every row without one is skipped.
+    func testEmbyWatchHistoryAsksForThePlayedDate() {
+        let emby = CalendarStore.nativeHistoryQuery(.emby, page: 0)
+        XCTAssertEqual(emby["Fields"], "UserDataLastPlayedDate")
+        XCTAssertEqual(emby["StartIndex"], "0")
+        XCTAssertEqual(CalendarStore.nativeHistoryQuery(.emby, page: 2)["StartIndex"], "400")
+        let jellyfin = CalendarStore.nativeHistoryQuery(.jellyfin, page: 0)
+        XCTAssertNil(jellyfin["Fields"], "Jellyfin sends the date unasked")
+        XCTAssertEqual(emby.filter { $0.key != "Fields" }, jellyfin)
+    }
+
     func testCaughtUpShowsReadSiloHistoryCards() {
         let json = """
         {"items": [

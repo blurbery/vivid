@@ -512,6 +512,22 @@ final class CalendarStore {
     /// `caughtUpDays`.
     nonisolated static let historyPages = 4
 
+    /// A page of an Emby or Jellyfin account's played episodes, the last
+    /// played first.
+    nonisolated static func nativeHistoryQuery(_ provider: MediaServerProvider, page: Int) -> [String: String] {
+        var query = [
+            "Recursive": "true", "IncludeItemTypes": "Episode", "Filters": "IsPlayed",
+            "SortBy": "DatePlayed", "SortOrder": "Descending", "Limit": String(nativeHistoryPageSize),
+            "StartIndex": String(page * nativeHistoryPageSize),
+            "EnableUserData": "true", "EnableImages": "false", "EnableTotalRecordCount": "false",
+        ]
+        // Emby leaves the played date out of a list unless it's asked for.
+        if provider == .emby { query["Fields"] = EmbyAdapter.lastPlayedField }
+        return query
+    }
+
+    nonisolated static let nativeHistoryPageSize = 200
+
     /// Recently watched series from the server's watch history, or nil when
     /// it can't be read. An optional read: nothing here signs anyone out.
     /// History is newest first, so it's read a page at a time until a page
@@ -522,16 +538,11 @@ final class CalendarStore {
         var watches: [RecentWatch] = []
         switch MediaServerProvider.active {
         case .jellyfin, .emby:
-            let pageSize = 200
-            var query = [
-                "Recursive": "true", "IncludeItemTypes": "Episode", "Filters": "IsPlayed",
-                "SortBy": "DatePlayed", "SortOrder": "Descending", "Limit": String(pageSize),
-                "EnableUserData": "true", "EnableImages": "false", "EnableTotalRecordCount": "false",
-            ]
             for page in 0..<historyPages {
-                query["StartIndex"] = String(page * pageSize)
+                let provider = MediaServerProvider.active
+                let query = nativeHistoryQuery(provider, page: page)
                 let data: Data?
-                if MediaServerProvider.active == .jellyfin {
+                if provider == .jellyfin {
                     guard let connection = try? await JellyfinConnection.current(), let user = connection.userID else { return nil }
                     data = await connection.optionalData("/Items", query: query.merging(["UserId": user]) { _, new in new })
                 } else {
@@ -541,7 +552,7 @@ final class CalendarStore {
                 guard let data else { return page == 0 ? nil : caughtUpSeries(watches, now: now) }
                 let rows = nativeRecentWatches(data)
                 watches += rows
-                guard nativeRowCount(data) == pageSize, let oldest = rows.map(\.watchedAt).min(), oldest >= since else { break }
+                guard nativeRowCount(data) == nativeHistoryPageSize, let oldest = rows.map(\.watchedAt).min(), oldest >= since else { break }
             }
         case .silo:
             var cursor: String?

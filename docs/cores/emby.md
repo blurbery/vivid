@@ -157,6 +157,9 @@ Vivid treats an episode that Emby marks as missing, virtual or offline as having
 Next Up names it when it passes over it; see [Playback](../playback/README.md).
 
 Home, See All, library browsing and search request card metadata and user data without cast, chapters, taglines, media sources, streams, child counts or the primary image aspect ratio.
+Emby leaves ratings, the content rating and the release or air date out of a list unless `Fields` names them ([since 4.2](https://emby.media/community/index.php?/topic/74601-42-new-optional-fields/)), and the last played date too (since 4.8.1, as `UserDataLastPlayedDate`).
+Card lists ask for `OfficialRating`, `CommunityRating`, `CriticRating` and `PremiereDate`, season and episode lists ask for `PremiereDate`, and only Home, the Calendar's watch history and the downloads' progress ask for the last played date.
+Emby's post names list requests in general, and the season and episode lists haven't been checked on their own against a live server.
 Season and detail requests keep their counts, and playback keeps the full file details.
 A series' season list leaves out cast, chapters and file details, and a season's episode list leaves out cast and chapters, because their rows never show them.
 Apple TV reads favourites from episode lists when available and rechecks the shown episodes on return.
