@@ -58,6 +58,13 @@ extension DownloadEngine.QueuedProgress {
     fileprivate func requiresWatchedWrite(saved: SavedProgress?) -> Bool {
         positionSent == true || (needsWatchedWrite ?? (saved?.completed == true))
     }
+
+    /// Whether this stop, which owes a watched mark, is from a viewing after
+    /// the one that finished the title. Vivid 1.0.3 and older didn't say, so
+    /// theirs counts only in the title's first half, never near its credits.
+    fileprivate var startedAgain: Bool {
+        finishedThisViewing.map { !$0 } ?? (position < duration / 2)
+    }
 }
 
 extension DownloadManager {
@@ -146,7 +153,7 @@ extension DownloadManager {
         // again since would be older than it and be ignored. The finish goes
         // with a time before that stop instead, where the server takes one.
         let restarted = earlier.filter {
-            $0.finishedThisViewing == false && !settled.contains($0.mediaItemId) && !blocked.contains($0.mediaItemId)
+            $0.startedAgain && !settled.contains($0.mediaItemId) && !blocked.contains($0.mediaItemId)
         }
         if !restarted.isEmpty {
             guard isCurrent() else { return }

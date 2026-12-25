@@ -108,6 +108,26 @@ final class SiloOfflineProgressTests: XCTestCase {
         }
     }
 
+    /// A queue saved by Vivid 1.0.3, which kept only the later stop and the
+    /// watched title.
+    func testAQueueFromAnOlderVersionKeepsARestartsPosition() async throws {
+        for (position, kept, marked) in [(600.0, 600.0, [String]()), (4_800, 0, [film])] {
+            let device = try await device()
+            device.state.localProgress[film] = SavedProgress(position: position, duration: length, completed: true, updatedAt: Date())
+            device.state.progressQueue = [DownloadEngine.QueuedProgress(
+                id: UUID(), mediaItemId: film, position: position, duration: length, updatedAt: Date(), attempts: 0,
+                positionSent: nil
+            )]
+
+            await device.flush()
+
+            XCTAssertEqual(SiloProgressStub.row(film)?.completed, true)
+            XCTAssertEqual(SiloProgressStub.row(film)?.position, kept)
+            XCTAssertEqual(device.marked, marked, "Near the credits it may be the finish itself")
+            XCTAssertTrue(device.queue.isEmpty)
+        }
+    }
+
     /// The same, with another device part way through an unwatched title.
     func testAFinishAndARestartOfflineLeaveANewerPositionAlone() async throws {
         let device = try await device()
