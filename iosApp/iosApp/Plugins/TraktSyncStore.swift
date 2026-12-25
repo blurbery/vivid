@@ -637,14 +637,15 @@ final class TraktSyncStore {
     }
 
     // Only called after the originating server confirms a completed watch.
-    func completedWatch(contentID: String, expected: CapturedOrdinaryRequestAuth?) async {
+    // `watchedAt` is when it finished, which for a download can be days ago.
+    func completedWatch(contentID: String, watchedAt: Date = Date(), expected: CapturedOrdinaryRequestAuth?) async {
         guard TraktApp.isAvailable, let expected, let current = await TokenStore.shared.captureOrdinaryRequestAuth(),
               current.account == expected.account, current.profileId == expected.profileId else { return }
         reload()
         if isServerManaged { dropEndedSignIn(scope: loadedScope ?? "") }
         guard hasLocalConnection || waitsForSignIn, state.exported[contentID] == nil else { return }
         if state.sendable[contentID] == nil {
-            state.pendingCompletions[contentID] = PendingCompletion(watchedAt: ISO8601DateFormatter().string(from: Date()))
+            state.pendingCompletions[contentID] = PendingCompletion(watchedAt: ISO8601DateFormatter().string(from: watchedAt))
         }
         if waitsForSignIn { trimEndedQueue() }
         do {

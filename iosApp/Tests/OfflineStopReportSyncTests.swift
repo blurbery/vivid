@@ -72,7 +72,7 @@ final class OfflineStopReportSyncTests: XCTestCase {
                 await DownloadManager.sendProgressQueue(
                     state.progressQueue, completed: completed, isCurrent: { true },
                     readQueue: { state.progressQueue }, saveQueue: { state.progressQueue = $0 },
-                    markWatched: { _ in
+                    markWatched: { _, _ in
                         calls.append("watch")
                         if failing == "watch" { throw URLError(.timedOut) }
                     },
@@ -105,7 +105,7 @@ final class OfflineStopReportSyncTests: XCTestCase {
             await DownloadManager.sendProgressQueue(
                 state.progressQueue, completed: [first], isCurrent: { true },
                 readQueue: { state.progressQueue }, saveQueue: { state.progressQueue = $0 },
-                markWatched: { _ in
+                markWatched: { _, _ in
                     calls.append("watch")
                     if fails { throw URLError(.timedOut) }
                 },
@@ -117,6 +117,42 @@ final class OfflineStopReportSyncTests: XCTestCase {
         }
         XCTAssertEqual(calls, ["stop", "watch", "watch"])
         XCTAssertTrue(state.progressQueue.isEmpty)
+    }
+
+    /// Trakt, Simkl and MDBList get the time a download's viewing ended, not
+    /// the time the server took it, and never one still to come.
+    @MainActor
+    func testAnOfflineFinishKeepsItsOwnTimeForTrackers() async throws {
+        let friday = Date(timeIntervalSinceNow: -3 * 86_400)
+        for alreadyOnServer in [false, true] {
+            var state = DownloadStoreFile.empty
+            // On Friday, with the device's clock ahead, and one finished on
+            // Friday then started again, which kept only the later time.
+            state.recordOfflineProgress(mediaItemId: "friday", position: 2_600, duration: 2_600, completed: true, watchedAt: friday)
+            state.recordOfflineProgress(mediaItemId: "ahead", position: 2_600, duration: 2_600, completed: true,
+                                        watchedAt: Date(timeIntervalSinceNow: 86_400))
+            state.recordOfflineProgress(mediaItemId: "again", position: 2_600, duration: 2_600, completed: true, watchedAt: friday)
+            state.recordOfflineProgress(mediaItemId: "again", position: 600, duration: 2_600, completed: false,
+                                        watchedAt: friday.addingTimeInterval(3_600))
+            var dates: [String: Date] = [:]
+            let started = Date()
+            await DownloadManager.sendProgressQueue(
+                state.progressQueue, completed: ["friday", "ahead", "again"], isCurrent: { true },
+                readQueue: { state.progressQueue }, saveQueue: { state.progressQueue = $0 },
+                watchedOnServer: { alreadyOnServer ? Set($0.map(\.mediaItemId)) : [] },
+                noteWatched: { dates[$0] = $1 },
+                markWatched: { dates[$0] = $1 },
+                sendPositions: { items in
+                    items.map { SyncProgressResult(mediaItemId: $0.mediaItemId, status: "ok", error: nil) }
+                }
+            )
+            XCTAssertEqual(dates["friday"], friday)
+            for id in ["ahead", "again"] {
+                let date = try XCTUnwrap(dates[id])
+                XCTAssertTrue(date >= started && date <= Date(), id)
+            }
+            XCTAssertTrue(state.progressQueue.isEmpty)
+        }
     }
 
     func testRecordingARewatchCarriesOnlyAnUnsentCompletion() throws {

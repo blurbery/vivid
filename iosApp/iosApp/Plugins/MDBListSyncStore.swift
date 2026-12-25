@@ -243,14 +243,15 @@ final class MDBListSyncStore {
     }
 
     // Only called after the originating server confirms a completed watch.
-    func completedWatch(contentID: String, expected: CapturedOrdinaryRequestAuth?) async {
+    // `watchedAt` is when it finished, which for a download can be days ago.
+    func completedWatch(contentID: String, watchedAt: Date = Date(), expected: CapturedOrdinaryRequestAuth?) async {
         guard let expected, let current = await TokenStore.shared.captureOrdinaryRequestAuth(),
               current.account == expected.account, current.profileId == expected.profileId else { return }
         reload()
         guard hasLocalConnection, !state.exportedContentIDs.contains(contentID) else { return }
         if state.pendingCompletions?[contentID] == nil {
             if state.pendingCompletions == nil { state.pendingCompletions = [:] }
-            state.pendingCompletions?[contentID] = ISO8601DateFormatter().string(from: Date())
+            state.pendingCompletions?[contentID] = ISO8601DateFormatter().string(from: watchedAt)
         }
         do { try save(); nextSync = .distantPast }
         catch { localStatus = String(localized: "Your server progress is saved. MDBList will try again later.") }

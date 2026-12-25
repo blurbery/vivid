@@ -352,6 +352,12 @@ enum CacheKey { static let watchlist = "watchlist" }
             precondition(provider == .silo ? asked.count == 250 : asked == ["/api/v1/catalog/items/w-12"], "\(provider) was asked for \(asked.count) titles")
         }
         MediaServerProvider.current = .silo
+        // A download finished offline goes with the time it finished, not the
+        // time the server heard of it.
+        let offline = MDBListSyncStore()
+        await offline.completedWatch(contentID: "next", watchedAt: ISO8601DateFormatter().date(from: "2026-12-04T21:15:00Z")!, expected: auth)
+        await offline.sync(force: true)
+        precondition(MDBListClient.additions.last == "2026-12-04T21:15:00Z", "Sent \(MDBListClient.additions.last ?? "nothing")")
         // A title the server doesn't add is tried again, without searching
         // for the skipped one again.
         UserDefaults.standard.set(try JSONEncoder().encode(MDBListSyncStore.Checkpoint(userID: 1)), forKey: checkpointKey)

@@ -94,6 +94,15 @@ extension DownloadEngine.QueuedProgress {
     fileprivate var startedAgain: Bool {
         finishedThisViewing.map { !$0 } ?? (position < duration / 2)
     }
+
+    /// The time MDBList, Simkl and Trakt get for the watched mark this stop
+    /// owes: when its viewing ended, and never later than now, in case the
+    /// device's clock was ahead. A finish carried over from an earlier viewing
+    /// didn't keep its own time, so that one is dated now.
+    var watchedMarkDate: Date {
+        let now = Date()
+        return finishedThisViewing == true ? min(updatedAt, now) : now
+    }
 }
 
 extension DownloadManager {
@@ -158,8 +167,8 @@ extension DownloadManager {
             saveQueue: { self.file.progressQueue = $0; self.persist() },
             watchedOnServer: { try await VividAPI.shared.watchedOnServer($0, auth: identity) },
             finishEarlier: { try await VividAPI.shared.finishEarlier($0, auth: identity) },
-            noteWatched: { try await VividAPI.shared.noteServerHasWatch(contentId: $0, expectedAuth: identity) },
-            markWatched: { try await VividAPI.shared.setWatched(contentId: $0, played: true, expectedAuth: identity) },
+            noteWatched: { try await VividAPI.shared.noteServerHasWatch(contentId: $0, watchedAt: $1, expectedAuth: identity) },
+            markWatched: { try await VividAPI.shared.setWatched(contentId: $0, played: true, watchedAt: $1, expectedAuth: identity) },
             sendPositions: { try await VividAPI.shared.syncProgressBatch(items: $0, auth: identity) }
         )
     }
@@ -171,8 +180,8 @@ extension DownloadManager {
         saveQueue: @MainActor ([DownloadEngine.QueuedProgress]) -> Void,
         watchedOnServer: @MainActor ([DownloadEngine.QueuedProgress]) async throws -> Set<String> = { _ in [] },
         finishEarlier: @MainActor ([DownloadEngine.QueuedProgress]) async throws -> DownloadEngine.EarlierFinishes = { _ in .init() },
-        noteWatched: @MainActor (String) async throws -> Void = { _ in },
-        markWatched: @MainActor (String) async throws -> Void,
+        noteWatched: @MainActor (String, Date) async throws -> Void = { _, _ in },
+        markWatched: @MainActor (String, Date) async throws -> Void,
         sendPositions: @MainActor ([SyncProgressItem]) async throws -> [SyncProgressResult]
     ) async {
         // Marking watched can reset the server's position. Settle an earlier
@@ -213,9 +222,9 @@ extension DownloadManager {
             guard isCurrent() else { return }
             do {
                 if settled.contains(event.mediaItemId) {
-                    try await noteWatched(event.mediaItemId)
+                    try await noteWatched(event.mediaItemId, event.watchedMarkDate)
                 } else {
-                    try await markWatched(event.mediaItemId)
+                    try await markWatched(event.mediaItemId, event.watchedMarkDate)
                 }
             } catch {
                 blocked.insert(event.mediaItemId)
@@ -263,10 +272,15 @@ extension DownloadManager {
                 watchedFailed = Set(owed.map(\.mediaItemId))
             }
         }
-        for id in owed.map(\.mediaItemId).sorted() where !watchedFailed.contains(id) {
+        for event in owed.sorted(by: { $0.mediaItemId < $1.mediaItemId }) where !watchedFailed.contains(event.mediaItemId) {
+            let id = event.mediaItemId
             guard isCurrent() else { return }
             do {
-                if settled.contains(id) { try await noteWatched(id) } else { try await markWatched(id) }
+                if settled.contains(id) {
+                    try await noteWatched(id, event.watchedMarkDate)
+                } else {
+                    try await markWatched(id, event.watchedMarkDate)
+                }
             } catch {
                 watchedFailed.insert(id)
             }

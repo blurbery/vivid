@@ -620,8 +620,13 @@ final class FakeSimklProtocol: URLProtocol, @unchecked Sendable {
     func beginSignIn()
     func disconnect() async throws
     func sync(force: Bool) async
-    func completedWatch(contentID: String, expected: CapturedOrdinaryRequestAuth?) async
+    func completedWatch(contentID: String, watchedAt: Date, expected: CapturedOrdinaryRequestAuth?) async
     func watchlistChanged(expected: CapturedOrdinaryRequestAuth?) async
+}
+extension TrackerStore {
+    func completedWatch(contentID: String, expected: CapturedOrdinaryRequestAuth?) async {
+        await completedWatch(contentID: contentID, watchedAt: Date(), expected: expected)
+    }
 }
 
 /// What the checks below need from one tracker's store and its simulated
@@ -898,6 +903,13 @@ final class FakeSimklProtocol: URLProtocol, @unchecked Sendable {
         await finish(7, store)
         await syncAfterOpening()
         check(sent(7) == already + 1 && !plays().contains("Title 7 at 2026-12-04T08:00:00Z"), "watching one again sends that watch")
+
+        print("\nA download finished offline days before the server heard of it")
+        store = await syncAfterOpening()
+        await store.completedWatch(contentID: "t-4", watchedAt: ISO8601DateFormatter().date(from: "2026-12-04T21:15:00Z")!,
+                                   expected: TokenStore.shared.auth)
+        await syncAfterOpening()
+        check(plays().last == "Title 4 at 2026-12-04T21:15:00Z", "goes with the time it finished (\(plays().last ?? "nothing"))")
         forget()
     }
 }

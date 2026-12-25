@@ -394,8 +394,8 @@ final class SiloOfflineProgressTests: XCTestCase {
                 readQueue: { self.state.progressQueue }, saveQueue: { self.state.progressQueue = $0 },
                 watchedOnServer: { try await self.api.watchedOnServer($0, auth: self.auth) },
                 finishEarlier: { try await self.api.finishEarlier($0, auth: self.auth) },
-                noteWatched: { self.noted.append($0) },
-                markWatched: { id in
+                noteWatched: { id, _ in self.noted.append(id) },
+                markWatched: { id, _ in
                     self.marked.append(id)
                     SiloProgressStub.mark(id)
                     if self.losesMarkReply { throw URLError(.networkConnectionLost) }
