@@ -1764,6 +1764,7 @@ Vivid supports Silo as a third-party media provider.
 Its transport probes the public `/api/v2/system/info` document for each server base URL.
 A supported v2 response selects the native v2 API; a missing discovery endpoint or the older HTML fallback retains v1.
 Authentication, service and network failures do not trigger a downgrade.
+When a proxy answers discovery for a server that is down (408, 429, or a 5xx other than 501), the request fails with that status, as it would if the request itself had met it, so error pages, downloaded copies and sign-in treat it as a server failure.
 A result is reused for 60 seconds.
 For up to ten minutes an older result is used straight away while a background check refreshes it; beyond that, requests wait for a fresh check.
 Discovery sends no saved account or profile credentials.

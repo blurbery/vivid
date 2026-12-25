@@ -29,7 +29,7 @@ extension HTTPClient {
         var discoveryFirstFailureEpoch: Int?
         do {
             do {
-                usesV2 = try await apiDiscovery.usesV2(for: url, session: session)
+                usesV2 = try await discoversV2(for: url)
             } catch let error as URLError {
                 // After a long time away the discovery request is the first
                 // one out, so it meets the stale socket. It is a GET whatever
@@ -39,12 +39,17 @@ extension HTTPClient {
                 try await Task.sleep(for: TransientRequestRetry.backoff())
                 try ensureRequestDispatchAllowed(expectedRevision: dispatchRevision)
                 discoveryFirstFailureEpoch = epoch
-                usesV2 = try await apiDiscovery.usesV2(for: url, session: session)
+                usesV2 = try await discoversV2(for: url)
             }
         } catch let error as URLError {
             try ensureRequestDispatchAllowed(expectedRevision: dispatchRevision)
             if reportReachability { await Self.noteServerUnreachable(for: error, askedTwiceSince: discoveryFirstFailureEpoch) }
             throw HTTPError.network(underlying: error)
+        } catch let error as HTTPError {
+            // As a reply to the request itself would be, it's dropped if the
+            // account or server changed meanwhile.
+            try ensureRequestDispatchAllowed(expectedRevision: dispatchRevision)
+            throw error
         }
         try ensureRequestDispatchAllowed(expectedRevision: dispatchRevision)
         guard usesV2 else {
@@ -57,6 +62,23 @@ extension HTTPClient {
             original: request, url: url, legacyPath: legacyPath, timeout: timeout,
             dispatchRevision: dispatchRevision, reportReachability: reportReachability, transport: transport
         )
+    }
+
+    /// Whether the server at `url` speaks Silo's v2 API. Discovery is the
+    /// first request to reach a server after a while, so it's the one that
+    /// meets a proxy whose server is down or restarting. That answer is
+    /// thrown as the `HTTPError.http` the request itself would have met: it
+    /// still never falls back to v1. Any other status stays a
+    /// `SiloAPICompatibility.Failure`: a proxy's 401 or 403 mustn't read as an
+    /// expired sign-in or a refusal by Silo, nor a 501 as Silo saying it lacks
+    /// the feature that was asked for.
+    func discoversV2(for url: URL) async throws -> Bool {
+        do {
+            return try await apiDiscovery.usesV2(for: url, session: session)
+        } catch SiloAPICompatibility.Failure.unsupportedStatus(let code)
+            where code == 408 || code == 429 || (code >= 500 && code != 501) {
+            throw HTTPError.http(statusCode: code, body: nil)
+        }
     }
 
     /// One network round trip, with its diagnostics line. A request is
