@@ -1402,7 +1402,7 @@ That read is compared with the titles the saved baseline has on Plan to Watch, a
 The baseline remembers each title's Simkl type for this; one saved before that counts anime with shows, or with movies for an anime film.
 If a title with no saved type is missing, the library is read a second time however few are missing, since an empty anime list wouldn't show among the shows.
 When a second read still shows such a drop, the next check reads the library again before making the rest of the removals.
-Titles to add to Simkl wait for that check too, since one it already tracks may be missing from the reads.
+While reads are leaving titles out, a title to add to Simkl is first looked for in the ID list, and one Simkl already tracks is left as it is.
 A title that's missing from such a read, though the cache or the saved baseline had it, is looked for in the ID list, and only one missing from both counts as gone.
 That covers the first read after an update or after the system clears the cache, and a title with no saved type is looked for among the anime too.
 Until a full read shows it again, a removal in Vivid waits, and the library is read again for it at the next check, then at most once a day.

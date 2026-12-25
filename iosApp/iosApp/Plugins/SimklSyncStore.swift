@@ -1018,12 +1018,6 @@ final class SimklSyncStore {
                 rereadsLibrary = true
                 continue
             }
-            // A library that looked wrong may lack a title Simkl tracks, and
-            // adding that one would move it. It waits for the next read.
-            if action == .addRemote, cache?.unsettled == true {
-                moreWatchlistWork = true
-                continue
-            }
             if action != .none {
                 // A limited batch bounds the effect of any one sync.
                 guard mutations < 32, action != .removeLocal || localRemovals < 10 else {
@@ -1073,7 +1067,19 @@ final class SimklSyncStore {
         if !remoteAdds.isEmpty {
             // A title Simkl can't find comes back in not_found. It isn't
             // offered again until it leaves and rejoins the watchlist.
-            _ = try await authorised(scope) { try await self.client.addToPlanToWatch(remoteAdds.map(\.1), token: $0) }
+            //
+            // A library whose reads left titles out may lack one Simkl tracks,
+            // and adding that one would move it to Plan to Watch. The ID list
+            // says which those are, and they're left as they are.
+            var tracked = Set<Int>()
+            if cache?.unsettled == true || cache?.unconfirmed?.isEmpty == false {
+                for type in ["movies", "shows", "anime"] {
+                    tracked.formUnion(try await authorised(scope) { try await self.client.libraryIDs(type, token: $0) })
+                    try await validateContext()
+                }
+            }
+            let additions = remoteAdds.map(\.1).filter { item in item.ids.simkl.map { !tracked.contains($0) } ?? true }
+            _ = try await authorised(scope) { try await self.client.addToPlanToWatch(additions, token: $0) }
             try await validateContext()
             for (id, _, updated) in remoteAdds { state.watchlist[id] = updated }
             try save()

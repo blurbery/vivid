@@ -1609,8 +1609,35 @@ extension SimklSyncStore: TrackerStore {}
                     server.watchlist.removeAll { $0 == "w-41" }
                     try await pass()
                 }
+                // The same for two whole checks in a row.
+                server.watchlist.append("w-41")
+                try await lose([true, true])
+                fake.lock.withLock { for type in ["movies", "shows", "anime"] { fake.lost[type] = [true, true] } }
+                try await pass()
+                fake.lock.withLock { fake.lost = [:] }
+                try await pass()
+                check(fake.lock.withLock { fake.library[1041]?.status } == "completed", "nor when two checks in a row leave it out")
+
+                // Everything else is really gone, from the server too, so the
+                // library stays empty, which mustn't hold a new title back.
+                let everything = server.items
+                for number in 1...41 { server.items["w-\(number)"] = nil }
+                fake.lock.withLock { for number in 1...41 { fake.deletedElsewhere(1000 + number) } }
+                clearCache()
+                server.items["w-42"] = ItemDetail(contentId: "w-42", type: "movie", title: "Title 42", tmdbId: "1042")
+                fake.lock.withLock {
+                    let ids: [String: Any] = ["simkl": 1042, "tmdb": "1042"]
+                    fake.titles[1042] = .init(simkl: 1042, type: "movies", ids: ids, listed: ids, name: "Title 42", animeType: nil)
+                }
+                server.watchlist = ["w-42"]
+                for _ in 0..<3 { try await pass() }
+                check(fake.lock.withLock { fake.library[1042]?.status } == "plantowatch", "a new title still goes to Simkl after everything else has gone")
+                let settled = fake.lock.withLock { fake.requests.count }
+                try await pass()
+                check(fake.lock.withLock { fake.requests.count } - settled <= 1, "and the library isn't read again and again")
+                server.items = everything
                 server.items["w-41"] = nil
-                fake.lock.withLock { fake.titles[1041] = nil }
+                fake.lock.withLock { fake.titles[1041] = nil; fake.titles[1042] = nil }
                 try await matched()
             }
             try await lose(cached ? [true, true] : [true, true, true])
