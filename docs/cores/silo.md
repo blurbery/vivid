@@ -311,7 +311,7 @@ Silo v2 takes a watched mark on a title that is already watched and has a positi
 Silo dates a mark when it arrives, so a stop from before then counts as older and is ignored.
 A title finished and then started again offline would lose its new place that way.
 Vivid therefore sends a v2 server that finish as progress at the title's end, dated a second before the new stop, and then the stop, so the title counts as watched and the newest place stays, whichever device it's from.
-As with any finish sent as progress, Silo adds no play to its history for it.
+As with any finish sent as progress, Silo adds no play to its history for it and tells no tracker connected in Silo; the trackers Vivid syncs itself still hear about it once.
 If Silo still doesn't have the title as watched, as with a watched threshold of 100%, it gets a mark after all.
 
 So before sending an owed mark to a v2 server, Vivid reads the profile's completed titles (`GET /api/v2/progress?status=completed`).
