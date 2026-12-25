@@ -602,7 +602,7 @@ enum SettingsSearchIndex {
                 Row(String(localized: "Use Device Settings"), String(localized: "accessibility captions")),
                 Row(String(localized: "Language"), subtitles, language),
                 Row(String(localized: "Backup Language"), language),
-                Row(String(localized: "Show Subtitles"), String(localized: "captions behaviour behavior always automatic turn on off")),
+                Row(String(localized: "Show Subtitles"), subtitles, String(localized: "captions behaviour behavior always automatic turn on off")),
                 Row(String(localized: "Show Forced Subtitles"), subtitles),
                 Row(String(localized: "Show Subtitles on Skip Back"), subtitles, String(localized: "rewind replay"))
             ]
