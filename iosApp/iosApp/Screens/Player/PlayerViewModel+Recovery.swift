@@ -1088,10 +1088,8 @@ extension PlayerViewModel {
         let replacementPlan = replacement.protocolV3?.plan
         // A second subtitle's track id names the same track only in the same
         // file of the same item. A reset checks its own source below.
-        if resetSource == nil, currentWatchDetail?.contentId != replacement.watchDetail.contentId
-            || currentSelectedVersion?.fileId != replacement.selectedVersion.fileId {
-            selectedSecondarySubtitleId = nil
-        }
+        let opensAnotherFile = currentWatchDetail?.contentId != replacement.watchDetail.contentId
+            || currentSelectedVersion?.fileId != replacement.selectedVersion.fileId
         activePlaybackSessionId = replacement.session.sessionId
         currentWatchDetail = replacement.watchDetail
         currentSelectedVersion = replacement.selectedVersion
@@ -1164,6 +1162,8 @@ extension PlayerViewModel {
         } else {
             // The new engine starts with none. This also clears a track the
             // replacement doesn't carry, so the menu never ticks a missing one.
+            // Not before now: a replacement that fails leaves the old choice.
+            if opensAnotherFile { selectedSecondarySubtitleId = nil }
             applySecondarySubtitleTrackSelection(selectedSecondarySubtitleId)
         }
         onCommit()

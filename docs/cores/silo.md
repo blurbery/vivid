@@ -225,7 +225,7 @@ A plan whose timeline can seek to the position, such as the original file, keeps
 This is covered by unit tests; the re-anchor after a real dropped remux hasn't been checked against a live server or on Apple TV hardware.
 
 The old stream plays on while Silo prepares an audio, quality or output change.
-A seek made meanwhile is repeated on the replacement, which otherwise opens where the change was asked for; if Silo refuses the change, the old stream simply carries on.
+A seek made meanwhile is repeated on the replacement, which otherwise opens where the change was asked for; if Silo refuses the change but the old stream is still allowed, that stream simply carries on.
 A second subtitle comes back on the replacement when it plays the same file and has that track, and is otherwise cleared from the menu.
 
 Silo ends a session that stays paused past the administrator's timeout (15 minutes unless it's changed in Silo's playback settings), and an administrator can end one too.

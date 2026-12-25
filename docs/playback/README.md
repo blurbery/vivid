@@ -65,7 +65,7 @@ Before EOF the countdown follows remaining media time, except when the credits o
 A [playback hold](../cores/player-engine.md#interruptions-and-lost-headphones) stops automatic advancement.
 The remaining-time count follows playback again after Play.
 Pausing during the credits, from the player, the Lock Screen, Picture in Picture, an AirPlay receiver's own remote or a Prism group, or by leaving the app with Background Playback off, keeps the ten-second count where it is, and Play lets it continue; buffering doesn't stop it.
-Seeking back before the credits from outside the player, such as the Picture in Picture window, the Lock Screen or a Prism group, stops the count and closes Next Up, which opens again when the credits are reached.
+Seeking back before the credits from outside the player, such as the Picture in Picture window, the Lock Screen or a Prism group, while the count is running stops it and closes Next Up, which opens again when the credits are reached.
 After the end the count runs whether or not anything is playing.
 The fixed timer during credits or after the end stops even if a call begins and ends between ticks.
 Ending the hold or finding the next episode late cannot restart the postroll timer.
