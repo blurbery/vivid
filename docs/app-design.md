@@ -507,6 +507,7 @@ None of it has been checked on a physical iPhone or iPad, and iCloud sync of the
 
 Home uses full-width artwork from the configured spotlight sections.
 An episode slide shows its series background when one is known, the same as Home's Continue Watching and Next Up cards.
+Selecting it opens the series at that episode.
 Sharp artwork reaches the top; there is no separate top blur or sampled-colour band.
 Home, Library and all settings pages explicitly hide the system’s top scroll-edge effect on iOS 26 and later; settings retain their navigation controls without a full-width glass bar.
 The logo is bottom-aligned above a centred line of slim year and genre pills (up to two genres) followed by the outlined age rating chip, when available, with no star rating or description.
