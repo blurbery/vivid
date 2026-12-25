@@ -175,6 +175,8 @@ extension AppRootModel {
             // It takes the place of the app's own player. One playing over
             // Search isn't stopped for it.
             if router.front !== router, openPlayer.returningVideo?.isStillPlaying == true, waitsForVideo(url) { return }
+            // A page still waiting for that player gives way to this too.
+            pendingDeepLink = nil
             let copies = downloadedCopies
             #endif
             Task { @MainActor in

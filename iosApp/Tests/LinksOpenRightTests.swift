@@ -199,6 +199,16 @@ final class LinksOpenRightTests: XCTestCase {
         }
     }
 
+    /// It would otherwise open once the newer link's own player closed.
+    func testAPlayLinkTakesOverFromAWaitingPage() async throws {
+        let model = makeModel()
+        model.router.presentPlayer(contentId: "playing")
+        model.handleDeepLink(try XCTUnwrap(URL(string: "vivid://item/movie")))
+        XCTAssertNotNil(model.pendingDeepLink)
+        model.handleDeepLink(try XCTUnwrap(URL(string: "vivid://play/other")))
+        XCTAssertNil(model.pendingDeepLink)
+    }
+
     func testASearchClosesATitleOpenedFromSearch() throws {
         let model = makeModel()
         let search = openSearch(over: model)
