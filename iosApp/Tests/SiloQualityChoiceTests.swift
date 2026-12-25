@@ -57,7 +57,9 @@ final class SiloQualityChoiceTests: XCTestCase {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         let converted = try SiloAPICompatibility.response(decision(qualities), path: "/api/v1/playback/start")
-        return try XCTUnwrap(decoder.decode(PlaybackV3DecisionResponse.self, from: converted).playbackPlan)
+        // Decoded first: XCTUnwrap would record a refusal as a failure.
+        let answer = try decoder.decode(PlaybackV3DecisionResponse.self, from: converted)
+        return try XCTUnwrap(answer.playbackPlan)
     }
 
     /// What the player is handed after picking `quality` on a title that
