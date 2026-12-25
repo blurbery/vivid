@@ -64,6 +64,7 @@ enum CatalogQueryBuilder {
             let years = state.decades.sorted().flatMap { $0...($0 + 9) }
             query["years"] = years.map(String.init).joined(separator: ",")
         }
+        if let score = state.minimumScore { query["min_score"] = String(score) }
         switch state.watchStatus {
         case .watchlist?: query["source"] = "watchlist"
         case let status?: query[watchStatusKey] = status.rawValue
@@ -134,6 +135,16 @@ enum CatalogQueryBuilder {
         }
         if let status = state.watchStatus {
             groups.append(RuleGroup(matchesAll: true, rules: [watchRule(for: status)]))
+        }
+        // Silo leaves out a title whose runtime or score it doesn't know.
+        if let minutes = state.maxRuntimeMinutes {
+            groups.append(RuleGroup(matchesAll: true, rules: [Rule(field: "runtime", op: "lte", values: [String(minutes)])]))
+        }
+        if let days = state.addedWithinDays {
+            groups.append(RuleGroup(matchesAll: true, rules: [Rule(field: "added_at", op: "in_last", values: ["\(days)d"])]))
+        }
+        if let score = state.minimumScore {
+            groups.append(RuleGroup(matchesAll: true, rules: [Rule(field: "rating_tmdb", op: "gte", values: [String(score)])]))
         }
         return groups
     }

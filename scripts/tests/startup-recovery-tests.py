@@ -49,7 +49,10 @@ model=between(read('App/AppRootModel.swift'),'@MainActor\n@Observable\nfinal cla
 timing=between(view,'    private var router: AppRouter { model.router }','    var body: some View {')
 task=between(view,'            .task(id: model.startupAttempt)','            .sheet(isPresented: $model.showsCloudRestore)')
 layers=between(view,'    private var savedProfileKeyedContent: some View {','    // MARK: Routing')
-retry=read('Shared/SharedStorage.swift').split('struct KeychainReadFailure:')[1].split('struct SharedKeychain')[0]
+storage=read('Shared/SharedStorage.swift')
+retry=storage.split('struct KeychainReadFailure:')[1].split('struct SharedKeychain')[0]
+# The reasons launch can stop for good, which the root model and its alert name.
+launch_stop=between(storage,'    enum LaunchStop: Error {','    /// Nil when launch can go on.')
 splash=read('tvOS/Components/VividStartupView.swift').replace('VividLoadingDots()', 'VividLoadingDots().onAppear { trace("dots visible") }.onDisappear { trace("dots hidden") }')
 dots=read('Screens/Player/PlayerBufferingCapsule.swift').split('struct VividLoadingDots: View {')[1].split('struct VividLoadingProgressStyle')[0]
 preamble=r'''
@@ -76,7 +79,9 @@ import Security
 }
 @Observable @MainActor final class TVSavedAccountStore {
  static let shared=TVSavedAccountStore()
+ struct Account { var id: String }
  var accounts=["saved-user"]
+ var activeAccount: Account? { nil }
  var contentRevision=0
  func prepareColdLaunch() {}
  func restoreLocalSessionForLaunch() async throws {}
@@ -103,6 +108,35 @@ actor TokenStore {
  var hasServer=true
  func resolveActiveProfileForSession() async -> Bool { !CommandLine.arguments.contains("--profile") }
 }
+@MainActor final class ServerRouteCoordinator {
+ static let shared=ServerRouteCoordinator()
+ func checkActiveServerBeforeContinuing() async {}
+ func refreshInactiveServers() {}
+}
+enum FreshInstallLocalData {
+__LAUNCH_STOP__
+ static func requireReadableSettings() throws {}
+}
+// What the root model holds for links, notifications and later screens. The
+// launch check uses none of it, so nothing here does anything.
+struct ForegroundRefresh {}
+struct ViewerStartStamp {}
+struct AvailabilityTarget {}
+@MainActor final class PlayerSettings { static let shared=PlayerSettings() }
+@MainActor final class AvailabilityNotifications {
+ static let shared=AvailabilityNotifications()
+ func resolve(_ url: URL) async -> String? { nil }
+ func resolve(_ url: URL) async -> AvailabilityTarget? { nil }
+}
+@MainActor final class ProfileLaunchPreferences {
+ static let shared=ProfileLaunchPreferences()
+ func requiresSelectionAfterBackground() -> Bool { false }
+}
+@MainActor final class OpenPlayer {
+ static let shared=OpenPlayer()
+ var linksWait: Bool { false }
+}
+@MainActor struct DownloadedCopies { static let live=DownloadedCopies() }
 enum Route: Hashable { case serverSetup }
 enum HTTPError: Error { case requestIdentityChanged }
 struct TVAppBackdrop: View { var body: some View { Color.black.ignoresSafeArea() } }
@@ -169,7 +203,7 @@ end=r'''
 }
 '''
 # Splice the real startup task, hand-off timing, identity layers and root model into the harness.
-text=preamble.replace("__STARTUP_TASK__",task)+end.split('@main')[0].replace('\n}\n','\n'+timing+layers+'\n}\n',1)+model+'@main'+end.split('@main')[1]
+text=preamble.replace("__LAUNCH_STOP__",launch_stop).replace("__STARTUP_TASK__",task)+end.split('@main')[0].replace('\n}\n','\n'+timing+layers+'\n}\n',1)+model+'@main'+end.split('@main')[1]
 (out/'Repro.swift').write_text(text)
 # The retry helper, splash, loading dots and logo each go in a file of their own,
 # so a compile error names the file it came from.

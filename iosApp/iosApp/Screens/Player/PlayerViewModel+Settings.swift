@@ -52,15 +52,16 @@ extension PlayerViewModel {
             prismNote(.rate(speed))
         } else {
             handoffSpeed = nil
-            settings.setPlaybackSpeed(rate)
+            let speed = PlayerSettings.clampPlaybackSpeed(rate)
+            if titleHasOpened { saveSpeed(speed) } else { speedPickedWhileLoading = speed }
         }
         vividPlaybackController.setSpeed(prismEffectivePlaybackSpeed)
         scheduleHideControls()
     }
 
     /// Touch-and-hold fast forward on iPhone and iPad. The rate goes straight
-    /// to the engine and `settings.playbackSpeed` is left alone, so letting go
-    /// restores the viewer's speed. Does nothing while paused, since a held
+    /// to the engine and is never saved, for a series or otherwise, so letting
+    /// go restores the viewer's speed. Does nothing while paused, since a held
     /// 2x on a paused player means nothing.
     func beginHoldFastForward(rate: Double = 2.0) {
         // During Prism a held 2x would only pull this device out of step.

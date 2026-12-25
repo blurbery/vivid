@@ -13,6 +13,8 @@ struct TVMediaCard: View {
     let userState: MediaItemUserState?
     let action: () -> Void
     let playAction: (() -> Void)?
+    /// `playAction` plays a series, so the menu offers it too.
+    let playsSeries: Bool
     let cardWidth: CGFloat
     let posterSize: CardPosterSize?
     let loadsArtwork: Bool
@@ -39,6 +41,7 @@ struct TVMediaCard: View {
         overlayData: OverlayData? = nil,
         action: @escaping () -> Void,
         playAction: (() -> Void)? = nil,
+        playsSeries: Bool = false,
         cardWidth: CGFloat = VividTheme.posterCardWidth,
         posterSize: CardPosterSize? = nil,
         loadsArtwork: Bool = true,
@@ -58,6 +61,7 @@ struct TVMediaCard: View {
         self.userState = userState
         self.action = action
         self.playAction = playAction
+        self.playsSeries = playsSeries
         self.cardWidth = cardWidth
         self.posterSize = posterSize
         self.loadsArtwork = loadsArtwork
@@ -141,14 +145,16 @@ struct TVMediaCard: View {
                 }
             }
             .frame(width: size.width, height: size.height)
+            .overlay { TVSeriesPlayDots(contentId: playsSeries ? contentId : nil, isFocused: isFocused) }
             .overlay { TVPageFocusRing(artwork: posterUrl) }
         }
         .buttonStyle(.card)
         .focused($isFocused)
         .modifier(CallerFocus(binding: focusBinding, id: focusContentId))
         .applyDefaultFocusIfNeeded(prefersDefaultFocus, namespace: defaultFocusNamespace)
+        .tvSeriesPlayWait(playsSeries ? contentId : nil, isFocused: isFocused)
         .onPlayPauseCommand(perform: playAction)
-        .personalListContextMenu(personalListItems)
+        .tvPosterMenu(personalListItems, playNext: playsSeries ? playAction : nil)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText)
     }

@@ -22,11 +22,23 @@ extension RequestMediaDetail {
     /// request shows its status until the library has the seasons it covers.
     var requestBadge: RequestBadge? {
         if request.requestable, !requestableSeasons.isEmpty { return nil }
-        if availability == .available, let status = request.status,
-           (seasons ?? []).contains(where: { $0.requested && $0.availability != .available }) {
+        if availability == .available, let status = request.shownStatus, lacksRequestedSeason {
             return RequestBadge.forRecord(status: status, outcome: .active, reason: request.reason)
         }
         return RequestBadge.forCard(availability: availability, request: request)
+    }
+
+    private var lacksRequestedSeason: Bool {
+        (seasons ?? []).contains { $0.requested && $0.availability != .available }
+    }
+
+    /// Whether the page looks for the title in the library, to offer Open in
+    /// Library. A request Silo still calls open doesn't rule that out: the
+    /// title, or part of a series, can be there already.
+    var mayBeInLibrary: Bool {
+        guard let requestBadge else { return false }
+        return requestBadge == .inLibrary || request.status == .completed
+            || (availability == .available && !lacksRequestedSeason)
     }
 
     /// The page would let the viewer ask for at least one season.
@@ -215,13 +227,15 @@ final class RequestDetailModel {
 
     private var matchedID: String?
 
+    var mayBeInLibrary: Bool { !isSubmitting && detail?.mayBeInLibrary == true }
+
     var libraryID: String? {
-        guard primaryAction == .status(.inLibrary), loadedIdentity == MediaRequestsSource.identity else { return nil }
+        guard mayBeInLibrary, loadedIdentity == MediaRequestsSource.identity else { return nil }
         return matchedID
     }
 
     func findLibraryTitle() async {
-        guard primaryAction == .status(.inLibrary), let detail, tmdbId > 0,
+        guard mayBeInLibrary, let detail, tmdbId > 0,
               loadedIdentity == MediaRequestsSource.identity else {
             matchedID = nil
             return

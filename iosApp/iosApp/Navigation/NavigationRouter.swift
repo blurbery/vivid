@@ -59,7 +59,8 @@ final class AppRouter {
         /// The position a Home card showed. Home can be older than the
         /// server, so it's used only when the item is fetched without progress.
         var cardPosition: Double? = nil
-        /// The cut the page showed, for a title with more than one.
+        /// The cut the page showed, for a title with more than one. For a
+        /// download, only when `resumePosition` is known to be that cut's.
         var edition: String? = nil
         let prefersLastUsedVersion: Bool
         var movieLimit: MoviePlaybackLimit? = nil
@@ -154,6 +155,10 @@ final class AppRouter {
         tabSheetPresentations &+= 1
     }
     var itemDetailPath = NavigationPath()
+
+    /// A request alert asked for My Requests. The shell closes Search or
+    /// Settings and pushes it.
+    var requestsMyRequests = false
     #endif
 
     var requestedSearch: SearchRequest?
@@ -558,7 +563,8 @@ final class AppRouter {
         )
     }
 
-    /// `viewerStart` is as in `presentPlayer`.
+    /// `edition` is the cut `resumePosition` is known to have been made on,
+    /// nil when it isn't. `viewerStart` is as in `presentPlayer`.
     @MainActor
     func presentOfflinePlayer(
         downloadId: String,
@@ -566,6 +572,7 @@ final class AppRouter {
         audioTrackIndex: Int? = nil,
         startFromBeginning: Bool = false,
         resumePosition: Double? = nil,
+        edition: String? = nil,
         viewerStart: ViewerStartStamp? = nil
     ) {
         DiagTrace.breadcrumb(
@@ -580,6 +587,7 @@ final class AppRouter {
             subtitleTrackIndex: nil,
             startFromBeginning: startFromBeginning,
             resumePosition: resumePosition,
+            edition: edition,
             prefersLastUsedVersion: false,
             returnToContentId: nil,
             offlineDownloadId: downloadId,

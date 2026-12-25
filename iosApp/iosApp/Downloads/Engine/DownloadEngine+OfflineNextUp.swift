@@ -3,11 +3,11 @@ import Foundation
 /// Offline Next Up: the downloaded episode that plays after the one playing
 /// from the device. It follows streaming's order (the rest of the season,
 /// then the next season that isn't specials) over the episodes on the device
-/// only, so a gap (S01E01 and S01E03 with E02 not downloaded) goes straight
-/// on to the next downloaded episode. Specials only follow specials, as when
-/// streaming. Another download with the playing episode's own season and
-/// episode number (the same episode from another library, say) never comes
-/// next. Nothing here asks the server.
+/// only, so a gap (S01E01 and S01E03 with E02 not downloaded) offers the next
+/// downloaded episode and names the one in between when that's certain.
+/// Specials only follow specials, as when streaming. Another download with
+/// the playing episode's own season and episode number (the same episode from
+/// another library, say) never comes next. Nothing here asks the server.
 enum OfflineNextUp {
     /// The episode playing, as its saved manifest describes it.
     struct Current: Equatable, Sendable {
@@ -50,6 +50,33 @@ enum OfflineNextUp {
         return ordered.first { isPlayable($0.record) }?.record
     }
 
+    /// The first episode between `current` and `next` that isn't downloaded, or
+    /// nil when that isn't certain: only a jump in number inside one regular
+    /// season is. `lastNumber` is the last episode the playing file holds (see
+    /// `OfflineManifest.lastEpisodeNumber`), so a double episode is no gap.
+    static func missingEpisodeNumber(after current: Current, lastNumber: Int?, before next: DownloadRecord) -> Int? {
+        guard let lastNumber, lastNumber >= current.episodeNumber, current.episodeNumber > 0,
+              current.seasonNumber > 0, next.seasonNumber == current.seasonNumber,
+              let nextNumber = next.episodeNumber, nextNumber > lastNumber, nextNumber - lastNumber > 1 else { return nil }
+        return lastNumber + 1
+    }
+
+    /// Whether a playable download of the series that could belong to
+    /// `current`'s season has no number (Emby and Jellyfin's read as 0). It
+    /// could be the episode a gap would name. `isPlayable` checks the files, as
+    /// for `next`, so one whose video or manifest has gone doesn't count.
+    static func hasUnnumberedEpisode(besides current: Current, in records: some Sequence<DownloadRecord>,
+                                     isPlayable: (DownloadRecord) -> Bool) -> Bool {
+        records.contains { record in
+            guard record.isPlayableOffline, record.leafMediaItemId != current.leafId,
+                  seriesKey(record) == current.seriesId else { return false }
+            let season = record.seasonNumber ?? 0
+            guard record.seasonNumber == nil
+                || (record.episodeNumber ?? 0) < 1 && (season < 1 || season == current.seasonNumber) else { return false }
+            return isPlayable(record)
+        }
+    }
+
     /// Episode rows a reconcile added carry the series id as content id
     /// until preparation sets the series.
     static func seriesKey(_ record: DownloadRecord) -> String? {
@@ -76,6 +103,13 @@ extension DownloadManager {
         }
     }
 
+    /// Whether the loaded scope has an unnumbered download beside `current`.
+    func hasUnnumberedEpisode(besides current: OfflineNextUp.Current) -> Bool {
+        OfflineNextUp.hasUnnumberedEpisode(besides: current, in: file.records.values) { record in
+            hasPlayableFiles(record)
+        }
+    }
+
     /// The record's video file and manifest are both on the device. A file
     /// that is there but damaged only shows when it's opened.
     func hasPlayableFiles(_ record: DownloadRecord) -> Bool {
@@ -86,11 +120,28 @@ extension DownloadManager {
     }
 }
 
+extension OfflineManifest {
+    /// The last episode number the file holds, its own when it's a single
+    /// episode, or nil when that isn't known. Downloads from Emby and Jellyfin
+    /// say, once made since `episodeNumberEnd` was saved. Silo's name no range,
+    /// so there a file much longer than the episode's listed runtime may hold
+    /// more than one. Silo's alone carry a stable identity: the runtime in the
+    /// others is the file's own length and tells nothing.
+    var lastEpisodeNumber: Int? {
+        guard let episodeNumber, episodeNumber > 0 else { return nil }
+        if let episodeNumberEnd { return max(episodeNumber, episodeNumberEnd) }
+        guard stableIdentity != nil, let runtime, runtime > 0, let durationSeconds, durationSeconds > 0,
+              durationSeconds < Double(runtime) * 60 * 1.25 else { return nil }
+        return episodeNumber
+    }
+}
+
 extension PlayerNextUpEpisode {
     /// A downloaded episode as Next Up shows it. It has no still: the
     /// download's artwork is a poster, and Next Up's backdrop needs a wide
     /// image, so it shows the name as text, as it does when offline.
-    init(download record: DownloadRecord, seriesId: String, seriesTitle: String?) {
+    init(download record: DownloadRecord, seriesId: String, seriesTitle: String?,
+         missingEpisode: PlayerNextUpMissingEpisode? = nil) {
         let season = record.seasonNumber ?? 0
         let episode = record.episodeNumber ?? 0
         let trimmedTitle = record.title?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -103,7 +154,8 @@ extension PlayerNextUpEpisode {
         self.init(
             contentId: record.leafMediaItemId, seriesId: seriesId, seriesTitle: seriesTitle ?? record.seriesTitle,
             seasonNumber: season, episodeNumber: episode, title: title, overview: nil, runtime: nil,
-            stillUrl: nil, stillThumbhash: nil, airDate: nil, offlineDownloadId: record.id
+            stillUrl: nil, stillThumbhash: nil, airDate: nil, offlineDownloadId: record.id,
+            missingEpisode: missingEpisode
         )
     }
 }

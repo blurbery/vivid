@@ -18,9 +18,15 @@ Changing controls, opening menus or presenting Next Up does not create a second 
 Apple TV requests frame rate and dynamic range through Apple’s display manager, respecting Match Content.
 The iOS bridge retains its media-time presentation path; the tvOS host-clock presentation path remains platform-specific.
 
-On Apple TV, the visible player disables the app's idle timer while Vivid is active, including during paused playback.
+On Apple TV, the visible player disables the app's idle timer while Vivid is active, including during an ordinary pause.
+It enables the timer again, so Apple TV can sleep, once a timed sleep timer has run out, or once playback has ended with no Next Up countdown running and no next episode still being looked up that could start one (`PlayerViewModel.allowsDeviceSleep`).
+End of Episode, After 2 or 3 Episodes, a film or last episode that finishes, and a next episode that fails to start from Next Up all count as ended.
+A title from the queue that fails to start stops at the Retry screen instead, which keeps the screen awake.
+Pressing Play or seeking, or starting something else, disables the timer again; a recovery that reopens a title the sleep timer paused doesn't.
 Leaving the player or making the app inactive restores normal screen saver behaviour.
-Returning to the active player disables the timer again without changing the playback state.
+Returning to the active player applies the same rule without changing the playback state, so a title the sleep timer paused is still paused and Apple TV can sleep again.
+iPhone and iPad never set the idle timer for the player.
+This is covered by unit tests; Apple TV actually going to sleep hasn't been checked on hardware.
 
 Apple TV starts content matching as soon as mpv supplies a complete decoded video-output snapshot and measured cadence, without waiting for audio startup.
 If that information is unavailable, the first playback-ready snapshot remains the fallback.

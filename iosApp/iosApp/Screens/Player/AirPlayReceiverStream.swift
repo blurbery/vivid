@@ -190,15 +190,19 @@ enum MediaServerAirPlayReceiver {
     }
 
     /// `url` with every credential query item removed and exactly one
-    /// `name=token` added. Nil without a token.
+    /// `name=token` added. Everything else stays as the server wrote it, so
+    /// its `%2B` isn't turned into a `+`, which it would read as a space. Nil
+    /// without a token.
     static func addingCredential(_ name: String, token: String?, to url: URL) -> URL? {
         guard let token, !token.isEmpty,
               var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
-        var items = (components.queryItems ?? []).filter {
-            !StreamRequest.credentialQueryNames.contains($0.name.lowercased())
+        var credential = URLComponents()
+        credential.queryItems = [URLQueryItem(name: name, value: token)]
+        credential.escapePlusSigns()
+        let kept = (components.percentEncodedQueryItems ?? []).filter {
+            !StreamRequest.credentialQueryNames.contains(($0.name.removingPercentEncoding ?? $0.name).lowercased())
         }
-        items.append(URLQueryItem(name: name, value: token))
-        components.queryItems = items
+        components.percentEncodedQueryItems = kept + (credential.percentEncodedQueryItems ?? [])
         return components.url
     }
 

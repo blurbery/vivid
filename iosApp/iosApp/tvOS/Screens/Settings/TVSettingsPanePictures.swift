@@ -62,8 +62,8 @@ enum TVSettingsPanePictureKind: Equatable {
             return .film(.nextUp(seconds: seconds, label: label, autoPlays: player.autoPlayNextEpisode))
         case "Auto-Skip Intros & Recaps", "Auto-Skip Credits", "Intro & Credit Skipper":
             return .film(.skip(intro: player.autoSkipIntro, credits: player.autoSkipCredits, looksUp: player.introDBEnabled))
-        case "Hide Episode Spoilers":
-            return .film(.spoilers(hidden: player.hideFutureEpisodeSpoilers))
+        case "Hide Episode Spoilers", "Hide Episode Titles Too":
+            return .film(.spoilers(hidden: player.hideFutureEpisodeSpoilers, titles: player.hidesEpisodeTitles))
         default:
             break
         }
@@ -162,7 +162,7 @@ struct TVSettingsPanePicture: View {
                         }
                     }
             default:
-                if content != .spoilers(hidden: true), content != .spoilers(hidden: false) {
+                if !content.isSpoilers {
                     LinearGradient(stops: [.init(color: .clear, location: 0.38), .init(color: .black.opacity(0.66), location: 1)],
                                    startPoint: .top, endPoint: .bottom)
                 }

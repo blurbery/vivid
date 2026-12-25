@@ -14,8 +14,16 @@ enum CalendarMonthGrid {
     static func cells(for month: Date, calendar: Calendar = .current) -> [Date?] {
         guard let days = calendar.range(of: .day, in: .month, for: month) else { return [] }
         let leading = (calendar.component(.weekday, from: month) - calendar.firstWeekday + 7) % 7
-        return Array(repeating: nil, count: leading)
-            + days.compactMap { calendar.date(byAdding: .day, value: $0 - 1, to: month) }
+        return Array(repeating: nil, count: leading) + self.days(days.count, from: month, calendar: calendar)
+    }
+
+    /// `count` days from `first`, each at its own start, which is how
+    /// Calendar finds a day's episodes. Where clocks go forward at midnight a
+    /// day starts at 1 am, and adding days alone keeps that 1 am.
+    static func days(_ count: Int, from first: Date, calendar: Calendar = .current) -> [Date] {
+        (0..<count).compactMap { offset in
+            calendar.date(byAdding: .day, value: offset, to: first).map { calendar.startOfDay(for: $0) }
+        }
     }
 
     /// Weekday symbols from the calendar, starting on its first weekday.
@@ -36,7 +44,16 @@ extension CalendarStore {
 
 extension UpcomingEpisode {
     /// The episode code and name, such as "S1 · E2 · Pilot".
-    var episodeLine: String {
+    var episodeLine: String { episodeLine(hidingName: false) }
+
+    /// The same, or only the code, "S1 · E2", for Hide Episode Titles Too.
+    /// Nothing listed here says how far the viewer is, and none of it has
+    /// been on before today, so every name counts as not yet reached.
+    func episodeLine(hidingName: Bool) -> String {
+        Self.episodeLine(season: season, number: number, name: hidingName ? nil : name)
+    }
+
+    static func episodeLine(season: Int?, number: Int?, name: String?) -> String {
         var parts: [String] = []
         if let season { parts.append(String(localized: "S\(String(season))", comment: "Season number in an episode code, e.g. S1")) }
         if let number { parts.append(String(localized: "E\(String(number))", comment: "Episode number in an episode code, e.g. E2")) }

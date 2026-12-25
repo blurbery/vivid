@@ -40,6 +40,7 @@ final class HomeSectionPreferences {
     private let storageKey: @MainActor () -> String?
     @ObservationIgnored private var loadedKey: String?
     @ObservationIgnored private var knownBytes: Data?
+    @ObservationIgnored private var knownRuleBytes: Data?
     @ObservationIgnored private var rememberedRows: [ResolvedSection] = []
     @ObservationIgnored private var seenSectionIds: Set<String> = []
     @ObservationIgnored private var owesSave = false
@@ -60,6 +61,9 @@ final class HomeSectionPreferences {
     // Smart rows share the layout's profile key and sync transaction. Only
     // definitions persist. Results never enter Spotlight or the server cache.
     @ObservationIgnored private var sync = HomeLayoutSync()
+    // Rows with rules keep their own history beside the layout's.
+    @ObservationIgnored private var ruleSync = HomeLayoutSync()
+    @ObservationIgnored private var canReadRuleRows = true
     private(set) var smartRows: [SmartHomeRow] = []
     private var smartItems: [String: [SectionItem]] = [:]
     private var smartMessages: [String: String] = [:]
@@ -100,15 +104,16 @@ final class HomeSectionPreferences {
         arrangedSections(sections + smartSections)
     }
 
-    func smartRevision(_ id: String) -> HomeLayoutSync.Edit? { sync.edits[id] }
+    func smartRevision(_ id: String) -> HomeLayoutSync.Edit? { sync.edits[id] ?? ruleSync.edits[id] }
 
     func saveSmartRow(_ row: SmartHomeRow, expectedKey: String, original: SmartHomeRow? = nil,
                       revision: HomeLayoutSync.Edit? = nil) -> String? {
         refresh()
         pickUpOutsideChanges()
-        guard loadedKey == expectedKey, sync.edits[row.id] == revision,
-              !sync.removed.contains(row.id), smartRows.first(where: { $0.id == row.id }) == original,
-              row.id.hasPrefix("smart:"),
+        guard loadedKey == expectedKey, smartRevision(row.id) == revision,
+              !sync.removed.contains(row.id), !ruleSync.removed.contains(row.id),
+              smartRows.first(where: { $0.id == row.id }) == original,
+              row.id.hasPrefix("smart:"), canReadRuleRows || !row.filters.hasHomeRules,
               !row.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return String(localized: "Couldn't save. Try again")
         }
@@ -120,6 +125,11 @@ final class HomeSectionPreferences {
             $0.filters.cacheKeyFragment == row.filters.cacheKeyFragment
         }) {
             return String(localized: "Already saved as “\(duplicate.name)” in Home Sections.")
+        }
+        if let original, original.filters.hasHomeRules != row.filters.hasHomeRules {
+            moveSmartRow(original, to: row)
+            smartRowsChanged(layoutEdited: true)
+            return nil
         }
         if let index = smartRows.firstIndex(where: { $0.id == row.id }) {
             if smartRows[index].filters != row.filters {
@@ -143,30 +153,69 @@ final class HomeSectionPreferences {
             smartRows.append(row)
             seenSectionIds.insert(row.id)
         }
-        sync.recordEdit(row.id, creating: original == nil, writer: VividCloudPreferences.shared.writer)
+        recordEdit(row, creating: original == nil)
         smartRowsChanged()
         return nil
+    }
+
+    /// The ID a row had before `moveSmartRow` gave it a new one, kept until
+    /// the app closes. The Apple TV editor names its rows by it, so the button
+    /// that opened a row is still there for focus to come back to.
+    @ObservationIgnored private var originalRowIDs: [String: String] = [:]
+
+    func screenID(_ id: String) -> String { originalRowIDs[id] ?? id }
+
+    private func recordEdit(_ row: SmartHomeRow, creating: Bool) {
+        let writer = VividCloudPreferences.shared.writer
+        if row.filters.hasHomeRules {
+            ruleSync.recordEdit(row.id, creating: creating, writer: writer)
+        } else {
+            sync.recordEdit(row.id, creating: creating, writer: writer)
+        }
+    }
+
+    private func recordRemoval(_ row: SmartHomeRow) {
+        if row.filters.hasHomeRules { ruleSync.recordRemoval(row.id) } else { sync.recordRemoval(row.id) }
+    }
+
+    /// Gaining its first rule or losing its last moves a row to the other
+    /// stored list. It gets a new ID, so the removal from the old list holds
+    /// on every device and version, and keeps its place and visibility.
+    private func moveSmartRow(_ original: SmartHomeRow, to edited: SmartHomeRow) {
+        let row = SmartHomeRow(
+            id: "smart:" + UUID().uuidString, name: edited.name, libraryId: edited.libraryId,
+            libraryName: edited.libraryName, filters: edited.filters, mediaType: edited.mediaType
+        )
+        originalRowIDs[row.id] = screenID(original.id)
+        smartRows = smartRows.map { $0.id == original.id ? row : $0 }
+        orderedSectionIds = orderedSectionIds.map { $0 == original.id ? row.id : $0 }
+        if hiddenSectionIds.remove(original.id) != nil { hiddenSectionIds.insert(row.id) }
+        if seenSectionIds.remove(original.id) != nil { seenSectionIds.insert(row.id) }
+        smartItems[original.id] = nil
+        smartMessages[original.id] = nil
+        recordRemoval(original)
+        recordEdit(row, creating: true)
     }
 
     func removeSmartRow(_ row: SmartHomeRow, expectedKey: String, revision: HomeLayoutSync.Edit?) -> Bool {
         refresh()
         pickUpOutsideChanges()
-        guard loadedKey == expectedKey, sync.edits[row.id] == revision, smartRows.contains(row) else { return false }
+        guard loadedKey == expectedKey, smartRevision(row.id) == revision, smartRows.contains(row) else { return false }
         smartRows.removeAll { $0.id == row.id }
         orderedSectionIds.removeAll { $0 == row.id }
         seenSectionIds.remove(row.id)
         hiddenSectionIds.remove(row.id)
         smartItems[row.id] = nil
         smartMessages[row.id] = nil
-        sync.recordRemoval(row.id)
+        recordRemoval(row)
         smartRowsChanged()
         return true
     }
 
-    private func smartRowsChanged() {
+    private func smartRowsChanged(layoutEdited: Bool = false) {
         smartFetch?.cancel()
         layoutRevision &+= 1
-        save()
+        save(layoutEdited: layoutEdited)
         NotificationCenter.default.post(name: .homeSectionsShouldRefresh, object: nil)
     }
 
@@ -237,14 +286,15 @@ final class HomeSectionPreferences {
         loadedKey = key
         rememberedRows = []
         let saved = key.flatMap { defaults.data(forKey: $0) }
+        let savedRules = key.flatMap { defaults.data(forKey: Self.rulesKey(for: $0)) }
         if saved == nil, let key, let legacy = Self.legacyLayout(for: key, defaults: defaults) {
             // Six-row clients persist overflow as hidden. Import once, then
             // write only the new key so their refreshes cannot hide our rows.
-            apply(legacy)
+            apply(legacy, rules: savedRules)
             knownBytes = nil
             owesSave = true
         } else {
-            apply(saved)
+            apply(saved, rules: savedRules)
         }
     }
 
@@ -298,7 +348,12 @@ final class HomeSectionPreferences {
         let visible = arranged.filter { !hidden.contains($0.id) }
         let existing = visible.filter { seenSectionIds.contains($0.id) }
         let incoming = visible.filter { !seenSectionIds.contains($0.id) }
-        for section in (existing + incoming).dropFirst(Self.maximumVisibleRows) {
+        // An older version can't see the rows with rules, so it can show a
+        // twelfth row beside them. Hiding that row here would hide it there
+        // too, where Home isn't full.
+        let ruleIDs = Set(smartRows.filter(\.filters.hasHomeRules).map(\.id))
+        let shown = existing.filter { !ruleIDs.contains($0.id) } + existing.filter { ruleIDs.contains($0.id) }
+        for section in (shown + incoming).dropFirst(Self.maximumVisibleRows) {
             hidden.insert(section.id)
         }
         let hidRows = hidden != hiddenSectionIds
@@ -390,6 +445,7 @@ final class HomeSectionPreferences {
         guard order != orderedSectionIds else { return }
         orderedSectionIds = order
         sync.mergedAdditions = nil
+        ruleSync.mergedAdditions = nil
         layoutRevision &+= 1
         save(layoutEdited: true)
     }
@@ -521,6 +577,41 @@ final class HomeSectionPreferences {
 
     // MARK: Storage
 
+    /// Rows with rules (`CatalogFilterState.hasHomeRules`) are stored apart
+    /// from the layout. Versions of Vivid from before the rules decode the
+    /// layout as one value and write it back without the fields they don't
+    /// know, which would turn "Up to 90 minutes" into the whole library on
+    /// every device. They never read or write this key, and their sync passes
+    /// its entry through untouched.
+    ///
+    /// A version with these rules would do the same to a rule added after it,
+    /// so a later rule needs a key of its own again.
+    static func rulesKey(for key: String) -> String {
+        let prefix = "tvos.homeSections.v2."
+        return HomeLayoutSync.rulesPrefix + (key.hasPrefix(prefix) ? String(key.dropFirst(prefix.count)) : key)
+    }
+
+    /// Puts the rows with rules back among the layout's own. Each follows
+    /// the nearest row it was saved after that the layout still lists, so it
+    /// keeps its place when an older version reorders the rows it can see.
+    nonisolated static func placing(_ ruleIDs: Set<String>, savedIn saved: [String], into order: [String]) -> [String] {
+        var result = order.filter { !ruleIDs.contains($0) }
+        for (index, id) in saved.enumerated() where ruleIDs.contains(id) && !result.contains(id) {
+            let earlier = saved[..<index]
+            if let nearest = earlier.last(where: result.contains), let position = result.firstIndex(of: nearest) {
+                result.insert(id, at: position + 1)
+            } else if earlier.isEmpty {
+                result.insert(id, at: 0)
+            } else {
+                // The layout lists none of the rows before it: a device that
+                // has never arranged Home lists nothing, and shows unlisted
+                // rows last. List them too, so this one still follows them.
+                result += earlier + [id]
+            }
+        }
+        return result
+    }
+
     private var layoutValues: LayoutValues {
         LayoutValues(
             smartRows: smartRows,
@@ -538,20 +629,30 @@ final class HomeSectionPreferences {
     private func pickUpOutsideChanges() {
         guard let key = loadedKey else { return }
         let stored = defaults.data(forKey: key)
-        guard stored != knownBytes else { return }
+        let storedRules = defaults.data(forKey: Self.rulesKey(for: key))
+        guard stored != knownBytes || storedRules != knownRuleBytes else { return }
         let before = layoutValues
         let revision = layoutRevision
-        apply(stored)
+        apply(stored, rules: storedRules)
         if layoutValues == before {
             layoutRevision = revision
         }
     }
 
-    private func apply(_ data: Data?) {
+    private func apply(_ data: Data?, rules ruleData: Data?) {
         let decoded = data.flatMap(StoredLayout.decode)
         sync = decoded?.sync ?? HomeLayoutSync()
+        // A row stored here without a rule this version knows would show too
+        // much, so nothing in the list is shown or written over.
+        let decodedRules = ruleData.flatMap(StoredLayout.decode)
+            .flatMap { ($0.smartRows ?? []).allSatisfy(\.filters.hasHomeRules) ? $0 : nil }
+        ruleSync = decodedRules?.sync ?? HomeLayoutSync()
+        canReadRuleRows = ruleData == nil || decodedRules != nil
+        knownRuleBytes = ruleData
         var ids = Set<String>()
-        let definitions = (decoded?.smartRows ?? []).filter { $0.id.hasPrefix("smart:") && ids.insert($0.id).inserted }
+        let ruleRows = decodedRules?.smartRows ?? []
+        let definitions = ((decoded?.smartRows ?? []) + ruleRows)
+            .filter { $0.id.hasPrefix("smart:") && ids.insert($0.id).inserted }
         if definitions != smartRows {
             smartFetch?.cancel()
             smartItems = [:]
@@ -586,6 +687,14 @@ final class HomeSectionPreferences {
             combineSiloNextUp = false
             owesSave = false
         }
+        let ruleIDs = Set(ruleRows.map(\.id))
+        if !ruleIDs.isEmpty {
+            // A saved row removed since shouldn't be listed again.
+            let saved = (decodedRules?.orderedSectionIds ?? []).filter { !$0.hasPrefix("smart:") || ids.contains($0) }
+            orderedSectionIds = Self.placing(ruleIDs, savedIn: saved, into: orderedSectionIds)
+            hiddenSectionIds.formUnion(ruleIDs.intersection(decodedRules?.hiddenSectionIds ?? []))
+            seenSectionIds.formUnion(ruleIDs.intersection(decodedRules?.seenSectionIds ?? []))
+        }
         knownBytes = data
         layoutRevision &+= 1
     }
@@ -598,26 +707,51 @@ final class HomeSectionPreferences {
         if hasServerList, visibleRowCount >= Self.maximumVisibleRows {
             seenSectionIds.formIntersection(editorSections(rememberedRows).map(\.id))
         }
-        if layoutEdited { sync.layout = HomeLayoutSync.Edit(after: sync.layout) }
-        let layout = SavedLayout(
+        let ruleRows = smartRows.filter(\.filters.hasHomeRules)
+        let plainRows = smartRows.filter { !$0.filters.hasHomeRules }
+        let ruleIDs = Set(ruleRows.map(\.id))
+        if layoutEdited {
+            // One edit for both, so the same device's arrangement wins both.
+            let edit = HomeLayoutSync.Edit(after: [sync.layout, ruleSync.layout].compactMap { $0 }.max())
+            sync.layout = edit
+            if !ruleRows.isEmpty { ruleSync.layout = edit }
+        }
+        // The rows with rules first: a row that gains one leaves the layout.
+        if canReadRuleRows, !ruleRows.isEmpty || ruleSync != HomeLayoutSync() {
+            // The whole order, which `placing` reads each row's place from.
+            guard let data = write(SavedLayout(
+                sync: ruleSync,
+                smartRows: ruleRows.isEmpty ? nil : ruleRows,
+                orderedSectionIds: ruleRows.isEmpty ? [] : orderedSectionIds,
+                hiddenSectionIds: hiddenSectionIds.intersection(ruleIDs).sorted(),
+                combineEmbyNextUp: false, combineJellyfinNextUp: false, combineSiloNextUp: false,
+                seenSectionIds: seenSectionIds.intersection(ruleIDs).sorted()
+            ), forKey: Self.rulesKey(for: key)) else { return }
+            knownRuleBytes = data
+        }
+        guard let data = write(SavedLayout(
             sync: sync == HomeLayoutSync() ? nil : sync,
-            smartRows: smartRows.isEmpty ? nil : smartRows,
-            orderedSectionIds: orderedSectionIds,
-            hiddenSectionIds: hiddenSectionIds.sorted(),
+            smartRows: plainRows.isEmpty ? nil : plainRows,
+            orderedSectionIds: orderedSectionIds.filter { !ruleIDs.contains($0) },
+            hiddenSectionIds: hiddenSectionIds.subtracting(ruleIDs).sorted(),
             combineEmbyNextUp: combineEmbyNextUp,
             combineJellyfinNextUp: combineJellyfinNextUp,
             combineSiloNextUp: combineSiloNextUp,
-            seenSectionIds: seenSectionIds.sorted()
-        )
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = .sortedKeys
-        guard let data = try? encoder.encode(layout) else { return }
+            seenSectionIds: seenSectionIds.subtracting(ruleIDs).sorted()
+        ), forKey: key) else { return }
         owesSave = false
         knownBytes = data
+    }
+
+    private func write(_ layout: SavedLayout, forKey key: String) -> Data? {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        guard let data = try? encoder.encode(layout) else { return nil }
         // Identical bytes are never rewritten, so iCloud sync stays quiet.
         if defaults.data(forKey: key) != data {
             defaults.set(data, forKey: key)
         }
+        return data
     }
 }
 
@@ -631,7 +765,8 @@ private struct LayoutValues: Equatable {
     let combinesSilo: Bool
 }
 
-/// The stored layout as read: every key may be missing.
+/// The stored layout as read: every key may be missing. The rows with rules
+/// use the same shape under their own key, so both merge the same way.
 private struct StoredLayout: Decodable {
     let sync: HomeLayoutSync?
     let smartRows: [SmartHomeRow]?
@@ -724,8 +859,38 @@ struct HomeLayoutSync: Codable, Equatable {
         return (observed?[creation.writer] ?? 0) >= creation.sequence
     }
 
+    /// The rows with rules. Named to sort after every layout, which come
+    /// first when `VividCloudPreferencePolicy.homeUpload` shares the budget.
+    static let rulesPrefix = "tvos.homeSectionsRules.v1."
+
     static func matches(_ name: String) -> Bool {
         name.hasPrefix("defaults|tvos.homeSections.v2.") || name.hasPrefix("defaults|tvos.homeSections.v1.")
+            || name.hasPrefix("defaults|" + rulesPrefix)
+    }
+
+    /// The layout that a rows-with-rules entry belongs to, or nil for any other.
+    static func layoutName(forRules name: String) -> String? {
+        let prefix = "defaults|" + rulesPrefix
+        guard name.hasPrefix(prefix) else { return nil }
+        return "defaults|tvos.homeSections.v2." + name.dropFirst(prefix.count)
+    }
+
+    /// An older version that deletes a profile starts a new lifetime for the
+    /// layout but doesn't know about the rows with rules, so they follow
+    /// their layout. A remote copy from before then becomes a deletion, and
+    /// so does one missing while this device still holds rows that old.
+    static func followingLayoutLifetimes(
+        _ remote: [String: VividCloudPreference], local: [String: VividCloudPreference]
+    ) -> [String: VividCloudPreference] {
+        var result = remote
+        for name in Set(remote.keys).union(local.keys) {
+            guard let layout = layoutName(forRules: name).flatMap({ remote[$0] }),
+                  let held = (remote[name] ?? local[name])?.homeLifetime, held < layout.homeLifetime else { continue }
+            result[name] = VividCloudPreference(
+                value: nil, modifiedAt: Date(timeIntervalSince1970: Double(layout.homeLifetime) / 1_000_000), writer: layout.writer
+            )
+        }
+        return result
     }
 
     private struct Envelope: Codable { let value: Data }

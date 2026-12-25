@@ -88,10 +88,29 @@ final class SimklSyncStore {
         /// Simkl ended the sign-in to `accountID`. Watches finished until the
         /// person signs in again wait here, for that account only.
         var signInEnded: Bool?
+
+        /// Watches Vivid may send. One whose account isn't known never is.
+        var sendable: [String: PendingCompletion] { pendingCompletions.filter { $0.value.ownerUnknown != true } }
+
+        /// What a sign-in to `account` carries on from. Another account's
+        /// checkpoint goes. Watches saved without an account could be
+        /// anyone's, so they're kept, but never sent.
+        func carriedOver(to account: Int) -> Checkpoint {
+            guard accountID != account else { return self }
+            var next = Checkpoint(accountID: account)
+            next.pendingCompletions = pendingCompletions.filter { accountID == 0 || $0.value.ownerUnknown == true }.mapValues {
+                var kept = $0
+                kept.ownerUnknown = true
+                return kept
+            }
+            return next
+        }
     }
     struct PendingCompletion: Codable {
         var watchedAt: String
         var attempts = 0
+        /// It was saved without the Simkl account it belongs to.
+        var ownerUnknown: Bool?
     }
     /// What the last sync confirmed. `remote` only ever comes from reading
     /// the Simkl library, never from Vivid's own writes.
@@ -117,6 +136,12 @@ final class SimklSyncStore {
         /// Titles the ID list still had but a full read left out. What's kept
         /// of them may be old, such as whether they've been watched.
         var unconfirmed: Set<Int>?
+        /// Reading the whole library again left out a title the ID list still
+        /// has, so it isn't read just for that title before this.
+        var rereadAfter: Date?
+        /// Nil in one from App Store 1.0.3 and earlier, which could save a library
+        /// Vivid now reads twice before believing. Such a cache isn't used.
+        var isChecked: Bool? = true
     }
     private struct Target {
         let kind: SimklKind
@@ -159,10 +184,13 @@ final class SimklSyncStore {
         cache = nil
         state = current.flatMap { UserDefaults.standard.data(forKey: Self.checkpointKey($0)) }
             .flatMap { try? JSONDecoder().decode(Checkpoint.self, from: $0) } ?? Checkpoint()
+        // A power cut can lose settings saved just before it, but not what's
+        // in Keychain: the sign-in says whose checkpoint this has to be.
+        if let account = storedTokens?.accountID { state = state.carriedOver(to: account) }
         hasLocalConnection = tokens != nil
         localStatus = hasLocalConnection ? String(localized: "Connected") : String(localized: "Not connected")
         if waitsForSignIn, signInTask == nil { signInMessage = SimklFailure.signInExpired.localizedDescription }
-        nextSync = state.pendingCompletions.isEmpty
+        nextSync = state.sendable.isEmpty
             ? (state.lastAttempt ?? .distantPast).addingTimeInterval(Self.foregroundInterval) : .distantPast
     }
 
@@ -343,9 +371,7 @@ final class SimklSyncStore {
         // with this sign-in beside another account's waiting watches.
         let previous = state
         if state.accountID != accountID {
-            let queued = state.accountID == 0 ? state.pendingCompletions : [:]
-            state = Checkpoint(accountID: accountID)
-            state.pendingCompletions = queued
+            state = state.carriedOver(to: accountID)
             do { try save() }
             catch {
                 state = previous
@@ -353,6 +379,8 @@ final class SimklSyncStore {
                 throw error
             }
         }
+        var tokens = tokens
+        tokens.accountID = accountID
         guard Self.writeTokens(tokens, key: Self.tokenKey(captured), keychain) else {
             state = previous
             try? save()
@@ -479,7 +507,7 @@ final class SimklSyncStore {
         reload()
         if isServerManaged { dropEndedSignIn(scope: loadedScope ?? "") }
         guard hasLocalConnection || waitsForSignIn, state.exported[contentID] == nil else { return }
-        if state.pendingCompletions[contentID] == nil {
+        if state.sendable[contentID] == nil {
             state.pendingCompletions[contentID] = PendingCompletion(watchedAt: ISO8601DateFormatter().string(from: Date()))
         }
         if waitsForSignIn { trimEndedQueue() }
@@ -524,6 +552,7 @@ final class SimklSyncStore {
             guard now >= nextSync, now >= (state.backoffUntil ?? .distantPast) else { return }
         }
         let generation = revision
+        let lastAttempt = state.lastAttempt
         guard let auth = await TokenStore.shared.captureOrdinaryRequestAuth(),
               let profile = auth.profileId, auth.accessToken != nil,
               self.scope == scope, revision == generation, !isSyncing else { return }
@@ -538,14 +567,17 @@ final class SimklSyncStore {
             } catch is CancellationError {
                 return
             } catch {
-                // A late failure is about the profile that asked, too.
-                guard self.scope == scope, revision == generation else { return }
+                // A late failure is about the profile that asked, too, and
+                // says nothing once another check has got further.
+                guard self.scope == scope, revision == generation, !isSyncing,
+                      state.lastAttempt == lastAttempt else { return }
                 nextSync = Date().addingTimeInterval(120)
                 if force { localStatus = ServerTrackerFailure.unavailable.localizedDescription }
                 return
             }
         }
-        guard self.scope == scope, revision == generation, !isSyncing else { return }
+        guard self.scope == scope, revision == generation, !isSyncing,
+              state.lastAttempt == lastAttempt else { return }
         if isServerManaged {
             retireLocalConnection(scope: scope)
             return
@@ -622,9 +654,8 @@ final class SimklSyncStore {
 
     /// Keeps the latest watches waiting for an ended sign-in.
     private func trimEndedQueue() {
-        guard state.pendingCompletions.count > Self.endedQueueLimit else { return }
-        let keep = state.pendingCompletions.sorted { $0.value.watchedAt > $1.value.watchedAt }.prefix(Self.endedQueueLimit)
-        state.pendingCompletions = Dictionary(uniqueKeysWithValues: keep.map { ($0.key, $0.value) })
+        let latestFirst = state.sendable.sorted { $0.value.watchedAt > $1.value.watchedAt }
+        for (contentID, _) in latestFirst.dropFirst(Self.endedQueueLimit) { state.pendingCompletions[contentID] = nil }
     }
 
     /// The grant can't be used any more. The checkpoint stays, so signing
@@ -684,13 +715,48 @@ final class SimklSyncStore {
             var unsettled = false
             if current.all != nil || !expected.isEmpty {
                 items = try await readAll()
-                if isSuspicious(items) {
+                // One saved before its type was kept may be anime counted with
+                // the shows, so it can be missing without a whole type looking empty.
+                let missesUntyped = expected.contains { $0.type == nil && $0.ids.simkl.map { items[$0] == nil } == true }
+                if missesUntyped || isSuspicious(items) {
                     items.merge(try await readAll()) { _, again in again }
                     unsettled = isSuspicious(items)
                 }
             }
+            // A title the last read knew may only have been left out, even
+            // several times in a row. It counts as gone once the ID list
+            // doesn't have it either.
+            var known = Array((cache?.items ?? [:]).values)
+            // Without a cache, the baseline still knows what was planned, but
+            // not its name. One saved before its type was kept may be anime.
+            for entry in expected {
+                guard let simkl = entry.ids.simkl, cache?.items[simkl] == nil else { continue }
+                for type in entry.type.map({ [$0] }) ?? [entry.kind == .movie ? "movies" : "shows", "anime"] {
+                    known.append(SimklLibraryItem(simkl: simkl, kind: entry.kind, type: type, status: .plantowatch, ids: entry.ids,
+                                                  title: "", year: nil, watchedEpisodes: 0, lastWatchedAt: nil))
+                }
+            }
+            var unconfirmed = Set<Int>()
+            for type in ["movies", "shows", "anime"] {
+                let missing = known.filter { $0.type == type && items[$0.simkl] == nil }
+                guard !missing.isEmpty else { continue }
+                let present = try await authorised(scope) { try await self.client.libraryIDs(type, token: $0) }
+                try await validateContext()
+                for item in missing where present.contains(item.simkl) {
+                    items[item.simkl] = item
+                    unconfirmed.insert(item.simkl)
+                }
+            }
+            // Without a cache it only puts back what was planned, not what
+            // was watched, so a library that looked wrong is read once more.
+            if unsettled, cache != nil, !unconfirmed.isEmpty { unsettled = isSuspicious(items) }
+            // A first read without a cache may be followed by one more. Only
+            // a title that one leaves out as well waits a day for the next.
+            let waits = cache != nil && !unconfirmed.isEmpty
             storeCache(LibraryCache(accountID: state.accountID, activities: current, items: items,
-                                    unsettled: unsettled ? true : nil), scope: scope)
+                                    unsettled: unsettled ? true : nil,
+                                    unconfirmed: unconfirmed.isEmpty ? nil : unconfirmed,
+                                    rereadAfter: waits ? Date().addingTimeInterval(24 * 3600) : nil), scope: scope)
             return (items, true)
         }
         guard current.all != saved.activities.all else { return (saved.items, false) }
@@ -729,7 +795,8 @@ final class SimklSyncStore {
         unconfirmed.formIntersection(items.keys)
         storeCache(LibraryCache(accountID: state.accountID, activities: current, items: items,
                                 unsettled: unsettled ? true : nil,
-                                unconfirmed: unconfirmed.isEmpty ? nil : unconfirmed), scope: scope)
+                                unconfirmed: unconfirmed.isEmpty ? nil : unconfirmed,
+                                rereadAfter: unconfirmed.isEmpty ? nil : saved.rereadAfter), scope: scope)
         return (items, true)
     }
 
@@ -945,7 +1012,7 @@ final class SimklSyncStore {
                 previousLocal: previous?.local, previousRemote: previous?.remote)
             // Taking a title off Simkl deletes its watch history too, so one
             // whose details may be old waits for the next check, which reads
-            // the whole library again.
+            // the whole library again, or a day if that has just left it out.
             if action == .removeRemote, let simkl, cache?.unconfirmed?.contains(simkl) == true {
                 moreWatchlistWork = true
                 rereadsLibrary = true
@@ -1000,10 +1067,39 @@ final class SimklSyncStore {
         if !remoteAdds.isEmpty {
             // A title Simkl can't find comes back in not_found. It isn't
             // offered again until it leaves and rejoins the watchlist.
-            _ = try await authorised(scope) { try await self.client.addToPlanToWatch(remoteAdds.map(\.1), token: $0) }
+            //
+            // A read can leave out a title Simkl tracks without a sign, and
+            // adding that one would move it to Plan to Watch. The ID list
+            // says which those are, and they're left as they are.
+            var tracked = Set<Int>()
+            for type in ["movies", "shows", "anime"] {
+                tracked.formUnion(try await authorised(scope) { try await self.client.libraryIDs(type, token: $0) })
+                try await validateContext()
+            }
+            let additions = remoteAdds.map(\.1).filter { item in item.ids.simkl.map { !tracked.contains($0) } ?? true }
+            _ = try await authorised(scope) { try await self.client.addToPlanToWatch(additions, token: $0) }
             try await validateContext()
             for (id, _, updated) in remoteAdds { state.watchlist[id] = updated }
             try save()
+        }
+        if !remoteRemoves.isEmpty {
+            // The saved library can be behind, and a removal deletes watch
+            // history, so each title must still be only planned in a fresh
+            // read of its type. Any other waits for the whole library.
+            var planned = Set<Int>()
+            for type in Set(remoteRemoves.map(\.1.type)).sorted() {
+                let fresh = try await authorised(scope) { try await self.client.library(type, dateFrom: nil, token: $0) }
+                try await validateContext()
+                // A large library is read one list at a time, so a title
+                // finished meanwhile can be in two.
+                let tracked = Set(fresh.filter { !$0.isPlanToWatch || $0.hasHistory }.map(\.simkl))
+                planned.formUnion(Set(fresh.map(\.simkl)).subtracting(tracked))
+            }
+            if remoteRemoves.contains(where: { !planned.contains($0.1.simkl) }) {
+                remoteRemoves.removeAll { !planned.contains($0.1.simkl) }
+                moreWatchlistWork = true
+                rereadsLibrary = true
+            }
         }
         if !remoteRemoves.isEmpty {
             _ = try await authorised(scope) { try await self.client.removeFromLibrary(remoteRemoves.map(\.1), token: $0) }
@@ -1040,9 +1136,12 @@ final class SimklSyncStore {
         state.watchlistWorkPending = moreWatchlistWork || lookupsPending
         try save()
         if rereadsLibrary, var stale = cache {
-            stale.unsettled = true
-            storeCache(stale, scope: scope)
-        } else if !moreWatchlistWork, var settled = cache, settled.unsettled == true {
+            if now >= (stale.rereadAfter ?? .distantPast) {
+                stale.unsettled = true
+                storeCache(stale, scope: scope)
+            }
+        } else if !moreWatchlistWork, var settled = cache, settled.unsettled == true,
+                  settled.unconfirmed == nil || settled.rereadAfter != nil {
             settled.unsettled = nil
             storeCache(settled, scope: scope)
         }
@@ -1074,7 +1173,7 @@ final class SimklSyncStore {
                 state.pendingCompletions.removeValue(forKey: contentID)
             }
         }
-        let pending = state.pendingCompletions.sorted { $0.value.watchedAt < $1.value.watchedAt }.prefix(50)
+        let pending = state.sendable.sorted { $0.value.watchedAt < $1.value.watchedAt }.prefix(50)
         guard !pending.isEmpty else { return (0, 0) }
         var entries: [SimklHistoryEntry] = []
         var owners: [String] = []
@@ -1155,7 +1254,8 @@ final class SimklSyncStore {
 
     private func refreshTokens(scope: String) async throws -> SimklTokens {
         guard let current = tokens else { throw SimklFailure.signInRequired }
-        let renewed = try await client.refresh(refreshToken: current.refreshToken)
+        var renewed = try await client.refresh(refreshToken: current.refreshToken)
+        renewed.accountID = current.accountID
         guard self.scope == scope, tokens == current else { throw CancellationError() }
         // The old access token has stopped working, so keep the new one
         // even if Keychain refuses it. The refresh token itself is unchanged.
@@ -1187,7 +1287,7 @@ final class SimklSyncStore {
 
     private static func readCache(_ scope: String) -> LibraryCache? {
         guard let url = cacheURL(scope), let data = try? Data(contentsOf: url) else { return nil }
-        return try? JSONDecoder().decode(LibraryCache.self, from: data)
+        return (try? JSONDecoder().decode(LibraryCache.self, from: data)).flatMap { $0.isChecked == true ? $0 : nil }
     }
 
     private static func removeCache(_ scope: String) {

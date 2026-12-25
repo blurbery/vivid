@@ -166,6 +166,64 @@ extension VividAPI {
         return results
     }
 
+    /// The titles whose owed watched mark must not be sent, because Silo
+    /// already has them watched. Reads Silo v2's completed list, newest change
+    /// first, only as far back as the oldest event: a row no newer than its
+    /// event has no other device's position to protect. Empty, with nothing
+    /// read, for Emby, Jellyfin and a v1 Silo server, whose marks don't count
+    /// rewatches.
+    func watchedOnServer(_ owed: [DownloadEngine.QueuedProgress],
+                         auth: CapturedOrdinaryRequestAuth) async throws -> Set<String> {
+        guard let oldest = owed.map(\.updatedAt).min(), try await isSiloV2(auth) else { return [] }
+        var missing = Set(owed.map(\.mediaItemId))
+        var rows: [ProgressPullItem] = []
+        var query = ["status": "completed", "limit": "200"]
+        for _ in 0..<100 {
+            let list: DownloadEngine.ProgressListPage = try await http.get("/api/v2/progress", query: query, expectedAuth: auth)
+            rows += list.items.filter { missing.contains($0.mediaItemId) }
+            missing.subtract(list.items.map(\.mediaItemId))
+            guard !missing.isEmpty, let cursor = list.page?.nextCursor, !cursor.isEmpty,
+                  let last = list.items.last?.updatedAt, last >= oldest else {
+                return DownloadEngine.ProgressRules.watchedOnServer(owed, completed: rows)
+            }
+            query["cursor"] = cursor
+        }
+        throw HTTPError.invalidResponse
+    }
+
+    private func isSiloV2(_ auth: CapturedOrdinaryRequestAuth) async throws -> Bool {
+        let server = auth.account.serverURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard MediaServerProvider.forServerID(auth.account.serverId) == .silo,
+              let probe = URL(string: server + "/api/v1/progress") else { return false }
+        return try await http.apiDiscovery.usesV2(for: probe, session: http.session)
+    }
+
+    /// Tells Silo v2 that titles were finished a second before the stop each
+    /// event holds, the viewing that came after the finish. Silo keeps the
+    /// newest event's position, so that stop can follow, a newer place from
+    /// another device stays, and the title counts as watched either way. The
+    /// finish is sent as the title's end, which is past any watched threshold
+    /// under 100%; a title Silo still doesn't call watched needs its mark.
+    /// Does nothing for other servers.
+    func finishEarlier(_ owed: [DownloadEngine.QueuedProgress],
+                       auth: CapturedOrdinaryRequestAuth) async throws -> DownloadEngine.EarlierFinishes {
+        let finishes = owed.filter { $0.duration.isFinite && $0.duration > 0 }.map { event in
+            var finish = event
+            finish.updatedAt = event.updatedAt.addingTimeInterval(-1)
+            return finish
+        }
+        guard !finishes.isEmpty, try await isSiloV2(auth) else { return .init() }
+        let results = try await syncProgressBatch(items: finishes.map {
+            SyncProgressItem(mediaItemId: $0.mediaItemId, position: $0.duration, duration: $0.duration,
+                             forceOverwrite: false, updatedAt: $0.updatedAt)
+        }, auth: auth)
+        let taken = Set(results.filter(\.isOK).map(\.mediaItemId))
+        let refused = Set(results.filter { !$0.isOK && !$0.isTemporaryFailure }.map(\.mediaItemId))
+        let sent = finishes.filter { taken.contains($0.mediaItemId) }
+        return .init(settled: try await watchedOnServer(sent, auth: auth),
+                     waiting: Set(finishes.map(\.mediaItemId)).subtracting(taken).subtracting(refused))
+    }
+
     func pullProgressDeltas(since cursor: String?, auth: CapturedOrdinaryRequestAuth) async throws -> ProgressPullResponse {
         var query: [String: String] = [:]
         if let cursor, !cursor.isEmpty { query["since"] = cursor }

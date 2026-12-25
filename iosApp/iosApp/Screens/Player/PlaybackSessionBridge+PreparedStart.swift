@@ -28,6 +28,8 @@ extension PlaybackSessionBridge {
         var preferredProtocolV3SubtitleIndex: Int?
         var initialSubtitlePreferences: InitialProtocolV3SubtitlePreferences?
         var startFromBeginning: Bool
+        /// A shuffled episode, which begins at 0 whatever cut is played.
+        var isShuffled = false
         var resumePosition: Double?
         /// A Home card's position, used only when the item carries no progress.
         var cardPosition: Double? = nil
@@ -36,6 +38,8 @@ extension PlaybackSessionBridge {
         var movieLimit: MoviePlaybackLimit? = nil
         var preferredQualityOverride: String?
         var carriedBandwidthCap: CarriedBandwidthCap?
+        /// Stands in for the saved quality and cap. Nil uses those.
+        var mobileDataQuality: SavedQuality? = nil
         var serverBurnInSubtitleIndex: Int?
         var handoff: DeviceHandoffSnapshot? = nil
     }
@@ -91,6 +95,9 @@ extension PlaybackSessionBridge {
         let audioOrdinal: Int?
         let subtitleIndex: Int?
         let subtitleCombinedIndex: Int?
+        /// `quality` says Original only because the chosen file's resolution
+        /// isn't known. The viewer is on Auto.
+        var standsInForAuto = false
     }
 
     /// How much of a start came from one prepared ahead.

@@ -234,7 +234,8 @@ struct HomeView: View {
     }
 
     private func removeFromContinueWatching(_ item: SectionItem) {
-        Task { await model.dismissContinueWatchingItem(item) }
+        let scope = VividCacheScope.current
+        Task { await model.dismissContinueWatchingItem(item, chosenIn: scope) }
     }
 
     // Rows get this through a

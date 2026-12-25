@@ -33,12 +33,19 @@ extension PlayerViewModel {
             return
         }
 
+        let pick = automaticSubtitlePick(prefs, among: candidates)
+        prefsResolvedForCurrentItem = true
+        applyAutoSubtitle(pick)
+    }
+
+    /// What `prefs` choose from `candidates` with the audio playing now.
+    func automaticSubtitlePick(_ prefs: PrefsSnapshot, among candidates: [PlayerTrack]) -> SubtitleAutoSelection {
         let audioLanguage = SubtitleAutoResolver.policyAudioLanguage(
             live: audioTracks.first(where: { $0.trackId == selectedAudioId })?.lang,
             catalog: currentSelectedVersion?.audioTracks ?? [],
             ordinal: catalogAudioOrdinalForSubtitlePolicy
         )
-        let pick = SubtitleAutoResolver.resolve(.init(
+        return SubtitleAutoResolver.resolve(.init(
             preferredLanguage: prefs.preferredLanguage,
             additionalPreferredLanguages: prefs.additionalPreferredLanguages,
             mode: prefs.mode,
@@ -52,8 +59,6 @@ extension PlayerViewModel {
             availableSubtitles: candidates,
             currentAudioLanguage: audioLanguage
         ))
-        prefsResolvedForCurrentItem = true
-        applyAutoSubtitle(pick)
     }
 
     /// Re-runs the automatic pick for the current item. Auto's answer depends

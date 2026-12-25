@@ -189,6 +189,11 @@ extension TVSettingsView {
                                     detail: "Blur the preview and scramble the description of episodes you haven’t reached yet.") {
                     player.hideFutureEpisodeSpoilers.toggle()
                 }
+                TVSettingsToggleRow(title: "Hide Episode Titles Too", isOn: player.hideFutureEpisodeTitles,
+                                    detail: "Show only the episode number in episode lists and Calendar.") {
+                    player.hideFutureEpisodeTitles.toggle()
+                }
+                .tvSettingsEnabled(player.hideFutureEpisodeSpoilers)
             }
         }
     }

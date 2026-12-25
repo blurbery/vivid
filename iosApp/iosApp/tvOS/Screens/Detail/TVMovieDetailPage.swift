@@ -149,7 +149,8 @@ struct TVMovieDetailPage: View {
     // MARK: Native layout
 
     private var nativeLayout: some View {
-        TVDetailNativeShell(
+        let advisory = SiloAdvisoryAge.label(for: detail)
+        return TVDetailNativeShell(
             backdropUrl: detail.backdropUrl,
             backdropThumbhash: detail.backdropThumbhash,
             logoUrl: detail.logoUrl,
@@ -161,12 +162,14 @@ struct TVMovieDetailPage: View {
                 poster: TVDetailHeroPoster(url: detail.posterUrl, thumbhash: detail.posterThumbhash),
                 // The shell pins the logo over the page.
                 logo: nil,
+                headingRoom: advisory == nil ? 0 : TVDetailCompactHeading.advisoryRoom,
                 creditLine: TVHeroMetadata.creditLine(detail)
             ) {
                 TVDetailCompactPrimary(
                     headingTokens: [String(localized: "Movie")],
                     genres: TVHeroMetadata.genreTokens(detail),
                     contentRating: TVHeroMetadata.contentRating(detail),
+                    advisory: advisory,
                     overview: detail.overview,
                     synopsisEnabled: playHadFocus,
                     focus: $heroFocus

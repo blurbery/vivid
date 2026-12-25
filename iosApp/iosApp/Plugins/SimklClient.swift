@@ -40,6 +40,10 @@ struct SimklTokens: Codable, Equatable, Sendable {
     let refreshToken: String
     let expiresAt: Date
     let scope: String
+    /// Whose sign-in this is, so it's never used with another account's
+    /// checkpoint. Nil in one saved before this was kept, which goes with
+    /// the checkpoint beside it.
+    var accountID: Int?
 
     var canWrite: Bool { scope.split(separator: " ").contains("media:write") }
 }
@@ -423,6 +427,7 @@ final class SimklClient: @unchecked Sendable {
         let required = ["client_id": clientID, "app-name": SimklApp.name, "app-version": SimklApp.version]
         components.queryItems = query.merging(required) { _, required in required }.sorted { $0.key < $1.key }
             .map { URLQueryItem(name: $0.key, value: $0.value) }
+        components.escapePlusSigns()
         var request = URLRequest(url: components.url!)
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -443,6 +448,9 @@ final class SimklClient: @unchecked Sendable {
         try Task.checkCancellation()
         guard let http = response as? HTTPURLResponse else { throw SimklFailure.invalidResponse }
         let json = data.isEmpty ? nil : try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
+        // A successful reply that isn't readable JSON, such as one cut short,
+        // is never read as an empty library.
+        if json == nil, !data.isEmpty, (200..<300).contains(http.statusCode) { throw SimklFailure.invalidResponse }
         return (http.statusCode, json, http)
     }
 

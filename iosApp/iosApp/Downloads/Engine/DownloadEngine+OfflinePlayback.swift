@@ -15,6 +15,8 @@ struct OfflinePreparedPlayback {
     let mediaItemId: String
     /// The record's series, as offline Next Up finds it. A manifest can lack one.
     let seriesKey: String?
+    /// The last episode number the file holds, or nil when that isn't known.
+    let lastEpisodeNumber: Int?
     let posterFileURL: URL?
 }
 
@@ -153,7 +155,8 @@ enum OfflinePlaybackBuilder {
         return OfflinePreparedPlayback(
             prepared: PreparedPlayback(watchDetail: detail, selectedVersion: version, session: session),
             acceptedAudioTrackIndex: acceptedAudioTrackIndex, downloadId: record.id, mediaItemId: leafId,
-            seriesKey: OfflineNextUp.seriesKey(record), posterFileURL: posterFileURL
+            seriesKey: OfflineNextUp.seriesKey(record), lastEpisodeNumber: manifest.lastEpisodeNumber,
+            posterFileURL: posterFileURL
         )
     }
 

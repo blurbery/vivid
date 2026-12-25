@@ -61,14 +61,19 @@ struct ProfilePINCheck {
     }
 
     /// The saved profiles, and the one in use, known to have a PIN.
-    var profilesWithPIN: [EpisodeAirScope] {
+    var profilesWithPIN: [EpisodeAirScope] { profiles(havingPIN: true) }
+
+    /// Those known to have none. A profile no longer saved here isn't one.
+    var profilesWithoutPIN: [EpisodeAirScope] { profiles(havingPIN: false) }
+
+    private func profiles(havingPIN: Bool) -> [EpisodeAirScope] {
         var scopes = Set(store.accounts.compactMap { account in
             Self.profileID(of: account).map { EpisodeAirScope(serverID: account.serverID, profileID: $0) }
         })
         if let liveServerID, let liveProfileID {
             scopes.insert(EpisodeAirScope(serverID: liveServerID, profileID: liveProfileID))
         }
-        return Array(scopes).filter { hasPIN(serverID: $0.serverID, profileID: $0.profileID) == true }
+        return Array(scopes).filter { hasPIN(serverID: $0.serverID, profileID: $0.profileID) == havingPIN }
     }
 
     private static func profileID(of account: TVSavedAccount) -> String? {

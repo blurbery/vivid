@@ -21,6 +21,8 @@ struct MobileOfflineChoice: Equatable {
     let request: MobilePlayRequest
     /// Where the copy starts, which can be past the request's position.
     let resumePosition: Double?
+    /// The cut that position is known to be of.
+    var resumeEdition: String? = nil
 }
 
 /// What a detail page remembers while it's open: the viewer's version and
@@ -236,7 +238,7 @@ final class MobileDetailSession {
 
     var effectiveNextUpVersion: FileVersion? {
         guard let nextUpDetail else { return nil }
-        return editions(of: nextUpDetail)
+        return nextUpEditions(of: nextUpDetail)
             .version(picked: nextUpVersionId, preferredQualityId: PlayerSettings.shared.preferredQuality)
     }
 
@@ -245,8 +247,14 @@ final class MobileDetailSession {
         opening(editionMemory.state(of: detail), contentId: detail.contentId)
     }
 
-    private func editions(of detail: WatchDetail) -> EditionState {
-        opening(editionMemory.state(of: detail), contentId: detail.contentId)
+    /// The same for the next episode, whose progress in the list is the newer.
+    private func nextUpEditions(of detail: WatchDetail) -> EditionState {
+        let listed = model.episodes.first { $0.contentId == detail.contentId }?.userData
+        let state = editionMemory.state(
+            contentId: detail.contentId, seriesId: detail.type == "episode" ? detail.seriesId : nil,
+            versions: detail.versions, userData: detail.userData, listed: listed
+        )
+        return opening(state, contentId: detail.contentId)
     }
 
     /// With the server away the page opens on a cut that has a copy on the
@@ -564,9 +572,11 @@ final class MobileDetailSession {
     }
 
     /// The More and Play menus queue exactly the episode named by Play.
-    func queueAction(for episode: EpisodeListItem?, in detail: ItemDetail) -> (() -> PlaybackQueueEntry)? {
+    /// `covered` hides its title there as its card does.
+    func queueAction(for episode: EpisodeListItem?, in detail: ItemDetail,
+                     covered: @escaping @MainActor (EpisodeListItem) -> EpisodeListItem) -> (() -> PlaybackQueueEntry)? {
         guard let episode, EpisodeShuffleQueue.canQueue(episode) else { return nil }
-        return { self.queueEntry(for: episode, in: detail) }
+        return { self.queueEntry(for: covered(episode), in: detail) }
     }
 
     /// A card inherits selectors only if they belong to this exact episode.
@@ -603,7 +613,8 @@ final class MobileDetailSession {
             subtitleChoice: choice, downloadedSubtitle: download,
             editionName: fileId == nil ? PlaybackEditions.name(ofFile: version?.fileId, in: versions)
                 : version.map { PlaybackEditions.displayLabel(for: $0) },
-            edition: PlaybackEditions.editionId(of: version, in: versions)
+            edition: PlaybackEditions.editionId(of: version, in: versions),
+            hidesTitle: episode.hidesTitle
         )
     }
 
@@ -627,9 +638,16 @@ final class MobileDetailSession {
             copyPosition: fromBeginning ? nil : copyPosition(
                 resume: resume, in: editionMemory.state(of: detail), fileId: shown?.fileId, userData: detail.userData
             ),
+            serverPlace: serverPlace(in: editionMemory.state(of: detail), userData: detail.userData),
             wanted: shown.map { WantedVersion(fileId: $0.fileId, versions: detail.versions ?? []) },
             router: router
         )
+    }
+
+    /// The server's position, with the cut it's known to be of.
+    private func serverPlace(in state: EditionState, userData: LeafItemUserData?) -> EditionState.Place? {
+        guard let holder = state.positionEdition, let position = Self.displayResumePosition(userData) else { return nil }
+        return .init(edition: holder, position: position)
     }
 
     /// Whether Play starts the shown cut at its beginning because the saved
@@ -674,6 +692,7 @@ final class MobileDetailSession {
             copyPosition: fromBeginning ? nil : state.map {
                 copyPosition(resume: resume, in: $0, fileId: shown?.fileId, userData: live?.userData)
             } ?? resume,
+            serverPlace: state.flatMap { serverPlace(in: $0, userData: live?.userData) },
             wanted: shown.map { WantedVersion(fileId: $0.fileId, versions: detail?.versions ?? []) },
             router: router,
             viewerStart: viewerStart
@@ -690,10 +709,12 @@ final class MobileDetailSession {
     /// Plays a downloaded copy directly when the server can't be reached,
     /// asks when it can, and otherwise streams. A copy of another cut than
     /// `wanted` isn't used, and one that is starts from `copyPosition` or
-    /// further. `viewerStart` is as in `stream`. The answer to either question
+    /// further. `serverPlace` tells the player whose position that is, unless
+    /// a viewing the server hasn't heard of is waiting, which can be another
+    /// cut's. `viewerStart` is as in `stream`. The answer to either question
     /// is a press of its own, and is stamped when it is given.
-    private func play(_ request: MobilePlayRequest, copyPosition: Double?, wanted: WantedVersion?, router: AppRouter,
-                      viewerStart: ViewerStartStamp? = nil) {
+    private func play(_ request: MobilePlayRequest, copyPosition: Double?, serverPlace: EditionState.Place?,
+                      wanted: WantedVersion?, router: AppRouter, viewerStart: ViewerStartStamp? = nil) {
         let isReachable = copies.isServerReachable()
         if let record = copies.titlePageCopy(of: request.contentId, wanted: wanted) {
             // The place saved with the title can be another cut's viewing.
@@ -705,6 +726,9 @@ final class MobileDetailSession {
             let resumePosition = savedElsewhere && request.resumePosition != nil
                 ? request.resumePosition
                 : copies.titlePageResumePosition(of: record, page: copyPosition)
+            let isServerPlace = serverPlace != nil && serverPlace?.edition == request.edition
+                && serverPlace?.position == resumePosition && !copies.hasUnsentPosition(record.leafMediaItemId)
+            let resumeEdition = isServerPlace ? request.edition : nil
             if !isReachable {
                 refreshesWhenPlayerCloses = true
                 seriesStart = nil
@@ -714,6 +738,7 @@ final class MobileDetailSession {
                     audioTrackIndex: offlineAudioIndex(request, record: record),
                     startFromBeginning: request.startFromBeginning,
                     resumePosition: resumePosition,
+                    edition: resumeEdition,
                     viewerStart: viewerStart ?? VividPlaybackHold.shared.viewerStamp()
                 )
             } else {
@@ -722,7 +747,8 @@ final class MobileDetailSession {
                     leafContentId: record.leafMediaItemId,
                     label: Self.offlineLabel(record),
                     request: request,
-                    resumePosition: resumePosition
+                    resumePosition: resumePosition,
+                    resumeEdition: resumeEdition
                 )
             }
             return
@@ -812,6 +838,7 @@ final class MobileDetailSession {
             ),
             startFromBeginning: choice.request.startFromBeginning,
             resumePosition: choice.resumePosition,
+            edition: choice.resumeEdition,
             viewerStart: VividPlaybackHold.shared.viewerStamp()
         )
     }

@@ -17,6 +17,7 @@ struct MobileDetailPage: View {
 
     @State private var session = MobileDetailSession()
     @State private var scrollState = PhoneDetailScrollState()
+    @State private var reveals = EpisodeReveals()
     @Environment(AppRouter.self) private var router
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
@@ -32,6 +33,7 @@ struct MobileDetailPage: View {
                 await model.setEpisodeWatched(contentId: episodeId, played: played)
             })
             .environment(session)
+            .environment(reveals)
             .mobileQueueSheet { entry, pickedAt in
                 PlaybackQueue.shared.present(entry, router: router, viewerStart: pickedAt)
                 if router.presentedPlayer?.contentId == entry.contentId {

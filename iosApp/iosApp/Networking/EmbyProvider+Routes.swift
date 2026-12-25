@@ -55,10 +55,14 @@ extension EmbyAdapter {
             // detail when the page asking shows them (`extras=1`, from
             // Apple TV's detail page). They're optional and never fail it.
             // Other readers, such as MDBList and Simkl sync, don't pay for them.
-            guard query["extras"] == "1" else { return try item(await rawItem(id)) }
-            let raw = try await rawItem(id, fields: Self.detailFields)
-            let value = await addingExtras(to: try item(raw), raw: raw)
-            try await connection.validate()
+            let extras = query["extras"] == "1"
+            let raw = try await rawItem(id, fields: extras ? Self.detailFields : Self.fields)
+            var value = try item(raw)
+            if extras {
+                value = await addingExtras(to: value, raw: raw)
+                try await connection.validate()
+            }
+            if query["page_details"] == "1" { value["pageDetails"] = await pageDetails(raw) }
             return value
         }
         // Episode lists carry one source per episode; the item itself lists
@@ -193,6 +197,8 @@ extension EmbyAdapter {
             }
             return [String: Any]()
         }
+        MetadataRequestPool.shared.noteUserDataWrite()
+        defer { MetadataRequestPool.shared.noteUserDataWrite() }
         let list = kind == "favorites" ? "FavoriteItems" : "PlayedItems"
         return try await connection.request(method == "DELETE" ? "DELETE" : "POST", "/Users/\(userID)/\(list)/\(EmbyConnection.id(id))")
     }
@@ -257,6 +263,7 @@ extension EmbyAdapter {
     private static let catalogFilterKeys = [
         "search": "SearchTerm", "q": "SearchTerm", "genre": "Genres", "genres": "Genres",
         "year": "Years", "years": "Years", "content_rating": "OfficialRatings", "studio": "StudioIds",
+        "min_score": "MinCommunityRating",
     ]
 
     private static let catalogSorts = [
@@ -274,7 +281,7 @@ extension EmbyAdapter {
     /// A series' seasons, from `/Shows/{id}/Seasons`.
     var seasonsQuery: [String: String] {
         [
-            "UserId": userID, "Fields": Self.fields, "Recursive": "false",
+            "UserId": userID, "Fields": Self.seasonFields, "Recursive": "false",
             "IncludeItemTypes": "Season", "SortBy": "SortName", "SortOrder": "Ascending",
         ]
     }
@@ -282,7 +289,7 @@ extension EmbyAdapter {
     /// A season's episodes, from `/Shows/{id}/Episodes` through ``items(_:query:)``.
     static func episodesQuery(season: String) -> [String: String] {
         [
-            "Season": season, "Recursive": "false", "IncludeItemTypes": "Episode",
+            "Season": season, "Fields": episodeFields, "Recursive": "false", "IncludeItemTypes": "Episode",
             "SortBy": "ParentIndexNumber,IndexNumber", "SortOrder": "Ascending",
         ]
     }
@@ -417,6 +424,18 @@ extension EmbyAdapter {
     }
 
     // MARK: - Watch details
+
+    /// `ItemDetail.pageDetails` from the item's own reply: the favourite flag
+    /// as the favourites route answers it and, for a title that plays, what
+    /// the watch route answers.
+    func pageDetails(_ raw: [String: Any]) async -> [String: Any] {
+        let user = raw["UserData"] as? [String: Any]
+        var value: [String: Any] = ["isFavorite": user?["IsFavorite"] as? Bool ?? false]
+        if !["Series", "Season"].contains(raw["Type"] as? String ?? "") {
+            value["watch"] = try? await watchWithPreferences(raw)
+        }
+        return value
+    }
 
     func watchWithPreferences(_ raw: [String: Any]) async throws -> [String: Any] {
         let preferenceID = raw["SeriesId"] as? String ?? raw["Id"] as? String ?? ""

@@ -36,6 +36,11 @@ final class ConnectionMonitor {
     /// Hotspot. Emby and Jellyfin series monitoring waits for another while
     /// Download over Wi-Fi only is on.
     private(set) var isOnExpensiveNetwork = false
+    /// The path is cellular or a Personal Hotspot, for the Mobile Data
+    /// choice in Settings > Playback. Unlike `isOnExpensiveNetwork` it covers
+    /// 5G with Allow More Data on 5G on, which iOS treats like Wi-Fi. Not
+    /// observed: only a start reads it.
+    @ObservationIgnored private(set) var isOnMobileData = false
     private(set) var serverStatus: ServerStatus = .unknown
 
     /// Gate for starting server work. `.unknown` passes, so the first request
@@ -130,9 +135,11 @@ final class ConnectionMonitor {
         pathMonitor.pathUpdateHandler = { [weak self] path in
             let online = path.status == .satisfied
             let expensive = path.isExpensive
+            let mobileData = expensive || path.usesInterfaceType(.cellular)
             let kinds = Set(path.availableInterfaces.map { String(describing: $0.type) })
             Task { @MainActor in
                 if self?.isOnExpensiveNetwork != expensive { self?.isOnExpensiveNetwork = expensive }
+                self?.isOnMobileData = mobileData
                 self?.devicePathChanged(online: online)
                 self?.interfacesChanged(kinds)
             }

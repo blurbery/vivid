@@ -176,7 +176,9 @@ extension DownloadManager {
                     }
                     waiting.append(waitingItem(later, files: laterFiles))
                 }
-                guard await DownloadScope.current() == callScope else {
+                // They join the list of the scope that asked, once it's read.
+                guard await DownloadScope.current() == callScope, await activateScopeIfNeeded(),
+                      loadedScope == callScope else {
                     result.stoppedBySwitch = true
                     break
                 }
@@ -213,7 +215,7 @@ extension DownloadManager {
         #if os(iOS)
         Task { await LocalNotificationAuthorization.requestIfNeeded() }
         #endif
-        guard target == currentScope, let identity = await scopeIdentity() else {
+        guard target == currentScope, let identity = await scopeIdentity(), target == loadedScope else {
             throw DownloadError.scopeChangedDuringRegistration
         }
         let key = ask.episodeId ?? ask.contentId

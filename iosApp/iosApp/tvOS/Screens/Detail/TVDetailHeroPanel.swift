@@ -260,6 +260,10 @@ struct TVDetailHeroPanel<Primary: View, Summary: View, Actions: View>: View {
     /// stands in the hero's top inset, so the editorial below is the same
     /// with or without it.
     var eyebrow: String? = nil
+    /// How far the heading line may draw past the text column's trailing
+    /// edge. Zero, as it is for every page without an advisory age, leaves
+    /// the hero's clip exactly as it was.
+    var headingRoom: CGFloat = 0
     let creditLine: String?
     @ViewBuilder let primary: () -> Primary
     @ViewBuilder let summary: () -> Summary
@@ -325,7 +329,7 @@ struct TVDetailHeroPanel<Primary: View, Summary: View, Actions: View>: View {
             primary()
                 .environment(\.tvDetailHeroContentInset, contentInset)
                 .frame(height: layout.primaryHeight, alignment: .topLeading)
-                .clipShape(TVDetailSynopsisRingClip())
+                .clipShape(TVDetailSynopsisRingClip(headingRoom: headingRoom))
 
             VStack(alignment: .leading, spacing: TVDetailHeroLayout.rowSpacing) {
                 ZStack(alignment: .leading) {
@@ -358,7 +362,7 @@ struct TVDetailHeroPanel<Primary: View, Summary: View, Actions: View>: View {
             height: layout.editorialHeight,
             alignment: .topLeading
         )
-        .clipShape(TVDetailSynopsisRingClip())
+        .clipShape(TVDetailSynopsisRingClip(headingRoom: headingRoom))
     }
 }
 
@@ -368,9 +372,21 @@ struct TVDetailHeroPanel<Primary: View, Summary: View, Actions: View>: View {
 /// native pages it ends at the trailing edge, so a plain clip would cut
 /// the ring's sides off. The credit line and summary row keep their own
 /// plain clip.
+///
+/// `headingRoom` also opens the clip past the trailing edge over the
+/// heading line alone, the block's first `compactHeadingHeight` points, for
+/// a heading that carries the advisory age. Below that line the clip is the
+/// same, so the synopsis and its ring are cut exactly where they were.
 private struct TVDetailSynopsisRingClip: Shape {
+    var headingRoom: CGFloat = 0
+
     func path(in rect: CGRect) -> Path {
-        Path(rect.insetBy(dx: -TVSynopsisButtonStyle.ringHorizontalOutset, dy: 0))
+        var path = Path(rect.insetBy(dx: -TVSynopsisButtonStyle.ringHorizontalOutset, dy: 0))
+        if headingRoom > 0 {
+            path.addRect(CGRect(x: rect.maxX, y: rect.minY, width: headingRoom,
+                                height: TVDetailHeroLayout.compactHeadingHeight))
+        }
+        return path
     }
 }
 
@@ -403,6 +419,8 @@ struct TVDetailCompactPrimary: View {
     let headingTokens: [String]
     let genres: [String]
     let contentRating: String?
+    /// Silo's advisory age, for the movie and series pages only.
+    var advisory: SiloAdvisoryAge.Label? = nil
     let overview: String?
     let synopsisEnabled: Bool
     var focus: FocusState<TVDetailHeroFocus?>.Binding
@@ -411,7 +429,7 @@ struct TVDetailCompactPrimary: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            TVDetailCompactHeading(tokens: headingTokens, genres: genres, contentRating: contentRating)
+            TVDetailCompactHeading(tokens: headingTokens, genres: genres, contentRating: contentRating, advisory: advisory)
                 .frame(height: TVDetailHeroLayout.compactHeadingHeight, alignment: .leading)
                 .padding(.leading, contentInset)
 

@@ -25,6 +25,7 @@ struct MobileEpisodeBrowser: View {
 
     @State private var width: CGFloat = 0
     @State private var playerSettings = PlayerSettings.shared
+    @Environment(EpisodeReveals.self) private var reveals: EpisodeReveals?
 
     var body: some View {
         if selectedSeason != nil || !seasons.isEmpty || !episodes.isEmpty || isLoading || onRetry != nil {
@@ -42,7 +43,11 @@ struct MobileEpisodeBrowser: View {
     private var content: some View {
         let isExpanded = !forcesCarousel && width >= 640
         let position = spoilerPosition
-        let coveredEpisodes = EpisodeSpoilerPolicy.cover(shownEpisodes, after: position)
+        let hidesTitles = playerSettings.hidesEpisodeTitles
+        let revealed = reveals?.episodeIds ?? []
+        let coveredEpisodes = EpisodeSpoilerPolicy.cover(
+            shownEpisodes, after: position, hidingTitles: hidesTitles, revealed: revealed
+        )
         // The pager puts the retry on the chosen season's page. A failure
         // with no listed season chosen has no page there, so it stands alone.
         let hasRetryPage = onRetry == nil || seasons.contains { $0.id == selectedSeason?.id }
@@ -52,7 +57,8 @@ struct MobileEpisodeBrowser: View {
                 selectedSeason: selectedSeason,
                 episodes: coveredEpisodes,
                 episodesBySeason: EpisodeSpoilerPolicy.cover(
-                    UpcomingEpisodes.joined(episodesBySeason, with: upcomingBySeason), after: position
+                    UpcomingEpisodes.joined(episodesBySeason, with: upcomingBySeason), after: position,
+                    hidingTitles: hidesTitles, revealed: revealed
                 ),
                 isLoading: isLoading,
                 width: width,

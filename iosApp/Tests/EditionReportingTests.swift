@@ -106,6 +106,31 @@ final class EditionReportingTests: XCTestCase {
         XCTAssertNil(lost, "the server took neither")
     }
 
+    /// The title's page is back as soon as the player closes, so its Edition
+    /// menu can be used before the server has answered.
+    func testACutPickedAsThePlayerClosesStays() async throws {
+        let film = try EditionLook.film(position: 900, lastFile: 1)
+        for progressStatus in [204, 500] {
+            stub { $0 == "Playing/Progress" ? progressStatus : 204 }
+            let suite = UUID().uuidString
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let memory = EditionMemory(defaults: defaults) { "one" }
+            let model = try PlayerPolishFixture.make(in: self, position: 900).model
+            model.editionMemory = memory
+            model.seriesProfileID = "one"
+            model.hasStartedPlayback = true
+            model.editionPlay = .init(owner: try XCTUnwrap(memory.owner("one")), contentId: "film", edition: "extended",
+                                      isEpisode: false, isWatched: true)
+            await model.sessionBridge.play(try emby("live"), session: response("live"))
+            model.cleanup()
+            memory.pick(2, contentId: "film", seriesId: nil, in: memory.state(of: film))
+            await model.waitForCleanupCompletion()
+            XCTAssertEqual(memory.place(contentId: "film"), .init(edition: "extended", position: 900), "\(progressStatus)")
+            XCTAssertEqual(memory.state(of: film).opening, "theatrical", "\(progressStatus)")
+        }
+    }
+
     // MARK: An hour in one cut, a look at another
 
     /// Emby's and Jellyfin's rule for a title's one position: a report under

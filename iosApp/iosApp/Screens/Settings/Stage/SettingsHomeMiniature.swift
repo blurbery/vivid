@@ -841,12 +841,17 @@ enum SettingsFilmContent: Equatable {
     /// The Next Up card arriving this many seconds before the end.
     case nextUp(seconds: Int, label: String, autoPlays: Bool)
     case skip(intro: Bool, credits: Bool, looksUp: Bool)
-    case spoilers(hidden: Bool)
+    case spoilers(hidden: Bool, titles: Bool)
 
     /// Subtitles are judged on a plain canvas; everything else on a still.
     var usesStill: Bool {
         if case .subtitles = self { return false }
         return true
+    }
+
+    var isSpoilers: Bool {
+        if case .spoilers = self { return true }
+        return false
     }
 }
 
@@ -944,7 +949,7 @@ struct SettingsFilmStage: ViewModifier {
         default:
             SettingsFilmReadout(content: content, scale: scale, model: model)
                 .background {
-                    if content != .spoilers(hidden: true), content != .spoilers(hidden: false) {
+                    if !content.isSpoilers {
                         LinearGradient(stops: [.init(color: .clear, location: 0.38), .init(color: .black.opacity(0.66), location: 1)],
                                        startPoint: .top, endPoint: .bottom)
                             .padding(.leading, -sidebarInset - contentInset)
@@ -1014,7 +1019,7 @@ struct SettingsFilmReadout: View {
                 case .themeMusic(let percent): themeMusic(percent)
                 case .nextUp(let seconds, let label, let autoPlays): nextUp(seconds, label, autoPlays)
                 case .skip(let intro, let credits, let looksUp): skip(intro, credits, looksUp)
-                case .spoilers(let hidden): spoilers(hidden)
+                case .spoilers(let hidden, let titles): spoilers(hidden, titles: titles)
                 case .subtitles: EmptyView()
                 }
             }
@@ -1201,20 +1206,24 @@ struct SettingsFilmReadout: View {
         }
     }
 
-    private func spoilers(_ hidden: Bool) -> some View {
+    private func spoilers(_ hidden: Bool, titles: Bool) -> some View {
         let episodes = model.sections.flatMap(\.items).filter { $0.type.lowercased() == "episode" }
         let rows = Array(episodes.prefix(2))
         return VStack(alignment: .leading, spacing: em) {
             ForEach(Array(rows.enumerated()), id: \.element.contentId) { index, item in
                 let hide = hidden && index == 1
+                // As on the cards, the number moves down to the title's place.
+                let hidesTitle = hide && titles
                 HStack(spacing: em) {
                     thumbnail(item, width: 10.6 * em, height: 6 * em, radius: 0.8 * em)
                         .blur(radius: hide ? 9 : 0)
                         .clipShape(RoundedRectangle(cornerRadius: 0.8 * em, style: .continuous))
                     VStack(alignment: .leading, spacing: 0.135 * em) {
-                        Text(verbatim: episodeLabel(item, watching: index == 0))
-                            .font(.system(size: 0.9 * em, weight: .bold)).tracking(0.72).opacity(0.62)
-                        Text(verbatim: item.title).font(.system(size: 1.35 * em, weight: .semibold)).lineLimit(1)
+                        if !hidesTitle {
+                            Text(verbatim: episodeLabel(item, watching: index == 0))
+                                .font(.system(size: 0.9 * em, weight: .bold)).tracking(0.72).opacity(0.62)
+                        }
+                        Text(verbatim: hidesTitle ? episodeNumber(item) : item.title).font(.system(size: 1.35 * em, weight: .semibold)).lineLimit(1)
                         if let overview = item.overview, !overview.isEmpty {
                             Text(verbatim: hide ? Self.scrambled(overview) : overview)
                                 .font(.system(size: 1.1 * em)).opacity(0.72).lineLimit(2)
@@ -1228,8 +1237,12 @@ struct SettingsFilmReadout: View {
         .background(Color.black.opacity(0.74).padding(-200))
     }
 
+    private func episodeNumber(_ item: SectionItem) -> String {
+        item.episodeNumber.map { String(localized: "Episode \(String($0))", comment: "Spoiler preview: an episode's number") } ?? ""
+    }
+
     private func episodeLabel(_ item: SectionItem, watching: Bool) -> String {
-        let number = item.episodeNumber.map { String(localized: "Episode \(String($0))", comment: "Spoiler preview: an episode's number").uppercased() } ?? ""
+        let number = episodeNumber(item).uppercased()
         return watching ? number + " · " + String(localized: "Watching", comment: "Spoiler preview: the episode being watched").uppercased() : number
     }
 

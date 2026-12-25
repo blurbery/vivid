@@ -158,7 +158,11 @@ Next Up names it when it passes over it; see [Playback](../playback/README.md).
 
 Home, See All, library browsing and search request card metadata and user data without cast, chapters, taglines, media sources, streams, child counts or the primary image aspect ratio.
 Season and detail requests keep their counts, and playback keeps the full file details.
+A series' season list leaves out cast, chapters and file details, and a season's episode list leaves out cast and chapters, because their rows never show them.
 Apple TV reads favourites from episode lists when available and rechecks the shown episodes on return.
+A title's page asks Emby for its item once: the favourite flag and the version, audio and subtitle choices come from the same reply.
+A film or episode already cached on Apple TV takes two requests, because its page also asks for the playback details beside the item.
+A film or episode marked watched while its page loads has its playback details asked for again.
 Home rows load up to three at a time and are still shown in the server's order.
 A row the server answers with an error fails Home only when Home has shown that row before, in the saved Home it opens with or since the app started; Home then keeps what it shows and tries again, as before.
 A row Home has never shown is left empty instead, so one section the server can't list doesn't keep the rest of Home from loading.
@@ -179,7 +183,11 @@ On newer servers the Next Up half is the user's own Next Up section, found by ty
 Continue Watching and Next Up name the episode beneath the series title, after its unpadded season and episode number, as in `S1 E3 · Episode title`.
 An episode missing either number keeps whichever it has, as in `S1 · Episode title` or `E3 · Episode title`.
 Partly watched cards use the same white progress bar along the artwork's bottom edge as episode cards on series details.
-Removing items from Continue Watching is a Silo feature, so Emby cards don't offer it.
+A part-watched card in Continue Watching offers **Remove from Continue Watching** in its menu, on Home and on the row's See All page.
+Vivid sends `POST /Users/{id}/Items/{itemId}/HideFromResume` with `Hide=true`, which Emby's published API schema doesn't list but other clients use; it's expected to keep the resume point.
+Hiding an episode is expected to hide its whole show until it's played again, so episodes read **Remove Show from Continue Watching** and Vivid takes the show's other cards off Continue Watching and Next Up too.
+A card that isn't part watched, such as a Next Up episode in the combined row, doesn't offer it, because Emby has no request for that.
+This hasn't been checked against a live Emby server yet.
 On Home, episode cards in these two rows show the episode's backdrop, which Emby fills with the series background (`ParentBackdropItemId`) when the episode has no backdrop of its own, as is usual, so no extra request is made.
 The Home spotlight shows the same background.
 
@@ -243,6 +251,8 @@ A Dolby Vision source is never offered HEVC, because it isn't documented whether
 The audio may be AAC, AC-3 or E-AC-3, with `MaxAudioChannels` set to the channels the audio route takes when playback is requested (2 to 8), so a surround route keeps a 5.1 or 7.1 track and a stereo route still gets stereo.
 Lucid Engine plays the result itself, so this doesn't depend on Apple's HLS player; direct play decisions are unchanged (`ServerDeviceProfileTests`).
 These transcodes are covered by request tests only and haven't been checked against a live Emby server.
+While Emby transcodes, Stats gives a short reason read from `TranscodeReasons` in its transcode URL and the limits Vivid asked for; see [Why the server converts](../playback/README.md#why-the-server-converts).
+This is covered by request tests and hasn't been checked against a live Emby server.
 Until a new item (or a Start Over) reaches its first frame, or audio-only playback starts, it only keeps the session alive with `/Sessions/Playing/Ping`, so a failed or abandoned load never starts a watch-progress session and sends no stop.
 From then on it sends the real position in start, progress and stop reports through `/Sessions/Playing`, `/Sessions/Playing/Progress` and `/Sessions/Playing/Stopped`.
 Positions convert between seconds and Emby ticks.
@@ -312,6 +322,8 @@ Original-file downloads use the existing download manager with native Emby authe
 Their detail-page progress ring, poster artwork and Downloads cards use the shared mobile presentation.
 For a movie or single episode on Auto at Original quality, Vivid requests the media source shown in Download Options, even when Emby lists another source first.
 The download keeps the edition Emby names for that source, which [Downloaded copies when the server is away](../playback/architecture.md#downloaded-copies-when-the-server-is-away) uses.
+An episode's download also keeps the last episode number its file holds (`IndexNumberEnd`, or its own number when Emby sends none), so [offline Next Up](../playback/architecture.md#offline-next-up) doesn't take the second half of a double episode for one that isn't downloaded.
+That has not been verified with a double episode on a live Emby server.
 On iPhone and iPad, an account allowed to download and to transcode playback (`EnableVideoPlaybackTranscoding`, on by default) can also download a smaller file: Vivid saves the server's playback transcode of `/Videos/{Id}/stream.mp4` (H.264 with its video bitrate capped to the chosen preset, stereo AAC at 128 or 192 kbps on top, in MP4, with a height cap) through the background session, so it keeps downloading with the app closed and needs no Emby Premiere.
 The smaller file holds one audio track, in the series' remembered language or Settings > Playback > Audio Language, as [the playback architecture](../playback/architecture.md) describes; a conversion job uses the track Emby chooses.
 Download Options names that language from the title's details, which keep the server's own default audio track and leave a track without a number when the server gave it none.
@@ -379,6 +391,8 @@ It does not change server watch history or resume positions.
 
 On iPhone, iPad and Apple TV, Emby library filter options come from Emby’s `/Genres` and `/OfficialRatings` endpoints, scoped to the selected library.
 These routes are confirmed in Emby 4.9.5.0’s own API schema; the obsolete `/Items/Filters` routes return 404 on that version.
+A [saved Home row](../server-connections.md#saved-library-rows) can also set a minimum TMDb score, sent as `MinCommunityRating`, which compares Emby's community rating.
+It has not been checked against a live Emby server.
 Genre, content rating, decade and watch status use native Emby queries; mixed libraries also offer media type.
 Different filter categories are combined with AND, with multiple values within a category matched with OR.
 Genre is single-select on every provider: choosing another genre replaces the previous one.

@@ -98,7 +98,7 @@ extension DownloadManager {
             manifest = try await VividAPI.shared.fetchManifest(downloadId: id, auth: identity)
             guard isCurrent() else { return }
             if let url = fileURL(named: DownloadEngine.Disk.manifestFileName, forRecord: id) {
-                await DownloadEngine.Store.shared.writeManifest(manifest, to: url)
+                await store.writeManifest(manifest, to: url)
                 guard isCurrent() else { return }
                 file.records[id]?.manifestFilename = DownloadEngine.Disk.manifestFileName
             }

@@ -18,8 +18,9 @@ extension EmbyAdapter: MediaServerClient {
         let route = EmbyRoute(path)
         if expecting == ItemDetail.self {
             // With `extras=1` the detail also carries trailers and extras,
+            // and with `page_details=1` what its page shows besides it,
             // which only the JSON route adds.
-            guard let id = route.capture("catalog/items/*"), query["extras"] != "1" else { return nil }
+            guard let id = route.capture("catalog/items/*"), query["extras"] != "1", query["page_details"] != "1" else { return nil }
             return try mapped(await typedItem(id), watchlist: Set(watchlistIDs)).itemDetail
         }
         if expecting == CatalogResponse.self, query["source"] != "section" {

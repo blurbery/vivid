@@ -104,10 +104,13 @@ struct InitialProtocolV3SubtitlePreferences: Equatable {
 struct SubtitleIntent { let ffmpegStreamIndex: Int? = nil; let combinedIndex: Int? = nil }
 final class PlayerSettings {
     static let shared = PlayerSettings()
-    let fallbackMode: PlaybackFallbackMode? = nil
-    let preferredQuality: String? = nil
-    let maxBitrateKbps: Int? = nil
+    let savedQuality = SavedQuality()
     let audioLanguage = ""
+}
+struct SavedQuality: Equatable, Sendable {
+    var id = "auto"
+    var fallbackMode: PlaybackFallbackMode?
+    var bitrateKbps: Int?
 }
 enum PlaybackFallbackMode: String { case auto; static func matching(_ s: String?) -> Self? { nil } }
 enum ApplePlaybackQuality { static func protocolV3QualityId(_ s: String?) -> String { "auto" } }

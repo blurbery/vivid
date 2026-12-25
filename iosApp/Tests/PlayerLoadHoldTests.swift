@@ -266,6 +266,30 @@ final class PlayerLoadHoldTests: XCTestCase {
         XCTAssertFalse(hold.isHeld)
     }
 
+    /// Renewing a lost session after the sleep timer has stopped playback.
+    func testARecoveryAfterTheSleepTimerOpensPausedAndAllowsSleep() async throws {
+        let model = makeModel()
+        let controller: VividPlaybackController = model.vividPlaybackController
+        let reopened = try preparedFile(makeFile())
+        try await open(makeFile(), in: model)
+        try await wait("the title plays") { controller.engine.state == .playing && model.isPlaying }
+        model.sleepTimerFired()
+        try await wait("the timer pauses it") { controller.engine.state == .paused && !model.isPlaying }
+        XCTAssertTrue(model.allowsDeviceSleep)
+
+        model.testRecorder?.prepareFreshPlayback = { _ in reopened }
+        model.beginFreshLoad(request: request(), progressPosition: nil, origin: .recovery)
+        await model.freshLoadTask?.value
+        XCTAssertNotNil(model.establishedVividLoadEpoch)
+        XCTAssertFalse(controller.shouldPlayWhenReady)
+        try await settle()
+        try await assertStaysPaused(controller)
+        XCTAssertTrue(model.allowsDeviceSleep)
+
+        model.togglePlayPause()
+        XCTAssertFalse(model.allowsDeviceSleep)
+    }
+
     func testHeadphoneLossWhileStoppingThePreviousEpisodeHoldsTheNextLoad() async throws {
         let model = makeModel()
         let controller: VividPlaybackController = model.vividPlaybackController

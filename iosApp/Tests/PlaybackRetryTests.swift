@@ -128,6 +128,27 @@ final class PlaybackRetryTests: XCTestCase {
         }
     }
 
+    /// Silo could only play another cut, and it fails before its first
+    /// picture. The saved place can be that cut's, where Shuffle never starts.
+    func testRetryOfAShuffledEpisodeOnAnotherCutStillStartsFromTheBeginning() async throws {
+        for isShuffled in [true, false] {
+            let model = try playerWithAnotherTitleOnTheClock()
+            let prepared = try siloPlayback(
+                versions: #"[{"file_id":42,"edition_key":"theatrical"},{"file_id":1,"edition_key":"extended"}]"#)
+            model.testRecorder?.prepareFreshPlayback = { _ in prepared }
+            var asked = request(startFromBeginning: true)
+            asked.edition = "extended"
+            asked.isShuffled = isShuffled
+            await load(asked, in: model, resumingAt: nil)
+            XCTAssertEqual(model.lastLoadRequest?.edition, "theatrical")
+
+            let retry = try retried(model)
+            XCTAssertNil(retry.position)
+            XCTAssertEqual(retry.request.startFromBeginning, isShuffled, "a page's start leaves it to that cut's place")
+            XCTAssertEqual(retry.request.isShuffled, isShuffled)
+        }
+    }
+
     // MARK: After playback started
 
     func testRetryOnceTheTitleHasPlayedResumesInPlace() throws {
@@ -282,11 +303,11 @@ final class PlaybackRetryTests: XCTestCase {
     // MARK: Helpers
 
     /// A playback on a Silo plan whose session has no stream to open.
-    private func siloPlayback() throws -> PreparedPlayback {
+    private func siloPlayback(versions: String = "[]") throws -> PreparedPlayback {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         let detail = try decoder.decode(WatchDetail.self, from: Data(
-            #"{"content_id":"film","type":"movie","title":"Film"}"#.utf8))
+            #"{"content_id":"film","type":"movie","title":"Film","versions":\#(versions)}"#.utf8))
         let plan = PlaybackEndFixtures.plan(sessionId: "silo-session", durationSeconds: PlayerPolishFixture.duration)
         let session = PlaybackSessionResponse(
             sessionId: "silo-session", userId: nil, profileId: nil, mediaFileId: 42,

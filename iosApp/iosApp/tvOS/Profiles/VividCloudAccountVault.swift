@@ -102,7 +102,8 @@ struct VividHomeScope: Codable, Hashable {
     }
 
     var names: [String] {
-        ["v1", "v2"].map { "defaults|tvos.homeSections.\($0).\(server).\(profile)" }
+        ["tvos.homeSections.v1.", "tvos.homeSections.v2.", HomeLayoutSync.rulesPrefix]
+            .map { "defaults|\($0)\(server).\(profile)" }
     }
 
     var key: String { "homeScope|" + identity }
@@ -135,7 +136,8 @@ struct VividHomeScope: Codable, Hashable {
                 result[name] = reset
             }
         }
-        return result
+        // An older version can have retired the deletion already.
+        return HomeLayoutSync.followingLayoutLifetimes(result, local: local)
     }
 }
 
@@ -155,8 +157,8 @@ struct VividCloudAccountVault: Codable {
             guard let account = accounts.removeValue(forKey: identity)?.account,
                   let profile = account.profile?.id ?? account.siloProfileID, !profile.isEmpty else { continue }
             let deletion = VividCloudPreference.homeDeletion(at: tombstone.deletedAt, writer: writer)
-            for version in ["v1", "v2"] {
-                let name = "defaults|tvos.homeSections.\(version).\(account.serverID).\(profile)"
+            for prefix in ["tvos.homeSections.v1.", "tvos.homeSections.v2.", HomeLayoutSync.rulesPrefix] {
+                let name = "defaults|\(prefix)\(account.serverID).\(profile)"
                 resets[identity, default: [:]][name] = deletion
             }
         }

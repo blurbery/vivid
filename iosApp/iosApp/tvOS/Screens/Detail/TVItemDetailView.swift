@@ -16,6 +16,7 @@ struct TVItemDetailView: View {
 
     @State private var viewModel: ItemDetailViewModel
     @State private var nextUp = TVDetailNextUp()
+    @State private var reveals = EpisodeReveals()
     @State private var showsQueue = false
     @State private var queueSelection: PlaybackQueueSelection?
     /// The series page's Play target, pinned apart from browsing.
@@ -56,6 +57,7 @@ struct TVItemDetailView: View {
             // Episodes, cast and trailers ring in the colour the page was
             // opened in.
             .tvTitleFocusRing()
+            .environment(reveals)
             .environment(\.tvQueueActions, TVQueueActions(add: enqueue, show: { showsQueue = true }))
             .sheet(isPresented: $showsQueue, onDismiss: {
                 guard let selection = queueSelection else { return }
@@ -249,6 +251,7 @@ struct TVItemDetailView: View {
             seasonStills.stopPrefetching()
         }
         .onChange(of: target?.contentId) { resolvePlay($1, series: true) }
+        .onChange(of: nextUpListed) { previous, _ in nextUpListedDidChange(from: previous) }
         .onChange(of: waitingForEpisodes) { _, _ in resolvePlay(target?.contentId, series: true) }
         .task(id: target?.contentId) {
             await loadSeriesNextUp(target?.contentId)
@@ -280,6 +283,7 @@ struct TVItemDetailView: View {
             }
         )
         .onChange(of: next?.contentId) { resolvePlay($1, series: false) }
+        .onChange(of: nextUpListed) { previous, _ in nextUpListedDidChange(from: previous) }
         .onChange(of: waitingForEpisodes) { _, _ in resolvePlay(next?.contentId, series: false) }
         .task(id: next?.contentId) {
             await loadSeasonNextUp(next?.contentId)
@@ -563,7 +567,8 @@ extension TVItemDetailView {
         let matching = current ? detail : nextUp.detail
         let selected = current ? viewModel.preferredVersionFileId : viewModel.preferredNextUpFileId
         let version = matching?.contentId == id
-            ? TVDetailPlaybackRules.effectiveVersion(of: matching, filePick: selected) : nil
+            ? TVDetailPlaybackRules.effectiveVersion(of: matching, filePick: selected, listed: current ? nil : episode?.userData)
+            : nil
         let pick = playbackSelection(version: version, current: current)
         var file = pick.fileID
         let choice = LucidSubtitleInventory.shared.queueChoice(contentID: id, fileID: version?.fileId)
@@ -584,7 +589,8 @@ extension TVItemDetailView {
             subtitleChoice: choice, downloadedSubtitle: download,
             editionName: file == nil ? PlaybackEditions.name(ofFile: version?.fileId, in: matching?.versions ?? [])
                 : version.map { PlaybackEditions.displayLabel(for: $0) },
-            edition: PlaybackEditions.editionId(of: version, in: matching?.versions ?? [])
+            edition: PlaybackEditions.editionId(of: version, in: matching?.versions ?? []),
+            hidesTitle: episode?.hidesTitle ?? false
         )
         PlaybackQueue.shared.add(entry, next: next)
     }
@@ -650,13 +656,34 @@ extension TVItemDetailView {
     // MARK: Next-up picks (season and series pages)
 
     private var nextUpVersion: FileVersion? {
-        TVDetailPlaybackRules.effectiveVersion(of: nextUp.detail, filePick: viewModel.preferredNextUpFileId)
+        TVDetailPlaybackRules.effectiveVersion(of: nextUp.detail, filePick: viewModel.preferredNextUpFileId,
+                                               listed: nextUpListed)
+    }
+
+    /// The next-up episode's progress in the page's episode list.
+    private var nextUpListed: LeafItemUserData? {
+        nextUp.detail.flatMap { listedEpisode($0.contentId) }?.userData
+    }
+
+    private func listedEpisode(_ episodeId: String) -> EpisodeListItem? {
+        viewModel.episodes.first { $0.contentId == episodeId }
+            ?? viewModel.episodesBySeason.values.lazy.compactMap { $0.first { $0.contentId == episodeId } }.first
+    }
+
+    /// A list read again can name another cut, so another file is shown.
+    /// Track picks made on the one before go with it.
+    private func nextUpListedDidChange(from previous: LeafItemUserData?) {
+        // Details without files say nothing about a pick from the watch cache.
+        guard nextUp.detail?.versions?.isEmpty == false else { return }
+        reconcileNextUpPicks(previousFile: TVDetailPlaybackRules.effectiveVersion(
+            of: nextUp.detail, filePick: viewModel.preferredNextUpFileId, listed: previous
+        )?.fileId)
     }
 
     private func pickNextUpVersion(_ fileId: Int?) {
         viewModel.preferredNextUpFileId = fileId
         TVDetailPlaybackRules.rememberEdition(of: fileId, on: nextUp.detail)
-        let version = TVDetailPlaybackRules.effectiveVersion(of: nextUp.detail, filePick: fileId)
+        let version = nextUpVersion
         viewModel.preferredNextUpAudioTrackIndex = DetailVersionSelection.audioIndex(
             viewModel.preferredNextUpAudioTrackIndex, fileID: viewModel.preferredNextUpAudioFileID,
             versions: nextUp.detail?.versions, switchingTo: version
@@ -719,6 +746,7 @@ extension TVItemDetailView {
             subtitle: pick.subtitle,
             fromBeginning: fromBeginning,
             resume: resume,
+            edition: PlaybackEditions.editionId(of: version, in: nextUp.detail?.versions ?? []),
             pressedAt: pressedAt
         )
     }
@@ -764,7 +792,7 @@ extension TVItemDetailView {
     // MARK: Series page
 
     /// The episode Play starts: the pinned episode once there is one,
-    /// otherwise the season's next-up episode.
+    /// otherwise the opening season's next-up episode.
     private var seriesPlayTarget: EpisodeListItem? {
         if let activeEpisodeId {
             if let match = viewModel.episodes.first(where: { $0.contentId == activeEpisodeId }) {
@@ -777,7 +805,7 @@ extension TVItemDetailView {
             }
             return nil
         }
-        return TVDetailPlaybackRules.nextUpEpisode(in: viewModel.episodes)
+        return TVDetailPlaybackRules.openingEpisode(of: viewModel)
     }
 
     private func activateEpisode(_ episodeId: String) {
@@ -787,36 +815,18 @@ extension TVItemDetailView {
 
     private func playSeriesEpisode(_ episodeId: String, fromBeginning: Bool, pressedAt: ViewerStartStamp? = nil) {
         pendingCompletion = nil
-        let episode = viewModel.episodes.first { $0.contentId == episodeId }
-            ?? viewModel.episodesBySeason.values.lazy.compactMap { $0.first { $0.contentId == episodeId } }.first
-        var version = nextUp.detail?.contentId == episodeId ? nextUpVersion : nil
-        var versions = nextUp.detail?.versions
-        // When the catalogue has no files, Play uses the file shown from the
-        // watch cache, and track picks are checked against it.
-        if version == nil, nextUp.detail == nil || nextUp.detail?.contentId == episodeId,
-           let watch: WatchDetail = ResponseCache.shared.get(CacheKey.itemWatchDetail(episodeId)),
-           watch.contentId == episodeId, !watch.versions.isEmpty {
-            versions = watch.versions
-            version = EditionMemory.shared.state(
-                contentId: episodeId, seriesId: contentId, versions: watch.versions,
-                userData: nextUp.detail?.userData ?? watch.userData
-            ).version(picked: viewModel.preferredNextUpFileId, preferredQualityId: PlayerSettings.shared.preferredQuality)
-        }
-        let fromBeginning = fromBeginning || (version != nil && TVDetailPlaybackRules.startsOver(
-            version, contentId: episodeId, seriesId: contentId, versions: versions,
-            userData: episode?.userData ?? nextUp.detail?.userData
-        ))
-        let resume = fromBeginning
-            ? nil
-            : TVDetailPlaybackRules.resumePosition(episode?.userData?.positionSeconds, duration: episode?.userData?.durationSeconds)
-        let pick = playbackSelection(version: version, current: false)
+        let start = TVDetailPlaybackRules.seriesStart(
+            of: episodeId, seriesId: contentId, episode: listedEpisode(episodeId), detail: nextUp.detail,
+            filePick: viewModel.preferredNextUpFileId, fromBeginning: fromBeginning
+        ) { playbackSelection(version: $0, current: false) }
         navigateToPlayer(
             contentId: episodeId,
-            fileId: TVDetailPlaybackRules.playFileID(pick, shown: version),
-            audio: pick.audio,
-            subtitle: pick.subtitle,
-            fromBeginning: fromBeginning,
-            resume: resume,
+            fileId: start.fileId,
+            audio: start.audio,
+            subtitle: start.subtitle,
+            fromBeginning: start.fromBeginning,
+            resume: start.resume,
+            edition: start.edition,
             pressedAt: pressedAt
         )
     }
@@ -957,21 +967,12 @@ extension TVItemDetailView {
         // The viewer's press: this call, unless the caller took the stamp
         // earlier because it had to wait.
         let viewerStart = pressedAt ?? VividPlaybackHold.shared.viewerStamp()
-        if let fileId {
-            router.navigate(to: .playerWithFile(
-                contentId: contentId,
-                fileId: fileId,
-                audioTrackIndex: audio,
-                subtitleTrackIndex: subtitle,
-                startFromBeginning: fromBeginning,
-                resumePosition: resume
-            ), viewerStart: viewerStart)
-        } else {
-            router.navigate(
-                to: .player(contentId: contentId, startFromBeginning: fromBeginning, resumePosition: resume,
-                            edition: edition),
-                viewerStart: viewerStart)
-        }
+        router.navigate(
+            to: TVDetailPlaybackRules.playerRoute(
+                contentId: contentId, fileId: fileId, audio: audio, subtitle: subtitle,
+                fromBeginning: fromBeginning, resume: resume, edition: edition
+            ),
+            viewerStart: viewerStart)
     }
 }
 

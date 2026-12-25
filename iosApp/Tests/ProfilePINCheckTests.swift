@@ -78,6 +78,10 @@ final class ProfilePINCheckTests: XCTestCase {
         XCTAssertEqual(check.hasPIN(serverID: Self.silo, profileID: "listed"), true)
         XCTAssertEqual(check.hasPIN(serverID: Self.silo, profileID: "open"), false)
         XCTAssertNil(check.hasPIN(serverID: Self.silo, profileID: "member"), "not saved here, so its Vivid PIN isn't known")
+        XCTAssertEqual(check.profilesWithoutPIN, [EpisodeAirScope(serverID: Self.silo, profileID: "open")])
+        // Once removed from this device, nothing vouches for a profile.
+        let removed = try makeCheck([saved, listed], active: saved, lists: [Self.silo: list], in: rig)
+        XCTAssertTrue(removed.profilesWithoutPIN.isEmpty)
     }
 
     // MARK: What downloads say

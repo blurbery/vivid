@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// Lets callers asking for the same thing at the same moment share one
 /// request.
@@ -79,12 +80,14 @@ final class MetadataRequestPool: Sendable {
     private struct Scoped<Target: Hashable & Sendable>: Hashable, Sendable {
         let identity: RefreshAccountIdentity?
         let profile: String?
+        let writes: Int
         let target: Target
     }
 
     private struct DetailTarget: Hashable, Sendable {
         let contentID: String
         let revision: String?
+        let hasPageDetails: Bool
     }
 
     private struct SeasonTarget: Hashable, Sendable {
@@ -100,6 +103,10 @@ final class MetadataRequestPool: Sendable {
         var seasons: @Sendable (_ seriesId: String) async throws -> SeasonsResponse
         var episodes: @Sendable (_ seriesId: String, _ seasonNumber: Int) async throws -> EpisodesResponse
         var watchDetail: @Sendable (_ contentId: String) async throws -> WatchDetail
+        /// `itemDetail` with `ItemDetail.pageDetails`.
+        var pageDetail: @Sendable (_ contentId: String, _ extras: Bool) async throws -> ItemDetail = {
+            try await VividAPI.shared.itemDetail(contentId: $0, extras: $1, pageDetails: true)
+        }
 
         static let live = Source(
             signIn: { await TokenStore.shared.captureOrdinaryRequestAuth() },
@@ -111,6 +118,9 @@ final class MetadataRequestPool: Sendable {
     }
 
     private let source: Source
+    /// Moves on as a favourite or watched change on Emby or Jellyfin is sent
+    /// and again once it's answered.
+    private let writes = Mutex(0)
     private let details = MetadataSingleFlight<Scoped<DetailTarget>, ItemDetail>()
     private let seasonLists = MetadataSingleFlight<Scoped<String>, SeasonsResponse>()
     private let episodeLists = MetadataSingleFlight<Scoped<SeasonTarget>, EpisodesResponse>()
@@ -120,11 +130,22 @@ final class MetadataRequestPool: Sendable {
         self.source = source
     }
 
-    func itemDetail(contentId: String, freshnessDiscriminator: String? = nil, extras: Bool = false) async throws -> ItemDetail {
-        // A read with extras never shares a flight with one without them.
+    /// Called before and after a favourite or watched change on Emby or
+    /// Jellyfin, so whoever asks next never joins a request sent before it.
+    func noteUserDataWrite() {
+        writes.withLock { $0 += 1 }
+    }
+
+    var userDataWrites: Int { writes.withLock { $0 } }
+
+    func itemDetail(contentId: String, freshnessDiscriminator: String? = nil, extras: Bool = false,
+                    pageDetails: Bool = false) async throws -> ItemDetail {
+        // A read with extras or page details never shares a flight with one
+        // without them.
         let revision = extras ? (freshnessDiscriminator ?? "") + "|extras" : freshnessDiscriminator
-        let key = await scoped(DetailTarget(contentID: contentId, revision: revision))
-        return try await details.value(for: key) { [source] in try await source.itemDetail(contentId, extras) }
+        let key = await scoped(DetailTarget(contentID: contentId, revision: revision, hasPageDetails: pageDetails))
+        let read = pageDetails ? source.pageDetail : source.itemDetail
+        return try await details.value(for: key) { try await read(contentId, extras) }
     }
 
     func seasons(seriesId: String) async throws -> SeasonsResponse {
@@ -146,6 +167,6 @@ final class MetadataRequestPool: Sendable {
 
     private func scoped<Target: Hashable & Sendable>(_ target: Target) async -> Scoped<Target> {
         let signIn = await source.signIn()
-        return Scoped(identity: signIn?.account, profile: signIn?.profileId, target: target)
+        return Scoped(identity: signIn?.account, profile: signIn?.profileId, writes: userDataWrites, target: target)
     }
 }

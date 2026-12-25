@@ -17,6 +17,9 @@ struct PreparedPlayback {
     let isGrowingStream: Bool
     /// Emby and Jellyfin transcodes only: bitmap subtitle burn-in.
     let transcodeSubtitles: ServerTranscodeSubtitles?
+    /// Emby and Jellyfin transcodes only: why the server converts the file,
+    /// when Vivid knows. Silo's plan says it (`conversionReason`).
+    let serverConversionReason: PlaybackConversionReason?
     let nativeQualityOptions: [ApplePlaybackQualityOption]?
     /// Jellyfin only: the file's seek-bar preview sheets, when the server
     /// has them. Silo's are asked for once the load has opened.
@@ -36,6 +39,7 @@ struct PreparedPlayback {
         nativeHLS: Bool = false,
         isGrowingStream: Bool = false,
         transcodeSubtitles: ServerTranscodeSubtitles? = nil,
+        serverConversionReason: PlaybackConversionReason? = nil,
         nativeQualityOptions: [ApplePlaybackQualityOption]? = nil,
         scrubPreviewSheets: ScrubPreviewSheets? = nil,
         scrubPreviewContainer: ScrubPreviewContainerSource? = nil
@@ -50,6 +54,7 @@ struct PreparedPlayback {
         self.nativeHLS = nativeHLS
         self.isGrowingStream = isGrowingStream
         self.transcodeSubtitles = transcodeSubtitles
+        self.serverConversionReason = serverConversionReason
         self.nativeQualityOptions = nativeQualityOptions
         self.scrubPreviewSheets = scrubPreviewSheets
         self.scrubPreviewContainer = scrubPreviewContainer

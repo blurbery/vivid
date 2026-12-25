@@ -514,7 +514,7 @@ struct TVCalendarView: View {
 private struct TVUpcomingEpisodeCard: View {
     let episode: UpcomingEpisode
 
-    private var episodeLine: String { episode.episodeLine }
+    private var episodeLine: String { episode.episodeLine(hidingName: PlayerSettings.shared.hidesEpisodeTitles) }
 
     var body: some View {
         HStack(spacing: 22) {

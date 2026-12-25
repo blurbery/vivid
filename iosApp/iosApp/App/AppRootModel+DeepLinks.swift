@@ -29,7 +29,12 @@ extension AppRootModel {
     /// Acts on a link that arrived now.
     func handleDeepLink(_ url: URL) {
         let stamp: ViewerStartStamp?
-        if url.scheme?.lowercased() == "vivid", url.host?.lowercased() == "play",
+        #if os(iOS)
+        let mayPlay = url.host?.lowercased() == "play" || RequestAlert.asksToPlay(url)
+        #else
+        let mayPlay = url.host?.lowercased() == "play"
+        #endif
+        if url.scheme?.lowercased() == "vivid", mayPlay,
            Self.contentID(fromDeepLink: url) != nil {
             stamp = VividPlaybackHold.shared.waitingStart(isExternalLink: true)
         } else {
@@ -39,7 +44,8 @@ extension AppRootModel {
     }
 
     /// `viewerStart` is when the link arrived: now, or earlier for one that
-    /// waited. Only `vivid://play` uses it, as the start of its playback.
+    /// waited. Only `vivid://play` and an alert's Play button use it, as the
+    /// start of their playback.
     private func handleDeepLink(_ url: URL, viewerStart: ViewerStartStamp?) {
         // Whatever this call leaves waiting keeps its arrival; the rest go.
         defer { if pendingDeepLink == url { pendingLinkStart = viewerStart } }
@@ -78,15 +84,24 @@ extension AppRootModel {
             pendingDeepLinkAccountID = originalAccount
             availabilityTap = Task { @MainActor [weak self] in
                 guard let self, !Task.isCancelled else { return }
-                let id = await self.resolveAvailability(url)
+                let target = await self.resolveAvailability(url)
                 guard !Task.isCancelled, self.pendingDeepLink == url else { return }
                 // Leave the original link queued for the same viewer on unlock.
                 guard self.router.authState == .authenticated, !self.returnLocked(), !self.selectingAccount(), self.router.presentedPlayer == nil else { return }
                 self.pendingDeepLink = nil
                 self.pendingDeepLinkAccountID = nil
-                guard let id,
+                guard let target,
                       originalAccount == nil || self.selectedAccount() == originalAccount else { return }
-                self.router.navigate(to: .itemDetail(contentId: id))
+                switch target {
+                case .item(let id):
+                    self.router.navigate(to: .itemDetail(contentId: id))
+                case .play(let id):
+                    self.router.presentPlayerOrDownload(
+                        contentId: id, prefersLastUsedVersion: true, viewerStart: viewerStart, copies: self.downloadedCopies)
+                case .myRequests:
+                    self.router.dismissItemDetail()
+                    self.router.requestsMyRequests = true
+                }
             }
             return
         }
@@ -119,10 +134,11 @@ extension AppRootModel {
             #if os(iOS)
             // Search opens on the tab shell, under any cover. A playing video
             // isn't stopped for it: the search waits until the player closes.
-            // An item's details close so Search shows.
+            // It belongs to whoever is watching, so another profile chosen
+            // meanwhile drops it. An item's details close so Search shows.
             if router.presentedPlayer != nil {
                 pendingDeepLink = url
-                pendingDeepLinkAccountID = nil
+                pendingDeepLinkAccountID = selectedAccount() ?? ""
                 return
             }
             router.dismissItemDetail()
@@ -174,8 +190,8 @@ extension AppRootModel {
     }
 
     /// Opens the queued link once someone is signed in with a profile. A link
-    /// queued behind the saved-profile picker is dropped when another
-    /// profile was chosen.
+    /// queued behind the saved-profile picker or a player is dropped when
+    /// another profile was chosen.
     func openPendingDeepLink() {
         guard let url = pendingDeepLink else { return }
         let viewerStart = pendingLinkStart
@@ -183,7 +199,7 @@ extension AppRootModel {
         pendingDeepLink = nil
         pendingDeepLinkAccountID = nil
         #if os(iOS)
-        if let account, selectedAccount() != account { return }
+        if let account, (selectedAccount() ?? "") != account { return }
         #else
         if let account, TVSavedAccountStore.shared.activeAccount?.id != account { return }
         #endif

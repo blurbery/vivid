@@ -29,22 +29,56 @@ struct TVDetailTextBadge: View {
 }
 
 /// The compact pages' heading: the kind of title, its facts and genres,
-/// then the content rating.
+/// then the content rating and, on a movie or series page Silo has one
+/// for, the advisory age when the line has room.
 struct TVDetailCompactHeading: View {
     let tokens: [String]
     let genres: [String]
     let contentRating: String?
+    var advisory: SiloAdvisoryAge.Label? = nil
+
+    /// How far a heading with the advisory age may run past the hero's
+    /// 900-point text column. The synopsis wraps at the column, but nothing
+    /// stands beside the heading line. It holds a series with two long
+    /// genres, such as "Action & Adventure" and "Sci-Fi & Fantasy", with some
+    /// over for a font that sets wider.
+    static let advisoryRoom: CGFloat = 80
 
     var body: some View {
-        HStack(spacing: 12) {
-            headingText
-                .font(.system(size: 29, weight: .medium))
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-            if let contentRating {
-                TVDetailTextBadge(text: contentRating, isFilled: false)
+        AdvisoryAgeFitting(advisory: advisory, room: Self.advisoryRoom) { advisory in
+            HStack(spacing: 12) {
+                if let advisory, contentRating == nil {
+                    // No badge stands between the genres and the age, so
+                    // the age follows the heading's own middle dot.
+                    HStack(spacing: 0) {
+                        headingLine
+                        advisoryText(advisory, joinsHeading: true)
+                    }
+                } else {
+                    headingLine
+                    if let contentRating {
+                        TVDetailTextBadge(text: contentRating, isFilled: false)
+                    }
+                    if let advisory {
+                        advisoryText(advisory, joinsHeading: false)
+                    }
+                }
             }
         }
+    }
+
+    private var headingLine: some View {
+        headingText
+            .font(.system(size: 29, weight: .medium))
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+    }
+
+    /// Semibold and primary like the line's first part, so it stands out.
+    private func advisoryText(_ advisory: SiloAdvisoryAge.Label, joinsHeading: Bool) -> some View {
+        AdvisoryAgeText(label: advisory, joinsHeading: joinsHeading)
+            .font(.system(size: 29, weight: .semibold))
+            .foregroundStyle(Color.vividTextPrimary)
     }
 
     private var headingText: Text {

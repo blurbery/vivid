@@ -121,14 +121,15 @@ extension DownloadEngine {
         let events: AsyncStream<TransferEvent>
         private let session: URLSession
 
-        init() {
+        /// Tests pass an ordinary session's configuration.
+        init(configuration: URLSessionConfiguration = .background(withIdentifier: DownloadSessionDelegate.sessionIdentifier)) {
             let (events, continuation) = AsyncStream.makeStream(of: TransferEvent.self, bufferingPolicy: .unbounded)
             self.events = events
-            let configuration = URLSessionConfiguration.background(withIdentifier: DownloadSessionDelegate.sessionIdentifier)
             configuration.sessionSendsLaunchEvents = true
             configuration.isDiscretionary = false
             configuration.allowsCellularAccess = true
             configuration.httpMaximumConnectionsPerHost = 4
+            if configuration.identifier != nil { DownloadEngine.Disk.clearStaging() }
             session = URLSession(
                 configuration: configuration,
                 delegate: DownloadSessionDelegate(continuation: continuation),

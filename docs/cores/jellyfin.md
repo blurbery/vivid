@@ -184,6 +184,8 @@ Vivid plays that burn-in only when the transcode URL confirms it (`SubtitleMetho
 If Jellyfin answers without confirming it, or the burned-in stream itself won't open, playback carries on without subtitles, a notice says so and that track isn't offered again until another title plays.
 If the burn-in request fails (a dropped connection, a timeout or an HTTP error), or the stream fails for a network, sign-in or rate-limit reason, only that attempt is affected.
 Subtitle style and delay don't change a burned-in track, and direct play is unchanged.
+While Jellyfin transcodes, Stats gives a short reason read from `TranscodeReasons` in its transcode URL and the limits Vivid asked for; see [Why the server converts](../playback/README.md#why-the-server-converts).
+This is covered by request tests and hasn't been checked against a live Jellyfin server.
 This is covered by request tests only and hasn't been checked against a live Jellyfin server.
 The detail-page subtitle menus list the same files beside the embedded tracks, and a choice made there is applied when playback starts.
 A new item (or a Start Over) that never reaches its first frame is retired with Jellyfin's `Failed` stop flag so it does not reset resume progress or mark a title watched.
@@ -248,7 +250,7 @@ Seasons, episodes and collections aren't asked.
 The local trailers and extras path is covered by request tests only and hasn't been checked against a live Jellyfin server.
 
 Library browsing requests card metadata without cast, media sources, streams or chapters; detail and playback requests retain the full fields.
-Seasons, episodes and collections keep the full fields.
+Collections keep the full fields, and season and episode lists leave out only what their rows never show.
 Library browsing sends `CollapseBoxSetItems=false`, so a server set to group movies or shows into collections still lists every title in its library and collections stay on their own pages.
 TV Shows libraries sort by Date Last Episode Added with `SortBy=DateLastContentAdded,SortName`.
 Jellyfin has no sort by the newest episode's air date, so Date Last Episode Released isn't offered on Jellyfin.
@@ -274,6 +276,9 @@ This lookup only finds series with an episode stopped partway through.
 Vivid collects each `SeriesId` once and includes resumable movie IDs for mixed results.
 Jellyfin applies the other filters, sort and page limits to those titles with `Ids`, so two episodes of a series take one place in the grid.
 An empty watchlist skips the lookup, and an empty intersection with the watchlist returns an empty page.
+
+A [saved Home row](../server-connections.md#saved-library-rows) can also set a minimum TMDb score, sent as `MinCommunityRating`, which compares Jellyfin's community rating.
+It has not been checked against a live Jellyfin server.
 
 Vivid keeps the result in memory for later pages of the same query, separately for each sign-in, user and profile, for up to eight listings.
 Loading the first page again refreshes the result.
@@ -334,7 +339,11 @@ The fallback timer stops while Home is hidden, the app is inactive, or playback 
 Independent Home requests run concurrently, with latest-library rows fetched in pairs in server order.
 Home, See All, library browsing and search request card metadata and user data without cast, chapters, taglines, media sources, streams, child counts or the primary image aspect ratio.
 Season and detail requests keep their counts, and playback keeps the full file details.
+A series' season list leaves out cast, chapters and file details, and a season's episode list leaves out cast and chapters, because their rows never show them.
 Apple TV reads favourites from episode lists when available and rechecks the shown episodes on return.
+A title's page asks Jellyfin for its item once: the favourite flag and the version, audio and subtitle choices come from the same reply.
+A film or episode already cached on Apple TV takes two requests, because its page also asks for the playback details beside the item.
+A film or episode marked watched while its page loads has its playback details asked for again.
 A Continue Watching, Next Up or latest-library row the server answers with an error fails Home only when Home has shown that row before, in the saved Home it opens with or since the app started; Home then keeps what it shows and tries again, as before.
 A row Home has never shown is left empty instead, so one library the server can't list doesn't keep the rest of Home from loading.
 Home also still fails when every row fails, the library list or user settings can't be read, or a failure isn't about one row: no connection, a timeout, rate limiting (HTTP 408 or 429), a cancelled load, or a changed or ended sign-in.
@@ -358,6 +367,8 @@ More Like This uses Jellyfin’s similar-items endpoint on iOS and tvOS.
 Downloads respect the account's download permission.
 For a movie or single episode on Auto at Original quality, Vivid requests the media source shown in Download Options, even when Jellyfin lists another source first.
 The download keeps the edition Jellyfin names for that source, which [Downloaded copies when the server is away](../playback/architecture.md#downloaded-copies-when-the-server-is-away) uses.
+An episode's download also keeps the last episode number its file holds (`IndexNumberEnd`, or its own number when Jellyfin sends none), so [offline Next Up](../playback/architecture.md#offline-next-up) doesn't take the second half of a double episode for one that isn't downloaded.
+That has not been verified with a double episode on a live Jellyfin server.
 An account that may also transcode playback (`EnableVideoPlaybackTranscoding`) can download movies, episodes, seasons and whole series at 20, 10, 5, 2 or 1 Mbps: Vivid saves the server's playback transcode of `/Videos/{Id}/stream.mp4` (H.264 with its video bitrate capped to the chosen preset, stereo AAC on top, in MP4, up to 4K at 20 Mbps, 1080p at 10 and 5 Mbps, 720p at 2 Mbps and 480p at 1 Mbps, with embedded text subtitles saved as separate files) through the background session, so it keeps downloading with the app closed.
 The smaller file holds one audio track, in the series' remembered language or Settings > Playback > Audio Language, as [the playback architecture](../playback/architecture.md) describes.
 Download Options names that language from the title's details, which keep the server's own default audio track and leave a track without a number when the server gave it none.
@@ -387,7 +398,7 @@ This is covered by provider and merge tests in the iOS simulator and hasn't been
 Emby Sync jobs, server-side series subscriptions and server administration are not implemented.
 Watchlists are account-scoped: Vivid keeps its own per server and user, and syncs it between the person's iPhone, iPad and Apple TV through the private iCloud vault (see [Emby and Jellyfin watchlists](../server-connections.md#emby-and-jellyfin-watchlists)).
 Watchlists too long for one address are read in batches (see [Long watchlists](../server-connections.md#long-watchlists)).
-Removing items from Continue Watching is a Silo feature and is not offered for Jellyfin, so Continue Watching follows the server.
+Jellyfin has no request for hiding a title from Continue Watching, so removing items is not offered and Continue Watching follows the server.
 Vivid syncs watchlist changes and sends newly confirmed watches directly to MDBList, Simkl or Trakt when connected.
 It uses the full list without the extra checks for hidden entries on Silo.
 Eligible shared preferences sync through Vivid’s private iCloud vault.

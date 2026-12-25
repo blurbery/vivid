@@ -108,6 +108,8 @@ final class VividPlaybackController {
     let engine: VividEngine
     var onEvent: ((ScopedEvent) -> Void)?
     var onControllerEvent: ((ControllerEvent) -> Void)?
+    /// A Play was accepted, before any restore or reload it has to wait for.
+    var onPlayRequested: (() -> Void)?
     /// Automatic Subtitles on iOS 26 switches captions on without any API
     /// that reports it; the engine passing the request along is the only
     /// sign. By then the engine has dropped its own rendition, so the answer
@@ -468,6 +470,7 @@ final class VividPlaybackController {
     func playWhenSeekReloads(origin: PlaybackStartOrigin) {
         guard case .viewer = origin, hold.permitsPlay(origin) else { return }
         playOrigin = origin
+        onPlayRequested?()
     }
 
     /// The viewer's Play, now. Ends the hold.
@@ -476,6 +479,7 @@ final class VividPlaybackController {
     private func play(endingHoldBy cause: String, origin: PlaybackStartOrigin? = nil) {
         playOrigin = origin.map(stampedOrigin) ?? .viewer(hold.viewerStamp())
         if case .viewer = playOrigin { viewerPlayCount &+= 1 }
+        onPlayRequested?()
         endHold(by: cause)
         #if os(iOS)
         loadPausedDuringReceiverTry = nil
@@ -609,6 +613,15 @@ final class VividPlaybackController {
     }
 
     func setSpeed(_ rate: Double) { setRate(Float(rate)) }
+
+    /// The speed the next load opens at, set before `beginLoad`. `setRate`
+    /// holds a speed back until playback should run, which is too late for a
+    /// load that starts playing by itself.
+    func setOpeningSpeed(_ rate: Double) {
+        guard rate.isFinite, rate > 0 else { return }
+        transport.rate = Float(rate)
+        engine.openingRate = Float(rate)
+    }
 
     /// Volume Boost, Enhanced Dialogue and Night Mode, applied to playback
     /// that is already running. A new load reads them from Settings itself.

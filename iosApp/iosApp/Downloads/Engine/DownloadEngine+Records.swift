@@ -3,7 +3,7 @@ import Foundation
 // MARK: - Scope and errors
 
 /// The server and profile a set of downloads belongs to.
-struct DownloadScope: Equatable, Sendable {
+struct DownloadScope: Hashable, Sendable {
     let serverId: String
     let profileId: String
 

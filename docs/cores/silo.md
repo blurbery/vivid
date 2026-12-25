@@ -62,6 +62,24 @@ The two `unavailable-episodes` requests keep the account and profile from when V
 Silo's season list leaves out a season with no files at all, so Next Up doesn't notice when a whole season is missing.
 This has not been verified against a live Silo server.
 
+## Advisory age
+
+Silo can hold an advisory age for a movie or series: the age a service such as Common Sense Media suggests it for.
+Its v2 item detail sends it as `advisory_age` (a whole number) with `advisory_source` (`commonsense` or `mdblist`), always together and beside `content_rating`.
+Vivid shows it on the movie and series pages of iPhone, iPad and Apple TV after the content rating as a parent and child symbol and the age, such as "13+", and VoiceOver names the service; [App Design](../app-design.md#detail-pages-and-validation) describes each layout.
+Posters, Home, the Spotlight, Search, filters and a profile's limits are unchanged, and Emby and Jellyfin have no advisory.
+
+The advisory is a recommendation, not a certification.
+It never replaces the content rating, it has no box around it, and VoiceOver names who suggested it.
+Silo looks ages up a few at a time, so a title without one hasn't been looked up yet and its page says nothing either way.
+An advisory from a source Vivid can't name, one outside the ages 1 to 21 or one without its source shows nothing.
+Silo's frozen v1 detail leaves both members out, so a server Vivid talks v1 to shows none.
+
+Vivid has no setting for it and sends nothing extra: a page shows the age whenever the detail it already loads has one.
+Ages come from Silo's MDBList metadata plugin, which needs an API key, so a server without one has none to send.
+Silo's own `catalog.show_advisory_age` profile setting, off by default, decides what Silo's apps show, and Vivid doesn't read it.
+This has not been verified against a live Silo server.
+
 ## Server ownership
 
 The Silo server core handles Silo discovery/setup, username/password login, [Device Sign-In](#device-sign-in), account and viewing-profile identity, authenticated requests, library metadata, playable versions and track metadata, playback-session negotiation, renewal and Silo-specific realtime events.
@@ -150,6 +168,7 @@ VP9 isn't probed: its VideoToolbox decoder is a supplemental one that reports no
 Apple TV HD, the simulators and downloads send their platform-attested list, which carries the same AV1 limits; since the AV1 entry lists 8-bit as well as 10-bit, an 8-bit AV1 file inside them can now play or download as the original there instead of being transcoded.
 These limits are covered by capability tests only; which devices report AV1 hardware hasn't been checked on hardware or against a live Silo server.
 Vivid’s capped quality modes translate into its existing resolution and bandwidth-cap fields; local mode identifiers are not sent as server quality names.
+A quality in a plan can come without a bitrate, when Silo doesn't know one; Vivid shows its name alone and sends no bandwidth cap for it.
 A buffering fallback uses the existing replan operation at the current position with the selected tracks.
 No production server deployment or configuration change is required for these client controls.
 Other server cores map their own APIs into Vivid’s inputs.
@@ -300,6 +319,40 @@ A download counts as on the device only while it has its file, and a revoked one
 Downloads an earlier version marked revoked without a file reopen as failed and never start by themselves, so an update can't begin a batch of transfers on mobile data.
 The download sync shows one as preparing while the server prepares it and as failed again once its file is ready, and Retry starts it.
 A download revoked while its transfer is running is left to that transfer: it keeps the file if the transfer finishes, and shows a failure if Silo refuses it.
+
+## Watching offline on Silo
+
+A download watched offline sends its position with the time it was watched (`POST /api/v2/sync/progress`), and Silo keeps whichever viewing is newer.
+A finish that arrives after a newer viewing on another device still marks the title watched, and the newer position stays.
+Vivid counts reaching the credits as finishing, which Silo can't tell from a position, so an offline finish also owes a watched mark.
+Silo v2 takes a watched mark on a title that is already watched and has a position as a rewatch being finished: it records another play and clears the position.
+
+Silo dates a mark when it arrives, so a stop from before then counts as older and is ignored.
+A title finished and then started again offline would lose its new place that way.
+Vivid therefore sends a v2 server that finish as progress at the title's end, dated a second before the new stop, and then the stop, so the title counts as watched and the newest place stays, whichever device it's from.
+As with any finish sent as progress, Silo adds no play to its history for it and tells no tracker connected in Silo; the trackers Vivid syncs itself still hear about it once.
+If Silo still doesn't have the title as watched, as with a watched threshold of 100%, it gets a mark after all.
+
+So before sending an owed mark to a v2 server, Vivid reads the profile's completed titles (`GET /api/v2/progress?status=completed`).
+One read covers every title that owes a mark, 200 rows to a page, newest change first, and it stops once all of them are found or the rows are older than the offline viewings.
+Nothing is read when no mark is owed.
+
+| What Silo has | What Vivid does |
+|---|---|
+| Watched, with no position | Sends no mark. |
+| Watched, with a position newer than the offline viewing | Sends no mark, so the other device's place stays. |
+| Watched, with the offline viewing's own position | Sends the mark: a rewatch that reached only the credits. |
+| Not watched | Sends the mark, as before, or the dated finish above when the title was started again. |
+| No answer | Keeps the mark for the next sync and sends nothing that could clear a position. |
+
+A watch Silo already has still goes on to the trackers Vivid syncs itself.
+A v1 server gets every mark as before, because it doesn't count rewatches, and so do Emby and Jellyfin.
+Known limits: when a finish reaches only the credits of a title Silo doesn't have as watched, its mark still clears a newer position from another device, and a viewing that starts elsewhere between the read and the mark can lose its place.
+
+Silo can answer `200` for a batch and still fail single titles, each with its own status.
+A title it couldn't save this time (a 5xx, 408 or 429) stays queued as it was, one entry for the title, and goes with the next sync.
+A title it refuses (another 4xx, such as a `404` for one that's gone), or a failure with no status, leaves the queue after the usual retries unless it was finished.
+`SiloOfflineProgressTests` cover these rules with a stand-in server that follows Silo's; no live server has been tested.
 
 ## Direct connections
 

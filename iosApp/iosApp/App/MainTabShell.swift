@@ -90,6 +90,9 @@ struct MainTabView: View {
             .onChange(of: router.requestedSearch, initial: true) {
                 applyRequestedSearch()
             }
+            .onChange(of: router.requestsMyRequests, initial: true) {
+                openRequestedMyRequests()
+            }
             .onChange(of: showsDownloadsTab) {
                 keepSelectionVisible()
             }
@@ -319,6 +322,9 @@ struct MainTabView: View {
             // a library title opens from Home.
             RequestDetailView(mediaType: mediaType, tmdbId: tmdbId)
                 .modifier(RequestPageZoom(sourceID: router.requestZoomSourceID, namespace: zoomNamespace))
+        case .myRequests:
+            // Opened from a request alert.
+            MyRequestsView()
         case .player:
             // The player is a cover, not a page.
             EmptyView()
@@ -445,6 +451,14 @@ struct MainTabView: View {
         router.requestedSearch = nil
         seededSearch = request
         if !showsSearchPage { presentSearch() }
+    }
+
+    private func openRequestedMyRequests() {
+        guard router.requestsMyRequests else { return }
+        router.requestsMyRequests = false
+        if showsSearchPage { dismissSearch() }
+        if showsSettingsPage { dismissSettings() }
+        router.navigate(to: .myRequests)
     }
 
     private func keepSelectionVisible() {

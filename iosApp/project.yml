@@ -155,9 +155,13 @@ targets:
       - path: Tests/LastProfilePictureTests.swift
       # Artwork and the Spotlight after an outage.
       - path: Tests/ArtworkAfterOutageTests.swift
+      # A picture stays up when only its signed link is renewed.
+      - path: Tests/KeepPosterOnNewLinkTests.swift
       # Emby and Jellyfin artwork widths, which Apple TV leaves as they are.
       - path: Tests/ServerArtworkSizingTests.swift
       - path: Tests/HomeRowPageTests.swift
+      # Rows with rules stay out of the layout older versions share.
+      - path: Tests/HomeRowRulesTests.swift
       # Home doesn't ask Jellyfin for totals it never shows.
       - path: Tests/JellyfinUncountedRowsTests.swift
       # See All's reload after playback is shared with iPhone and iPad.
@@ -171,19 +175,29 @@ targets:
       - path: Tests/KeepListAfterFailedRefreshTests.swift
       # Outside an Emby account's allowed hours the same page clears.
       - path: Tests/EmbyHoursClearListsTests.swift
+      # What Apple TV shares of signing in, household profiles and early ends.
+      - path: Tests/LoginPreparationFailureTests.swift
+      - path: Tests/SiloHouseholdProfileTests.swift
+      - path: Tests/PrematureEndRecoveryGateTests.swift
+      # The wait for the app's window scene that the scene tests share.
+      - path: Tests/TestWindowScene.swift
       - path: Tests/TraktClientTests.swift
       # A Silo server's own tracker sync and its whole watchlist.
       - path: Tests/SiloServerTrackersTests.swift
       - path: Tests/PersonSearchTests.swift
       # Search's index is shared with iPhone and iPad.
       - path: Tests/LibrarySearchJoinedWordsTests.swift
+      - path: Tests/SearchYearAndInitialsTests.swift
       - path: Tests/MyRequestsTests.swift
+      # Silo's own word on whether the library has a request yet.
+      - path: Tests/SiloRequestStateTests.swift
       # Silo's Resolution and language filters, on Apple TV's menu too.
       - path: Tests/SiloLibraryFiltersTests.swift
       # The Calendar's Trending filter is shared with iPhone and iPad.
       - path: Tests/CalendarTrendingFilterTests.swift
       # Release dates on a device set to another calendar, on Apple TV too.
       - path: Tests/CalendarGregorianDatesTests.swift
+      - path: Tests/CalendarClockChangeTests.swift
       # The PIN pad is shared, and a refused PIN stays on it on Apple TV too.
       - path: Tests/PINEntryTests.swift
       # The Who's watching wall's drift is shared with iPhone and iPad.
@@ -197,8 +211,9 @@ targets:
       - path: Tests/MovieChoiceEpisodeTests.swift
       - path: Tests/MovieChoicePlaybackTests.swift
       - path: Tests/MovieChoiceRankingTests.swift
-      # Per-series audio and subtitle choices are shared with iPhone and iPad.
+      # Per-series audio, subtitle and speed choices are shared with iPhone and iPad.
       - path: Tests/SeriesTrackPreferencesTests.swift
+      - path: Tests/SeriesSpeedTests.swift
       # So is starting with the main soundtrack, not a description or commentary.
       - path: Tests/MainSoundtrackFirstTests.swift
       - path: Tests/DeviceHandoffTests.swift
@@ -211,6 +226,8 @@ targets:
       - path: Tests/HomeCardStartTests.swift
       - path: Tests/PlaybackHeatTests.swift
       - path: Tests/VividPlaybackStatsProjectionTests.swift
+      - path: Tests/PlaybackConversionReasonTests.swift
+      - path: Tests/PlaybackStatsDeliveryTests.swift
       # The latest-playback record is shared with iPhone and iPad.
       - path: Tests/PlaybackSessionAccumulatorTests.swift
       # Pausing for a call or lost headphones, and the hold it leaves, are
@@ -227,16 +244,21 @@ targets:
       - path: Tests/NextUpMissingEpisodeTests.swift
       # Silo's own list of missing episodes, which Next Up reads on Apple TV too.
       - path: Tests/SiloMissingEpisodesTests.swift
+      # Silo's advisory age on Apple TV's movie and series pages.
+      - path: Tests/SiloAdvisoryAgeTests.swift
       # Which episodes still to air reach the cards.
       - path: Tests/UpcomingEpisodesTests.swift
       # Which seasons' synopses the series page holds back as spoilers.
       - path: Tests/LaterSeasonSpoilerTests.swift
+      # Hide Episode Titles Too: which titles go, and what stands in for them.
+      - path: Tests/HiddenEpisodeTitleTests.swift
       # Loads and a Prism group during a hold. The cases for the iPhone and
       # iPad router, pages and queue sheet are compiled out on Apple TV.
       - path: Tests/PlayerLoadHoldTests.swift
       - path: Tests/PrismHoldTests.swift
       - path: Tests/VividSubtitleCueCursorTests.swift
       - path: Tests/SubtitleParsingOffMainTests.swift
+      - path: Tests/OpenSubtitlesPickTests.swift
       - path: Tests/TVDetailScrollMaterialMaskTests.swift
       - path: Tests/VividDynamicTypeTests.swift
       - path: Tests/TVCatalogGridIndexTests.swift
@@ -244,6 +266,7 @@ targets:
       # Offline Next Up and Emby and Jellyfin series monitoring are shared
       # code the Apple TV app compiles too.
       - path: Tests/OfflineNextUpTests.swift
+      - path: Tests/OfflineMissingEpisodeTests.swift
       - path: Tests/DeviceMonitoringTests.swift
       - path: Tests/DownloadStateRecoveryTests.swift
       - path: Tests/DownloadMissingFileTests.swift
@@ -295,6 +318,8 @@ targets:
       - path: Tests/QueueSubtitleTests.swift
       - path: Tests/SleepTimerTests.swift
       - path: Tests/SleepAfterEpisodesTests.swift
+      # When Apple TV may sleep with the player open.
+      - path: Tests/PlayerDeviceSleepTests.swift
       # Cinema intros: the lookup on Emby and Jellyfin, and the player's
       # side, which Apple TV shares with iPhone and iPad.
       - path: Tests/CinemaIntrosTests.swift
@@ -324,6 +349,8 @@ targets:
       # Emby and Jellyfin typed answers, transcode addresses, and the
       # deterministic parts of their live-check backlog.
       - path: Tests/EmbyTypedAdapterTests.swift
+      # Which Emby cards offer removal from Continue Watching, and its request.
+      - path: Tests/ContinueWatchingRemovalTests.swift
       - path: Tests/JellyfinTypedAdapterTests.swift
       # Emby and Jellyfin editions from file names, and the runtime of the
       # chosen cut.
@@ -344,6 +371,8 @@ targets:
       # for every way its requests can fail.
       - path: Tests/SiloPlaybackServerFixture.swift
       - path: Tests/SiloStopPositionTests.swift
+      # The quality choices in a Silo plan, as v1 and v2 servers write them.
+      - path: Tests/SiloQualityChoiceTests.swift
       - path: Tests/ServerTranscodingURLTests.swift
       - path: Tests/JellyfinAirPlayQueryTests.swift
       - path: Tests/OfflineStopReportSyncTests.swift
@@ -356,8 +385,11 @@ targets:
       - path: Tests/SubtitleAutoSelectionTests.swift
       - path: Tests/FullDialogueSubtitleTests.swift
       - path: Tests/SubtitleChoiceAgreementTests.swift
+      - path: Tests/SubtitleChoiceLeftoverTests.swift
       - path: Tests/ServerSubtitleTitleTests.swift
       - path: Tests/ReplaySubtitlesTests.swift
+      # Subtitles in the Apple TV Remote on iPhone.
+      - path: Tests/RemoteSubtitlesTests.swift
       # Bitmap subtitles that Emby and Jellyfin transcodes draw in.
       - path: Tests/ServerSubtitleBurnInTests.swift
       # The detail page's subtitle row, from the same settings and resolver.
@@ -381,12 +413,17 @@ targets:
       # series backgrounds, saved profiles and the launch route.
       - path: Tests/DetailLoadTests.swift
       - path: Tests/SeriesPageAfterPlaybackTests.swift
+      # Play on a series poster, which only Apple TV has.
+      - path: Tests/TVSeriesPosterPlayTests.swift
       - path: Tests/TVPressCaptureFocusTests.swift
       - path: Tests/TVSeasonStillWarmingTests.swift
       - path: Tests/SearchPageModelTests.swift
       # Trying again after a season list, a season or a later page fails.
       - path: Tests/PageLoadRetryTests.swift
       - path: Tests/MetadataRequestPoolTests.swift
+      # How often a title's page asks Emby and Jellyfin for the same item, and
+      # what season and episode lists ask for.
+      - path: Tests/FewerDetailRequestsTests.swift
       - path: Tests/HomeSeriesBackdropsTests.swift
       # Sign-ins an older version saved, moved to the shared Keychain group.
       - path: Tests/SharedKeychainMoveTests.swift
@@ -471,6 +508,7 @@ targets:
       - path: Tests/OtherProfileSearchTests.swift
       # A plus sign in a search or filter, on all three servers.
       - path: Tests/QueryPlusSignTests.swift
+      - path: Tests/OutsideServicePlusSignTests.swift
       - path: Tests/RecentSearchesTests.swift
       # Silo's device sign-in, which Apple TV shows as a QR code.
       - path: Tests/SiloDeviceSignInTests.swift

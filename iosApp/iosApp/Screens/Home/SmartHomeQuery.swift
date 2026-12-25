@@ -19,7 +19,8 @@ enum SmartHomeQuery {
         let filters = row.filters
         guard filters.namePrefix == nil, filters.normalized(for: provider) == filters,
               CatalogSortKey.available(for: row.mediaType, provider: provider).contains(filters.sort),
-              filters.decades.allSatisfy({ (0...9990).contains($0) })
+              filters.decades.allSatisfy({ (0...9990).contains($0) }),
+              [filters.maxRuntimeMinutes, filters.addedWithinDays, filters.minimumScore].allSatisfy({ ($0 ?? 1) > 0 })
         else { return false }
         if let scope = filters.mediaScope {
             guard row.mediaType == .mixed, scope == "movie" || scope == "series" else { return false }
@@ -37,7 +38,7 @@ enum SmartHomeQuery {
         try validate(row, provider: provider, libraries: libraries)
         let auth = try await captureAuth(provider: provider)
         return try await collect(row, provider: provider) { query in
-            try await page(query, auth: auth)
+            try await page(query, auth: auth, hasHomeRules: row.filters.hasHomeRules)
         }
     }
 
@@ -59,17 +60,29 @@ enum SmartHomeQuery {
         return auth
     }
 
-    static func page(_ query: [String: String], auth: CapturedOrdinaryRequestAuth) async throws -> Page {
+    /// `hasHomeRules` marks a row whose rules an older Silo server refuses.
+    static func page(
+        _ query: [String: String], auth: CapturedOrdinaryRequestAuth, hasHomeRules: Bool = false
+    ) async throws -> Page {
         let page: Page
         do {
             page = try await VividAPI.shared.catalog(query: query, as: Page.self, expectedAuth: auth)
         } catch EmbyError.unsupportedFeature {
+            throw Failure.unsupported
+        } catch HTTPError.http(let status, _)
+            where hasHomeRules && isRefusal(status: status, query: query) {
             throw Failure.unsupported
         }
         try Task.checkCancellation()
         guard ServerRegistry.activeServerIDSnapshot == auth.account.serverId, AuthService.shared.profileId == auth.profileId
         else { throw CancellationError() }
         return page
+    }
+
+    /// Whether the server turned the row's own filters down. It checks them on
+    /// the first page; later pages can also be refused for a stale snapshot.
+    static func isRefusal(status: Int, query: [String: String]) -> Bool {
+        (status == 400 || status == 422) && query["snapshot"] == nil && query["offset"] == "0"
     }
 
     static func query(

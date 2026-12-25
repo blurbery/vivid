@@ -61,6 +61,30 @@ enum RequestOutcome: String, Codable, Hashable, RequestWireEnum {
     case unknown
 }
 
+/// A Silo v2 request's `state`, which unlike its status says whether the
+/// library has what was asked for. The values that repeat a final outcome
+/// read as `unknown`. Older servers and Seerr send none.
+enum RequestLibraryState: String, Codable, Hashable, RequestWireEnum {
+    case pending
+    case approved
+    case processing
+    /// Some of the requested seasons' episodes are in, not all.
+    case partiallyAvailable = "partially_available"
+    case available
+    case unknown
+
+    /// The status to show for a request. Silo calls one completed once its
+    /// downloads finish, which can be before the library has the title or all
+    /// of its seasons. Until then it's still on its way.
+    static func shownStatus(_ status: RequestStatus, state: Self?) -> RequestStatus {
+        switch state {
+        case .available: .completed
+        case .pending, .approved, .processing, .partiallyAvailable: status == .completed ? .downloading : status
+        case .unknown, nil: status
+        }
+    }
+}
+
 enum RequestAvailability: String, Codable, Hashable, RequestWireEnum {
     case missing
     case available
@@ -94,6 +118,10 @@ struct RequestState: Codable, Hashable {
     /// `RequestErrorCopy`, never as is.
     let reason: String?
     let requestId: String?
+    /// The open request's own state, from Silo v2.
+    var state: RequestLibraryState? = nil
+
+    var shownStatus: RequestStatus? { status.map { RequestLibraryState.shownStatus($0, state: state) } }
 }
 
 /// One search result with its availability on this server and request state.
@@ -221,6 +249,7 @@ struct MediaRequest: Codable, Identifiable, Hashable {
     let backdropPath: String?
     let status: RequestStatus
     let outcome: RequestOutcome
+    var state: RequestLibraryState? = nil
     let targets: [RequestTarget]?
     let libraryContentId: String?
     let lastError: String?
@@ -229,6 +258,10 @@ struct MediaRequest: Codable, Identifiable, Hashable {
     let completedAt: Date?
     /// The regular seasons covered by a series request, when the source supplies them.
     var seasons: [Int]? = nil
+    /// The Silo profile that asked, since Silo lists the whole account's
+    /// requests. Empty in My Requests when Silo recorded none. Seerr's list is
+    /// one user's and doesn't say, so it's nil.
+    var requestedByProfileId: String? = nil
 }
 
 /// What the app sends to create a request.
@@ -270,8 +303,10 @@ struct SiloMyRequestsPage: Decodable {
     /// cancelled while Silo still allows it.
     var myRequests: MyMediaRequestsPage {
         MyMediaRequestsPage(
-            requests: items.map { request in
-                MyMediaRequest(
+            requests: items.map { item in
+                var request = item
+                request.requestedByProfileId = item.requestedByProfileId ?? ""
+                return MyMediaRequest(
                     request: request,
                     canCancel: MyMediaRequest.canCancel(status: request.status, outcome: request.outcome, isOwn: true),
                     isOwn: true
@@ -310,6 +345,8 @@ struct MyMediaRequestsPage {
 }
 
 extension MediaRequest {
+    var shownStatus: RequestStatus { RequestLibraryState.shownStatus(status, state: state) }
+
     /// This request as cancelled just now, for a source (Seerr) that deletes
     /// a cancelled request instead of returning it.
     func cancelled(at date: Date = Date()) -> MediaRequest {
@@ -317,7 +354,8 @@ extension MediaRequest {
             id: id, mediaType: mediaType, tmdbId: tmdbId, title: title, year: year, overview: overview,
             posterPath: posterPath, backdropPath: backdropPath, status: status, outcome: .cancelled,
             targets: targets, libraryContentId: libraryContentId, lastError: lastError,
-            createdAt: createdAt, updatedAt: date, completedAt: completedAt, seasons: seasons
+            createdAt: createdAt, updatedAt: date, completedAt: completedAt, seasons: seasons,
+            requestedByProfileId: requestedByProfileId
         )
     }
 }

@@ -18,6 +18,11 @@ struct EmbyAdapter {
     var userID: String { connection.userID! }
 
     static let fields = "ProductionYear,Overview,Genres,Studios,People,ProviderIds,MediaSources,MediaStreams,Chapters,DateCreated,UserData,SortName,Taglines,ChildCount,RecursiveItemCount,PrimaryImageAspectRatio"
+    /// A season's episode list. Its rows (`EpisodeListItem`) hold no cast,
+    /// crew or chapters, so it leaves those out of `fields`.
+    static let episodeFields = "ProductionYear,Overview,Genres,Studios,ProviderIds,MediaSources,MediaStreams,DateCreated,UserData,SortName,Taglines,ChildCount,RecursiveItemCount,PrimaryImageAspectRatio"
+    /// A series' season list. Its rows (`Season`) hold no files either.
+    static let seasonFields = "ProductionYear,Overview,Genres,Studios,ProviderIds,DateCreated,UserData,SortName,Taglines,ChildCount,RecursiveItemCount,PrimaryImageAspectRatio"
     /// Grid and search pages never show cast, chapters or file details, so
     /// they skip the heaviest fields, matching Jellyfin's browse requests.
     static let browseFields = "ProductionYear,Overview,Genres,Studios,ProviderIds,DateCreated,UserData,SortName,Status,EndDate"

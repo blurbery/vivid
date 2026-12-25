@@ -131,17 +131,21 @@ struct OpenSubtitlesSettingsView: View {
 struct OpenSubtitlesSearchView: View {
     @State private var store = OpenSubtitlesStore.shared
     private let currentContext: () -> OpenSubtitlePlaybackContext?
-    private let useSubtitle: (OpenSubtitleResult, Data, OpenSubtitlePlaybackContext) throws -> Void
+    /// The player's `subtitlePickCount`; the detail page has none.
+    private let pickCount: () -> Int
+    private let useSubtitle: (OpenSubtitleResult, Data, OpenSubtitlePlaybackContext, Int) throws -> Void
 
     init(viewModel: PlayerViewModel) {
         currentContext = { viewModel.openSubtitleContext }
-        useSubtitle = { try viewModel.useOpenSubtitle($0, data: $1, expected: $2) }
+        pickCount = { viewModel.subtitlePickCount }
+        useSubtitle = { try viewModel.useOpenSubtitle($0, data: $1, expected: $2, pickCount: $3) }
     }
 
     init(context: @escaping () -> OpenSubtitlePlaybackContext?,
          onUse: @escaping (OpenSubtitleResult, Data, OpenSubtitlePlaybackContext) throws -> Void) {
         currentContext = context
-        useSubtitle = onUse
+        pickCount = { 0 }
+        useSubtitle = { result, data, expected, _ in try onUse(result, data, expected) }
     }
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
@@ -226,6 +230,7 @@ struct OpenSubtitlesSearchView: View {
             message = OpenSubtitlesError.context.localizedDescription; return
         }
         busy = true; message = nil
+        let picks = pickCount()
         operation = Task { @MainActor in
             defer { busy = false }
             do {
@@ -233,7 +238,7 @@ struct OpenSubtitlesSearchView: View {
                 try Task.checkCancellation()
                 store.reload()
                 guard store.revision == connectionRevision else { throw OpenSubtitlesError.context }
-                try useSubtitle(result, data, context)
+                try useSubtitle(result, data, context, picks)
                 dismiss()
             } catch is CancellationError { }
             catch { message = error.localizedDescription }
@@ -416,7 +421,9 @@ private struct LucidDetailSubtitleMenu: View {
 /// A native submenu for the current file. Account setup remains in its own form.
 struct OpenSubtitlesMenu: View {
     private let currentContext: () -> OpenSubtitlePlaybackContext?
-    private let useSubtitle: (OpenSubtitleResult, Data, OpenSubtitlePlaybackContext) throws -> Void
+    /// The player's `subtitlePickCount`; the detail page has none.
+    private let pickCount: () -> Int
+    private let useSubtitle: (OpenSubtitleResult, Data, OpenSubtitlePlaybackContext, Int) throws -> Void
     @State private var store = OpenSubtitlesStore.shared
     @State private var language = "en"
     @State private var results: [OpenSubtitleResult] = []
@@ -430,14 +437,16 @@ struct OpenSubtitlesMenu: View {
 
     init(viewModel: PlayerViewModel) {
         currentContext = { viewModel.openSubtitleContext }
-        useSubtitle = { try viewModel.useOpenSubtitle($0, data: $1, expected: $2) }
+        pickCount = { viewModel.subtitlePickCount }
+        useSubtitle = { try viewModel.useOpenSubtitle($0, data: $1, expected: $2, pickCount: $3) }
         _language = State(initialValue: Self.initialLanguage)
     }
 
     init(context: @escaping () -> OpenSubtitlePlaybackContext?,
          onUse: @escaping (OpenSubtitleResult, Data, OpenSubtitlePlaybackContext) throws -> Void) {
         currentContext = context
-        useSubtitle = onUse
+        pickCount = { 0 }
+        useSubtitle = { result, data, expected, _ in try onUse(result, data, expected) }
         _language = State(initialValue: Self.initialLanguage)
     }
 
@@ -520,6 +529,7 @@ struct OpenSubtitlesMenu: View {
         let revision = store.revision
         let key = searchKey
         let token = generation
+        let picks = pickCount()
         busy = true
         downloadTask = Task { @MainActor in
             defer { if generation == token { busy = false } }
@@ -527,7 +537,7 @@ struct OpenSubtitlesMenu: View {
                 let data = try await store.download(result, expectedRevision: revision)
                 try Task.checkCancellation()
                 guard context == currentContext(), key == searchKey, generation == token else { return }
-                try useSubtitle(result, data, context)
+                try useSubtitle(result, data, context, picks)
                 message = String(localized: "Subtitle selected")
             } catch is CancellationError { }
             catch { if generation == token { message = error.localizedDescription } }

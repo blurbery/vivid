@@ -151,12 +151,14 @@ On Apple TV, its slim timeline has round subtitle and sliders controls above it,
 Loading uses four staggered white bouncing dots at screen centre, with static dots for Reduce Motion.
 On Apple TV, detail pages, grids, Calendar, Settings and sign-in use the same 12-point loading dots as Choose for me.
 On iPhone and iPad, the Home and Calendar refresh pills use 6-point dots.
+A series poster on Apple TV shows the 12-point dots over its dimmed artwork while Play/Pause finds its episode, dimmed as a profile picture is while the profile is being added.
 The dots inside a first-run button and over a profile picture while the profile is being added stay compact so they fit.
 Next Up has a top-right mini-player, bottom-left actions and no On Deck shelf on Apple TV.
 The mini-player is the way back to the episode: moving up from the actions puts a white ring around it and Select returns to full screen.
 Menu on Next Up closes the player.
 For an episode with another one after it, whose credits marker runs to the end of the file, Next Up opens as the credits begin, in place of Skip Credits, with a short countdown to the next episode when Auto-play is on; see [Playback](playback/README.md).
 When Next Up skips a missing episode, a line under the episode title says which one isn't available and there is no countdown, on Apple TV, iPhone and iPad; see [Playback](playback/README.md).
+When a download is playing, the same line says the episode isn't downloaded.
 
 ## iPhone and iPad layout
 
@@ -394,6 +396,7 @@ It refreshes after six hours for a complete read, on the next visit after an inc
 The saved Calendar is in the app's caches, and deleting the saved account removes it.
 It starts again when Vivid's language or the device's time zone changes, because TMDb's episode names and Trending come in Vivid's language and the saved days are local.
 TMDb's and TVmaze's dates are always read, and TMDb's date filters always written, as Gregorian dates in the device's time zone, while the month grid and the dates on screen follow the calendar the device is set to.
+A day is counted from its own start, so the strip, the month grid and the season check stay right where clocks go forward at midnight and after a 25-hour day.
 A file saved by a version that read those dates in the device's calendar has no `datesAreGregorian` mark, so on a device set to another calendar it keeps only the episodes with an exact time, once, and everything is looked up again.
 Trending leads with Popular Series and Popular Movies, TMDb's most popular titles that came out in the past year, which have no date badge, then its most popular series premiering and movies releasing in the next 60 days; the Movies and Series filters each show one grid, the popular titles first and then the ones coming; choosing a title opens its library page when the profile has it, or its request page when the account has a request source.
 On iPhone and iPad either page zooms out of the poster and back into it, as a title does from Home.
@@ -438,12 +441,22 @@ Vivid tracks numbered episodes in Upcoming for the 14 days before and after thei
 Each refresh checks up to eight seasons.
 Settings keeps showing saved alert choices when iOS blocks delivery, so you can turn them off.
 A grouped alert covers every episode in the group, while separate requests for the same series can each trigger an alert.
+Each check of My Requests makes at most two request alerts, one for what's ready and one for what was declined.
+A single ready title gets its own alert, headed by the title with "Your request is ready to watch.", and a Play button when the notification is held or pulled down.
+Several at once share one alert, headed by their titles with, for example, "3 requests are ready to watch.", and opening it shows My Requests.
+A declined request is headed by the title with "Your request was declined.", or by the titles with the number declined, and also opens My Requests.
+It gives no reason.
 Episodes arriving together for one series share an alert that opens the first matching episode still playable when tapped.
 [Request checks](server-connections.md#availability-alerts) can take several visits to cover a long list.
-Availability alerts never show titles, even without a PIN.
+Alerts for new episodes on the server never show titles, even without a PIN.
+Request alerts follow the PIN rule New Episode Alerts use, described below: a profile with a PIN, or one Vivid can't be sure about, gets "A request is ready to watch." or "A request was declined." with no heading.
+Silo's My Requests covers every profile on the account, so a request made by another profile is named only when that profile has no PIN either, and one Silo recorded no profile for is never named.
+When any of those profiles gets a PIN, is removed from the device or can no longer be checked, request alerts already shown that name its titles are cleared, and one still on its way changes to the plain wording.
 Vivid starts no new availability checks while the saved profile picker or return lock is up.
 When either appears, Vivid cancels the scan and discards late results, although a server request already in progress may finish.
 A tap waits for profile selection, unlock or the player to close, then checks the library item again before opening its details.
+Play on a request alert waits for and checks the same things, then starts the film, or for a series the episode its page's Play would start, resuming where it was left.
+If that episode can't be found or played, Play opens the series page instead.
 If several alerts are tapped, the latest tap takes priority.
 If the picker interrupts a lookup, Vivid checks the link again after the same profile unlocks.
 An unverified availability link leaves a queued search alone.
@@ -458,6 +471,8 @@ An episode that has already notified, even if the notification was swiped away, 
 Vivid keeps which episodes it announced, and when, on the device for each profile for 30 days, and deleting the saved profile removes the list.
 Several episodes of a series at the same moment, such as a season drop, share one notification, for example "3 new episodes of Season 2".
 Each notification shows the series title with the episode's season, number and name when known, and opens the series page.
+With [Hide Episode Titles Too](playback/README.md) on, the Calendar's rows and these notifications leave the name out ("S1 · E5"), and VoiceOver doesn't read it.
+Changing that switch rewrites the notifications already scheduled, with the same IDs and times, and leaves the ones already shown as they are.
 For a profile with a PIN, Vivid's own or a Silo profile PIN, it says only "New episode" and "A new episode is out." (or how many), so nothing about what the profile watches shows on the Lock Screen; tapping it still opens the series once the profile is unlocked.
 When a profile gets a PIN, set here, through iCloud or in Silo, its notifications already scheduled change to that wording and the ones already shown that name a series are cleared, even before the Calendar has loaded; other profiles' notifications stay as they are.
 Removing the PIN brings the names back the next time the notifications are planned.
@@ -466,7 +481,7 @@ Rescheduling compares Vivid's pending episode notifications with the list, so no
 Signing out, deleting the saved profile, switching server or profile (including a switch that lands on the profile picker) and turning the switch off remove the pending notifications, and the next profile gets its own when its switch is on.
 The return lock's profile picker on the same server leaves them, since that profile is still signed in.
 Signing out and switching server or profile also clear notifications already shown for another profile, whose links would open a series that profile can't find.
-While the Calendar hasn't loaded the current profile's list yet, such as straight after launch or after a time-zone or language change empties its saved list, the pending notifications stay as they are, apart from a new PIN taking out their names, and the list is refreshed straight away.
+While the Calendar hasn't loaded the current profile's list yet, such as straight after launch or after a time-zone or language change empties its saved list, the pending notifications stay as they are, apart from a new PIN or Hide Episode Titles Too taking out their names, and the list is refreshed straight away.
 There is no background refresh: when Vivid opens or comes back to the foreground it refreshes Upcoming the same way a Calendar visit does, at most every 30 minutes, so times that change while Vivid stays closed aren't picked up until then.
 It refreshes straight away, whatever the 30 minutes, after turning the switch on, signing in or changing profile, and while the Calendar's list isn't loaded for the current profile.
 Vivid builds broadcast reminders on the device from the saved Calendar.
@@ -533,6 +548,7 @@ On a card with the status row that line is the unpadded season and episode numbe
 An episode missing its season or episode number keeps whichever it has, as in `S3 · Episode title` or `E7 · Episode title`.
 On the detail pages the number is in the caption too: `3 · Episode title` on the Apple TV series shelf, and a small `EPISODE 3` line above the title on iPhone and iPad.
 An episode with no title of its own takes the number as its title, so that `EPISODE 3` line is left out rather than repeating it.
+An episode whose title is hidden by Hide Episode Titles Too looks the same, and on iPhone and iPad the space of the left-out line goes to the bottom, so the card keeps its height beside the others and when it's revealed.
 Partly watched Home artwork without the status row keeps an inset white resume bar on a grey track, with the minutes left beside it.
 
 ### See All on Home
@@ -653,6 +669,8 @@ On iPad, the stage extends under a floating glass sidebar and the detail column 
 Below 700 points wide, the window uses the iPhone overview and a single navigation stack.
 Settings search on iPhone and iPad matches page titles, row titles and fixed search terms.
 Searching for “autoplay” finds Auto-Play Next Episode, “autoskip” finds both Auto-Skip controls and “buffering” finds Quality in the Streaming section.
+Each language has its own search terms, such as “Mobilfunk” for Download over Wi-Fi Only in German, and those lists keep the English ones too.
+A search shows up to 14 results, and when there are more, rows found only by a search term are left out before pages and rows found by name.
 It excludes saved values, profile names and server addresses.
 Selecting a result opens the page containing the control, including Appearance for subtitle styles.
 
@@ -713,6 +731,17 @@ Silo retains its existing prepared-download API and only offers smaller qualitie
 Where an account can't download, the download control stays in place with an X through it and explains why when tapped.
 While Silo prepares a smaller download, its row shows the server's progress and time left (or its place in the queue), the poster, and an estimate of the converted size until the real size is known.
 In-progress downloads offer Cancel All, and the series download sheet can cancel that series' unfinished downloads, including any waiting; finished ones are kept.
+The storage card at the top of Downloads sums up what's on the device in one line under the storage figure, such as "12 ready · 9 hr 40 min to watch · 1 failed", in the card's small secondary text with steady-width digits.
+Ready counts every download whose saved record says Play can start it, watched or not: a finished video with its playback details, which includes a copy kept after the server revoked it.
+An unfinished or failed download never counts.
+The line reads that record and no files, so a download whose video has gone missing still counts until Vivid's next storage check marks it failed, and playback details that have gone missing aren't noticed until Play reports them.
+The time is what's left to watch: a finished title adds nothing, and a part-watched one adds what's left from where Play would resume.
+A copy that would start from its beginning, because the saved place was made on another cut, adds its whole length.
+The time is left out when the length of a ready, unfinished title isn't known, and the line says "all watched" once every ready title is finished.
+The failed count shows only when something failed, downloads in progress keep their own line below, and with nothing ready and nothing failed the card looks as it did before.
+With larger text the line wraps between its parts in languages that put spaces between words.
+With two or more failed downloads, Needs Attention offers Retry All where In Progress offers Cancel All.
+Retry All does what each row's own Retry does, once each, so the queue starts them oldest first, a few at a time, under Download over Wi-Fi only and each series' storage limit.
 
 Download settings stay on the device.
 New Series Downloads sets the defaults for future series, including Delete Watched Episodes and Storage Limit.
@@ -760,6 +789,7 @@ The list stays open, while Audio Language returns to Playback after a choice.
 Apple TV uses menus for both.
 Quality offers Auto (Recommended), Original Quality and three capped choices with a one-time buffering fallback (see [Quality controls](playback/README.md#quality-controls)).
 A saved quality outside the list stays selected until another is chosen.
+On iPhone and iPad, Mobile Data sits under Quality with the same page, choices and film preview, and starts on Same as Wi-Fi (see [Mobile Data](playback/README.md#mobile-data)).
 
 Streaming also holds Background Playback on iPhone and iPad.
 Background Playback also applies to a video that is already playing: turning it off while a video or Picture in Picture is running pauses that video the next time Vivid goes to the background, unless Picture in Picture is still showing it, and never while an AirPlay video hand-off is under way.
@@ -778,13 +808,13 @@ Theme Music has a Play Theme Music switch and a Volume control from 5% to 100% i
 The slider on iPhone and iPad saves on release, and Apple TV uses a menu.
 Volume stays disabled while Play Theme Music is off (see [Detail pages and validation](#detail-pages-and-validation)).
 
-Episodes has Auto-Play Next Episode, the Show Next Up menu, Auto-Skip Intros & Recaps, Auto-Skip Credits and [Hide Episode Spoilers](playback/README.md).
+Episodes has Auto-Play Next Episode, the Show Next Up menu, Auto-Skip Intros & Recaps, Auto-Skip Credits, [Hide Episode Spoilers](playback/README.md) and Hide Episode Titles Too, which dims while Hide Episode Spoilers is off.
 Skip Times contains Intro & Credit Skipper, which looks up times on TheIntroDB and IntroDB.
 Turning it off leaves the server’s markers in use.
 The switch applies to the current profile on this iPhone or iPad and to every profile on this Apple TV.
 
 On iPhone and iPad, Reset Playback Settings asks for confirmation and names the profile whose playback and subtitle settings will reset.
-It lists the player’s Audio Delay, Subtitle Delay, Speed and Fit.
+It lists the player’s Audio Delay, Subtitle Delay, Speed and Fit; Speed includes the speeds remembered for series.
 In builds with the direct engine it also warns that the reset restores Direct Connections for every profile on the device, even when the current server hides the switch.
 Cancelling leaves the settings alone.
 
@@ -959,6 +989,17 @@ The year, runtime or season count and genres are separate slim pills on one line
 Once the text has grown past the default size, every pill shows and they wrap onto more lines instead (see [Text size](#text-size)).
 On iPhone and compact-width iPad windows (Slide Over and one-third Split View) the outlined age rating and TMDb score sit on a second row beneath the pills.
 Regular-width iPad windows use the Apple TV-style hero instead, with the age rating in the heading and the TMDb score in the technical row; see [Responsive layout validation](#responsive-layout-validation).
+On a Silo server that has one for the title, a movie's or series' page also shows its [advisory age](cores/silo.md#advisory-age) straight after the age rating: Apple's parent and child symbol (`figure.and.child.holdinghands`) and the age, such as "13+".
+Common Sense's own logo isn't used, because its terms ask for written permission.
+It has no box, so it can't be taken for the certification, and it's semibold and primary, like the heading's first word, so it stands out from the genres: 13 points on iPhone, the iPhone Duo and compact-width iPad windows, 15 on a regular-width iPad and 29 on Apple TV.
+On iPhone it sits between the age rating chip and the TMDb score; on iPad and Apple TV it ends the heading, after the outlined age rating.
+A title with an advisory and no age rating shows the advisory in the age rating's place.
+On iPad and Apple TV, where no badge then stands between the genres and the age, the age follows the heading's own middle dot, so it doesn't run into the last genre; VoiceOver leaves the dot out.
+It shows only when the whole line fits at full size with it, so it is the first thing to go and never shrinks the heading, drops a pill or wraps the line, including with larger text.
+On Apple TV the heading with the age may run up to 80 points past the 900-point text column, into the empty space beside the heading line, so a series with two long genres still shows it; the heading without the age is still measured and drawn inside the column, and the synopsis, credit and technical row keep the column.
+VoiceOver reads it as a sentence, such as "Common Sense suggests age 13 and up".
+There is no setting for it.
+Without an advisory, or on Emby and Jellyfin, the page is as it was.
 The Play button is a 12-point rounded rectangle.
 On detail pages, as on Home, the blurred background is a small flat image that is blurred once and stretched.
 Compact iPhone movie and series details retain the blurred artwork background while sharp artwork moves upwards at roughly half the metadata’s speed.
@@ -1060,6 +1101,12 @@ Siri, Spotlight and the Shortcuts app offer two App Shortcuts: Resume Watching (
 Search opens Search with the words in the field, as Apple TV's Siri search does.
 On iPhone and iPad it closes an open item's details first, and while the player is open on screen it waits until the player closes; a video playing on in the Picture in Picture window doesn't hold it up.
 The phrases are a published contract: add new ones rather than rewording these.
+
+Resume Watching is also a control on iPhone and iPad, a button people can add to Control Centre, the Lock Screen or the Action button (`iosApp/DownloadsActivity/ResumeControl.swift`).
+It has the App Shortcut's name and `play.circle` symbol, and never shows what would play.
+It runs the same action, `ResumeVividIntent`, which opens Vivid and resumes the first title in Continue Watching, or only opens Vivid when there's nothing to resume or the privacy rules hide the rows.
+The app and the extension both compile that intent, because iOS needs it in both before a control can open the app; the lookup and the privacy checks are in the app only.
+The control hasn't been checked on a device yet.
 
 On iPhone and iPad, Settings > General ends with iPhone Search or iPad Search.
 Show Library in iPhone Search or Show Library in iPad Search is on by default.

@@ -135,19 +135,25 @@ actor VividAPI {
         try await http.get("/api/v1/home/next_up_mode")
     }
 
-    func dismissContinueWatchingItem(contentId: String, progressUpdatedAt: String) async throws {
+    /// Both removals are sent only while `expectedAuth`, the sign-in the card
+    /// was chosen under, is still the active one, and never without it.
+    func dismissContinueWatchingItem(contentId: String, progressUpdatedAt: String,
+                                     expectedAuth: CapturedOrdinaryRequestAuth?) async throws {
+        guard let expectedAuth else { throw HTTPError.requestIdentityChanged }
         try await http.putVoid(
             "/api/v1/home/dismissals/continue_watching/\(contentId)",
-            body: HomeDismissalBody(progressUpdatedAt: progressUpdatedAt)
+            body: HomeDismissalBody(progressUpdatedAt: progressUpdatedAt), expectedAuth: expectedAuth
         )
     }
 
     /// Next Up episodes have no progress row, so the server keys their
     /// dismissal on the series.
-    func dismissNextUpItem(contentId: String, seriesId: String) async throws {
+    func dismissNextUpItem(contentId: String, seriesId: String,
+                           expectedAuth: CapturedOrdinaryRequestAuth?) async throws {
+        guard let expectedAuth else { throw HTTPError.requestIdentityChanged }
         try await http.putVoid(
             "/api/v1/home/dismissals/next_up/\(contentId)",
-            body: NextUpDismissalBody(seriesId: seriesId)
+            body: NextUpDismissalBody(seriesId: seriesId), expectedAuth: expectedAuth
         )
     }
 
@@ -171,11 +177,17 @@ actor VividAPI {
     /// `extras` asks an Emby or Jellyfin adapter for the title's own
     /// trailers and extras with its detail, which costs it up to two more
     /// requests. Only a page that shows them asks. Silo sends its extras
-    /// without being asked, so its request is unchanged.
-    func itemDetail(contentId: String, extras: Bool = false,
+    /// without being asked, so its request is unchanged. `pageDetails` asks
+    /// the same adapters for `ItemDetail.pageDetails`, at no extra request.
+    func itemDetail(contentId: String, extras: Bool = false, pageDetails: Bool = false,
                     expectedAuth: CapturedOrdinaryRequestAuth? = nil) async throws -> ItemDetail {
-        try await http.get("/api/v1/catalog/items/\(contentId)", query: extras && MediaServerProvider.active.usesNativeUser
-                           ? ["extras": "1"] : await imageSizeQuery, expectedAuth: expectedAuth)
+        var query: [String: String] = [:]
+        if MediaServerProvider.active.usesNativeUser {
+            if extras { query["extras"] = "1" }
+            if pageDetails { query["page_details"] = "1" }
+        }
+        if query.isEmpty { query = await imageSizeQuery }
+        return try await http.get("/api/v1/catalog/items/\(contentId)", query: query, expectedAuth: expectedAuth)
     }
 
     func catalogFilters(libraryId: Int?, includeTechnical: Bool = true,
@@ -424,11 +436,7 @@ actor VividAPI {
             path: "/api/v1/watched/\(contentId)",
             requestIdentity: identity
         )
-        if played {
-            await MDBListSyncStore.shared.completedWatch(contentID: contentId, expected: auth)
-            await SimklSyncStore.shared.completedWatch(contentID: contentId, expected: auth)
-            await TraktSyncStore.shared.completedWatch(contentID: contentId, expected: auth)
-        }
+        if played { await sendWatchToTrackers(contentId: contentId, auth: auth) }
         #endif
         #if os(iOS)
         // Emby and Jellyfin series monitoring keeps the next unwatched
@@ -437,6 +445,26 @@ actor VividAPI {
         await DownloadManager.shared.noteWatchedStateChanged()
         #endif
     }
+
+    /// An offline watch Silo already recorded from its position: it goes on
+    /// to MDBList, Simkl and Trakt as a confirmed mark does, with nothing
+    /// sent to the server.
+    func noteServerHasWatch(contentId: String, expectedAuth: CapturedOrdinaryRequestAuth) async throws {
+        #if os(iOS) || os(tvOS)
+        guard let auth = await tokenStore.currentOrdinaryRequestAuth(matchingIdentityOf: expectedAuth) else {
+            throw HTTPError.requestIdentityChanged
+        }
+        await sendWatchToTrackers(contentId: contentId, auth: auth)
+        #endif
+    }
+
+    #if os(iOS) || os(tvOS)
+    private func sendWatchToTrackers(contentId: String, auth: CapturedOrdinaryRequestAuth) async {
+        await MDBListSyncStore.shared.completedWatch(contentID: contentId, expected: auth)
+        await SimklSyncStore.shared.completedWatch(contentID: contentId, expected: auth)
+        await TraktSyncStore.shared.completedWatch(contentID: contentId, expected: auth)
+    }
+    #endif
 
     // --- Collections ---
 

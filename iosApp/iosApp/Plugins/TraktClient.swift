@@ -66,6 +66,10 @@ struct TraktTokens: Codable, Equatable, Sendable {
     /// is saved before it's used.
     let refreshToken: String
     let expiresAt: Date
+    /// Whose sign-in this is, so it's never used with another account's
+    /// checkpoint. Nil in one saved before this was kept, which goes with
+    /// the checkpoint beside it.
+    var accountID: String?
 }
 
 struct TraktDeviceAuthorization: Sendable {

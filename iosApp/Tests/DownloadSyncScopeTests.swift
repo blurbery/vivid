@@ -2,7 +2,8 @@ import Synchronization
 import XCTest
 @testable import Vivid
 
-/// Offline progress sync and series monitoring send only under the sign-in
+/// Offline progress sync, series monitoring and removals from Continue
+/// Watching send only under the sign-in
 /// and profile of the scope that started them, and Stop Monitoring keeps the
 /// local subscription when the server delete fails.
 final class DownloadSyncScopeTests: XCTestCase {
@@ -53,6 +54,12 @@ final class DownloadSyncScopeTests: XCTestCase {
             _ = try await api.syncProgressBatch(items: [item], auth: auth)
         }),
         ("watched", { api, auth in try await api.setWatched(contentId: "item-1", played: true, expectedAuth: auth) }),
+        ("continue watching removal", { api, auth in
+            try await api.dismissContinueWatchingItem(contentId: "item-1", progressUpdatedAt: "now", expectedAuth: auth)
+        }),
+        ("next up removal", { api, auth in
+            try await api.dismissNextUpItem(contentId: "item-1", seriesId: "series-1", expectedAuth: auth)
+        }),
         ("progress deltas", { api, auth in _ = try await api.pullProgressDeltas(since: "cursor-1", auth: auth) }),
         ("current progress", { api, auth in _ = try await api.currentProgress(mediaItemIds: ["item-1"], auth: auth) }),
         ("start monitoring", { api, auth in
