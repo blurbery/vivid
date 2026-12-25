@@ -125,6 +125,7 @@ extension AppRootModel {
         if host == "downloads" {
             guard isAuthenticated else {
                 pendingDeepLink = url
+                pendingDeepLinkAccountID = selectedAccount()
                 return
             }
             #if os(iOS)
@@ -152,6 +153,8 @@ extension AppRootModel {
 
         guard isAuthenticated else {
             pendingDeepLink = url
+            // Another profile can be chosen before the first page shows.
+            pendingDeepLinkAccountID = selectedAccount()
             return
         }
 
@@ -161,9 +164,9 @@ extension AppRootModel {
             if waitsForVideo(url) { return }
             router.front.navigate(to: .itemDetail(contentId: contentId))
             #else
-            // A player opened from Home or a library covers the whole stack.
-            // Left up, it would hide the title chosen in Top Shelf.
-            router.presentedPlayer = nil
+            // Left open, a player would hide the title chosen in Top Shelf, or
+            // start again on the way Back from it.
+            router.closePlayer()
             router.navigate(to: .itemDetail(contentId: contentId))
             #endif
         case "play":
@@ -180,7 +183,7 @@ extension AppRootModel {
                 router.front.presentPlayerOrDownload(
                     contentId: contentId, prefersLastUsedVersion: true, viewerStart: viewerStart, copies: copies)
                 #else
-                router.presentedPlayer = nil
+                router.closePlayer()
                 router.navigate(
                     to: .player(contentId: contentId, startFromBeginning: false, resumePosition: nil),
                     viewerStart: viewerStart)

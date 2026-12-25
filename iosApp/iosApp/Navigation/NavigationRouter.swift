@@ -423,6 +423,15 @@ final class AppRouter {
         path.removeLast()
     }
 
+    #if os(tvOS)
+    /// Closes the player that's showing: the one over the whole stack, and
+    /// the page on top of it when that's a player.
+    func closePlayer() {
+        presentedPlayer = nil
+        if pushedPages[path.count]?.route.isPlayer == true { path.removeLast() }
+    }
+    #endif
+
     func popToRoot() {
         recordScreen("root", action: "popToRoot")
         path = NavigationPath()

@@ -33,6 +33,25 @@ final class LinksOpenRightTests: XCTestCase {
         }
     }
 
+    /// A link can arrive while Vivid is still starting, before the picker is
+    /// up, and another profile can then be chosen.
+    func testATitleThatArrivesDuringLaunchKeepsItsProfile() async throws {
+        for link in ["vivid://item/movie", "vivid://play/movie"] {
+            for (chosen, opens) in [("owner", true), ("other", false)] {
+                let model = makeModel()
+                model.router.authState = .needsProfile
+                model.handleDeepLink(try XCTUnwrap(URL(string: link)))
+                XCTAssertNotNil(model.pendingDeepLink)
+
+                model.selectedAccount = { chosen }
+                model.router.authState = .authenticated
+                model.openPendingDeepLink()
+                try await settle()
+                XCTAssertEqual(hasOpenedATitle(model), opens, "\(link) for \(chosen)")
+            }
+        }
+    }
+
     func testAnItemLinkKeepsItsID() throws {
         for id in ["movie", "tv/1 2", "série?x#y"] {
             XCTAssertEqual(AppRootModel.contentID(fromDeepLink: try XCTUnwrap(AppRootModel.itemLink(id))), id)
@@ -61,6 +80,19 @@ final class LinksOpenRightTests: XCTestCase {
             try await settle()
             XCTAssertNil(model.router.presentedPlayer)
             XCTAssertEqual(model.router.path.count, 1)
+        }
+    }
+
+    /// Play on a title's page puts the player on the stack.
+    func testATopShelfTitleReplacesAPlayerOnTheStack() async throws {
+        for link in ["vivid://item/movie", "vivid://play/movie"] {
+            let model = makeModel()
+            model.router.navigate(to: .itemDetail(contentId: "page"))
+            model.router.navigate(to: .player(contentId: "left open", startFromBeginning: false, resumePosition: nil))
+            model.handleDeepLink(try XCTUnwrap(URL(string: link)))
+            try await settle()
+            XCTAssertEqual(model.router.path.count, 2, "The title's page stays underneath")
+            XCTAssertEqual(model.router.isPlayerOpen, link.hasPrefix("vivid://play"))
         }
     }
     #endif
