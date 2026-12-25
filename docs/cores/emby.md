@@ -264,10 +264,10 @@ It releases a transcode even if the stop report fails.
 A request test covers direct play and transcoding, but the resulting resume point hasn't been verified on a live Emby server.
 Vivid adds no viewing threshold of its own to progress: Emby's own per-library resume settings decide which positions it keeps as resume points (Emby's server is closed source, so Vivid hasn't checked their exact behaviour).
 Vivid's separate completion policy still marks a title played at 90%, at a credits marker or on a natural end.
+Emby can keep a position reported during credits that start before 90% as a resume point, so when a finished title is closed Vivid sends the played action again if it has one, which clears it.
 Transcoded-session cleanup uses Emby's active-encoding endpoint.
 The player's Stream badge on Apple TV reads each video stream's `ExtendedVideoType` and `ExtendedVideoSubtype` (for example `DoviProfile81`) to show the Dolby Vision profile (DV P8.1), HDR10+, HDR10 or HLG, and falls back to `VideoRange` on servers that don't send them.
 Detail pages, version pickers and Continue Watching in the Apple TV Home focus info show the same label.
-Emby can keep a position reported during credits that start before 90% as a resume point, so when a finished title is closed Vivid sends the played action again if it has one, which clears it.
 
 While Next Up shows, the next episode's metadata and PlaybackInfo answer are fetched ahead of its start; nothing opens its stream or reports it until the episode starts, and an answer that no longer applies is dropped.
 See [Preparing the next episode](../playback/architecture.md#preparing-the-next-episode).
@@ -288,12 +288,12 @@ These are Vivid preferences, not a claim that Emby synchronises them between its
 The shared player exposes embedded subtitles, text subtitle files Emby keeps beside the media (SRT, VTT, ASS and SSA) and device-local caption preferences.
 Those files are fetched with the account's request headers, and redirects are refused so credentials never follow them elsewhere.
 When Emby transcodes, its text subtitle streams are offered the same way.
-Each row is named by Emby's `DisplayTitle`, and also carries the stream's own `Title`, which only tells Vivid's automatic pick whether a track holds just signs and songs; a smaller download saves both.
-PGS, VobSub and DVB tracks can't travel beside a transcode, so on a transcode they're listed after the others and Emby draws the chosen one into the video: choosing one, or Auto choosing one, reloads playback at the same point with Emby burning it in, and choosing anything else reloads without it.
-Vivid only plays that burn-in once Emby's transcode URL confirms it (`SubtitleMethod=Encode` for that stream).
 MP4 text subtitles (`mov_text`) have no file format of their own, so Vivid asks for them as SRT, for a transcode and for a smaller download.
 Emby's open-source 3.0 server converts them that way; current versions haven't been checked.
 A transcode carries one audio track, so the Audio menu lists the file's tracks, and choosing another reloads playback at the same point with that track.
+Each row is named by Emby's `DisplayTitle`, and also carries the stream's own `Title`, which only tells Vivid's automatic pick whether a track holds just signs and songs; a smaller download saves both.
+PGS, VobSub and DVB tracks can't travel beside a transcode, so on a transcode they're listed after the others and Emby draws the chosen one into the video: choosing one, or Auto choosing one, reloads playback at the same point with Emby burning it in, and choosing anything else reloads without it.
+Vivid only plays that burn-in once Emby's transcode URL confirms it (`SubtitleMethod=Encode` for that stream).
 If Emby answers without confirming it, or the burned-in stream itself won't open, playback carries on without subtitles, a notice says so and that track isn't offered again until another title plays.
 If the burn-in request fails (a dropped connection, a timeout or an HTTP error), or the stream fails for a network, sign-in or rate-limit reason, only that attempt is affected.
 Subtitle style and delay don't change a burned-in track.
@@ -420,7 +420,7 @@ No separate media probe is added.
 The selected language is Settings > Playback > Audio Language, or the language of a track picked earlier in the viewing or saved on the device for the series; Emby's own default audio stream isn't used for streaming.
 Progress reports (`/Sessions/Playing`, `/Sessions/Playing/Progress` and the stop) send the stream indexes of the playing audio and of the viewer's subtitle selection: the audio track switched to, a server subtitle file's stream index, an embedded subtitle's index when the file plays directly, or -1 for none or an OpenSubtitles file.
 A skip-back replay's track isn't reported: while one is showing, the report is what it would be for the selection the replay goes back to (-1 for Off).
-On a transcode, the audio (its single track can't be matched to the file's) and an embedded subtitle keep the indexes the session started with; a server subtitle file, Off and an OpenSubtitles file are still reported as they are.
+On a transcode, the audio is the one track the session asked for, and an embedded subtitle keeps the index the session started with; a server subtitle file, Off and an OpenSubtitles file are still reported as they are.
 Whether Emby keeps these for its other clients hasn't been checked against a live server.
 
 Compatible AC-3 selection and TrueHD 7.1 source playback have been verified with Emby in development builds.

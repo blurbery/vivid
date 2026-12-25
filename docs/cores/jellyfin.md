@@ -181,11 +181,11 @@ The item the player opens asks for `Trickplay` in `Fields`, and when Jellyfin (1
 The narrowest set at least 480 pixels wide is used, otherwise the widest.
 Trickplay sheets have not been verified against a live Jellyfin server.
 The player also offers text subtitle files Jellyfin keeps beside the media, and its text streams while transcoding, fetched with the account's request headers and without following redirects.
+MP4 text subtitles (`mov_text`) have no file format of their own, so Vivid asks for them as SRT, for a transcode and for a smaller download.
+A transcode carries one audio track, so the Audio menu lists the file's tracks, and choosing another reloads playback at the same point with that track.
 Each row is named by Jellyfin's `DisplayTitle`, and also carries the stream's own `Title`, which only tells Vivid's automatic pick whether a track holds just signs and songs; a smaller download saves both.
 On a transcode the file's PGS, VobSub and DVB tracks are listed too, and Jellyfin draws the chosen one into the video: choosing one, or Auto choosing one, reloads playback at the same point with Jellyfin burning it in, and choosing anything else reloads without it.
 Vivid plays that burn-in only when the transcode URL confirms it (`SubtitleMethod=Encode` for that stream).
-MP4 text subtitles (`mov_text`) have no file format of their own, so Vivid asks for them as SRT, for a transcode and for a smaller download.
-A transcode carries one audio track, so the Audio menu lists the file's tracks, and choosing another reloads playback at the same point with that track.
 If Jellyfin answers without confirming it, or the burned-in stream itself won't open, playback carries on without subtitles, a notice says so and that track isn't offered again until another title plays.
 If the burn-in request fails (a dropped connection, a timeout or an HTTP error), or the stream fails for a network, sign-in or rate-limit reason, only that attempt is affected.
 Subtitle style and delay don't change a burned-in track, and direct play is unchanged.
@@ -197,18 +197,18 @@ A new item (or a Start Over) that never reaches its first frame is retired with 
 Recovery reloads, retries, seeks that reload the stream and quality or track changes of an item that has already started keep reporting its real position.
 From the first frame Vivid reports start, progress and stop normally with the real position, and Jellyfin's resume settings decide what is kept, as for Jellyfin's own apps: by default a play that stays under 5% resets the resume point to the start, over 90% marks the title played, and a title shorter than five minutes is marked played instead of keeping a resume point.
 Vivid's separate completion policy still marks a title played at 90%, at a credits marker or on a natural end.
+Jellyfin keeps a position reported during credits that start before 90% as a resume point, so when a finished title is closed Vivid sends the played action again if it has one, which clears it.
 Overlapping playback starts use an attempt identity so an older Jellyfin response cannot replace a newer session.
 Progress reporting and retirement are serialised during Jellyfin replacement.
 Validation failure before retirement preserves the previous session; cancellation after retirement leaves no stopped session referenced by the bridge.
 PlaybackInfo uses `AutoOpenLiveStream=false`, so cancelled or superseded negotiations are discarded locally without sending a stop that could clear current server playback.
 While Next Up shows, the next episode's metadata and PlaybackInfo answer are fetched ahead of its start and dropped the same way when they no longer apply; see [Preparing the next episode](../playback/architecture.md#preparing-the-next-episode).
-Jellyfin keeps a position reported during credits that start before 90% as a resume point, so when a finished title is closed Vivid sends the played action again if it has one, which clears it.
 The player's Stream badge on Apple TV reads each video stream's `VideoRangeType`, `DvProfile`, `DvBlSignalCompatibilityId` and `Hdr10PlusPresentFlag` to show the Dolby Vision profile (for example DV P8.1), HDR10+, HDR10 or HLG; `DOVIInvalid` streams aren't labelled as Dolby Vision.
 Detail pages, version pickers and Continue Watching in the Apple TV Home focus info show the same label.
 Audio starts with Settings > Playback > Audio Language (or a language picked earlier in the viewing or saved on the device for the series), mapped from its catalogue ordinal to the stream index sent as PlaybackInfo's `AudioStreamIndex`; the server's `DefaultAudioStreamIndex` isn't used for streaming.
 `/Sessions/Playing` and `/Sessions/Playing/Progress` send the stream indexes of the playing audio and of the viewer's subtitle selection: the audio track switched to, a server subtitle file's stream index, an embedded subtitle's index when the file plays directly, or -1 for none or an OpenSubtitles file.
 A skip-back replay's track isn't reported: while one is showing, the report is what it would be for the selection the replay goes back to (-1 for Off).
-On a transcode, the audio (its single track can't be matched to the file's) and an embedded subtitle keep the indexes the session started with; a server subtitle file, Off and an OpenSubtitles file are still reported as they are.
+On a transcode, the audio is the one track the session asked for, and an embedded subtitle keeps the index the session started with; a server subtitle file, Off and an OpenSubtitles file are still reported as they are.
 Jellyfin can remember these selections for the user's other clients, depending on its playback settings; that hasn't been checked against a live server.
 
 On iPhone and iPad, AirPlay to a video receiver starts a separate PlaybackInfo negotiation for the receiver (see [AirPlay video](../playback/architecture.md#airplay-video)).

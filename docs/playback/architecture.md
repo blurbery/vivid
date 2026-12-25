@@ -1028,14 +1028,16 @@ A reload of the same item (quality change, session renewal, Silo replan or Retry
 On Emby and Jellyfin the reload also says which file those track numbers came from, because a quality change can open another version of the title.
 When it does, the numbers are dropped: audio starts in the viewing's language or by the usual preferences, a subtitle picked in this viewing is matched by language, and Off or an OpenSubtitles file stays.
 On a packaged Silo plan the Audio menu lists the file's catalogue tracks instead of the engine's single track, so the reload asks for the ticked row's catalogue ordinal: the plan's track, or the one just picked.
+An Emby or Jellyfin transcode of a file with several audio tracks lists the catalogue the same way, with the track the load asked for ticked, and a pick reloads the transcode from the same position with that track.
 A reload that carries the subtitle Auto chose keeps it Auto's choice, so switching audio afterwards still runs Auto again.
 Emby and Jellyfin progress reports send the playing audio's stream index and the stream index of the viewer's subtitle selection (a server file's stream index, an embedded stream's index when the file plays directly, or -1 for none or an OpenSubtitles file).
 The track a skip-back replay shows isn't the viewer's selection, so while one is showing the report sends what it would send for the selection the replay goes back to (-1 for Off), under the same rules, including the transcode rule below.
-On a transcode the audio, and an embedded subtitle, stay as the session asked for, since the engine's single audio track can't be matched to the file's. Missing automatic subtitle language matches leave subtitles off.
+On a transcode the audio is the one the session asked for, and an embedded subtitle stays as it asked.
+Missing automatic subtitle language matches leave subtitles off.
 The automatic subtitle choice waits until the load is established, so the engine has picked its audio track and Emby and Jellyfin subtitle files are mounted; it then holds for the item.
 Auto compares the subtitle language with the playing audio's stream tag, or, when the stream has no usable tag, with the catalogue language for that audio track.
 When the engine's track can't be matched to the catalogue (nothing selected, or a transcode whose audio tracks don't line up with the file's), it uses the audio ordinal from the Silo plan or the load request instead, unless the viewer has switched audio since the load.
-On a packaged Silo plan the ticked row is a catalogue track, so Auto reads that track's catalogue language.
+On a packaged Silo plan, or an Emby or Jellyfin transcode that lists the catalogue, the ticked row is a catalogue track, so Auto reads that track's catalogue language.
 Only when no ordinal is left, or the ordinal doesn't name a catalogue track, does it use the file's only audio language.
 Audio whose language still can't be told gets the full track, as foreign audio does.
 An audio switch runs the automatic choice again with the new audio, in every mode, unless a subtitle was picked for the item.

@@ -208,6 +208,7 @@ Once the engine lists tracks, the catalogue stands in only when it lists audio f
 While the engine lists no audio tracks at all, the catalogue's tracks are listed on any plan, `original_http` included, until the engine's own list arrives.
 Choosing an audio track on a Silo plan sends the track's catalogue ordinal to the server as a `track_change` replan rather than switching the engine's track, and the menu follows the plan that comes back.
 During an AirPlay hand-off there is no replan: the receiver's stream is restarted with that track instead (see [AirPlay video](../playback/architecture.md#airplay-video)).
+Emby and Jellyfin transcodes list the catalogue through the same code, but a choice there reloads the stream; a Silo plan's own rules are as above.
 While the catalogue is listed, the Info panel's audio badge and Apple TV's Audio details describe the ticked catalogue track, which is the source track rather than the stream Silo converted it to; Stats shows what the engine plays.
 This is covered by unit tests, was read against Silo's server source and was checked in the iPad simulator against a live Silo server; it has not been checked on a physical device or Apple TV hardware.
 

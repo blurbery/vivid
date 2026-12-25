@@ -792,16 +792,20 @@ extension PlayerViewModel {
             )
         }
         // A Silo plan that isn't the original file carries one unnamed audio
-        // stream, so the picker lists the file's tracks from the catalogue.
+        // stream, as an Emby or Jellyfin transcode does, so the picker lists
+        // the file's tracks from the catalogue.
+        let transcodeAudioOrdinal = serverTranscodeSubtitles == nil ? nil : loadAudioOrdinal
         audioTracksAreCatalogueRows = ApplePlaybackV3PlanAdapter.audioPickerListsCatalogue(
             vividTracks: vividAudioTracks,
             plan: activePreparedProtocolV3?.plan,
-            version: currentSelectedVersion
+            version: currentSelectedVersion,
+            transcodeAudioOrdinal: transcodeAudioOrdinal
         )
         audioTracks = ApplePlaybackV3PlanAdapter.audioPickerTracks(
             vividTracks: vividAudioTracks,
             plan: activePreparedProtocolV3?.plan,
-            version: currentSelectedVersion
+            version: currentSelectedVersion,
+            transcodeAudioOrdinal: transcodeAudioOrdinal
         )
         // External tracks the engine holds are listed only when they're ours:
         // an OpenSubtitles file, a server file in the sidecar ID space or a
@@ -941,9 +945,10 @@ extension PlayerViewModel {
     }
 
     /// Applies the held audio pick once the engine lists a matching track.
-    /// Catalogue rows are picker state for server replans: the server already
-    /// sent the plan's audio as the stream's only track, so there's nothing
-    /// to apply and no engine id to publish as the selection.
+    /// Catalogue rows are picker state for server replans and transcode
+    /// reloads: the server already sent the chosen audio as the stream's only
+    /// track, so there's nothing to apply and no engine id to publish as the
+    /// selection.
     private func applyPendingAudioPick(from vividAudioTracks: [PlayerTrack], loadIsEstablished: Bool) {
         guard !audioTracksAreCatalogueRows,
               let wantedIndex = pendingAudioFfIndex,
