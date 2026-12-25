@@ -727,7 +727,7 @@ Requests shows a My Requests row whenever the account has a request source, incl
 On a Silo profile whose server takes requests itself, a line under the Seerr connection says requests go to that server and Seerr is used only when Vivid can’t confirm that the server takes requests; on a profile the server refuses, it says the server doesn't let this profile make requests.
 General contains Language, Posters and Tab Bar.
 Apple TV adds Appearance with Theme Mode after Language.
-On a Silo server that has the setting, General also has a Details group between Posters and Tab Bar with one switch, Show Advisory Age, on iPhone, iPad and Apple TV.
+On a Silo server that has the setting, General also has a Movies & Series group between Posters and Tab Bar with one switch, Show Advisory Age, on iPhone, iPad and Apple TV.
 It is the Silo profile's own setting, off until the profile turns it on, and its footer says it applies to the profile and syncs through the Silo server; see [Advisory age](cores/silo.md#advisory-age).
 The group is left out, heading and all, on Emby, Jellyfin and older Silo servers and until the server has answered.
 On iPhone and iPad, General also has a Notifications group with New Episode Alerts and Request Alerts, followed by iPhone Search or iPad Search.

@@ -1,7 +1,7 @@
 #if os(iOS)
 import SwiftUI
 
-/// Settings > General > Details: the Silo profile's Show Advisory Age
+/// Settings > General > Movies & Series: the Silo profile's Show Advisory Age
 /// switch, which reads and writes `catalog.show_advisory_age`.
 ///
 /// It's left out, heading and all, until the active server has said it has
@@ -19,7 +19,7 @@ struct AdvisoryAgeSettingsGroup: View {
         // Zero height while the switch isn't offered, so General is as it was.
         VStack(alignment: .leading, spacing: 0) {
             if setting.isOffered {
-                HomeSettingsGroup(heading: PhoneSettingsSectionHeader("Details"), footer: footer) {
+                HomeSettingsGroup(heading: PhoneSettingsSectionHeader("Movies & Series"), footer: footer) {
                     Toggle(isOn: Binding(get: { setting.showsAge }, set: { value in
                         Task { await setting.setOn(value) }
                     })) {

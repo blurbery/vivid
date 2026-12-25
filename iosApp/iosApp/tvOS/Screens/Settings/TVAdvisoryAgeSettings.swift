@@ -1,7 +1,7 @@
 #if os(tvOS)
 import SwiftUI
 
-/// Settings > General > Details on Apple TV: the Silo profile's Show
+/// Settings > General > Movies & Series on Apple TV: the Silo profile's Show
 /// Advisory Age switch, which reads and writes `catalog.show_advisory_age`.
 ///
 /// Its header, row and footer go straight into General's own stack, and
@@ -18,7 +18,7 @@ struct TVAdvisoryAgeSettingsSection: View {
 
     var body: some View {
         if let isOn = setting.isOn {
-            TVSettingsSectionHeader(String(localized: "Details").uppercased())
+            TVSettingsSectionHeader(String(localized: "Movies & Series").uppercased())
             TVSettingsGroup {
                 TVSettingsToggleRow(
                     title: "Show Advisory Age", isOn: isOn,

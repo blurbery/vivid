@@ -81,7 +81,7 @@ Opening a title page sends nothing for it: the page reads the answer Vivid alrea
 A slow or failed read, or a server without the setting, therefore leaves the page exactly as it is without an advisory.
 A failed read keeps an answer the server gave earlier for the same server and profile.
 
-Settings > General > Details has one switch for it, Show Advisory Age, on iPhone, iPad and Apple TV.
+Settings > General > Movies & Series has one switch for it, Show Advisory Age, on iPhone, iPad and Apple TV.
 It writes the same setting at the profile scope, so it follows the profile to Silo's own apps and to other devices, and it isn't kept on the device or synced through iCloud.
 The switch shows only once the server has said it has the setting, so it is absent on Emby, Jellyfin and older Silo servers.
 If a change can't be saved, the switch goes back and the footer says so.

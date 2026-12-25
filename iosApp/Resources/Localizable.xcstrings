@@ -54120,7 +54120,7 @@
       }
     },
     "Movies & Series" : {
-      "extractionState" : "stale",
+      "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -54144,6 +54144,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "映画とシリーズ"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Films en series"
           }
         },
         "zh-Hans" : {
