@@ -191,9 +191,11 @@ extension PlayerViewModel {
     /// A burned-in transcode that fails to open plays again without the
     /// subtitle, rather than ending playback. Returns true when that reload
     /// takes over. Other failures take the usual path. The reload is the
-    /// same start tried again, so it keeps the failed load's `startOrigin`.
+    /// same start tried again, so it keeps the failed load's `startOrigin`,
+    /// and stays paused if that load would have.
     func fallBackFromFailedServerBurnIn(_ failure: ServerBurnInFailure, error: Error, request: LoadRequest,
-                                        origin: LoadOrigin, startOrigin: PlaybackStartOrigin = .automatic) -> Bool {
+                                        origin: LoadOrigin, startOrigin: PlaybackStartOrigin = .automatic,
+                                        preservePlayIntent: Bool = false) -> Bool {
         guard !isDisposed, request.offlineDownloadId == nil,
               Self.loadFailureBlamesServerBurnIn(error) else { return false }
         failedServerBurnIns.insert(failure)
@@ -215,6 +217,7 @@ extension PlayerViewModel {
         beginFreshLoad(
             request: fallback,
             progressPosition: nil,
+            preservePlayIntent: preservePlayIntent,
             resumePositionOverride: position,
             allowNearEndResume: true,
             origin: origin,
