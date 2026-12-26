@@ -204,6 +204,7 @@ Run simulator tests with `scripts/dev/simulator-test.py`, never with `xcodebuild
 Run only the test classes your change needs, and leave the full suites to CI, which runs the ones an app change needs before it merges.
 Don't write your own wait for a free simulator; the script waits, says who is using it and gives up after a time limit.
 Give it a choice, because it waits for a simulator you name on its own even while another sits idle: `--platform ios`, `--platform tvos`, or `--simulator 'iPhone 18 Pro' --simulator 'iPhone Duo'` when it has to be an iPhone.
+Name only simulators you have installed, because one missing name stops the run.
 
 ## Testing status
 
@@ -349,7 +350,7 @@ Include repository-required issue links, validation evidence, risks, and follow-
 ### PR rounds
 
 Use the [round procedure](docs/release/versioning.md#pr-rounds) when blurbery asks for a round.
-When one chat is about to open two or more pull requests, ask blurbery once, before the first push, whether to make them a round, and recommend it: ordinary app PRs each run the iPhone and Apple TV suites, and those merged more than 15 minutes apart each make their own release.
+When one chat is about to open two or more pull requests, ask blurbery once, before the first push, whether to make them a round, and recommend it: ordinary app PRs each run the Apple suites that apply to them, and separate merges can each make their own release.
 A pull request on any other kind of branch can't join a round later.
 An ordinary PR still runs its own checks.
 
