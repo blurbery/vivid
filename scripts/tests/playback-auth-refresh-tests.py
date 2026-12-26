@@ -6,6 +6,8 @@ import re
 import subprocess
 import tempfile
 
+import swift_module_cache
+
 root = Path(__file__).resolve().parents[2]
 parser = argparse.ArgumentParser()
 parser.add_argument('--source-ref', help='Run against an unchanged Git revision')
@@ -219,6 +221,6 @@ with tempfile.TemporaryDirectory(prefix='vivid-auth-', dir=root.parent) as temp:
     path = folder / 'checks.swift'
     path.write_text(swift)
     binary = folder / 'checks'
-    subprocess.run(['xcrun', 'swiftc', '-parse-as-library', '-module-cache-path', str(folder / 'module-cache'),
+    subprocess.run(['xcrun', 'swiftc', '-parse-as-library', *swift_module_cache.flags(folder),
                     str(path), '-o', str(binary)], check=True, timeout=90)
     subprocess.run([str(binary)], check=True, timeout=15)

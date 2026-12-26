@@ -17,6 +17,8 @@ import subprocess
 import tempfile
 import time
 
+import swift_module_cache
+
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--device')
 parser.add_argument('--platform', choices=['ios', 'tvos'], default='ios')
@@ -240,8 +242,7 @@ subprocess.run(['xcrun', 'actool', str(assets), '--compile', str(app),
                 '--target-device', 'tv' if args.platform == 'tvos' else 'iphone', '--output-partial-info-plist', str(out / 'assets.plist')],
                check=True, stdout=subprocess.DEVNULL, timeout=60)
 sdk = subprocess.check_output(['xcrun', '--sdk', sdk_name, '--show-sdk-path'], text=True).strip()
-subprocess.run(['xcrun', '--sdk', sdk_name, 'swiftc',
-                '-module-cache-path', str(out / 'ModuleCache'),
+subprocess.run(['xcrun', '--sdk', sdk_name, 'swiftc', *swift_module_cache.flags(out),
                 '-target', f'arm64-apple-{args.platform}18.0-simulator', '-sdk', sdk,
                 '-parse-as-library', str(out / 'Repro.swift'), *(str(out / name) for name in sources),
                 '-o', str(app / 'StartupRepro')],
