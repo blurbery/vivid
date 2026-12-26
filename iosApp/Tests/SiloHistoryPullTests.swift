@@ -1,6 +1,10 @@
 import Synchronization
 import XCTest
+#if os(tvOS)
+@testable import VividTV
+#else
 @testable import Vivid
+#endif
 
 /// Silo's full history read into a profile's downloads file, from a stand-in
 /// server that follows Silo's own rules: a snapshot never changes, a repeated
@@ -628,10 +632,15 @@ private final class SiloHistoryStub: URLProtocol {
     /// come up among ordinary ones.
     static func reset(rows count: Int = 0) {
         let odd = ["ünï-ço-dé", "with space/and slash", "\u{1F37F}", "UPPER", "upper"]
-        let rows = (0..<count).map { index in
-            Row(id: index % 6 == 5 && index / 6 < odd.count ? odd[index / 6] : "row-\(index)",
-                position: index % 3 == 0 ? 0 : 1_234.5 + Double(index), duration: index % 7 == 6 ? 0 : 2_640.25,
-                completed: index % 4 == 0 || index % 5 == 1, changed: index % 8 == 7 ? nil : 1_760_000_000 + index)
+        // One value at a time: together they take older Xcodes too long to type-check.
+        let rows = (0..<count).map { index -> Row in
+            let isOdd = index % 6 == 5 && index / 6 < odd.count
+            let id: String = isOdd ? odd[index / 6] : "row-\(index)"
+            let position: Double = index % 3 == 0 ? 0 : 1_234.5 + Double(index)
+            let duration: Double = index % 7 == 6 ? 0 : 2_640.25
+            let completed: Bool = index % 4 == 0 || index % 5 == 1
+            let changed: Int? = index % 8 == 7 ? nil : 1_760_000_000 + index
+            return Row(id: id, position: position, duration: duration, completed: completed, changed: changed)
         }
         server.withLock {
             $0 = Server()
