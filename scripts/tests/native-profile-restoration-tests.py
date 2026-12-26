@@ -4,6 +4,8 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+import swift_module_cache
+
 root = Path(__file__).resolve().parents[2]
 def method(path, marker):
     source = (root / path).read_text()
@@ -239,5 +241,5 @@ with tempfile.TemporaryDirectory(prefix='vivid-native-profile-', dir=root.parent
     folder = Path(temp)
     path = folder / 'checks.swift'
     path.write_text(swift)
-    subprocess.run(['xcrun', 'swiftc', '-parse-as-library', '-module-cache-path', str(folder/'cache'), str(path), '-o', str(folder/'checks')], check=True, timeout=90)
+    subprocess.run(['xcrun', 'swiftc', '-parse-as-library', *swift_module_cache.flags(folder), str(path), '-o', str(folder/'checks')], check=True, timeout=90)
     subprocess.run([str(folder/'checks')], check=True, timeout=15)
