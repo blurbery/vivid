@@ -32,14 +32,14 @@ final class SiloHistoryPullTests: XCTestCase {
 
         func write(_ data: Data, to url: URL) throws {
             let text = String(decoding: data, as: UTF8.self)
-            let (isFull, run) = state.withLock { state -> (Bool, (@Sendable () -> Void)?) in
+            let run = state.withLock { state -> (@Sendable () -> Void)? in
                 state.count += 1
-                guard let during = state.during, !text.contains(during.text) else { return (state.isFull, nil) }
+                guard let during = state.during, !text.contains(during.text) else { return nil }
                 state.during = nil
-                return (state.isFull, during.run)
+                return during.run
             }
             run?()
-            if isFull { throw CocoaError(.fileWriteOutOfSpace) }
+            if state.withLock({ $0.isFull }) { throw CocoaError(.fileWriteOutOfSpace) }
             try data.write(to: url, options: .atomic)
         }
     }
@@ -404,13 +404,15 @@ final class SiloHistoryPullTests: XCTestCase {
     }
 
     /// The profile is left while the finished history is being written. It
-    /// isn't replaced by the old one again.
+    /// isn't replaced by the old one again, whether this pull read the pages
+    /// or an earlier one did and then failed.
     func testLeavingDuringTheLastSaveKeepsTheNewHistory() async throws {
-        for way in [Leaving.profile, .server, .signOut, .signInOnly] {
+        for (way, resumes) in [Leaving.profile, .server, .signOut, .signInOnly].flatMap({ [($0, false), ($0, true)] }) {
             SiloHistoryStub.reset(rows: 31)
             try await signIn(to: a)
             let others = try [b, c].map { try Data(contentsOf: writeOther($0)) }
             let manager = try await open(a)
+            if resumes { try await failAfterTheLastPage(manager) }
             let leaving = Box<Task<Void, Never>?>(nil)
             let hasLeft = Box(false)
             // Leaving waits for this write, so it's only started during it.
@@ -429,16 +431,52 @@ final class SiloHistoryPullTests: XCTestCase {
             }
             do {
                 try await pull(manager, saveInterval: never)
-                XCTFail("The profile was left: \(way)")
+                XCTFail("The profile was left: \(way) \(resumes)")
             } catch {}
             let task = try XCTUnwrap(leaving.value, "The history was written")
             await task.value
             await finishSaves(of: manager)
             let left = try onDisk(a)
-            XCTAssertNil(left.progressBootstrap, "\(way)")
-            XCTAssertEqual(Set(left.localProgress.keys), Set(SiloHistoryStub.rows.map(\.id)), "\(way)")
-            XCTAssertEqual(try [b, c].map { try Data(contentsOf: Disk.storeFile($0)) }, others, "\(way)")
+            XCTAssertNil(left.progressBootstrap, "\(way) \(resumes)")
+            XCTAssertEqual(Set(left.localProgress.keys), Set(SiloHistoryStub.rows.map(\.id)), "\(way) \(resumes)")
+            XCTAssertEqual(try [b, c].map { try Data(contentsOf: Disk.storeFile($0)) }, others, "\(way) \(resumes)")
         }
+    }
+
+    /// A transfer's own progress still waits for a save when the finished
+    /// history couldn't be written.
+    func testAFailedLastSaveLeavesATransfersProgressToBeSaved() async throws {
+        for waits in [true, false] {
+            SiloHistoryStub.reset(rows: 31)
+            try await failAfterTheLastPage(open(a))
+            // A new launch, so no page of its own waits.
+            let manager = await relaunched()
+            manager.hasUnsavedProgress = waits
+            saves.duringNextWrite(without: "progressBootstrap") { [saves] in saves.setFull(true) }
+            do {
+                try await pull(manager, saveInterval: never)
+                XCTFail("The history couldn't be saved")
+            } catch {}
+            await finishSaves(of: manager)
+            saves.setFull(false)
+            XCTAssertEqual(manager.hasUnsavedProgress, waits)
+            XCTAssertEqual(try onDisk(a).localProgress.keys.sorted(), ["film", "gone-from-server"])
+
+            try await pull(manager, saveInterval: never)
+            try await assertWhole(manager)
+            XCTAssertFalse(manager.hasUnsavedProgress)
+        }
+    }
+
+    /// Every page arrives and the server fails before the history is written.
+    private func failAfterTheLastPage(_ manager: DownloadManager) async throws {
+        SiloHistoryStub.beforePage { page in
+            if page == 11 { SiloHistoryStub.setCapabilityStatus(500) }
+            return .serve
+        }
+        try await assertCutShort(manager, saveInterval: never, rows: 31)
+        SiloHistoryStub.setCapabilityStatus(200)
+        SiloHistoryStub.beforePage { _ in .serve }
     }
 
     /// Nothing more can be saved from page four on, and the profile is left.
@@ -567,6 +605,7 @@ private final class SiloHistoryStub: URLProtocol {
         var rows: [Row] = []
         var snapshots: [String: String] = [:]
         var pages: [Int] = []
+        var capabilityStatus = 200
         var hook: (@MainActor @Sendable (Int) async -> Answer)?
     }
 
@@ -577,6 +616,7 @@ private final class SiloHistoryStub: URLProtocol {
     /// The pages asked for, in order, from 1.
     static var pages: [Int] { server.withLock { $0.pages } }
     static var snapshots: Int { server.withLock { $0.snapshots.count } }
+    static func setCapabilityStatus(_ status: Int) { server.withLock { $0.capabilityStatus = status } }
     static func forgetPages() { server.withLock { $0.pages = [] } }
 
     /// Runs on the main actor before a page is answered, while the pull waits.
@@ -611,7 +651,7 @@ private final class SiloHistoryStub: URLProtocol {
         case "/api/v2/account/me":
             reply(200, ["id": "1", "username": "u", "email": "u@example.invalid", "role": "user", "download_allowed": true])
         case "/api/v2/sync/progress/capabilities":
-            reply(200, ["state": "available", "allowed": true, "mode": "full_replace", "incremental": false,
+            reply(Self.server.withLock { $0.capabilityStatus }, ["state": "available", "allowed": true, "mode": "full_replace", "incremental": false,
                         "installation_id": "inst", "generation": "gen"])
         case "/api/v2/sync/progress/snapshots":
             guard let id = Self.requestID(of: request) else { return reply(400, [:]) }

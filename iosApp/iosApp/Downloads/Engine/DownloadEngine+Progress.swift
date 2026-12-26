@@ -575,8 +575,11 @@ extension DownloadManager {
             copy.localProgress = replacement
             copy.progressCursor = nil
             copy.progressBootstrap = nil
-            // Leaving now mustn't save the old history over this one.
-            if pagesWait { hasUnsavedProgress = false }
+            // Leaving now mustn't save the old history over this one, even
+            // when an earlier pull or a transfer left something to save. It
+            // waits again if this save fails.
+            pagesWait = pagesWait || hasUnsavedProgress
+            hasUnsavedProgress = false
             try await checkedSave(copy)
             pagesWait = false
             guard await stillCurrent() else { throw HTTPError.requestIdentityChanged }
