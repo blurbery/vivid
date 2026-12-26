@@ -117,7 +117,9 @@ class VividPlayerCore: VividPlayerCoreBase, @unchecked Sendable {
         lifecycle?.stop()
         lifecycle = nil
         #if os(iOS)
-        VividExternalDisplay.shared.detach(self)
+        // Off main this is `deinit`, and the coordinator's weak reference to
+        // the core is already gone.
+        if Thread.isMainThread { VividExternalDisplay.shared.detach(self) }
         #endif
         // mpv can still create a video output from the layer's address until
         // the destroy step has run, so the layer is let go only after it. The

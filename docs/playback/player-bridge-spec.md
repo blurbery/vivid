@@ -157,7 +157,7 @@ No other file, script, plist or workflow names anything the bridge declares.
 | The delegate protocol is class-bound (`AnyObject`), has exactly two requirements with no default implementations, no actor annotation and no `Sendable` requirement. | `VividMPVDelegate` and the test recorder conform; the core holds the delegate weakly. |
 | The video layer type is a subclass of `AVSampleBufferDisplayLayer` with no members of its own. | The adapter wraps it in `SampleBufferPiPSource(layer:engine:)`, which takes an `AVSampleBufferDisplayLayer`, and AVKit builds `AVPictureInPictureController.ContentSource(sampleBufferDisplayLayer:playbackDelegate:)` from it. |
 | The external-display type exists on iOS and exposes the static role test. | `PlaybackSessionRecorder`, inside `#if os(iOS)`. |
-| The video surface and the external-display coordinator are `@preconcurrency @MainActor`. The coordinator's shared instance and its role test (a section 4.3 member) are `nonisolated`. | Only the core calls the surface and the coordinator's instance, on main (section 5.1). The role test stays `nonisolated` because callers use it from any isolation: `PlaybackSessionRecorder` on main and `VividPlayerCoreTests` off main (section 9.1). Without `@preconcurrency`, the nonisolated core's calls would be errors even in Swift 5 mode. With it they stay direct synchronous calls, reported as warnings, with no hop and no runtime isolation check. The one path that can leave main is the core's `deinit`, which disposes on whichever thread releases the core last; if the adapter hasn't already disposed it, that reaches the coordinator's detach on that thread (even for a core that was never initialised). The surface's teardown and, on tvOS, the display-criteria clear go to main instead, because UIKit raises an exception when a view is removed on another thread. |
+| The video surface and the external-display coordinator are `@preconcurrency @MainActor`. The coordinator's shared instance and its role test (a section 4.3 member) are `nonisolated`. | Only the core calls the surface and the coordinator's instance, on main (section 5.1). The role test stays `nonisolated` because callers use it from any isolation: `PlaybackSessionRecorder` on main and `VividPlayerCoreTests` off main (section 9.1). Without `@preconcurrency`, the nonisolated core's calls would be errors even in Swift 5 mode. With it they stay direct synchronous calls, reported as warnings, with no hop and no runtime isolation check. The one path that can leave main is the core's `deinit`, which disposes on whichever thread releases the core last. If the adapter hasn't already disposed it, the surface's teardown and, on tvOS, the display-criteria clear go to main, because UIKit raises an exception when a view is removed on another thread. The coordinator's detach is skipped there, because its weak reference to the core is already gone. |
 | No global-actor annotation (`@MainActor` or other) on the base, the core, the delegate protocol or any member in section 4.3. | Off-main callers exist: `LucidSubtitleInventory` (detached task), the coalescing tests (background queue) and the bridge's own event queue (`preloadedAudioTrackID`). |
 | The base is `@unchecked Sendable`, and the core and every subclass restate it, as Swift requires. The delegate protocol, request completions and delivered values stay non-`Sendable`. | The event queue, main and off-main callers share one instance. The compiler can't check the locks and thread rules in section 5, so the conformance records that design without proving it. It changes nothing at run time. |
 
@@ -309,7 +309,7 @@ The implementer chooses the locks, but these properties must hold.
 | Coalescing state: the ordered list of pending coalesced values and the token of the one flush allowed to deliver them | Event queue (and tests' background queue), main | Guarded. Never held while calling the delegate. |
 | Remembered source id | Event queue only | No guard needed: only the event queue reads or writes it, and each delivery captures the value current when the delivery is created. |
 | Wakeup relay's weak core reference | mpv's wakeup thread, caller thread (detach) | Guarded by the relay itself. |
-| View and layer state, and the external-display coordinator's state | Main, except the core's `deinit` (section 4.2) | Held by the video surface and the external-display coordinator, which are main-actor isolated, so the compiler checks their own code. The core's calls into them are main by convention; its `deinit` can reach the coordinator's detach on whichever thread releases the core last, and sends the surface's teardown to main. |
+| View and layer state, and the external-display coordinator's state | Main | Held by the video surface and the external-display coordinator, which are main-actor isolated, so the compiler checks their own code. The core's calls into them are main by convention; a `deinit` off main sends the surface's teardown to main and leaves the coordinator alone. |
 | The core's visible flag and lifecycle observer, `isPipActive`, `matchContentEnabled`, `onEnterBackground`, the initialised mark | Main | Main only by convention. `matchContentEnabled` is also read on the event queue (set once before `initialize`). |
 
 ### 5.3 Ordering and deadlock rules
@@ -860,11 +860,11 @@ Shared teardown:
 - The destroy step is enqueued on the event queue: if there was a handle, clear its wakeup callback with `mpv_set_wakeup_callback(handle, nil, nil)` and then call `mpv_terminate_destroy`; if there was a relay, drop the manual retain; then queue the release of the `wid` layer to main (section 7.2); finally call the completion, if given.
   Any drain already queued or running finishes first, and drains that run later find no handle.
   The completion therefore runs on the event queue, exactly once, even when no handle was ever created.
-- Capture rule: the destroy step and every block that disposal enqueues (including the request failures) capture only plain values: the handle, the relay pointer, the completion, the hold on the `wid` layer, the pending completions and their error.
+- Capture rule: the destroy step and every block that disposal enqueues (including the request failures) capture only plain values: the handle, the relay pointer, the completion, the hold on the `wid` layer, the pending completions and their error, and off main the video surface.
   Never the core, strongly or weakly.
   Reason: disposal can run inside the core's `deinit`, where enqueuing a block that refers to the core, even weakly, crashes the app.
 
-UIKit teardown, as the end state once `dispose` returns: no layer (`sampleBufferDisplayLayer` is nil and the layer has left its parent); no container in any view; no cover view; not initialised.
+UIKit teardown, as the end state once `dispose` returns on main: no layer (`sampleBufferDisplayLayer` is nil and the layer has left its parent); no container in any view; no cover view; not initialised.
 The remembered window and host view are kept (section 14.1).
 The host view is untouched and shows its black background until the next load's container arrives.
 On iOS, an adopted external window stays up.
@@ -893,7 +893,7 @@ Audio session deactivation waits on that group.
 
 A second `dispose` is a complete no-op, including not calling its completion.
 The core's `deinit` runs `dispose()` with defaults: a no-op after an explicit dispose; on tvOS, if the owner never disposed, it clears the display criteria.
-If the last release happens off main (section 15), that `dispose` queues the display-criteria clear and the surface's teardown on main, and the rest runs where it is.
+If the last release happens off main (section 15), that `dispose` queues the display-criteria clear and the surface's teardown on main and skips the coordinator's detach. The rest runs where it is.
 On main, both still run before `dispose` returns.
 The adapter always disposes first, so in practice `deinit` does nothing.
 
@@ -1341,7 +1341,7 @@ Only the role decides, never which screen a scene is on.
 
 A final `@preconcurrency @MainActor` class with a single process-wide instance, used on main by convention, with no locks, no notifications posted, and no timers.
 It observes two scene notifications, as section 9.2.1 specifies; this section describes attach, detach and adoption, and section 9.2.1 wins where they differ.
-The one exception is the core's `deinit`, which can reach `detach` on whichever thread releases the core last (section 4.2).
+A core released off main never calls `detach`; the weak reference to it has cleared by itself (section 4.2).
 The shared instance (`nonisolated static let shared`), its private initialiser and the role test are `nonisolated`, so the nonisolated core can reach the instance and any isolation can call the role test (section 4.2).
 
 State: a weak reference to the active core (one at a time), and strong references to the adopted external window scene, the window created on it and that window's root view controller.
@@ -2121,7 +2121,8 @@ Lifetime and teardown:
 19. The first `dispose` calls its completion exactly once, on the event queue, even without a handle; a second `dispose` never calls its completion.
 19a.
 A failed `initialize` keeps the remembered window and host view, so a later non-preserving `dispose` on tvOS can still clear the criteria (section 6.2).
-20. The tvOS clear in `dispose` is synchronous and happens before mpv teardown is queued and before the container leaves its window.
+20. On main, the tvOS clear in `dispose` is synchronous and happens before mpv teardown is queued.
+    On any thread it happens before the container leaves its window.
 21. UIKit teardown in `dispose` happens after the destroy step is queued, not after it runs; the core's hold on the `wid` layer, released on main only after the destroy step, makes this safe.
     The engine's own reference is not enough: it exists only while a video output does, and mpv can create one at any moment before it is destroyed.
 

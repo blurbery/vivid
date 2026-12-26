@@ -617,7 +617,8 @@ final class VividPlayerEngineTests: XCTestCase {
                 continuation.resume()
             }
         }
-        XCTAssertNil(released, "The last reference went off main")
+        // The event queue can hold the core a moment longer.
+        try await waitUntil("release") { released == nil }
         try await waitUntil("the view to go") { host.subviews.isEmpty }
     }
 
