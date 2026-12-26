@@ -429,9 +429,9 @@ private struct TVDetailCentredSynopsis: View {
             Button {
                 showsFullText = true
             } label: {
+                // The ring goes around this, so it fits the text.
                 TVDetailCentredSynopsisText(overview: overview)
-                    .padding(8)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .padding(EdgeInsets(top: 8, leading: 20, bottom: 12, trailing: 20))
                     .contentShape(Rectangle())
             }
             .buttonStyle(TVDetailCentredSynopsisStyle())
@@ -439,6 +439,7 @@ private struct TVDetailCentredSynopsis: View {
             .focused(focus, equals: .synopsis)
             .accessibilityLabel(Text(verbatim: overview))
             .accessibilityHint(Text("Opens the full description"))
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .fullScreenCover(isPresented: $showsFullText) {
                 TVFullSynopsis(overview: overview)
                     .presentationBackground(.clear)
@@ -510,11 +511,16 @@ enum TVDetailSynopsisLead {
         return lead
     }
 
-    /// The narrowest width that needs no more lines than the full width does.
+    /// The narrowest width that needs no more lines than the full width does,
+    /// so the focus ring fits the text too.
     private static func balancedWidth(for text: String) -> CGFloat {
         let height = TVOverviewFit.height(of: text, font: font, width: maxWidth)
-        // One line, or too long to fit whole: nothing to balance.
-        guard height > font.lineHeight * 1.5, height < font.lineHeight * (CGFloat(lineCount) + 0.5) else { return maxWidth }
+        // Too long to fit whole, so it fills the lines it has.
+        guard height < font.lineHeight * (CGFloat(lineCount) + 0.5) else { return maxWidth }
+        if height < font.lineHeight * 1.5 {
+            let line = (text as NSString).size(withAttributes: [.font: font]).width
+            return min(maxWidth, line.rounded(.up) + 6)
+        }
         var low = maxWidth / 2, high = maxWidth
         while high - low > 4 {
             let middle = (low + high) / 2

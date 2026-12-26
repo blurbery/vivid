@@ -653,7 +653,7 @@ The picture beside the setting shows the chosen layout with the Home spotlight's
 Choose for me, request, season and episode pages don't change with it.
 
 - From the top: the logo, one line of facts (genres, year, runtime or seasons, the content rating and Silo's advisory age), and the synopsis, cut to the whole sentences that fit two lines.
-  Selecting the synopsis opens the full description.
+  Selecting the synopsis opens the full description, and its focus ring fits the text rather than the row.
 - The buttons never change size.
   Play or Resume stays in the exact middle, with Watchlist and one more button on its left, and Audio & Subtitles and More on its right.
   The second button is Shuffle on a series, Edition on a movie with more than one, and Watched on any other movie; Shuffle and Watched then leave More.
