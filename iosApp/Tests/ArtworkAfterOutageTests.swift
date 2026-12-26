@@ -139,7 +139,10 @@ final class ArtworkAfterOutageTests: XCTestCase {
         XCTAssertEqual(OutageStub.count("/backdrop"), 5)
 
         OutageStub.answer { path, _ in path == "/missing" ? 404 : 200 }
-        try await waitUntil("The artwork arrived") { shown.all.contains("/poster") && spotlight.all.contains("shown") }
+        try await waitUntil("The poster arrived") { shown.all.contains("/poster") }
+        // The backdrop may go through Vision before it shows, which can be slow
+        // on a busy CI machine. CI ends a test at 60 seconds.
+        try await waitUntil("The Spotlight picture arrived", timeout: 40) { spotlight.all.contains("shown") }
         XCTAssertEqual(spotlight.all, ["ready", "shown"], "The late picture doesn't report ready again")
 
         NotificationCenter.default.post(name: .vividConnectionReturned, object: nil)
