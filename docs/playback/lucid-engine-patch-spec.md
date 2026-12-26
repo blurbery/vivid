@@ -821,9 +821,17 @@ The renderer, synchroniser and enqueued end are kept.
 | Call | Effect |
 | --- | --- |
 | `reset` | The common reset of 3.3.1, then enqueued end −1, a fresh sink marked pending, feeding off. |
-| `start` | If a fresh sink is pending, replace the renderer and synchroniser first (below); if that fails, do nothing else. Then trace edge `start-fresh` after a replacement or `start` otherwise, synchroniser rate 1, feeding on. A start with no replacement keeps the renderer and the enqueued end: the first after `init`, one after end of file, and one after mpv's queue ran dry while the AO was kept, as when mpv rebuilds the decoder on a decoded track (1.7), which therefore logs a plain `start` edge, never `start-fresh`. Releases up to `0.3.0` rebuild it at every speed change that crosses 1x; since mpv patch `0019` only where 6.9 keeps the rebuild. |
-| `set_pause` | While a fresh sink is pending, ignored entirely: no trace edge, no rate change, no feeding change. Otherwise trace edge `pause` or `resume`, synchroniser rate 0 or 1, feeding off or on. Returns true. |
+| `start` | If a fresh sink is pending, replace the renderer and synchroniser first (below); if that fails, do nothing else. Then trace edge `start-fresh` after a replacement or `start` otherwise, synchroniser rate 1 (or a waiting clock, below), feeding on. A start with no replacement keeps the renderer and the enqueued end: the first after `init`, one after end of file, and one after mpv's queue ran dry while the AO was kept, as when mpv rebuilds the decoder on a decoded track (1.7), which therefore logs a plain `start` edge, never `start-fresh`. Releases up to `0.3.0` rebuild it at every speed change that crosses 1x; since mpv patch `0019` only where 6.9 keeps the rebuild. |
+| `set_pause` | While a fresh sink is pending, ignored entirely: no trace edge, no rate change, no feeding change. Otherwise trace edge `pause` or `resume`, synchroniser rate 0 or 1 (a waiting clock stays at 0), feeding off or on. Returns true. |
 | `control` (volume, mute) | On the AO queue (inline if already there), so it never overlaps a replacement. |
+
+**Waiting clock** (mpv patch `0053`):
+
+- A `start` that finds the synchroniser at rate 0 with nothing queued past its time leaves it there, and the first buffer enqueued sets rate 1.
+- AirPlay speakers play the first buffer they are given as if the clock had not moved yet, so a clock started over an empty renderer leaves the sound early.
+- A `reset` ends the wait, a pause and an unpause leave it standing, and an end of file that brings no audio sets rate 1.
+- A clock that is already running, as after an end of file or a queue that ran dry, is left alone.
+  Whether the sound stays in place there has not been measured.
 
 **Fresh sink** (renderer replacement):
 
