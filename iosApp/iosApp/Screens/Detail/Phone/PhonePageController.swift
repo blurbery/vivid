@@ -52,6 +52,7 @@ struct MobileDetailPage: View {
             .overlay(alignment: .top) {
                 topChrome
             }
+            .modifier(WhereToWatchPresenter(contentID: contentId, session: session))
             .task(id: contentId) {
                 await session.load(contentId: contentId, resumeContext: resumeContext, scrollState: scrollState)
             }
@@ -197,7 +198,7 @@ struct MobileDetailPage: View {
             // Only once the page has its details. The close or back control
             // keeps its place either way.
             if let detail = session.model.detail, MobileDetailDownloadControl.offers(type: detail.type) {
-                MobileDetailDownloadControl(detail: detail, session: session)
+                MobileDetailTopControl(detail: detail, session: session)
                     // The page's tint, which the download sheets take from
                     // the control that opens them.
                     .tint(.white)

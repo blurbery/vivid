@@ -67,6 +67,21 @@ final class DetailTopDownloadTests: XCTestCase {
         XCTAssertEqual(capsule.height, VividTheme.topBarIconHitSize, accuracy: 0.5)
     }
 
+    /// Share and Download stand end to end, on their side in the Duo's side
+    /// strip, and Share alone is the close control's circle.
+    func testShareAndDownloadShareOnePill() {
+        func pill(isVertical: Bool, size: CGFloat, showsDownload: Bool) -> some View {
+            MobileChromePillLayout(isVertical: isVertical, anchorIsFirst: isVertical) {
+                Color.clear.frame(width: size, height: size)
+                Color.clear.frame(width: showsDownload ? size : 0, height: showsDownload ? size : 0)
+            }
+        }
+        XCTAssertEqual(fittedSize(of: pill(isVertical: false, size: 44, showsDownload: true)), CGSize(width: 88, height: 44))
+        XCTAssertEqual(fittedSize(of: pill(isVertical: true, size: 50, showsDownload: true)), CGSize(width: 50, height: 100))
+        XCTAssertEqual(fittedSize(of: pill(isVertical: false, size: 44, showsDownload: false)), CGSize(width: 44, height: 44))
+        XCTAssertEqual(fittedSize(of: pill(isVertical: true, size: 50, showsDownload: false)), CGSize(width: 50, height: 50))
+    }
+
     /// Only the page types that had a Download action get one in the top
     /// chrome.
     func testWhichPagesOfferADownload() {

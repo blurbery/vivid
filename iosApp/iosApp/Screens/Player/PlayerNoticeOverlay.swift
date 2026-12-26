@@ -26,11 +26,37 @@ struct PlayerNotice: Identifiable, Equatable {
 }
 
 /// A glass banner at the top of the player for a `PlayerNotice`. It ignores
-/// touches and reads as one element to VoiceOver.
+/// touches and reads as one element to VoiceOver. A notice with only a title
+/// is a small capsule in the top corner.
 struct PlayerNoticeOverlay: View {
     let notice: PlayerNotice
 
     var body: some View {
+        if notice.message.isEmpty {
+            capsule
+        } else {
+            banner
+        }
+    }
+
+    private var capsule: some View {
+        HStack(spacing: 14) {
+            Image(systemName: "iphone")
+            Text(verbatim: notice.title)
+        }
+        .vividFont(.subheadline)
+        .foregroundStyle(Color.vividOnSurface)
+        .padding(.horizontal, 26)
+        .padding(.vertical, 16)
+        .vividPlayerGlass(in: Capsule())
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .padding(VividTheme.safePadding)
+        .transition(.opacity)
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var banner: some View {
         HStack(spacing: VividTheme.spacing) {
             Circle()
                 .fill(notice.tone.accentColor)

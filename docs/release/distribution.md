@@ -44,6 +44,8 @@ Check [Apple’s submission requirements](https://developer.apple.com/app-store/
    Configure the intended App Group, shared Keychain access and `iCloud.com.blurbery.vivid` CloudKit container; check the tvOS user-management entitlement as well.
    `VividDownloadsActivity` (`com.blurbery.vivid.DownloadsActivity`) joins `group.com.blurbery.vivid` for the iPhone and iPad widgets, so App Groups must be turned on for that identifier, with the group assigned, and its profile renewed before the first archive that carries the widgets.
    It has no Keychain or iCloud entitlement.
+   `Vivid` (`com.blurbery.vivid`) opens links shared from its title pages, so Associated Domains must be turned on for that identifier, and its profile renewed, before the first archive that carries the entitlement.
+   Publish the website's `/.well-known/apple-app-site-association` first: Apple caches it, so a build that reaches people earlier can open those links in Safari for a while.
    [Deploy the `VividAccountVault` record schema](https://developer.apple.com/documentation/cloudkit/deploying-an-icloud-container-s-schema) to CloudKit’s production environment before a TestFlight build relies on account restoration.
 3. Keep the registered release identifiers aligned across the signing configuration, entitlements, Info.plists and `SharedStorage`.
    The committed app defaults use `com.blurbery.vivid`, with `group.com.blurbery.vivid` for shared defaults and `com.blurbery.vivid.shared` for Keychain access.

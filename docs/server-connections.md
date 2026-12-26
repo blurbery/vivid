@@ -359,6 +359,34 @@ On Apple TV a title chosen in Top Shelf follows the same profile rule, and close
 A Play link counts as an automatic start from the time it arrives.
 It cannot end a [playback hold](cores/player-engine.md#interruptions-and-lost-headphones), and the title opens paused if a hold began while the link waited, even if the interruption has since ended.
 
+Share on a movie or series page, on iPhone and iPad, sends `https://vividapp.co/title/movie/tmdb-<id>`, or the same with `series` or `imdb-tt<id>` (see `SharedTitleLink`).
+A link carries only the title's public ID, never a server address, a server's item ID, a sign-in or a profile, so it opens on whichever Silo, Emby or Jellyfin server the person who gets it uses.
+iOS hands the link to Vivid because the app's `applinks:vividapp.co` entitlement and the website's `/.well-known/apple-app-site-association` name each other; the website's page offers the same link as `vivid://title/…` where iOS doesn't.
+Vivid finds the title on the active server with Prism's lookups: the saved library index first, then a search for the names TMDb gives, keeping only a match by TMDb, IMDb or TVDB ID, or by name and year when the server holds no ID that says otherwise.
+An IMDb link asks TMDb for its TMDb ID first, because the index holds no others.
+A lookup that takes over 20 seconds gives up, and its alert offers Try Again.
+A title that isn't there opens its request page when the account can request titles, and otherwise an alert says it isn't in the library.
+Opening a link never starts playback.
+It waits for sign-in, the profile picker, a lock and an open video as other title links do, but opens for whichever profile is then chosen, because it was sent to a person and not to a profile.
+Only the active server is searched.
+Apple TV doesn't open these links.
+The website's page for a link, `vividapp.co/title/…`, reads the title's name and artwork through the [TMDb relay](tmdb-relay.md), because Messages draws its card from that page; it names nothing for an adult title or when TMDb doesn't answer.
+
+On Silo, the title's page then offers Where to Watch: this iPhone or iPad, and each Apple TV on the same account and profile that has Vivid open.
+It uses Silo Control (`/api/v2/playback/remote/*`), on a server that advertises `playback_launch_v1`, which needs Redis; elsewhere, or with no Apple TV open, the page opens by itself.
+While Vivid is in front on Apple TV it keeps one waiting request open to Silo, starting five seconds after Home, to say it's there, what it plays and where it's up to.
+The iPhone or iPad asks only when a shared link opens a title, and while the panel is up.
+Silo tells devices apart by their sign-in, and the iCloud vault gives a person's devices the same one, so the iPhone or iPad opens a sign-in of its own for the panel (`SiloRemoteController`), approved by the profile in use, and signs it out as the panel closes.
+Its access token stays in that device's Keychain, outside the iCloud vault, until Silo has ended it, so one left by a crash or a lost connection is signed out on a later launch.
+A Silo profile with a PIN isn't offered the panel: Silo ties the PIN's proof to the sign-in it was typed in.
+Silo sends a command to every Apple TV that shares one sign-in, so an Apple TV answers only once it has seen that no other uses its own, and plays only a start it accepted itself.
+Of two that do, the one whose name comes first is listed; the other checks again every two minutes, and signing in on it separately lists both.
+Silo passes on the title, the exact file and the position, and the Apple TV starts it with the playback attempt Silo set aside (`SiloReservedStart`), so that start plays that file or none, from the episode, cut and place the page's own Play would.
+An Apple TV that's playing something refuses, so a video is never interrupted.
+It carries out Play, Pause, Seek and Stop from other Silo apps for the video it plays, and refuses to join several screens in step or to take over a playing video, which Vivid doesn't support.
+An iPhone can't open Vivid on an Apple TV, so an Apple TV with Vivid closed isn't listed.
+Emby and Jellyfin aren't offered it.
+
 The Upcoming widget shows the Calendar's Upcoming list.
 Until Upcoming has loaded once for the profile, it shows its placeholder rather than an empty list; a visit to Trending alone doesn't count.
 While an Upcoming widget is on the Home Screen or Lock Screen, Vivid fills it from the Calendar saved on the device whenever the viewer may have changed, and refreshes the Calendar as visiting it would, at most every half hour, with the same lookups (see the privacy policy's Calendar section).

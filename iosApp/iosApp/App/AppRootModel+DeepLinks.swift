@@ -13,9 +13,10 @@ func shouldPresentProfileSelectionAfterRecovery(isLoggedIn: Bool, activeProfileI
 }
 
 /// `vivid://item/<id>`, `vivid://play/<id>`, `vivid://downloads` and
-/// `vivid://search?q=<term>`. A link that can't act yet waits until someone
-/// is signed in with a profile. Any other host, such as the widgets'
-/// `vivid://open`, only brings Vivid forward.
+/// `vivid://search?q=<term>`, and on iPhone and iPad a shared title's
+/// `https://vividapp.co/title/…` or `vivid://title/…`. A link that can't act
+/// yet waits until someone is signed in with a profile. Any other host, such
+/// as the widgets' `vivid://open`, only brings Vivid forward.
 extension AppRootModel {
     func receiveDeepLink(_ notification: Notification) {
         guard let url = notification.userInfo?["url"] as? URL else { return }
@@ -30,6 +31,13 @@ extension AppRootModel {
     func handleDeepLink(_ url: URL) {
         let stamp: ViewerStartStamp?
         #if os(iOS)
+        // The web form of a shared title is handled, and queued, as Vivid's own.
+        let url = SharedTitleLink(url: url)?.appURL ?? url
+        if url.host?.lowercased() == "title" {
+            // One tap can arrive twice, the second after the first has opened.
+            if let last = lastSharedTitle, last.url == url, last.at.duration(to: .now) < .seconds(2) { return }
+            lastSharedTitle = (url, .now)
+        }
         let mayPlay = url.host?.lowercased() == "play" || RequestAlert.asksToPlay(url)
         #else
         let mayPlay = url.host?.lowercased() == "play"
@@ -59,8 +67,10 @@ extension AppRootModel {
         let isAuthenticated = router.authState == .authenticated
         #if os(iOS)
         // A private link is unverified until the resolver checks its route.
-        // Never let it displace unrelated navigation waiting for the player.
-        if host == "availability", let pendingDeepLink, pendingDeepLink.host != "availability" { return }
+        // Never let it displace unrelated navigation waiting for the player. A
+        // shared title still being looked up isn't waiting for one.
+        if host == "availability", sharedTitleTap == nil,
+           let pendingDeepLink, pendingDeepLink.host != "availability" { return }
         availabilityTap?.cancel()
         availabilityTap = nil
         if pendingDeepLink?.host == "availability" || host == "availability" {
@@ -73,6 +83,12 @@ extension AppRootModel {
             self.downloadsTap = nil
             if pendingDeepLink?.host == "downloads" { pendingDeepLink = nil }
         }
+        // Nor does one still looking up a shared title.
+        if let sharedTitleTap {
+            sharedTitleTap.cancel()
+            self.sharedTitleTap = nil
+            if pendingDeepLink?.host == "title" { pendingDeepLink = nil }
+        }
         #endif
         // The same saved profile must still own a tap after selection.
         if returnLocked() || selectingAccount() {
@@ -82,7 +98,8 @@ extension AppRootModel {
             // profile used last.
             let isOwned = searchTerm == nil
             #else
-            let isOwned = true
+            // A shared title was sent to the person, not to a profile.
+            let isOwned = host != "title"
             #endif
             pendingDeepLinkAccountID = isOwned && selectingAccount() ? selectedAccount() : nil
             return
@@ -133,6 +150,22 @@ extension AppRootModel {
             #endif
             return
         }
+
+        #if os(iOS)
+        if host == "title" {
+            guard let link = SharedTitleLink(url: url) else { return }
+            guard isAuthenticated else {
+                pendingDeepLink = url
+                return
+            }
+            if waitsForVideo(url) {
+                pendingDeepLinkAccountID = nil
+            } else {
+                openSharedTitle(link)
+            }
+            return
+        }
+        #endif
 
         if let searchTerm {
             guard isAuthenticated else {
@@ -210,6 +243,41 @@ extension AppRootModel {
         pendingDeepLink = url
         pendingDeepLinkAccountID = selectedAccount() ?? ""
         return true
+    }
+
+    /// Opens the title's page once the active server has been searched for it.
+    /// The link stays queued meanwhile, so a lock or a video that comes first
+    /// keeps it waiting. Opening never plays anything.
+    private func openSharedTitle(_ link: SharedTitleLink) {
+        let url = link.appURL
+        let account = selectedAccount()
+        pendingDeepLink = url
+        sharedTitleTap = Task { @MainActor [weak self] in
+            guard let self, !Task.isCancelled else { return }
+            let answer = await self.resolveSharedTitle(link)
+            guard !Task.isCancelled else { return }
+            self.sharedTitleTap = nil
+            guard self.pendingDeepLink == url, self.router.authState == .authenticated,
+                  !self.returnLocked(), !self.selectingAccount(), !self.isVideoOpen else { return }
+            // Another profile's library may answer differently.
+            guard self.selectedAccount() == account else {
+                self.openPendingDeepLink()
+                return
+            }
+            self.pendingDeepLink = nil
+            switch answer {
+            case .item(let id):
+                let front = self.router.front
+                front.whereToWatchOffer = id
+                front.navigate(to: .itemDetail(contentId: id))
+            case .request(let type, let id):
+                self.router.requestedPage = .requestDetail(mediaType: type, tmdbId: id)
+            case .notInLibrary(let name):
+                self.showSharedTitleProblem(.notInLibrary(name)) {}
+            case .failed:
+                self.showSharedTitleProblem(.failed) { [weak self] in self?.handleDeepLink(url, viewerStart: nil) }
+            }
+        }
     }
 
     /// Only a profile with downloads has the tab, which isn't known until its

@@ -285,13 +285,15 @@ struct MobileChromeControlContext: Equatable {
     let edge: HorizontalEdge
     /// False in the Duo's side strip, which is only a little wider than the
     /// circle: there the control stays a circle.
-    let widens: Bool
+    fileprivate(set) var widens: Bool
+    /// True for a control inside a `MobileChromePill`, which draws the glass.
+    fileprivate(set) var isInPill = false
     fileprivate let scrollState: PhoneDetailScrollState
     /// True on iPhone, where the glass fades out as the title bar fades in.
     fileprivate let fadesGlass: Bool
 
     static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.size == rhs.size && lhs.edge == rhs.edge && lhs.widens == rhs.widens
+        lhs.size == rhs.size && lhs.edge == rhs.edge && lhs.widens == rhs.widens && lhs.isInPill == rhs.isInPill
             && lhs.fadesGlass == rhs.fadesGlass && lhs.scrollState === rhs.scrollState
     }
 }
@@ -316,16 +318,77 @@ struct MobileChromeControlFace<Content: View>: View {
             .frame(minWidth: size)
             .frame(height: size)
             .background {
-                if let context {
+                if let context, !context.isInPill {
                     MobileScrollFade(scrollState: context.scrollState, curve: context.fadesGlass ? .controlGlass : nil) {
                         MobileChromeGlassCapsule()
                             .equatable()
                     }
                 }
             }
-            .contentShape(Capsule())
+            // Neighbours in a pill meet, with no dead corners between them.
+            .contentShape(context?.isInPill == true ? AnyShape(Rectangle()) : AnyShape(Capsule()))
             // A long press lifts the control in its own shape.
             .contentShape(.contextMenuPreview, Capsule())
+    }
+}
+
+/// Two controls in the top chrome on one piece of glass, at the close or
+/// back control's size each. `anchor` keeps the end by the screen's edge, or
+/// the top of the pill standing in the Duo's side strip, so it never moves
+/// when `other` goes. Neither control widens in here.
+struct MobileChromePill<Anchor: View, Other: View>: View {
+    @ViewBuilder let anchor: Anchor
+    @ViewBuilder let other: Other
+
+    @Environment(\.mobileChromeControl) private var context
+
+    /// The strip is only a little wider than one control.
+    private var stands: Bool { context?.widens == false }
+
+    var body: some View {
+        // One layout in every placement, so a fold or a turn moves the
+        // controls and an open menu or sheet stays open.
+        MobileChromePillLayout(isVertical: stands, anchorIsFirst: stands || context?.edge == .leading) {
+            anchor
+            other
+        }
+        .environment(\.mobileChromeControl, context.map { context in
+            var inner = context
+            inner.widens = false
+            inner.isInPill = true
+            return inner
+        })
+        .background {
+            if let context {
+                MobileScrollFade(scrollState: context.scrollState, curve: context.fadesGlass ? .controlGlass : nil) {
+                    MobileChromeGlassCapsule()
+                        .equatable()
+                }
+            }
+        }
+    }
+}
+
+/// Its two views end to end, touching. One without a size takes no room.
+struct MobileChromePillLayout: Layout {
+    let isVertical: Bool
+    let anchorIsFirst: Bool
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        let widths = sizes.map(\.width), heights = sizes.map(\.height)
+        return isVertical
+            ? CGSize(width: widths.max() ?? 0, height: heights.reduce(0, +))
+            : CGSize(width: widths.reduce(0, +), height: heights.max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var point = bounds.origin
+        for subview in anchorIsFirst ? Array(subviews) : subviews.reversed() {
+            let size = subview.sizeThatFits(.unspecified)
+            subview.place(at: point, anchor: .topLeading, proposal: ProposedViewSize(size))
+            if isVertical { point.y += size.height } else { point.x += size.width }
+        }
     }
 }
 

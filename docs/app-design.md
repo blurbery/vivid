@@ -126,12 +126,19 @@ When a series still has seasons to request, its page's More offers Request More 
 When fewer actions are available, the centred row leaves no empty slot.
 Turning Favourite or Watchlist on or off gives a selection haptic, as does a movie's Watched (an episode's, series' or season's Watched is a menu); the state loading in doesn't.
 Download is not in the row: it stands in the page's top chrome, opposite the X or Back button, on movie, episode, series and season pages (blurbery's decision, 24 December 2026).
+On movie and series pages Share stands there with it, the two on one piece of glass with no divider (blurbery's decision, 27 December 2026).
+Share has the end by the screen's edge, or the end by the X on the Duo, so it stays put whatever Download shows; in the Duo's side strip the pill stands upright with Share on top.
+A title with no TMDb or IMDb ID can't be shared, and its page shows Download alone.
+A title opened from a shared link can offer Where to Watch, a glass panel over its artwork: this device first, then each Apple TV by name, dimmed while it plays something, laid out as the Download Options sheet is, with its glass X, grouped card and round tick (blurbery's decision, 27 December 2026).
+The panel is the whole width at the bottom on iPhone and on the Duo's closed screen, where it sits below the side strip's controls, and a centred card where there's more room.
+A title started from a phone shows a small glass "From your iPhone" capsule in the Apple TV player's top corner for six seconds.
 On iPhone and iPad, full width or narrow, that is the top trailing corner, as far in from its edge as the X or Back button is from the other.
 On the Duo it takes the place Search gives its My Requests shortcut: under the X or Back button in the side strip, moving down with it when widgets make the status area longer, and beside it in portrait on the inner screen, where the status icons have the far corner.
 It is the X or Back button's glass at the same size, 44 points and 50 on the Duo, and on iPhone its glass fades out with that button's as the title bar fades in.
 It shows only once the page has its details, and the X or Back button doesn't move for it.
-The button is a circle: an arrow to download, a turning arc while a download is being prepared or is waiting, a green tick when it is saved, an orange warning when it failed, and the crossed-out arrow when downloads are off for the account.
-While a transfer runs or is paused, it widens into a small capsule with a progress ring and the percentage, and the title in the iPhone bar keeps clear of it; in the Duo's side strip, which is barely wider than the circle, it stays a circle with the ring alone.
+The button is a circle: an arrow to download, a turning arc while a download is being prepared or is waiting, a green tick when it is saved, and an orange warning when it failed.
+When downloads are off for the account there is no Download button, and Share alone is the circle; a movie downloaded before they were turned off keeps its button, so it can still be deleted, and a series keeps its own while one of its episodes is downloading.
+While a transfer runs or is paused, it widens into a small capsule with a progress ring and the percentage, and the title in the iPhone bar keeps clear of it; beside Share, and in the Duo's side strip, which is barely wider than the circle, it stays a circle with the ring alone.
 A series, season or series episode page shows the arrow, a filled arrow circle while the series is monitored and the arc while any of its episodes are downloading.
 Tapping, the long press for Download Options, the menus for a running, saved or failed download and the series sheet all work as they did in the row.
 "Download started" and "Couldn't start download" show under the button for two seconds.
@@ -1562,7 +1569,7 @@ In landscape the hero fills the screen; in portrait it ends about three quarters
 The logo, a heading (Movie, or Series and the season count, then genres and the outlined age rating; season pages show the episode count and genres), the synopsis, the credit and a technical row (year, runtime, the shown edition when there's more than one, quality badges such as 4K, DV P8.1 and CC, and the TMDb score) sit at the bottom left.
 For an episode, the technical row shows the abbreviated air date in place of the year when available.
 Below them, a glass Play sits beside icon-only glass circles for Audio and Subtitles (plus Version when there's a choice), Watchlist and More.
-Download is in the top trailing corner, opposite the X or Back button, as on iPhone.
+Share and Download are in the top trailing corner, opposite the X or Back button, as on iPhone.
 More holds Start Over first when there's something to resume, then the playback queue controls, Shuffle on a series, Favourite and the Watched actions.
 A blurred, darkened copy of the same fixed artwork eases in from just above the seasons, or the first supporting row, and is opaque just below them.
 It slides up over the sharp artwork as the page scrolls and covers the whole screen once its soft edge has passed the top.
@@ -1571,9 +1578,9 @@ With Reduce Transparency on, the blur is a solid dark fill, so the edge also dar
 The season tabs sit at the left edge.
 Actor pages use Back within the retained detail stack; dragging down does not navigate back.
 
-Detail controls sit inside the top safe area: the X or Back button at the leading end and Download at the trailing end, on the same glass.
+Detail controls sit inside the top safe area: the X or Back button at the leading end and Share and Download at the trailing end, on the same glass.
 On iPhone, the scroll-driven glass title background extends to the top screen edge; iPad and the iPhone Duo have no glass title bar.
-The title in that bar stays between the two controls, and gives up room when Download widens to show a transfer's percentage.
+The title in that bar stays between the two controls, and gives up room for the Share and Download pill, or for Download alone when it widens to show a transfer's percentage.
 The native top scroll-edge blur is hidden.
 Returning from an actor or nested detail preserves the iPhone title bar at the retained scroll position; opening another title starts fresh.
 Home pauses its spotlight and progress indicator until detail dismissal completes, then resumes the remaining slide time.
