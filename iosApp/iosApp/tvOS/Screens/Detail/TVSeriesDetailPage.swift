@@ -152,9 +152,7 @@ struct TVSeriesDetailPage: View {
         TVDetailSelectorInputs(
             seriesID: detail.contentId,
             version: playback.current,
-            // The same detail the version came from, so a choice is kept even
-            // while the episode's own detail is still loading.
-            subtitleContext: TVDetailPlaybackRules.subtitleContext(for: playback.matching ?? playback.listed),
+            subtitleContext: TVDetailPlaybackRules.subtitleContext(for: playback.matching),
             audioPick: picks.audio,
             subtitlePick: picks.subtitle,
             onAudio: picks.pickAudio,

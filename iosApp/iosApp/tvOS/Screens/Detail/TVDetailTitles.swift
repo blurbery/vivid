@@ -47,9 +47,8 @@ struct TVDetailLogoTitle<Fallback: View>: View {
         return request
     }
 
-    private func solidPartOffset(for url: URL) -> CGFloat {
-        guard let image = VividImagePipeline.shared.cache[request(for: url)]?.image, image.size.width > 0, image.size.height > 0
-        else { return 0 }
+    private func solidPartOffset(of image: UIImage?) -> CGFloat {
+        guard let image, image.size.width > 0, image.size.height > 0 else { return 0 }
         let width = min(maxWidth, maxHeight * image.size.width / image.size.height)
         return TVLogoOptics.shift(of: image) * width
     }
@@ -64,7 +63,7 @@ struct TVDetailLogoTitle<Fallback: View>: View {
                         .resizable()
                         .aspectRatio(contentMode: .fit)
                         .frame(maxWidth: maxWidth, maxHeight: maxHeight, alignment: alignment)
-                        .offset(x: centresSolidPart ? solidPartOffset(for: url) : 0)
+                        .offset(x: centresSolidPart ? solidPartOffset(of: state.bitmap) : 0)
                         .accessibilityHidden(true)
                         .transition(reduceMotion ? .identity : .opacity)
                 } else {
