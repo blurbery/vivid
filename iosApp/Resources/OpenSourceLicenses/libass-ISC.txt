@@ -2,7 +2,7 @@ Component: libass
 Version: 0.17.5 (tag 0.17.5, commit 4a05d8127f525943ebf45fdc6497c9e665947f0d)
 Source: https://github.com/libass/libass/tree/4a05d8127f525943ebf45fdc6497c9e665947f0d
 SPDX: ISC
-Note: Built from upstream source by Vivid's engine pipeline for Lucid Engine 0.5.1, with four patches, all ISC like libass: upstream libass commit 057a5334 (patch 0001) and upstream pull request #951 (patch 0002), both unchanged, and Vivid's own patches 0010 and 0011. Pipeline and patches: https://github.com/blurbery/vivid/tree/d1a708aa6a369bebd456a56cc04333aec17da7db/engine
+Note: Built from upstream source by Vivid's engine pipeline for Lucid Engine 0.5.2, with four patches, all ISC like libass: upstream libass commit 057a5334 (patch 0001) and upstream pull request #951 (patch 0002), both unchanged, and Vivid's own patches 0010 and 0011. Pipeline and patches: https://github.com/blurbery/vivid/tree/554402301db2c1086da6646b457e85abbf95fe89/engine
 ================================================================================
 
 --------------------------------------------------------------------------------

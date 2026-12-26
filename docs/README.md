@@ -52,7 +52,7 @@ Lucid Engine provides iOS and tvOS playback; the server cores are responsibility
 | [Vivid core](cores/vivid.md) | Shared player, controls and intro/recap/credits skipping |
 | [Player engine core](cores/player-engine.md) | Lucid playback on iOS and tvOS, native dependencies, settings and verification |
 | [Lucid Engine architecture](cores/lucid-engine-architecture.md) | How the player bridge and Lucid Engine fit together: layers, data flows, threading, tests, building and shipping, and safe changes |
-| [Lucid Engine build](cores/lucid-engine-build.md) | Vivid's build pipeline, host tests and [package releases through 0.5.1](cores/lucid-engine-build.md#publishing-the-package), with the [build facts](cores/lucid-engine-build-facts.md) and [library build facts](cores/lucid-engine-libs-build-facts.md) the pipeline checks against |
+| [Lucid Engine build](cores/lucid-engine-build.md) | Vivid's build pipeline, host tests and [package releases through 0.5.2](cores/lucid-engine-build.md#publishing-the-package), with the [build facts](cores/lucid-engine-build-facts.md) and [library build facts](cores/lucid-engine-libs-build-facts.md) the pipeline checks against |
 | [Player bridge specification](playback/player-bridge-spec.md) | The behaviour Vivid's Swift bridge between the adapter and libmpv must have, and its tests and device checks |
 | [Lucid Engine patch specification](playback/lucid-engine-patch-spec.md) | Vivid's engine patches (audio output, video output, decoder, Dolby Vision, libass and the other libraries), their tests and device checks |
 | [Silo server core](cores/silo.md) | Current Silo connection and its boundary with the player |

@@ -16,7 +16,7 @@ import XCTest
 /// The tones are -21.07 dBFS RMS (a 1/8 amplitude sine) unless a test says so.
 ///
 /// The limiter and compressor tests measure them when the linked engine has
-/// them, as Lucid Engine 0.5.1, which the app pins, does. Their branches for
+/// them, as Lucid Engine 0.5.2, which the app pins, does. Their branches for
 /// an engine without them (0.2.0 and earlier, which have neither) check that
 /// Volume Boost builds no graph, that Night Mode sets nothing and that Lucid
 /// plays without a filter error; they stay for a deliberate pin back, which
