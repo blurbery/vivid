@@ -65,9 +65,13 @@ extension View {
     /// Shows an X in the iPhone Duo's control corner while this page, the
     /// first of its navigation stack, is the one on screen. Does nothing off
     /// the Duo.
-    func duoStripCloseButton(_ accessibilityLabel: LocalizedStringKey, action: @escaping () -> Void) -> some View {
+    func duoStripCloseButton(
+        _ accessibilityLabel: LocalizedStringKey,
+        isShown: Bool = true,
+        action: @escaping () -> Void
+    ) -> some View {
         modifier(DuoStripExtraButtonModifier(
-            slot: 0, systemName: "xmark", accessibilityLabel: accessibilityLabel, isShown: true, action: action
+            slot: 0, systemName: "xmark", accessibilityLabel: accessibilityLabel, isShown: isShown, action: action
         ))
     }
 

@@ -105,8 +105,10 @@ struct MobileSettingsPage: View {
     @State private var isOverviewVisible = false
     @Environment(\.duoControlCorner) private var duoControlCorner
     @Environment(\.duoSideStrip) private var duoSideStrip
-    /// The page the iPhone Duo's inner landscape sidebar has selected.
-    @State private var duoSelection: SettingsSplitSelection = .page(.general)
+    @State private var isFirstPageVisible = false
+    /// The page open over the overview, or chosen in the iPhone Duo's
+    /// sidebar. iPad keeps its own.
+    @State private var path: [SettingsSplitSelection] = []
     @State private var duoSearch = ""
     @State private var duoUnsentReports = 0
     /// Counts choices in the Duo sidebar, so choosing the open page again resets it.
@@ -115,6 +117,8 @@ struct MobileSettingsPage: View {
     /// The iPhone Duo opened flat and turned sideways: a glass list of the
     /// pages beside the page itself.
     private var duoTwoColumns: Bool { PhoneDuo.isDuo && duoSideStrip?.isInnerScreen == true }
+
+    private var stackPath: Binding<[SettingsSplitSelection]> { $path.stackPath(besideSidebar: duoTwoColumns) }
 
     private func countDuoUnsentReports() async {
         duoUnsentReports = await Task.detached(priority: .utility) {
@@ -125,7 +129,11 @@ struct MobileSettingsPage: View {
     private static let duoSidebarInset: CGFloat = 12 + 296
 
     var body: some View {
-        MobileUtilityPage(safeAreaInsets: safeAreaInsets, allowsPullToDismiss: isOverviewVisible, onDismiss: onDismiss) {
+        MobileUtilityPage(
+            safeAreaInsets: safeAreaInsets,
+            allowsPullToDismiss: isOverviewVisible || (duoTwoColumns && isFirstPageVisible),
+            onDismiss: onDismiss
+        ) {
             if UIDevice.current.userInterfaceIdiom == .pad {
                 // iPad keeps its sidebar beside every page, so Settings
                 // brings its own navigation stacks.
@@ -137,8 +145,8 @@ struct MobileSettingsPage: View {
                     .modifier(MobileTopScrollEdgeModifier())
                     .environment(router)
             } else {
-                NavigationStack {
-                    SettingsView()
+                NavigationStack(path: stackPath) {
+                    SettingsView(path: stackPath, onFirstPageVisible: { isFirstPageVisible = $0 })
                         .onAppear { isOverviewVisible = true }
                         .onDisappear { isOverviewVisible = false }
                         .toggleStyle(SwitchToggleStyle(tint: .green))
@@ -148,13 +156,13 @@ struct MobileSettingsPage: View {
                             }
                         }
                         .duoStripCloseButton("Close settings", action: onDismiss)
-                        .environment(\.settingsClose, onDismiss)
                 }
                 // Choosing a page in the sidebar starts its side again
-                // from that page's first screen. Unfolding or rotating keeps
-                // the stack, so a page that's open stays open.
-                .id(SettingsSplitStackID(selection: nil, choice: duoChoice))
-                .environment(\.settingsDuoSelection, duoTwoColumns ? duoSelection : nil)
+                // from that page's first screen. Folding, unfolding or
+                // rotating keeps the stack, so a page that's open stays open.
+                .id(duoChoice)
+                .onChange(of: duoTwoColumns, initial: true) { $path.openFirstPage(besideSidebar: duoTwoColumns) }
+                .environment(\.settingsClose, onDismiss)
                 .environment(\.settingsContentInset, duoTwoColumns ? Self.duoSidebarInset : 0)
                 .modifier(MobileTopScrollEdgeModifier())
                 .toolbarBackground(.hidden, for: .navigationBar)
@@ -167,7 +175,7 @@ struct MobileSettingsPage: View {
                         // The profiles stay in the strip under the control,
                         // whatever page is open.
                         PhoneSavedProfilesScreen.AccountCards(layout: .strip) { accountID in
-                            duoSelection = accountID.map(SettingsSplitSelection.account) ?? .addProfile
+                            $path.sidebarSelection.wrappedValue = accountID.map(SettingsSplitSelection.account) ?? .addProfile
                             duoChoice += 1
                         }
                         .frame(width: 2 * PhoneDuo.ControlCorner.centreFromEdge)
@@ -179,7 +187,7 @@ struct MobileSettingsPage: View {
                 }
                 .overlay(alignment: .topLeading) {
                     if duoTwoColumns {
-                        SettingsSidebar(selection: $duoSelection, searchText: $duoSearch,
+                        SettingsSidebar(selection: $path.sidebarSelection, searchText: $duoSearch,
                                         unsentReports: duoUnsentReports, close: nil, profilesOnly: true,
                                         onChoose: { duoChoice += 1 })
                             .frame(width: 296)

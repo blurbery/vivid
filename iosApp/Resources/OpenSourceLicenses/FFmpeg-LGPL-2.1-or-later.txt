@@ -2,7 +2,7 @@ Component: FFmpeg (libavcodec, libavdevice, libavfilter, libavformat, libavutil,
 Version: 8.0.4 (tag n8.0.4, commit 254f19d922331abe208bd4f0b7df0fb0d493fd4a)
 Source: https://github.com/FFmpeg/FFmpeg/tree/254f19d922331abe208bd4f0b7df0fb0d493fd4a
 SPDX: LGPL-2.1-or-later (built without --enable-gpl, --enable-version3 or OpenSSL)
-Note: Built from upstream source by Vivid's engine pipeline for Lucid Engine 0.5.1, with Vivid's engine patches (LGPL-2.1-or-later; patches 0003 and 0004 are unchanged upstream FFmpeg commits). Pipeline and patches: https://github.com/blurbery/vivid/tree/d1a708aa6a369bebd456a56cc04333aec17da7db/engine
+Note: Built from upstream source by Vivid's engine pipeline for Lucid Engine 0.5.2, with Vivid's engine patches (LGPL-2.1-or-later; patches 0003 and 0004 are unchanged upstream FFmpeg commits). Pipeline and patches: https://github.com/blurbery/vivid/tree/554402301db2c1086da6646b457e85abbf95fe89/engine
 Note: HTTPS uses Apple's Secure Transport; no OpenSSL is included.
 Note: LICENSE.md requires executables that include the IJG-derived DCT files to state in their documentation: this software is based in part on the work of the Independent JPEG Group. The three IJG notices follow the LGPL text.
 ================================================================================

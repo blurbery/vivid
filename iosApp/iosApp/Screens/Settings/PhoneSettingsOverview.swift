@@ -89,7 +89,7 @@ extension SettingsView {
                         ForEach(SettingsDestination.groups, id: \.self) { group in
                             SettingsPanel {
                                 ForEach(Array(group.enumerated()), id: \.element) { index, page in
-                                    NavigationLink { destination(page) } label: {
+                                    NavigationLink(value: SettingsSplitSelection.page(page)) {
                                         SettingsPanelRow(title: Text(page.title), value: value(for: page),
                                                          separatorInset: index == 0 ? nil : 70) {
                                             SettingsRowTile(symbol: page.symbol, asset: page == .about ? "AboutInfoIcon" : nil)
@@ -143,8 +143,9 @@ extension SettingsView {
         .environment(\.colorScheme, .dark)
         .tint(.white)
         .modifier(PhoneSavedProfilesSync(isActive: duoSideStrip == nil))
-        .navigationDestination(item: $editor) { target in
-            PhoneSavedProfilesScreen.AccountEditor(accountID: target.accountID)
+        .navigationDestination(for: SettingsSplitSelection.self) { selection in
+            detail(for: selection)
+                .modifier(SettingsFirstPage(model: model, onVisible: onFirstPageVisible))
         }
         .task { await model.load() }
         .task { await countUnsentReports() }
@@ -203,7 +204,7 @@ extension SettingsView {
                 .disabled(store.busy)
             }
             if !store.otherAccounts.isEmpty {
-                NavigationLink { PhoneSettingsProfilesPage() } label: {
+                NavigationLink(value: SettingsSplitSelection.profiles) {
                     SettingsPanelRow(title: Text("Profiles"), separatorInset: beside ? nil : 16,
                                      accessory: { SavedAccountAvatarStack(accounts: store.otherAccounts, size: 26) }) {
                         SettingsRowTile(symbol: "person.2", asset: nil)
@@ -245,7 +246,7 @@ extension SettingsView {
         } else {
             SettingsPanel {
                 ForEach(Array(hits.enumerated()), id: \.element.id) { index, hit in
-                    NavigationLink { destination(hit.page) } label: {
+                    NavigationLink(value: SettingsSplitSelection.page(hit.page)) {
                         SettingsPanelRow(title: Text(verbatim: hit.title),
                                          detail: hit.isPage ? nil : Text(hit.page.title),
                                          separatorInset: index == 0 ? nil : 16) { EmptyView() }

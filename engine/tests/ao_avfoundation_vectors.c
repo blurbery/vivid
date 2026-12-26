@@ -1291,6 +1291,12 @@ static void pcm_begin(double max_lookahead, double audio_buffer, bool timer_ok)
     avfao_pcm_choose_mode(&PCM, max_lookahead, audio_buffer, timer_ok);
 }
 
+// Playing, or (bounded only, mpv patch 0053) waiting for its first buffer.
+static bool pcm_started(void)
+{
+    return cur_sync()->rate == 1 ? !PCM.clock_waits : PCM.bounded && PCM.clock_waits;
+}
+
 // ------------------------------------------------------------ 9.3.5
 
 static void test_prefetch_pcm(void)
@@ -1445,7 +1451,7 @@ static void test_bounded_pcm(void)
     CHECK(cur_renderer()->observed, "new renderer not observed");
     CHECK(find_text("pcm fresh sink after reset") == 0 &&
           find_prefix("trace edge start-fresh: clock ") == 1, "lines");
-    CHECK(PCM.feeding && cur_sync()->rate == 1, "feeding");
+    CHECK(PCM.feeding && cur_sync()->rate == 0, "feeding, the clock at rest");
     struct fake_renderer *second = cur_renderer();
     second->volume = 1.0f;
     second->muted = false;
@@ -1543,7 +1549,7 @@ static void test_bounded_pcm(void)
     avfao_pcm_start(&PCM);
     clear_lines();
     avfao_pcm_tick(&PCM);
-    CHECK(find_prefix("pcm: clock 0.000, fed 0.000, ahead 0.000, rate 1.000, status 0, "
+    CHECK(find_prefix("pcm: clock 0.000, fed 0.000, ahead 0.000, rate 0.000, status 0, "
                       "latency 0.000, sufficient 1") == 0, "transport line");
     if (checks_failed_in_vector)
         dump_lines();
@@ -1595,6 +1601,59 @@ static void test_bounded_pcm(void)
     CHECK(PCM.end_ns > 0 && nrenderers == 1 && !PCM.fresh_pending, "kept");
     avfao_pcm_start(&PCM);
     CHECK(find_prefix("trace edge start: clock ") >= 0 && nrenderers == 1, "plain start");
+    vector_end();
+
+    vector_begin("9.3.6 the clock waits for the first buffer, at a start and after a reset");
+    pcm_begin(4, 0.2, true);
+    F.now = SEC(10);
+    for (int round = 0; round < 2; round++) {
+        F.queued = 0;
+        F.read_limit = 0;
+        avfao_pcm_start(&PCM);
+        CHECK(PCM.feeding && cur_sync()->rate == 0, "round %d: started over nothing", round);
+        avfao_pcm_tick(&PCM);
+        CHECK(cur_sync()->rate == 0, "round %d: a read without audio", round);
+        F.queued = 1000000;
+        F.read_limit = -1;
+        F.reads = 0;
+        avfao_pcm_tick(&PCM);
+        CHECK(F.reads > 0 && cur_sync()->rate == 1, "round %d: reads %d rate %.1f", round,
+              F.reads, cur_sync()->rate);
+        CHECK(PCM.end_ns == F.reads * MS(100), "round %d: the first buffer is at 0", round);
+        avfao_pcm_reset(&PCM);
+        CHECK(cur_sync()->rate == 0 && !PCM.clock_waits, "round %d: reset", round);
+    }
+    vector_end();
+
+    vector_begin("9.3.6 a pause while the clock waits: it waits on after the unpause");
+    pcm_begin(4, 0.2, true);
+    F.now = SEC(10);
+    F.queued = 1000000;
+    avfao_pcm_start(&PCM);
+    avfao_pcm_pause(&PCM, true);
+    CHECK(cur_sync()->rate == 0 && !PCM.feeding, "paused");
+    avfao_pcm_pause(&PCM, false);
+    CHECK(cur_sync()->rate == 0 && PCM.feeding, "unpaused over nothing");
+    avfao_pcm_tick(&PCM);
+    CHECK(cur_sync()->rate == 1, "first buffer");
+    avfao_pcm_pause(&PCM, true);
+    avfao_pcm_pause(&PCM, false);
+    CHECK(cur_sync()->rate == 1, "an ordinary unpause starts at once");
+    vector_end();
+
+    vector_begin("9.3.6 no clock is left waiting: end of file without audio, a running clock");
+    pcm_begin(4, 0.2, true);
+    F.now = SEC(10);
+    F.queued = 0;
+    avfao_pcm_start(&PCM);
+    F.read_eof = true;
+    F.read_limit = 0;
+    avfao_pcm_feed(&PCM);
+    CHECK(!PCM.clock_waits && cur_sync()->rate == 1, "end of file");
+    // mpv starts again, without a reset, when audio follows an end of file.
+    cur_sync()->time = SEC(5);
+    avfao_pcm_start(&PCM);
+    CHECK(!PCM.clock_waits && cur_sync()->rate == 1, "a running clock goes on");
     vector_end();
 
     vector_begin("9.3.6 a tick reads at most four times and stops at the bound");
@@ -2344,7 +2403,7 @@ static void test_review(void)
         // A pause that repeats must not lose the pending restart.
         avfao_pcm_pause(&PCM, true);
         avfao_pcm_pause(&PCM, false);
-        CHECK(cur_sync()->rate == 1 && PCM.end_ns == -1, "unpause did not start the output");
+        CHECK(pcm_started() && PCM.end_ns == -1, "unpause did not start the output");
         if (bounded) {
             CHECK(PCM.feeding && cur_renderer() != before, "no fresh sink at the unpause");
         } else {
@@ -2356,7 +2415,7 @@ static void test_review(void)
         avfao_pcm_pause(&PCM, true);
         CHECK(cur_sync()->rate == 0, "pause rate");
         avfao_pcm_pause(&PCM, false);
-        CHECK(cur_sync()->rate == 1 && cur_renderer() == after &&
+        CHECK(pcm_started() && cur_renderer() == after &&
               after->request_when_ready == requests, "a plain unpause restarted");
         avfao_pcm_notification(&PCM, note, false, 0, cur_renderer());
         CHECK(R.restarts == 1, "restarts while playing %d", R.restarts);
@@ -2381,11 +2440,11 @@ static void test_review(void)
             } else {
                 avfao_pcm_start(&PCM);
             }
-            CHECK(cur_sync()->rate == 1, "rate");
+            CHECK(pcm_started(), "rate");
             CHECK(bounded ? PCM.feeding : cur_renderer()->request_when_ready == requests + 1,
                   "no data asked for");
             avfao_pcm_notification(&PCM, note, false, 0, cur_renderer());
-            CHECK(R.restarts == 1 && cur_sync()->rate == 1, "restarts %d", R.restarts);
+            CHECK(R.restarts == 1 && pcm_started(), "restarts %d", R.restarts);
         }
         vector_end();
 

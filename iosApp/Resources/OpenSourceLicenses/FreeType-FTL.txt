@@ -1,5 +1,5 @@
 Component: FreeType
-Version: 2.14.3 (tag VER-2-14-3, commit 0a0221a1347e2f1e07c395263540026e9a0aa7c7), built from upstream source by Vivid's engine pipeline for Lucid Engine 0.5.1
+Version: 2.14.3 (tag VER-2-14-3, commit 0a0221a1347e2f1e07c395263540026e9a0aa7c7), built from upstream source by Vivid's engine pipeline for Lucid Engine 0.5.2
 Source: https://github.com/freetype/freetype/tree/0a0221a1347e2f1e07c395263540026e9a0aa7c7
 SPDX: FTL (FreeType is FTL OR GPL-2.0-or-later; FTL elected). Bundled BDF/PCF drivers and fthash.c are MIT-style (X11).
 Note: FTL section 2 requires binary distributions to state in their documentation that the software is based in part on the work of the FreeType Team. FTL's preferred credit text (Introduction), with <year> = 2026 for FreeType 2.14.3: Portions of this software are copyright (c) 2026 The FreeType Project (www.freetype.org). All rights reserved.

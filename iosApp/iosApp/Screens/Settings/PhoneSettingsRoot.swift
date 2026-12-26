@@ -12,12 +12,21 @@ struct SettingsView: View {
     @State var overviewScroll = SettingsOverviewScroll()
     @State var searchText = ""
     @FocusState var searchFocused: Bool
-    @State var splitSelection: SettingsSplitSelection = .page(.general)
+    /// The page open in the iPad's own stack; see `SettingsFirstPage`.
+    @State var splitPath: [SettingsSplitSelection] = []
     /// Counts choices in the iPad sidebar, so choosing the open page again resets it.
     @State var splitChoice = 0
     @Environment(\.settingsClose) var settingsClose
-    @Environment(\.settingsDuoSelection) var duoSelection
     @Environment(\.duoSideStrip) var duoSideStrip
+    /// The page open in the stack around Settings, or nil on iPad, where
+    /// Settings has its own stack.
+    private var path: Binding<[SettingsSplitSelection]>?
+    var onFirstPageVisible: (Bool) -> Void = { _ in }
+
+    init(path: Binding<[SettingsSplitSelection]>, onFirstPageVisible: @escaping (Bool) -> Void) {
+        self.path = path
+        self.onFirstPageVisible = onFirstPageVisible
+    }
     #endif
 
     init() {}
@@ -27,10 +36,6 @@ struct SettingsView: View {
         // iPad has the sidebar; iPhone and the iPhone Duo have the stage.
         if UIDevice.current.userInterfaceIdiom == .pad {
             splitOverview
-        } else if let duoSelection {
-            // The iPhone Duo's inner landscape: the sidebar chose the page.
-            detail(for: duoSelection)
-                .task { await model.load() }
         } else {
             stagedOverview
         }
@@ -115,7 +120,7 @@ extension SettingsView {
     }
 
     func openEditor(_ accountID: String?) {
-        editor = PhoneSavedProfilesScreen.EditorTarget(accountID: accountID)
+        (path ?? $splitPath).wrappedValue = [accountID.map(SettingsSplitSelection.account) ?? .addProfile]
     }
 
     func countUnsentReports() async {

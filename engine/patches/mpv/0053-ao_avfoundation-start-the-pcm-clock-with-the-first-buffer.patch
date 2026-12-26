@@ -1,0 +1,116 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: blurbery <271863866+blurbery@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 00:00:00 +0000
+Subject: [PATCH] ao_avfoundation: start the PCM clock with the first buffer
+
+The bounded PCM output, which Vivid uses over AirPlay on Apple TV, started
+its synchroniser as soon as mpv asked and queued the first buffer after
+that. AirPlay speakers play the first buffer they are given as if the clock
+had not moved yet, so the sound came out early by the time the first buffer
+had taken plus about 0.28 s: 0.27 to 1.15 s after a start and about 0.1 s
+after a seek, measured with a microphone against HomePods. A pause put it
+right, because the next start had audio queued already.
+
+Hold the clock at rest until the first buffer is queued, at a start and
+after a reset. A pause meanwhile leaves it waiting, an end of file with no
+audio lets it go, and a clock that is already running is left alone. The
+unbounded output is unchanged.
+
+Copyright (C) 2026 blurbery
+SPDX-License-Identifier: LGPL-2.1-or-later
+
+Licence: this patch is part of Vivid's Lucid Engine patch series for mpv.
+Like the mpv files it adds or changes, it is free software; you can
+redistribute it and/or modify it under the terms of the GNU Lesser General
+Public License as published by the Free Software Foundation; either
+version 2.1 of the License, or (at your option) any later version
+(LGPL-2.1-or-later).
+
+---
+diff --git a/audio/out/ao_avfoundation_pcm.c b/audio/out/ao_avfoundation_pcm.c
+index 391a336..f8954c1 100644
+--- a/audio/out/ao_avfoundation_pcm.c
++++ b/audio/out/ao_avfoundation_pcm.c
+@@ -67,6 +67,15 @@ static int64_t sync_time(const struct avfao_pcm *pcm)
+     return pcm->ops->sync_time(pcm->ctx, pcm->sync);
+ }
+ 
++// Starts a clock that was waiting for the first buffer.
++static void release_clock(struct avfao_pcm *pcm)
++{
++    if (!pcm->clock_waits)
++        return;
++    pcm->clock_waits = false;
++    pcm->ops->set_rate(pcm->ctx, pcm->sync, 1);
++}
++
+ void avfao_pcm_set_feeding(struct avfao_pcm *pcm, bool on)
+ {
+     // Either way: no outstanding readiness request and an idle timer.
+@@ -105,6 +114,9 @@ void avfao_pcm_feed(struct avfao_pcm *pcm)
+     }
+     if (got <= 0) {
+         ops->buffer_free(pcm->ctx, buffer);
++        // Nothing is coming for the clock to wait for.
++        if (eof)
++            release_clock(pcm);
+         return;
+     }
+ 
+@@ -114,6 +126,7 @@ void avfao_pcm_feed(struct avfao_pcm *pcm)
+     }
+ 
+     pcm->end_ns = position + avfao_frames_to_ns(got, pcm->rate);
++    release_clock(pcm);
+ }
+ 
+ static void transport_line(struct avfao_pcm *pcm)
+@@ -179,6 +192,7 @@ void avfao_pcm_reset(struct avfao_pcm *pcm)
+     ops->flush(pcm->ctx, pcm->renderer);
+     ops->set_rate(pcm->ctx, pcm->sync, 0);
+     pcm->running = pcm->paused = pcm->restart_pending = false;
++    pcm->clock_waits = false;
+     if (pcm->bounded) {
+         pcm->end_ns = -1;
+         pcm->fresh_pending = true;
+@@ -238,7 +252,15 @@ void avfao_pcm_start(struct avfao_pcm *pcm)
+     }
+     avfao_trace_edge(pcm->host, pcm->trace, fresh ? "start-fresh" : "start",
+                      sync_time(pcm), pcm->end_ns);
+-    ops->set_rate(pcm->ctx, pcm->sync, 1);
++    // AirPlay speakers play the first buffer they are given as if the clock
++    // had not moved yet, so a clock started over an empty renderer leaves the
++    // sound early by however long the first buffer took. Hold it at rest
++    // until that buffer is queued. One that is running is left alone.
++    if (ops->sync_rate(pcm->ctx, pcm->sync) == 0 && pcm->end_ns <= sync_time(pcm)) {
++        pcm->clock_waits = true;
++    } else {
++        ops->set_rate(pcm->ctx, pcm->sync, 1);
++    }
+     avfao_pcm_set_feeding(pcm, true);
+ }
+ 
+@@ -261,7 +283,8 @@ void avfao_pcm_pause(struct avfao_pcm *pcm, bool paused)
+         return;
+     avfao_trace_edge(pcm->host, pcm->trace, paused ? "pause" : "resume",
+                      sync_time(pcm), pcm->end_ns);
+-    ops->set_rate(pcm->ctx, pcm->sync, paused ? 0 : 1);
++    // A clock that still waits for its first buffer goes on waiting.
++    ops->set_rate(pcm->ctx, pcm->sync, paused || pcm->clock_waits ? 0 : 1);
+     avfao_pcm_set_feeding(pcm, !paused);
+ }
+ 
+diff --git a/audio/out/ao_avfoundation_pcm.h b/audio/out/ao_avfoundation_pcm.h
+index 93ef493..a71561b 100644
+--- a/audio/out/ao_avfoundation_pcm.h
++++ b/audio/out/ao_avfoundation_pcm.h
+@@ -102,6 +102,9 @@ struct avfao_pcm {
+     bool paused;
+     // A notification reset the paused output; unpausing starts it again.
+     bool restart_pending;
++    // Bounded mode: started with nothing queued, so the clock stays at rest
++    // until the first buffer is.
++    bool clock_waits;
+ };
+ 
+ void avfao_pcm_init(struct avfao_pcm *pcm, const struct avfao_host *host,
