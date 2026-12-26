@@ -24,7 +24,10 @@ struct TVMovieDetailPage: View {
     @ObservedObject private var profilePrefs = ProfilePrefsStore.shared
     @FocusState private var heroFocus: TVDetailHeroFocus?
     @Namespace private var scope
+    @AppStorage(TVDetailPageStyle.storageKey) private var pageStyle = TVDetailPageStyle.defaultValue
     @State private var playHadFocus = false
+    /// The opening screen's button last focused.
+    @State private var lastAction: TVDetailHeroFocus = .play
     @State private var collectionRow: MovieCollectionRowStore.Row?
     @State private var tmdbRating: TMDbRatingResult?
     @State private var focusedEpisodeId: String?
@@ -109,7 +112,7 @@ struct TVMovieDetailPage: View {
     private var actionRow: some View {
         TVDetailActionRow(
             play: playAction,
-            edition: TVDetailEditionInputs(versions: versions, current: currentVersion, onChoose: pickEdition),
+            edition: editionInputs,
             selectors: selectorInputs,
             inWatchlist: viewModel.inWatchlist,
             onToggleWatchlist: actions.toggleWatchlist,
@@ -135,7 +138,7 @@ struct TVMovieDetailPage: View {
         TVDetailMoreMenuRows.favorite(isFavorite: viewModel.isFavorite, action: actions.toggleFavorite)
         if detail.type == "episode" {
             TVDetailMoreMenuRows.episodeWatched(isWatched: viewModel.isWatched, action: actions.toggleWatched)
-        } else {
+        } else if !hasWatchedButton {
             TVDetailMoreMenuRows.titleWatched(isWatched: viewModel.isWatched, action: actions.toggleWatched)
         }
         if let seriesId = detail.seriesId {
@@ -146,45 +149,27 @@ struct TVMovieDetailPage: View {
         }
     }
 
+    private var editionInputs: TVDetailEditionInputs? {
+        TVDetailEditionInputs(versions: versions, current: currentVersion, onChoose: pickEdition)
+    }
+
+    /// A movie with one edition has Watched beside Watchlist, not in More.
+    private var hasWatchedButton: Bool { detail.type == "movie" && pageStyle == .centreStage && editionInputs == nil }
+
     // MARK: Native layout
 
     private var nativeLayout: some View {
-        let advisory = SiloAdvisoryAge.label(for: detail)
-        return TVDetailNativeShell(
+        TVDetailNativeShell(
             backdropUrl: detail.backdropUrl,
             backdropThumbhash: detail.backdropThumbhash,
             logoUrl: detail.logoUrl,
             title: detail.title,
-            pinsLogo: true
+            pinsLogo: pageStyle == .original,
+            isCentred: pageStyle == .centreStage
         ) { showcase in
-            TVDetailHeroPanel(
-                layout: .showcase(height: showcase),
-                poster: TVDetailHeroPoster(url: detail.posterUrl, thumbhash: detail.posterThumbhash),
-                // The shell pins the logo over the page.
-                logo: nil,
-                headingRoom: advisory == nil ? 0 : TVDetailCompactHeading.advisoryRoom,
-                creditLine: TVHeroMetadata.creditLine(detail)
-            ) {
-                TVDetailCompactPrimary(
-                    headingTokens: [String(localized: "Movie")],
-                    genres: TVHeroMetadata.genreTokens(detail),
-                    contentRating: TVHeroMetadata.contentRating(detail),
-                    advisory: advisory,
-                    overview: detail.overview,
-                    synopsisEnabled: playHadFocus,
-                    focus: $heroFocus
-                )
-            } summary: {
-                TVDetailTechnicalRow(
-                    releaseFacts: TVHeroMetadata.releaseFacts(year: detail.year, runtime: shownRuntime) + shownEdition,
-                    badges: TVHeroMetadata.sourceBadges(
-                        currentVersion,
-                        summary: viewModel.preferredVersionFileId == nil ? detail.overlaySummary : nil
-                    ),
-                    tmdbScore: tmdbRating?.value(for: contentId)
-                )
-            } actions: {
-                actionRow
+            switch pageStyle {
+            case .centreStage: centredHero(showcase: showcase)
+            case .original: originalHero(showcase: showcase)
             }
         } shelves: {
             VStack(alignment: .leading, spacing: TVDetailHeroLayout.sectionSpacing) {
@@ -196,12 +181,80 @@ struct TVMovieDetailPage: View {
             }
         }
         .focusScope(scope)
-        .defaultFocus($heroFocus, .play, priority: .userInitiated)
+        .defaultFocus($heroFocus, pageStyle == .centreStage ? lastAction : .play, priority: .userInitiated)
         .onPlayPauseCommand {
             play(false)
         }
         .task(id: "\(contentId)|\(TVTMDbStore.shared.contextKey)", priority: .utility) {
             await loadRating()
+        }
+    }
+
+    private func centredHero(showcase: CGFloat) -> some View {
+        let selectors = selectorInputs
+        return TVDetailCentredHero(
+            height: showcase,
+            facts: TVHeroMetadata.movieFacts(detail, runtime: shownRuntime, versions: versions, current: currentVersion),
+            contentRating: TVHeroMetadata.contentRating(detail),
+            advisory: SiloAdvisoryAge.label(for: detail),
+            overview: detail.overview,
+            synopsisEnabled: playHadFocus,
+            credits: TVDetailCentredCredits(
+                credit: TVHeroMetadata.openingCredit(detail),
+                quality: TVHeroMetadata.openingQuality(
+                    currentVersion,
+                    summary: viewModel.preferredVersionFileId == nil ? detail.overlaySummary : nil,
+                    sound: selectors.soundLabel
+                ),
+                tmdbScore: tmdbRating?.value(for: contentId)
+            ),
+            play: playAction,
+            edition: editionInputs,
+            shuffle: nil,
+            watched: TVDetailWatchedInputs(isWatched: viewModel.isWatched, action: actions.toggleWatched),
+            selectors: selectors,
+            inWatchlist: viewModel.inWatchlist,
+            onToggleWatchlist: actions.toggleWatchlist,
+            versionLabel: TVDetailVersionMenu.pickedLabel(versions: versions, pick: viewModel.preferredVersionFileId),
+            focus: $heroFocus,
+            scope: scope,
+            claimKey: TVDetailFocusClaimKey(pageKey: contentId),
+            lastAction: $lastAction
+        ) {
+            moreMenu
+        }
+    }
+
+    private func originalHero(showcase: CGFloat) -> some View {
+        let advisory = SiloAdvisoryAge.label(for: detail)
+        return TVDetailHeroPanel(
+            layout: .showcase(height: showcase),
+            poster: TVDetailHeroPoster(url: detail.posterUrl, thumbhash: detail.posterThumbhash),
+            // The shell pins the logo over the page.
+            logo: nil,
+            headingRoom: advisory == nil ? 0 : TVDetailCompactHeading.advisoryRoom,
+            creditLine: TVHeroMetadata.creditLine(detail)
+        ) {
+            TVDetailCompactPrimary(
+                headingTokens: [String(localized: "Movie")],
+                genres: TVHeroMetadata.genreTokens(detail),
+                contentRating: TVHeroMetadata.contentRating(detail),
+                advisory: advisory,
+                overview: detail.overview,
+                synopsisEnabled: playHadFocus,
+                focus: $heroFocus
+            )
+        } summary: {
+            TVDetailTechnicalRow(
+                releaseFacts: TVHeroMetadata.releaseFacts(year: detail.year, runtime: shownRuntime) + shownEdition,
+                badges: TVHeroMetadata.sourceBadges(
+                    currentVersion,
+                    summary: viewModel.preferredVersionFileId == nil ? detail.overlaySummary : nil
+                ),
+                tmdbScore: tmdbRating?.value(for: contentId)
+            )
+        } actions: {
+            actionRow
         }
     }
 

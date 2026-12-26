@@ -165,6 +165,24 @@ enum DetailPlaybackFormatting {
         return label
     }
 
+    /// The sound playback starts with, as short as it goes: Atmos, else the
+    /// channels ("5.1", "Stereo").
+    static func audioSoundLabel(version: FileVersion?, selectedAudioTrackIndex: Int?, preferredLanguage: String = PlayerSettings.shared.audioLanguage) -> String? {
+        guard let track = resolvedAudioTrack(version: version, selectedAudioTrackIndex: selectedAudioTrackIndex, preferredLanguage: preferredLanguage)?.track
+        else { return nil }
+        let names = [track.codec, track.channelLayout, track.title, track.embeddedTitle].compactMap { $0 }
+        if names.contains(where: { $0.localizedCaseInsensitiveContains("atmos") }) { return "Atmos" }
+        return shortChannelLabel(track)
+    }
+
+    /// Language and sound of the track playback starts with: "English Atmos".
+    static func audioShortLabel(version: FileVersion?, selectedAudioTrackIndex: Int?, preferredLanguage: String = PlayerSettings.shared.audioLanguage) -> String? {
+        guard let track = resolvedAudioTrack(version: version, selectedAudioTrackIndex: selectedAudioTrackIndex, preferredLanguage: preferredLanguage)
+        else { return nil }
+        let sound = audioSoundLabel(version: version, selectedAudioTrackIndex: selectedAudioTrackIndex, preferredLanguage: preferredLanguage)
+        return [audioOptionTitle(track.track, position: track.ordinal), sound].compactMap { $0 }.joined(separator: " ")
+    }
+
     /// Codec and channels, space separated, as the hero's badges read.
     static func audioTechnicalSummary(version: FileVersion?, selectedAudioTrackIndex: Int?, preferredLanguage: String = PlayerSettings.shared.audioLanguage) -> String? {
         guard let version,

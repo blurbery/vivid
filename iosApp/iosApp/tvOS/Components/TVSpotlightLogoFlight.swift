@@ -4,8 +4,8 @@ import UIKit
 
 /// Carries a Spotlight slide into its detail page, and back again on Back:
 /// the card's backdrop grows from the card to the full screen and squares off
-/// its corners, the logo flies from the card to the page's logo corner, and
-/// the page's text, poster and buttons fade in once the backdrop is in place.
+/// its corners, the logo flies from the card to the page's own logo, and the
+/// page's text and buttons fade in once the backdrop is in place.
 /// The system zoom still runs underneath; these copies are drawn above
 /// everything for the length of the move. Reduce Motion keeps the plain
 /// transition.
@@ -56,6 +56,9 @@ final class TVSpotlightLogoFlight {
     @ObservationIgnored private var openedSlideID: String?
     @ObservationIgnored private var flyingViews: [UIView] = []
     @ObservationIgnored private var generation = 0
+    /// The top of an open Centre Stage page's logo box, which the page keeps
+    /// up to date as it scrolls, so the flight back starts where the logo is.
+    @ObservationIgnored var detailLogoTop = TVDetailCentredLayout.logoTop
 
     /// The Spotlight card whose own logo is hidden.
     private(set) var hiddenSourceID: String?
@@ -66,6 +69,8 @@ final class TVSpotlightLogoFlight {
     private(set) var hidesHomeBackdrop = false
     /// Hides the detail page's logo while the copy is in the air.
     private(set) var hidesDetailLogo = false
+    /// Hides a Centre Stage page's text from the start of the flight back.
+    private(set) var hidesDetailText = false
 
     private init() {}
 
@@ -216,8 +221,9 @@ final class TVSpotlightLogoFlight {
         // the two logos never show together.
         hiddenSourceID = sourceID
         hidesDetailLogo = true
+        hidesDetailText = true
         hidesHomeBackdrop = false
-        if let logo = logos[sourceID] { stage(logo, at: Self.detailLogoFrame(for: logo.image.size), closeShadow: 0) }
+        if let logo = logos[sourceID] { stage(logo, at: Self.detailLogoFrame(for: logo.image, top: detailLogoTop), closeShadow: 0) }
         generation += 1
         let flight = generation
         DispatchQueue.main.async { [weak self] in
@@ -233,9 +239,11 @@ final class TVSpotlightLogoFlight {
         clearViews()
         hiddenSourceID = sourceID
         hidesDetailLogo = true
+        hidesDetailText = !toDetail
 
         let screen = window.bounds
-        let detailLogo = Self.detailLogoFrame(for: logo.image.size)
+        let detailLogo = Self.detailLogoFrame(
+            for: logo.image, top: toDetail ? TVDetailCentredLayout.logoTop : detailLogoTop)
         let backdrop = backdrops[sourceID]
             .flatMap { $0.slideID == logo.slideID ? $0 : nil }
             .flatMap(Self.backdropFlight(screen: screen))
@@ -318,6 +326,7 @@ final class TVSpotlightLogoFlight {
     private func land() {
         clearViews()
         hidesDetailLogo = false
+        hidesDetailText = false
         if openedSourceID == nil { hiddenSourceID = nil }
     }
 
@@ -344,9 +353,15 @@ final class TVSpotlightLogoFlight {
             .first(where: \.isKeyWindow)
     }
 
-    /// Where the detail page draws this logo: fitted into its logo box from
-    /// the top-left corner, as `TVDetailHeroLogo` lays it out.
-    private static func detailLogoFrame(for size: CGSize) -> CGRect {
+    /// Where the detail page draws this logo. Centre Stage has it in the
+    /// middle, with its box's top at `top`, as `TVDetailCentredLogo` lays it
+    /// out; the original page fits it into its logo box from the top-left
+    /// corner, as `TVDetailHeroLogo` does, and never moves it.
+    private static func detailLogoFrame(for image: UIImage, top: CGFloat) -> CGRect {
+        if TVDetailPageStyle.current == .centreStage {
+            return TVDetailCentredLayout.logoFrame(for: image, top: top, screenWidth: keyWindow?.bounds.width ?? 1920)
+        }
+        let size = image.size
         let box = CGSize(width: TVDetailHeroLayout.logoWidth, height: TVDetailHeroLayout.logoHeight)
         let origin = CGPoint(x: TVDetailHeroLayout.horizontalInset, y: TVDetailHeroLayout.logoTopInset)
         guard size.width > 0, size.height > 0 else { return CGRect(origin: origin, size: box) }

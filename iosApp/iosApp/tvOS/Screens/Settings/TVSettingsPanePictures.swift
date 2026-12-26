@@ -5,6 +5,8 @@ import SwiftUI
 enum TVSettingsPanePictureKind: Equatable {
     /// The small television showing this profile's Home.
     case home
+    /// The same television showing a detail page in the layout chosen.
+    case detailPage(TVDetailPageStyle)
     /// The film frame with a readout for a Playback control.
     case film(SettingsFilmContent)
     /// Three of this profile's posters with the caption style on show.
@@ -21,6 +23,7 @@ enum TVSettingsPanePictureKind: Equatable {
     func identity(symbol: String?) -> String {
         switch self {
         case .home: "home"
+        case .detailPage: "detailPage"
         case .posters: "posters"
         case .account: "account"
         case .mark: "mark"
@@ -32,7 +35,7 @@ enum TVSettingsPanePictureKind: Equatable {
     /// How this picture colours the room, if it does.
     var roomPicture: TVSettingsRoomModel.Picture? {
         switch self {
-        case .home: .television
+        case .home, .detailPage: .television
         case .film(let content): content.usesStill ? .film : .scene
         case .posters: .posters
         case .symbol, .account, .mark: nil
@@ -46,6 +49,8 @@ enum TVSettingsPanePictureKind: Equatable {
         switch key {
         case TVSettingsProfileSection.accountPaneKey:
             return .account
+        case let key where key.hasPrefix("Detail Pages"):
+            return .detailPage(.current)
         case "Captions", "Use Profile Default":
             return .posters
         case "Language" where page == "general", "Direct Connections", "Home Cache":
@@ -125,6 +130,8 @@ struct TVSettingsPanePicture: View {
             TVSettingsPanePosters(model: model)
         case .home:
             window { TVSettingsTelevision(model: model) }
+        case .detailPage(let style):
+            window { TVSettingsDetailPagePicture(model: model, style: style) }
         case .film(let content):
             window { film(content) }
         }

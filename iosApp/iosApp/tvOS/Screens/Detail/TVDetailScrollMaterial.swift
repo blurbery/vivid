@@ -81,6 +81,9 @@ struct TVDetailFoldScrolling: ViewModifier {
     let logoThreshold: CGFloat
     /// The hero's logo, drawn fixed over the page instead of inside it.
     var pinnedLogo: TVDetailHeroLogo? = nil
+    /// The movie and series pages' centred logo and background, in place of
+    /// the corner logo and the rising material.
+    var centred: TVDetailCentredArtwork? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var scroll = TVDetailScrollState()
@@ -91,7 +94,7 @@ struct TVDetailFoldScrolling: ViewModifier {
             .scrollPosition($position)
             .scrollTargetBehavior(TVDetailFoldSnapping(
                 showcaseHeight: showcaseHeight,
-                pinnedReach: pinnedLogo == nil ? 0 : 300
+                pinnedReach: pinnedLogo == nil && centred == nil ? 0 : 300
             ))
             .onChange(of: scroll.foldRequests) { _, _ in
                 withAnimation(reduceMotion ? nil : .smooth(duration: 0.45)) {
@@ -120,11 +123,20 @@ struct TVDetailFoldScrolling: ViewModifier {
             }
             .environment(scroll)
             .background {
-                TVDetailScrollMaterialLayer(viewportSize: viewportSize, showcaseHeight: showcaseHeight, scroll: scroll)
+                if let centred {
+                    TVDetailCentredBackground(
+                        backdropUrl: centred.backdropUrl, backdropThumbhash: centred.backdropThumbhash,
+                        viewportSize: viewportSize, showcaseHeight: showcaseHeight, scroll: scroll
+                    )
+                } else {
+                    TVDetailScrollMaterialLayer(viewportSize: viewportSize, showcaseHeight: showcaseHeight, scroll: scroll)
+                }
             }
             .overlay(alignment: .topLeading) {
                 if let pinnedLogo {
                     TVDetailPinnedLogo(logo: pinnedLogo, scroll: scroll)
+                } else if let centred {
+                    TVDetailCentredLogo(logoUrl: centred.logoUrl, title: centred.title, showcaseHeight: showcaseHeight, scroll: scroll)
                 }
             }
     }

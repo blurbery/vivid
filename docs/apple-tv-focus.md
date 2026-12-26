@@ -389,6 +389,9 @@ Its menu is a native picker, which tvOS opens on its first row, as it does the r
 If the button goes while it was the wide control, as when the next episode has one edition, Play is wide again and the focus engine chooses the neighbour that takes focus.
 In the Apple TV simulator on tvOS 27.2, on a film with four editions, Right from Play reached Edition and Left returned to Play, Up reached the synopsis, Down reached the first trailer, and choosing an edition returned focus to Edition.
 Down from the synopsis landed on the third control in the row whichever control focus had left, with and without an Edition button.
+The [Centre Stage](apple-tv-browsing.md#centre-stage) layout has its own row, and its buttons don't change size.
+The page opens on Play, and focus coming back to the row from the synopsis or the shelves goes to the button last used, because the system's own pick is only the nearest one.
+Audio & Subtitles opens a full-screen cover whose two columns are separate focus sections; choosing a row or pressing Back closes it and returns focus to the button.
 Series and season pages with more than one edition, and the button going away, weren't tried.
 
 The Apple TV “Who's watching?” picker is one composite focus target, the arc of profiles (`TVProfileOrbit`), which starts with the first profile in display order in the centre.

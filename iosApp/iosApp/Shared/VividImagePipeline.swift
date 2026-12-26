@@ -2158,6 +2158,9 @@ struct VividImageState {
     let error: Error?
     /// The pixel size of the bitmap behind `image`.
     var pixelSize: CGSize? = nil
+    /// The bitmap behind `image`, for a view that measures it. The memory
+    /// cache may have dropped it while it's still on screen.
+    var bitmap: UIImage? = nil
 }
 
 /// Shows artwork from the pipeline. A bitmap already in memory shows at once;
@@ -2206,7 +2209,8 @@ struct VividLazyImage<Content: View>: View {
         content(VividImageState(
             image: shown.map(Image.init(uiImage:)),
             error: failure,
-            pixelSize: shown.map { CGSize(width: $0.size.width * $0.scale, height: $0.size.height * $0.scale) }
+            pixelSize: shown.map { CGSize(width: $0.size.width * $0.scale, height: $0.size.height * $0.scale) },
+            bitmap: shown
         ))
             .task(id: key) {
                 diagnostics.count(request == nil ? "lazy.nilTask" : "lazy.taskStarted")

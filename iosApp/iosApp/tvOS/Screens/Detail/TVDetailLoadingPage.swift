@@ -7,6 +7,8 @@ import SwiftUI
 struct TVDetailLoadingPage: View {
     let seed: TVItemDetailRouteSeed?
 
+    @AppStorage(TVDetailPageStyle.storageKey) private var pageStyle = TVDetailPageStyle.defaultValue
+
     private var seedTitle: String? {
         let title = seed?.title.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return title.isEmpty ? nil : title
@@ -21,7 +23,9 @@ struct TVDetailLoadingPage: View {
 
     var body: some View {
         Group {
-            if usesNativeShape {
+            if usesNativeShape, pageStyle == .centreStage {
+                centred
+            } else if usesNativeShape {
                 native
             } else {
                 standard
@@ -58,6 +62,65 @@ struct TVDetailLoadingPage: View {
         } shelves: {
             EmptyView()
         }
+    }
+
+    // MARK: Centred shape
+
+    private var centred: some View {
+        TVDetailNativeShell(
+            backdropUrl: seed?.backdropUrl,
+            backdropThumbhash: seed?.backdropThumbhash,
+            logoUrl: seed?.logoUrl,
+            title: seedTitle ?? "",
+            isCentred: true
+        ) { showcaseHeight in
+            centredSkeleton
+                .frame(height: showcaseHeight, alignment: .top)
+        } shelves: {
+            EmptyView()
+        }
+    }
+
+    /// The opening screen's rows in the loaded page's places.
+    private var centredSkeleton: some View {
+        typealias Layout = TVDetailCentredLayout
+        let overview = seed?.overview?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return VStack(spacing: 0) {
+            TVDetailCentredFacts(facts: centredFacts, contentRating: TVHeroMetadata.contentRating(seed?.contentRating))
+                .frame(height: Layout.factsHeight)
+                .padding(.top, Layout.factsTop)
+
+            Group {
+                if overview.isEmpty {
+                    VStack(spacing: 14) {
+                        placeholder(width: 980, height: 24, radius: 6)
+                        placeholder(width: 900, height: 24, radius: 6)
+                    }
+                    .padding(.top, 8)
+                } else {
+                    TVDetailCentredSynopsisText(overview: overview)
+                }
+            }
+            .padding(8)
+            .frame(width: Layout.synopsisSize.width, height: Layout.synopsisSize.height, alignment: .top)
+            .padding(.top, Layout.synopsisTop - Layout.factsTop - Layout.factsHeight)
+
+            HStack(spacing: 24) {
+                ForEach(0..<5, id: \.self) { index in
+                    let isPlay = index == 2
+                    placeholder(width: isPlay ? 310 : 78, height: isPlay ? Layout.actionsHeight : 78, radius: Layout.actionsHeight / 2)
+                }
+            }
+            .frame(height: Layout.actionsHeight)
+            .padding(.top, Layout.actionsTop - Layout.synopsisTop - Layout.synopsisSize.height)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var centredFacts: [String] {
+        let isMovie = seed?.mediaType.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "movie"
+        return (seed?.genre.map { [$0] } ?? [])
+            + TVHeroMetadata.releaseFacts(year: seed?.year, runtime: isMovie ? seed?.runtime : nil)
     }
 
     // MARK: Standard shape

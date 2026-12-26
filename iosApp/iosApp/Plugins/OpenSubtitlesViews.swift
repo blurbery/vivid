@@ -434,18 +434,23 @@ struct OpenSubtitlesMenu: View {
     @State private var generation = UUID()
     @State private var downloadTask: Task<Void, Never>?
     @State private var loadedKey: String?
+    /// False holds the search back, for a page that shows this menu's row
+    /// before anyone asks for it. Searching sends the title away.
+    private let canSearch: Bool
 
     init(viewModel: PlayerViewModel) {
         currentContext = { viewModel.openSubtitleContext }
         pickCount = { viewModel.subtitlePickCount }
+        canSearch = true
         useSubtitle = { try viewModel.useOpenSubtitle($0, data: $1, expected: $2, pickCount: $3) }
         _language = State(initialValue: Self.initialLanguage)
     }
 
-    init(context: @escaping () -> OpenSubtitlePlaybackContext?,
+    init(canSearch: Bool = true, context: @escaping () -> OpenSubtitlePlaybackContext?,
          onUse: @escaping (OpenSubtitleResult, Data, OpenSubtitlePlaybackContext) throws -> Void) {
         currentContext = context
         pickCount = { 0 }
+        self.canSearch = canSearch
         useSubtitle = { result, data, expected, _ in try onUse(result, data, expected) }
         _language = State(initialValue: Self.initialLanguage)
     }
@@ -466,7 +471,7 @@ struct OpenSubtitlesMenu: View {
     }
 
     private var searchKey: String {
-        "\(currentContext()?.contentID ?? ""):\(currentContext()?.fileID ?? -1):\(currentContext()?.generation ?? 0):\(language):\(store.revision):\(retry)"
+        "\(currentContext()?.contentID ?? ""):\(currentContext()?.fileID ?? -1):\(currentContext()?.generation ?? 0):\(language):\(store.revision):\(retry):\(canSearch)"
     }
 
     var body: some View {
@@ -505,7 +510,7 @@ struct OpenSubtitlesMenu: View {
             downloadTask?.cancel()
             let token = UUID(); generation = token
             results = []; message = nil; loadedKey = nil
-            guard store.isConnected, let context = currentContext() else { busy = false; return }
+            guard canSearch, store.isConnected, let context = currentContext() else { busy = false; return }
             busy = true
             let key = searchKey
             defer { if generation == token { busy = false } }

@@ -7,6 +7,9 @@ enum TVDetailHeroFocus: Hashable {
     case edition
     case audio
     case subtitles
+    /// Audio and subtitles in one, Shuffle and Watched: the centred opening
+    /// screen's.
+    case tracks, shuffle, watched
     case watchlist
     case more
     case another, notInterested, filter
@@ -116,16 +119,7 @@ struct TVDetailActionStrip<Actions: View>: View {
     var hasEdition = false
     @ViewBuilder let actions: (TVDetailHeroFocus) -> Actions
 
-    @Environment(\.resetFocus) private var resetFocus
-    @State private var claim = FocusClaim()
     @State private var playSize: CGSize = .zero
-
-    private struct FocusClaim {
-        var pageKey: String?
-        var firstSeasonKey: String?
-        var isMade = false
-        var isAbandoned = false
-    }
 
     /// The control last focused in the row stays wide while focus is away
     /// (in an open menu, the synopsis or the shelves), so opening a menu or
@@ -143,11 +137,7 @@ struct TVDetailActionStrip<Actions: View>: View {
             TVDetailPlayButton(action: play, focus: focus, scope: scope)
                 .onGeometryChange(for: CGSize.self) { proxy in
                     proxy.size
-                } action: { size in
-                    let wasEmpty = playSize == .zero
-                    playSize = size
-                    if wasEmpty, size != .zero { attemptClaim() }
-                }
+                } action: { playSize = $0 }
 
             actions(shownExpanded)
         }
@@ -157,36 +147,66 @@ struct TVDetailActionStrip<Actions: View>: View {
         .onChange(of: focus.wrappedValue, initial: true) { _, focused in
             if let focused, focused.isActionRow { expanded = focused }
         }
-        // Up at the top of the page must never act as Back.
-        .onMoveCommand { _ in }
-        .onChange(of: claimKey.pageKey, initial: true) { _, key in
-            // The same page coming back (from playback or a pushed page)
-            // keeps its claim, so Play never takes focus a second time.
-            guard key != claim.pageKey else { return }
-            if claim.pageKey != nil { expanded = .play }
-            claim = FocusClaim(pageKey: key, firstSeasonKey: claimKey.seasonKey)
-            attemptClaim()
-        }
-        .onChange(of: claimKey.seasonKey) { _, key in
-            guard claimKey.requiresSeasonKey, !claim.isMade, let key else { return }
-            if claim.firstSeasonKey == nil {
-                // The season arrived after the page opened, so it is the
-                // first one the row has seen.
-                claim.firstSeasonKey = key
-                attemptClaim()
-            } else if key != claim.firstSeasonKey {
-                claim.isAbandoned = true
-            }
-        }
-        .onChange(of: play.title) { _, title in
-            if title != nil { attemptClaim() }
-        }
+        .modifier(TVDetailPlayClaim(playTitle: play.title, playIsLaidOut: playSize != .zero, focus: focus,
+                                    scope: scope, claimKey: claimKey) { expanded = .play })
+    }
+}
+
+/// Moves focus to Play once per page, so the page opens on it even when the
+/// system would pick another control. Goes on the row that holds Play.
+struct TVDetailPlayClaim: ViewModifier {
+    /// Nil while the Play target resolves; there's nothing to claim yet.
+    let playTitle: String?
+    let playIsLaidOut: Bool
+    var focus: FocusState<TVDetailHeroFocus?>.Binding
+    let scope: Namespace.ID
+    let claimKey: TVDetailFocusClaimKey
+    /// Another title took the page over in place.
+    var onNewPage: () -> Void = {}
+
+    @Environment(\.resetFocus) private var resetFocus
+    @State private var claim = FocusClaim()
+
+    private struct FocusClaim {
+        var pageKey: String?
+        var firstSeasonKey: String?
+        var isMade = false
+        var isAbandoned = false
     }
 
-    /// Moves focus to Play once per page, so the page opens on it even when
-    /// the system would pick another control.
+    func body(content: Content) -> some View {
+        content
+            // Up at the top of the page must never act as Back.
+            .onMoveCommand { _ in }
+            .onChange(of: playIsLaidOut) { _, isLaidOut in
+                if isLaidOut { attemptClaim() }
+            }
+            .onChange(of: claimKey.pageKey, initial: true) { _, key in
+                // The same page coming back (from playback or a pushed page)
+                // keeps its claim, so Play never takes focus a second time.
+                guard key != claim.pageKey else { return }
+                if claim.pageKey != nil { onNewPage() }
+                claim = FocusClaim(pageKey: key, firstSeasonKey: claimKey.seasonKey)
+                attemptClaim()
+            }
+            .onChange(of: claimKey.seasonKey) { _, key in
+                guard claimKey.requiresSeasonKey, !claim.isMade, let key else { return }
+                if claim.firstSeasonKey == nil {
+                    // The season arrived after the page opened, so it is the
+                    // first one the row has seen.
+                    claim.firstSeasonKey = key
+                    attemptClaim()
+                } else if key != claim.firstSeasonKey {
+                    claim.isAbandoned = true
+                }
+            }
+            .onChange(of: playTitle) { _, title in
+                if title != nil { attemptClaim() }
+            }
+    }
+
     private func attemptClaim() {
-        guard play.title != nil, !claim.isMade, !claim.isAbandoned, !claimKey.isReleased,
+        guard playTitle != nil, !claim.isMade, !claim.isAbandoned, !claimKey.isReleased,
               claim.pageKey == claimKey.pageKey else { return }
         if claimKey.requiresSeasonKey {
             guard let season = claimKey.seasonKey, season == claim.firstSeasonKey else { return }

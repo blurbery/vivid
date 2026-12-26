@@ -20,10 +20,12 @@ enum TVSettingsScope {
 
 extension View {
     /// Publish the label and help text, never the current value. The two
-    /// Colour menus and the three Theme Mode explanations need distinct keys.
+    /// Colour menus and the Theme Mode and Detail Pages explanations, which
+    /// change with the choice, need distinct keys.
     func tvSettingsControl(_ title: LocalizedStringResource, detail: LocalizedStringResource?) -> some View {
         transformPreference(TVSettingsRowInfoKey.self) { info in
-            let key = title.key == "Colour" || title.key == "Theme Mode" ? title.key + (detail?.key ?? "") : title.key
+            let changesDetail = ["Colour", "Theme Mode", "Detail Pages"].contains(title.key)
+            let key = changesDetail ? title.key + (detail?.key ?? "") : title.key
             info = TVSettingsRowInfo(key: key,
                                      title: Text(title), detail: detail.map { Text($0) })
         }
@@ -134,8 +136,8 @@ extension TVSettingsView {
         }
     }
 
-    /// Settings > General on Apple TV: language, Theme Mode, posters and the
-    /// tab bar.
+    /// Settings > General on Apple TV: language, Theme Mode, the detail page
+    /// layout, posters and the tab bar.
     struct GeneralPane: View {
         let focus: FocusState<Focus?>.Binding
 
@@ -143,6 +145,7 @@ extension TVSettingsView {
         @State private var reopenLanguage: VividAppLanguage = .system
         @State private var showsReopen = false
         @AppStorage(TVThemeMode.storageKey) private var themeMode = TVThemeMode.defaultValue
+        @AppStorage(TVDetailPageStyle.storageKey) private var detailPageStyle = TVDetailPageStyle.defaultValue
         @State private var preferences = UICustomizationPreferences.shared
         @State private var cards = TVHomeCardPreferences.shared
         @State private var showsTabBar = false
@@ -171,6 +174,12 @@ extension TVSettingsView {
                               options: TVThemeMode.allCases.map { MenuOption(id: $0.rawValue, label: $0.title) },
                               selection: themeMode.rawValue) { id in
                         if let choice = TVThemeMode(rawValue: id) { themeMode = choice }
+                    }
+                    ChoiceRow(title: "Detail Pages", detail: detailPageStyle.detail,
+                              value: detailPageStyle.title,
+                              options: TVDetailPageStyle.allCases.map { MenuOption(id: $0.rawValue, label: $0.title) },
+                              selection: detailPageStyle.rawValue) { id in
+                        if let choice = TVDetailPageStyle(rawValue: id) { detailPageStyle = choice }
                     }
                 }
                 TVSettingsFooter(TVSettingsScope.device)

@@ -1,0 +1,146 @@
+#if os(tvOS)
+import SwiftUI
+
+/// The pane's picture for Detail Pages: the Spotlight slide's own page, in
+/// the layout chosen. A 600 by 338 screen, so every size is the page's own
+/// divided by 3.2.
+struct TVSettingsDetailPagePicture: View {
+    let model: SettingsMiniatureModel
+    let style: TVDetailPageStyle
+
+    private static let size = CGSize(width: 600, height: 338)
+
+    var body: some View {
+        Color.black
+            .overlay {
+                if let slide = model.slide {
+                    page(slide)
+                        .id(slide.id)
+                        .transition(.opacity)
+                }
+            }
+            .foregroundStyle(SettingsStagePalette.ink)
+            .animation(.easeInOut(duration: 0.3), value: style)
+    }
+
+    private func page(_ slide: TVHomeSpotlightSlide) -> some View {
+        let item = slide.item
+        return ZStack(alignment: .topLeading) {
+            artwork(item.backdropUrl ?? item.seriesBackdropUrl ?? item.posterUrl,
+                    thumbhash: item.backdropThumbhash ?? item.posterThumbhash, size: Self.size)
+            switch style {
+            case .centreStage: centreStage(slide).transition(.opacity)
+            case .original: original(slide).transition(.opacity)
+            }
+        }
+        .frame(width: Self.size.width, height: Self.size.height)
+    }
+
+    private func centreStage(_ slide: TVHomeSpotlightSlide) -> some View {
+        ZStack(alignment: .top) {
+            LinearGradient(stops: [.init(color: .clear, location: 0.3), .init(color: .black.opacity(0.62), location: 0.7),
+                                   .init(color: .black.opacity(0.92), location: 1)],
+                           startPoint: .top, endPoint: .bottom)
+            logo(slide, height: 43, alignment: .center)
+                .padding(.top, 170)
+            facts(slide.item)
+                .padding(.top, 221)
+            VStack(spacing: 5) {
+                line(330)
+                line(290)
+            }
+            .padding(.top, 239)
+            HStack(spacing: 7.5) {
+                circle
+                circle
+                play
+                circle
+                circle
+            }
+            .padding(.top, 268)
+            line(150)
+                .padding(.top, 307)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    private func original(_ slide: TVHomeSpotlightSlide) -> some View {
+        ZStack(alignment: .topLeading) {
+            RadialGradient(colors: [.black.opacity(0.7), .clear], center: UnitPoint(x: 0.3, y: 0.78), startRadius: 60, endRadius: 330)
+            logo(slide, height: 50, alignment: .topLeading)
+                .padding(.leading, 31)
+                .padding(.top, 31)
+            HStack(alignment: .bottom, spacing: 12) {
+                artwork(slide.item.posterUrl, thumbhash: slide.item.posterThumbhash, size: CGSize(width: 91, height: 136))
+                    .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                VStack(alignment: .leading, spacing: 0) {
+                    facts(slide.item)
+                    VStack(alignment: .leading, spacing: 5) {
+                        line(270)
+                        line(250)
+                        line(130)
+                    }
+                    .padding(.top, 8)
+                    Spacer(minLength: 0)
+                    line(150)
+                    HStack(spacing: 6) {
+                        play
+                        ForEach(0..<4, id: \.self) { _ in circle }
+                    }
+                    .padding(.top, 8)
+                }
+                .frame(height: 136)
+            }
+            .padding(.leading, 31)
+            .padding(.top, 171)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private func logo(_ slide: TVHomeSpotlightSlide, height: CGFloat, alignment: Alignment) -> some View {
+        TVDetailLogoTitle(logoUrl: slide.item.logoUrl, label: slide.item.seriesTitle ?? slide.item.title,
+                          maxWidth: 203, maxHeight: height, alignment: alignment) {
+            Text(verbatim: slide.item.seriesTitle ?? slide.item.title)
+                .font(.system(size: 22, weight: .heavy))
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+        }
+        .frame(width: 203, height: height, alignment: alignment)
+    }
+
+    private func facts(_ item: SectionItem) -> some View {
+        Text(verbatim: [item.genres?.first, item.year.map(String.init)].compactMap { $0 }.joined(separator: " · "))
+            .font(.system(size: 9, weight: .semibold))
+            .lineLimit(1)
+            .frame(height: 11)
+    }
+
+    /// A line of text.
+    private func line(_ width: CGFloat) -> some View {
+        Capsule().fill(.white.opacity(0.45)).frame(width: width, height: 4)
+    }
+
+    private var circle: some View {
+        Circle().fill(.white.opacity(0.22)).frame(width: 24, height: 24)
+    }
+
+    private var play: some View {
+        Capsule()
+            .fill(.white.opacity(0.22))
+            .overlay(Capsule().strokeBorder(.white.opacity(0.9), lineWidth: 1))
+            .overlay { Image(systemName: "play.fill").font(.system(size: 10)) }
+            .frame(width: 97, height: 26)
+    }
+
+    @ViewBuilder
+    private func artwork(_ url: String?, thumbhash: String?, size: CGSize) -> some View {
+        if let url, !url.isEmpty {
+            AsyncImageView(url: url, thumbhash: thumbhash, targetSize: size, contentMode: .fill)
+                .frame(width: size.width, height: size.height)
+                .clipped()
+        } else {
+            Color.white.opacity(0.08).frame(width: size.width, height: size.height)
+        }
+    }
+}
+#endif

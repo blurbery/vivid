@@ -15,6 +15,14 @@ struct EpisodeShuffleQueue {
         return episodes[index + 1]
     }
 
+    /// The episodes Shuffle picks from, each once.
+    static func playable(_ episodes: [EpisodeListItem], now: Date = Date()) -> [EpisodeListItem] {
+        var seen = Set<String>()
+        return episodes.filter { episode in
+            episode.seasonNumber > 0 && isPlayable(episode, now: now) && seen.insert(episode.contentId).inserted
+        }
+    }
+
     /// Every playable episode of the regular seasons, shuffled. Specials
     /// (season 0) are left out, as Next Up leaves them out. Nil when there
     /// is nothing to play.
@@ -25,10 +33,7 @@ struct EpisodeShuffleQueue {
         now: Date = Date(),
         using generator: inout Generator
     ) -> EpisodeShuffleQueue? {
-        var seen = Set<String>()
-        let playable = episodes.filter { episode in
-            episode.seasonNumber > 0 && isPlayable(episode, now: now) && seen.insert(episode.contentId).inserted
-        }
+        let playable = playable(episodes, now: now)
         guard !playable.isEmpty else { return nil }
         return EpisodeShuffleQueue(
             seriesId: seriesId,
