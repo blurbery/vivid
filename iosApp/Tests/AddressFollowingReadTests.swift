@@ -192,9 +192,11 @@ final class AddressFollowingReadTests: XCTestCase {
     func testHomeAndTheLibraryListAreTheReadsThatFollowAMove() throws {
         let file = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .appending(path: "iosApp/Startup/StartupPrefetch.swift")
+        // Without comments and spacing, so only a change to the calls counts.
         let source = try String(contentsOf: file, encoding: .utf8)
+            .replacing(/\/\/[^\n]*/, with: "").replacing(/\s+/, with: "")
         for call in ["homeSections", "libraries"] {
-            let followed = "AddressFollowingRead.value { try await VividAPI.shared.\(call)(expectedAuth: $0) }"
+            let followed = "AddressFollowingRead.value{tryawaitVividAPI.shared.\(call)(expectedAuth:$0)}"
             XCTAssertEqual(source.components(separatedBy: followed).count, 2, call)
             XCTAssertEqual(source.components(separatedBy: "VividAPI.shared.\(call)(").count, 2, call)
         }
