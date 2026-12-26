@@ -241,6 +241,21 @@ class RepositoryTests(unittest.TestCase):
         self.assertEqual(added, {"docs/my guide.md": {2, 4}, "docs/café.md": {2}})
         self.assertEqual(check_docs.show(head, "data/latin.txt"), "na\ufffdve\n")
 
+    def test_show_all_matches_show(self):
+        """The batch read gives what `git show` gives, and leaves out what it can't read as a file."""
+        files = {"docs/my guide.md": "one\ntwo", "docs/café.md": "é\n", "empty.md": "",
+                 "latin.md": "na\xefve\n".encode("latin-1"), "last.md": "end\n"}
+        for name, data in files.items():
+            self.write(name, data)
+        commit = self.commit()
+        # A submodule whose name ends in .md, pointing at a commit that is here.
+        self.git("update-index", "--add", "--cacheinfo", f"160000,{commit},docs/vendor.md")
+        self.git("commit", "-q", "-m", "submodule")
+        head = check_docs.git("rev-parse", "HEAD").stdout.strip()
+        texts = check_docs.show_all(head, ["empty.md", "docs/vendor.md", "missing.md", "new\nline.md", *files])
+        self.assertEqual(texts, {name: check_docs.show(head, name) for name in files})
+        self.assertEqual(check_docs.show_all(head, []), {})
+
     def test_paths_are_literal(self):
         self.write("docs/x.md", "a\n")
         self.write("docs/[x].md", "a\n")

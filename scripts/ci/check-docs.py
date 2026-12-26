@@ -38,6 +38,7 @@ but doesn't fail the change, and the change is also checked for:
 import argparse
 from collections import Counter
 from dataclasses import dataclass, field
+from functools import lru_cache
 import html
 import json
 import os
@@ -199,6 +200,29 @@ def show(revision, path):
     return out.stdout.decode("utf-8", errors="replace")
 
 
+def show_all(revision, paths):
+    """Map each path to its text at a revision, read by one Git process. A
+    path Git's line-based batch input can't name or can't find, or that isn't
+    a file (a submodule), is left out, so read() asks show() for it."""
+    asked = [path for path in paths if "\n" not in path]
+    out = subprocess.run(["git", "cat-file", "--batch"], cwd=ROOT, capture_output=True, check=True,
+                         input="".join(f"{revision}:{path}\n" for path in asked).encode("utf-8", "surrogateescape")).stdout
+    texts = {}
+    at = 0
+    for path in asked:
+        end = out.index(b"\n", at)
+        header = out[at:end]
+        at = end + 1
+        if header.endswith(b" missing"):
+            continue
+        kind, size = header.rsplit(b" ", 2)[1:]
+        if kind == b"blob":
+            texts[path] = out[at:at + int(size)].decode("utf-8", errors="replace")
+        at += int(size) + 1
+    return texts
+
+
+@lru_cache(maxsize=None)
 def glob_regex(pattern):
     out = ""
     i = 0
@@ -305,6 +329,9 @@ def slug(text):
     return slugify(heading_text(text))
 
 
+# Most docs are the same at the base and the head, so what is read out of a
+# text is kept and used for both. Callers must not change these results.
+@lru_cache(maxsize=None)
 def anchors(text):
     found = set()
     slugger = Slugger()
@@ -349,38 +376,48 @@ def link_targets(prose):
     return targets
 
 
+@lru_cache(maxsize=None)
+def doc_links(text):
+    """Every (line number, link target) in a doc's prose."""
+    return [(number, target) for number, line in prose_lines(text) for target in link_targets(strip_code(line))]
+
+
+@lru_cache(maxsize=None)
+def doc_paths(text):
+    """Every (line number, path, line) for inline code that looks like a path."""
+    found = []
+    for number, line in prose_lines(text):
+        for match in INLINE_CODE.finditer(line):
+            token = LINE_SUFFIX.sub("", match[2].strip())
+            if PATH_TOKEN.match(token):
+                found.append((number, token, line))
+    return found
+
+
 def check_links(files, folders, read):
     """Broken relative links and anchors in every tracked Markdown file."""
     problems = []
-    cache = {}
-
-    def anchor_set(name):
-        if name not in cache:
-            cache[name] = anchors(read(name))
-        return cache[name]
-
     for doc in sorted(name for name in files if name.endswith(".md")):
         base = Path(doc).parent
-        for number, line in prose_lines(read(doc)):
-            for target in link_targets(strip_code(line)):
-                if not target or SCHEME.match(target) or target.startswith("//"):
+        for number, target in doc_links(read(doc)):
+            if not target or SCHEME.match(target) or target.startswith("//"):
+                continue
+            path, _, fragment = target.partition("#")
+            path = unquote(path.split("?")[0])
+            if path:
+                joined = path.lstrip("/") if path.startswith("/") else (base / path).as_posix()
+                resolved = os.path.normpath(joined).rstrip("/")
+                if resolved == ".." or resolved.startswith("../"):
+                    problems.append((doc, number, f"The link {target} points outside the repository."))
                     continue
-                path, _, fragment = target.partition("#")
-                path = unquote(path.split("?")[0])
-                if path:
-                    joined = path.lstrip("/") if path.startswith("/") else (base / path).as_posix()
-                    resolved = os.path.normpath(joined).rstrip("/")
-                    if resolved == ".." or resolved.startswith("../"):
-                        problems.append((doc, number, f"The link {target} points outside the repository."))
-                        continue
-                    if resolved not in files and resolved not in folders and resolved != ".":
-                        problems.append((doc, number, f"The link {target} points at {resolved}, which is not in the repository."))
-                        continue
-                else:
-                    resolved = doc
-                if fragment and resolved.endswith(".md") and resolved in files:
-                    if unquote(fragment).lower() not in anchor_set(resolved):
-                        problems.append((doc, number, f"The link {target} names #{fragment}, but {resolved} has no heading or id for it."))
+                if resolved not in files and resolved not in folders and resolved != ".":
+                    problems.append((doc, number, f"The link {target} points at {resolved}, which is not in the repository."))
+                    continue
+            else:
+                resolved = doc
+            if fragment and resolved.endswith(".md") and resolved in files:
+                if unquote(fragment).lower() not in anchors(read(resolved)):
+                    problems.append((doc, number, f"The link {target} names #{fragment}, but {resolved} has no heading or id for it."))
     return problems
 
 
@@ -388,14 +425,12 @@ def missing_mentions(files, folders, tops, read):
     """Repository paths in inline code that don't exist: (doc, line, path, text)."""
     found = []
     for doc in sorted(name for name in files if name.endswith(".md")):
-        for number, line in prose_lines(read(doc)):
-            for match in INLINE_CODE.finditer(line):
-                token = LINE_SUFFIX.sub("", match[2].strip())
-                if not PATH_TOKEN.match(token) or token.split("/")[0] not in tops:
-                    continue
-                path = token.rstrip("/")
-                if path not in files and path not in folders:
-                    found.append((doc, number, path, line))
+        for number, token, line in doc_paths(read(doc)):
+            if token.split("/")[0] not in tops:
+                continue
+            path = token.rstrip("/")
+            if path not in files and path not in folders:
+                found.append((doc, number, path, line))
     if not found:
         return []
     # Ask with and without a trailing slash, so folder-only patterns such as
@@ -532,8 +567,8 @@ def main():
     parser.add_argument("--labels", default=os.environ.get("PR_LABELS", "[]"), help="JSON list of PR label names")
     args = parser.parse_args()
 
-    def reader(revision):
-        cache = {}
+    def reader(revision, files):
+        cache = show_all(revision, [name for name in files if name.endswith(".md")])
 
         def read(name):
             if name not in cache:
@@ -541,8 +576,8 @@ def main():
             return cache[name]
         return read
 
-    read = reader(args.head)
     files, folders = tree(args.head)
+    read = reader(args.head, files)
     problems = check_doc_map_targets(files)
     links = check_links(files, folders, read)
     notes = []
@@ -551,11 +586,12 @@ def main():
         # then aren't counted as this change's.
         base = git("merge-base", args.base, args.head).stdout.strip()
         base_files, base_folders = tree(base)
+        read_base = reader(base, base_files)
         # A broken link that's already on the base came from another change;
         # it's reported, but doesn't fail this one.
         # Counted, so adding another copy of a link that was already broken
         # still fails.
-        before = Counter((doc, message) for doc, _, message in check_links(base_files, base_folders, reader(base)))
+        before = Counter((doc, message) for doc, _, message in check_links(base_files, base_folders, read_base))
         inherited = []
         for problem in links:
             key = (problem[0], problem[2])
@@ -573,7 +609,7 @@ def main():
         docs = [path for path, status in changed.items()
                 if status != "D" and (path.endswith(".md") or matches(path, EM_DASH_FILES))]
         added = added_lines(base, args.head, docs)
-        already_missing = {mention[2] for mention in missing_mentions(base_files, base_folders, tops, reader(base))}
+        already_missing = {mention[2] for mention in missing_mentions(base_files, base_folders, tops, read_base)}
         problems += check_paths(mentions, base_files | base_folders, already_missing, added)
         problems += check_em_dashes(added, files, read)
         labels = set(json.loads(args.labels or "[]"))
