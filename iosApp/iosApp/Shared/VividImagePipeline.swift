@@ -1548,6 +1548,11 @@ final class VividImagePipeline: @unchecked Sendable {
     /// of what happens in that window. Set before any artwork loads.
     var debugBeforeSignedStore: (@Sendable () async -> Void)?
 
+    /// Stands in for `VividImageRetry.recoveryDelays`, so a test of artwork on
+    /// screen needn't sit through them. Only for loads that start afterwards,
+    /// and only on this pipeline: a test sets it on one of its own.
+    @MainActor var debugRecoveryDelays: [Duration]?
+
     func debugSuspendDecoding(_ suspended: Bool) { decoding.isSuspended = suspended }
     var debugPendingDecodeCount: Int { decoding.operationCount }
     #endif
@@ -2101,6 +2106,15 @@ final class VividImagePrefetcher: @unchecked Sendable {
 // MARK: - Recovery for on-screen artwork
 
 extension VividImagePipeline {
+    /// The waits `recoveredImage` uses.
+    @MainActor
+    var recoveryDelays: [Duration] {
+        #if DEBUG
+        if let debugRecoveryDelays { return debugRecoveryDelays }
+        #endif
+        return VividImageRetry.recoveryDelays
+    }
+
     /// `image(for:)` with retries, for artwork on screen. `onFirstFailure`
     /// runs once, as soon as a first try fails, so a view with something else
     /// to show can settle on that before a later try brings the image.
@@ -2118,7 +2132,7 @@ extension VividImagePipeline {
     ) async throws -> UIImage {
         let scope = makeRequest().cacheScope
         var hasFailed = false
-        return try await VividImageRetry.recover {
+        return try await VividImageRetry.recover(delays: recoveryDelays) {
             while true {
                 do {
                     let request = makeRequest()

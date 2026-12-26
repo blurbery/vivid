@@ -193,7 +193,7 @@ reviews:
     - path: "iosApp/Tests/**"
       instructions: >-
         iOS tests come from the whole folder, but the tvOS test target
-        (VividTVTests in iosApp/project.yml) lists its files one by one.
+        (VividTVTests in iosApp/project-tv-tests.yml) lists its files one by one.
         Flag a new test file for shared code that is missing from that list.
         Check that each test really exercises the behaviour it names rather
         than passing trivially, that its assertions would fail if the code

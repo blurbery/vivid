@@ -47,6 +47,15 @@ For simulator testing, choose an installed simulator and keep Xcode’s default 
 An unsigned build can crash at launch when Vivid creates its CloudKit container because the simulated entitlements are missing.
 If that happens, rebuild without `CODE_SIGNING_ALLOWED=NO` and install over the existing app to keep the saved login.
 
+Run focused tests on a simulator with `scripts/dev/simulator-test.py`, from the root of any checkout:
+
+```sh
+scripts/dev/simulator-test.py --platform ios --only-testing VividTests/SleepTimerTests
+```
+
+It takes turns with test runs from other checkouts on the same Mac, runs at most two at once, and fails a run that ended early or ran no tests.
+Leave the full suites to CI; `--help` lists the options and exit codes.
+
 For a compile check only, generate and build the TV target without signing from `iosApp/`:
 
 ```sh
@@ -87,8 +96,8 @@ The `revert-<number>-...` branches GitHub's Revert button creates are accepted t
 The [PR checks](docs/release/versioning.md#validation) workflow checks the title, the branch name and that every section of the PR template is filled in; editing the PR runs it again.
 Branches in forks aren't checked, and bot PRs such as Dependabot's skip the branch and description checks but not the title check.
 Merge with the title as it stands: a subject changed in the merge dialog skips the check.
-The `Translations` job in PR checks fails a pull request that leaves a string the app uses without a translation in one of Vivid's languages, so translate new interface text in the same pull request and run `python3 scripts/ci/check-translations.py` first; [the localisation guide](docs/localisation.md#the-translation-check) has the rules.
-Pin every workflow action and reusable workflow from another repository to a full commit SHA with its version in a trailing comment (`uses: actions/checkout@<sha> # v4`); the `Action pins` job in PR checks fails a workflow that doesn't. Local `./` actions and `docker://` images are exempt.
+The translation check in PR checks fails a pull request that leaves a string the app uses without a translation in one of Vivid's languages, so translate new interface text in the same pull request and run `python3 scripts/ci/check-translations.py` first; [the localisation guide](docs/localisation.md#the-translation-check) has the rules.
+Pin every workflow action and reusable workflow from another repository to a full commit SHA with its version in a trailing comment (`uses: actions/checkout@<sha> # v4`); the action pin check in PR checks fails a workflow that doesn't. Local `./` actions and `docker://` images are exempt.
 Branch protection on `main` requires `PR checks result`, `PR title, branch and description`, `Docs`, `No previous player code, engine pin`, `Player regression result` and `Lucid Engine result` to pass and every conversation to be resolved; the branch doesn't have to be up to date with `main` (see [Validation](docs/release/versioning.md#validation)).
 For [PR rounds](docs/release/versioning.md#pr-rounds), blurbery reserves `ci/round/` branches in this repository for individual reviews.
 Only the combined PR gets the required player result and can land the round.

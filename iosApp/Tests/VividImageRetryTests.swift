@@ -3,6 +3,9 @@ import SwiftUI
 @testable import Vivid
 
 final class VividImageRetryTests: XCTestCase {
+    /// As many retries as the app makes, without the 22 seconds of waiting.
+    private static let noDelays = VividImageRetry.recoveryDelays.map { _ in Duration.zero }
+
     @MainActor
     func testVisibleFailedImageRetriesWhenAppReturnsToForeground() async throws {
         let imageURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
@@ -203,7 +206,7 @@ final class VividImageRetryTests: XCTestCase {
 
     func testVisibleArtworkRecoversFromServerFailure() async throws {
         var attempts = 0
-        let image = try await VividImageRetry.recover {
+        let image = try await VividImageRetry.recover(delays: Self.noDelays) {
             attempts += 1
             if attempts == 1 { throw VividImageHTTPError(statusCode: 503) }
             return "poster"
@@ -212,10 +215,17 @@ final class VividImageRetryTests: XCTestCase {
         XCTAssertEqual(attempts, 2)
     }
 
+    /// The waits the app's artwork really uses, which these tests leave out.
+    @MainActor
+    func testVisibleArtworkWaitsLongerBeforeEachRetry() {
+        XCTAssertEqual(VividImagePipeline(diskCapacity: 0).recoveryDelays, [.seconds(2), .seconds(5), .seconds(15)])
+        XCTAssertEqual(VividImagePipeline(diskCapacity: 0).recoveryDelays, VividImageRetry.recoveryDelays)
+    }
+
     func testVisibleArtworkRecoveryBudgetIsBounded() async {
         var attempts = 0
         do {
-            _ = try await VividImageRetry.recover { () -> Int in
+            _ = try await VividImageRetry.recover(delays: Self.noDelays) { () -> Int in
                 attempts += 1
                 throw VividImageHTTPError(statusCode: 503)
             }
@@ -228,7 +238,7 @@ final class VividImageRetryTests: XCTestCase {
         let task = Task {
             var attempts = 0
             do {
-                _ = try await VividImageRetry.recover { () -> Int in
+                _ = try await VividImageRetry.recover(delays: VividImageRetry.recoveryDelays) { () -> Int in
                     attempts += 1
                     started.fulfill()
                     throw VividImageHTTPError(statusCode: 503)
@@ -245,7 +255,7 @@ final class VividImageRetryTests: XCTestCase {
     func testComposedDemandTransportBudgetRemainsBounded() async {
         var attempts = 0
         do {
-            _ = try await VividImageRetry.recover {
+            _ = try await VividImageRetry.recover(delays: Self.noDelays) {
                 try await VividImageRetry.load { () -> Int in
                     attempts += 1
                     throw URLError(.networkConnectionLost)

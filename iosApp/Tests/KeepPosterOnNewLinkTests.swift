@@ -81,11 +81,11 @@ final class KeepPosterOnNewLinkTests: XCTestCase {
     }
 
     /// An outage during a refresh leaves the picture up, and the new link is
-    /// still asked for again when the connection returns. Uses up the real
-    /// retries once.
+    /// still asked for again when the connection returns. Uses up all the
+    /// app's retries once, without the waits between them.
     @MainActor
     func testANewLinkThatFailsKeepsThePictureAndStillRecovers() async throws {
-        _ = useStubPipeline()
+        useStubPipeline().debugRecoveryDelays = VividImageRetry.recoveryDelays.map { _ in .zero }
         RenewedLinkStub.answer { url, attempt in
             guard url.query?.contains("sig=new") == true else { return (200, 8) }
             return attempt > 4 ? (200, 16) : (503, 0)
@@ -96,7 +96,7 @@ final class KeepPosterOnNewLinkTests: XCTestCase {
         try await waitUntil("The first picture shows") { poster.frames.last == "8" }
 
         poster.change(to: Self.renewed)
-        try await waitUntil("The retries were used up", timeout: 40) { poster.frames.last == "8 failed" }
+        try await waitUntil("The retries were used up") { poster.frames.last == "8 failed" }
         XCTAssertEqual(RenewedLinkStub.count(Self.renewed.url), 4)
 
         NotificationCenter.default.post(name: .vividConnectionReturned, object: nil)

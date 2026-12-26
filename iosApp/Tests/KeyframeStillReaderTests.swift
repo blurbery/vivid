@@ -1080,12 +1080,13 @@ final class KeyframeStillReaderTests: XCTestCase {
         let file = Self.pattern(count: 300_000)
         let elsewhere = URL(string: "https://other.example.invalid/film.mkv")!
         RangeStub.configure { request in
-            request.url == elsewhere ? RangeStub.rangeReply(for: request, from: file, total: file.count) : .redirect(elsewhere)
+            request.url == elsewhere ? RangeStub.rangeReply(for: request, from: file, total: file.count) : .redirect(elsewhere, refused: true)
         }
         let signedIn = HTTPStillByteSource(url: Self.address, session: Self.stubSession()) { ["X-Emby-Token": "secret"] }
         XCTAssertThrowsError(try Self.read(signedIn, count: 100, offset: 0)) {
             XCTAssertEqual($0 as? StillByteSourceError, .failed)
         }
+        XCTAssertEqual(signedIn.lastProblem, "status=302", "the redirect itself is the answer, not a timeout")
         XCTAssertEqual(RangeStub.requests().map(\.url), [Self.address], "the credentials went nowhere else")
         XCTAssertFalse(signedIn.isPermanentlyUnusable, "a redirect that isn't followed fails that read only")
 
@@ -1099,10 +1100,11 @@ final class KeyframeStillReaderTests: XCTestCase {
         // HTTPS down to plain HTTP on a public host is refused either way.
         let plain = URL(string: "http://other.example.invalid/film.mkv")!
         RangeStub.configure { request in
-            request.url == plain ? RangeStub.rangeReply(for: request, from: file, total: file.count) : .redirect(plain)
+            request.url == plain ? RangeStub.rangeReply(for: request, from: file, total: file.count) : .redirect(plain, refused: true)
         }
         let downgraded = HTTPStillByteSource(url: Self.address, session: Self.stubSession())
         XCTAssertThrowsError(try Self.read(downgraded, count: 100, offset: 0))
+        XCTAssertEqual(downgraded.lastProblem, "status=302")
         XCTAssertEqual(RangeStub.requests().map(\.url), [Self.address])
     }
 
@@ -1563,7 +1565,10 @@ private final class MemorySource: StillByteSource, @unchecked Sendable {
 private final class RangeStub: URLProtocol {
     enum Reply {
         case reply(status: Int, headers: [String: String], body: Data)
-        case redirect(URL)
+        /// `refused` when the reader must not follow it: the 302 is then the
+        /// whole answer, as from a real server. Ending a redirect that is
+        /// followed would race the load that takes over.
+        case redirect(URL, refused: Bool = false)
         /// The connection fails before any reply.
         case failure(URLError)
     }
@@ -1574,6 +1579,7 @@ private final class RangeStub: URLProtocol {
     }
 
     private static let state = Mutex(State())
+    private let stopped = DispatchSemaphore(value: 0)
 
     static func configure(_ body: @escaping @Sendable (URLRequest) -> Reply) {
         state.withLock {
@@ -1629,17 +1635,22 @@ private final class RangeStub: URLProtocol {
                 stub.client?.urlProtocol(stub, didReceive: response, cacheStoragePolicy: .notAllowed)
                 stub.client?.urlProtocol(stub, didLoad: data)
                 stub.client?.urlProtocolDidFinishLoading(stub)
-            case let .redirect(target):
+            case let .redirect(target, isRefused):
                 let response = HTTPURLResponse(url: url, statusCode: 302, httpVersion: "HTTP/1.1",
                                                headerFields: ["Location": target.absoluteString])!
                 var next = request
                 next.url = target
                 stub.client?.urlProtocol(stub, wasRedirectedTo: next, redirectResponse: response)
+                // Following it stops this load, so a guard that lets it
+                // through is still caught. Refusing it says nothing.
+                guard isRefused, stub.stopped.wait(timeout: .now() + 0.25) == .timedOut else { return }
+                stub.client?.urlProtocol(stub, didReceive: response, cacheStoragePolicy: .notAllowed)
+                stub.client?.urlProtocolDidFinishLoading(stub)
             case let .failure(error):
                 stub.client?.urlProtocol(stub, didFailWithError: error)
             }
         }
     }
 
-    override func stopLoading() {}
+    override func stopLoading() { stopped.signal() }
 }

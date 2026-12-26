@@ -45,7 +45,8 @@ enum VividConnectionReturn {
 /// `recover` lets a visible image ride out a short outage.
 enum VividImageRetry {
     private static let transportRetryDelay: Duration = .milliseconds(500)
-    private static let recoveryDelays: [Duration] = [.seconds(2), .seconds(5), .seconds(15)]
+    /// The wait before each of `recover`'s retries, for artwork on screen.
+    static let recoveryDelays: [Duration] = [.seconds(2), .seconds(5), .seconds(15)]
     private static let recoverableStatuses: Set<Int> = [408, 500, 502, 503, 504]
     private static let transientURLErrorCodes: Set<Int> = [
         NSURLErrorTimedOut,
@@ -70,7 +71,7 @@ enum VividImageRetry {
         }
     }
 
-    /// At most four calls, waiting longer before each retry. Only recoverable
+    /// One call, then one more after each of `delays`. Only recoverable
     /// failures are retried.
     ///
     /// The retries start again if the connection came back while the last call
@@ -80,7 +81,7 @@ enum VividImageRetry {
     static func recover<Value>(
         isolation: isolated (any Actor)? = #isolation,
         reconnects: () -> Int = { VividConnectionReturn.count },
-        delays: [Duration] = recoveryDelays,
+        delays: [Duration],
         operation: () async throws -> Value
     ) async throws -> Value {
         var retries = 0

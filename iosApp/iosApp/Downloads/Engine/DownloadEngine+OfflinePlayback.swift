@@ -87,7 +87,7 @@ enum OfflinePlaybackBuilder {
         )
 
         let savedSidecars = sidecars(for: manifest, savedFiles: record.subtitleFilenames) { name in
-            manager.fileURL(named: name, forRecord: record.id)
+            manager.savedFileURL(named: name, forRecord: record.id)
         }
         return loadPreparedPlayback(
             record: record, manifest: manifest, mediaURL: mediaURL, sidecars: savedSidecars, resumePosition: position,
@@ -98,7 +98,7 @@ enum OfflinePlaybackBuilder {
                 SeriesTrackPreferences.shared.choices(for: seriesProfileID)[$0]?.audio
             },
             audioLanguage: audioLanguage,
-            posterFileURL: record.posterFilename.flatMap { manager.fileURL(named: $0, forRecord: record.id) }
+            posterFileURL: record.posterFilename.flatMap { manager.savedFileURL(named: $0, forRecord: record.id) }
         )
     }
 

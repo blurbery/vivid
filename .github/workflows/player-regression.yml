@@ -8,8 +8,8 @@ on:
   # commit.
   pull_request:
   # After merge, main runs the iOS suite only with the Release optimiser, plus
-  # the unsigned device builds when a project spec or Package.resolved
-  # changed or the base commit can't be compared. The normal iOS suite, and
+  # the unsigned device builds when a project spec (other than the Apple TV
+  # test list) or Package.resolved changed or the base commit can't be compared. The normal iOS suite, and
   # the Apple TV suite where relevant, already passed on the pull request.
   push:
     branches: [main]
@@ -184,9 +184,9 @@ jobs:
             echo "tvos=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          # Test files compiled into VividTVTests, read from the tvOS spec so
-          # this list cannot drift from the target.
-          tv_tests=$(grep -oE 'path: Tests/[^[:space:]]+' iosApp/project.yml | sed 's|^path: |iosApp/|')
+          # Test files compiled into VividTVTests, read from the target's own
+          # spec so this list cannot drift from it.
+          tv_tests=$(grep -oE 'path: Tests/[^[:space:]]+' iosApp/project-tv-tests.yml | sed 's|^path: |iosApp/|')
           tvos=false
           while IFS= read -r -d '' file; do
             case "$file" in
@@ -215,7 +215,9 @@ jobs:
           # Unsigned device builds of both apps run when a project spec or
           # Package.resolved changes (the platform specs and Package.resolved
           # hold the engine pins), or when the base commit can't be compared.
-          # Manual runs build them only when asked.
+          # Manual runs build them only when asked. project-tv-tests.yml, the
+          # Apple TV test target, doesn't count, because it can't reach either
+          # app; the check below keeps that true.
           if [ "$EVENT" = workflow_dispatch ]; then
             if [ "$REQUESTED" = true ]; then device_builds=true; else device_builds=false; fi
             echo "device_builds=$device_builds" >> "$GITHUB_OUTPUT"
@@ -224,6 +226,15 @@ jobs:
           if [ -e "$RUNNER_TEMP/changed-files-unknown" ]; then
             echo "device_builds=true" >> "$GITHUB_OUTPUT"
             exit 0
+          fi
+          if ! ruby -ryaml -e '
+              doc = YAML.safe_load(File.read(ARGV[0]), aliases: true)
+              tests = %w[type platform sources dependencies configFiles settings]
+              exit(doc.keys == ["targets"] && doc["targets"].keys == ["VividTVTests"] &&
+                   (doc["targets"]["VividTVTests"].keys - tests).empty?)
+          ' iosApp/project-tv-tests.yml; then
+            echo "::error file=iosApp/project-tv-tests.yml::This file may hold only the VividTVTests target and its usual keys. Put anything else in project.yml, whose changes start the device builds."
+            exit 1
           fi
           device_builds=false
           while IFS= read -r -d '' file; do
@@ -295,6 +306,8 @@ jobs:
           set -euo pipefail
           # Hosted images do not always have a usable pre-created device.
           # Match the selected Xcode SDK and reuse one explicit destination.
+          # The build only needs the device to exist, so it is booted after
+          # the build rather than left settling while the build runs.
           runtime_version=$(xcrun --sdk iphonesimulator --show-sdk-version)
           find_runtime() {
             xcrun simctl list runtimes --json | jq -r --arg version "$runtime_version" \
@@ -314,8 +327,6 @@ jobs:
             com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro "$runtime_id")
           echo "VIVID_SIMULATOR_ID=$simulator_id" >> "$GITHUB_ENV"
           echo "VIVID_TEST_DESTINATION=platform=iOS Simulator,id=$simulator_id" >> "$GITHUB_ENV"
-          xcrun simctl boot "$simulator_id"
-          xcrun simctl bootstatus "$simulator_id" -b
       - name: Generate Xcode project
         run: |
           set -euo pipefail
@@ -359,15 +370,60 @@ jobs:
           # The optimised entry compiles the same Debug test build with the
           # Release optimiser, so bugs that only appear in TestFlight and App
           # Store builds fail here. Debug keeps the test-only hooks available.
+          # Settings given here beat every target's own, so Xcode is left to
+          # expand them for each target: the app, its extension and the
+          # packages have no variable of their own and get the Release values
+          # after default=, and only the VividTests bundle, which never ships,
+          # keeps Debug's. Nothing in the project specs has to agree with this.
           optimisation=()
           if [ "$BUILD" = optimised ]; then
-            optimisation=(SWIFT_OPTIMIZATION_LEVEL=-O SWIFT_COMPILATION_MODE=wholemodule)
+            optimisation=(
+              'SWIFT_OPTIMIZATION_LEVEL=$(VIVID_OPTIMIZATION_$(TARGET_NAME):default=-O)'
+              'SWIFT_COMPILATION_MODE=$(VIVID_COMPILATION_$(TARGET_NAME):default=wholemodule)'
+              VIVID_OPTIMIZATION_VividTests=-Onone
+              VIVID_COMPILATION_VividTests=singlefile
+            )
           fi
           # Simulator-only ad-hoc signing supplies the application identifier
           # required by Keychain. No certificate or release secret is used.
           xcodebuild build-for-testing -project iosApp/Vivid.xcodeproj -scheme Vivid \
             -destination "$VIVID_TEST_DESTINATION" -derivedDataPath /tmp/vivid-derived \
             CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- "${optimisation[@]}" | tee /tmp/player-build.log
+      - name: Check that the optimised build optimised the app
+        if: matrix.build == 'optimised'
+        env:
+          # A baseline can be older than the packages, so it needs only the app.
+          MODULES: ${{ inputs.baseline_ref && 'Vivid' || 'Vivid VividDownloadsActivity LucidEngine SiloDirectShim' }}
+        run: |
+          # Reads the compiler commands from the build log, so a setting that
+          # stops working can't quietly make this another Debug run. Every
+          # module but the test bundle must be compiled with -O as a whole
+          # module, and the finished build must have compiled each of these.
+          awk -v modules="$MODULES" '
+            /^\*\* TEST BUILD SUCCEEDED \*\*/ { finished = 1 }
+            / builtin-SwiftDriver -- / {
+              module = ""
+              for (i = 1; i < NF; i++) if ($i == "-module-name") module = $(i + 1)
+              optimised = / -O / && / -whole-module-optimization / && !/ -Onone /
+              print module ": " (optimised ? "-O, whole module" : "not optimised")
+              compiled[module] = 1
+              if (module == "VividTests") {
+                if (optimised) print "::warning::VividTests was optimised too, which only makes this job slower"
+              } else if (!optimised) {
+                print "::error::" module " was not compiled with -O as a whole module"
+                failed = 1
+              }
+            }
+            END {
+              if (!finished) { print "::error::The build log does not say the build finished"; failed = 1 }
+              count = split(modules, wanted, " ")
+              for (i = 1; i <= count; i++) if (!(wanted[i] in compiled)) {
+                print "::error::The build log has no compiler command for " wanted[i]
+                failed = 1
+              }
+              exit failed
+            }
+          ' /tmp/player-build.log
       - name: Check that the app doesn't link the Silo direct-connection engine
         if: ${{ !inputs.baseline_ref }}
         run: |
@@ -379,6 +435,12 @@ jobs:
             exit 1
           fi
           scripts/ci/check-silo-direct.sh --app "$app"
+      - name: Boot iOS simulator
+        id: boot
+        if: matrix.action == 'test'
+        timeout-minutes: 10
+        # -b boots the device unless something already has.
+        run: xcrun simctl bootstatus "$VIVID_SIMULATOR_ID" -b
       - name: Package simulator tests for focused visual verification
         if: matrix.action == 'test' && matrix.build != 'optimised' && !inputs.baseline_ref
         run: ditto -c -k --keepParent /tmp/vivid-derived/Build/Products /tmp/Vivid-simulator-tests.zip
@@ -406,7 +468,7 @@ jobs:
             -resultBundlePath /tmp/player-validation.xcresult \
             CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- | tee /tmp/player-validation.log
       - name: Record synthetic preview expansion and successor playback
-        if: matrix.action == 'test' && matrix.build != 'optimised' && !inputs.baseline_ref && steps.build.outcome == 'success' && !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.record_preview)
+        if: matrix.action == 'test' && matrix.build != 'optimised' && !inputs.baseline_ref && steps.build.outcome == 'success' && steps.boot.outcome != 'failure' && !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.record_preview)
         timeout-minutes: 10
         shell: bash
         run: |
@@ -559,7 +621,7 @@ jobs:
         run: |
           set -euo pipefail
           # Same approach as the iOS job: match the selected Xcode SDK and
-          # create one explicit Apple TV destination.
+          # create one explicit Apple TV destination, booted after the build.
           runtime_version=$(xcrun --sdk appletvsimulator --show-sdk-version)
           find_runtime() {
             xcrun simctl list runtimes --json | jq -r --arg version "$runtime_version" \
@@ -577,9 +639,8 @@ jobs:
           fi
           simulator_id=$(xcrun simctl create Vivid-TV-Regression \
             com.apple.CoreSimulator.SimDeviceType.Apple-TV-4K-3rd-generation-4K "$runtime_id")
+          echo "VIVID_SIMULATOR_ID=$simulator_id" >> "$GITHUB_ENV"
           echo "VIVID_TEST_DESTINATION=platform=tvOS Simulator,id=$simulator_id" >> "$GITHUB_ENV"
-          xcrun simctl boot "$simulator_id"
-          xcrun simctl bootstatus "$simulator_id" -b
       - name: Generate Xcode project
         run: |
           set -euo pipefail
@@ -633,6 +694,10 @@ jobs:
             exit 1
           fi
           scripts/ci/check-silo-direct.sh --app "$app"
+      - name: Boot tvOS simulator
+        timeout-minutes: 10
+        # -b boots the device unless something already has.
+        run: xcrun simctl bootstatus "$VIVID_SIMULATOR_ID" -b
       - name: Run tvOS suite
         # As for the iOS suite: room for a slow simulator launch, with each
         # test still limited to 60 seconds.

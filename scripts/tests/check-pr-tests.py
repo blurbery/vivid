@@ -71,7 +71,7 @@ class TitleTests(unittest.TestCase):
         self.assertIn("lower case", check_pr.check_title("Fix: keep focus", APP)[0])
 
     def test_housekeeping_needs_skip_release(self):
-        for files in (DOCS, [".github/workflows/pr-checks.yml"], ["iosApp/Tests/HomeTests.swift"],
+        for files in (DOCS, [".github/workflows/pr-checks.yml"], ["iosApp/Tests/HomeTests.swift"], ["iosApp/project-tv-tests.yml"],
                       ["engine/pins.ini"], ["website/public/privacy.html"], []):
             with self.subTest(files=files):
                 problems = check_pr.check_title("docs: fix a link", files)
