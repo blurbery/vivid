@@ -196,7 +196,8 @@ The list can include just one PR if the rest need more work.
    This PR runs the usual checks on the combined changes, including the applicable iOS and Apple TV suites and device builds.
 4. Once checks and reviews pass, verify the current combined PR head immediately before an authorised merge with `python3 scripts/ci/prepare-round.py --verify FULL_HEAD_SHA 101 102`, using the same list in order.
    This is a manual check, so keep other merges on hold until the squash finishes.
-   If `main`, a member revision or the combined code has changed, rebuild the round and wait for fresh checks.
+   If `main`, a member revision or the combined code has changed, rebuild the round, push the new commit to the combined PR's existing branch with `--force-with-lease` and wait for fresh checks.
+   The rebuilt local branch has a new name, but the check reads the commit, not the name, so keep the same PR.
    A failing suite may need a smaller round to isolate the cause.
 5. Squash only the combined PR, using the verified head and one [release notes block](#github-release-note-format) with the app changes from every member.
    The usual 15-minute wait still applies, giving the round one source release and one Discord post when it contains app changes.
