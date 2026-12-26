@@ -673,7 +673,8 @@ Choose for me, request, season and episode pages don't change with it.
 ### List
 
 The list replaces the shelves on movie and series pages with one screen of tabs: Episodes, Trailers, Cast & Crew, More Like This and Details, with Collection on a movie that belongs to one.
-A section with nothing to show has no tab, and one that is still loading joins the bar when it's ready, so a movie without trailers opens on Cast & Crew.
+A section with nothing to show has no tab, and one that is still loading joins the bar when it's ready.
+The page opens on its first tab, which on a movie is usually Trailers.
 The choice is saved on the Apple TV under `vivid.tv.detailExtrasStyle` and applies to every profile on it.
 Season and episode pages don't change with it.
 

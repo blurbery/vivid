@@ -161,7 +161,7 @@ struct TVDetailListDetails: View {
             currentGroup = group
             focus.onFocus()
         }
-        .onChange(of: focus.entries) { _, _ in focusedGroup = currentGroup }
+        .onChange(of: focus.entries) { _, _ in focusedGroup = version.map { shownGroup(of: DetailMediaFacts.listGroups($0).count) } }
     }
 
     // MARK: The title
@@ -217,13 +217,17 @@ struct TVDetailListDetails: View {
 
     // MARK: The file
 
+    /// The group last focused, or the first when the file has changed to one
+    /// with fewer.
+    private func shownGroup(of count: Int) -> Int { currentGroup < count ? currentGroup : 0 }
+
     /// One group for the video and one for each audio track. Each takes focus,
     /// so a file with many tracks can be scrolled to its end.
     @ViewBuilder
     private var file: some View {
         if let version {
             let groups = DetailMediaFacts.listGroups(version)
-            let current = groups.indices.contains(currentGroup) ? currentGroup : 0
+            let current = shownGroup(of: groups.count)
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 14) {
                     ForEach(Array(groups.enumerated()), id: \.offset) { index, group in
