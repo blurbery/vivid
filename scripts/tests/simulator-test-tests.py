@@ -306,6 +306,14 @@ class SimulatorTests(unittest.TestCase):
                 process.wait()
         self.assertEqual(self.calls("start"), [])
 
+    def test_a_tool_driving_a_simulator_keeps_it_but_is_not_a_run(self):
+        for udid in (TV, PAD):
+            self.outside("test-without-building -only-testing AgentDeviceRunnerUITests/RunnerTests/testCommand "
+                         f"-destination platform=iOS Simulator,id={udid}")
+        self.assertIn("iPad Pro", self.ends(self.start("--simulator", PAD, "--wait", "0"), runner.WAIT_LIMIT))
+        self.finish(DUO)
+        self.ends(self.start("--simulator", "iPhone Duo", "--wait", "0"), 0)
+
     def test_ignores_builds_and_other_devices(self):
         self.outside(f"build -destination platform=iOS Simulator,id={DUO}")
         self.outside("test -destination platform=macOS")
@@ -326,7 +334,7 @@ class SimulatorTests(unittest.TestCase):
         devices = {DUO: dict(udid=DUO, name="iPhone Duo")}
         ours = []
         def found():
-            ours[:] = [text for on, text in runner.test_processes(devices) if on == {DUO}]
+            ours[:] = [text for on, text, _ in runner.test_processes(devices) if on == {DUO}]
             return ours
         self.until(found, "the real process")
         self.assertEqual(len(ours), 1)

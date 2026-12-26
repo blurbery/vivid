@@ -64,6 +64,10 @@ BLOCKED = {"-destination", "-only-testing", "-enumerate-tests", "-parallel-testi
            "-maximum-concurrent-test-device-destinations",
            "test", "test-without-building", "build", "build-for-testing", "clean", "analyze",
            "archive", "install"}
+# A tool that drives a simulator for someone keeps one xcodebuild test open for
+# as long as they look at it, and sits idle. It needs its simulator to itself,
+# but it isn't one of the MAX_RUNS.
+DRIVER = "AgentDeviceRunner"
 # What a result says when something outside the run killed its test host. A
 # crash in the app (signal abrt, trap or segv) is an ordinary test failure.
 KILLED = re.compile(r"signal (?:kill|term)\b", re.IGNORECASE)
@@ -195,7 +199,8 @@ def destinations(arguments, devices):
 
 
 def test_processes(devices):
-    """Every xcodebuild test on a simulator, whoever started it.
+    """Every xcodebuild test on a simulator, whoever started it: the simulators
+    it uses, what to call it, and whether it counts as a run.
 
     The executable has to be xcodebuild itself: matching command lines alone
     also finds shells that only mention it, such as ones waiting for it. comm
@@ -214,7 +219,8 @@ def test_processes(devices):
                 on = destinations(arguments, devices)
                 if on is not None:
                     where = ", ".join(sorted(devices[udid]["name"] for udid in on)) or "a simulator it doesn't name"
-                    runs.append((on, f"{where}: xcodebuild pid {pid}, started outside this script, running for {ages[pid]}"))
+                    runs.append((on, f"{where}: xcodebuild pid {pid}, started outside this script, running for {ages[pid]}",
+                                 DRIVER not in arguments))
     return runs
 
 
@@ -307,16 +313,17 @@ class Locks:
             runs = [({udid}, "{}: pid {} in {}, for {}".format(
                         record.get("simulator", udid), record.get("pid", "unknown"),
                         record.get("worktree", "an unknown checkout"),
-                        duration(time.time() - record.get("started", time.time()))))
+                        duration(time.time() - record.get("started", time.time()))), True)
                     for udid, record in held.items()]
             # A locked simulator's own xcodebuild is already counted.
             runs += [run for run in test_processes(devices) if not run[0] or run[0] - set(held)]
-            if len(runs) >= MAX_RUNS:
-                return None, [f"{len(runs)} test runs are going, and the limit is {MAX_RUNS}"] + [text for _, text in runs]
+            counted = [text for _, text, counts in runs if counts]
+            if len(counted) >= MAX_RUNS:
+                return None, [f"{len(counted)} test runs are going, and the limit is {MAX_RUNS}"] + counted
             for device in candidates:
-                if not any(device["udid"] in on for on, _ in runs) and self.take(device):
+                if not any(device["udid"] in on for on, *_ in runs) and self.take(device):
                     return device, []
-            return None, [text for on, text in runs if on & {device["udid"] for device in candidates}]
+            return None, [text for on, text, _ in runs if on & {device["udid"] for device in candidates}]
         finally:
             os.close(guard)
 
@@ -380,7 +387,7 @@ def boot(udid):
 
 def shut_down(device):
     try:
-        if any(device["udid"] in on for on, _ in test_processes({device["udid"]: device})):
+        if any(device["udid"] in on for on, *_ in test_processes({device["udid"]: device})):
             say(f"left {device['name']} running, because another xcodebuild test is using it")
             return
         tool("xcrun", "simctl", "shutdown", device["udid"], timeout=120)
