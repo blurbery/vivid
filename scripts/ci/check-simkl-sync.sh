@@ -1,14 +1,20 @@
 #!/bin/bash
 # Runs Vivid's real Simkl client and sync store against a simulated Simkl and
 # a simulated media server: sign-in, the first sync, completed watches, the
-# watchlist rules, changes undone before the next check, wrong and genuine watchlist drops, token renewal, the daily limit and disconnecting. A second
-# process runs what happens to watches finished after a sign-in ends, and to
-# answers that arrive after a profile switch. Nothing reaches the network.
+# watchlist rules, changes undone before the next check, wrong and genuine
+# watchlist drops, token renewal, busy replies, the daily limit and
+# disconnecting, then what happens to watches finished after a sign-in ends, and
+# to answers that arrive after a profile switch. The parts don't depend on each
+# other, so they run at the same time. Vivid's own waits move a simulated clock
+# on instead of taking the time. Nothing reaches the network.
 set -euo pipefail
 repo_root="$(cd "$(dirname "$0")/../.." && pwd)"
 test_dir="$(mktemp -d /private/tmp/vivid-simkl-check.XXXXXX)"
-# The simulation's settings live in their own domain, removed afterwards.
-trap 'rm -rf "$test_dir"; for name in vivid-simkl-simulation vivid-simkl-ended; do defaults delete "$name" >/dev/null 2>&1 || true; rm -f "$HOME/Library/Preferences/$name.plist"; done' EXIT
+# Each part is a process with its own settings domain, named after it and this
+# run, so that two runs at once can't disturb each other. Removed afterwards.
+run="${test_dir##*.}"
+parts=(account lost-saved lost-cleared removals upgrades undone ended)
+trap 'rm -rf "$test_dir"; for part in "${parts[@]}"; do defaults delete "vivid-simkl-$part-$run" >/dev/null 2>&1 || true; rm -f "$HOME/Library/Preferences/vivid-simkl-$part-$run.plist"; done' EXIT
 python3 - "$repo_root" "$test_dir" <<'PY'
 from pathlib import Path
 import sys
@@ -36,6 +42,49 @@ import Foundation
 
 // MARK: Stand-ins for the app
 // check-trakt-sync.sh uses this section too.
+
+/// The simulation's clock. Vivid paces its writes and waits before trying again,
+/// and a wait here moves the clock on instead of taking the time, so Vivid's own
+/// intervals are checked in full. The app's files and the simulation are
+/// one module, so the extensions below replace `Date()` and `Task.sleep(for:)`
+/// in both.
+enum SimulatedTime {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var skipped: TimeInterval = 0
+    nonisolated(unsafe) private static var sleepers: [UUID: Date] = [:]
+    private static var real: Date { Date(timeIntervalSinceReferenceDate: CFAbsoluteTimeGetCurrent()) }
+    static var now: Date { lock.withLock { real.addingTimeInterval(skipped) } }
+
+    /// The one due first goes first, as it would in real time.
+    static func sleep(_ seconds: TimeInterval) async throws {
+        let id = UUID()
+        let due = lock.withLock { () -> Date in
+            let due = real.addingTimeInterval(skipped + seconds)
+            sleepers[id] = due
+            return due
+        }
+        defer { lock.withLock { sleepers[id] = nil } }
+        await Task.yield()
+        // A cancelled wait ends without moving the clock, as it would in real time.
+        try Task.checkCancellation()
+        while !lock.withLock({ () -> Bool in
+            guard !Task.isCancelled, sleepers.values.min() == due else { return false }
+            skipped = max(skipped, due.timeIntervalSince(real))
+            return true
+        }) { try await Task.sleep(nanoseconds: 1_000_000) }
+        try Task.checkCancellation()
+    }
+}
+extension Date {
+    init() { self = SimulatedTime.now }
+    static var now: Date { SimulatedTime.now }
+    var timeIntervalSinceNow: TimeInterval { timeIntervalSince(SimulatedTime.now) }
+}
+extension Task where Success == Never, Failure == Never {
+    static func sleep(for duration: Duration) async throws { try await SimulatedTime.sleep(duration / .seconds(1)) }
+}
+/// Really waits, for something that's still under way.
+func pause() async { try? await Task.sleep(nanoseconds: 5_000_000) }
 
 struct Account: Equatable { var serverId = "server"; var serverURL = "https://media.example"; var credentialGenerationID = UUID() }
 struct CapturedOrdinaryRequestAuth { var account = Account(); var profileId: String? = "profile"; var accessToken: String? = "server-token" }
@@ -75,13 +124,13 @@ enum MediaServerProvider { case silo, emby, jellyfin; nonisolated(unsafe) static
     func refresh(scope: String, auth: CapturedOrdinaryRequestAuth, force: Bool = false) async throws {
         if holdsRefresh {
             isHoldingRefresh = true
-            while holdsRefresh { try? await Task.sleep(for: .milliseconds(5)) }
+            while holdsRefresh { await pause() }
             throw ServerTrackerFailure.unavailable
         }
         if holdsOneRefresh {
             holdsOneRefresh = false
             isHoldingRefresh = true
-            while oneRefreshFails == nil { try? await Task.sleep(for: .milliseconds(5)) }
+            while oneRefreshFails == nil { await pause() }
             defer { oneRefreshFails = nil }
             if oneRefreshFails == true { throw ServerTrackerFailure.unavailable }
             return
@@ -199,12 +248,12 @@ enum CacheKey { static let watchlist = "watchlist" }
         }
         if method == "GET", let heldItem, path == "/api/v1/catalog/items/" + heldItem {
             isHoldingItem = true
-            while self.heldItem != nil { try? await Task.sleep(for: .milliseconds(5)) }
+            while self.heldItem != nil { await pause() }
             throw HTTPError.http(statusCode: 404, body: "")
         }
         if method == "GET", let heldSeasons, path == "/api/v1/catalog/series/" + heldSeasons + "/seasons" {
             isHoldingItem = true
-            while self.heldSeasons != nil { try? await Task.sleep(for: .milliseconds(5)) }
+            while self.heldSeasons != nil { await pause() }
             throw HTTPError.http(statusCode: 404, body: "")
         }
         if method == "GET", path.hasPrefix("/api/v1/catalog/items/") {
@@ -276,7 +325,11 @@ final class FakeSimkl: @unchecked Sendable {
     /// Library replies are cut short, so they aren't JSON.
     var cutShort = false
 
+    /// The status of each of the next writes, turned down as one too many.
+    var busy: [Int] = []
+
     var requests: [String] = []
+    var writesReceived: [Date] = []
     var lastHistoryBody: [String: Any] = [:]
     var watches: [String] = []
     var planAdds: [String] = []
@@ -348,6 +401,7 @@ final class FakeSimkl: @unchecked Sendable {
         }
         if request.value(forHTTPHeaderField: "User-Agent")?.hasPrefix("Vivid/") != true { problems.append("\(summary) had no User-Agent") }
         if method == "POST" {
+            writesReceived.append(Date())
             if let lastPostAnswered { shortestPostGap = min(shortestPostGap, Date().timeIntervalSince(lastPostAnswered)) }
         }
 
@@ -393,6 +447,7 @@ final class FakeSimkl: @unchecked Sendable {
         }
         remaining -= 1
         let headers = ["X-RateLimit-Remaining": String(remaining)]
+        if method == "POST", !busy.isEmpty { return (busy.removeFirst(), headers, ["error": "rate_limit"]) }
         switch (method, path) {
         case ("GET", "/users/settings"):
             return (200, headers, ["user": ["name": "tester"], "account": ["id": accountID, "type": "free"]])
@@ -586,23 +641,26 @@ final class FakeSimklProtocol: URLProtocol, @unchecked Sendable {
             }
             return
         }
-        // Holding each request briefly shows any that overlap.
+        // Holding each request briefly shows any that overlap. The thread that
+        // calls this starts every request, so it mustn't be the one that waits.
         fake.lock.withLock { fake.inFlight += 1; fake.mostInFlight = max(fake.mostInFlight, fake.inFlight) }
-        usleep(20_000)
-        let (status, headers, json) = fake.lock.withLock { fake.handle(request, body: body) }
-        fake.lock.withLock {
-            fake.inFlight -= 1
-            if request.httpMethod == "POST" { fake.lastPostAnswered = Date() }
+        Thread.detachNewThread { [self] in
+            usleep(5_000)
+            let (status, headers, json) = fake.lock.withLock { fake.handle(request, body: body) }
+            fake.lock.withLock {
+                fake.inFlight -= 1
+                if request.httpMethod == "POST" { fake.lastPostAnswered = Date() }
+            }
+            guard status != 0 else {
+                client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost))
+                return
+            }
+            let data = json as? Data ?? json.flatMap { try? JSONSerialization.data(withJSONObject: $0) } ?? Data()
+            client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: "HTTP/1.1",
+                headerFields: headers.merging(["Content-Type": "application/json"]) { current, _ in current })!, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: data)
+            client?.urlProtocolDidFinishLoading(self)
         }
-        guard status != 0 else {
-            client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost))
-            return
-        }
-        let data = json as? Data ?? json.flatMap { try? JSONSerialization.data(withJSONObject: $0) } ?? Data()
-        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: "HTTP/1.1",
-            headerFields: headers.merging(["Content-Type": "application/json"]) { current, _ in current })!, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: data)
-        client?.urlProtocolDidFinishLoading(self)
     }
     override func stopLoading() {}
 }
@@ -692,9 +750,12 @@ extension TrackerStore {
     private func signIn(_ store: any TrackerStore) async {
         store.beginSignIn()
         check(await waitUntil(20) { store.isConnected }, "signs in again")
-        // Signing in starts a sync, which mustn't overlap the next one.
-        try? await Task.sleep(for: .milliseconds(300))
-        _ = await waitUntil(20) { !store.isSyncing }
+        // Signing in starts a sync, unless one ran in the last minute. It
+        // mustn't overlap the next one.
+        check(await waitUntil(20) {
+            guard !store.isSyncing, let last = saved["lastAttempt"] as? Double else { return false }
+            return Date().timeIntervalSinceReferenceDate < last + 60
+        }, "and any sync that starts is over")
         await syncAfterOpening()
     }
     private func sent(_ number: Int) -> Int { plays().filter { $0.hasPrefix("Title \(number) at ") }.count }
@@ -1216,11 +1277,12 @@ extension TrackerStore {
     if !ok { failures += 1 }
     print(ok ? "  ✓ \(what)" : "  ✗ \(what)")
 }
+/// In real seconds.
 @MainActor func waitUntil(_ seconds: Double, _ condition: () -> Bool) async -> Bool {
-    let end = Date().addingTimeInterval(seconds)
-    while Date() < end {
+    let end = ContinuousClock.now + .seconds(seconds)
+    while ContinuousClock.now < end {
         if condition() { return true }
-        try? await Task.sleep(for: .milliseconds(200))
+        await pause()
     }
     return condition()
 }
@@ -1243,15 +1305,21 @@ extension SimklSyncStore: TrackerStore {}
     static func removeCacheFiles() { for file in cacheFiles { try? FileManager.default.removeItem(at: file) } }
 
     @MainActor static func main() async {
-        do { try await CommandLine.arguments.contains("ended") ? ended() : run() } catch { check(false, "the simulation stopped: \(error)") }
+        do {
+            switch CommandLine.arguments.last {
+            case "account": try await account()
+            case "lost-saved": try await lostReplies([true])
+            case "lost-cleared": try await lostReplies([false])
+            case "removals": try await removals()
+            case "upgrades": try await upgrades()
+            case "undone": try await undone()
+            case "ended": try await ended()
+            default: check(false, "there's no such part")
+            }
+        } catch { check(false, "the simulation stopped: \(error)") }
         UserDefaults.standard.removeObject(forKey: checkpointKey)
         UserDefaults.standard.removePersistentDomain(forName: ProcessInfo.processInfo.processName)
         removeCacheFiles()
-        if let folder = cacheFiles.first?.deletingLastPathComponent() {
-            if (try? FileManager.default.contentsOfDirectory(atPath: folder.path))?.isEmpty == true {
-                try? FileManager.default.removeItem(at: folder)
-            }
-        }
         print(failures == 0 ? "Simkl simulation passed." : "Simkl simulation failed: \(failures) checks.")
         exit(failures == 0 ? 0 : 1)
     }
@@ -1312,6 +1380,9 @@ extension SimklSyncStore: TrackerStore {}
         fake.lock.withLock { fake.accountID = 5555 }
         store.beginSignIn()
         check(await waitUntil(20) { store.isConnected }, "the other account signs in")
+        // Its own sync takes its turn first, and is skipped while the old one
+        // runs. Later, it would still be running when the next check starts.
+        await pause()
         fake.lock.withLock { fake.holdsHistory = false }
         await sync.value
         _ = await waitUntil(20) { !store.isSyncing }
@@ -1356,9 +1427,24 @@ extension SimklSyncStore: TrackerStore {}
         check(problems.isEmpty, "nothing Simkl asks apps not to do: \(problems.joined(separator: "; "))")
     }
 
-    @MainActor static func run() async throws {
-        let fake = FakeSimkl.shared
-        let server = HTTPClient.shared
+    nonisolated static let fake = FakeSimkl.shared
+    static let server = HTTPClient.shared
+    static let configuration = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [FakeSimklProtocol.self]
+        return configuration
+    }()
+    static var mark = 0
+    static func since() -> [String] { fake.lock.withLock { Array(fake.requests[mark...]) } }
+    static func step(_ title: String) { print(title); mark = fake.lock.withLock { fake.requests.count } }
+
+    /// Signing in, the first sync, watches, single changes and disconnecting.
+    static func account() async throws {
+        let before = Date()
+        let cancelled = Task { try await Task.sleep(for: .seconds(3600)) }
+        cancelled.cancel()
+        _ = await cancelled.result
+        check(Date().timeIntervalSince(before) < 60, "a cancelled wait doesn't move the simulated clock on")
         let auth = TokenStore.shared.auth
         func movie(_ id: String, _ title: String, tmdb: String, imdb: String? = nil) -> ItemDetail {
             ItemDetail(contentId: id, type: "movie", title: title, tmdbId: tmdb, imdbId: imdb, userData: UserData(played: false))
@@ -1399,12 +1485,7 @@ extension SimklSyncStore: TrackerStore {}
             fake.put(37089, "completed", watched: 26, lastWatched: "2026-01-02T00:00:00Z")
             fake.put(11121, "watching", watched: 3, lastWatched: "2026-02-03T00:00:00Z")
         }
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [FakeSimklProtocol.self]
         let client = SimklClient(configuration: configuration, clientID: "test-client")
-        var mark = 0
-        func since() -> [String] { fake.lock.withLock { Array(fake.requests[mark...]) } }
-        func step(_ title: String) { print(title); mark = fake.lock.withLock { fake.requests.count } }
         print("Simkl: Inception, Heat and Tenet on Plan to Watch; Cowboy Bebop completed (anime IDs only); Breaking Bad watching.")
         print("Server watchlist: Arrival, Cowboy Bebop, Inception.\n")
 
@@ -1621,49 +1702,56 @@ extension SimklSyncStore: TrackerStore {}
         check(fake.lock.withLock { fake.requests.count } == beforeServer + 1, "with no Simkl call but the revoke")
         try await store.disconnect()
         check(SiloServerTrackers.shared.disconnected == [.simkl] && !store.isConnected, "Disconnect goes to the server")
+        acrossTheRun()
+    }
 
-        step("\n16. Forty matched titles, and Simkl loses them for a moment")
-        SiloServerTrackers.shared.connected = []
-        SharedKeychain.values[tokenKey] = signedIn
-        let all = Set((1...40).map { "w-\($0)" })
+    // The parts below each sign in and start from forty matched titles.
+    static let all = Set((1...40).map { "w-\($0)" })
+    static let client = SimklClient(configuration: configuration, clientID: "test-client")
+    static var store = SimklSyncStore(client: client)
+
+    static func setUpLists() {
+        let tokens = SimklTokens(accessToken: fake.accessToken, refreshToken: fake.refreshToken,
+                                 expiresAt: Date().addingTimeInterval(604_800), scope: "media:read media:write")
+        check(SimklSyncStore.writeTokens(tokens, key: tokenKey, SharedKeychain(audience: .currentUser)), "signed in")
         // Ten movies, then shows, then eight anime.
         for number in 1...40 {
             server.items["w-\(number)"] = ItemDetail(contentId: "w-\(number)", type: number > 10 ? "series" : "movie",
                                                      title: "Title \(number)", tmdbId: String(1000 + number))
         }
-        // The last client is still waiting for the daily allowance.
-        let fresh = SimklClient(configuration: configuration, clientID: "test-client")
         fake.lock.withLock {
             fake.remaining = 5000
-            // Each client spaces its own writes.
-            fake.lastPostAnswered = nil
-            fake.titles = [:]
             for number in 1001...1040 {
                 let ids: [String: Any] = ["simkl": number, "tmdb": String(number)]
                 fake.titles[number] = .init(simkl: number, type: number > 1032 ? "anime" : number > 1010 ? "shows" : "movies", ids: ids, listed: ids,
                                              name: "Title \(number - 1000)", animeType: number > 1032 ? "tv" : nil)
             }
         }
-        func clearCache() { removeCacheFiles() }
-        func pass() async throws { store = try relaunch(fresh); await store.sync() }
-        /// Both lists hold all forty, and a sync has confirmed it.
-        func matched() async throws {
-            UserDefaults.standard.set(try JSONEncoder().encode(SimklSyncStore.Checkpoint(accountID: 4242)), forKey: checkpointKey)
-            clearCache()
-            server.watchlist = all.sorted()
-            fake.lock.withLock {
-                fake.library = [:]
-                for number in 1...40 { fake.put(1000 + number, "plantowatch") }
-            }
-            try await pass()
-            let state = try JSONDecoder().decode(SimklSyncStore.Checkpoint.self, from: UserDefaults.standard.data(forKey: checkpointKey)!)
-            check(state.watchlist.count == 40 && state.watchlist.values.allSatisfy { $0.local && $0.remote }, "forty titles are matched")
-            fake.lock.withLock { fake.removals = [] }
+    }
+    static func clearCache() { removeCacheFiles() }
+    static func pass() async throws { store = try relaunch(client); await store.sync() }
+    /// Both lists hold all forty, and a sync has confirmed it.
+    static func matched() async throws {
+        UserDefaults.standard.set(try JSONEncoder().encode(SimklSyncStore.Checkpoint(accountID: 4242)), forKey: checkpointKey)
+        clearCache()
+        server.watchlist = all.sorted()
+        fake.lock.withLock {
+            fake.library = [:]
+            for number in 1...40 { fake.put(1000 + number, "plantowatch") }
         }
-        func planned() -> Int { fake.lock.withLock { fake.library.count } }
-        /// Each type is read twice in a pass: the ID list then the full read
-        /// with a cache. Without one there are two full reads, then the ID list.
-        for cached in [true, false] {
+        try await pass()
+        let state = try JSONDecoder().decode(SimklSyncStore.Checkpoint.self, from: UserDefaults.standard.data(forKey: checkpointKey)!)
+        check(state.watchlist.count == 40 && state.watchlist.values.allSatisfy { $0.local && $0.remote }, "forty titles are matched")
+        fake.lock.withLock { fake.removals = [] }
+    }
+    static func planned() -> Int { fake.lock.withLock { fake.library.count } }
+
+    /// Each type is read twice in a pass: the ID list then the full read
+    /// with a cache. Without one there are two full reads, then the ID list.
+    static func lostReplies(_ savedLibrary: [Bool]) async throws {
+        step("\n16. Forty matched titles, and Simkl loses them for a moment")
+        setUpLists()
+        for cached in savedLibrary {
             let what = cached ? "with the saved library" : "with the saved library cleared"
             func lose(_ replies: [Bool], types: [String] = ["movies", "shows", "anime"]) async throws {
                 if !cached { clearCache() }
@@ -1808,6 +1896,11 @@ extension SimklSyncStore: TrackerStore {}
             }
         }
 
+        acrossTheRun()
+    }
+
+    static func removals() async throws {
+        setUpLists()
         step("\n17. Simkl leaves out its timestamps while the saved library is cleared")
         try await matched()
         clearCache()
@@ -1900,7 +1993,11 @@ extension SimklSyncStore: TrackerStore {}
         try await pass()
         check(since() == ["GET /sync/activities"], "and an idle check is one request again: \(since())")
         server.items["w-33"] = kept33
+        acrossTheRun()
+    }
 
+    static func upgrades() async throws {
+        setUpLists()
         /// What App Store 1.0.3 saved for these titles, in its own format, with
         /// a watch waiting. Only `cache` says whether it kept the library.
         func upgrade(_ numbers: [Int], cache keepsLibrary: Bool, complete: Bool = false) async throws {
@@ -1949,7 +2046,7 @@ extension SimklSyncStore: TrackerStore {}
             try await upgrade(Array(1...6), cache: true)
             if stopped {
                 server.heldItem = "w-6"
-                await interrupt(try relaunch(fresh), bySwitchingProfile: false) { server.heldItem = nil }
+                await interrupt(try relaunch(client), bySwitchingProfile: false) { server.heldItem = nil }
             }
             for _ in 0..<2 { try await pass() }
             check(server.watchlist.count == 6 && server.writes.isEmpty && planned() >= 6,
@@ -2020,6 +2117,11 @@ extension SimklSyncStore: TrackerStore {}
             check(fake.lock.withLock { fake.library[1001] == nil && fake.removals == ["Title 1"] }, "and leaves Simkl")
         }
 
+        acrossTheRun()
+    }
+
+    static func undone() async throws {
+        setUpLists()
         step("\n19. Three titles are taken off Plan to Watch")
         for cached in [true, false] {
             try await matched()
@@ -2036,7 +2138,7 @@ extension SimklSyncStore: TrackerStore {}
             try await matched()
             fake.lock.withLock { fake.deletedElsewhere(1001) }
             server.heldItem = "w-9"
-            await interrupt(try relaunch(fresh), bySwitchingProfile: switches) { server.heldItem = nil }
+            await interrupt(try relaunch(client), bySwitchingProfile: switches) { server.heldItem = nil }
             try await pass()
             check(Set(server.watchlist) == all.subtracting(["w-1"]),
                   "it leaves Vivid at the next check after \(switches ? "a profile switch" : "leaving Vivid") (\(server.watchlist.count) left)")
@@ -2101,23 +2203,52 @@ extension SimklSyncStore: TrackerStore {}
             server.items["w-43"] = nil
         }
 
+        for (status, tries, wait) in [(429, 3, 1.5), (400, 4, 5.0)] {
+            step("\n22. Simkl is too busy for a write (\(status))")
+            try await matched()
+            server.watchlist.removeAll { $0 == "w-2" }
+            fake.lock.withLock { fake.busy = Array(repeating: status, count: tries); fake.writesReceived = [] }
+            try await pass()
+            let writes = fake.lock.withLock { fake.writesReceived }
+            let waits = zip(writes.dropFirst(), writes).map { $0.timeIntervalSince($1) }
+            check(writes.count == tries && waits.allSatisfy { $0 >= wait }, "tries \(tries) times, at least \(wait) s apart (\(writes.count))")
+            check(planned() == 40 && store.status == "Simkl is busy. Sync will try again shortly.", "then leaves it for a later check: \(store.status)")
+            fake.lock.withLock { fake.busy = Array(repeating: status, count: tries - 1) }
+            try await pass()
+            check(planned() == 39 && fake.lock.withLock { fake.removals } == ["Title 2"], "where the last try goes through")
+        }
+        acrossTheRun()
+    }
+
+    static func acrossTheRun() {
         print("\nAcross the whole run")
         let summary = fake.lock.withLock { (fake.problems, fake.shortestPostGap, fake.mostInFlight, fake.requests.count) }
         check(summary.0.isEmpty, "nothing Simkl asks apps not to do: \(summary.0.isEmpty ? "none" : summary.0.joined(separator: "; "))")
-        check(summary.1 >= 1.1, String(format: "each write starts 1.1 s or more after the last one was answered (shortest %.2f s)", summary.1))
+        // Infinite with fewer than two writes, which would show nothing.
+        check(summary.1 >= 1.1 && summary.1.isFinite, String(format: "each write starts 1.1 s or more after the last one was answered (shortest %.2f s)", summary.1))
         check(summary.2 == 1, "one request at a time")
         print("  \(summary.3) Simkl requests in total")
     }
 }
 SWIFT
-swiftc -module-cache-path "$test_dir/module-cache" -parse-as-library \
+# swiftc's own module cache saves rebuilding the SDK modules on every run. A
+# sandbox may not let it write there, so fall back to a throwaway one.
+if ! { cache_dir="$(getconf DARWIN_USER_CACHE_DIR)" && module_cache="${cache_dir}clang/ModuleCache" && mkdir -p "$module_cache" && probe="$(mktemp "$module_cache/vivid-check.XXXXXX")" && rm -f "$probe"; } 2>/dev/null; then
+  export CLANG_MODULE_CACHE_PATH="$test_dir/module-cache"
+fi
+swiftc -wmo -parse-as-library \
   "$test_dir/Client.swift" "$test_dir/Store.swift" "$test_dir/Page.swift" "$test_dir/Pending.swift" "$test_dir/Wakeup.swift" "$test_dir/Simulation.swift" -o "$test_dir/vivid-simkl-simulation"
-# Each process has its own settings domain, named after it.
-cp "$test_dir/vivid-simkl-simulation" "$test_dir/vivid-simkl-ended"
-"$test_dir/vivid-simkl-ended" ended > "$test_dir/ended.log" 2>&1 &
-ended=$!
+# The saved libraries go in this run's own home folder.
+mkdir "$test_dir/home"
+running=()
+for part in "${parts[@]}"; do
+  cp "$test_dir/vivid-simkl-simulation" "$test_dir/vivid-simkl-$part-$run"
+  CFFIXED_USER_HOME="$test_dir/home" "$test_dir/vivid-simkl-$part-$run" "$part" > "$test_dir/$part.log" 2>&1 &
+  running+=("$!")
+done
 status=0
-"$test_dir/vivid-simkl-simulation" || status=1
-wait "$ended" || status=1
-cat "$test_dir/ended.log"
+for index in "${!parts[@]}"; do
+  wait "${running[$index]}" || status=1
+  cat "$test_dir/${parts[$index]}.log"
+done
 exit "$status"

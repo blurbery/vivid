@@ -1583,6 +1583,8 @@ Simkl is covered by focused unit tests of its request shapes, response parsing a
 That script also switches profile while a film, an episode's series, a watchlist title or a Simkl ID lookup is awaited, and checks that both profiles keep their waiting watches and nothing is sent.
 It switches profile while Silo is asked who syncs Simkl too, and checks that the late failure doesn't show for the other profile or put off its check.
 Both simulations also overlap two checks for one profile and answer the older one last.
+Both check that writes start at least 1.1 seconds apart, and that a write the service is too busy for is tried again after the right wait and only so many times.
+Vivid's own waits move a simulated clock on in both, so those intervals are checked in full without taking the time.
 The Simkl one leaves the same title out of several full reads in a row, and checks that it doesn't come back after being removed in Vivid.
 It also starts from a checkpoint as App Store 1.0.3 saved it, without types, and loses the anime list once.
 It leaves one title out of the first read after an update from 1.0.3 or a later version, and after the cache is cleared, and checks that only a title really taken off Simkl leaves Vivid.

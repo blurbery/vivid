@@ -2,13 +2,16 @@
 # Runs Vivid's real Trakt client and sync store against a simulated Trakt and
 # a simulated media server, to check what a wrong or a genuinely shorter Trakt
 # watchlist does to Vivid's, and what happens to watches finished after a
-# sign-in ends and to answers that arrive after a profile switch. Nothing
-# reaches the network.
+# sign-in ends and to answers that arrive after a profile switch. Vivid's own
+# waits move a simulated clock on instead of taking the time. Nothing reaches
+# the network.
 set -euo pipefail
 repo_root="$(cd "$(dirname "$0")/../.." && pwd)"
 test_dir="$(mktemp -d /private/tmp/vivid-trakt-check.XXXXXX)"
-# The simulation's settings live in their own domain, removed afterwards.
-trap 'rm -rf "$test_dir"; defaults delete vivid-trakt-simulation >/dev/null 2>&1 || true; rm -f "$HOME/Library/Preferences/vivid-trakt-simulation.plist"' EXIT
+# The simulation's settings live in their own domain, named after the process
+# and this run, so that two runs at once can't disturb each other. Removed afterwards.
+simulation="vivid-trakt-simulation-${test_dir##*.}"
+trap 'rm -rf "$test_dir"; defaults delete "$simulation" >/dev/null 2>&1 || true; rm -f "$HOME/Library/Preferences/$simulation.plist"' EXIT
 python3 - "$repo_root" "$test_dir" <<'PY'
 from pathlib import Path
 import sys
@@ -68,6 +71,12 @@ final class FakeTrakt: @unchecked Sendable {
     var losesHistoryReply = false
     /// Every watch received, with its time.
     var plays: [String] = []
+    /// How many of the next writes are turned down as one too many.
+    var busy = 0
+    /// When each write arrived, and when the last one was answered.
+    var writesReceived: [Date] = []
+    var lastPostAnswered: Date?
+    var shortestPostGap = Double.infinity
     /// How many titles Vivid has put on the watchlist or taken off it.
     var changes = 0
     var accessToken: String { tokenNumber == 1 ? "access" : "access-\(tokenNumber)" }
@@ -88,6 +97,11 @@ final class FakeTrakt: @unchecked Sendable {
         let path = request.url!.path
         let json = body.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any] ?? [:]
         requests.append("\(request.httpMethod ?? "GET") \(path)")
+        if request.httpMethod == "POST" {
+            writesReceived.append(Date())
+            if let lastPostAnswered { shortestPostGap = min(shortestPostGap, Date().timeIntervalSince(lastPostAnswered)) }
+        }
+        defer { if request.httpMethod == "POST" { lastPostAnswered = Date() } }
         func tokens() -> [String: Any] {
             tokenNumber += 1
             return ["access_token": accessToken, "refresh_token": refreshToken, "expires_in": 86_400, "token_type": "bearer",
@@ -105,6 +119,10 @@ final class FakeTrakt: @unchecked Sendable {
         default: break
         }
         guard request.value(forHTTPHeaderField: "Authorization") == "Bearer \(accessToken)" else { return (401, [String: Any]()) }
+        if request.httpMethod == "POST", busy > 0 {
+            busy -= 1
+            return (429, [String: Any]())
+        }
         if path == "/sync/history" {
             let movies = json["movies"] as? [[String: Any]] ?? []
             for movie in movies {
@@ -189,13 +207,8 @@ extension TraktSyncStore: TrackerStore {}
             try await ended()
         } catch { check(false, "the simulation stopped: \(error)") }
         UserDefaults.standard.removeObject(forKey: checkpointKey)
-        UserDefaults.standard.removePersistentDomain(forName: "vivid-trakt-simulation")
+        UserDefaults.standard.removePersistentDomain(forName: ProcessInfo.processInfo.processName)
         removeCacheFiles()
-        if let folder = cacheFiles.first?.deletingLastPathComponent() {
-            if (try? FileManager.default.contentsOfDirectory(atPath: folder.path))?.isEmpty == true {
-                try? FileManager.default.removeItem(at: folder)
-            }
-        }
         print(failures == 0 ? "Trakt simulation passed." : "Trakt simulation failed: \(failures) checks.")
         exit(failures == 0 ? 0 : 1)
     }
@@ -246,6 +259,9 @@ extension TraktSyncStore: TrackerStore {}
         fake.lock.withLock { fake.account = "someone-else" }
         store.beginSignIn()
         check(await waitUntil(20) { store.isConnected }, "the other account signs in")
+        // Its own sync takes its turn first, and is skipped while the old one
+        // runs. Later, it would still be running when the next check starts.
+        await pause()
         HTTPClient.shared.heldItem = nil
         await sync.value
         _ = await waitUntil(20) { !store.isSyncing }
@@ -481,10 +497,33 @@ extension TraktSyncStore: TrackerStore {}
             check(Set(server.watchlist) == all.subtracting(["w-1"]),
                   "while the last title is looked up: it leaves Vivid at the next check (\(server.watchlist.count) left)")
         }
+
+        print("\nTrakt is too busy for a write")
+        try await matched(true)
+        server.watchlist.removeAll { $0 == "w-2" }
+        fake.lock.withLock { fake.busy = 3; fake.writesReceived = [] }
+        try await pass()
+        let writes = fake.lock.withLock { fake.writesReceived }
+        let waits = zip(writes.dropFirst(), writes).map { $0.timeIntervalSince($1) }
+        check(writes.count == 3 && waits.allSatisfy { $0 >= 1.5 }, "tries 3 times, at least 1.5 s apart (\(writes.count))")
+        check(planned() == 40, "then leaves it for a later check")
+        fake.lock.withLock { fake.busy = 2 }
+        try await pass()
+        check(planned() == 39, "where the last try goes through")
+        let shortest = fake.lock.withLock { fake.shortestPostGap }
+        // Infinite with fewer than two writes, which would show nothing.
+        check(shortest >= 1.1 && shortest.isFinite, String(format: "each write starts 1.1 s or more after the last one was answered (shortest %.2f s)", shortest))
     }
 }
 SWIFT
-swiftc -module-cache-path "$test_dir/module-cache" -parse-as-library \
+# swiftc's own module cache saves rebuilding the SDK modules on every run. A
+# sandbox may not let it write there, so fall back to a throwaway one.
+if ! { cache_dir="$(getconf DARWIN_USER_CACHE_DIR)" && module_cache="${cache_dir}clang/ModuleCache" && mkdir -p "$module_cache" && probe="$(mktemp "$module_cache/vivid-check.XXXXXX")" && rm -f "$probe"; } 2>/dev/null; then
+  export CLANG_MODULE_CACHE_PATH="$test_dir/module-cache"
+fi
+swiftc -wmo -parse-as-library \
   "$test_dir/TraktClient.swift" "$test_dir/SimklClient.swift" "$test_dir/Store.swift" "$test_dir/Page.swift" "$test_dir/Pending.swift" "$test_dir/Wakeup.swift" \
-  "$test_dir/StandIns.swift" "$test_dir/Simulation.swift" -o "$test_dir/vivid-trakt-simulation"
-"$test_dir/vivid-trakt-simulation"
+  "$test_dir/StandIns.swift" "$test_dir/Simulation.swift" -o "$test_dir/$simulation"
+# The saved watchlists go in this run's own home folder.
+mkdir "$test_dir/home"
+CFFIXED_USER_HOME="$test_dir/home" "$test_dir/$simulation"
