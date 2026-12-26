@@ -311,9 +311,9 @@ Their alerts stay open until someone refreshes the lockfile by hand with `npm up
 Swift packages get no version updates: the Lucid Engine pin and the other app packages move by hand with their notices, and Dependabot alerts still cover them.
 The Actions and npm pull requests change nothing that ships in the app, so their titles start with `[skip release]` after the type (for example `ci: [skip release] bump the actions group with 2 updates`) and they get the `docs-not-needed` label.
 As with any change to those workflows, an Actions update that touches `player-regression.yml` runs its iOS and Apple TV suites, and one that touches `lucid-engine.yml` runs the engine's macOS jobs; most touch both, since both use checkout and upload-artifact.
-The `Action pins` job in PR checks runs `scripts/ci/check-action-pins.py`, which parses each workflow as YAML (with Ruby, which GitHub's runners include) and fails any job or step `uses:` that names a tag or branch rather than a full commit SHA, or whose line has no trailing version comment; local `./` actions and `docker://` images aren't checked.
+The `Action pins, translations and changed tooling` job in PR checks runs `scripts/ci/check-action-pins.py`, which parses each workflow as YAML (with Ruby, which GitHub's runners include) and fails any job or step `uses:` that names a tag or branch rather than a full commit SHA, or whose line has no trailing version comment; local `./` actions and `docker://` images aren't checked.
 Dependabot updates the version comment with the SHA.
-The `Translations` job in PR checks runs `scripts/ci/check-translations.py` on every pull request.
+The same job runs `scripts/ci/check-translations.py` on every pull request, even when an earlier check in it fails.
 It fails when a string the app uses has no translation in one of Vivid's languages, or when a translation's format specifiers don't match English's; [the localisation guide](../localisation.md#the-translation-check) describes its rules.
 
 Branch protection on `main` requires a pull request and these checks from GitHub Actions: `PR checks result`, `PR title, branch and description`, `Docs`, `No previous player code, engine pin`, `Player regression result` and `Lucid Engine result`.
