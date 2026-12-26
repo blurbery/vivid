@@ -235,6 +235,99 @@ extension ServerAddressProbe {
     }
 }
 
+/// A page's read that starts again when requests move to another of the
+/// server's addresses while it's out. Emby and Jellyfin requests are out of
+/// reach of the move, so one left at an address that has gone quiet would
+/// hold its page for the full 30 seconds. Silo's are cancelled by the move,
+/// which left the page to its next scheduled try. Only reads that go through
+/// here are affected, only for a server with more than one address, and only
+/// when a move happens: otherwise the read runs as it would anywhere.
+@MainActor
+enum AddressFollowingRead {
+    /// One try, listed under the address it's sent to before it starts. Once a
+    /// move has ended it, nothing it gets counts, even if requests come back.
+    @MainActor
+    private final class Attempt {
+        let address: String
+        private(set) var hasEnded = false
+        private var stop: (() -> Void)?
+
+        init(address: String) {
+            self.address = ServerRegistry.normalize(url: address)
+        }
+
+        func end() {
+            hasEnded = true
+            stop?()
+        }
+
+        func result<Value: Sendable>(of read: @escaping @MainActor () async throws -> Value) async -> Result<Value, Error> {
+            guard !hasEnded else { return .failure(CancellationError()) }
+            let task = Task { @MainActor in try await read() }
+            stop = { task.cancel() }
+            return await withTaskCancellationHandler {
+                await task.result
+            } onCancel: {
+                task.cancel()
+            }
+        }
+    }
+
+    private static var running: [ObjectIdentifier: Attempt] = [:]
+
+    /// `read`, asked once more at the new address if a move ends it. The first
+    /// time it's given nil and goes out like any other. The second time it's
+    /// given the sign-in it must be held to, so a change of server, account or
+    /// profile in between refuses it, and another move ends it for good.
+    static func value<Value: Sendable>(
+        registry: ServerRegistry = .shared,
+        requestsOpen: @escaping @Sendable () async -> Bool = { await HTTPClient.shared.waitForRequestDispatchOpen() },
+        signIn: @escaping @Sendable () async -> CapturedOrdinaryRequestAuth? = AddressFollowingRead.currentSignIn,
+        read: @escaping @MainActor (_ expectedAuth: CapturedOrdinaryRequestAuth?) async throws -> Value
+    ) async throws -> Value {
+        guard let server = registry.activeServer, server.addresses.count > 1,
+              let address = registry.activeServerRoutingAddress else { return try await read(nil) }
+
+        let first = Attempt(address: address)
+        running[ObjectIdentifier(first)] = first
+        let before = await signIn()
+        let answer = await first.result { try await read(nil) }
+        running[ObjectIdentifier(first)] = nil
+        if !first.hasEnded {
+            // A Silo read is cancelled while the move is still under way, as
+            // it is by any other switch. Requests open again when that ends.
+            guard MediaServerProvider.forServerID(server.id) == .silo,
+                  case .failure(HTTPError.requestIdentityChanged) = answer, await requestsOpen(),
+                  let before, let now = await signIn(), now.account.serverURL != before.account.serverURL
+            else { return try answer.get() }
+        }
+        guard !Task.isCancelled else { return try answer.get() }
+
+        guard let before, let now = await signIn(), now.isSameSignIn(as: before), !Task.isCancelled else {
+            throw HTTPError.requestIdentityChanged
+        }
+        let second = Attempt(address: now.account.serverURL)
+        running[ObjectIdentifier(second)] = second
+        let secondAnswer = await second.result { try await read(now) }
+        running[ObjectIdentifier(second)] = nil
+        guard !second.hasEnded || Task.isCancelled else { throw HTTPError.requestIdentityChanged }
+        return try secondAnswer.get()
+    }
+
+    @Sendable private nonisolated static func currentSignIn() async -> CapturedOrdinaryRequestAuth? {
+        await TokenStore.shared.captureOrdinaryRequestAuth()
+    }
+
+    /// Requests to the active server have just left `address`.
+    static func addressLeft(_ address: String) {
+        let address = ServerRegistry.normalize(url: address)
+        for attempt in running.values where attempt.address == address { attempt.end() }
+    }
+
+    /// How many reads are out. Read by tests.
+    static var count: Int { running.count }
+}
+
 /// Which address to use, decided from answers as they arrive.
 ///
 /// The identity to match is the saved one, or else the one the main address

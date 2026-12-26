@@ -463,15 +463,17 @@ extension DownloadManager {
     // MARK: Silo progress snapshot
 
     /// Replaces local progress with Silo's full snapshot, page by page. The
-    /// stage is saved as it grows, so an interrupted pull resumes.
-    private func pullSiloSnapshot(_ identity: CapturedOrdinaryRequestAuth) async throws {
+    /// stage is saved as it grows, so an interrupted pull resumes. Each save
+    /// writes every row so far again, so pages wait for one until
+    /// `saveInterval` has passed. Tests pass their own client and sign-in.
+    func pullSiloSnapshot(_ identity: CapturedOrdinaryRequestAuth, http: HTTPClient = .shared,
+                          tokens: TokenStore = .shared, saveInterval: Duration = .seconds(5)) async throws {
         guard let scope = currentScope else { return }
         let generation = self.generation
-        let http = HTTPClient.shared
         func stillCurrent() async -> Bool {
             guard generation == self.generation, identity.account.serverId == scope.serverId,
                   identity.profileId == scope.profileId else { return false }
-            return await TokenStore.shared.currentOrdinaryRequestAuth(matchingIdentityOf: identity) != nil
+            return await tokens.currentOrdinaryRequestAuth(matchingIdentityOf: identity) != nil
         }
         let capabilitiesPath = "/api/v2/sync/progress/capabilities"
 
@@ -501,6 +503,8 @@ extension DownloadManager {
         try await checkedSave(file)
         guard await stillCurrent(), file.progressBootstrap != nil else { throw HTTPError.requestIdentityChanged }
 
+        var pagesWait = false
+        var savedAt = ContinuousClock.now
         do {
             var seenCursors: Set<String> = []
             var pages = 0
@@ -538,7 +542,15 @@ extension DownloadManager {
                 guard stage.items.count <= page.itemCount else { throw HTTPError.invalidResponse }
                 stage.page = page
                 file.progressBootstrap = stage
-                try await checkedSave(file)
+                if !page.complete, savedAt.duration(to: .now) >= saveInterval {
+                    try await checkedSave(file)
+                    pagesWait = false
+                    savedAt = .now
+                } else {
+                    pagesWait = true
+                    // Leaving the profile or the app saves them.
+                    hasUnsavedProgress = true
+                }
                 guard await stillCurrent() else { throw HTTPError.requestIdentityChanged }
             }
 
@@ -563,7 +575,13 @@ extension DownloadManager {
             copy.localProgress = replacement
             copy.progressCursor = nil
             copy.progressBootstrap = nil
+            // Leaving now mustn't save the old history over this one, even
+            // when an earlier pull or a transfer left something to save. It
+            // waits again if this save fails.
+            pagesWait = pagesWait || hasUnsavedProgress
+            hasUnsavedProgress = false
             try await checkedSave(copy)
+            pagesWait = false
             guard await stillCurrent() else { throw HTTPError.requestIdentityChanged }
             for queued in file.progressQueue {
                 if let local = file.localProgress[queued.mediaItemId] { replacement[queued.mediaItemId] = local }
@@ -577,6 +595,9 @@ extension DownloadManager {
         } catch {
             if let status = (error as? HTTPError)?.statusCode, [404, 409, 413].contains(status), await stillCurrent() {
                 file.progressBootstrap = nil
+                try? await checkedSave(file)
+            } else if pagesWait, generation == self.generation {
+                hasUnsavedProgress = true
                 try? await checkedSave(file)
             }
             throw error

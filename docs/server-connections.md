@@ -473,7 +473,10 @@ When a request can't reach the server (for Emby and Jellyfin, a request to the a
 At launch and on returning from the background it also checks the other saved servers with more than one address, so their profile pictures and searches across profiles use an address that answers.
 Each address gets five seconds in all, however many requests checking it takes, and a Silo address that can't be reached at all isn't asked twice.
 Checks of the server in use run one at a time, and one asked for while another runs follows straight after it.
-Moving pauses requests briefly and cancels any still in flight, as switching servers does, but keeps every cache, because it's the same server.
+Moving pauses requests briefly and cancels Silo requests still in flight, as switching servers does, but keeps every cache, because it's the same server.
+Emby and Jellyfin requests use their own connections, which that doesn't reach, so one already waiting on the old address waits out its own timeout.
+Home and the library list its saved filter rows need are the exceptions: on a server with more than one address, those reads are stopped when requests move and asked once more at the new address, for the same sign-in and profile only.
+If requests move again before Home is answered, it tries again on its usual schedule.
 A Silo playback session that carries on at the new address also keeps its progress count, so Silo goes on saving the position.
 Removing the address in use moves requests to the main address at once, then to whichever address answers.
 A server with only its main address has nothing to choose between, so its address is never checked this way.
@@ -1832,6 +1835,8 @@ The OpenSubtitles embedded-track probe does the same retry when its proxy stream
 Once a retried plan's first frame plays, Vivid stops asking that server for proxy origins until the app restarts, so later plays start on the API origin, as before, rather than waiting for the proxy to fail again; if the server then refuses a start because its routing allows only proxy egress, Vivid asks for proxy origins again straight away.
 Download registries and monitors consume every cursor page before reconciliation; file status reports retain the downloaded revision.
 Native v2 progress bootstrap stages a complete account/profile replacement before publishing it, preserving pending offline events and downloaded files.
+The pages read so far are saved as they arrive, at most about every five seconds, and when the read is cut short, the profile is left or Vivid goes to the background, so the next read carries on from there.
+If Vivid closes first, the pages since the last save are asked for again: Silo answers a repeated request ID or cursor from the same snapshot until it expires.
 It reads the profile's whole history, so it's skipped, and the saved copy dropped, while the profile has no downloads and no offline viewing waiting to be sent; the first download reads it again.
 The older progress flow remains available for v1 servers.
 

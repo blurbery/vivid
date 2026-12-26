@@ -258,24 +258,68 @@ struct EpisodeRevealButton: View {
 /// punctuation, so the result still reads as text of the same length. A given
 /// seed always gives the same result, so a card doesn't change between draws.
 enum SpoilerText {
-    private static let lowercase = Array("abcdefghijklmnopqrstuvwxyz")
-    private static let uppercase = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZ")
-    private static let digits = Array("0123456789")
+    private static let lowercase = Array("abcdefghijklmnopqrstuvwxyz".utf8)
+    private static let uppercase = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZ".utf8)
+    private static let digits = Array("0123456789".utf8)
+
+    /// What a character turns into.
+    private enum Kind {
+        case kept, digit, uppercase, lowercase
+
+        init(_ character: Character) {
+            if character.isNumber {
+                self = .digit
+            } else if character.isLetter {
+                self = character.isUppercase ? .uppercase : .lowercase
+            } else {
+                self = .kept
+            }
+        }
+    }
+
+    /// The kind of each ASCII character, asked of `Character` once. A page
+    /// scrambles every covered synopsis again each time it is drawn, and
+    /// asking for every letter of each was most of that work.
+    private static let asciiKinds = (UInt8.min..<0x80).map { Kind(Character(Unicode.Scalar($0))) }
 
     static func scramble(_ text: String, seed: String) -> String {
         var generator = SeededGenerator(seed: seed + "\u{1F}" + text)
-        let characters = text.map { character -> Character in
-            let pool: [Character]
-            if character.isNumber {
-                pool = digits
-            } else if character.isLetter {
-                pool = character.isUppercase ? uppercase : lowercase
+        let asciiKinds = Self.asciiKinds
+        let utf8 = text.utf8
+        var scrambled: [UInt8] = []
+        scrambled.reserveCapacity(utf8.count)
+        var index = text.startIndex
+        let end = text.endIndex
+        while index < end {
+            // The string says where each character ends, so a letter with
+            // an accent, a keycap or CR LF is still one character.
+            let next = text.index(after: index)
+            let byte = utf8[index]
+            if byte < 0x80, utf8.index(after: index) == next {
+                scrambled.append(replacement(for: asciiKinds[Int(byte)], using: &generator) ?? byte)
             } else {
-                return character
+                // Anything else is asked each time, as it always was.
+                let character = text[index]
+                if let letter = replacement(for: Kind(character), using: &generator) {
+                    scrambled.append(letter)
+                } else {
+                    scrambled.append(contentsOf: character.utf8)
+                }
             }
-            return pool.randomElement(using: &generator)!
+            index = next
         }
-        return String(characters)
+        return String(decoding: scrambled, as: UTF8.self)
+    }
+
+    /// A random letter or digit for `kind`, or nil for a character that is
+    /// kept. Only a replaced character takes a draw from the generator.
+    private static func replacement(for kind: Kind, using generator: inout SeededGenerator) -> UInt8? {
+        switch kind {
+        case .kept: nil
+        case .digit: digits.randomElement(using: &generator)!
+        case .uppercase: uppercase.randomElement(using: &generator)!
+        case .lowercase: lowercase.randomElement(using: &generator)!
+        }
     }
 
     /// SplitMix64, seeded with the FNV-1a hash of the seed text.

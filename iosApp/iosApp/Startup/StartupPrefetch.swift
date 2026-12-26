@@ -191,13 +191,17 @@ enum StartupContentPrefetcher {
     private static func joinHomeFlight() async throws -> HomeFlight {
         try await joinFetch(homeFetches, scope: .home, phase: "home_sections") {
             let generation = ResponseCache.shared.removalGeneration(of: CacheKey.homeSections)
-            return HomeFlight(scope: VividCacheScope.current, cacheGeneration: generation, response: try await VividAPI.shared.homeSections())
+            return HomeFlight(
+                scope: VividCacheScope.current, cacheGeneration: generation,
+                response: try await AddressFollowingRead.value { try await VividAPI.shared.homeSections(expectedAuth: $0) }
+            )
         }
     }
 
     static func fetchUserLibraries() async throws -> LibrariesResponse {
         let response = try await joinFetch(libraryFetches, scope: .profile, phase: "user_libraries") {
-            try await VividAPI.shared.libraries()
+            // Home's saved filter rows wait for this one.
+            try await AddressFollowingRead.value { try await VividAPI.shared.libraries(expectedAuth: $0) }
         }
         ResponseCache.shared.set(response, for: CacheKey.userLibraries)
         TVHomeMetadataCache.shared.storeLibraries(response)
