@@ -201,6 +201,110 @@ final class AddressFollowingReadTests: XCTestCase {
         XCTAssertEqual(source.components(separatedBy: "AddressFollowingRead").count, 3, "Nothing else follows a move")
     }
 
+    // MARK: Silo
+
+    /// The move cancels a Silo read while requests are still held back.
+    func testASiloReadCancelledByAMoveIsAskedAgainOnceRequestsOpen() async throws {
+        let (http, tokens) = await makeClient(at: home)
+        CountingStub.hold(home)
+        let page = silo(http, tokens, try makeRegistry(.silo))
+        try await waitUntil { CountingStub.requests == 1 }
+
+        let taken = await http.beginIdentityTransition()
+        let lease = try XCTUnwrap(taken)
+        await http.cancelInFlightRequests(keepingSiloPlaybackSessions: true)
+        await tokens.setServerUrl(away)
+        try await waitForAHeldBackRead(http)
+        XCTAssertEqual(CountingStub.requests, 1)
+        await http.endIdentityTransition(lease)
+
+        let answer = try await page.value
+        XCTAssertEqual(answer, "follow-away.invalid fake")
+        XCTAssertEqual(CountingStub.requests, 2)
+    }
+
+    /// Any other switch fails the read as before, wherever it leaves things,
+    /// and so does a page that closed while requests were held back.
+    func testASiloReadCancelledByAnythingElseIsNotAskedAgain() async throws {
+        let away = away
+        let changes: [(String, @Sendable (TokenStore) async -> Void)] = [
+            ("nothing", { _ in }),
+            ("profile", { await $0.setProfileId("profile-b") }),
+            ("profile and address", { await $0.setProfileId("profile-b"); await $0.setServerUrl(away) }),
+            ("server", { await $0.switchActiveServer(serverId: "server-b"); await $0.setServerUrl(away) }),
+            ("closed page", { await $0.setServerUrl(away) }),
+        ]
+        for (name, change) in changes {
+            let (http, tokens) = await makeClient(at: home)
+            CountingStub.hold(home)
+            let page = silo(http, tokens, try makeRegistry(.silo))
+            try await waitUntil { CountingStub.requests == 1 }
+            let taken = await http.beginIdentityTransition()
+            let lease = try XCTUnwrap(taken)
+            await http.cancelInFlightRequests()
+            await change(tokens)
+            try await waitForAHeldBackRead(http)
+            if name == "closed page" {
+                page.cancel()
+                await assertIdentityChanged(page, name)
+            }
+            await http.endIdentityTransition(lease)
+            await assertIdentityChanged(page, name)
+            XCTAssertEqual(CountingStub.requests, 1, name)
+        }
+    }
+
+    /// The second try is held to the address it was sent to as well.
+    func testASecondMoveEndsASiloReadForGood() async throws {
+        let (http, tokens) = await makeClient(at: home)
+        CountingStub.hold(home, away)
+        let page = silo(http, tokens, try makeRegistry(.silo))
+        for (sent, next) in [(1, away), (2, home)] {
+            try await waitUntil { CountingStub.requests == sent }
+            let taken = await http.beginIdentityTransition()
+            let lease = try XCTUnwrap(taken)
+            await http.cancelInFlightRequests(keepingSiloPlaybackSessions: true)
+            await tokens.setServerUrl(next)
+            await http.endIdentityTransition(lease)
+        }
+        await assertIdentityChanged(page)
+        XCTAssertEqual(CountingStub.requests, 2, "Never a third time")
+    }
+
+    /// Only Silo's reads are cancelled by the move itself, so an Emby or
+    /// Jellyfin read refused for another reason fails at once.
+    func testAnEmbyOrJellyfinReadNeverWaitsForRequestsToOpen() async throws {
+        for provider in native {
+            let page = Task {
+                try await AddressFollowingRead.value(registry: try self.makeRegistry(provider), requestsOpen: {
+                    XCTFail("Waited for requests to open")
+                    return true
+                }, signIn: { nil }) { _ -> String in throw HTTPError.requestIdentityChanged }
+            }
+            await assertIdentityChanged(page, provider.rawValue)
+        }
+    }
+
+    private func waitForAHeldBackRead(_ http: HTTPClient, file: StaticString = #filePath, line: UInt = #line) async throws {
+        for _ in 0..<1_000 {
+            if await http.pendingRequestDispatchWaiterCount() > 0 { return }
+            try await Task.sleep(for: .milliseconds(3))
+        }
+        XCTFail("No read is waiting for requests to open", file: file, line: line)
+        throw CancellationError()
+    }
+
+    private func silo(_ http: HTTPClient, _ tokens: TokenStore, _ registry: ServerRegistry) -> Task<String, Error> {
+        Task {
+            try await AddressFollowingRead.value(
+                registry: registry, requestsOpen: { await http.waitForRequestDispatchOpen() },
+                signIn: { await tokens.captureOrdinaryRequestAuth() }
+            ) {
+                String(decoding: try await http.getData("/api/v2/things", expectedAuth: $0), as: UTF8.self)
+            }
+        }
+    }
+
     // MARK: Everything else
 
     func testAReadWithNoMoveGoesOutOnceAndUnpinned() async throws {
@@ -224,11 +328,11 @@ final class AddressFollowingReadTests: XCTestCase {
         }
     }
 
-    /// With one address, or on Silo, the read isn't listed, the sign-in isn't
-    /// read and nothing can end it.
+    /// With one address the read isn't listed, the sign-in isn't read and
+    /// nothing can end it.
     func testOtherServersAreLeftAlone() async throws {
         let registries = [
-            try makeRegistry(.emby, others: []), try makeRegistry(.jellyfin, others: []), try makeRegistry(.silo),
+            try makeRegistry(.emby, others: []), try makeRegistry(.jellyfin, others: []), try makeRegistry(.silo, others: []),
         ]
         for registry in registries {
             let reads = Reads()
@@ -422,11 +526,17 @@ final class AddressFollowingReadTests: XCTestCase {
     }
 }
 
-/// Counts requests and answers each with its host and bearer token.
+/// Counts requests and answers each with its host and bearer token, except
+/// at held addresses, which never answer.
 private final class CountingStub: URLProtocol {
     private static let count = Mutex(0)
+    private static let held = Mutex<Set<String>>([])
     static var requests: Int { count.withLock { $0 } }
-    static func reset() { count.withLock { $0 = 0 } }
+    static func hold(_ addresses: String...) { held.withLock { $0 = Set(addresses.compactMap { URL(string: $0)?.host }) } }
+    static func reset() {
+        count.withLock { $0 = 0 }
+        held.withLock { $0 = [] }
+    }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -434,6 +544,7 @@ private final class CountingStub: URLProtocol {
 
     override func startLoading() {
         Self.count.withLock { $0 += 1 }
+        guard !Self.held.withLock({ $0 }).contains(request.url?.host ?? "") else { return }
         let token = request.value(forHTTPHeaderField: "Authorization")?.replacingOccurrences(of: "Bearer ", with: "") ?? ""
         let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)

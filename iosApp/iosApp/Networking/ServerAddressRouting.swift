@@ -238,9 +238,10 @@ extension ServerAddressProbe {
 /// A page's read that starts again when requests move to another of the
 /// server's addresses while it's out. Emby and Jellyfin requests are out of
 /// reach of the move, so one left at an address that has gone quiet would
-/// hold its page for the full 30 seconds. Only reads that go through here are
-/// affected, only for an Emby or Jellyfin server with more than one address,
-/// and only when a move happens: otherwise the read runs as it would anywhere.
+/// hold its page for the full 30 seconds. Silo's are cancelled by the move,
+/// which left the page to its next scheduled try. Only reads that go through
+/// here are affected, only for a server with more than one address, and only
+/// when a move happens: otherwise the read runs as it would anywhere.
 @MainActor
 enum AddressFollowingRead {
     /// One try, listed under the address it's sent to before it starts. Once a
@@ -280,11 +281,11 @@ enum AddressFollowingRead {
     /// profile in between refuses it, and another move ends it for good.
     static func value<Value: Sendable>(
         registry: ServerRegistry = .shared,
+        requestsOpen: @escaping @Sendable () async -> Bool = { await HTTPClient.shared.waitForRequestDispatchOpen() },
         signIn: @escaping @Sendable () async -> CapturedOrdinaryRequestAuth? = AddressFollowingRead.currentSignIn,
         read: @escaping @MainActor (_ expectedAuth: CapturedOrdinaryRequestAuth?) async throws -> Value
     ) async throws -> Value {
         guard let server = registry.activeServer, server.addresses.count > 1,
-              MediaServerProvider.forServerID(server.id).usesNativeUser,
               let address = registry.activeServerRoutingAddress else { return try await read(nil) }
 
         let first = Attempt(address: address)
@@ -292,7 +293,15 @@ enum AddressFollowingRead {
         let before = await signIn()
         let answer = await first.result { try await read(nil) }
         running[ObjectIdentifier(first)] = nil
-        guard first.hasEnded, !Task.isCancelled else { return try answer.get() }
+        if !first.hasEnded {
+            // A Silo read is cancelled while the move is still under way, as
+            // it is by any other switch. Requests open again when that ends.
+            guard MediaServerProvider.forServerID(server.id) == .silo,
+                  case .failure(HTTPError.requestIdentityChanged) = answer, await requestsOpen(),
+                  let before, let now = await signIn(), now.account.serverURL != before.account.serverURL
+            else { return try answer.get() }
+        }
+        guard !Task.isCancelled else { return try answer.get() }
 
         guard let before, let now = await signIn(), now.isSameSignIn(as: before), !Task.isCancelled else {
             throw HTTPError.requestIdentityChanged
