@@ -65,8 +65,10 @@ enum SimulatedTime {
         }
         defer { lock.withLock { sleepers[id] = nil } }
         await Task.yield()
+        // A cancelled wait ends without moving the clock, as it would in real time.
+        try Task.checkCancellation()
         while !lock.withLock({ () -> Bool in
-            guard sleepers.values.min() == due else { return false }
+            guard !Task.isCancelled, sleepers.values.min() == due else { return false }
             skipped = max(skipped, due.timeIntervalSince(real))
             return true
         }) { try await Task.sleep(nanoseconds: 1_000_000) }
@@ -1425,7 +1427,7 @@ extension SimklSyncStore: TrackerStore {}
         check(problems.isEmpty, "nothing Simkl asks apps not to do: \(problems.joined(separator: "; "))")
     }
 
-    static let fake = FakeSimkl.shared
+    nonisolated static let fake = FakeSimkl.shared
     static let server = HTTPClient.shared
     static let configuration = {
         let configuration = URLSessionConfiguration.ephemeral
@@ -1438,6 +1440,11 @@ extension SimklSyncStore: TrackerStore {}
 
     /// Signing in, the first sync, watches, single changes and disconnecting.
     static func account() async throws {
+        let before = Date()
+        let cancelled = Task { try await Task.sleep(for: .seconds(3600)) }
+        cancelled.cancel()
+        _ = await cancelled.result
+        check(Date().timeIntervalSince(before) < 60, "a cancelled wait doesn't move the simulated clock on")
         let auth = TokenStore.shared.auth
         func movie(_ id: String, _ title: String, tmdb: String, imdb: String? = nil) -> ItemDetail {
             ItemDetail(contentId: id, type: "movie", title: title, tmdbId: tmdb, imdbId: imdb, userData: UserData(played: false))
@@ -2226,8 +2233,7 @@ extension SimklSyncStore: TrackerStore {}
 SWIFT
 # swiftc's own module cache saves rebuilding the SDK modules on every run. A
 # sandbox may not let it write there, so fall back to a throwaway one.
-module_cache="$(getconf DARWIN_USER_CACHE_DIR)clang/ModuleCache"
-if ! { mkdir -p "$module_cache" && probe="$(mktemp "$module_cache/vivid-check.XXXXXX")" && rm -f "$probe"; } 2>/dev/null; then
+if ! { cache_dir="$(getconf DARWIN_USER_CACHE_DIR)" && module_cache="${cache_dir}clang/ModuleCache" && mkdir -p "$module_cache" && probe="$(mktemp "$module_cache/vivid-check.XXXXXX")" && rm -f "$probe"; } 2>/dev/null; then
   export CLANG_MODULE_CACHE_PATH="$test_dir/module-cache"
 fi
 swiftc -wmo -parse-as-library \

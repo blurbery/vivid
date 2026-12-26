@@ -518,8 +518,7 @@ extension TraktSyncStore: TrackerStore {}
 SWIFT
 # swiftc's own module cache saves rebuilding the SDK modules on every run. A
 # sandbox may not let it write there, so fall back to a throwaway one.
-module_cache="$(getconf DARWIN_USER_CACHE_DIR)clang/ModuleCache"
-if ! { mkdir -p "$module_cache" && probe="$(mktemp "$module_cache/vivid-check.XXXXXX")" && rm -f "$probe"; } 2>/dev/null; then
+if ! { cache_dir="$(getconf DARWIN_USER_CACHE_DIR)" && module_cache="${cache_dir}clang/ModuleCache" && mkdir -p "$module_cache" && probe="$(mktemp "$module_cache/vivid-check.XXXXXX")" && rm -f "$probe"; } 2>/dev/null; then
   export CLANG_MODULE_CACHE_PATH="$test_dir/module-cache"
 fi
 swiftc -wmo -parse-as-library \
