@@ -228,7 +228,7 @@ private struct TVTrailerCard: View {
                     .font(.system(size: 25, weight: .semibold))
                     .foregroundStyle(isFocused ? Color.vividTextPrimary : Color.vividTextStrong)
                     .lineLimit(1)
-                if let secondary {
+                if let secondary = entry.cardNote {
                     Text(verbatim: secondary)
                         .font(.system(size: 21, weight: .medium))
                         .foregroundStyle(Color.vividSecondaryText)
@@ -239,20 +239,10 @@ private struct TVTrailerCard: View {
         .frame(width: Self.thumbnailSize.width, alignment: .leading)
     }
 
-    private var secondary: String? {
-        switch entry {
-        case .remote:
-            return "YouTube"
-        case .local(let extra):
-            guard let seconds = extra.durationSeconds, seconds > 0 else { return nil }
-            return PlayerTimeFormatter.formatHMS(Double(seconds))
-        }
-    }
-
     private var thumbnail: some View {
         ZStack {
             Color.vividSurfaceElevated
-            artwork
+            TVTrailerArtwork(entry: entry, size: Self.thumbnailSize)
             Circle()
                 .fill(Color.black.opacity(isFocused ? 0.72 : 0.55))
                 .frame(width: 60, height: 60)
@@ -266,17 +256,35 @@ private struct TVTrailerCard: View {
         .frame(width: Self.thumbnailSize.width, height: Self.thumbnailSize.height)
         .clipShape(RoundedRectangle(cornerRadius: 18))
     }
+}
 
-    @ViewBuilder
-    private var artwork: some View {
+extension TrailerRailEntry {
+    /// The line under a trailer's title: where it is, or how long it runs.
+    var cardNote: String? {
+        switch self {
+        case .remote:
+            return "YouTube"
+        case .local(let extra):
+            guard let seconds = extra.durationSeconds, seconds > 0 else { return nil }
+            return PlayerTimeFormatter.formatHMS(Double(seconds))
+        }
+    }
+}
+
+/// A trailer's thumbnail, without its play symbol.
+struct TVTrailerArtwork: View {
+    let entry: TrailerRailEntry
+    let size: CGSize
+
+    var body: some View {
         switch entry {
         case .remote(let video):
             if let url = TrailerRail.thumbnailURL(siteKey: video.siteKey) {
-                CachedAsyncImage(url: url.absoluteString, targetSize: Self.thumbnailSize, contentMode: .fill)
+                CachedAsyncImage(url: url.absoluteString, targetSize: size, contentMode: .fill)
             }
         case .local(let extra):
             if let url = extra.thumbnailUrl {
-                CachedAsyncImage(url: url, targetSize: Self.thumbnailSize, contentMode: .fill)
+                CachedAsyncImage(url: url, targetSize: size, contentMode: .fill)
             } else {
                 Image(systemName: "film")
                     .font(.system(size: 48))

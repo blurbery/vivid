@@ -27,6 +27,7 @@ struct TVSeriesDetailPage: View {
     @FocusState private var heroFocus: TVDetailHeroFocus?
     @Namespace private var scope
     @AppStorage(TVDetailPageStyle.storageKey) private var pageStyle = TVDetailPageStyle.defaultValue
+    @AppStorage(TVDetailExtrasStyle.storageKey) private var extrasStyle = TVDetailExtrasStyle.defaultValue
     @State private var playHadFocus = false
     /// The opening screen's button last focused.
     @State private var lastAction: TVDetailHeroFocus = .play
@@ -45,17 +46,25 @@ struct TVSeriesDetailPage: View {
             logoUrl: detail.logoUrl,
             title: detail.title,
             pinsLogo: pageStyle == .original,
-            isCentred: pageStyle == .centreStage
+            isCentred: pageStyle == .centreStage,
+            isList: extrasStyle == .list
         ) { showcase in
             switch pageStyle {
             case .centreStage: centredHero(showcase: showcase, playback: playback)
             case .original: originalHero(showcase: showcase, playback: playback)
             }
         } shelves: {
-            shelves(playback: playback)
+            switch extrasStyle {
+            case .shelves: shelves(playback: playback)
+            case .list: listPage(playback: playback)
+            }
         }
         .focusScope(scope)
-        .defaultFocus($heroFocus, pageStyle == .centreStage ? lastAction : .play, priority: .userInitiated)
+        .defaultFocus($heroFocus, pageStyle == .centreStage || extrasStyle == .list ? lastAction : .play, priority: .userInitiated)
+        // Centre Stage's own row does this. Original's tabs sit to the right,
+        // so the nearest button would be More.
+        .modifier(TVDetailLastButton(isEnabled: pageStyle == .original && extrasStyle == .list,
+                                     target: returnAction, focus: $heroFocus, lastAction: $lastAction))
         .onChange(of: heroFocus) { old, focus in
             guard let focus, focus.isActionRow else { return }
             if focus == .play {
@@ -382,6 +391,59 @@ struct TVSeriesDetailPage: View {
                     DetailMediaSection(version: playback.current)
                 }
             }
+        }
+    }
+
+    // MARK: List
+
+    /// Where the list hands focus back to: the button last used, or Play when
+    /// that has gone or can't be used, as when the next episode has only one
+    /// edition or its file is still loading.
+    private var returnAction: TVDetailHeroFocus {
+        let playback = playbackInputs
+        switch lastAction {
+        case .edition where TVDetailEditionInputs(versions: playback.versions, current: playback.current, onChoose: { _ in }) == nil:
+            return .play
+        case .tracks, .audio, .subtitles:
+            return playback.current == nil ? .play : lastAction
+        default:
+            return lastAction
+        }
+    }
+
+    private func listPage(playback: PlaybackInputs) -> some View {
+        TVDetailListPage(
+            detail: detail,
+            contentId: contentId,
+            isCentred: pageStyle == .centreStage,
+            isHeroFocused: heroFocus != nil,
+            trailerEntries: trailerEntries,
+            version: playback.current,
+            isLoadingVersion: nextUp.isLoading,
+            runtime: nil,
+            tmdbScore: tmdbRating?.value(for: contentId),
+            actions: actions,
+            onFocused: { if !shelfRetryHadFocus { shelfRetryHadFocus = true } },
+            onLeave: { heroFocus = returnAction }
+        ) { focus in
+            TVDetailListEpisodes(
+                seasons: viewModel.seasons,
+                pages: shelfPages,
+                failedSeasonNumber: viewModel.missingSeasonNumber ?? viewModel.failedSeasonNumber,
+                selectedSeason: viewModel.selectedSeason,
+                seriesPosterUrl: detail.posterUrl,
+                seriesOverview: detail.overview,
+                futureSeasonIDs: futureSeasonIDs,
+                currentEpisodeId: activeEpisodeId,
+                playTarget: playTarget,
+                favoriteStates: viewModel.episodeFavoriteStates,
+                focus: focus,
+                onSelectSeason: selectSeason,
+                onRetrySeasons: viewModel.seasonListFailed && viewModel.seasons.isEmpty ? retrySeasons : nil,
+                onPlayEpisode: playEpisode,
+                onSetWatched: actions.setEpisodeWatched,
+                onSetFavorite: actions.setEpisodeFavorite
+            )
         }
     }
 

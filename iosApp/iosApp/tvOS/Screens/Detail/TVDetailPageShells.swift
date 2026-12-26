@@ -20,6 +20,8 @@ struct TVDetailNativeShell<Hero: View, Shelves: View>: View {
     /// shelves. Pins the logo too.
     var isCentred = false
     var hasShelves = true
+    /// The lower page is the list: exactly one screen, drawn edge to edge.
+    var isList = false
     /// Built for the showcase height.
     @ViewBuilder let hero: (CGFloat) -> Hero
     @ViewBuilder let shelves: () -> Shelves
@@ -60,7 +62,12 @@ struct TVDetailNativeShell<Hero: View, Shelves: View>: View {
                     .focusSection()
                     .modifier(TVDetailFoldFade(part: .hero, showcaseHeight: showcase, isEnabled: pinsLogo || isCentred))
                 // A single suggestion has no second screen to scroll into.
-                if hasShelves {
+                if isList {
+                    shelves()
+                        .frame(maxWidth: .infinity)
+                        .frame(height: viewport.height - 26, alignment: .topLeading)
+                        .modifier(TVDetailFoldFade(part: .shelves, showcaseHeight: showcase))
+                } else if hasShelves {
                     shelves()
                         .padding(.top, pinsLogo || isCentred ? TVDetailHeroLayout.pinnedLogoShelfInset : 150)
                         .padding(.horizontal, TVDetailHeroLayout.horizontalInset)

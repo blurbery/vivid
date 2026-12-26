@@ -25,6 +25,7 @@ struct TVMovieDetailPage: View {
     @FocusState private var heroFocus: TVDetailHeroFocus?
     @Namespace private var scope
     @AppStorage(TVDetailPageStyle.storageKey) private var pageStyle = TVDetailPageStyle.defaultValue
+    @AppStorage(TVDetailExtrasStyle.storageKey) private var extrasStyle = TVDetailExtrasStyle.defaultValue
     @State private var playHadFocus = false
     /// The opening screen's button last focused.
     @State private var lastAction: TVDetailHeroFocus = .play
@@ -165,23 +166,46 @@ struct TVMovieDetailPage: View {
             logoUrl: detail.logoUrl,
             title: detail.title,
             pinsLogo: pageStyle == .original,
-            isCentred: pageStyle == .centreStage
+            isCentred: pageStyle == .centreStage,
+            isList: extrasStyle == .list
         ) { showcase in
             switch pageStyle {
             case .centreStage: centredHero(showcase: showcase)
             case .original: originalHero(showcase: showcase)
             }
         } shelves: {
-            VStack(alignment: .leading, spacing: TVDetailHeroLayout.sectionSpacing) {
-                TVDetailTrailersRail(entries: trailerEntries, onSelect: actions.selectTrailer)
-                castSection(cast: detail.cast ?? [], crew: detail.crew ?? [])
-                TVMoreLikeThisSection(sourceId: contentId, sourceDetail: detail, onSelect: actions.selectItem)
-                collectionSection
-                mediaSection
+            switch extrasStyle {
+            case .shelves:
+                VStack(alignment: .leading, spacing: TVDetailHeroLayout.sectionSpacing) {
+                    TVDetailTrailersRail(entries: trailerEntries, onSelect: actions.selectTrailer)
+                    castSection(cast: detail.cast ?? [], crew: detail.crew ?? [])
+                    TVMoreLikeThisSection(sourceId: contentId, sourceDetail: detail, onSelect: actions.selectItem)
+                    collectionSection
+                    mediaSection
+                }
+            case .list:
+                TVDetailListPage<EmptyView>(
+                    detail: detail,
+                    contentId: contentId,
+                    isCentred: pageStyle == .centreStage,
+                    isHeroFocused: heroFocus != nil,
+                    trailerEntries: trailerEntries,
+                    collection: collectionRow,
+                    version: currentVersion,
+                    runtime: shownRuntime,
+                    tmdbScore: tmdbRating?.value(for: contentId),
+                    actions: actions,
+                    onLeave: { heroFocus = returnAction },
+                    episodes: nil
+                )
             }
         }
         .focusScope(scope)
-        .defaultFocus($heroFocus, pageStyle == .centreStage ? lastAction : .play, priority: .userInitiated)
+        .defaultFocus($heroFocus, pageStyle == .centreStage || extrasStyle == .list ? lastAction : .play, priority: .userInitiated)
+        // Centre Stage's own row does this. Original's tabs sit to the right,
+        // so the nearest button would be More.
+        .modifier(TVDetailLastButton(isEnabled: pageStyle == .original && extrasStyle == .list,
+                                     target: returnAction, focus: $heroFocus, lastAction: $lastAction))
         .onPlayPauseCommand {
             play(false)
         }
@@ -255,6 +279,16 @@ struct TVMovieDetailPage: View {
             )
         } actions: {
             actionRow
+        }
+    }
+
+    /// Where the list hands focus back to: the button last used, or Play when
+    /// that has gone or can't be used.
+    private var returnAction: TVDetailHeroFocus {
+        switch lastAction {
+        case .edition: editionInputs == nil ? .play : .edition
+        case .tracks, .audio, .subtitles: currentVersion == nil ? .play : lastAction
+        default: lastAction
         }
     }
 

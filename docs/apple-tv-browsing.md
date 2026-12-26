@@ -642,12 +642,14 @@ Search uses the same black canvas.
 ## Detail pages
 
 Settings > General > Appearance > Detail Pages chooses how the movie and series pages open: [Centre Stage](#centre-stage), the default, or Original.
+Episodes & Extras, under it, chooses what sits below the opening screen: Shelves, the default, or [List](#list).
+The two settings are separate, so either opening screen works with either lower page.
 The rest of this section describes Original, and the shelves, season and episode pages that both share.
 
 ### Centre Stage
 
 The logo, the details and the buttons sit in the middle of the screen, over the title's full-screen artwork.
-Everything below the opening screen is the same as in Original.
+The setting leaves everything below the opening screen alone.
 The choice is saved on the Apple TV under `vivid.tv.detailPageStyle` and applies to every profile on it.
 The picture beside the setting shows the chosen layout with the Home spotlight's titles.
 Choose for me, request, season and episode pages don't change with it.
@@ -667,6 +669,37 @@ Choose for me, request, season and episode pages don't change with it.
   In Centre Stage the page's text clears in the first 0.1 seconds of the way back, before Home's text shows in its place.
 - A logo is centred by its lettering, so a faint glow or a thin flare at one side doesn't push it off centre.
 - The loading page takes the chosen layout's shape.
+
+### List
+
+The list replaces the shelves on movie and series pages with one screen of tabs: Episodes, Trailers, Cast & Crew, More Like This and Details, with Collection on a movie that belongs to one.
+A section with nothing to show has no tab, and one that is still loading joins the bar when it's ready, so a movie without trailers opens on Cast & Crew.
+The choice is saved on the Apple TV under `vivid.tv.detailExtrasStyle` and applies to every profile on it.
+Season and episode pages don't change with it.
+
+- The page is exactly one screen tall, so it never scrolls past the point where the logo settles, and the background is the opening screen's own blurred artwork.
+  It doesn't follow the focused episode.
+- In Centre Stage the logo rises to the top centre as it does over the shelves, with the tabs under it.
+  In Original the logo stays in its corner, with the tabs level with it on the trailing side.
+- The tabs are one dark glass bar.
+  Moving along it changes the section straight away, and Select or Down goes into it.
+- Rows, people, tabs and buttons take the opening screen's focus look: dark glass with a bright rim.
+  The round buttons and the season button are made of the same `TVDetailCentredGlass`.
+  Posters keep the ring they have in the shelves, and the file details take the rim alone.
+- Episodes shows one season at a time.
+  Each row has the episode's number, title and length, and a tick or a ring when it's watched or part-way through; an episode still to air shows its date instead of its length.
+  The season button above opens a list of seasons.
+- Beside the list, a panel shows the focused episode's still, code, air date, length or time left, title and summary, with Watched and More one press to the right.
+  The line above the title names the round button in focus.
+  With the season button in focus the panel shows the season's poster and synopsis, and a button that marks the season watched.
+- The still is 640 by 360 points, which is 1280 by 720 pixels on a 4K Apple TV, so most aren't stretched.
+- The list uses the same pages as the shelf, so spoilers, upcoming episodes, a season that couldn't be read and Try Again follow the same rules.
+- The first visit opens on the Play target's episode.
+  Going up to the opening screen and back down returns to the same tab and the same place in it, for as long as the page is open.
+  Nothing is saved, and a new Play target, such as the next episode after watching one, moves the list to it.
+- Cast & Crew has three columns, with a small photo beside each name.
+  More Like This and Collection use the shelves' poster rail with 290-point posters.
+  Details shows the title's facts on the left and the file's video and audio information on the right.
 
 ### Original
 

@@ -34609,6 +34609,102 @@
         }
       }
     },
+    "detailExtras.list" : {
+      "comment" : "Apple TV detail page layout: tabs with the episodes in a list",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Liste"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "List"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lista"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Liste"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "リスト"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lijst"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "列表"
+          }
+        }
+      }
+    },
+    "detailExtras.shelves" : {
+      "comment" : "Apple TV detail page layout: rows of cards under the opening screen",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reihen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Shelves"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Filas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rangées"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "横並び"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rijen"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "横排"
+          }
+        }
+      }
+    },
     "detailPages.original" : {
       "comment" : "Apple TV detail page layout: Vivid's first one",
       "extractionState" : "manual",
@@ -40180,6 +40276,90 @@
         }
       }
     },
+    "Episodes & Extras" : {
+      "comment" : "Apple TV setting: what sits under the opening screen of movie and series pages",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Folgen & Extras"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Episodios y extras"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Épisodes et bonus"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エピソードと特典"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afleveringen en extra’s"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分集与花絮"
+          }
+        }
+      }
+    },
+    "Episodes are in a list, with trailers, cast and details in tabs." : {
+      "comment" : "Under the Episodes & Extras setting on Apple TV",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Folgen stehen in einer Liste, Trailer, Besetzung und Details in Tabs."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los episodios aparecen en una lista, y los tráileres, el reparto y los detalles, en pestañas."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les épisodes apparaissent dans une liste, et les bandes-annonces, la distribution et les détails dans des onglets."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エピソードはリストに、予告編、キャスト、詳細はタブに表示します。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afleveringen staan in een lijst, met trailers, cast en details in tabbladen."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分集以列表显示，预告片、演职人员和详情位于各标签页中。"
+          }
+        }
+      }
+    },
     "Episodes to Keep" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -40217,6 +40397,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "保留的剧集"
+          }
+        }
+      }
+    },
+    "Episodes, trailers and cast are in rows you scroll through." : {
+      "comment" : "Under the Episodes & Extras setting on Apple TV",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Folgen, Trailer und Besetzung stehen in Reihen, durch die du scrollst."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los episodios, los tráileres y el reparto aparecen en filas por las que te desplazas."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les épisodes, les bandes-annonces et la distribution apparaissent dans des rangées à faire défiler."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エピソード、予告編、キャストを横に並べ、スクロールして表示します。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afleveringen, trailers en cast staan in rijen waar je doorheen scrolt."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分集、预告片和演职人员按行排列，可滚动浏览。"
           }
         }
       }
@@ -77115,6 +77337,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "搜索和个人资料"
+          }
+        }
+      }
+    },
+    "Seasons" : {
+      "comment" : "Details: how many seasons a series has",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Staffeln"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Temporadas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saisons"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "シーズン数"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seizoenen"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "季数"
           }
         }
       }

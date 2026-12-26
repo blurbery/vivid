@@ -82,6 +82,15 @@ struct TVDetailCentredActionRow<MoreMenu: View>: View {
     }
 }
 
+/// The bright edge a glass control takes when it has focus.
+enum TVDetailGlassRim {
+    static let gradient = LinearGradient(
+        stops: [.init(color: .white, location: 0), .init(color: .white.opacity(0.55), location: 0.45),
+                .init(color: .white.opacity(0.85), location: 1)],
+        startPoint: .topLeading, endPoint: .bottomTrailing
+    )
+}
+
 /// The glass every button in the row is made of. The visible surface follows
 /// the focus of an invisible control laid over it, which takes the presses
 /// and speaks for it.
@@ -92,14 +101,6 @@ struct TVDetailCentredGlass<Control: View>: ViewModifier {
     let lift: CGFloat
     @ViewBuilder let control: () -> Control
 
-    private static var rim: LinearGradient {
-        LinearGradient(
-            stops: [.init(color: .white, location: 0), .init(color: .white.opacity(0.55), location: 0.45),
-                    .init(color: .white.opacity(0.85), location: 1)],
-            startPoint: .topLeading, endPoint: .bottomTrailing
-        )
-    }
-
     func body(content: Content) -> some View {
         content
             .foregroundStyle(Color.white)
@@ -107,7 +108,7 @@ struct TVDetailCentredGlass<Control: View>: ViewModifier {
             .vividGlass(in: Capsule(), tint: .black.opacity(0.26))
             .overlay {
                 Capsule()
-                    .strokeBorder(Self.rim, lineWidth: 2.5)
+                    .strokeBorder(TVDetailGlassRim.gradient, lineWidth: 2.5)
                     .opacity(isFocused ? 1 : 0)
             }
             .shadow(color: .black.opacity(isFocused ? 0.36 : 0), radius: isFocused ? 20 : 0, y: isFocused ? 8 : 0)
