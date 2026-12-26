@@ -201,7 +201,7 @@ Do not add tests for small changes or UI changes unless requested.
 For shared logic changes, add focused tests only for critical or high-risk behaviour.
 
 Run simulator tests with `scripts/dev/simulator-test.py`, never with `xcodebuild test` directly: two runs on one simulator kill each other.
-Run only the test classes your change needs, and leave the full suites to CI, which runs them on every pull request that changes the app.
+Run only the test classes your change needs, and leave the full suites to CI, which runs the ones an app change needs before it merges.
 Don't write your own wait for a free simulator; the script waits, says who is using it and gives up after a time limit.
 
 ## Testing status

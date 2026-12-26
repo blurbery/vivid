@@ -67,7 +67,7 @@ BLOCKED = {"-destination", "-only-testing", "-enumerate-tests", "-parallel-testi
 # A tool that drives a simulator for someone keeps one xcodebuild test open for
 # as long as they look at it, and sits idle. It needs its simulator to itself,
 # but it isn't one of the MAX_RUNS.
-DRIVER = "AgentDeviceRunner"
+DRIVER = re.compile(r"\s-only-testing[: ]AgentDeviceRunner\w*/")
 # What a result says when something outside the run killed its test host. A
 # crash in the app (signal abrt, trap or segv) is an ordinary test failure.
 KILLED = re.compile(r"signal (?:kill|term)\b", re.IGNORECASE)
@@ -116,8 +116,12 @@ class Signals:
 
 def say(message):
     # A closed pipe must not stop the clean-up.
-    with contextlib.suppress(OSError):
+    try:
         print(f"simulator-test: {message}", flush=True)
+    except OSError:
+        # Nor may the text still buffered change the exit code at the end.
+        with open(os.devnull, "w") as nowhere:
+            os.dup2(nowhere.fileno(), sys.stdout.fileno())
 
 
 def tool(*command, timeout=60, allowed=(0,)):
@@ -173,20 +177,17 @@ def choose(devices, platform, wanted):
 
 # Runs already going
 
-def process_start(pid):
-    return " ".join(tool("ps", "-o", "lstart=", "-p", str(pid), allowed=(0, 1)).split())
-
-
 def destinations(arguments, devices):
     """The simulators an xcodebuild command line names, or None if it names no simulator.
 
-    An empty set means a simulator that can't be told from the command line.
+    When it doesn't say which one, that is every simulator of its platform.
+    An empty set means it names no destination at all.
     """
     found, simulator = set(), False
     values = re.findall(r"\s-destination\s+(.*?)(?=\s-[A-Za-z]|$)", arguments)
     for value in values:
         fields = dict(field.strip().split("=", 1) for field in value.split(",") if "=" in field)
-        udid = fields.get("id", " ").split(" ")[0]
+        udid = fields.get("id", " ").split(" ")[0].upper()
         # ps joins arguments with spaces, so more may follow the name.
         name = max((device["name"] for device in devices.values()
                     if (fields.get("name", "") + " ").startswith(device["name"] + " ")), key=len, default=None)
@@ -194,7 +195,9 @@ def destinations(arguments, devices):
             found.add(udid)
         elif "Simulator" in fields.get("platform", "Simulator" if name else ""):
             simulator = True
-            found.update(key for key, device in devices.items() if name and device["name"] == name)
+            system = "tvos" if "tvOS" in fields.get("platform", "") else "ios"
+            found.update(key for key, device in devices.items()
+                         if (device["name"] == name if name else device["platform"] == system))
     return found if found or simulator or not values else None
 
 
@@ -218,9 +221,9 @@ def test_processes(devices):
             if {"test", "test-without-building"} & set(arguments.split()):
                 on = destinations(arguments, devices)
                 if on is not None:
-                    where = ", ".join(sorted(devices[udid]["name"] for udid in on)) or "a simulator it doesn't name"
+                    where = ", ".join(sorted(devices[udid]["name"] for udid in on)) or "no simulator named"
                     runs.append((on, f"{where}: xcodebuild pid {pid}, started outside this script, running for {ages[pid]}",
-                                 DRIVER not in arguments))
+                                 not DRIVER.search(arguments)))
     return runs
 
 
@@ -284,12 +287,9 @@ class Locks:
         self.fd = fd
         old = self.record(fd)
         if old.get("pid"):
-            start = process_start(old["pid"])
-            say(f"taking over the lock on {device['name']} left by pid {old['pid']}, which "
-                + ("is now another process" if start and start != old.get("process_start") else "has ended"))
+            say(f"taking over the lock on {device['name']} left by pid {old['pid']}, which has ended")
         os.ftruncate(fd, 0)
-        os.pwrite(fd, json.dumps(dict(pid=os.getpid(), process_start=process_start(os.getpid()),
-                                      worktree=str(ROOT), started=time.time(),
+        os.pwrite(fd, json.dumps(dict(pid=os.getpid(), worktree=str(ROOT), started=time.time(),
                                       simulator=device["name"])).encode(), 0)
         return True
 
@@ -299,12 +299,12 @@ class Locks:
             os.ftruncate(fd, 0)
             os.close(fd)
 
-    def attempt(self, candidates, devices):
+    def attempt(self, candidates, devices, patience):
         """Take a free candidate, or say what is in the way."""
         # One caller at a time looks and takes, so two can't both be the second run.
         guard = self.open("guard")
         try:
-            deadline = time.monotonic() + 5
+            deadline = time.monotonic() + min(5, patience)
             while not self.lock(guard):
                 if time.monotonic() > deadline:
                     return None, ["another run is checking the simulators"]
@@ -332,7 +332,7 @@ class Locks:
         poll = float(os.environ.get("VIVID_SIMULATOR_POLL_SECONDS") or 5)
         last_people, last_said = None, 0
         while True:
-            device, blockers = self.attempt(candidates, devices)
+            device, blockers = self.attempt(candidates, devices, max(0, limit - (time.monotonic() - started)))
             waited = time.monotonic() - started
             if device:
                 say(f"using {device['name']}" + (f" after waiting {duration(waited)}" if waited >= 1 else ""))
@@ -385,9 +385,9 @@ def boot(udid):
         raise
 
 
-def shut_down(device):
+def shut_down(device, devices):
     try:
-        if any(device["udid"] in on for on, *_ in test_processes({device["udid"]: device})):
+        if any(device["udid"] in on for on, *_ in test_processes(devices)):
             say(f"left {device['name']} running, because another xcodebuild test is using it")
             return
         tool("xcrun", "simctl", "shutdown", device["udid"], timeout=120)
@@ -436,11 +436,11 @@ def result(bundle, what):
 
 
 def test_names(nodes, target=""):
-    """Every test in a result as Target/Class/test, without the brackets."""
+    """Every test in a result as Target/Class/test, without the brackets, and how it ended."""
     for node in nodes:
         inside = node.get("name", "") if "test bundle" in node.get("nodeType", "") else target
-        if node.get("nodeType") == "Test Case" and node.get("result") != "Skipped":
-            yield f"{inside}/{node.get('nodeIdentifier', '').split('(')[0]}"
+        if node.get("nodeType") == "Test Case":
+            yield f"{inside}/{node.get('nodeIdentifier', '').split('(')[0]}", node.get("result")
         yield from test_names(node.get("children", []), inside)
 
 
@@ -469,7 +469,10 @@ def judge(code, bundle, filters):
     ran = result(bundle, "tests")
     if ran is None:
         return ENDED_EARLY, "the list of tests in the result can't be read"
-    names = set(test_names(ran.get("testNodes", [])))
+    tests = list(test_names(ran.get("testNodes", [])))
+    if len(tests) != total or any(ended not in ("Passed", "Skipped", "Expected Failure") for _, ended in tests):
+        return ENDED_EARLY, f"the result lists {len(tests)} tests and they don't match its summary; {counts}"
+    names = {name for name, ended in tests if ended != "Skipped"}
     for wanted in filters:
         plain = wanted.split("(")[0].rstrip("/")
         if not any(name == plain or name.startswith(plain + "/") for name in names):
@@ -510,7 +513,7 @@ def run(options, signals):
         if child and child.poll() is None:
             stop(child)
         if booted:
-            shut_down(device)
+            shut_down(device, devices)
         elif child:
             say(f"{device['name']} was already running; restart it before opening Vivid there")
         locks.release()
@@ -538,7 +541,7 @@ def parse(arguments):
     parser.add_argument("--only-testing", action="append", default=[], metavar="TARGET/CLASS[/TEST]",
                         help="the tests to run; repeat it for more")
     parser.add_argument("--full", action="store_true",
-                        help="run a whole suite; CI already does that on pull requests that change the app")
+                        help="run a whole suite, which CI does before app changes merge")
     parser.add_argument("--without-building", action="store_true", help="run tests that are already built")
     parser.add_argument("--wait", type=float, default=1800, metavar="SECONDS",
                         help="how long to wait for a simulator (default: %(default)s)")
@@ -551,8 +554,8 @@ def parse(arguments):
     wide = [name for name in options.only_testing if not re.fullmatch(r"[^/\s]+/[^/].*", name)]
     if not options.full and (wide or not options.only_testing):
         parser.error((f"{wide[0]} is a whole suite" if wide else "no tests chosen")
-                     + "; pass --only-testing TARGET/CLASS for the tests your change needs. CI runs the full suites on "
-                     "every pull request that changes the app, so use --full only when you need one here")
+                     + "; pass --only-testing TARGET/CLASS for the tests your change needs. CI runs the full suites "
+                     "before app changes merge, so use --full only when you need one here")
     for argument in extra:
         if argument in BLOCKED or argument.startswith("-only-testing:"):
             parser.error(f"{argument} can't go after --; this script sets it")

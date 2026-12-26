@@ -99,10 +99,10 @@ def summary(total=1, passed=None, failed=0, skipped=0, result="Passed", failures
                 skippedTests=skipped, expectedFailures=0, result=result, testFailures=[{"failureText": text} for text in failures])
 
 
-def listing(*names):
+def listing(*names, ended="Passed"):
     return {"testNodes": [{"nodeType": "Test Plan", "name": "Vivid", "children": [
         {"nodeType": "Unit test bundle", "name": "VividTests", "children": [
-            {"nodeType": "Test Case", "nodeIdentifier": name, "result": "Passed"} for name in names]}]}]}
+            {"nodeType": "Test Case", "nodeIdentifier": name, "result": ended} for name in names]}]}]}
 
 
 class SimulatorTests(unittest.TestCase):
@@ -232,7 +232,7 @@ class SimulatorTests(unittest.TestCase):
     def test_racing_waiters_take_a_stale_lock_once(self):
         gone = subprocess.Popen(["true"])
         gone.wait()
-        self.leave_lock(DUO, pid=gone.pid, process_start="Thu Jan 1 00:00:00 1970", worktree="/elsewhere", started=1)
+        self.leave_lock(DUO, pid=gone.pid, worktree="/elsewhere", started=1)
         racers = [self.start("--simulator", "iPhone Duo") for _ in range(4)]
         self.started(1)
         time.sleep(0.5)
@@ -245,10 +245,9 @@ class SimulatorTests(unittest.TestCase):
         self.assertEqual(turns, ["start", "end"] * 4)
 
     def test_a_reused_pid_does_not_hold_the_lock(self):
-        self.leave_lock(DUO, pid=os.getpid(), process_start="Thu Jan 1 00:00:00 1970", worktree="/elsewhere", started=1)
+        self.leave_lock(DUO, pid=os.getpid(), worktree="/elsewhere", started=1)
         self.finish(DUO)
-        self.assertIn(f"left by pid {os.getpid()}, which is now another process",
-                      self.ends(self.start("--simulator", "iPhone Duo"), 0))
+        self.assertIn("taking over the lock", self.ends(self.start("--simulator", "iPhone Duo"), 0))
 
     def test_the_lock_records_its_owner_and_is_emptied(self):
         first = self.start("--simulator", "iPhone Duo")
@@ -256,7 +255,6 @@ class SimulatorTests(unittest.TestCase):
         lock = self.folder / "locks" / f"{DUO}.lock"
         record = json.loads(lock.read_text())
         self.assertEqual((record["pid"], record["worktree"]), (first.pid, str(ROOT)))
-        self.assertEqual(record["process_start"], runner.process_start(first.pid))
         self.assertLess(abs(time.time() - record["started"]), 30)
         self.finish(DUO)
         self.ends(first, 0)
@@ -297,6 +295,7 @@ class SimulatorTests(unittest.TestCase):
 
     def test_notices_a_run_started_outside(self):
         for arguments in (f"test -destination platform=iOS Simulator,id={DUO} -scheme Vivid",
+                          f"test -destination platform=iOS Simulator,id={DUO.lower()} -scheme Vivid",
                           "-scheme Vivid -destination platform=iOS Simulator,name=iPhone Duo test CODE_SIGN_IDENTITY=-"):
             with self.subTest(arguments):
                 process = self.outside(arguments)
@@ -314,12 +313,26 @@ class SimulatorTests(unittest.TestCase):
         self.finish(DUO)
         self.ends(self.start("--simulator", "iPhone Duo", "--wait", "0"), 0)
 
+    def test_a_run_that_does_not_say_which_simulator_reserves_its_platform(self):
+        self.outside("test -destination platform=iOS Simulator,OS=latest")
+        self.ends(self.start("--platform", "ios", "--wait", "0"), runner.WAIT_LIMIT)
+        self.finish(TV)
+        self.ends(self.start("--platform", "tvos", "--wait", "0"), 0)
+
+    def test_a_vivid_test_that_mentions_the_driver_still_counts(self):
+        for udid in (TV, PAD):
+            self.outside(f"test -only-testing:VividTests/AgentDeviceRunnerTests -destination platform=iOS Simulator,id={udid}")
+        self.assertIn("the limit is 2", self.ends(self.start("--simulator", DUO, "--wait", "0"), runner.WAIT_LIMIT))
+
     def test_ignores_builds_and_other_devices(self):
         self.outside(f"build -destination platform=iOS Simulator,id={DUO}")
         self.outside("test -destination platform=macOS")
+        # Its name isn't among the one simulator this run is about to shut down.
+        self.outside("test -destination platform=iOS Simulator,name=iPhone 18 Pro")
         self.outside("test -destination platform=iOS,id=A-PHONE")
         self.finish(DUO)
         self.ends(self.start("--simulator", "iPhone Duo", "--wait", "0"), 0)
+        self.assertEqual((self.folder / DUO).read_text(), "Shutdown")
 
     def test_matches_the_real_process_and_not_a_shell_that_mentions_it(self):
         # A link named xcodebuild is what ps reports, as for the real one.
@@ -331,7 +344,8 @@ class SimulatorTests(unittest.TestCase):
         for process in (real, shell):
             self.addCleanup(process.wait)
             self.addCleanup(os.killpg, process.pid, signal.SIGKILL)
-        devices = {DUO: dict(udid=DUO, name="iPhone Duo")}
+        devices = {DUO: dict(udid=DUO, name="iPhone Duo", platform="ios"),
+                   PHONE: dict(udid=PHONE, name="iPhone 18 Pro", platform="ios")}
         ours = []
         def found():
             ours[:] = [text for on, text, _ in runner.test_processes(devices) if on == {DUO}]
@@ -339,6 +353,24 @@ class SimulatorTests(unittest.TestCase):
         self.until(found, "the real process")
         self.assertEqual(len(ours), 1)
         self.assertIn(f"pid {real.pid},", ours[0])
+
+    def test_the_time_limit_covers_waiting_for_another_caller_to_look(self):
+        locks = runner.Locks()
+        with patch.object(locks, "folder", self.folder / "locks"):
+            guard, began = locks.open("guard"), time.monotonic()
+            self.addCleanup(os.close, guard)
+            self.assertTrue(locks.lock(guard))
+            with self.assertRaises(runner.Refused):
+                locks.wait([], {}, 0.1)
+            self.assertLess(time.monotonic() - began, 2)
+
+    def test_a_closed_pipe_keeps_the_exit_code(self):
+        reader, writer = os.pipe()
+        os.close(reader)
+        done = subprocess.run([sys.executable, SCRIPT, "--simulator", "Nothing", "--only-testing", CHOSEN],
+                              stdout=writer, stderr=subprocess.DEVNULL, env=self.env)
+        os.close(writer)
+        self.assertEqual(done.returncode, runner.NO_SIMULATOR)
 
     # What it refuses, and what it does to a simulator
 
@@ -380,6 +412,9 @@ class SimulatorTests(unittest.TestCase):
                 ("everything skipped", 0, [summary(2, skipped=2, result="Skipped")], runner.NO_TESTS),
                 ("the filter matched nothing", 0, [summary(), listing("OtherTests/testA()")], runner.NO_TESTS),
                 ("a longer class name", 0, [summary(), listing("SleepTimerTestsMore/testA()")], runner.NO_TESTS),
+                ("a test missing from the list", 0, [summary(2), listing("SleepTimerTests/testA()")], runner.ENDED_EARLY),
+                ("a listed test that failed", 0, [summary(), listing("SleepTimerTests/testA()", ended="Failed")],
+                 runner.ENDED_EARLY),
                 ("the host was killed", 65, [summary(9, failed=1, result="Failed", failures=[killed])], runner.ENDED_EARLY),
                 ("killed, though xcodebuild says fine", 0, [summary(9, failures=[killed])], runner.ENDED_EARLY),
                 ("some tests never finished", 0, [summary(9, passed=4)], runner.ENDED_EARLY),
