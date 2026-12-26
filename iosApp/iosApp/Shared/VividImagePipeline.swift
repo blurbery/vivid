@@ -2106,8 +2106,9 @@ final class VividImagePrefetcher: @unchecked Sendable {
 // MARK: - Recovery for on-screen artwork
 
 extension VividImagePipeline {
+    /// The waits `recoveredImage` uses.
     @MainActor
-    private var recoveryDelays: [Duration] {
+    var recoveryDelays: [Duration] {
         #if DEBUG
         if let debugRecoveryDelays { return debugRecoveryDelays }
         #endif

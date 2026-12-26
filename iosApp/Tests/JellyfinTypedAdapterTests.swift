@@ -11,6 +11,9 @@ import XCTest
 final class JellyfinTypedAdapterTests: XCTestCase {
     private var session: URLSession?
     private static let user = "typedparityuser"
+    /// Where the people store saves for each adapter a test made. Only one
+    /// test runs at a time.
+    nonisolated(unsafe) private static var peopleKeys = Set<String>()
 
     override func tearDown() async throws {
         if let session {
@@ -32,10 +35,8 @@ final class JellyfinTypedAdapterTests: XCTestCase {
     /// all land, for every server address a test used, before they're removed.
     override class func tearDown() {
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.7))
-        let people = JellyfinPeopleStore.key("." + user)
-        for key in UserDefaults.standard.dictionaryRepresentation().keys where key.hasSuffix(people) {
-            UserDefaults.standard.removeObject(forKey: key)
-        }
+        for key in peopleKeys { UserDefaults.standard.removeObject(forKey: key) }
+        peopleKeys = []
         super.tearDown()
     }
 
@@ -160,10 +161,12 @@ final class JellyfinTypedAdapterTests: XCTestCase {
         configuration.protocolClasses = [TypedJellyfinStub.self]
         let session = URLSession(configuration: configuration)
         self.session = session
-        return JellyfinAdapter(connection: JellyfinConnection(
+        let adapter = JellyfinAdapter(connection: JellyfinConnection(
             serverURL: serverURL, token: "test-token", userID: Self.user, identity: nil,
             sessionOverride: session
         ))
+        Self.peopleKeys.insert(JellyfinPeopleStore.key(adapter.storagePrefix))
+        return adapter
     }
 
     private func legacy<T: Decodable>(_ adapter: JellyfinAdapter, _ path: String, _ query: [String: String], as _: T.Type) async throws -> T {

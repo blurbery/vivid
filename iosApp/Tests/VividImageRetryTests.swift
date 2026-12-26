@@ -206,7 +206,7 @@ final class VividImageRetryTests: XCTestCase {
 
     func testVisibleArtworkRecoversFromServerFailure() async throws {
         var attempts = 0
-        let image = try await VividImageRetry.recover {
+        let image = try await VividImageRetry.recover(delays: Self.noDelays) {
             attempts += 1
             if attempts == 1 { throw VividImageHTTPError(statusCode: 503) }
             return "poster"
@@ -215,9 +215,11 @@ final class VividImageRetryTests: XCTestCase {
         XCTAssertEqual(attempts, 2)
     }
 
-    /// The real waits, which the tests below leave out.
+    /// The waits the app's artwork really uses, which these tests leave out.
+    @MainActor
     func testVisibleArtworkWaitsLongerBeforeEachRetry() {
-        XCTAssertEqual(VividImageRetry.recoveryDelays, [.seconds(2), .seconds(5), .seconds(15)])
+        XCTAssertEqual(VividImagePipeline(diskCapacity: 0).recoveryDelays, [.seconds(2), .seconds(5), .seconds(15)])
+        XCTAssertEqual(VividImagePipeline(diskCapacity: 0).recoveryDelays, VividImageRetry.recoveryDelays)
     }
 
     func testVisibleArtworkRecoveryBudgetIsBounded() async {
@@ -236,7 +238,7 @@ final class VividImageRetryTests: XCTestCase {
         let task = Task {
             var attempts = 0
             do {
-                _ = try await VividImageRetry.recover { () -> Int in
+                _ = try await VividImageRetry.recover(delays: VividImageRetry.recoveryDelays) { () -> Int in
                     attempts += 1
                     started.fulfill()
                     throw VividImageHTTPError(statusCode: 503)
