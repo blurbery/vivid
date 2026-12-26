@@ -89,6 +89,17 @@ MUTATING = (r"(?:append|insert|remove|removeAll|removeFirst|removeLast|removeSub
 # Assignment and every compound assignment Swift has (`??=` included for custom operators).
 ASSIGN = r"\s*(?:[-+*/%&|^]|<<|>>|&<<|&>>|&[-+*]|\?\?)?=(?!=)"
 PROPS = "|".join(PROTECTED)
+# Every pattern in violations() needs one of these names in the file: a
+# receiver is one of ALWAYS or comes from a file that names the player or its
+# controller. A file without any of them can't match, so it isn't scanned.
+# Add to it when a new pattern can match a file that has none of them.
+MENTIONS = re.compile("|".join(ALWAYS + ["VividMPVPlayer", "VividEngine", "[vV]ividPlaybackController"] + PRIVATE_TYPES))
+# Runs of ordinary characters in code, "..." literals, block strings and
+# block comments, which blank_blocks takes in one step.
+CODE_RUN = re.compile(r'[^"/]+')
+STRING_RUN = re.compile(r'[^"\\\n]+')
+BLOCK_STRING_RUN = re.compile(r'[^"\n]+')
+COMMENT_RUN = re.compile(r'[^/*\n]+')
 
 
 def receivers(text):
@@ -107,6 +118,8 @@ def receivers(text):
 def strip_comment(line):
     """Drops a trailing // comment and blanks the inside of string literals,
     so text in quotes is never read as code. Escaped quotes stay inside."""
+    if '"' not in line:
+        return line.partition("//")[0]
     out = []
     quoted = False
     escaped = False
@@ -137,7 +150,12 @@ def blank_blocks(text):
     in_string = False  # an ordinary "..." literal, which ends at its line
     while index < len(text):
         char = text[index]
-        if in_string:
+        run = (STRING_RUN if in_string else BLOCK_STRING_RUN if in_block_string
+               else COMMENT_RUN if depth else CODE_RUN).match(text, index)
+        if run:
+            out.append(" " * len(run[0]) if in_block_string or depth else run[0])
+            index = run.end()
+        elif in_string:
             # Copied as is: strip_comment blanks single-line string contents later.
             if char == "\\" and index + 1 < len(text) and text[index + 1] != "\n":
                 out.append(text[index:index + 2])
@@ -213,6 +231,8 @@ def logical_lines(text):
 
 
 def violations(text):
+    if not MENTIONS.search(text):
+        return []
     names = receivers(text)
     recv = "|".join(sorted(re.escape(name) for name in names))
     access = rf"\b(?:{recv})[?!]?\.({PROPS})\b"
