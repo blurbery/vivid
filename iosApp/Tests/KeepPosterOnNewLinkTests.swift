@@ -56,7 +56,16 @@ final class KeepPosterOnNewLinkTests: XCTestCase {
         pipeline.debugSuspendDecoding(false)
         try await waitUntil("The new link's picture shows") { poster.frames.last == "16" }
         XCTAssertFalse(poster.frames.contains("blank"))
-        try await waitUntil("The first picture is let go") { firstPicture == nil }
+        // If focus is looked up while the picture changes, SwiftUI keeps the
+        // old one until the next lookup. On Apple TV any press of the remote
+        // makes one, so this does too.
+        try await waitUntil("The first picture is let go") {
+            #if os(tvOS)
+            window.setNeedsFocusUpdate()
+            window.updateFocusIfNeeded()
+            #endif
+            return firstPicture == nil
+        }
     }
 
     /// Changed artwork, and a reused view that now draws another title.
