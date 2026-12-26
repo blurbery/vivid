@@ -112,11 +112,14 @@ struct Listing: Codable { var items: [Row] = []; var hasMore: Bool? = false; var
     /// The title whose details are being waited for, and answered 404 once released.
     var heldItem: String?
     var isHoldingItem = false
+    /// Movies with IDs of their own, by content ID.
+    var movies: [String: (tmdb: String?, imdb: String?)] = [:]
     /// Titles an Emby or Jellyfin listing leaves the IDs out of.
     var listedWithoutIDs = Set<String>()
     struct Response { let data: Data }
     private func detail(_ id: String) -> ItemDetail {
         var detail = ItemDetail(); detail.userData?.played = played
+        if let ids = movies[id] { detail.title = id; detail.tmdbId = ids.tmdb; detail.imdbId = ids.imdb }
         if id == "unmatched" { detail.tmdbId = "999" }
         if id == "next" { detail.tmdbId = "456" }
         if id.hasPrefix("w-"), let number = Int(id.dropFirst(2)) {
@@ -352,6 +355,31 @@ enum CacheKey { static let watchlist = "watchlist" }
             precondition(provider == .silo ? asked.count == 250 : asked == ["/api/v1/catalog/items/w-12"], "\(provider) was asked for \(asked.count) titles")
         }
         MediaServerProvider.current = .silo
+        // Which titles are the same one goes by their IDs. Two server copies
+        // of a movie, and one whose other ID MDBList disagrees with, are left
+        // alone on both sides. One shared ID is enough when the other is
+        // missing, and a series never stands in for a movie.
+        func film(_ tmdb: String?, _ imdb: String?, type: String = "movie") -> MDBListWatchlistItem {
+            MDBListWatchlistItem(type: type, title: "Film", tmdb: tmdb, imdb: imdb)!
+        }
+        UserDefaults.standard.set(try JSONEncoder().encode(MDBListSyncStore.Checkpoint(userID: 1)), forKey: checkpointKey)
+        UserDefaults.standard.removeObject(forKey: watchlistKey)
+        HTTPClient.shared.movies = ["copy-a": ("7001", nil), "copy-b": ("7001", "tt7001"), "conflict": ("7002", "tt7002"),
+                                    "partial": ("7003", "tt7003"), "new": ("7004", "tt7004"), "no-ids": (nil, "tt")]
+        HTTPClient.shared.watchlist = Set(HTTPClient.shared.movies.keys)
+        let unlike = [film("7002", "tt1"), film(nil, "tt7003"), film("7004", "tt7004", type: "show")]
+        // Listed twice, and only on MDBList: the first search settles both.
+        MDBListClient.remote = unlike + titles([5, 5])
+        HTTPClient.shared.paths = []
+        await pass()
+        precondition(HTTPClient.shared.paths.filter { $0 == "/api/v1/catalog" }.count == 3,
+                     "Only the conflict, the series and the first of the two are searched for")
+        precondition(HTTPClient.shared.watchlist == Set(HTTPClient.shared.movies.keys).union(["w-5"]), "Only that one is added")
+        precondition(MDBListClient.remote == unlike + titles([5, 5]) + [MDBListWatchlistItem(type: "movie", title: "new", tmdb: "7004", imdb: "tt7004")!],
+                     "Copies, conflicts and matches change nothing on MDBList")
+        let mixed = try JSONDecoder().decode([String: MDBListSyncStore.WatchlistEntry].self, from: UserDefaults.standard.data(forKey: watchlistKey)!)
+        precondition(Set(mixed.keys) == ["partial", "new", "w-5"], "Only settled titles are remembered: \(mixed.keys.sorted())")
+        HTTPClient.shared.movies = [:]
         // A download finished offline goes with the time it finished, not the
         // time the server heard of it.
         let offline = MDBListSyncStore()
@@ -499,7 +527,7 @@ enum CacheKey { static let watchlist = "watchlist" }
         precondition(!recovered.hasLocalConnection && recovered.isConnected && recovered.isServerManaged)
         try await recovered.disconnect()
         precondition(SiloServerTrackers.shared.disconnected == [.mdblist] && !recovered.isConnected, "Disconnect goes to the server")
-        print("MDBList checks passed: connect-only validation, no history scans, legacy checkpoint, retry/reload, timestamp preservation, duplicates, disconnect, unwatch, partial exports, watchlist drops and clears, account switching, a late 404 and a late server failure after a profile switch, persistent quota backoff/recovery, a Silo server that didn't answer and one that syncs MDBList itself")
+        print("MDBList checks passed: connect-only validation, no history scans, legacy checkpoint, retry/reload, timestamp preservation, duplicates, shared and conflicting IDs, disconnect, unwatch, partial exports, watchlist drops and clears, account switching, a late 404 and a late server failure after a profile switch, persistent quota backoff/recovery, a Silo server that didn't answer and one that syncs MDBList itself")
     }
 }
 SWIFT

@@ -310,6 +310,46 @@ final class MDBListClientTests: XCTestCase {
         XCTAssertNil(MDBListWatchlistItem(type: "show", title: "Show", tmdb: "0", imdb: "invalid"))
     }
 
+    /// Sync looks titles up by ID rather than comparing every pair, so the
+    /// index has to give the answers those comparisons gave.
+    func testWatchlistIndexFindsWhatComparingEveryTitleFinds() throws {
+        func item(_ type: String, _ tmdb: String?, _ imdb: String?) throws -> MDBListWatchlistItem {
+            try XCTUnwrap(MDBListWatchlistItem(type: type, title: "T", tmdb: tmdb, imdb: imdb))
+        }
+        let both = try item("movie", "1", "tt1"), tmdbOnly = try item("movie", " 01 ", nil)
+        let imdbOnly = try item("movie", "bad", "tt1"), conflict = try item("movie", "1", "tt2")
+        let show = try item("show", "1", "tt1")
+        var index = MDBListWatchlistIndex([both, tmdbOnly, imdbOnly, conflict, show])
+        // A title sharing both IDs is listed once, and a copy counts again.
+        XCTAssertEqual(index.sharingID(with: both), [both, tmdbOnly, imdbOnly, conflict])
+        XCTAssertEqual(index.matching(both), [both, tmdbOnly, imdbOnly])
+        XCTAssertEqual(index.matching(show), [show])
+        index.insert(both)
+        XCTAssertEqual(index.matching(both), [both, tmdbOnly, imdbOnly, both])
+        XCTAssertTrue(index.sharingID(with: try item("movie", "2", "tt3")).isEmpty)
+        XCTAssertTrue(MDBListWatchlistIndex([]).matching(both).isEmpty)
+        // An older saved baseline may hold no IDs at all: it matches nothing, itself included.
+        let bare = try JSONDecoder().decode(MDBListWatchlistItem.self, from: Data(#"{"type":"movie","title":"T"}"#.utf8))
+        XCTAssertFalse(bare.matches(bare))
+        XCTAssertTrue(MDBListWatchlistIndex([bare]).sharingID(with: bare).isEmpty)
+
+        // Few enough IDs that shared, repeated and conflicting ones are common.
+        var items: [MDBListWatchlistItem] = [bare]
+        for type in ["movie", "show"] {
+            for tmdb in [nil, "1", "2", "3", "0"] {
+                for imdb in [nil, "tt1", "tt2", "tt3", "tt"] {
+                    if let made = MDBListWatchlistItem(type: type, title: "T", tmdb: tmdb, imdb: imdb) { items.append(made) }
+                }
+            }
+        }
+        items += items.reversed()
+        let all = MDBListWatchlistIndex(items)
+        for item in items {
+            XCTAssertEqual(all.sharingID(with: item), items.filter { !$0.keys.isDisjoint(with: item.keys) })
+            XCTAssertEqual(all.matching(item), items.filter { $0.matches(item) })
+        }
+    }
+
     func testWatchlistParsesNestedAndLegacyIDs() throws {
         let movies = try MDBListClient.parseWatchlist(["movies": [["title": "Film", "id": 44, "ids": ["tmdb": 123, "imdb": "tt123"]]]], type: "movie")
         XCTAssertEqual(movies.first?.tmdb, "123")

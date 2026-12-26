@@ -339,6 +339,33 @@ struct MDBListWatchlistItem: Codable, Hashable, Sendable {
     }
 }
 
+/// Watchlist items by the IDs they carry. Items can only match when they share
+/// an ID, so a title is compared with those few rather than the whole list.
+struct MDBListWatchlistIndex {
+    private var items: [MDBListWatchlistItem] = []
+    private var positions: [String: [Int]] = [:]
+
+    init(_ items: some Sequence<MDBListWatchlistItem>) {
+        for item in items { insert(item) }
+    }
+
+    mutating func insert(_ item: MDBListWatchlistItem) {
+        for key in item.keys { positions[key, default: []].append(items.count) }
+        items.append(item)
+    }
+
+    /// Every item with at least one of the same IDs, each once and in the
+    /// order they were added, even when its other ID disagrees.
+    func sharingID(with item: MDBListWatchlistItem) -> [MDBListWatchlistItem] {
+        Set(item.keys.flatMap { positions[$0] ?? [] }).sorted().map { items[$0] }
+    }
+
+    /// Every item that `matches` this one.
+    func matching(_ item: MDBListWatchlistItem) -> [MDBListWatchlistItem] {
+        sharingID(with: item).filter { $0.matches(item) }
+    }
+}
+
 enum MDBListWatchlistPolicy {
     static func desired(local: Bool, remote: Bool, previousLocal: Bool?, previousRemote: Bool?) -> Bool {
         if previousLocal == true && !local { return false }
