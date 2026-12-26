@@ -61,8 +61,10 @@ final class KeepPosterOnNewLinkTests: XCTestCase {
         // makes one, so this does too.
         try await waitUntil("The first picture is let go") {
             #if os(tvOS)
-            window.setNeedsFocusUpdate()
-            window.updateFocusIfNeeded()
+            if firstPicture != nil {
+                window.setNeedsFocusUpdate()
+                window.updateFocusIfNeeded()
+            }
             #endif
             return firstPicture == nil
         }
