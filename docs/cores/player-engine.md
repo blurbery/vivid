@@ -118,7 +118,7 @@ Releases up to Lucid Engine 0.5.1 start the synchroniser before the first buffer
 On an Apple TV 4K (3rd generation) with a HomePod stereo pair, a microphone put AAC and DTS 0.27 to 1.15 s early after a start and about 0.1 s early after a seek, and in place after a pause.
 That covers every decoded format, and AC-3 and E-AC-3 too when they are decoded.
 Engine patch `0053`, not in a release yet, queues the first buffer first.
-A test build that did the same measured within 0.02 s of the in-sync baseline in 24 of 24 starts, seeks and pauses, and the picture waits for the speakers for 0.8 to 1 s at a start, as it does for compressed audio.
+An engine built with it measured within 0.03 s of the in-sync baseline in 24 of 24 AAC and DTS starts, seeks and pauses, and the picture waits for the speakers for 0.8 to 1 s at a start, as it does for compressed audio.
 Ordinary pause/resume and EOF retain their sink.
 HDMI, iOS and compressed AC-3/E-AC-3 retain their existing output policy.
 
