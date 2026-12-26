@@ -60,7 +60,7 @@ extension DownloadManager {
     }
 
     var unfinishedRecords: [DownloadRecord] {
-        records.filter { $0.localStatus.isActive }
+        DownloadEngine.Shelf.newestFirst(file.records.values.filter { $0.localStatus.isActive })
     }
 
     func unfinishedRecords(inSeries seriesId: String) -> [DownloadRecord] {
@@ -92,16 +92,16 @@ extension DownloadManager {
     /// The record's poster, else any other episode's of the same series.
     /// Built from saved names and not checked on disk.
     func posterFile(for record: DownloadRecord) -> URL? {
-        if let name = record.posterFilename { return fileURL(named: name, forRecord: record.id) }
+        if let name = record.posterFilename { return savedFileURL(named: name, forRecord: record.id) }
         guard let seriesId = record.seriesId,
               let sibling = file.records.values.first(where: { $0.seriesId == seriesId && $0.posterFilename != nil }),
               let name = sibling.posterFilename else { return nil }
-        return fileURL(named: name, forRecord: sibling.id)
+        return savedFileURL(named: name, forRecord: sibling.id)
     }
 
     /// The record's saved manifest, read off the main actor.
     func readManifest(for record: DownloadRecord) async -> OfflineManifest? {
-        guard let name = record.manifestFilename, let url = fileURL(named: name, forRecord: record.id) else { return nil }
+        guard let name = record.manifestFilename, let url = savedFileURL(named: name, forRecord: record.id) else { return nil }
         return await store.readManifest(at: url)
     }
 
@@ -143,10 +143,15 @@ extension DownloadManager {
     // MARK: Grouped views
 
     var storageSplit: StorageSplit {
-        let onDevice = DownloadEngine.Shelf.onDevice(Array(file.records.values))
-        let series = onDevice.filter { $0.seriesId != nil }.reduce(Int64(0)) { $0 + $1.fileSize }
-        let movies = onDevice.filter { $0.seriesId == nil }.reduce(Int64(0)) { $0 + $1.fileSize }
-        let unfinished = file.records.values.filter { $0.localStatus.isActive }.reduce(Int64(0)) { $0 + $1.bytesDownloaded }
+        var series: Int64 = 0
+        var movies: Int64 = 0
+        var unfinished: Int64 = 0
+        for record in file.records.values {
+            if record.isPlayableOffline {
+                if record.seriesId != nil { series += record.fileSize } else { movies += record.fileSize }
+            }
+            if record.localStatus.isActive { unfinished += record.bytesDownloaded }
+        }
         return StorageSplit(
             seriesBytes: series, movieBytes: movies, unfinishedBytes: unfinished,
             otherBytes: max(0, bytesOnDisk - series - movies)
@@ -154,8 +159,12 @@ extension DownloadManager {
     }
 
     var savedSeries: [DownloadedSeries] {
+        series(from: DownloadEngine.Shelf.onDevice(Array(file.records.values)))
+    }
+
+    private func series(from onDevice: [DownloadRecord]) -> [DownloadedSeries] {
         DownloadEngine.Shelf.series(
-            from: DownloadEngine.Shelf.onDevice(Array(file.records.values)),
+            from: onDevice,
             isWatched: { self.isFinishedWatching($0) },
             subscriptionTitle: { seriesId in self.monitoring(forSeries: seriesId)?.seriesTitle },
             isMonitored: { seriesId in self.monitoring(forSeries: seriesId) != nil }
@@ -163,18 +172,15 @@ extension DownloadManager {
     }
 
     func shelfEntries(orderedBy order: DownloadListOrder) -> [DownloadShelfEntry] {
-        let movies = DownloadEngine.Shelf.onDevice(Array(file.records.values)).filter { $0.seriesId == nil }
-        let entries = savedSeries.map(DownloadShelfEntry.show) + movies.map(DownloadShelfEntry.film)
+        let onDevice = DownloadEngine.Shelf.onDevice(Array(file.records.values))
+        let movies = onDevice.filter { $0.seriesId == nil }
+        let entries = series(from: onDevice).map(DownloadShelfEntry.show) + movies.map(DownloadShelfEntry.film)
         return DownloadEngine.Shelf.sorted(entries, by: order)
     }
 
     var watchedToClear: [DownloadRecord] {
-        DownloadEngine.Shelf.onDevice(Array(file.records.values)).filter {
+        DownloadEngine.Shelf.onDevice(file.records.values.filter {
             $0.localStatus == .completed && isFinishedWatching($0)
-        }
-    }
-
-    var watchedBytesToClear: Int64 {
-        watchedToClear.reduce(0) { $0 + $1.fileSize }
+        })
     }
 }

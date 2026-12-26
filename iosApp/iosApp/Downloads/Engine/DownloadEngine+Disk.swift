@@ -2,11 +2,16 @@ import Foundation
 
 /// Where downloads live: `<Application Support>/VividDownloads`.
 enum DownloadFilePaths {
+    /// Where the downloads root is, whether or not it's there yet.
+    static var rootLocation: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("VividDownloads", isDirectory: true)
+    }
+
     /// The downloads root, made when missing and kept out of backups. Every
     /// download file lives under it.
     static func rootDirectory() -> URL {
-        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let root = support.appendingPathComponent("VividDownloads", isDirectory: true)
+        let root = rootLocation
         DownloadEngine.Disk.makeFolder(root, excludedFromBackup: true)
         return root
     }
@@ -58,11 +63,14 @@ extension DownloadEngine {
         }
 
         static func scopeDirectory(_ scope: DownloadScope) -> URL {
-            let folder = DownloadFilePaths.rootDirectory()
-                .appendingPathComponent(folderName(scope.serverId), isDirectory: true)
-                .appendingPathComponent(folderName(scope.profileId), isDirectory: true)
+            let folder = scopeLocation(scope, in: DownloadFilePaths.rootDirectory())
             makeFolder(folder)
             return folder
+        }
+
+        private static func scopeLocation(_ scope: DownloadScope, in root: URL) -> URL {
+            root.appendingPathComponent(folderName(scope.serverId), isDirectory: true)
+                .appendingPathComponent(folderName(scope.profileId), isDirectory: true)
         }
 
         static func storeFile(_ scope: DownloadScope) -> URL {
@@ -75,8 +83,17 @@ extension DownloadEngine {
             return folder
         }
 
+        /// A file to write, with its folder made.
         static func file(_ name: String, scope: DownloadScope, downloadId: String) -> URL {
             downloadDirectory(scope, downloadId: downloadId).appendingPathComponent(name, isDirectory: false)
+        }
+
+        /// The same file only to read or show. Makes and marks no folder, so
+        /// it can be asked for on every draw.
+        static func savedFile(_ name: String, scope: DownloadScope, downloadId: String) -> URL {
+            scopeLocation(scope, in: DownloadFilePaths.rootLocation)
+                .appendingPathComponent(folderName(downloadId), isDirectory: true)
+                .appendingPathComponent(name, isDirectory: false)
         }
 
         /// An id as a folder name, one Unicode scalar at a time: letters and

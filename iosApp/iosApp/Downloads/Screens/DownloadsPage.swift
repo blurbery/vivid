@@ -24,15 +24,17 @@ struct DownloadsView: View {
     private var settings: DownloadSettings { .shared }
 
     var body: some View {
-        content
+        // Grouped once here: a running transfer updates this page every second.
+        let rows = shelfRows
+        content(rows)
             .background(VividAppBackdrop())
             .navigationTitle(isSelecting ? Text("\(selection.count) Selected") : Text("Downloads"))
             .navigationBarTitleDisplayMode(.large)
             .vividToolbarColorSchemeDark()
-            .toolbar { toolbar }
+            .toolbar { toolbar(rows) }
             .safeAreaInset(edge: .bottom) {
                 if isSelecting && !selection.isEmpty {
-                    deleteSelectionBar
+                    deleteSelectionBar(rows)
                 }
             }
             .sheet(isPresented: $showsReclaim) {
@@ -68,7 +70,7 @@ struct DownloadsView: View {
     // MARK: States
 
     @ViewBuilder
-    private var content: some View {
+    private func content(_ rows: [DownloadShelfEntry]) -> some View {
         if !manager.downloadsEnabled && manager.downloadsOffForAccount {
             EmptyStateView(
                 icon: "arrow.down.circle",
@@ -95,7 +97,7 @@ struct DownloadsView: View {
                 }
                 .frame(maxHeight: .infinity)
                 .ignoresSafeArea(.container)
-        } else if manager.records.isEmpty && manager.waitingDownloads.isEmpty && manager.monitoredSeries.isEmpty {
+        } else if manager.file.records.isEmpty && manager.waitingDownloads.isEmpty && manager.monitoredSeries.isEmpty {
             messageState(
                 symbol: "arrow.down.circle",
                 title: "No Downloads",
@@ -105,7 +107,7 @@ struct DownloadsView: View {
                 router.switchTab(to: .libraries)
             }
         } else {
-            contentList
+            contentList(rows)
         }
     }
 
@@ -145,11 +147,12 @@ struct DownloadsView: View {
 
     // MARK: List
 
-    private var contentList: some View {
+    private func contentList(_ rows: [DownloadShelfEntry]) -> some View {
         let unfinished = manager.unfinishedRecords
         let inProgress = unfinished + manager.waitingRecords
-        let failed = manager.records.filter { $0.localStatus == .failed }
-        let rows = shelfRows
+        let failed = DownloadEngine.Shelf.newestFirst(manager.file.records.values.filter { $0.localStatus == .failed })
+        let watched = isSelecting || settings.keepsWatchedDownloads ? [] : manager.watchedToClear
+        let watchedBytes = watched.reduce(Int64(0)) { $0 + $1.fileSize }
         let seriesIds = Set(rows.compactMap { row -> String? in
             if case .show(let series) = row { return series.seriesId }
             return nil
@@ -164,10 +167,10 @@ struct DownloadsView: View {
                     summary: DownloadScreens.summaryLine(manager.readySummary)
                 )
                 .padding(.top, 6)
-                if !isSelecting && !settings.keepsWatchedDownloads && manager.watchedBytesToClear > 0 {
+                if watchedBytes > 0 {
                     DownloadScreens.ReclaimBanner(
-                        count: manager.watchedToClear.count,
-                        bytes: manager.watchedBytesToClear
+                        count: watched.count,
+                        bytes: watchedBytes
                     ) {
                         showsReclaim = true
                     }
@@ -331,9 +334,9 @@ struct DownloadsView: View {
     // MARK: Select mode
 
     @ToolbarContentBuilder
-    private var toolbar: some ToolbarContent {
+    private func toolbar(_ rows: [DownloadShelfEntry]) -> some ToolbarContent {
         if isSelecting {
-            let rowIds = shelfRows.map(\.id)
+            let rowIds = rows.map(\.id)
             let everySelected = !rowIds.isEmpty && rowIds.allSatisfy(selection.contains)
             let toggleTitle: LocalizedStringKey = everySelected ? "Clear" : "Select All"
             ToolbarItem(placement: .navigation) {
@@ -347,15 +350,15 @@ struct DownloadsView: View {
                     selection = []
                 }
             }
-        } else if !shelfRows.isEmpty {
+        } else if !rows.isEmpty {
             ToolbarItem(placement: .primaryAction) {
                 Button("Select") { isSelecting = true }
             }
         }
     }
 
-    private var deleteSelectionBar: some View {
-        let chosen = shelfRows.filter { selection.contains($0.id) }
+    private func deleteSelectionBar(_ rows: [DownloadShelfEntry]) -> some View {
+        let chosen = rows.filter { selection.contains($0.id) }
         let bytes = chosen.reduce(Int64(0)) { $0 + $1.storedBytes }
         return Button {
             pendingDeletion = PendingDeletion(ids: chosen.flatMap(\.recordIds), endsSelecting: true)
