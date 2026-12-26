@@ -119,6 +119,8 @@ targets:
       - path: Tests/LaterSeasonSpoilerTests.swift
       # Hide Episode Titles Too: which titles go, and what stands in for them.
       - path: Tests/HiddenEpisodeTitleTests.swift
+      # A hidden episode's scrambled description, the same letters as ever.
+      - path: Tests/SpoilerTextScrambleTests.swift
       # Loads and a Prism group during a hold. The cases for the iPhone and
       # iPad router, pages and queue sheet are compiled out on Apple TV.
       - path: Tests/PlayerLoadHoldTests.swift
@@ -140,6 +142,7 @@ targets:
       - path: Tests/DownloadStateRecoveryTests.swift
       - path: Tests/DownloadTransferRecoveryTests.swift
       - path: Tests/DownloadMissingFileTests.swift
+      - path: Tests/SiloHistoryPullTests.swift
       # Telling Silo, Emby and Jellyfin apart from a server's public reply.
       - path: Tests/ServerTypeDetectionTests.swift
       # Server preview sheets drive the Apple TV scrub still too.
@@ -370,6 +373,8 @@ targets:
       - path: Tests/NativeSignInCheckTests.swift
       # Silo progress keeps saving after a move to another address.
       - path: Tests/SiloProgressAddressChangeTests.swift
+      # Home asks again after a move to another address.
+      - path: Tests/AddressFollowingReadTests.swift
       # Server registry isolation: saves on main, snapshots and their saved
       # starting state.
       - path: Tests/ServerRegistryIsolationTests.swift

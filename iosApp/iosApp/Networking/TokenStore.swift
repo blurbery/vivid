@@ -36,6 +36,16 @@ struct CapturedOrdinaryRequestAuth: Equatable, Sendable {
     let accessToken: String?
     let profileId: String?
     let profileToken: String?
+
+    /// The same sign-in and profile, at whichever of the server's addresses.
+    /// The access token isn't compared, as a refresh may have replaced it.
+    func isSameSignIn(as other: Self) -> Bool {
+        account.serverId == other.account.serverId
+            && account.credentialGenerationID == other.account.credentialGenerationID
+            && credentialOwner == other.credentialOwner
+            && profileId == other.profileId
+            && profileToken == other.profileToken
+    }
 }
 
 enum RejectedRefreshDisposition: Equatable, Sendable {

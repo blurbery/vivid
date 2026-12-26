@@ -125,8 +125,9 @@ actor VividAPI {
 
     // MARK: - Home
 
-    func homeSections() async throws -> SectionsResponse {
-        try await http.get("/api/v1/home/sections", query: await imageSizeQuery)
+    /// `expectedAuth` pins the request to that sign-in, profile and address.
+    func homeSections(expectedAuth: CapturedOrdinaryRequestAuth? = nil) async throws -> SectionsResponse {
+        try await http.get("/api/v1/home/sections", query: await imageSizeQuery, expectedAuth: expectedAuth)
     }
 
     /// Emby only: whether the server already puts Next Up inside Continue

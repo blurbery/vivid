@@ -339,6 +339,64 @@ struct MDBListWatchlistItem: Codable, Hashable, Sendable {
     }
 }
 
+/// Watchlist items by the IDs they carry. Items can only match when they share
+/// an ID, so a title is compared with those few rather than the whole list.
+struct MDBListWatchlistIndex {
+    private struct ID: Hashable { let type, value: String }
+
+    private var items: [MDBListWatchlistItem] = []
+    /// Where each ID is in `items`, in the order they were added.
+    private var tmdb: [ID: [Int]] = [:]
+    private var imdb: [ID: [Int]] = [:]
+
+    init(_ items: some Sequence<MDBListWatchlistItem>) {
+        for item in items { insert(item) }
+    }
+
+    mutating func insert(_ item: MDBListWatchlistItem) {
+        if let value = item.tmdb { tmdb[ID(type: item.type, value: value), default: []].append(items.count) }
+        if let value = item.imdb { imdb[ID(type: item.type, value: value), default: []].append(items.count) }
+        items.append(item)
+    }
+
+    /// Whether any item `matches` this one.
+    func hasMatch(for item: MDBListWatchlistItem) -> Bool {
+        var found = false
+        visitSharing(item) { found = $0.matches(item); return !found }
+        return found
+    }
+
+    /// Whether exactly one item `matches` this one. Two copies count as two.
+    func hasOnlyOneMatch(for item: MDBListWatchlistItem) -> Bool {
+        var count = 0
+        visitSharing(item) { if $0.matches(item) { count += 1 }; return count < 2 }
+        return count == 1
+    }
+
+    /// Every item with at least one of the same IDs, even when its other ID
+    /// disagrees.
+    func sharingID(with item: MDBListWatchlistItem) -> [MDBListWatchlistItem] {
+        var shared: [MDBListWatchlistItem] = []
+        visitSharing(item) { shared.append($0); return true }
+        return shared
+    }
+
+    /// Goes through the items sharing an ID with this one, each once and in
+    /// the order they were added, until `body` returns false, so a title with
+    /// many copies stops at the first.
+    private func visitSharing(_ item: MDBListWatchlistItem, _ body: (MDBListWatchlistItem) -> Bool) {
+        let first = item.tmdb.flatMap { tmdb[ID(type: item.type, value: $0)] } ?? []
+        let second = item.imdb.flatMap { imdb[ID(type: item.type, value: $0)] } ?? []
+        var i = 0, j = 0
+        while i < first.count || j < second.count {
+            let position = min(i < first.count ? first[i] : .max, j < second.count ? second[j] : .max)
+            if i < first.count, first[i] == position { i += 1 }
+            if j < second.count, second[j] == position { j += 1 }
+            guard body(items[position]) else { return }
+        }
+    }
+}
+
 enum MDBListWatchlistPolicy {
     static func desired(local: Bool, remote: Bool, previousLocal: Bool?, previousRemote: Bool?) -> Bool {
         if previousLocal == true && !local { return false }

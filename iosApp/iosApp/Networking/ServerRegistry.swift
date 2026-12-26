@@ -995,9 +995,12 @@ final class ServerRegistry {
             await HTTPClient.shared.endIdentityTransition(lease)
             return false
         }
+        let left = defaults.string(forKey: SharedStorage.serverUrlKey)
         storeRoute(match, for: id)
         defaults.set(match, forKey: SharedStorage.serverUrlKey)
         await HTTPClient.shared.endIdentityTransition(lease)
+        // Another spelling of the same address leaves nothing behind.
+        if let left, Self.normalize(url: left) != Self.normalize(url: match) { AddressFollowingRead.addressLeft(left) }
         recordRegistryEvent(phase: "switchAddress", outcome: "succeeded",
                             reason: match == entry(with: id)?.url ? "mainAddress" : "extraAddress")
         return true
