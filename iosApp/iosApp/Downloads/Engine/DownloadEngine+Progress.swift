@@ -463,15 +463,16 @@ extension DownloadManager {
     // MARK: Silo progress snapshot
 
     /// Replaces local progress with Silo's full snapshot, page by page. The
-    /// stage is saved as it grows, so an interrupted pull resumes.
-    private func pullSiloSnapshot(_ identity: CapturedOrdinaryRequestAuth) async throws {
+    /// stage is saved every `saveInterval` and when the pull is cut short, so
+    /// an interrupted one resumes. Tests pass their own client and sign-in.
+    func pullSiloSnapshot(_ identity: CapturedOrdinaryRequestAuth, http: HTTPClient = .shared,
+                          tokens: TokenStore = .shared, saveInterval: Duration = .seconds(5)) async throws {
         guard let scope = currentScope else { return }
         let generation = self.generation
-        let http = HTTPClient.shared
         func stillCurrent() async -> Bool {
             guard generation == self.generation, identity.account.serverId == scope.serverId,
                   identity.profileId == scope.profileId else { return false }
-            return await TokenStore.shared.currentOrdinaryRequestAuth(matchingIdentityOf: identity) != nil
+            return await tokens.currentOrdinaryRequestAuth(matchingIdentityOf: identity) != nil
         }
         let capabilitiesPath = "/api/v2/sync/progress/capabilities"
 
@@ -484,29 +485,33 @@ extension DownloadManager {
         let accountId = String(user.id)
         guard await stillCurrent() else { throw HTTPError.requestIdentityChanged }
 
-        var stage = file.progressBootstrap
-        if let saved = stage, saved.installationId != installationId || saved.generation != serverGeneration
+        var started = file.progressBootstrap
+        if let saved = started, saved.installationId != installationId || saved.generation != serverGeneration
             || saved.accountId != accountId || saved.profileId != scope.profileId
             || Date().timeIntervalSince(saved.createdAt) > 900 {
-            stage = nil
+            started = nil
         }
-        if stage == nil {
-            stage = DownloadEngine.SnapshotStage(
+        if started == nil {
+            started = DownloadEngine.SnapshotStage(
                 requestId: UUID().uuidString, createdAt: Date(), installationId: installationId, accountId: accountId,
                 profileId: scope.profileId, generation: serverGeneration, page: nil, items: [:]
             )
         }
-        file.progressBootstrap = stage
+        file.progressBootstrap = started
         // Saved before asking for anything, so a retry reuses the request id.
         try await checkedSave(file)
-        guard await stillCurrent(), file.progressBootstrap != nil else { throw HTTPError.requestIdentityChanged }
+        guard await stillCurrent(), var stage = file.progressBootstrap else { throw HTTPError.requestIdentityChanged }
 
+        // Every save writes all the rows gathered so far, so saving each page
+        // would write the square of the history's length. `file` keeps the
+        // stage as last saved; any other save meanwhile writes that one again.
+        var hasUnsavedPages = false
+        var savedAt = ContinuousClock.now
         do {
             var seenCursors: Set<String> = []
             var pages = 0
-            while true {
-                guard var stage = file.progressBootstrap else { throw HTTPError.requestIdentityChanged }
-                if stage.page?.complete == true { break }
+            while stage.page?.complete != true {
+                guard file.progressBootstrap != nil else { throw HTTPError.requestIdentityChanged }
                 try Task.checkCancellation()
                 pages += 1
                 guard pages <= 2_000 else { throw HTTPError.invalidResponse }
@@ -531,18 +536,18 @@ extension DownloadManager {
                       page.generation == stage.generation, page.accountId == stage.accountId,
                       page.profileId == stage.profileId, page.mode == "full_replace", page.expiresAt > Date(),
                       page.itemCount <= 100_000, page.complete != page.page.hasMore else { throw HTTPError.invalidResponse }
-                for item in page.items {
-                    guard stage.items[item.mediaItemId] == nil else { throw HTTPError.invalidResponse }
-                    stage.items[item.mediaItemId] = item
+                try stage.add(page)
+                hasUnsavedPages = true
+                if !page.complete, savedAt.duration(to: .now) >= saveInterval {
+                    file.progressBootstrap = stage
+                    try await checkedSave(file)
+                    hasUnsavedPages = false
+                    savedAt = .now
+                    guard await stillCurrent() else { throw HTTPError.requestIdentityChanged }
                 }
-                guard stage.items.count <= page.itemCount else { throw HTTPError.invalidResponse }
-                stage.page = page
-                file.progressBootstrap = stage
-                try await checkedSave(file)
-                guard await stillCurrent() else { throw HTTPError.requestIdentityChanged }
             }
 
-            guard let stage = file.progressBootstrap, let last = stage.page, last.complete, !last.page.hasMore,
+            guard file.progressBootstrap != nil, let last = stage.page, last.complete, !last.page.hasMore,
                   let token = last.completionToken, !token.isEmpty,
                   stage.items.count == last.itemCount else { throw HTTPError.invalidResponse }
             let again: DownloadEngine.SnapshotCapabilities = try await http.get(capabilitiesPath, expectedAuth: identity)
@@ -578,9 +583,24 @@ extension DownloadManager {
             if let status = (error as? HTTPError)?.statusCode, [404, 409, 413].contains(status), await stillCurrent() {
                 file.progressBootstrap = nil
                 try? await checkedSave(file)
+            } else if hasUnsavedPages, await stillCurrent(), file.progressBootstrap?.requestId == stage.requestId {
+                file.progressBootstrap = stage
+                try? await checkedSave(file)
             }
             throw error
         }
+    }
+}
+
+extension DownloadEngine.SnapshotStage {
+    /// Adds a page's rows and its place in the snapshot. A page that doesn't
+    /// fit adds nothing, so what's kept can still be carried on from.
+    mutating func add(_ page: DownloadEngine.SnapshotPage) throws {
+        let ids = Set(page.items.map(\.mediaItemId))
+        guard ids.count == page.items.count, ids.allSatisfy({ items[$0] == nil }),
+              items.count + ids.count <= page.itemCount else { throw HTTPError.invalidResponse }
+        for item in page.items { items[item.mediaItemId] = item }
+        self.page = page
     }
 }
 
