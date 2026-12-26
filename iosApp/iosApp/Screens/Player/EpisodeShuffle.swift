@@ -92,9 +92,11 @@ struct EpisodeShuffleQueue {
     /// Midnight UTC of the day an air date starts with, or nil when it can't
     /// be read. The Apple TV series page asks for every episode's twice on
     /// each focus move and the parser is slow, so results are kept by the
-    /// day's text, unreadable ones included.
+    /// day's text, unreadable ones included. Text longer than a plain date
+    /// isn't kept: ten characters can hold any number of combining marks.
     static func day(of airDate: String) -> Date? {
         let text = String(airDate.prefix(10))
+        guard text.utf8.count <= 10 else { return airDateParser.date(from: text) }
         let key = text as NSString
         if let kept = airDays.object(forKey: key) { return kept.value }
         let day = airDateParser.date(from: text)
@@ -108,7 +110,11 @@ struct EpisodeShuffleQueue {
     }
 
     // NSCache is thread-safe but isn't marked Sendable.
-    nonisolated(unsafe) private static let airDays = NSCache<NSString, AirDay>()
+    nonisolated(unsafe) private static let airDays: NSCache<NSString, AirDay> = {
+        let cache = NSCache<NSString, AirDay>()
+        cache.countLimit = 10_000
+        return cache
+    }()
 
     /// Unchecked because ISO8601DateFormatter isn't marked Sendable. It's
     /// set up once here and afterwards only parses, as it always has.

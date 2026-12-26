@@ -107,7 +107,10 @@ final class EpisodeShuffleTests: XCTestCase {
         let parser = ISO8601DateFormatter()
         parser.formatOptions = [.withFullDate]
         let odd = ["", " ", "TBA", "2024", "20240501", "2024-1-5", "2024-13-01", "2024-04-31", "2023-02-29",
-                   "1900-02-29", "0000-00-00", " 2024-05-01", "2024-05-01 later", "2024/05/01", "٢٠٢٤-٠٥-٠١"]
+                   "1900-02-29", "0000-00-00", " 2024-05-01", "2024-05-01 later", "2024/05/01", "٢٠٢٤-٠٥-٠١",
+                   // Ten characters, but more than ten bytes.
+                   "2024-05-0\u{0661}", "2024-05-01\u{301}", "2024\u{2013}05\u{2013}01",
+                   "2024-05-01" + String(repeating: "\u{301}", count: 500)]
         for text in odd + odd {
             let day = parser.date(from: String(text.prefix(10)))
             let listed = episode("listed", season: 1, number: 1, airDate: text, files: nil)
@@ -127,6 +130,23 @@ final class EpisodeShuffleTests: XCTestCase {
                 XCTAssertEqual(released, hasAired == nil ? 1 : hasAired == true ? 3 : 0, text)
                 #endif
             }
+        }
+    }
+
+    /// More days than are kept, then all of them again.
+    func testEveryDayOfAVeryLongRunIsReadCorrectly() {
+        let text = DateFormatter()
+        text.locale = Locale(identifier: "en_US_POSIX")
+        text.timeZone = .gmt
+        text.dateFormat = "yyyy-MM-dd"
+        let midnights = (0..<10_500).map { Date(timeIntervalSince1970: Double($0) * 86_400) }
+        let episodes = midnights.map { episode("e", season: 1, number: 1, airDate: text.string(from: $0), files: nil) }
+        for _ in 0..<2 {
+            let wrong = zip(episodes, midnights).filter { episode, midnight in
+                !EpisodeShuffleQueue.isPlayable(episode, now: midnight)
+                    || EpisodeShuffleQueue.isPlayable(episode, now: midnight.addingTimeInterval(-1))
+            }
+            XCTAssertEqual(wrong.compactMap(\.0.airDate), [])
         }
     }
 
