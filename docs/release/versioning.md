@@ -275,6 +275,7 @@ Do not enable paid capacity or change distribution settings as part of an ordina
 See [App Distribution](distribution.md).
 Player regression's build jobs retry the XcodeGen download and resolve Swift packages before building, clearing the runner's SwiftPM artifact cache and the job's Swift packages before each try, up to three times, so a brief GitHub download failure or a stale cache is retried rather than failing the job straight away.
 A failure that outlasts the retries still fails the job.
+Its two simulator test jobs create their simulator first, because the build needs its identifier, but boot it only once the app is built, so the build doesn't share the runner with a simulator that is still settling.
 
 PR checks (`pr-checks.yml`) runs on every pull request, and again whenever its title or description is edited, it moves between draft and ready, or a label is added or removed, on standard Ubuntu runners.
 `scripts/ci/check-pr.py` checks that the title is a Conventional Commit; that a PR changing nothing shipped in the app (nothing under `iosApp/` outside `iosApp/Tests/`, and nothing under `scripts/xcode/`, which holds the app targets' build phases) has `[skip release]` in its title; that a branch in this repository is named `<type>/<short-description>` (with `release/`, `experiment/` and GitHub's own `revert-<number>-` branches also allowed); and that the description completes every section of the PR template, with the documentation box ticked.

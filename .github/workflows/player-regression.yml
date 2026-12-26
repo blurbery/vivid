@@ -295,6 +295,8 @@ jobs:
           set -euo pipefail
           # Hosted images do not always have a usable pre-created device.
           # Match the selected Xcode SDK and reuse one explicit destination.
+          # The build only needs the device to exist, so it is booted after
+          # the build rather than left settling while the build runs.
           runtime_version=$(xcrun --sdk iphonesimulator --show-sdk-version)
           find_runtime() {
             xcrun simctl list runtimes --json | jq -r --arg version "$runtime_version" \
@@ -314,8 +316,6 @@ jobs:
             com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro "$runtime_id")
           echo "VIVID_SIMULATOR_ID=$simulator_id" >> "$GITHUB_ENV"
           echo "VIVID_TEST_DESTINATION=platform=iOS Simulator,id=$simulator_id" >> "$GITHUB_ENV"
-          xcrun simctl boot "$simulator_id"
-          xcrun simctl bootstatus "$simulator_id" -b
       - name: Generate Xcode project
         run: |
           set -euo pipefail
@@ -379,6 +379,12 @@ jobs:
             exit 1
           fi
           scripts/ci/check-silo-direct.sh --app "$app"
+      - name: Boot iOS simulator
+        id: boot
+        if: matrix.action == 'test'
+        timeout-minutes: 10
+        # -b boots the device unless something already has.
+        run: xcrun simctl bootstatus "$VIVID_SIMULATOR_ID" -b
       - name: Package simulator tests for focused visual verification
         if: matrix.action == 'test' && matrix.build != 'optimised' && !inputs.baseline_ref
         run: ditto -c -k --keepParent /tmp/vivid-derived/Build/Products /tmp/Vivid-simulator-tests.zip
@@ -406,7 +412,7 @@ jobs:
             -resultBundlePath /tmp/player-validation.xcresult \
             CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- | tee /tmp/player-validation.log
       - name: Record synthetic preview expansion and successor playback
-        if: matrix.action == 'test' && matrix.build != 'optimised' && !inputs.baseline_ref && steps.build.outcome == 'success' && !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.record_preview)
+        if: matrix.action == 'test' && matrix.build != 'optimised' && !inputs.baseline_ref && steps.build.outcome == 'success' && steps.boot.outcome != 'failure' && !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.record_preview)
         timeout-minutes: 10
         shell: bash
         run: |
@@ -559,7 +565,7 @@ jobs:
         run: |
           set -euo pipefail
           # Same approach as the iOS job: match the selected Xcode SDK and
-          # create one explicit Apple TV destination.
+          # create one explicit Apple TV destination, booted after the build.
           runtime_version=$(xcrun --sdk appletvsimulator --show-sdk-version)
           find_runtime() {
             xcrun simctl list runtimes --json | jq -r --arg version "$runtime_version" \
@@ -577,9 +583,8 @@ jobs:
           fi
           simulator_id=$(xcrun simctl create Vivid-TV-Regression \
             com.apple.CoreSimulator.SimDeviceType.Apple-TV-4K-3rd-generation-4K "$runtime_id")
+          echo "VIVID_SIMULATOR_ID=$simulator_id" >> "$GITHUB_ENV"
           echo "VIVID_TEST_DESTINATION=platform=tvOS Simulator,id=$simulator_id" >> "$GITHUB_ENV"
-          xcrun simctl boot "$simulator_id"
-          xcrun simctl bootstatus "$simulator_id" -b
       - name: Generate Xcode project
         run: |
           set -euo pipefail
@@ -633,6 +638,10 @@ jobs:
             exit 1
           fi
           scripts/ci/check-silo-direct.sh --app "$app"
+      - name: Boot tvOS simulator
+        timeout-minutes: 10
+        # -b boots the device unless something already has.
+        run: xcrun simctl bootstatus "$VIVID_SIMULATOR_ID" -b
       - name: Run tvOS suite
         # As for the iOS suite: room for a slow simulator launch, with each
         # test still limited to 60 seconds.
