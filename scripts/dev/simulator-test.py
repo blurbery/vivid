@@ -148,7 +148,8 @@ def simulators():
     """Every available iOS and tvOS simulator by UDID."""
     found = {}
     for runtime, devices in json.loads(tool("xcrun", "simctl", "list", "devices", "available", "--json"))["devices"].items():
-        match = re.search(r"\.(iOS|tvOS)-([\d-]+)$", runtime)
+        # A device can have a runtime of its own, such as iOS-27-2-iPhone19-4.
+        match = re.search(r"\.(iOS|tvOS)-(\d+(?:-\d+)*)(?:-|$)", runtime)
         for device in devices if match else []:
             found[device["udid"]] = dict(udid=device["udid"], name=device["name"], state=device["state"],
                                          platform=match[1].lower(),
