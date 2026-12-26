@@ -61,7 +61,7 @@ Renaming code symbols is separate implementation work.
   Earlier builds offered Graphite, Black and Native under Settings → General → Themes and saved the choice on the device under `vivid.appearance.theme.v1`.
   Vivid no longer reads that key and doesn't remove it, so a saved choice is left as it was.
   Apple TV's Theme Mode is separate and fades between colours over the black canvas: Spotlight Only follows the Home spotlight's slides, and Adaptive follows whatever has focus on the root pages and on the library, collection and studio or network pages pushed over them.
-  On Apple TV, General's Appearance group holds Theme Mode, which offers Off, Spotlight Only and Adaptive, described in [Apple TV Browsing](apple-tv-browsing.md#home-and-discovery-spotlight), and Detail Pages, which offers Centre Stage and Original, described in [its section](apple-tv-browsing.md#centre-stage).
+  On Apple TV, General's Appearance group holds Theme Mode, which offers Off, Spotlight Only and Adaptive, described in [Apple TV Browsing](apple-tv-browsing.md#home-and-discovery-spotlight), Detail Pages, which offers Centre Stage and Original, described in [its section](apple-tv-browsing.md#centre-stage), and Episodes & Extras, which offers Shelves and List, described in [its section](apple-tv-browsing.md#list).
   In Settings, the pane explains the selected mode and the footer says it applies to every profile on this Apple TV.
   Only Adaptive colours the room behind Settings, using the picture in the pane.
 - Theme-aware documentation assets do not mean the entire app supports automatic light/dark appearance.
@@ -764,7 +764,7 @@ On a Silo profile, Requests starts with a Silo Requests row, above My Requests: 
 Requests shows a My Requests row whenever the account has a request source, including a Silo account whose server handles requests itself, then the Seerr connection.
 On a Silo profile whose server takes requests itself, a line under the Seerr connection says requests go to that server and Seerr is used only when Vivid can’t confirm that the server takes requests; on a profile the server refuses, it says the server doesn't let this profile make requests.
 General contains Language, Posters and Tab Bar.
-Apple TV adds Appearance with Theme Mode and Detail Pages after Language.
+Apple TV adds Appearance with Theme Mode, Detail Pages and Episodes & Extras after Language.
 On iPhone and iPad, General also has a Notifications group with New Episode Alerts and Request Alerts, followed by iPhone Search or iPad Search.
 Home contains Spotlight, Home Sections, Studios & Networks, Collections and Combine Next Up with Continue Watching, then a Storage group with Home Cache.
 Combine Next Up with Continue Watching shows as on and locked, with a note, when the server already shows Next Up in Continue Watching (Silo's profile setting, or an older Emby Home); otherwise it's Vivid's own switch for that server and profile.
@@ -979,13 +979,14 @@ This applies to cached metadata too.
 First-time missing metadata still depends on server enrichment.
 
 Movie and series detail pages place TMDb Trailers before Cast & Crew, followed by server-only More Like This and Media Information on iOS and tvOS.
+With Episodes & Extras set to List on Apple TV, the same sections are tabs instead of rows, and Media Information is part of Details (see [List](apple-tv-browsing.md#list)).
 On Apple TV the Trailers row also lists the title's own trailers and extras from the server after the YouTube ones (see [Apple TV Browsing](apple-tv-browsing.md#trailers-and-more-like-this)); iPhone and iPad show the YouTube trailers only.
 Movie pages add a row for the movie's TMDb collection (for example Scream Collection) between More Like This and Media Information.
 Movie and series pages also show the TMDb user score after the quality badges on Apple TV, beside the age rating under the metadata pills on iPhone, and at the end of the technical row after the quality badges on iPad, as TMDb's Primary Short logo followed by the score to one decimal; it is hidden without a signed-in account and profile, without a TMDb match, or when nobody has rated the title.
 It needs a signed-in account and profile, lists only titles in the library in release order, includes the current movie, and is hidden when the movie has no collection or is the only one from it in the library.
 Titles are matched against the library list Studios & Networks saves each day, so the row never searches the server, stays hidden until that list exists and picks up newly added films after the next daily refresh.
 Selecting the current movie's card keeps the page in place.
-Cast & Crew uses portrait posters at the same size as More Like This on iPhone and iPad, and 180 by 270 point photos on Apple TV.
+Cast & Crew uses portrait posters at the same size as More Like This on iPhone and iPad, and 180 by 270 point photos on Apple TV, or 76 by 104 points in the list.
 Directors come first, then writers and creators (anyone already shown as director is left out), then the cast in the server's billing order, each later group after a thin divider with a rotated WRITERS or CAST label.
 Emby and Jellyfin list guest stars after the regular cast, keeping each group in billing order and showing character names when supplied.
 Tapping an actor’s biography on iOS opens the full text in a scrollable sheet with a Done button.

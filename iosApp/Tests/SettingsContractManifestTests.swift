@@ -56,10 +56,10 @@ final class SettingsContractManifestTests: XCTestCase {
 
     func testTheManifestListsEveryInventoryBehaviourOnce() {
         let ids = FrozenSettings.all.map(\.id)
-        XCTAssertEqual(ids.count, 135)
+        XCTAssertEqual(ids.count, 136)
         XCTAssertEqual(Set(ids).count, ids.count, "An inventory ID is listed twice")
         let groups = Dictionary(grouping: ids) { String($0.prefix { $0.isLetter }) }.mapValues(\.count)
-        XCTAssertEqual(groups, ["O": 2, "A": 13, "R": 9, "G": 9, "H": 10, "N": 5, "D": 7, "P": 21,
+        XCTAssertEqual(groups, ["O": 2, "A": 13, "R": 9, "G": 10, "H": 10, "N": 5, "D": 7, "P": 21,
                                 "S": 18, "V": 17, "I": 11, "M": 1, "X": 6, "B": 6])
         for setting in FrozenSettings.all where setting.home != .retired {
             XCTAssertEqual(setting.touch.isEmpty, setting.platforms == .appleTV, "\(setting.id): touch homes don't match its platforms")
@@ -298,6 +298,12 @@ final class SettingsContractManifestTests: XCTestCase {
         XCTAssertEqual(TVDetailPageStyle.storageKey, "vivid.tv.detailPageStyle")
         XCTAssertEqual(TVDetailPageStyle.allCases.map(\.rawValue), ["centreStage", "original"])
         XCTAssertEqual(TVDetailPageStyle.defaultValue, .centreStage)
+    }
+
+    func testEpisodesAndExtrasKeepsItsKeyValuesAndDefault() {
+        XCTAssertEqual(TVDetailExtrasStyle.storageKey, "vivid.tv.detailExtrasStyle")
+        XCTAssertEqual(TVDetailExtrasStyle.allCases.map(\.rawValue), ["shelves", "list"])
+        XCTAssertEqual(TVDetailExtrasStyle.defaultValue, .shelves)
     }
     #endif
 
@@ -757,6 +763,9 @@ enum FrozenSettings {
         .init("G9", "Detail Pages", .appleTV, scope: "D", default: "centreStage",
               keys: [("vivid.tv.detailPageStyle", "tvOS/Screens/Detail/TVDetailPageStyle.swift")],
               touch: [], appleTV: ["ChoiceRow(title: \"Detail Pages\""], home: .settings),
+        .init("G10", "Episodes & Extras", .appleTV, scope: "D", default: "shelves",
+              keys: [("vivid.tv.detailExtrasStyle", "tvOS/Screens/Detail/TVDetailExtrasStyle.swift")],
+              touch: [], appleTV: ["ChoiceRow(title: \"Episodes & Extras\""], home: .settings),
         .init("H1", "Spotlight rows", .both, scope: "C", default: "first three rows with items",
               keys: [("tvos.homeSpotlight.v1.", "tvOS/Components/TVHomeSpotlightPreferences.swift")],
               touch: ["SpotlightPage()"], appleTV: ["HomeScreenPage()"], home: .settings),

@@ -68,6 +68,13 @@ final class TVDetailScrollState {
         guard overscroll > 0, overscroll <= reach else { return }
         foldRequests += 1
     }
+
+    /// Asks the page to settle on the fold from wherever it is. The list
+    /// page's tabs sit so near its top that the system's own focus scroll
+    /// would stop short.
+    func bringToFold() {
+        foldRequests += 1
+    }
 }
 
 /// Fold snapping for the native page's scroll view, the scroll position the

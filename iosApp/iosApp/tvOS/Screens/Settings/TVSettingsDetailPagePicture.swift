@@ -1,12 +1,14 @@
 #if os(tvOS)
 import SwiftUI
 
-/// The pane's picture for Detail Pages: the Spotlight slide's own page, in
-/// the layout chosen. A 600 by 338 screen, so every size is the page's own
+/// The pane's picture for Detail Pages, and for Episodes & Extras: the
+/// Spotlight slide's own page, in the layout chosen. A 600 by 338 screen, so every size is the page's own
 /// divided by 3.2.
 struct TVSettingsDetailPagePicture: View {
     let model: SettingsMiniatureModel
     let style: TVDetailPageStyle
+    /// Set to show what is under the opening screen instead.
+    var extras: TVDetailExtrasStyle? = nil
 
     private static let size = CGSize(width: 600, height: 338)
 
@@ -21,6 +23,7 @@ struct TVSettingsDetailPagePicture: View {
             }
             .foregroundStyle(SettingsStagePalette.ink)
             .animation(.easeInOut(duration: 0.3), value: style)
+            .animation(.easeInOut(duration: 0.3), value: extras)
     }
 
     private func page(_ slide: TVHomeSpotlightSlide) -> some View {
@@ -28,9 +31,13 @@ struct TVSettingsDetailPagePicture: View {
         return ZStack(alignment: .topLeading) {
             artwork(item.backdropUrl ?? item.seriesBackdropUrl ?? item.posterUrl,
                     thumbhash: item.backdropThumbhash ?? item.posterThumbhash, size: Self.size)
-            switch style {
-            case .centreStage: centreStage(slide).transition(.opacity)
-            case .original: original(slide).transition(.opacity)
+            if let extras {
+                lowerPage(slide, extras: extras)
+            } else {
+                switch style {
+                case .centreStage: centreStage(slide).transition(.opacity)
+                case .original: original(slide).transition(.opacity)
+                }
             }
         }
         .frame(width: Self.size.width, height: Self.size.height)
@@ -95,6 +102,99 @@ struct TVSettingsDetailPagePicture: View {
             .padding(.top, 171)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    // MARK: Under the opening screen
+
+    private func lowerPage(_ slide: TVHomeSpotlightSlide, extras: TVDetailExtrasStyle) -> some View {
+        let isCentred = style == .centreStage
+        return ZStack(alignment: .topLeading) {
+            Rectangle().fill(.regularMaterial)
+            Color.black.opacity(0.35)
+            logo(slide, height: 43, alignment: isCentred ? .center : .topLeading)
+                .frame(maxWidth: .infinity, alignment: isCentred ? .center : .leading)
+                .padding(.leading, isCentred ? 0 : 31)
+                .padding(.top, isCentred ? 22 : 31)
+            switch extras {
+            case .shelves: shelves(slide).transition(.opacity)
+            case .list: list(slide, isCentred: isCentred).transition(.opacity)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private func shelves(_ slide: TVHomeSpotlightSlide) -> some View {
+        ZStack(alignment: .topLeading) {
+            VStack(alignment: .leading, spacing: 6) {
+                Capsule().fill(.white).frame(width: 60, height: 9)
+                line(300)
+                line(240)
+            }
+            .padding(.top, 98)
+            HStack(alignment: .top, spacing: 12.5) {
+                ForEach(0..<4, id: \.self) { index in
+                    VStack(alignment: .leading, spacing: 5) {
+                        still(slide, size: CGSize(width: 125, height: 70), radius: 6)
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .strokeBorder(.white, lineWidth: index == 0 ? 1.5 : 0)
+                            }
+                        line(80)
+                        line(110).opacity(0.6)
+                    }
+                }
+            }
+            .padding(.top, 178)
+        }
+        .padding(.leading, 31)
+    }
+
+    private func list(_ slide: TVHomeSpotlightSlide, isCentred: Bool) -> some View {
+        ZStack(alignment: .topLeading) {
+            HStack(spacing: 8) {
+                ForEach(0..<5, id: \.self) { index in
+                    Capsule().fill(.white.opacity(index == 0 ? 0.9 : 0.4)).frame(width: 28, height: 4)
+                }
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 18)
+            .background(.black.opacity(0.3), in: Capsule())
+            .frame(maxWidth: .infinity, alignment: isCentred ? .center : .trailing)
+            .padding(.trailing, isCentred ? 0 : 31)
+            .padding(.top, isCentred ? 74 : 38)
+            VStack(alignment: .leading, spacing: 2) {
+                Capsule().fill(.black.opacity(0.3)).frame(width: 62, height: 19)
+                    .overlay { line(34) }
+                    .padding(.bottom, 4)
+                ForEach(0..<7, id: \.self) { index in
+                    HStack {
+                        line([92, 120, 78, 104, 88, 112, 96][index])
+                        Spacer()
+                        line(24)
+                    }
+                    .padding(.horizontal, 9)
+                    .frame(width: 281, height: 22.5)
+                    .background(.black.opacity(index == 2 ? 0.3 : 0), in: Capsule())
+                    .overlay(Capsule().strokeBorder(.white.opacity(index == 2 ? 0.9 : 0), lineWidth: 1))
+                }
+            }
+            .padding(.leading, 31)
+            .padding(.top, isCentred ? 103 : 89)
+            VStack(alignment: .leading, spacing: 6) {
+                still(slide, size: CGSize(width: 200, height: 112.5), radius: 6)
+                Capsule().fill(.white).frame(width: 90, height: 7).padding(.top, 4)
+                line(190)
+                line(140)
+            }
+            .padding(.leading, 369)
+            .padding(.top, isCentred ? 103 : 89)
+        }
+    }
+
+    private func still(_ slide: TVHomeSpotlightSlide, size: CGSize, radius: CGFloat) -> some View {
+        artwork(slide.item.backdropUrl ?? slide.item.seriesBackdropUrl ?? slide.item.posterUrl,
+                thumbhash: slide.item.backdropThumbhash ?? slide.item.posterThumbhash, size: size)
+            .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
     }
 
     private func logo(_ slide: TVHomeSpotlightSlide, height: CGFloat, alignment: Alignment) -> some View {

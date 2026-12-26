@@ -103,7 +103,7 @@ private struct DetailMediaDivider: View {
     }
 }
 
-private struct DetailMediaField: Identifiable {
+struct DetailMediaField: Identifiable {
     /// The English label, so identity is the same in every language.
     let id: String
     let label: String
@@ -151,7 +151,7 @@ private extension View {
 
 /// The fields each panel shows, in order. A field appears only when its
 /// value has something in it once trimmed.
-private enum DetailMediaFacts {
+enum DetailMediaFacts {
     static func trimmed(_ value: String?) -> String? {
         guard let value = value?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else { return nil }
         return value
@@ -159,6 +159,21 @@ private enum DetailMediaFacts {
 
     static func trackTitle(_ track: AudioTrack, position: Int) -> String {
         trimmed(track.title) ?? String(localized: "Track \(position)")
+    }
+
+    /// The same fields in named groups, one for the video and one for each
+    /// audio track, for Apple TV's list page.
+    static func listGroups(_ version: FileVersion) -> [(title: String, fields: [DetailMediaField])] {
+        var groups = [(title: String(localized: "Video"), fields: videoFields(version))]
+        let tracks = version.audioTracks ?? []
+        for (index, track) in tracks.enumerated() {
+            groups.append((title: trackTitle(track, position: index + 1), fields: audioFields(track)))
+        }
+        if tracks.isEmpty, let codec = trimmed(version.codecAudio) {
+            groups.append((title: String(localized: "Audio"),
+                           fields: [DetailMediaField(id: "Codec", label: String(localized: "Codec"), value: codec.uppercased())]))
+        }
+        return groups.filter { !$0.fields.isEmpty }
     }
 
     static func videoFields(_ version: FileVersion) -> [DetailMediaField] {

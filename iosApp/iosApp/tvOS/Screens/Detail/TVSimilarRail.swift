@@ -95,12 +95,32 @@ struct TVPosterRail: View {
     let items: [SimilarPosterItem]
     let onSelect: (SimilarPosterItem) -> Void
     var onFocusChange: ((Bool) -> Void)? = nil
+    var cardWidth: CGFloat = VividTheme.Skyline.densePosterCardWidth
+    /// Nil follows Home's card size.
+    var posterSize: CardPosterSize? = nil
+    /// The poster last focused, kept by a page that comes back to it. Nil
+    /// starts from the first each time.
+    var place: Binding<String?>? = nil
+    /// Moves focus to that poster each time it goes up.
+    var entries = 0
 
     @State private var homeCards = TVHomeCardPreferences.shared
     @FocusState private var focusedId: String?
 
+    private var entryId: String? {
+        let kept = place?.wrappedValue
+        return items.contains { $0.contentId == kept } ? kept : items.first?.contentId
+    }
+
     var body: some View {
-        let posterSize = homeCards.presentation.posterSize
+        ScrollViewReader { proxy in
+            rail(posterSize ?? homeCards.presentation.posterSize)
+                // Back from another tab, the poster kept may be out of view.
+                .onAppear { if let kept = place?.wrappedValue { proxy.scrollTo(kept, anchor: .center) } }
+        }
+    }
+
+    private func rail(_ posterSize: CardPosterSize) -> some View {
         ScrollView(.horizontal) {
             LazyHStack(spacing: 44) {
                 ForEach(items) { item in
@@ -110,7 +130,7 @@ struct TVPosterRail: View {
                         posterThumbhash: item.posterThumbhash,
                         year: item.year,
                         action: { onSelect(item) },
-                        cardWidth: VividTheme.Skyline.densePosterCardWidth,
+                        cardWidth: cardWidth,
                         posterSize: posterSize,
                         leadingCaption: true,
                         focusBinding: $focusedId,
@@ -126,10 +146,12 @@ struct TVPosterRail: View {
         // A detail page has its own backdrop, so each poster's ring takes
         // its own colour.
         .environment(\.tvPosterFocusRing, .ownArtwork)
-        .defaultFocus($focusedId, items.first?.contentId, priority: .userInitiated)
+        .defaultFocus($focusedId, entryId, priority: .userInitiated)
         .onChange(of: focusedId) { _, newValue in
+            if let newValue { place?.wrappedValue = newValue }
             onFocusChange?(newValue != nil)
         }
+        .onChange(of: entries) { _, _ in focusedId = entryId }
     }
 }
 

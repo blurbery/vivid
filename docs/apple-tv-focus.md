@@ -442,6 +442,27 @@ In the Apple TV simulator on tvOS 27.2, for a series already requested, the butt
 Because the button has focus as the page opens, a press within a second of the page opening is ignored on every platform, so a second Select or a double tap that opened the page doesn't send a request.
 That guard compiles but hasn't been tried.
 
+### The detail pages' list
+
+The [List](apple-tv-browsing.md#list) lower page keeps native focus, and narrows what the focus engine may choose instead of moving focus afterwards.
+Its tabs, season button, rows and panel overlap in every direction, so the nearest control is often the wrong one: from the tabs, a round button in the panel sits closer than the current episode.
+
+- `TVDetailListFocus.canFocus` and the episode list's own `canFocus` disable everything but the one sensible target until focus is inside: only the showing tab from above or below, only the current row from the tabs or the season button, and only what the panel is about from the panel.
+  The poster rails are the exception: they are one row, so a default focus is enough.
+  Once focus is in the list, every row is open, so moving through it is the system's own.
+  A focused control is never disabled.
+- With VoiceOver running nothing is disabled, so it reaches every control in any order.
+- `TVDetailListScroll` keeps the focused row in one place, so its neighbours are always on screen, and turns the system's own scrolling off, as it would pull against that.
+- SwiftUI puts an invisible focus stop just past the end of a scroll view's content (`UIKitFocusableFillerItem` in the focus log, which `-UIFocusLoggingEnabled YES` turns on).
+  With nothing else below the last control, Down lands on it, nothing is lit, and Back then leaves the page.
+  `TVDetailFocusFloor`, a thin view along the bottom of the list page, sits above that stop and turns the move down in `shouldUpdateFocus(in:)`, so focus stays where it was.
+- Down on the last episode moves to the next season's first.
+  The row that had focus is gone by then, so the list sets focus itself, and holds it against the engine's own pick until the new row has it.
+  While a season is still loading, focus waits on the season button.
+- Any focus on the lower page asks the page to settle on the fold (`TVDetailScrollState.bringToFold`), because the tabs sit too near its top for the system's focus scroll to bring up the whole page.
+- Back goes from the panel's buttons to the row or season they are about, from a section to its tab, then to the opening screen's button last used, then leaves the page.
+- The season button and the rows share one focus section as tall as the page, so Left from the season's panel reaches the button above it.
+
 ## References
 
 - Human Interface Guidelines, Focus and selection (system focus effects, do not move focus without user interaction, every tvOS element must be reachable):

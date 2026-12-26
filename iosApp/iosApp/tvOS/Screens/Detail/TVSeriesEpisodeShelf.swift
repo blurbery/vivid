@@ -600,7 +600,7 @@ struct TVSeriesEpisodeShelf: View {
 
 /// The shown season's own title (when it has one), episode count, year and
 /// synopsis. The selector above already names the season.
-private struct TVSeasonSummary: View {
+struct TVSeasonSummary: View {
     let season: Season
     let showsSynopsis: Bool
     let seriesOverview: String?
@@ -625,8 +625,8 @@ private struct TVSeasonSummary: View {
 
     /// The season's own synopsis, else the series'. Many servers have none
     /// for a season, Specials above all.
-    private var synopsis: String {
-        let own = showsSynopsis ? season.overview?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" : ""
+    static func synopsis(_ season: Season, isHeldBack: Bool, seriesOverview: String?) -> String {
+        let own = isHeldBack ? "" : season.overview?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         guard own.isEmpty else { return own }
         return seriesOverview?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     }
@@ -639,7 +639,7 @@ private struct TVSeasonSummary: View {
                 .lineLimit(1)
             // The same size and text level (`vividTextBody`) as the series
             // synopsis in the hero, so the two read as one voice.
-            Text(verbatim: synopsis)
+            Text(verbatim: Self.synopsis(season, isHeldBack: !showsSynopsis, seriesOverview: seriesOverview))
                 .font(.system(size: 28))
                 .foregroundStyle(Color.vividTextBody)
                 .lineLimit(4)
@@ -808,6 +808,29 @@ private struct TVSeasonSelectorStyle: ButtonStyle {
     }
 }
 
+/// What VoiceOver says for an episode on the shelf or in the list.
+enum TVEpisodeSpeech {
+    static func label(_ episode: EpisodeListItem, isCurrent: Bool, isWatched: Bool) -> String {
+        var parts: [String] = []
+        if episode.isUpcoming {
+            parts.append(UpcomingEpisodes.spoken(episode))
+        } else if let aired = DetailDateFormatting.abbreviatedDate(episode.airDate) {
+            parts.append(aired)
+        }
+        if !episode.isUpcoming, let runtime = episode.runtime, runtime > 0 {
+            parts.append(TVHeroMetadata.shortRuntime(runtime))
+        }
+        return episodeRailAccessibilityLabel(
+            seasonNumber: episode.seasonNumber,
+            episodeNumber: episode.episodeNumber,
+            title: episode.title,
+            metadata: parts.isEmpty ? nil : parts.joined(separator: "  \u{00B7}  "),
+            isCurrent: isCurrent,
+            isPlayed: isWatched
+        )
+    }
+}
+
 /// One episode on the series shelf: a fixed 400 by 225 still with its
 /// status row, and the episode's number, title, overview and air date below.
 /// The caption is about 156 points tall in Latin text, which the shelf's
@@ -852,7 +875,7 @@ private struct TVSeriesShelfCard: View {
             .buttonStyle(.card)
             .focused(focus, equals: episode.contentId)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(verbatim: accessibilityLabel))
+            .accessibilityLabel(Text(verbatim: TVEpisodeSpeech.label(episode, isCurrent: isCurrent, isWatched: isWatched)))
             .modifier(TVEpisodeCardMenu(
                 isEnabled: !episode.isUpcoming,
                 episode: episode,
@@ -943,26 +966,6 @@ private struct TVSeriesShelfCard: View {
                 + Text(verbatim: title)
         }
         return Text("Episode \(String(episode.episodeNumber))")
-    }
-
-    private var accessibilityLabel: String {
-        var parts: [String] = []
-        if episode.isUpcoming {
-            parts.append(UpcomingEpisodes.spoken(episode))
-        } else if let aired = DetailDateFormatting.abbreviatedDate(episode.airDate) {
-            parts.append(aired)
-        }
-        if !episode.isUpcoming, let runtime = episode.runtime, runtime > 0 {
-            parts.append(TVHeroMetadata.shortRuntime(runtime))
-        }
-        return episodeRailAccessibilityLabel(
-            seasonNumber: episode.seasonNumber,
-            episodeNumber: episode.episodeNumber,
-            title: episode.title,
-            metadata: parts.isEmpty ? nil : parts.joined(separator: "  \u{00B7}  "),
-            isCurrent: isCurrent,
-            isPlayed: isWatched
-        )
     }
 
     private func toggleWatched() {
