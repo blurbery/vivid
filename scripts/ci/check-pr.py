@@ -94,10 +94,12 @@ INLINE_CODE = re.compile(r"(`+)(.+?)\1")
 def ships_in_app(path):
     """Whether a changed path ends up in the iOS or tvOS app.
 
-    scripts/xcode/ holds build phases of both app targets.
+    scripts/xcode/ holds build phases of both app targets, and
+    project-tv-tests.yml only the Apple TV test target.
     """
     return (path.startswith(("iosApp/", "scripts/xcode/"))
-            and not path.startswith("iosApp/Tests/"))
+            and not path.startswith("iosApp/Tests/")
+            and path != "iosApp/project-tv-tests.yml")
 
 
 def check_title(title, files):

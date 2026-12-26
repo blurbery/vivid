@@ -146,6 +146,51 @@ class PlayerFilterTests(unittest.TestCase):
         self.assertEqual(jobs["result"]["name"],
                          "${{ needs.changes.outputs.round == 'true' && 'Waiting for combined PR' || 'Player regression result' }}")
 
+    def test_apple_tv_test_list_runs_its_suite_without_device_builds(self):
+        jobs = json.loads(subprocess.check_output([
+            "ruby", "-ryaml", "-rjson", "-e", "puts YAML.load_file(ARGV[0])['jobs'].to_json",
+            ROOT / ".github/workflows/player-regression.yml"]))
+        steps = {s.get("id"): s for s in jobs["changes"]["steps"]}
+
+        def detect(files, root=ROOT, unknown=False):
+            """The tvOS and device-build outputs for a pull request that changes these files."""
+            with tempfile.TemporaryDirectory() as temp:
+                output = Path(temp) / "output"
+                (Path(temp) / "changed-files").write_bytes(b"".join(f.encode() + b"\0" for f in files))
+                if unknown:
+                    (Path(temp) / "changed-files-unknown").touch()
+                env = dict(os.environ, EVENT="pull_request", RUNNER_TEMP=temp, GITHUB_OUTPUT=str(output))
+                for name in ("filter", "devices"):
+                    subprocess.run(["bash", "-c", steps[name]["run"]], env=env, cwd=root, check=True,
+                                   stdout=subprocess.PIPE)
+                found = dict(line.split("=") for line in output.read_text().splitlines())
+                return found["tvos"] == "true", found["device_builds"] == "true"
+
+        tests = "iosApp/project-tv-tests.yml"
+        for files, expected in [
+            ([tests], (True, False)),
+            ([tests, "iosApp/iosApp/App.swift", "iosApp/Tests/TraktClientTests.swift"], (True, False)),
+            (["iosApp/Tests/TraktClientTests.swift"], (True, False)),
+            (["iosApp/Tests/NotOnAppleTV.swift"], (False, False)),
+            ([tests, "iosApp/project.yml"], (True, True)),
+            (["iosApp/project.yml"], (True, True)),
+            (["iosApp/project-common.yml"], (True, True)),
+            (["iosApp/project-ios.yml"], (False, True)),
+            (["iosApp/Vivid.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"], (True, True)),
+            (["docs/README.md"], (False, False)),
+        ]:
+            self.assertEqual(detect(files), expected, files)
+        self.assertEqual(detect([], unknown=True), (True, True))
+
+        # Anything but the test target in that file fails the job, because no
+        # device build would check it.
+        for extra in ("targets: {VividTVTests: {}, VividTV: {}}", "targets: {VividTVTests: {}}\nsettings: {}"):
+            with tempfile.TemporaryDirectory() as temp:
+                (Path(temp) / "iosApp").mkdir()
+                (Path(temp) / tests).write_text(f"{extra}\n# path: Tests/A.swift\n")
+                with self.assertRaises(subprocess.CalledProcessError):
+                    detect([tests], root=temp)
+
 
 if __name__ == "__main__":
     unittest.main()

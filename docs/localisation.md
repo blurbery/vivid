@@ -114,7 +114,7 @@ A key added to a catalog by hand is removed on the next sync unless it has a tra
 
 ### The translation check
 
-The `Translations` job in [PR checks](release/versioning.md#validation) runs `scripts/ci/check-translations.py` on every pull request, and fails when a string the app uses lacks a translation.
+The `Action pins, translations and changed tooling` job in [PR checks](release/versioning.md#validation) runs `scripts/ci/check-translations.py` on every pull request, and fails when a string the app uses lacks a translation.
 It reads every `.xcstrings` file under `iosApp/`, apart from any in a `build`, `DerivedData`, `SourcePackages` or hidden folder that a local build leaves there, and takes the languages from `VividAppLanguage`, so it needs no build.
 Run it with no arguments before opening a pull request that adds or changes interface text:
 

@@ -10,25 +10,34 @@ import XCTest
 /// same Jellyfin replies to both and compares the models field for field.
 final class JellyfinTypedAdapterTests: XCTestCase {
     private var session: URLSession?
-    private let user = "typedparityuser"
+    private static let user = "typedparityuser"
+    /// Where the people store saves for each adapter a test made. Only one
+    /// test runs at a time.
+    nonisolated(unsafe) private static var peopleKeys = Set<String>()
 
     override func tearDown() async throws {
-        // Any test that maps people leaves a save in the people store half a
-        // second later; let it land so the key below can be removed.
-        try await Task.sleep(for: .milliseconds(700))
         if let session {
             let prefix = JellyfinAdapter(connection: JellyfinConnection(
-                serverURL: "https://media.example.test/jellyfin", token: "test-token", userID: user, identity: nil,
+                serverURL: "https://media.example.test/jellyfin", token: "test-token", userID: Self.user, identity: nil,
                 sessionOverride: session
             )).storagePrefix
             UserDefaults.standard.removeObject(forKey: ProviderWatchlistStore.listKey(prefix))
             UserDefaults.standard.removeObject(forKey: ProviderWatchlistStore.changesKey(prefix))
-            UserDefaults.standard.removeObject(forKey: JellyfinPeopleStore.key(prefix))
         }
         session?.invalidateAndCancel()
         session = nil
         TypedJellyfinStub.handler = nil
         try await super.tearDown()
+    }
+
+    /// Any test that maps people leaves a save in the people store half a
+    /// second later, on the main queue. One wait after the last test lets them
+    /// all land, for every server address a test used, before they're removed.
+    override class func tearDown() {
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.7))
+        for key in peopleKeys { UserDefaults.standard.removeObject(forKey: key) }
+        peopleKeys = []
+        super.tearDown()
     }
 
     // MARK: - Fixtures
@@ -152,10 +161,12 @@ final class JellyfinTypedAdapterTests: XCTestCase {
         configuration.protocolClasses = [TypedJellyfinStub.self]
         let session = URLSession(configuration: configuration)
         self.session = session
-        return JellyfinAdapter(connection: JellyfinConnection(
-            serverURL: serverURL, token: "test-token", userID: user, identity: nil,
+        let adapter = JellyfinAdapter(connection: JellyfinConnection(
+            serverURL: serverURL, token: "test-token", userID: Self.user, identity: nil,
             sessionOverride: session
         ))
+        Self.peopleKeys.insert(JellyfinPeopleStore.key(adapter.storagePrefix))
+        return adapter
     }
 
     private func legacy<T: Decodable>(_ adapter: JellyfinAdapter, _ path: String, _ query: [String: String], as _: T.Type) async throws -> T {

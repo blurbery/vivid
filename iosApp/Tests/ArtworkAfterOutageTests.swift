@@ -83,11 +83,12 @@ final class ArtworkAfterOutageTests: XCTestCase {
 
     // MARK: - Artwork on screen
 
-    /// Uses up the real retries once, for every kind of view together, then
-    /// reconnects without leaving the app.
+    /// Uses up all the app's retries once, without the waits between them, for
+    /// every kind of view together, then reconnects without leaving the app.
     @MainActor
     func testOnlyFailedArtworkOnScreenIsAskedForAgainWhenTheConnectionReturns() async throws {
-        useStubPipeline()
+        let pipeline = useStubPipeline()
+        pipeline.debugRecoveryDelays = VividImageRetry.recoveryDelays.map { _ in .zero }
         OutageStub.answer { path, _ in ["/loaded", "/new-address"].contains(path) ? 200 : path == "/missing" ? 404 : 503 }
         let shown = Events()
         let address = Address("/old-address")
@@ -109,11 +110,14 @@ final class ArtworkAfterOutageTests: XCTestCase {
         })
         defer { window.isHidden = true }
 
-        try await waitUntil("The retries were used up", timeout: 40) {
+        try await waitUntil("The retries were used up") {
             OutageStub.count("/poster") == 4 && OutageStub.count("/backdrop") == 4 && OutageStub.count("/old-address") == 4
         }
         try await Task.sleep(for: .milliseconds(500))
         XCTAssertEqual(spotlight.all, ["ready"], "Ready once, at the first failure")
+        // The real waits from here on: the counts below are taken before the
+        // next retry.
+        pipeline.debugRecoveryDelays = nil
 
         // The server answers again, for one view at another of its addresses.
         address.path = "/new-address"
@@ -317,10 +321,13 @@ final class ArtworkAfterOutageTests: XCTestCase {
     }
 
     /// The views under test load through the app's own pipeline.
-    private func useStubPipeline() {
+    @discardableResult
+    private func useStubPipeline() -> VividImagePipeline {
         let app = VividImagePipeline.shared
-        VividImagePipeline.shared = makePipeline()
+        let pipeline = makePipeline()
+        VividImagePipeline.shared = pipeline
         addTeardownBlock { VividImagePipeline.shared = app }
+        return pipeline
     }
 
     /// These tests run soon after launch, before the app may have its scene.

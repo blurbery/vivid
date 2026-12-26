@@ -781,7 +781,7 @@ The previous engine package needed a separately rebuilt libmpv with Vivid's audi
 Publishing or changing the engine pin requires separate authorisation.
 
 Pull requests that change the app, `scripts/xcode/`, the scripts the [player regression workflow](../../.github/workflows/player-regression.yml) runs or the workflow itself, or that can't be compared with their base commit, build and test it there: the full iOS simulator suite, plus the tvOS suite unless every changed app file is iOS-only (docs and other files outside the app don't count, apart from `scripts/xcode/` and the workflow itself; a pull request that can't be compared always runs it).
-After a merge to `main` that changes those files, it runs the iOS suite again with the Release optimiser.
+After a merge to `main` that changes those files, it runs the iOS suite again on an app built with the Release optimiser.
 `PlaybackTrialTrace` records active playback diagnostics; it is not an alternative engine.
 Its bounded on-device file recording requires `VIVID_P8_TRIAL`, enabled by the committed tvOS Debug configuration and absent from the default Release configuration.
 Custom build flags must be checked on the actual archive.

@@ -166,10 +166,9 @@ final class DownloadManager {
 
     #if os(iOS)
     func syncLiveActivity() {
-        let all = records
         liveActivity.sync(
-            active: all.filter { $0.localStatus.isActive },
-            completedIds: Set(all.lazy.filter { $0.localStatus == .completed }.map(\.id)),
+            active: unfinishedRecords,
+            completedIds: Set(file.records.values.lazy.filter { $0.localStatus == .completed }.map(\.id)),
             totalRate: transferRates.values.reduce(0, +),
             hidesTitles: { DownloadEngine.hidesTitles(of: self.currentScope) }
         )
@@ -658,14 +657,19 @@ final class DownloadManager {
 
     // MARK: Files
 
-    /// A file in the record's folder. Nil without a scope.
+    /// A file to write in the record's folder, which is made. Nil without a scope.
     func fileURL(named name: String, forRecord id: String) -> URL? {
         guard let scope = currentScope else { return nil }
         return DownloadEngine.Disk.file(name, scope: scope, downloadId: id)
     }
 
+    /// The same file only to read or show; nothing on disk is touched.
+    func savedFileURL(named name: String, forRecord id: String) -> URL? {
+        currentScope.map { DownloadEngine.Disk.savedFile(name, scope: $0, downloadId: id) }
+    }
+
     func mediaFileURL(for record: DownloadRecord) -> URL? {
-        record.mediaFilename.flatMap { fileURL(named: $0, forRecord: record.id) }
+        record.mediaFilename.flatMap { savedFileURL(named: $0, forRecord: record.id) }
     }
 
     /// Removes a download's folder. Nothing without a scope.

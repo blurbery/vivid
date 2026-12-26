@@ -34,7 +34,7 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) for the contribution process and follow 
 ## Project Structure & Module Organisation
 
 This repository contains Vivid, an independent Apple media client.
-SwiftUI app code lives under `iosApp/iosApp/`, the shared Lucid Engine adapter lives in `iosApp/iosApp/Playback/MPV/VividMPVPlayer.swift` and its `VividMPVPlayer+<Area>.swift` extensions, app tests live in `iosApp/Tests/`, focused engine-adapter checks live in `scripts/tests/`, Top Shelf code lives in `iosApp/TopShelf/`, resources live in `iosApp/Resources/`, interface strings live in String Catalogs (`iosApp/Resources/Localizable.xcstrings` and the Top Shelf and Live Activity ones), whose keys only `scripts/l10n/sync-string-catalog.sh` adds and removes, while their translations are added in the catalog, and the App Shortcut phrases in `iosApp/iosApp/AppIntents/AppShortcuts.xcstrings` are kept by hand; read the [localisation guide](docs/localisation.md) before writing interface text or changing them, and generated Xcode structure is controlled by `iosApp/project-ios.yml` (iOS), `iosApp/project.yml` (tvOS) and their shared `iosApp/project-common.yml`.
+SwiftUI app code lives under `iosApp/iosApp/`, the shared Lucid Engine adapter lives in `iosApp/iosApp/Playback/MPV/VividMPVPlayer.swift` and its `VividMPVPlayer+<Area>.swift` extensions, app tests live in `iosApp/Tests/`, focused engine-adapter checks live in `scripts/tests/`, Top Shelf code lives in `iosApp/TopShelf/`, resources live in `iosApp/Resources/`, interface strings live in String Catalogs (`iosApp/Resources/Localizable.xcstrings` and the Top Shelf and Live Activity ones), whose keys only `scripts/l10n/sync-string-catalog.sh` adds and removes, while their translations are added in the catalog, and the App Shortcut phrases in `iosApp/iosApp/AppIntents/AppShortcuts.xcstrings` are kept by hand; read the [localisation guide](docs/localisation.md) before writing interface text or changing them, and generated Xcode structure is controlled by `iosApp/project-ios.yml` (iOS), `iosApp/project.yml` (tvOS), the Apple TV test target it includes from `iosApp/project-tv-tests.yml`, and their shared `iosApp/project-common.yml`.
 Start with [the documentation index](docs/README.md).
 Lucid Engine's build pipeline, its upstream pins and Vivid's engine patches live in `engine/`, built and checked by `.github/workflows/lucid-engine.yml`; read the [Lucid Engine build guide](docs/cores/lucid-engine-build.md), the [Lucid Engine architecture](docs/cores/lucid-engine-architecture.md) and the [patch specification](docs/playback/lucid-engine-patch-spec.md) before changing them.
 GitHub release automation lives in `.github/workflows/release.yml` and `scripts/release/`; the other CI workflows are described in [Versioning & Releases](docs/release/versioning.md#validation), with their helper checks in `scripts/ci/`.
@@ -199,6 +199,10 @@ These rules don't replace required CI checks or fixes for checks the pull reques
 Apple tests use XCTest under `iosApp/Tests/`.
 Do not add tests for small changes or UI changes unless requested.
 For shared logic changes, add focused tests only for critical or high-risk behaviour.
+
+Run simulator tests with `scripts/dev/simulator-test.py`, never with `xcodebuild test` directly: two runs on one simulator kill each other.
+Run only the test classes your change needs, and leave the full suites to CI, which runs the ones an app change needs before it merges.
+Don't write your own wait for a free simulator; the script waits, says who is using it and gives up after a time limit.
 
 ## Testing status
 
@@ -389,5 +393,5 @@ No TestFlight uploader or Match configuration is currently included.
 
 Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md), never in a public issue, PR, commit or Discord message.
 Secret scanning and push protection are on: if a push is blocked for a secret, remove the secret rather than bypassing the block, and recommend rotating it.
-Every string the app uses needs a translation in each of Vivid's languages: the `Translations` check in PR checks runs `python3 scripts/ci/check-translations.py` and fails a pull request that leaves one out, so translate new interface text in the same pull request, as [the localisation guide](docs/localisation.md#the-translation-check) describes.
-Pin every workflow action to a full commit SHA with its version in a trailing comment; the `Action pins` check in PR checks fails any action or reusable workflow, other than local `./` actions and `docker://` images, that isn't pinned to a full commit SHA with a version comment.
+Every string the app uses needs a translation in each of Vivid's languages: the translation check in PR checks runs `python3 scripts/ci/check-translations.py` and fails a pull request that leaves one out, so translate new interface text in the same pull request, as [the localisation guide](docs/localisation.md#the-translation-check) describes.
+Pin every workflow action to a full commit SHA with its version in a trailing comment; the action pin check in PR checks fails any action or reusable workflow, other than local `./` actions and `docker://` images, that isn't pinned to a full commit SHA with a version comment.

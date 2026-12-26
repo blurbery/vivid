@@ -19,11 +19,13 @@ name: PR checks
 #   that doc unless a maintainer adds the docs-not-needed label.
 #   It also checks the bundled licence texts. Adding or removing a label runs
 #   the workflow again.
-# - "Action pins" runs scripts/ci/check-action-pins.py, which fails any
-#   workflow that uses an action or reusable workflow by tag or branch rather
-#   than a full commit SHA with its version in a trailing comment.
-# - "Translations" runs scripts/ci/check-translations.py, which fails when a
-#   string the app uses has no translation in one of its languages, or a
+# - "Action pins, translations and changed tooling" does three quick things on
+#   one checkout. Besides detecting the changes above, it runs
+#   scripts/ci/check-action-pins.py, which fails any workflow that uses an
+#   action or reusable workflow by tag or branch rather than a full commit
+#   SHA with its version in a trailing comment.
+#   It also runs scripts/ci/check-translations.py, which fails when a string
+#   the app uses has no translation in one of its languages, or a
 #   translation's format specifiers don't match English's.
 # "PR checks result" always runs and fails when any job above failed or was
 # cancelled; a job skipped because its files did not change counts as passed.
@@ -47,7 +49,7 @@ concurrency:
 
 jobs:
   changes:
-    name: Detect changed tooling
+    name: Action pins, translations and changed tooling
     if: github.event.pull_request.state == 'open'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -93,6 +95,14 @@ jobs:
             esac
           done < "$changed"
           echo "tooling=$tooling" >> "$GITHUB_OUTPUT"
+      # Both checks run whatever happened above, and either one failing fails
+      # this job and so the result.
+      - name: Check that every action is pinned to a commit SHA
+        if: ${{ !cancelled() }}
+        run: python3 scripts/ci/check-action-pins.py
+      - name: Check that every string is translated into every language
+        if: ${{ !cancelled() }}
+        run: python3 scripts/ci/check-translations.py
 
   pr:
     name: PR title, branch and description
@@ -122,7 +132,8 @@ jobs:
   tooling:
     name: Tooling tests
     needs: changes
-    if: needs.changes.outputs.tooling == 'true'
+    # Still runs when an action pin or a translation failed the job above.
+    if: ${{ !cancelled() && needs.changes.outputs.tooling == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -167,34 +178,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: python3 scripts/tests/licence-texts-tests.py
 
-  pins:
-    name: Action pins
-    if: github.event.pull_request.state == 'open'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Check that every action is pinned to a commit SHA
-        run: python3 scripts/ci/check-action-pins.py
-
-  translations:
-    name: Translations
-    if: github.event.pull_request.state == 'open'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Check that every string is translated into every language
-        run: python3 scripts/ci/check-translations.py
-
   result:
     name: PR checks result
     if: always()
-    needs: [changes, pr, tooling, docs, pins, translations]
+    needs: [changes, pr, tooling, docs]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

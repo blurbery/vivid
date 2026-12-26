@@ -114,7 +114,7 @@ extension DownloadManager {
     /// that is there but damaged only shows when it's opened.
     func hasPlayableFiles(_ record: DownloadRecord) -> Bool {
         guard let media = mediaFileURL(for: record), FileManager.default.fileExists(atPath: media.path),
-              let name = record.manifestFilename, let manifest = fileURL(named: name, forRecord: record.id),
+              let name = record.manifestFilename, let manifest = savedFileURL(named: name, forRecord: record.id),
               FileManager.default.fileExists(atPath: manifest.path) else { return false }
         return true
     }
