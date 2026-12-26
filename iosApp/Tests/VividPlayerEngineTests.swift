@@ -601,6 +601,26 @@ final class VividPlayerEngineTests: XCTestCase {
         }
     }
 
+    /// The last reference can go on the event queue or one of mpv's threads.
+    func testReleasingALiveCoreOffMainTakesItsViewDownOnMain() async throws {
+        let recorder = EngineRecorder()
+        var core: VividPlayerCore? = VividPlayerCore()
+        let host = try start(try XCTUnwrap(core), recorder, disposeAfterwards: false)
+        XCTAssertFalse(host.subviews.isEmpty)
+        weak var released = core
+        nonisolated(unsafe) var last = core
+        core = nil
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global().async {
+                XCTAssertNotNil(last)
+                last = nil
+                continuation.resume()
+            }
+        }
+        XCTAssertNil(released, "The last reference went off main")
+        try await waitUntil("the view to go") { host.subviews.isEmpty }
+    }
+
     func testTwoCoresRunSideBySide() async throws {
         let first = VividPlayerCore()
         let firstRecorder = EngineRecorder()

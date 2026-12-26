@@ -36,7 +36,8 @@ private final class VividHostLayerHold: @unchecked Sendable {
 ///
 /// The adapter calls it on main. Two things are not on main:
 /// `preparesDisplayCriteriaEarly` is also read on the event queue, and
-/// `deinit` disposes on whichever thread lets go of the core last.
+/// `deinit` disposes on whichever thread lets go of the core last, which
+/// leaves the views to main (`onMain`).
 ///
 /// Restates the base's `@unchecked Sendable`. Its own state is main only,
 /// by convention, as the bridge spec's section 5.2 sets out.
@@ -104,12 +105,13 @@ class VividPlayerCore: VividPlayerCoreBase, @unchecked Sendable {
     /// core, because `deinit` disposes too.
     final func dispose(preserveDisplayCriteria: Bool = false, completion: (@Sendable () -> Void)? = nil) {
         guard beginDisposal() else { return }
+        let surface = surface
         #if os(tvOS)
         if !preserveDisplayCriteria {
             // The adapter lets go of the core as soon as this returns, so the
             // TV leaves the title's mode now, while the container is still in
             // its window.
-            VividPlayerDisplayCriteria.clear(in: surface?.displayWindow)
+            Self.onMain { VividPlayerDisplayCriteria.clear(in: surface?.displayWindow) }
         }
         #endif
         lifecycle?.stop()
@@ -126,8 +128,19 @@ class VividPlayerCore: VividPlayerCoreBase, @unchecked Sendable {
             hold?.releaseOnMain()
             completion?()
         }
-        surface?.tearDown()
+        Self.onMain { surface?.tearDown() }
         isInitialised = false
+    }
+
+    /// Now on main, which is where the adapter disposes. A core nobody
+    /// disposed can be let go of on another thread, where UIKit crashes the
+    /// app if a view is removed.
+    private static func onMain(_ work: @escaping @MainActor @Sendable () -> Void) {
+        if Thread.isMainThread {
+            MainActor.assumeIsolated(work)
+        } else {
+            DispatchQueue.main.async(execute: work)
+        }
     }
 
     // MARK: Surface
