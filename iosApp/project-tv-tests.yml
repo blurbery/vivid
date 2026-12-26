@@ -370,6 +370,8 @@ targets:
       - path: Tests/NativeSignInCheckTests.swift
       # Silo progress keeps saving after a move to another address.
       - path: Tests/SiloProgressAddressChangeTests.swift
+      # Home asks again after a move to another address.
+      - path: Tests/AddressFollowingReadTests.swift
       # Server registry isolation: saves on main, snapshots and their saved
       # starting state.
       - path: Tests/ServerRegistryIsolationTests.swift

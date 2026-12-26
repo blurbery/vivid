@@ -474,6 +474,9 @@ At launch and on returning from the background it also checks the other saved se
 Each address gets five seconds in all, however many requests checking it takes, and a Silo address that can't be reached at all isn't asked twice.
 Checks of the server in use run one at a time, and one asked for while another runs follows straight after it.
 Moving pauses requests briefly and cancels any still in flight, as switching servers does, but keeps every cache, because it's the same server.
+Emby and Jellyfin requests use their own connections, which that doesn't reach, so one already waiting on the old address waits out its own timeout.
+Home and the library list its saved filter rows need are the exceptions: on an Emby or Jellyfin server with more than one address, those reads are stopped when requests move and asked once more at the new address, for the same sign-in and profile only.
+If requests move again before Home is answered, it tries again on its usual schedule.
 A Silo playback session that carries on at the new address also keeps its progress count, so Silo goes on saving the position.
 Removing the address in use moves requests to the main address at once, then to whichever address answers.
 A server with only its main address has nothing to choose between, so its address is never checked this way.
