@@ -8,8 +8,8 @@ on:
   # commit.
   pull_request:
   # After merge, main runs the iOS suite only with the Release optimiser, plus
-  # the unsigned device builds when a project spec or Package.resolved
-  # changed or the base commit can't be compared. The normal iOS suite, and
+  # the unsigned device builds when a project spec (other than the Apple TV
+  # test list) or Package.resolved changed or the base commit can't be compared. The normal iOS suite, and
   # the Apple TV suite where relevant, already passed on the pull request.
   push:
     branches: [main]
@@ -184,9 +184,9 @@ jobs:
             echo "tvos=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          # Test files compiled into VividTVTests, read from the tvOS spec so
-          # this list cannot drift from the target.
-          tv_tests=$(grep -oE 'path: Tests/[^[:space:]]+' iosApp/project.yml | sed 's|^path: |iosApp/|')
+          # Test files compiled into VividTVTests, read from the target's own
+          # spec so this list cannot drift from it.
+          tv_tests=$(grep -oE 'path: Tests/[^[:space:]]+' iosApp/project-tv-tests.yml | sed 's|^path: |iosApp/|')
           tvos=false
           while IFS= read -r -d '' file; do
             case "$file" in
@@ -215,7 +215,9 @@ jobs:
           # Unsigned device builds of both apps run when a project spec or
           # Package.resolved changes (the platform specs and Package.resolved
           # hold the engine pins), or when the base commit can't be compared.
-          # Manual runs build them only when asked.
+          # Manual runs build them only when asked. project-tv-tests.yml, the
+          # Apple TV test target, doesn't count, because it can't reach either
+          # app; the check below keeps that true.
           if [ "$EVENT" = workflow_dispatch ]; then
             if [ "$REQUESTED" = true ]; then device_builds=true; else device_builds=false; fi
             echo "device_builds=$device_builds" >> "$GITHUB_OUTPUT"
@@ -224,6 +226,13 @@ jobs:
           if [ -e "$RUNNER_TEMP/changed-files-unknown" ]; then
             echo "device_builds=true" >> "$GITHUB_OUTPUT"
             exit 0
+          fi
+          if ! ruby -ryaml -e '
+              doc = YAML.safe_load(File.read(ARGV[0]), aliases: true)
+              exit(doc.keys == ["targets"] && doc["targets"].keys == ["VividTVTests"])
+          ' iosApp/project-tv-tests.yml; then
+            echo "::error file=iosApp/project-tv-tests.yml::This file may hold only the VividTVTests target. Put anything else in project.yml, whose changes start the device builds."
+            exit 1
           fi
           device_builds=false
           while IFS= read -r -d '' file; do

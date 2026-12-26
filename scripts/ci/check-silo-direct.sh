@@ -56,6 +56,25 @@ app_target() {
     esac
 }
 
+# Loads a spec with the files it includes, such as the Apple TV test target
+# in project-tv-tests.yml, merged as XcodeGen does: the including file wins
+# and lists are joined. Defined once for the Ruby checks below.
+read_spec='
+    def read_spec(path)
+      doc = YAML.safe_load(File.read(path), aliases: true) || {}
+      join = lambda do |_, old, new|
+        if old.is_a?(Hash) && new.is_a?(Hash) then old.merge(new, &join)
+        elsif old.is_a?(Array) && new.is_a?(Array) then old + new
+        else new
+        end
+      end
+      included = [doc["include"]].flatten.compact.map do |entry|
+        read_spec(File.join(File.dirname(path), entry.is_a?(Hash) ? entry["path"] : entry))
+      end
+      (included + [doc]).reduce { |merged, file| merged.merge(file, &join) }
+    end
+'
+
 # Reads a spec's targets with Ruby's YAML parser, as XcodeGen does.
 # The setting is resolved for Debug and Release the way XcodeGen layers it
 # (flat settings, or `base` under per-configuration `configs`, recursively),
@@ -66,9 +85,9 @@ app_target() {
 # the phase kept), and no other target has any of them. "embeds" prints yes
 # or no for the app target.
 silo_direct_spec() {
-    ruby -ryaml -e '
+    ruby -ryaml -e "$read_spec" -e '
         spec, mode, app = ARGV
-        doc = YAML.safe_load(File.read(spec), aliases: true) || {}
+        doc = read_spec(spec)
         targets = doc["targets"] || {}
         def lookup(settings, config)
           return nil unless settings.is_a?(Hash)
@@ -133,7 +152,7 @@ for spec in iosApp/project-ios.yml iosApp/project.yml; do
     # Every dependency naming the SiloDirect product must set both
     # `link: false` and `embed: false`, whatever the key order, comments or
     # flow style. Ruby's YAML parser reads the spec as XcodeGen does.
-    if ! ruby -ryaml -e '
+    if ! ruby -ryaml -e "$read_spec" -e '
         def walk(node, bad)
           case node
           when Hash
@@ -146,12 +165,9 @@ for spec in iosApp/project-ios.yml iosApp/project.yml; do
           end
           bad
         end
-        exit(walk(YAML.safe_load(File.read(ARGV[0]), aliases: true), []).empty? ? 0 : 1)
+        exit(walk(read_spec(ARGV[0]), []).empty? ? 0 : 1)
     ' "$spec"; then
         fail "$spec names the SiloDirect product without both 'link: false' and 'embed: false'"
-    fi
-    if grep -nE '(framework|sdk):[[:space:]]*VDC' "$spec" >/dev/null; then
-        fail "$spec links VDC.framework directly"
     fi
     # The setting that turns the embed phase on and the product it embeds
     # belong to the app target together: one without the other ships no
@@ -162,6 +178,9 @@ for spec in iosApp/project-ios.yml iosApp/project.yml; do
         fail "$spec: $problem"
     fi
 done
+if linked=$(grep -lE '(framework|sdk):[[:space:]]*VDC' iosApp/project*.yml); then
+    fail "$linked links VDC.framework directly"
+fi
 
 # 2. One file opens the engine.
 opened=$(grep -rlE '\bdlopen\(' iosApp/iosApp iosApp/TopShelf iosApp/DownloadsActivity --include='*.swift' || true)
