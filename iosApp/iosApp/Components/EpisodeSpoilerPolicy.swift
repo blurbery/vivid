@@ -2,9 +2,49 @@ import Foundation
 import Observation
 import SwiftUI
 
+/// Which episodes Hide Episode Spoilers covers.
+enum EpisodeSpoilerScope: Int, CaseIterable {
+    case off, later, allUnwatched
+
+    var label: String {
+        switch self {
+        case .off: String(localized: "Off")
+        case .later: String(localized: "Later Episodes", comment: "Hide Episode Spoilers choice: only the episodes after the one the viewer is up to")
+        case .allUnwatched: String(localized: "All Unwatched", comment: "Hide Episode Spoilers choice: every episode not watched yet")
+        }
+    }
+
+    /// The line under the setting, for the choice that is on.
+    var explanation: LocalizedStringResource {
+        switch self {
+        case .off: "Cover the images and descriptions of episodes you haven’t watched."
+        case .later: "Covers episodes after the one you’re up to."
+        case .allUnwatched: "Covers every episode you haven’t finished, including the one you’re up to."
+        }
+    }
+}
+
+/// What Hide Episode Spoilers takes from a covered episode. The raw values
+/// are saved.
+enum EpisodeSpoilerContent: String, CaseIterable {
+    case imagesAndDescriptions, images, descriptions
+
+    var hidesImages: Bool { self != .descriptions }
+    var hidesDescriptions: Bool { self != .images }
+
+    var label: String {
+        switch self {
+        case .imagesAndDescriptions: String(localized: "Images and Descriptions", comment: "What to Hide choice")
+        case .images: String(localized: "Images Only", comment: "What to Hide choice")
+        case .descriptions: String(localized: "Descriptions Only", comment: "What to Hide choice")
+        }
+    }
+}
+
 /// Hides what the viewer hasn't reached yet when Hide Episode Spoilers is on.
 ///
-/// An episode is covered when it is neither watched nor in progress and comes
+/// With All Unwatched, an episode is covered until it is watched, part-watched
+/// ones and Specials included. With Later Episodes, one is covered when it is neither watched nor in progress and comes
 /// after the viewer's position: the first episode in progress, otherwise the
 /// first unwatched episode of the season they're up to, judged from the
 /// seasons' watched counts. Specials sort before every numbered season, so
@@ -24,6 +64,21 @@ enum EpisodeSpoilerPolicy {
 
         static func < (lhs: Position, rhs: Position) -> Bool {
             (lhs.season, lhs.episode) < (rhs.season, rhs.episode)
+        }
+
+        /// Stands for All Unwatched, where the viewer's place doesn't matter.
+        static let everyUnwatched = Position(season: .min, episode: .min)
+    }
+
+    /// Where covering starts for the chosen scope, or nil to cover nothing.
+    static func position(
+        for scope: EpisodeSpoilerScope, seasons: [Season], pages: [Int: [EpisodeListItem]],
+        upcoming: [Int: [EpisodeListItem]] = [:]
+    ) -> Position? {
+        switch scope {
+        case .off: nil
+        case .later: currentPosition(seasons: seasons, pages: pages, upcoming: upcoming)
+        case .allUnwatched: .everyUnwatched
         }
     }
 
@@ -70,7 +125,9 @@ enum EpisodeSpoilerPolicy {
     }
 
     static func isFuture(_ episode: EpisodeListItem, after position: Position?) -> Bool {
-        guard let position, episode.seasonNumber > 0, !isPlayed(episode), !isInProgress(episode) else { return false }
+        guard let position, !isPlayed(episode) else { return false }
+        if position == .everyUnwatched { return true }
+        guard episode.seasonNumber > 0, !isInProgress(episode) else { return false }
         return Position(episode) > position
     }
 
@@ -103,23 +160,28 @@ enum EpisodeSpoilerPolicy {
 
     /// Copies of `episodes` with the future ones covered: the overview is
     /// scrambled and the card blurs the still. The title stays readable
-    /// unless `hidingTitles`, for Hide Episode Titles Too. The episodes in
-    /// `revealed`, by content ID, are left as they are.
+    /// unless `hidingTitles`, for Hide Episode Titles Too, and `hiding` can
+    /// leave the still or the overview alone. The episodes in `revealed`, by
+    /// content ID, are left as they are.
     static func cover(
-        _ episodes: [EpisodeListItem], after position: Position?, hidingTitles: Bool = false, revealed: Set<String> = []
+        _ episodes: [EpisodeListItem], after position: Position?, hiding: EpisodeSpoilerContent = .imagesAndDescriptions,
+        hidingTitles: Bool = false, revealed: Set<String> = []
     ) -> [EpisodeListItem] {
         guard position != nil else { return episodes }
         return episodes.map {
             isFuture($0, after: position) && !revealed.contains($0.contentId)
-                ? $0.coveringSpoilers(hidingTitle: hidingTitles) : $0
+                ? $0.coveringSpoilers(hiding, hidingTitle: hidingTitles) : $0
         }
     }
 
     static func cover(
-        _ pages: [Int: [EpisodeListItem]], after position: Position?, hidingTitles: Bool = false, revealed: Set<String> = []
+        _ pages: [Int: [EpisodeListItem]], after position: Position?, hiding: EpisodeSpoilerContent = .imagesAndDescriptions,
+        hidingTitles: Bool = false, revealed: Set<String> = []
     ) -> [Int: [EpisodeListItem]] {
         guard position != nil else { return pages }
-        return pages.mapValues { cover($0, after: position, hidingTitles: hidingTitles, revealed: revealed) }
+        return pages.mapValues {
+            cover($0, after: position, hiding: hiding, hidingTitles: hidingTitles, revealed: revealed)
+        }
     }
 
     private static func inOrder(_ episodes: [EpisodeListItem]) -> [EpisodeListItem] {
@@ -166,17 +228,18 @@ private extension EpisodeSpoilerPolicy.Position {
 
 extension EpisodeListItem {
     /// The same episode with its overview swapped for random letters of the
-    /// same shape, and `hidesSpoilers` set so cards blur the still. The
+    /// same shape, and `hidesStill` set so cards blur the still, or only one
+    /// of the two when `content` says so. The
     /// identifiers, numbering, dates and user data are unchanged, and so is
     /// the title unless `hidingTitle`. Without one, cards and VoiceOver fall
     /// back to "Episode 5", as they do for an untitled episode.
-    func coveringSpoilers(hidingTitle: Bool = false) -> EpisodeListItem {
+    func coveringSpoilers(_ content: EpisodeSpoilerContent = .imagesAndDescriptions, hidingTitle: Bool = false) -> EpisodeListItem {
         EpisodeListItem(
             contentId: contentId,
             seasonNumber: seasonNumber,
             episodeNumber: episodeNumber,
             title: hidingTitle ? nil : title,
-            overview: overview.map { SpoilerText.scramble($0, seed: contentId) },
+            overview: content.hidesDescriptions ? overview.map { SpoilerText.scramble($0, seed: contentId) } : overview,
             airDate: airDate,
             runtime: runtime,
             imdbId: imdbId,
@@ -186,7 +249,8 @@ extension EpisodeListItem {
             stillThumbhash: stillThumbhash,
             userData: userData,
             files: files,
-            hidesSpoilers: true,
+            hidesStill: content.hidesImages,
+            hidesOverview: content.hidesDescriptions,
             hidesTitle: hidingTitle,
             hidesOwnTitle: hidingTitle && EpisodeCardCaption.ownTitle(title) != nil,
             hasEveryFile: hasEveryFile,
@@ -223,10 +287,13 @@ extension ItemDetailViewModel {
     /// iPad's Media Information.
     func titleHiddenIfNeeded(
         _ episode: EpisodeListItem, reveals: EpisodeReveals?,
-        hidesTitles: Bool = PlayerSettings.shared.hidesEpisodeTitles
+        hidesTitles: Bool = PlayerSettings.shared.hidesEpisodeTitles,
+        scope: EpisodeSpoilerScope = PlayerSettings.shared.episodeSpoilerScope
     ) -> EpisodeListItem {
         guard hidesTitles else { return episode }
-        let position = EpisodeSpoilerPolicy.currentPosition(
+        // `hidesTitles` already says the setting is on.
+        let position = EpisodeSpoilerPolicy.position(
+            for: scope == .allUnwatched ? .allUnwatched : .later,
             seasons: seasons, pages: loadedEpisodePages, upcoming: shownUpcoming
         )
         return EpisodeSpoilerPolicy.cover(
@@ -344,17 +411,20 @@ enum SpoilerText {
 
 extension View {
     /// Dims a covered still and marks it with an eye-slash when `active`, and
-    /// leaves it untouched otherwise. The softening itself comes from the
+    /// leaves it untouched otherwise. A card with its own control in the
+    /// middle turns the symbol off. The softening itself comes from the
     /// pipeline, through `coveredStillDecodeSize` and `coveredStillSoftening`.
     @ViewBuilder
-    func spoilerCovered(_ active: Bool, symbolSize: CGFloat = 22) -> some View {
+    func spoilerCovered(_ active: Bool, symbolSize: CGFloat = 22, showsSymbol: Bool = true) -> some View {
         if active {
             self
                 .overlay(Color.black.opacity(0.25))
                 .overlay {
-                    Image(systemName: "eye.slash")
-                        .font(.system(size: symbolSize, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.85))
+                    if showsSymbol {
+                        Image(systemName: "eye.slash")
+                            .font(.system(size: symbolSize, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.85))
+                    }
                 }
                 .accessibilityHidden(true)
         } else {

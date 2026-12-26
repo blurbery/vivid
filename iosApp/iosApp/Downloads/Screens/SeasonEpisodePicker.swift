@@ -311,7 +311,9 @@ extension DownloadScreens {
             guard PlayerSettings.shared.hidesEpisodeTitles else { return episodes }
             var pages = episodesBySeason
             pages[season.seasonNumber] = episodes
-            let position = EpisodeSpoilerPolicy.currentPosition(seasons: seasons, pages: pages)
+            let position = EpisodeSpoilerPolicy.position(
+                for: PlayerSettings.shared.episodeSpoilerScope, seasons: seasons, pages: pages
+            )
             return EpisodeSpoilerPolicy.cover(episodes, after: position, hidingTitles: true)
         }
 

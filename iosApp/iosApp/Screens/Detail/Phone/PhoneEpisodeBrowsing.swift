@@ -44,9 +44,10 @@ struct MobileEpisodeBrowser: View {
         let isExpanded = !forcesCarousel && width >= 640
         let position = spoilerPosition
         let hidesTitles = playerSettings.hidesEpisodeTitles
+        let hiding = playerSettings.episodeSpoilerContent
         let revealed = reveals?.episodeIds ?? []
         let coveredEpisodes = EpisodeSpoilerPolicy.cover(
-            shownEpisodes, after: position, hidingTitles: hidesTitles, revealed: revealed
+            shownEpisodes, after: position, hiding: hiding, hidingTitles: hidesTitles, revealed: revealed
         )
         // The pager puts the retry on the chosen season's page. A failure
         // with no listed season chosen has no page there, so it stands alone.
@@ -58,7 +59,7 @@ struct MobileEpisodeBrowser: View {
                 episodes: coveredEpisodes,
                 episodesBySeason: EpisodeSpoilerPolicy.cover(
                     UpcomingEpisodes.joined(episodesBySeason, with: upcomingBySeason), after: position,
-                    hidingTitles: hidesTitles, revealed: revealed
+                    hiding: hiding, hidingTitles: hidesTitles, revealed: revealed
                 ),
                 isLoading: isLoading,
                 width: width,
@@ -90,9 +91,11 @@ struct MobileEpisodeBrowser: View {
         return UpcomingEpisodes.joined(episodes, with: upcomingBySeason[selectedSeason.seasonNumber])
     }
 
-    /// Where the viewer is up to, when Hide Episode Spoilers is on.
+    /// Where covering starts, when Hide Episode Spoilers is on.
     private var spoilerPosition: EpisodeSpoilerPolicy.Position? {
-        guard playerSettings.hideFutureEpisodeSpoilers else { return nil }
+        let scope = playerSettings.episodeSpoilerScope
+        // Later Episodes is the only choice that needs the viewer's place.
+        guard scope == .later else { return scope == .allUnwatched ? .everyUnwatched : nil }
         var pages = episodesBySeason
         if !isLoading, let selectedSeason {
             pages[selectedSeason.seasonNumber] = episodes

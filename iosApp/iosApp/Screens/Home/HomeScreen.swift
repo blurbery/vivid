@@ -515,7 +515,7 @@ private struct HomeSpotlight: View {
         let count = slides.count
         let selectedIndex = slideIndex(selection, count: count)
         let selected = slides[selectedIndex]
-        let art = HomeSeriesBackdrops.shared.art(for: selected.item)
+        let art = HomeEpisodeSpoilers.spotlightArt(for: selected.item)
         let tags = count > 1 ? Array(-1...count) : [0]
         return VStack(spacing: 0) {
             TabView(selection: $selection) {
@@ -632,15 +632,16 @@ private struct HomeSpotlight: View {
 
     @ViewBuilder
     private func heading(_ item: SectionItem) -> some View {
+        let title = HomeEpisodeSpoilers.captioned(item).title
         if let logo = item.logoUrl {
             CachedAsyncImage(url: logo, contentMode: .fit, alignment: .bottom, placeholderStyle: .clear)
                 .frame(maxWidth: 430)
                 .frame(height: min(max(height * 0.24, 104), 138))
                 // Its own element, so the title is read before the logo loads.
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(Text(verbatim: item.title))
+                .accessibilityLabel(Text(verbatim: title))
         } else {
-            Text(verbatim: item.title)
+            Text(verbatim: title)
                 .font(.title2.bold())
                 .lineLimit(2)
         }

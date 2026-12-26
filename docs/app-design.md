@@ -819,7 +819,9 @@ Theme Music has a Play Theme Music switch and a Volume control from 5% to 100% i
 The slider on iPhone and iPad saves on release, and Apple TV uses a menu.
 Volume stays disabled while Play Theme Music is off (see [Detail pages and validation](#detail-pages-and-validation)).
 
-Episodes has Auto-Play Next Episode, the Show Next Up menu, Auto-Skip Intros & Recaps, Auto-Skip Credits, [Hide Episode Spoilers](playback/README.md) and Hide Episode Titles Too, which dims while Hide Episode Spoilers is off.
+Episodes has Auto-Play Next Episode, the Show Next Up menu, Auto-Skip Intros & Recaps, Auto-Skip Credits, the [Hide Episode Spoilers](playback/README.md) menu (Off, Later Episodes or All Unwatched), What to Hide, Hide Episode Titles Too and Hide on Home Too.
+The line under Hide Episode Spoilers says what the current choice covers.
+What to Hide and Hide Episode Titles Too dim while it is off, and Hide on Home Too dims unless it is All Unwatched.
 Skip Times contains Intro & Credit Skipper, which looks up times on TheIntroDB and IntroDB.
 Turning it off leaves the server’s markers in use.
 The switch applies to the current profile on this iPhone or iPad and to every profile on this Apple TV.

@@ -44,6 +44,9 @@ struct MediaCard: View {
     let onSetWatched: ((Bool) async -> Bool)?
     let cardWidthOverride: CGFloat?
     let episodeAccessibilityLabel: String?
+    /// Set for an episode on Home, so Hide on Home Too can cover its still
+    /// and title as the card's own watched mark changes.
+    let homeEpisode: SectionItem?
     let onUserStateChanged: ((MediaItemUserState) -> Void)?
     /// iPhone and iPad: runs as a card with a content id opens item detail
     /// itself, where `action` isn't called.
@@ -86,6 +89,7 @@ struct MediaCard: View {
         onSetWatched: ((Bool) async -> Bool)? = nil,
         cardWidthOverride: CGFloat? = nil,
         episodeAccessibilityLabel: String? = nil,
+        homeEpisode: SectionItem? = nil,
         onUserStateChanged: ((MediaItemUserState) -> Void)? = nil,
         onOpen: (() -> Void)? = nil
     ) {
@@ -107,6 +111,7 @@ struct MediaCard: View {
         self.onSetWatched = onSetWatched
         self.cardWidthOverride = cardWidthOverride
         self.episodeAccessibilityLabel = episodeAccessibilityLabel
+        self.homeEpisode = homeEpisode
         self.onUserStateChanged = onUserStateChanged
         self.onOpen = onOpen
     }
@@ -130,8 +135,19 @@ struct MediaCard: View {
         return CGSize(width: width, height: width * VividTheme.posterCardHeight / VividTheme.posterCardWidth)
     }
 
+    /// The Home episode without its title, while that is hidden.
+    private var untitledEpisode: SectionItem? {
+        guard let homeEpisode, HomeEpisodeSpoilers.hidesTitle(of: homeEpisode, played: isWatched) else { return nil }
+        return HomeEpisodeSpoilers.captioned(homeEpisode, played: isWatched)
+    }
+
+    private var shownTitle: String {
+        untitledEpisode.map { $0.seriesTitle ?? $0.title } ?? title
+    }
+
     private var secondLine: String? {
-        subtitle ?? yearCaption
+        if let untitledEpisode { return EpisodeCardCaption.line(for: untitledEpisode) }
+        return subtitle ?? yearCaption
     }
 
     /// Only episodes get a spoken episode label.
@@ -139,8 +155,8 @@ struct MediaCard: View {
 
     private var accessibilityText: String {
         mediaCardAccessibilityLabel(
-            title: title,
-            episodeLabel: episodeAccessibilityLabel,
+            title: shownTitle,
+            episodeLabel: untitledEpisode.map { EpisodeCardCaption.accessibilityLabel(for: $0) } ?? episodeAccessibilityLabel,
             year: yearCaption,
             isWatched: isWatched
         )
@@ -206,10 +222,16 @@ struct MediaCard: View {
     // MARK: Artwork
 
     private func artwork(_ size: CGSize, pillPadding: CGFloat) -> some View {
-        ZStack(alignment: .bottom) {
-            AsyncImageView(url: posterUrl, thumbhash: thumbhash, targetSize: size, contentMode: .fill)
+        let covered = homeEpisode.map { HomeEpisodeSpoilers.coversArtwork(posterUrl, of: $0, played: isWatched) } ?? false
+        return ZStack(alignment: .bottom) {
+            AsyncImageView(
+                url: posterUrl, thumbhash: thumbhash, targetSize: size, contentMode: .fill,
+                decodeSize: covered ? EpisodeSpoilerPolicy.coveredStillDecodeSize : nil,
+                softening: covered ? EpisodeSpoilerPolicy.coveredStillSoftening : nil
+            )
                 .frame(width: size.width, height: size.height)
                 .clipped()
+                .spoilerCovered(covered, symbolSize: 40)
                 .clipShape(RoundedRectangle(cornerRadius: VividTheme.cornerRadius))
             if isWatched {
                 WatchedCheckPill()
@@ -252,11 +274,11 @@ struct MediaCard: View {
     @ViewBuilder
     private func titleText(width: CGFloat) -> some View {
         if usesHomeCaption {
-            Text(verbatim: title)
+            Text(verbatim: shownTitle)
                 .homePosterTitleStyle()
                 .frame(width: width, alignment: .leading)
         } else {
-            Text(verbatim: title)
+            Text(verbatim: shownTitle)
                 .vividFont(titleFont)
                 .foregroundStyle(Color.vividTextStrong)
                 .lineLimit(2)
@@ -379,7 +401,7 @@ struct MediaCard: View {
 
     private func tvCaption(width: CGFloat, caption: CardCaptionStyle) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(verbatim: title)
+            Text(verbatim: shownTitle)
                 .font(.vividPosterTitle)
                 .foregroundStyle(isCardFocused ? Color.vividTextPrimary : Color.vividTextStrong)
                 .lineLimit(1)

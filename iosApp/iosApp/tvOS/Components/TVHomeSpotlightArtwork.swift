@@ -247,6 +247,10 @@ struct TVHomeSpotlightArtwork: View {
                                                          sourceID: zoomSourceID, slideID: slide.id, image: image,
                                                          crop: crop.offsetBy(dx: -inset.x, dy: -inset.y))
                                                  })
+                            // The image view keeps its last picture until the
+                            // next one loads, which a covered still can't.
+                            // Any other card keeps one URL for life.
+                            .id(url)
                             .offset(x: -inset.x, y: -inset.y)
                     }
                     // The picture's edges fall into shadow, as the far wall
@@ -368,7 +372,7 @@ struct TVHomeSpotlightArtwork: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .modifier(TVSpotlightForeground(depth: -0.07))
                     if let overview = slide.item.overview?.trimmingCharacters(in: .whitespacesAndNewlines),
-                       !overview.isEmpty {
+                       !overview.isEmpty, !HomeEpisodeSpoilers.hidesOverview(of: slide.item) {
                         TVSpotlightOverview(text: overview)
                             .frame(width: TVSpotlightOverview.width, alignment: .leading)
                             .shadow(color: .black.opacity(0.4), radius: 10, x: 0, y: 2)
@@ -399,6 +403,10 @@ struct TVHomeSpotlightArtwork: View {
             }
         }
         .allowsHitTesting(false)
+        .onChange(of: HomeEpisodeSpoilers.coversSpotlightStill(of: slide.item)) {
+            TVSpotlightLogoFlight.shared.forgetBackdrop(sourceID: zoomSourceID)
+            model.replace(slide.content)
+        }
         .onAppear {
             model.resume()
             model.seed(slide.content)

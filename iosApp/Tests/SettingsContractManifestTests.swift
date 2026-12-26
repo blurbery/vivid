@@ -56,10 +56,10 @@ final class SettingsContractManifestTests: XCTestCase {
 
     func testTheManifestListsEveryInventoryBehaviourOnce() {
         let ids = FrozenSettings.all.map(\.id)
-        XCTAssertEqual(ids.count, 136)
+        XCTAssertEqual(ids.count, 138)
         XCTAssertEqual(Set(ids).count, ids.count, "An inventory ID is listed twice")
         let groups = Dictionary(grouping: ids) { String($0.prefix { $0.isLetter }) }.mapValues(\.count)
-        XCTAssertEqual(groups, ["O": 2, "A": 13, "R": 9, "G": 10, "H": 10, "N": 5, "D": 7, "P": 21,
+        XCTAssertEqual(groups, ["O": 2, "A": 13, "R": 9, "G": 10, "H": 10, "N": 5, "D": 7, "P": 23,
                                 "S": 18, "V": 17, "I": 11, "M": 1, "X": 6, "B": 6])
         for setting in FrozenSettings.all where setting.home != .retired {
             XCTAssertEqual(setting.touch.isEmpty, setting.platforms == .appleTV, "\(setting.id): touch homes don't match its platforms")
@@ -392,6 +392,9 @@ private extension SettingsContractManifestTests {
             PlayerProbe("P17", "skipCredits", \.autoSkipCredits, default: false, change: true, stored: true as NSNumber),
             PlayerProbe("P18", "player.hideFutureEpisodeSpoilers", \.hideFutureEpisodeSpoilers, default: false, change: true, stored: true as NSNumber),
             PlayerProbe("P20", "player.hideFutureEpisodeTitles", \.hideFutureEpisodeTitles, default: false, change: true, stored: true as NSNumber),
+            PlayerProbe("P18", "player.hideAllUnwatchedEpisodes", \.hideAllUnwatchedEpisodes, default: false, change: true, stored: true as NSNumber),
+            PlayerProbe("P22", "player.episodeSpoilerContent", \.episodeSpoilerContent, default: .imagesAndDescriptions, change: .descriptions, stored: "descriptions" as NSString),
+            PlayerProbe("P23", "player.hideEpisodeSpoilersOnHome", \.hideEpisodeSpoilersOnHome, default: false, change: true, stored: true as NSNumber),
             PlayerProbe("P21", "player.mobileDataQuality", \.mobileDataQualityID, default: nil, change: "vivid-720p", stored: "vivid-720p" as NSString),
             PlayerProbe("S1", "vivid.subtitle.language", \.preferredSubtitleLanguage, default: "__none__", change: "en", stored: "en" as NSString),
             PlayerProbe("S2", "vivid.subtitle.backupLanguage", \.preferredSubtitleBackupLanguage, default: "__none__", change: "fr", stored: "fr" as NSString),
@@ -884,8 +887,8 @@ enum FrozenSettings {
               keys: [(#""skipCredits""#, "Screens/Player/PlayerSettings.swift")],
               touch: ["model.setAutoSkipCredits"], appleTV: ["model.autoSkipCredits"], home: .settings),
         .init("P18", "Hide Episode Spoilers", .both, scope: "P", default: "off",
-              keys: [("player.hideFutureEpisodeSpoilers", "Screens/Player/PlayerSettings.swift")],
-              touch: ["$player.hideFutureEpisodeSpoilers"], appleTV: ["player.hideFutureEpisodeSpoilers"], home: .settings),
+              keys: [("player.hideFutureEpisodeSpoilers", "Screens/Player/PlayerSettings.swift"), ("player.hideAllUnwatchedEpisodes", "Screens/Player/PlayerSettings.swift")],
+              touch: ["player.episodeSpoilerScope ="], appleTV: ["player.episodeSpoilerScope ="], home: .settings),
         .init("P19", "Reset Playback Settings", .touch, scope: "P", default: "restores defaults",
               keys: [],
               touch: ["model.resetPlaybackSettings()"], appleTV: [], home: .settings),
@@ -895,6 +898,12 @@ enum FrozenSettings {
         .init("P21", "Mobile Data", .touch, scope: "P", default: "nil, Same as Wi-Fi",
               keys: [("player.mobileDataQuality", "Screens/Player/PlayerSettings.swift")],
               touch: ["player.mobileDataQualityID = preset.id"], appleTV: [], home: .settings),
+        .init("P22", "What to Hide", .both, scope: "P", default: "imagesAndDescriptions",
+              keys: [("player.episodeSpoilerContent", "Screens/Player/PlayerSettings.swift")],
+              touch: ["player.episodeSpoilerContent ="], appleTV: ["player.episodeSpoilerContent ="], home: .settings),
+        .init("P23", "Hide on Home Too", .both, scope: "P", default: "off",
+              keys: [("player.hideEpisodeSpoilersOnHome", "Screens/Player/PlayerSettings.swift")],
+              touch: ["$player.hideEpisodeSpoilersOnHome"], appleTV: ["player.hideEpisodeSpoilersOnHome"], home: .settings),
         .init("S1", "Subtitle Language", .both, scope: "P", default: "__none__",
               keys: [("vivid.subtitle.language", "Screens/Player/PlayerSettings.swift")],
               touch: ["model.editorSubtitleLanguage"], appleTV: ["model.editorSubtitleLanguage"], home: .settings),

@@ -119,6 +119,9 @@ targets:
       - path: Tests/LaterSeasonSpoilerTests.swift
       # Hide Episode Titles Too: which titles go, and what stands in for them.
       - path: Tests/HiddenEpisodeTitleTests.swift
+      # All Unwatched, What to Hide and Hide on Home Too, whose Spotlight and
+      # row artwork are Apple TV's own.
+      - path: Tests/EpisodeSpoilerOptionsTests.swift
       # A hidden episode's scrambled description, the same letters as ever.
       - path: Tests/SpoilerTextScrambleTests.swift
       # Loads and a Prism group during a hold. The cases for the iPhone and

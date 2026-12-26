@@ -477,7 +477,7 @@ struct TVDetailListEpisodes: View {
                 }
             }
             .padding(.top, 18)
-            summary(episode.overview, isCovered: episode.hidesSpoilers && !episode.isUpcoming)
+            summary(episode.overview, isCovered: episode.hidesOverview && !episode.isUpcoming)
         }
     }
 
@@ -655,7 +655,7 @@ private struct TVDetailListStill: View {
 
     var body: some View {
         let size = TVDetailListLayout.stillSize
-        let hidesSpoilers = episode.hidesSpoilers && !episode.isUpcoming
+        let hidesSpoilers = episode.blursStill
         CachedAsyncImage(
             url: episode.stillUrl ?? "",
             targetSize: hidesSpoilers ? EpisodeSpoilerPolicy.coveredStillDecodeSize : size,

@@ -841,7 +841,7 @@ enum SettingsFilmContent: Equatable {
     /// The Next Up card arriving this many seconds before the end.
     case nextUp(seconds: Int, label: String, autoPlays: Bool)
     case skip(intro: Bool, credits: Bool, looksUp: Bool)
-    case spoilers(hidden: Bool, titles: Bool)
+    case spoilers(scope: EpisodeSpoilerScope, hiding: EpisodeSpoilerContent, titles: Bool)
 
     /// Subtitles are judged on a plain canvas; everything else on a still.
     var usesStill: Bool {
@@ -1019,7 +1019,7 @@ struct SettingsFilmReadout: View {
                 case .themeMusic(let percent): themeMusic(percent)
                 case .nextUp(let seconds, let label, let autoPlays): nextUp(seconds, label, autoPlays)
                 case .skip(let intro, let credits, let looksUp): skip(intro, credits, looksUp)
-                case .spoilers(let hidden, let titles): spoilers(hidden, titles: titles)
+                case .spoilers(let scope, let hiding, let titles): spoilers(scope, hiding: hiding, titles: titles)
                 case .subtitles: EmptyView()
                 }
             }
@@ -1206,17 +1206,18 @@ struct SettingsFilmReadout: View {
         }
     }
 
-    private func spoilers(_ hidden: Bool, titles: Bool) -> some View {
+    private func spoilers(_ scope: EpisodeSpoilerScope, hiding: EpisodeSpoilerContent, titles: Bool) -> some View {
         let episodes = model.sections.flatMap(\.items).filter { $0.type.lowercased() == "episode" }
         let rows = Array(episodes.prefix(2))
         return VStack(alignment: .leading, spacing: em) {
             ForEach(Array(rows.enumerated()), id: \.element.contentId) { index, item in
-                let hide = hidden && index == 1
+                // The first is the one being watched, the second comes after it.
+                let hide = scope == .allUnwatched || (scope == .later && index == 1)
                 // As on the cards, the number moves down to the title's place.
                 let hidesTitle = hide && titles
                 HStack(spacing: em) {
                     thumbnail(item, width: 10.6 * em, height: 6 * em, radius: 0.8 * em)
-                        .blur(radius: hide ? 9 : 0)
+                        .blur(radius: hide && hiding.hidesImages ? 9 : 0)
                         .clipShape(RoundedRectangle(cornerRadius: 0.8 * em, style: .continuous))
                     VStack(alignment: .leading, spacing: 0.135 * em) {
                         if !hidesTitle {
@@ -1225,7 +1226,7 @@ struct SettingsFilmReadout: View {
                         }
                         Text(verbatim: hidesTitle ? episodeNumber(item) : item.title).font(.system(size: 1.35 * em, weight: .semibold)).lineLimit(1)
                         if let overview = item.overview, !overview.isEmpty {
-                            Text(verbatim: hide ? Self.scrambled(overview) : overview)
+                            Text(verbatim: hide && hiding.hidesDescriptions ? Self.scrambled(overview) : overview)
                                 .font(.system(size: 1.1 * em)).opacity(0.72).lineLimit(2)
                         }
                     }

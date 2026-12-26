@@ -201,7 +201,7 @@ struct CatalogResponse: Codable {
 struct SectionItem: Codable, Identifiable, Hashable {
     let contentId: String
     let type: String
-    let title: String
+    var title: String
     let seriesId: String?
     let seriesTitle: String?
     let seasonNumber: Int?
@@ -235,6 +235,10 @@ struct SectionItem: Codable, Identifiable, Hashable {
     /// Next Up cards use it (see `HomeSeriesBackdrops`).
     var seriesBackdropUrl: String? = nil
     var seriesBackdropThumbhash: String? = nil
+    /// Whether an episode's `posterUrl` or `backdropUrl` is its own still,
+    /// from a Silo server that says so. Nil when it didn't.
+    var posterIsEpisodeStill: Bool? = nil
+    var backdropIsEpisodeStill: Bool? = nil
     var id: String { contentId }
 
     init(from decoder: Decoder) throws {
@@ -272,6 +276,8 @@ struct SectionItem: Codable, Identifiable, Hashable {
         overlaySummary = try c.decodeIfPresent(OverlaySummary.self, forKey: .overlaySummary)
         seriesBackdropUrl = try c.decodeIfPresent(String.self, forKey: .seriesBackdropUrl)
         seriesBackdropThumbhash = try c.decodeIfPresent(String.self, forKey: .seriesBackdropThumbhash)
+        posterIsEpisodeStill = try c.decodeIfPresent(Bool.self, forKey: .posterIsEpisodeStill)
+        backdropIsEpisodeStill = try c.decodeIfPresent(Bool.self, forKey: .backdropIsEpisodeStill)
     }
 }
 
@@ -768,8 +774,11 @@ struct EpisodeListItem: Codable, Identifiable, Hashable {
     /// Set on the covered copy that `EpisodeSpoilerPolicy` makes for an
     /// episode the viewer hasn't reached: cards blur the still. Never
     /// decoded or encoded.
-    var hidesSpoilers = false
-    /// Set with `hidesSpoilers` when Hide Episode Titles Too also took the
+    var hidesStill = false
+    /// Set on the same copy when its overview was scrambled. Never decoded
+    /// or encoded.
+    var hidesOverview = false
+    /// Set on the covered copy when Hide Episode Titles Too also took the
     /// title out of the copy. Never decoded or encoded.
     var hidesTitle = false
     /// Set with `hidesTitle` when there was a title to take out. An untitled
@@ -786,6 +795,12 @@ struct EpisodeListItem: Codable, Identifiable, Hashable {
     /// decoded or encoded.
     var isUpcoming = false
     var id: String { contentId }
+
+    /// Whether this is a covered copy.
+    var hidesSpoilers: Bool { hidesStill || hidesOverview }
+    /// Whether a card blurs the still. An upcoming episode shows the
+    /// series' background, not its own still.
+    var blursStill: Bool { hidesStill && !isUpcoming }
 
     enum CodingKeys: String, CodingKey {
         case contentId, seasonNumber, episodeNumber, title, overview, airDate, runtime

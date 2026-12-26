@@ -14912,6 +14912,48 @@
         }
       }
     },
+    "All Unwatched" : {
+      "comment" : "Hide Episode Spoilers choice: every episode not watched yet",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle ungesehenen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Todos los no vistos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tous les non vus"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未視聴すべて"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle niet bekeken"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所有未观看"
+          }
+        }
+      }
+    },
     "All available episodes are already downloaded." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -20344,7 +20386,7 @@
       }
     },
     "Blur the preview and scramble the description of episodes you haven’t reached yet." : {
-      "extractionState" : "manual",
+      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -24735,6 +24777,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "最多选择三行用于你的发现聚光灯。"
+          }
+        }
+      }
+    },
+    "Choose what is hidden on a covered episode." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wähle, was bei einer verdeckten Folge ausgeblendet wird."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elige qué se oculta en un episodio tapado."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisissez ce qui est masqué pour un épisode caché."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隠したエピソードで見えなくする内容を選択します。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kies wat er bij een bedekte aflevering wordt verborgen."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择被遮盖的分集要隐藏哪些内容。"
           }
         }
       }
@@ -32078,6 +32161,129 @@
         }
       }
     },
+    "Cover the images and descriptions of episodes you haven’t watched." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verdeckt Bilder und Beschreibungen von Folgen, die du noch nicht gesehen hast."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tapa las imágenes y descripciones de los episodios que no has visto."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masquer les images et descriptions des épisodes que vous n’avez pas vus."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "まだ視聴していないエピソードの画像と説明を隠します。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bedek de afbeeldingen en beschrijvingen van afleveringen die je nog niet hebt bekeken."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "遮盖你尚未观看的分集的图片和简介。"
+          }
+        }
+      }
+    },
+    "Covers episodes after the one you’re up to." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verdeckt die Folgen nach der, bei der du gerade bist."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tapa los episodios posteriores al que te toca ver."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masque les épisodes qui suivent celui où vous en êtes."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "次に見るエピソードより後のエピソードを隠します。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bedekt de afleveringen na de aflevering waar je bent gebleven."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "遮盖你当前看到的分集之后的所有分集。"
+          }
+        }
+      }
+    },
+    "Covers every episode you haven’t finished, including the one you’re up to." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verdeckt alle Folgen, die du noch nicht zu Ende gesehen hast, auch die, bei der du gerade bist."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tapa todos los episodios que no has terminado, incluido el que te toca ver."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masque tous les épisodes que vous n’avez pas terminés, y compris celui où vous en êtes."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "次に見るエピソードも含めて、見終わっていないエピソードをすべて隠します。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bedekt elke aflevering die je nog niet hebt uitgekeken, ook die waar je bent gebleven."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "遮盖所有你尚未看完的分集，包括当前看到的这一集。"
+          }
+        }
+      }
+    },
     "Crash" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -34522,6 +34728,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "简介"
+          }
+        }
+      }
+    },
+    "Descriptions Only" : {
+      "comment" : "What to Hide choice",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nur Beschreibungen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo descripciones"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Descriptions uniquement"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "説明のみ"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alleen beschrijvingen"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅简介"
           }
         }
       }
@@ -45328,6 +45576,47 @@
         }
       }
     },
+    "Hide on Home Too" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auch auf Home ausblenden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ocultar también en Inicio"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masquer aussi sur l’accueil"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホームでも隠す"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verberg ook op Home"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同时在主页上隐藏"
+          }
+        }
+      }
+    },
     "Hide password" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -46709,6 +46998,90 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "如果播放卡顿、声音中断或有其他异常，请发送最近一次播放记录，以便 Vivid 了解发生了什么。仅保留最近一次播放。"
+          }
+        }
+      }
+    },
+    "Images Only" : {
+      "comment" : "What to Hide choice",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nur Bilder"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo imágenes"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Images uniquement"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画像のみ"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alleen afbeeldingen"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅图片"
+          }
+        }
+      }
+    },
+    "Images and Descriptions" : {
+      "comment" : "What to Hide choice",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bilder und Beschreibungen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Imágenes y descripciones"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Images et descriptions"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画像と説明"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afbeeldingen en beschrijvingen"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "图片和简介"
           }
         }
       }
@@ -49343,6 +49716,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "延迟帧"
+          }
+        }
+      }
+    },
+    "Later Episodes" : {
+      "comment" : "Hide Episode Spoilers choice: only the episodes after the one the viewer is up to",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spätere Folgen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Episodios posteriores"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Épisodes suivants"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以降のエピソード"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Latere afleveringen"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "后续分集"
           }
         }
       }
@@ -111178,6 +111593,47 @@
         }
       }
     },
+    "What to Hide" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Was ausblenden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qué ocultar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Éléments à masquer"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隠す内容"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wat verbergen"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隐藏内容"
+          }
+        }
+      }
+    },
     "What was happening" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -111896,6 +112352,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无线局域网、清理和存储空间偏好设置。"
+          }
+        }
+      }
+    },
+    "With All Unwatched, also covers episodes on Home. Series artwork stays as it is." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verdeckt mit „Alle ungesehenen“ auch Folgen auf Home. Serienbilder bleiben unverändert."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con Todos los no vistos, también tapa los episodios en Inicio. Las ilustraciones de las series no cambian."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avec Tous les non vus, masque aussi les épisodes sur l’accueil. Les illustrations des séries ne changent pas."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「未視聴すべて」を選ぶと、ホームのエピソードも隠します。シリーズのアートワークはそのままです。"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bedekt met Alle niet bekeken ook afleveringen op Home. Serie-artwork blijft zoals het is."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择“所有未观看”时，也会遮盖主页上的分集。剧集图片保持不变。"
           }
         }
       }
