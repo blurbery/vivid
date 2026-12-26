@@ -104,28 +104,9 @@ private struct TVSpotlightOverview: View {
     }
 
     private static func fitted(_ text: String) -> String {
-        let font = UIFont.systemFont(ofSize: fontSize, weight: .regular)
-        let limit = font.lineHeight * CGFloat(maxLines) + 1
-        func fits(_ candidate: String) -> Bool {
-            let height = (candidate as NSString).boundingRect(
-                with: CGSize(width: width, height: .greatestFiniteMagnitude),
-                options: [.usesLineFragmentOrigin, .usesFontLeading],
-                attributes: [.font: font], context: nil
-            ).height
-            return ceil(height) <= limit
-        }
-        if fits(text) { return text }
-        var sentenceEnds: [String.Index] = []
-        text.enumerateSubstrings(in: text.startIndex..., options: [.bySentences, .substringNotRequired]) { _, range, _, _ in
-            sentenceEnds.append(range.upperBound)
-        }
-        // Longest run of whole sentences that fits; the first sentence alone
-        // is the last resort, and the line limit catches one too long to fit.
-        for end in sentenceEnds.dropLast().reversed() {
-            let candidate = text[..<end].trimmingCharacters(in: .whitespacesAndNewlines)
-            if fits(candidate) { return candidate }
-        }
-        return sentenceEnds.first.map { text[..<$0].trimmingCharacters(in: .whitespacesAndNewlines) } ?? text
+        TVOverviewFit.wholeSentences(
+            of: text, font: .systemFont(ofSize: fontSize, weight: .regular), width: width, lines: maxLines
+        )
     }
 }
 

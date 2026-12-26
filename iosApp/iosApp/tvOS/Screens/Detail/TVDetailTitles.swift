@@ -15,6 +15,9 @@ struct TVDetailLogoTitle<Fallback: View>: View {
     /// Decodes the logo no larger than the box it's drawn in, rather than
     /// at its source size.
     var decodesToFit = false
+    /// Centres the logo's solid part in the box, ignoring a faint flare or
+    /// glow on one side.
+    var centresSolidPart = false
     @ViewBuilder let fallback: () -> Fallback
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -44,6 +47,13 @@ struct TVDetailLogoTitle<Fallback: View>: View {
         return request
     }
 
+    private func solidPartOffset(for url: URL) -> CGFloat {
+        guard let image = VividImagePipeline.shared.cache[request(for: url)]?.image, image.size.width > 0, image.size.height > 0
+        else { return 0 }
+        let width = min(maxWidth, maxHeight * image.size.width / image.size.height)
+        return TVLogoOptics.shift(of: image) * width
+    }
+
     @ViewBuilder
     private var content: some View {
         if let url {
@@ -54,6 +64,7 @@ struct TVDetailLogoTitle<Fallback: View>: View {
                         .resizable()
                         .aspectRatio(contentMode: .fit)
                         .frame(maxWidth: maxWidth, maxHeight: maxHeight, alignment: alignment)
+                        .offset(x: centresSolidPart ? solidPartOffset(for: url) : 0)
                         .accessibilityHidden(true)
                         .transition(reduceMotion ? .identity : .opacity)
                 } else {

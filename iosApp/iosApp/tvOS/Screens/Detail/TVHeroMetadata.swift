@@ -114,6 +114,45 @@ enum TVHeroMetadata {
         return String(localized: "Starring \(names)")
     }
 
+    // MARK: Centred opening screen
+
+    /// Genres, year, runtime and, when it isn't the title's first edition,
+    /// the edition shown.
+    static func movieFacts(_ detail: ItemDetail, runtime: Int?, versions: [FileVersion], current: FileVersion?) -> [String] {
+        let shown = PlaybackEditions.shownLabel(versions: versions, current: current)
+        let first = PlaybackEditions.editions(from: versions).first?.label
+        return genreTokens(detail) + releaseFacts(year: detail.year, runtime: runtime) + shown.filter { $0 != first }
+    }
+
+    /// "Created by" for a series whose server says who did, otherwise the
+    /// same line the older hero shows.
+    static func openingCredit(_ detail: ItemDetail) -> String? {
+        if detail.type != "movie" {
+            let creators = (detail.crew ?? [])
+                .filter { ($0.job ?? "").caseInsensitiveCompare("Creator") == .orderedSame }
+                .map(\.name)
+            if !creators.isEmpty {
+                let names = creators.prefix(2).joined(separator: ", ")
+                return String(localized: "Created by \(names)")
+            }
+        }
+        return creditLine(detail)
+    }
+
+    /// The quality badges as plain words, with the sound of the track that
+    /// will play in place of the file's default.
+    /// The file's Atmos badge stands in only while its tracks aren't known.
+    static func openingQuality(_ version: FileVersion?, summary: OverlaySummary?, sound: String?) -> [String] {
+        let badges = sourceBadges(version, summary: summary)
+        var words = badges.filter { $0 != "ATMOS" && $0 != "CC" }.map { badge in
+            isResolutionBadge(badge) && badge.hasSuffix("P") ? String(badge.dropLast()) + "p" : badge
+        }
+        let knowsTracks = version?.audioTracks?.isEmpty == false
+        if let sound = sound ?? (!knowsTracks && badges.contains("ATMOS") ? "Atmos" : nil) { words.append(sound) }
+        if badges.contains("CC") { words.append("CC") }
+        return words
+    }
+
     // MARK: Source badges
 
     /// The quality badges shown for a file: resolution, video, Atmos and

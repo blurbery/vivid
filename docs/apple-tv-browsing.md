@@ -91,7 +91,7 @@ Keep looking continues a search that paused after a batch, and Start Over repeat
   A new slide's colour fades in over the old one across 1.6 seconds (at once with Reduce Motion), and only opacity animates.
   The backdrop is part of the scrolling page: it is solid for the first 1,100 points and fades out over the next 520, which are off screen until Home scrolls, so the black canvas returns without an edge.
   Slide changes update only the backdrop, not the Home feed.
-  Theme Mode is the Appearance group's only row and opens an Off, Spotlight Only and Adaptive menu.
+  Theme Mode is the first row in the Appearance group, above [Detail Pages](#centre-stage), and opens an Off, Spotlight Only and Adaptive menu.
   The pane explains the selected mode and the footer says it applies to every profile on this Apple TV.
   It replaced an On and Off Spotlight Gradient row, and anyone who had that off starts on Off.
   Off shows the black canvas and looks up no backdrop colour, though the focus outline's tint is still prepared for each slide; Adaptive is described below.
@@ -640,6 +640,35 @@ Privacy and open-source notices use matching scrollable panels with thin focus h
 Search uses the same black canvas.
 
 ## Detail pages
+
+Settings > General > Appearance > Detail Pages chooses how the movie and series pages open: [Centre Stage](#centre-stage), the default, or Original.
+The rest of this section describes Original, and the shelves, season and episode pages that both share.
+
+### Centre Stage
+
+The logo, the details and the buttons sit in the middle of the screen, over the title's full-screen artwork.
+Everything below the opening screen is the same as in Original.
+The choice is saved on the Apple TV under `vivid.tv.detailPageStyle` and applies to every profile on it.
+The picture beside the setting shows the chosen layout with the Home spotlight's titles.
+Choose for me, request, season and episode pages don't change with it.
+
+- From the top: the logo, one line of facts (genres, year, runtime or seasons, the content rating and Silo's advisory age), and the synopsis, cut to the whole sentences that fit two lines.
+  Selecting the synopsis opens the full description.
+- The buttons never change size.
+  Play or Resume stays in the exact middle, with Watchlist and one more button on its left, and Audio & Subtitles and More on its right.
+  The second button is Shuffle on a series, Edition on a movie with more than one, and Watched on any other movie; Shuffle and Watched then leave More.
+  A series episode with more than one edition gets an Edition button on the right.
+- The line under the buttons shows the credit, picture and sound quality, CC and the TMDb score while Play has focus, and the focused button's name and setting otherwise.
+- Audio & Subtitles opens one panel with both lists side by side.
+- One soft copy of the artwork and one dark layer rise with the scroll, so the background carries through to the shelves instead of changing look.
+  The logo rides up with the page and settles at the top, still centred.
+- Moving back up to the buttons returns to the one last used.
+- The Spotlight logo flies to the logo of whichever layout is chosen, and back from it.
+  In Centre Stage the page's text clears in the first 0.1 seconds of the way back, before Home's text shows in its place.
+- A logo is centred by its lettering, so a faint glow or a thin flare at one side doesn't push it off centre.
+- The loading page takes the chosen layout's shape.
+
+### Original
 
 The tvOS movie and series pages retain the layout adapted from Apple's [media catalog sample](https://developer.apple.com/documentation/swiftui/creating-a-tvos-media-catalog-app-in-swiftui), with a curved, softly feathered material mask.
 The native-only comparison (`ef2bc5d`) was reported smooth on Apple TV but lost the full-page transition.

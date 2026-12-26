@@ -104,19 +104,7 @@ struct TVDetailEditionMenu: View {
             isPressed: false
         ) {
             Menu {
-                // A picker, so the menu ticks the current cut in its own
-                // column and VoiceOver reads it as selected.
-                Picker(selection: Binding(
-                    get: { inputs.current?.id ?? "" },
-                    set: { inputs.onChoose($0) }
-                )) {
-                    ForEach(inputs.editions) { edition in
-                        Text(verbatim: TVDetailEditionInputs.rowText(edition)).tag(edition.id)
-                    }
-                } label: {
-                    Text("Edition")
-                }
-                .pickerStyle(.inline)
+                TVDetailEditionPicker(inputs: inputs)
             } label: {
                 TVDetailCircleHitArea()
             }
@@ -126,6 +114,26 @@ struct TVDetailEditionMenu: View {
             .focused(focus, equals: .edition)
             .accessibilityLabel(Text("\(String(localized: "Edition")), \(name)"))
         }
+    }
+}
+
+/// The cuts in the Edition menu. A picker, so the menu ticks the current cut
+/// in its own column and VoiceOver reads it as selected.
+struct TVDetailEditionPicker: View {
+    let inputs: TVDetailEditionInputs
+
+    var body: some View {
+        Picker(selection: Binding(
+            get: { inputs.current?.id ?? "" },
+            set: { inputs.onChoose($0) }
+        )) {
+            ForEach(inputs.editions) { edition in
+                Text(verbatim: TVDetailEditionInputs.rowText(edition)).tag(edition.id)
+            }
+        } label: {
+            Text("Edition")
+        }
+        .pickerStyle(.inline)
     }
 }
 
@@ -216,19 +224,7 @@ private struct TVDetailSubtitleMenu: View {
 
     @Environment(\.tvDetailExpandedAction) private var expanded
 
-    @State private var requestedContext: OpenSubtitlePlaybackContext?
-    @State private var readTracks: [PlayerTrack] = []
-    @State private var readFailed = false
-    @State private var isReading = false
-    @State private var readGeneration = 0
-    @State private var retryCount = 0
-
-    private struct ReadKey: Hashable {
-        let contentId: String?
-        let fileId: Int
-        let retry: Int
-        let isRequested: Bool
-    }
+    @State private var reader = TVDetailSubtitleReader()
 
     private var isFocused: Bool { focus.wrappedValue == .subtitles }
 
@@ -244,7 +240,18 @@ private struct TVDetailSubtitleMenu: View {
             isPressed: false
         ) {
             Menu {
-                menuRows(fileContext)
+                ForEach(reader.rows(inputs: inputs)) { row in
+                    if let action = row.action {
+                        Button(action: action) {
+                            TVDetailMenuRow.label(TVDetailMenuRow.text(row.title, detail: row.detail),
+                                                  isSelected: row.isSelected)
+                        }
+                    } else {
+                        Text(verbatim: row.title)
+                    }
+                }
+                Divider()
+                TVDetailOpenSubtitlesMenu(context: fileContext)
             } label: {
                 TVDetailCircleHitArea()
             }
@@ -255,142 +262,111 @@ private struct TVDetailSubtitleMenu: View {
             .focused(focus, equals: .subtitles)
             .accessibilityLabel(Text("Subtitles, \(label)"))
         }
-        .onChange(of: isFocused) { _, focused in
-            if focused { requestedContext = fileContext }
-        }
-        .onChange(of: fileContext) { _, context in
-            if isFocused { requestedContext = context }
-        }
-        .task(id: ReadKey(
-            contentId: fileContext?.contentID,
-            fileId: inputs.version?.fileId ?? -1,
-            retry: retryCount,
-            isRequested: requestedContext != nil && requestedContext == fileContext
-        )) {
-            await loadTracks(for: fileContext)
-        }
+        .modifier(TVDetailSubtitleReading(reader: reader, context: fileContext,
+                                          fileID: inputs.version?.fileId, isFocused: isFocused))
     }
+}
 
-    private func loadTracks(for fileContext: OpenSubtitlePlaybackContext?) async {
-        readGeneration += 1
-        let generation = readGeneration
-        readTracks = []
-        readFailed = false
+/// Reads the file's own subtitle tracks for the page's subtitle choices.
+@MainActor
+@Observable
+final class TVDetailSubtitleReader {
+    private var tracks: [PlayerTrack] = []
+    private var failed = false
+    private var isReading = false
+    fileprivate(set) var retryCount = 0
+    @ObservationIgnored private var generation = 0
+
+    fileprivate func load(_ fileContext: OpenSubtitlePlaybackContext?, isRequested: Bool) async {
+        generation += 1
+        let current = generation
+        tracks = []
+        failed = false
         isReading = false
-        guard let fileContext, requestedContext == fileContext else { return }
+        guard let fileContext, isRequested else { return }
         isReading = true
         do {
-            let tracks = try await LucidSubtitleInventory.shared.read(context: fileContext)
+            let read = try await LucidSubtitleInventory.shared.read(context: fileContext)
             // A read that finished after its file changed is dropped.
-            if !Task.isCancelled { readTracks = tracks }
+            if !Task.isCancelled { tracks = read }
         } catch is CancellationError {
             // A newer read replaces this one.
         } catch {
-            if generation == readGeneration, !Task.isCancelled {
-                readFailed = true
+            if current == generation, !Task.isCancelled {
+                failed = true
             }
         }
-        if generation == readGeneration {
+        if current == generation {
             isReading = false
         }
     }
 
-    @ViewBuilder
-    private func menuRows(_ fileContext: OpenSubtitlePlaybackContext?) -> some View {
+    /// Auto, Off, a downloaded subtitle and the file's tracks, in menu order.
+    func rows(inputs: TVDetailSelectorInputs) -> [TVDetailTrackRow] {
+        let fileContext = inputs.fileContext
+        // A choice is kept for the file, so there's nothing to choose yet.
+        guard fileContext != nil else {
+            return [TVDetailTrackRow(id: "reading", title: String(localized: "Reading subtitles…"))]
+        }
         let inventory = LucidSubtitleInventory.shared
         let store = OpenSubtitlesStore.shared
         let choice = fileContext.flatMap { inventory.choice(context: $0) }
         let staged = fileContext.flatMap { store.stagedLabel(context: $0) }
-        let serverRows = ServerSubtitleSidecars.detailRows(
-            inputs.version?.subtitleTracks,
-            fileID: inputs.version?.fileId
-        )
+        let serverRows = ServerSubtitleSidecars.detailRows(inputs.version?.subtitleTracks, fileID: inputs.version?.fileId)
 
-        Button {
+        let auto = TVDetailTrackRow(
+            id: "auto",
+            title: String(localized: "Auto"),
+            detail: DetailPlaybackFormatting.automaticSubtitleOutcome(
+                version: inputs.version, selectedAudioTrackIndex: inputs.audioPick, seriesID: inputs.seriesID
+            ),
+            isSelected: choice == nil && staged == nil
+        ) {
             if let fileContext {
                 inventory.clearChoice(context: fileContext)
                 store.clearStaged(context: fileContext)
             }
             inputs.onSubtitle(nil)
-        } label: {
-            TVDetailMenuRow.label(
-                TVDetailMenuRow.text(
-                    String(localized: "Auto"),
-                    detail: DetailPlaybackFormatting.automaticSubtitleOutcome(
-                        version: inputs.version,
-                        selectedAudioTrackIndex: inputs.audioPick, seriesID: inputs.seriesID
-                    )
-                ),
-                isSelected: choice == nil && staged == nil
-            )
         }
+        let off = TVDetailTrackRow(
+            id: "off", title: String(localized: "Off"),
+            isSelected: choice != nil && choice?.trackID == nil && staged == nil
+        ) {
+            if let fileContext { inventory.choose(nil, context: fileContext) }
+        }
+        let downloaded = staged.map {
+            [TVDetailTrackRow(id: "staged", title: "OpenSubtitles \u{00B7} \($0)", isSelected: true) {}]
+        } ?? []
 
         if isReading {
-            stagedRow(staged)
-            Text("Reading subtitles…")
-        } else if readFailed {
-            Button {
-                retryCount += 1
-            } label: {
-                Text("Retry Reading Subtitles")
-            }
-            offRow(fileContext, choice: choice, staged: staged)
-            stagedRow(staged)
-            trackRows(LucidSubtitleInventory.ordered(serverRows), choice: choice, fileContext: fileContext)
-        } else {
-            offRow(fileContext, choice: choice, staged: staged)
-            stagedRow(staged)
-            let tracks = LucidSubtitleInventory.ordered(readTracks + serverRows)
-            if tracks.isEmpty {
-                Text("No subtitles")
-            } else {
-                trackRows(tracks, choice: choice, fileContext: fileContext)
-            }
+            return [auto] + downloaded + [TVDetailTrackRow(id: "reading", title: String(localized: "Reading subtitles…"))]
         }
-
-        Divider()
-
-        OpenSubtitlesMenu(context: { fileContext }) { result, data, context in
-            guard context == fileContext else { throw OpenSubtitlesError.context }
-            try OpenSubtitlesStore.shared.stage(result, data: data, context: context)
-            LucidSubtitleInventory.shared.clearChoice(context: context)
+        if failed {
+            let retry = TVDetailTrackRow(id: "retry", title: String(localized: "Retry Reading Subtitles"), keepsOpen: true) {
+                [weak self] in self?.retryCount += 1
+            }
+            return [auto, retry, off] + downloaded
+                + trackRows(LucidSubtitleInventory.ordered(serverRows), choice: choice, inputs: inputs)
         }
+        let all = LucidSubtitleInventory.ordered(tracks + serverRows)
+        let listed = all.isEmpty
+            ? [TVDetailTrackRow(id: "none", title: String(localized: "No subtitles"))]
+            : trackRows(all, choice: choice, inputs: inputs)
+        return [auto, off] + downloaded + listed
     }
 
-    private func offRow(
-        _ fileContext: OpenSubtitlePlaybackContext?,
-        choice: LucidSubtitleInventory.Choice?,
-        staged: String?
-    ) -> some View {
-        Button {
-            if let fileContext {
-                LucidSubtitleInventory.shared.choose(nil, context: fileContext)
-            }
-        } label: {
-            TVDetailMenuRow.label(
-                String(localized: "Off"),
-                isSelected: choice != nil && choice?.trackID == nil && staged == nil
-            )
-        }
-    }
-
-    @ViewBuilder
-    private func stagedRow(_ staged: String?) -> some View {
-        if let staged {
-            Button {} label: {
-                TVDetailMenuRow.label("OpenSubtitles \u{00B7} \(staged)", isSelected: true)
-            }
-        }
-    }
-
-    private func trackRows(
-        _ tracks: [PlayerTrack],
-        choice: LucidSubtitleInventory.Choice?,
-        fileContext: OpenSubtitlePlaybackContext?
-    ) -> some View {
-        ForEach(tracks, id: \.trackId) { track in
-            Button {
-                guard let fileContext else { return }
+    private func trackRows(_ tracks: [PlayerTrack], choice: LucidSubtitleInventory.Choice?,
+                           inputs: TVDetailSelectorInputs) -> [TVDetailTrackRow] {
+        tracks.map { track in
+            let detail = ([track.languageFirstDetailLabel].compactMap { $0 }
+                + track.attributePillLabels(includeLanguage: false))
+                .filter { !$0.isEmpty }
+                .joined(separator: " \u{00B7} ")
+            return TVDetailTrackRow(
+                id: "track-\(track.trackId)", title: track.languageFirstPrimaryLabel, detail: detail,
+                isSelected: choice?.trackID == track.trackId
+            ) {
+                guard let fileContext = inputs.fileContext else { return }
                 LucidSubtitleInventory.shared.choose(
                     track.trackId,
                     label: track.isExternal ? track.languageFirstPrimaryLabel : nil,
@@ -401,16 +377,66 @@ private struct TVDetailSubtitleMenu: View {
                     ),
                     context: fileContext
                 )
-            } label: {
-                let detail = ([track.languageFirstDetailLabel].compactMap { $0 }
-                    + track.attributePillLabels(includeLanguage: false))
-                    .filter { !$0.isEmpty }
-                    .joined(separator: " \u{00B7} ")
-                TVDetailMenuRow.label(
-                    TVDetailMenuRow.text(track.languageFirstPrimaryLabel, detail: detail),
-                    isSelected: choice?.trackID == track.trackId
-                )
             }
+        }
+    }
+}
+
+/// One audio or subtitle choice, or a line that only says something when it
+/// has no action.
+struct TVDetailTrackRow: Identifiable {
+    let id: String
+    let title: String
+    var detail: String? = nil
+    var isSelected = false
+    /// Leaves the audio and subtitle panel open when chosen.
+    var keepsOpen = false
+    var action: (() -> Void)? = nil
+}
+
+/// Loads `reader` once the control for subtitles has had focus, because
+/// reading a file's own tracks opens the file.
+struct TVDetailSubtitleReading: ViewModifier {
+    let reader: TVDetailSubtitleReader
+    let context: OpenSubtitlePlaybackContext?
+    let fileID: Int?
+    let isFocused: Bool
+
+    @State private var requestedContext: OpenSubtitlePlaybackContext?
+
+    private struct ReadKey: Hashable {
+        let contentId: String?
+        let fileId: Int
+        let retry: Int
+        let isRequested: Bool
+    }
+
+    func body(content: Content) -> some View {
+        let isRequested = requestedContext != nil && requestedContext == context
+        content
+            .onChange(of: isFocused) { _, focused in
+                if focused { requestedContext = context }
+            }
+            .onChange(of: context) { _, context in
+                if isFocused { requestedContext = context }
+            }
+            .task(id: ReadKey(contentId: context?.contentID, fileId: fileID ?? -1,
+                              retry: reader.retryCount, isRequested: isRequested)) {
+                await reader.load(context, isRequested: isRequested)
+            }
+    }
+}
+
+/// Finds and downloads a subtitle for the page's file.
+struct TVDetailOpenSubtitlesMenu: View {
+    let context: OpenSubtitlePlaybackContext?
+    var canSearch = true
+
+    var body: some View {
+        OpenSubtitlesMenu(canSearch: canSearch, context: { context }) { result, data, expected in
+            guard expected == context else { throw OpenSubtitlesError.context }
+            try OpenSubtitlesStore.shared.stage(result, data: data, context: expected)
+            LucidSubtitleInventory.shared.clearChoice(context: expected)
         }
     }
 }
@@ -424,6 +450,11 @@ struct TVDetailVersionMenu: View {
     let current: FileVersion?
     let pick: Int?
     let onPick: (Int?) -> Void
+
+    /// The file picked here, or Auto.
+    static func pickedLabel(versions: [FileVersion], pick: Int?) -> String {
+        DetailPlaybackFormatting.versionShortLabel(versions.first { $0.fileId == pick })
+    }
 
     var body: some View {
         let hasEditions = PlaybackEditions.editions(from: versions).count > 1

@@ -15,6 +15,10 @@ struct TVDetailNativeShell<Hero: View, Shelves: View>: View {
     /// under it and the shelves fade in below it. The hero then draws no
     /// logo of its own and the shelves get no shelf logo.
     var pinsLogo = false
+    /// The movie and series pages: the logo centred over the details, on one
+    /// background that carries through from the opening screen to the
+    /// shelves. Pins the logo too.
+    var isCentred = false
     var hasShelves = true
     /// Built for the showcase height.
     @ViewBuilder let hero: (CGFloat) -> Hero
@@ -54,32 +58,36 @@ struct TVDetailNativeShell<Hero: View, Shelves: View>: View {
                 hero(showcase)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .focusSection()
-                    .modifier(TVDetailFoldFade(part: .hero, showcaseHeight: showcase, isEnabled: pinsLogo))
+                    .modifier(TVDetailFoldFade(part: .hero, showcaseHeight: showcase, isEnabled: pinsLogo || isCentred))
                 // A single suggestion has no second screen to scroll into.
                 if hasShelves {
                     shelves()
-                        .padding(.top, pinsLogo ? TVDetailHeroLayout.pinnedLogoShelfInset : 150)
+                        .padding(.top, pinsLogo || isCentred ? TVDetailHeroLayout.pinnedLogoShelfInset : 150)
                         .padding(.horizontal, TVDetailHeroLayout.horizontalInset)
                         .padding(.bottom, TVDetailHeroLayout.pageBottomPadding)
                         // At least a screen tall, so a page with few shelves
                         // can still scroll the whole hero away.
                         .frame(maxWidth: .infinity, minHeight: viewport.height - 26, alignment: .topLeading)
                         .overlay(alignment: .top) {
-                            if !pinsLogo {
+                            if !pinsLogo, !isCentred {
                                 TVDetailShelfLogo(logoUrl: logoUrl, title: title)
                             }
                         }
-                        .modifier(TVDetailFoldFade(part: .shelves, showcaseHeight: showcase, isEnabled: pinsLogo))
+                        .modifier(TVDetailFoldFade(part: .shelves, showcaseHeight: showcase, isEnabled: pinsLogo || isCentred))
                 }
             }
             .scrollTargetLayout()
         }
         .scrollClipDisabled()
+        .modifier(TVDetailFlightFade(isEnabled: isCentred))
         .modifier(TVDetailFoldScrolling(
             viewportSize: viewport,
             showcaseHeight: showcase,
             logoThreshold: TVDetailHeroLayout.logoTopInset + TVDetailHeroLayout.logoHeight,
-            pinnedLogo: pinsLogo ? TVDetailHeroLogo(logoUrl: logoUrl, title: title) : nil
+            pinnedLogo: pinsLogo ? TVDetailHeroLogo(logoUrl: logoUrl, title: title) : nil,
+            centred: isCentred
+                ? TVDetailCentredArtwork(logoUrl: logoUrl, title: title, backdropUrl: backdropUrl, backdropThumbhash: backdropThumbhash)
+                : nil
         ))
     }
 }

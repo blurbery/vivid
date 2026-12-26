@@ -26,7 +26,10 @@ struct TVSeriesDetailPage: View {
     @ObservedObject private var profilePrefs = ProfilePrefsStore.shared
     @FocusState private var heroFocus: TVDetailHeroFocus?
     @Namespace private var scope
+    @AppStorage(TVDetailPageStyle.storageKey) private var pageStyle = TVDetailPageStyle.defaultValue
     @State private var playHadFocus = false
+    /// The opening screen's button last focused.
+    @State private var lastAction: TVDetailHeroFocus = .play
     @State private var actionHadFocusWithoutTarget = false
     @State private var shelfRetryHadFocus = false
     @State private var tmdbRating: TMDbRatingResult?
@@ -41,14 +44,18 @@ struct TVSeriesDetailPage: View {
             backdropThumbhash: detail.backdropThumbhash,
             logoUrl: detail.logoUrl,
             title: detail.title,
-            pinsLogo: true
+            pinsLogo: pageStyle == .original,
+            isCentred: pageStyle == .centreStage
         ) { showcase in
-            hero(showcase: showcase, playback: playback)
+            switch pageStyle {
+            case .centreStage: centredHero(showcase: showcase, playback: playback)
+            case .original: originalHero(showcase: showcase, playback: playback)
+            }
         } shelves: {
             shelves(playback: playback)
         }
         .focusScope(scope)
-        .defaultFocus($heroFocus, .play, priority: .userInitiated)
+        .defaultFocus($heroFocus, pageStyle == .centreStage ? lastAction : .play, priority: .userInitiated)
         .onChange(of: heroFocus) { old, focus in
             guard let focus, focus.isActionRow else { return }
             if focus == .play {
@@ -141,11 +148,72 @@ struct TVSeriesDetailPage: View {
 
     // MARK: Hero
 
+    private func selectorInputs(_ playback: PlaybackInputs) -> TVDetailSelectorInputs {
+        TVDetailSelectorInputs(
+            seriesID: detail.contentId,
+            version: playback.current,
+            // The same detail the version came from, so a choice is kept even
+            // while the episode's own detail is still loading.
+            subtitleContext: TVDetailPlaybackRules.subtitleContext(for: playback.matching ?? playback.listed),
+            audioPick: picks.audio,
+            subtitlePick: picks.subtitle,
+            onAudio: picks.pickAudio,
+            onSubtitle: picks.pickSubtitle
+        )
+    }
+
+    private func centredHero(showcase: CGFloat, playback: PlaybackInputs) -> some View {
+        let selectors = selectorInputs(playback)
+        return TVDetailCentredHero(
+            height: showcase,
+            facts: TVHeroMetadata.genreTokens(detail)
+                + TVHeroMetadata.releaseFacts(year: detail.year, runtime: nil)
+                + TVHeroMetadata.seriesHeadingFacts(
+                    detail: detail,
+                    seasons: viewModel.seasons,
+                    selectedSeason: viewModel.selectedSeason,
+                    selectedEpisodes: viewModel.episodes,
+                    isLoadingEpisodes: viewModel.isLoadingEpisodes || viewModel.episodes.isEmpty,
+                    pages: viewModel.episodesBySeason
+                ),
+            contentRating: TVHeroMetadata.contentRating(detail),
+            advisory: SiloAdvisoryAge.label(for: detail),
+            overview: detail.overview,
+            synopsisEnabled: playHadFocus || actionHadFocusWithoutTarget,
+            credits: TVDetailCentredCredits(
+                credit: TVHeroMetadata.openingCredit(detail),
+                quality: TVHeroMetadata.openingQuality(
+                    playback.current,
+                    summary: picks.fileId == nil ? (playback.matching?.overlaySummary ?? detail.overlaySummary) : nil,
+                    sound: selectors.soundLabel
+                ),
+                tmdbScore: tmdbRating?.value(for: contentId)
+            ),
+            play: playAction,
+            edition: TVDetailEditionInputs(versions: playback.versions, current: playback.current,
+                                           onChoose: { picks.pickEdition($0, playback.listed) }),
+            shuffle: TVDetailShuffleInputs(
+                episodeCount: shuffleCount,
+                action: shuffle
+            ),
+            selectors: selectors,
+            inWatchlist: viewModel.inWatchlist,
+            onToggleWatchlist: actions.toggleWatchlist,
+            versionLabel: TVDetailVersionMenu.pickedLabel(versions: playback.versions, pick: picks.fileId),
+            focus: $heroFocus,
+            scope: scope,
+            claimKey: TVDetailFocusClaimKey(pageKey: contentId, isReleased: shelfRetryHadFocus),
+            lastAction: $lastAction
+        ) {
+            moreMenu(playback)
+        }
+    }
+
     private var seriesTypeLabel: String {
         String(localized: "series.typeLabel", defaultValue: "Series", comment: "Media type label for a single series")
     }
 
-    private func hero(showcase: CGFloat, playback: PlaybackInputs) -> some View {
+    private func originalHero(showcase: CGFloat, playback: PlaybackInputs) -> some View {
         let advisory = SiloAdvisoryAge.label(for: detail)
         return TVDetailHeroPanel(
             layout: .showcase(height: showcase),
@@ -191,15 +259,7 @@ struct TVSeriesDetailPage: View {
                 play: playAction,
                 edition: TVDetailEditionInputs(versions: playback.versions, current: playback.current,
                                                onChoose: { picks.pickEdition($0, playback.listed) }),
-                selectors: TVDetailSelectorInputs(
-                    seriesID: detail.contentId,
-                    version: playback.current,
-                    subtitleContext: TVDetailPlaybackRules.subtitleContext(for: playback.matching),
-                    audioPick: picks.audio,
-                    subtitlePick: picks.subtitle,
-                    onAudio: picks.pickAudio,
-                    onSubtitle: picks.pickSubtitle
-                ),
+                selectors: selectorInputs(playback),
                 inWatchlist: viewModel.inWatchlist,
                 onToggleWatchlist: actions.toggleWatchlist,
                 focus: $heroFocus,
@@ -209,6 +269,15 @@ struct TVSeriesDetailPage: View {
                 moreMenu(playback)
             }
         }
+    }
+
+    /// How many episodes Shuffle has to pick from, once every regular season
+    /// has loaded. Zero, which shows no number, until then.
+    private var shuffleCount: Int {
+        let regular = viewModel.seasons.map(\.seasonNumber).filter { $0 > 0 }
+        let pages = loadedPages
+        guard !regular.isEmpty, regular.allSatisfy({ pages[$0] != nil }) else { return 0 }
+        return EpisodeShuffleQueue.playable(regular.flatMap { pages[$0] ?? [] }).count
     }
 
     @ViewBuilder
@@ -221,7 +290,10 @@ struct TVSeriesDetailPage: View {
         if let playTarget {
             TVQueueMenuRows(episode: viewModel.titleHiddenIfNeeded(playTarget, reveals: reveals))
         }
-        TVDetailMoreMenuRows.shuffle(action: shuffle)
+        // Centre Stage has a Shuffle button instead.
+        if pageStyle == .original {
+            TVDetailMoreMenuRows.shuffle(action: shuffle)
+        }
         TVDetailMoreMenuRows.favorite(isFavorite: viewModel.isFavorite, action: actions.toggleFavorite)
         if let target = playTarget {
             let played = target.userData?.played ?? false
