@@ -33,7 +33,7 @@ Release `0.4.1` adds mpv `0050` to refresh queued PCM after an audio-only speed 
 Release `0.4.0` does not include that change.
 Release `0.5.0` adds mpv `0026`, the subtitle brightness option.
 Release `0.5.1` updates FFmpeg and FreeType and adds mpv `0027`, `0051` and `0052` and libass `0011`.
-Release `0.5.2` adds mpv `0053`, which starts the decoded output's clock with its first buffer.
+Release `0.5.2` adds mpv `0053`, which starts the bounded decoded output's clock with its first buffer; other decoded output is unchanged.
 
 Release `0.4.0` drops Little CMS, shaderc, MoltenVK and libbluray.
 The only video output, mpv's `avfoundation`, [needs no Vulkan](lucid-engine-build.md#what-the-engine-no-longer-builds).
@@ -760,7 +760,7 @@ Release [`v0.5.2`](https://github.com/blurbery/lucid-engine/releases/tag/v0.5.2)
     <tr><th align="left">Code</th><th align="left" width="10000">Licence</th></tr>
   </thead>
   <tbody>
-    <tr><td>Vivid's mpv patches (<code>0002</code>, <code>0010</code> to <code>0019</code>, <code>0020</code> to <code>0027</code>, <code>0040</code>, <code>0050</code> to <code>0052</code>) and FFmpeg patches (<code>0001</code>, <code>0002</code>, <code>0010</code> to <code>0012</code>)</td><td>LGPL-2.1-or-later (engine 1.3)</td></tr>
+    <tr><td>Vivid's mpv patches (<code>0002</code>, <code>0010</code> to <code>0019</code>, <code>0020</code> to <code>0027</code>, <code>0040</code>, <code>0050</code> to <code>0053</code>) and FFmpeg patches (<code>0001</code>, <code>0002</code>, <code>0010</code> to <code>0012</code>)</td><td>LGPL-2.1-or-later (engine 1.3)</td></tr>
     <tr><td>mpv <code>0001</code></td><td>Upstream mpv commit <code>1388a453</code>, unchanged, with its upstream attribution</td></tr>
     <tr><td>FFmpeg <code>0003</code> and <code>0004</code></td><td>Upstream FFmpeg commits <code>02ea66e56e</code> and <code>2e9e40729a</code>, unchanged, with their upstream attribution (LGPL-2.1-or-later)</td></tr>
     <tr><td>libass <code>0001</code> and <code>0002</code></td><td>Upstream libass changes, unchanged, with their upstream attribution (ISC)</td></tr>
