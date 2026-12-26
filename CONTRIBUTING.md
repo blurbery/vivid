@@ -47,7 +47,7 @@ For simulator testing, choose an installed simulator and keep Xcode’s default 
 An unsigned build can crash at launch when Vivid creates its CloudKit container because the simulated entitlements are missing.
 If that happens, rebuild without `CODE_SIGNING_ALLOWED=NO` and install over the existing app to keep the saved login.
 
-Run focused tests on a simulator with `scripts/dev/simulator-test.py`, from any checkout:
+Run focused tests on a simulator with `scripts/dev/simulator-test.py`, from the root of any checkout:
 
 ```sh
 scripts/dev/simulator-test.py --platform ios --only-testing VividTests/SleepTimerTests

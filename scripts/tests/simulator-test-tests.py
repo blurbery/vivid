@@ -327,11 +327,12 @@ class SimulatorTests(unittest.TestCase):
     def test_ignores_builds_and_other_devices(self):
         self.outside(f"build -destination platform=iOS Simulator,id={DUO}")
         self.outside("test -destination platform=macOS")
+        self.outside("test -destination platform=visionOS Simulator,name=Apple Vision Pro")
         # Its name isn't among the one simulator this run is about to shut down.
         self.outside("test -destination platform=iOS Simulator,name=iPhone 18 Pro")
         self.outside("test -destination platform=iOS,id=A-PHONE")
         self.finish(DUO)
-        self.ends(self.start("--simulator", "iPhone Duo", "--wait", "0"), 0)
+        self.ends(self.start("--simulator", DUO.lower(), "--wait", "0"), 0)
         self.assertEqual((self.folder / DUO).read_text(), "Shutdown")
 
     def test_matches_the_real_process_and_not_a_shell_that_mentions_it(self):

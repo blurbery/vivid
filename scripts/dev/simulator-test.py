@@ -46,7 +46,7 @@ SCHEMES = {"ios": "Vivid", "tvos": "VividTV"}
 
 USAGE, NO_SIMULATOR, MEMORY, WAIT_LIMIT, NO_TESTS, ENDED_EARLY = 2, 10, 11, 12, 13, 14
 EXIT_CODES = """exit codes:
-  0    every selected test ran and passed
+  0    the selected tests passed; the last line counts any that were skipped
   1    a test failed, though xcodebuild reported success
   2    wrong arguments, such as no test filter
   10   the simulator is missing, can't be booted or can't be checked
@@ -161,7 +161,7 @@ def choose(devices, platform, wanted):
     chosen = []
     for name in wanted or USUAL[platform]:
         matches = [device for device in devices.values()
-                   if name in (device["udid"], device["name"]) and platform in (None, device["platform"])]
+                   if (name == device["name"] or name.upper() == device["udid"]) and platform in (None, device["platform"])]
         if matches:
             chosen.append(max(matches, key=lambda device: device["version"]))
         elif wanted:
@@ -193,9 +193,9 @@ def destinations(arguments, devices):
                     if (fields.get("name", "") + " ").startswith(device["name"] + " ")), key=len, default=None)
         if udid in devices:
             found.add(udid)
-        elif "Simulator" in fields.get("platform", "Simulator" if name else ""):
+        elif (platform := fields.get("platform", "iOS Simulator" if name else "")) in ("iOS Simulator", "tvOS Simulator"):
             simulator = True
-            system = "tvos" if "tvOS" in fields.get("platform", "") else "ios"
+            system = platform.split()[0].lower()
             found.update(key for key, device in devices.items()
                          if (device["name"] == name if name else device["platform"] == system))
     return found if found or simulator or not values else None
