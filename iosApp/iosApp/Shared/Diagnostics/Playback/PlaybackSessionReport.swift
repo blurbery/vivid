@@ -59,6 +59,11 @@ struct PlaybackSessionReport: Codable, Equatable {
         /// no picture size means video was asked for but no picture was
         /// recorded.
         var audioOnly: Bool?
+        /// What this title followed in the same player: automatic when Vivid
+        /// moved on by itself (Next Up's count, a queue), viewer when the
+        /// viewer asked for it (Play Now). Nil for a player's first title
+        /// and a reload of the same one.
+        var followedPrevious: String?
         /// Silo only: the direct connection's record when this was saved
         /// (the switch, why it was or wasn't used, the engine's state and
         /// counters, and whether this playback asked for and kept the direct
@@ -228,6 +233,14 @@ struct PlaybackSessionReport: Codable, Equatable {
         /// length and when the playhead stopped, for example
         /// "passthrough,after_interruption 12 s at 1325 s".
         var recentStalls: [String]?
+        /// The first steps of the audio output, oldest first, in tenths of a
+        /// second since the session opened, for example
+        /// "previous_player_closed at 0.3 s" and "player_playing at 1.4 s".
+        /// Steps: the replaced player closing, the passthrough player's own
+        /// state (player_paused, player_playing or player_waiting with its
+        /// reason), and a passthrough start that needed its recovery seek or
+        /// never started.
+        var audioStart: [String]?
     }
 
     struct Minute: Codable, Equatable {

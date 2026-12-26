@@ -353,7 +353,7 @@ flowchart LR
   The app can also hold the sink itself: while `ao-avfoundation-compressed-hold` is `yes`, the watch does nothing and start-up supervision takes no recovery seek and no fallback, and the park timer and start-up deadlines restart at the first evaluation after it goes back to `no`.
   The hold is an event too, so after it the watch is request-only until a clock has been seen moving.
   The hold does not stop mpv's own unpause or start, which still ask the player for rate 1, so for an interruption the app must pause mpv as well as set the hold.
-  It is the one option the output reads while it runs, and setting it reloads nothing; the app is meant to set it when an interruption begins or a route change is in progress and keep it set until it decides to resume, and today's adapter does not set it yet (engine 2.2, 3.4.16).
+  It is the one option the output reads while it runs, and setting it reloads nothing; the app is meant to set it when an interruption begins or a route change is in progress and keep it set until it decides to resume, and the adapter so far sets it only for [slow AirPlay starts](player-engine.md#slow-airplay-starts) (engine 2.2, 3.4.16).
   Release `0.4.0` adds this supervision in mpv patch `0017`.
 - **The player's own state.**
   At the start of each feed step the passthrough sink reads `AVPlayer`'s `timeControlStatus` and, while the player is waiting, its `reasonForWaitingToPlay`.
@@ -361,7 +361,7 @@ flowchart LR
   It is read at feed steps only: a change that comes and goes between two steps is not seen, and nothing is read while mpv has the output paused unless a loader request runs a step.
   A title with a pause, a seek and its end logged six lines through a host libmpv and the real `AVPlayer` on macOS.
   Release `0.4.0` adds this line in mpv patch `0018`.
-  The adapter does not read it yet (engine 3.4.15).
+  The adapter reads it for the latest-playback record's first audio steps only; nothing acts on it (engine 3.4.15).
 - **Fallback.**
   If passthrough cannot go on (it never engages, its clock stays parked after start-up, `AVPlayer` rejects the stream, or the stream loses its IEC 61937 sync or overflows the window), the sink blocks that format for the reload and asks mpv to reload audio, which then opens the PCM sink; mpv `0011` wakes the output chain so the reload does not stall.
   The block belongs to the mpv instance whose output fell back and is armed only once mpv has taken that reload: that instance's next passthrough `init` is then refused once, its PCM `init` clears the block, and another instance neither honours nor clears it.

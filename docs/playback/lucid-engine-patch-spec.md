@@ -318,7 +318,7 @@ This is what lets `hwdec=videotoolbox` decode straight into frames the VO accept
 | `ao-avfoundation-compressed-anchor-start` | flag | `no` | | iOS, tvOS | `yes` on tvOS AirPlay |
 | `ao-avfoundation-compressed-anchor-resume` | flag | `no` | | iOS, tvOS | `yes` on tvOS AirPlay |
 | `ao-avfoundation-max-lookahead` | double, seconds | 0 | 0 to 10 | **tvOS only; it must not exist on iOS** | `4` on tvOS AirPlay |
-| `ao-avfoundation-compressed-hold` | flag | `no` | | iOS, tvOS | not set yet; 3.4.16 says when the app should set it, together with pausing mpv, and what the stall watch does after it is cleared (rate-1 requests only, until a clock has been seen moving) |
+| `ao-avfoundation-compressed-hold` | flag | `no` | | iOS, tvOS | on tvOS AirPlay, `yes` for three seconds after the recovery seek, so a slow start isn't given up on; not set for interruptions or route changes yet, and 3.4.16 says when the app should set it, together with pausing mpv, and what the stall watch does after it is cleared (rate-1 requests only, until a clock has been seen moving) |
 
 What each one controls (sections 3.2 to 3.4 give the detail):
 
@@ -1657,7 +1657,7 @@ So for an interruption the app must do both: set the hold and pause mpv.
 - After it is cleared the watch is request-only until it has seen a clock moving for 500 ms: one rate-1 request in each event window if the clock is parked, and no fallback.
   So a hold never leads to PCM by itself, and a player that does not come back after a hold stays in passthrough, silent, until it plays, the viewer acts or the app does.
 - Set it with `mpv_set_property_string(handle, "ao-avfoundation-compressed-hold", "yes")`; it can be set at any time, with or without an audio output open, and it lasts until it is set again.
-- If the app never sets it, as today's does not, nothing changes at start-up, and after engagement the watch relies on the notifications and the event wait alone.
+- If the app never sets it, nothing changes at start-up, and after engagement the watch relies on the notifications and the event wait alone.
   An interruption or an unplug then leaves the sink waiting for mpv's unpause, as releases up to `0.3.0` do for every park.
 - Pausing mpv when an interruption begins and unpausing it when the app decides to resume is what clears the latch; without that, passthrough stays silent after an interruption until the viewer pauses and plays, exactly as before this patch.
 

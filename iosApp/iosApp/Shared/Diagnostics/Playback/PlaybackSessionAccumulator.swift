@@ -38,6 +38,8 @@ struct PlaybackSessionAccumulator {
     /// Every stall context fits: three audio paths, each with or without
     /// each of the three things a stall can follow.
     static let maxStallContexts = 24
+    /// How many of the audio output's first steps are kept.
+    static let maxAudioStartEvents = 24
 
     private(set) var totals = PlaybackSessionReport.Totals()
     private(set) var minutes: [Int: PlaybackSessionReport.Minute] = [:]
@@ -312,8 +314,23 @@ struct PlaybackSessionAccumulator {
         var token = VividMPVPlayer.formatToken(name) ?? "other"
         if totals.audioFaults[token] == nil, totals.audioFaults.count >= Self.maxFaultKinds { token = "other" }
         totals.audioFaults[token, default: 0] += 1
+        if ["playback_not_engaged", "compressed_start_failed"].contains(token) { audioStartEvent(token, at: now) }
         let index = minuteIndex
         minutes[index, default: .init(minute: index)].faults[token, default: 0] += 1
+    }
+
+    /// A step of the audio output starting, as a fixed token, with a second
+    /// one after a colon. The first ones are kept, unlike the recent lists:
+    /// they are what says why a title opened without sound.
+    mutating func audioStartEvent(_ step: String, at now: TimeInterval) {
+        var steps = totals.audioStart ?? []
+        guard steps.count < Self.maxAudioStartEvents else { return }
+        // Checked here, as `formatToken` takes 24 characters and Apple's
+        // longest reason for waiting has 25.
+        let isToken = step.count <= 48 && step.allSatisfy { ("a"..."z").contains($0) || $0 == "_" || $0 == ":" }
+        let step = isToken ? step : "other"
+        steps.append("\(step) at \(Self.rounded(max(0, now - startedAt))) s")
+        totals.audioStart = steps
     }
 
     /// When the controls last appeared and what showed them.

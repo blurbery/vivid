@@ -174,6 +174,26 @@ Stats retain the selected source codec, bitrate and channel description, with th
 The compressed carrier’s two channels are not labelled as stereo.
 An Atmos badge requires Apple’s reported Dolby Atmos rendering mode; an E-AC-3 source alone does not establish Atmos output.
 
+### Slow AirPlay starts
+
+Lucid gives up on compressed audio one `ao-avfoundation-compressed-start-grace` after its recovery seek, which on AirPlay is one second, and moves the title to decoded audio (`native compressed playback did not start`).
+HomePods can take longer than that.
+On an Apple TV 4K (3rd generation) with tvOS 27.2.1 and a HomePod stereo pair, E-AC-3 test clips that changed the TV's frame rate or dynamic range at every start took 0.81 to 1.93 s from the recovery seek when given time, and 10 of 16 were given up on at one second.
+A first title is affected as much as one that follows another.
+With the hold below, none of 31 AC-3 and E-AC-3 starts on the same set-up were given up on, against 11 of 31 without it, taken in turns across natural endings, cuts part-way through, starts at 30 seconds, quick skips, changes of audio format, and changes of frame rate or range.
+Seeks were alike with and without it: some engaged by themselves in about 0.6 s and the rest needed the recovery seek and took about 2 s.
+After giving up, the picture carries on as soon as decoded audio opens, without waiting for the speakers.
+
+Once the recovery seek has run, the adapter turns on `ao-avfoundation-compressed-hold` for three seconds (`holdAirPlayStart`).
+Lucid doesn't give up while the hold is on, still notices the clock the moment it starts, and has its own second again afterwards, so audio gets about four seconds.
+A start that works is no different, and one that never works moves to decoded audio about three seconds later than before.
+
+The grace itself stays at one second, because it also decides how soon a seek whose clock sticks gets its recovery seek.
+A new seek ends the hold for the same reason.
+
+`AirPlayStartHoldTests` covers when the hold starts and ends.
+It hasn't been checked on a newer Apple TV, a single HomePod or other AirPlay speakers, and the measurements read the audio clock rather than the sound itself.
+
 ### Volume Boost and Enhanced Dialogue
 
 Settings > Playback has an Audio section on iPhone, iPad and Apple TV.

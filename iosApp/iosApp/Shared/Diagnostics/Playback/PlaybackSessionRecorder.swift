@@ -99,6 +99,7 @@ final class PlaybackSessionRecorder {
         setup.serverType = MediaServerProvider.active.rawValue
         setup.playMethod = nextPlayMethod
         setup.audioOnly = audioOnly
+        setup.followedPrevious = nextFollowedPrevious
         report = PlaybackSessionReport(
             startedAt: started, updatedAt: started, app: .current, setup: setup,
             media: .init(), totals: .init(), timeline: [], notMeasured: []
@@ -167,6 +168,11 @@ final class PlaybackSessionRecorder {
         nextPlayMethod = AppHealthContextSnapshot.playMethodToken(method)
     }
 
+    /// What the title about to load follows, for the record its load begins.
+    private var nextFollowedPrevious: String?
+
+    func setFollowedPrevious(_ start: String?) { nextFollowedPrevious = start }
+
     func setPlaying(_ playing: Bool) { accumulator?.setPlaying(playing, at: now) }
     func setBuffering(_ buffering: Bool) { accumulator?.setBuffering(buffering, at: now) }
     func seeked() { accumulator?.seeked(at: now) }
@@ -190,6 +196,12 @@ final class PlaybackSessionRecorder {
     }
     func avSync(ms: Double?) { accumulator?.avSync(ms: ms, at: now) }
     func audioFault(_ token: String) { accumulator?.audioFault(token, at: now) }
+    func audioStartEvent(_ step: String) { accumulator?.audioStartEvent(step, at: now) }
+    /// The same for news that can arrive after the next video's record has begun.
+    func audioStartEvent(_ step: String, sessionID: Int) {
+        guard sessionID == self.sessionID else { return }
+        audioStartEvent(step)
+    }
     func controlsChanged(visible: Bool, cause: String) {
         accumulator?.controlsChanged(visible: visible, cause: cause, at: now)
     }

@@ -254,6 +254,13 @@ final class VividMPVPlayer: NSObject, ObservableObject {
     /// The brightness this load's core has. A new core starts at 100.
     var engineSubtitleBrightness = "100"
 
+    /// Gives a slow AirPlay start more time, until it ends or a seek needs
+    /// the engine's own timing back.
+    var airPlayStartHold: Task<Void, Never>?
+    /// How long that lasts. With the engine's own second after it, audio has
+    /// about four seconds to start once the recovery seek has run.
+    static let airPlayStartHoldSeconds: Double = 3
+
     // MARK: The shared audio session
 
     /// The load that activated the session most recently, across every player.
