@@ -45,7 +45,7 @@ enum VividConnectionReturn {
 /// `recover` lets a visible image ride out a short outage.
 enum VividImageRetry {
     private static let transportRetryDelay: Duration = .milliseconds(500)
-    private static let recoveryDelays: [Duration] = [.seconds(2), .seconds(5), .seconds(15)]
+    static let recoveryDelays: [Duration] = [.seconds(2), .seconds(5), .seconds(15)]
     private static let recoverableStatuses: Set<Int> = [408, 500, 502, 503, 504]
     private static let transientURLErrorCodes: Set<Int> = [
         NSURLErrorTimedOut,

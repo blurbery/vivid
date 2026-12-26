@@ -8,7 +8,8 @@ import XCTest
 final class TVDetailScrollMaterialMaskTests: XCTestCase {
     private let viewport = CGSize(width: 1920, height: 1080)
 
-    private func alpha(_ view: some View, scale: CGFloat) throws -> [UInt8] {
+    /// The view's pixels, four bytes each with the alpha last.
+    private func pixels(_ view: some View, scale: CGFloat) throws -> [UInt8] {
         let renderer = ImageRenderer(content: view.frame(width: viewport.width, height: viewport.height))
         renderer.scale = scale
         let image = try XCTUnwrap(renderer.cgImage)
@@ -18,7 +19,27 @@ final class TVDetailScrollMaterialMaskTests: XCTestCase {
             data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
             space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
         context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-        return stride(from: 3, to: pixels.count, by: 4).map { pixels[$0] }
+        return pixels
+    }
+
+    /// Compares the alpha of every pixel in one pass, as each image has more
+    /// than eight million.
+    private func alphaDifference(_ first: [UInt8], _ second: [UInt8]) -> (worst: Int, mean: Double, over2: Int) {
+        var worst = 0, total = 0, over2 = 0
+        first.withUnsafeBufferPointer { first in
+            second.withUnsafeBufferPointer { second in
+                var index = 3
+                let end = min(first.count, second.count)
+                while index < end {
+                    let difference = abs(Int(first[index]) - Int(second[index]))
+                    if difference > worst { worst = difference }
+                    if difference > 2 { over2 += 1 }
+                    total += difference
+                    index += 4
+                }
+            }
+        }
+        return (worst, Double(total) / Double(max(1, min(first.count, second.count) / 4)), over2)
     }
 
     func testCachedBandMatchesLiveBlurAcrossScroll() throws {
@@ -28,13 +49,10 @@ final class TVDetailScrollMaterialMaskTests: XCTestCase {
         var report: [String] = []
         for step in 0...6 {
             let lift = maxLift * CGFloat(step) / 6
-            let live = try alpha(TVDetailScrollMaterialMask(viewportSize: viewport, lift: lift, usesCachedBand: false), scale: 2)
-            let cached = try alpha(TVDetailScrollMaterialMask(viewportSize: viewport, lift: lift), scale: 2)
+            let live = try pixels(TVDetailScrollMaterialMask(viewportSize: viewport, lift: lift, usesCachedBand: false), scale: 2)
+            let cached = try pixels(TVDetailScrollMaterialMask(viewportSize: viewport, lift: lift), scale: 2)
             XCTAssertEqual(live.count, cached.count)
-            let diffs = zip(live, cached).map { abs(Int($0) - Int($1)) }
-            let worst = diffs.max() ?? 0
-            let mean = Double(diffs.reduce(0, +)) / Double(max(1, diffs.count))
-            let over2 = diffs.filter { $0 > 2 }.count
+            let (worst, mean, over2) = alphaDifference(live, cached)
             report.append(String(format: "lift %4.0f: max %d/255, mean %.4f, pixels over 2/255: %d", lift, worst, mean, over2))
             XCTAssertLessThanOrEqual(worst, 2, "lift \(lift)")
         }
