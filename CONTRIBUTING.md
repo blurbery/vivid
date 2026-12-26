@@ -47,6 +47,15 @@ For simulator testing, choose an installed simulator and keep Xcode’s default 
 An unsigned build can crash at launch when Vivid creates its CloudKit container because the simulated entitlements are missing.
 If that happens, rebuild without `CODE_SIGNING_ALLOWED=NO` and install over the existing app to keep the saved login.
 
+Run focused tests on a simulator with `scripts/dev/simulator-test.py`, from any checkout:
+
+```sh
+scripts/dev/simulator-test.py --platform ios --only-testing VividTests/SleepTimerTests
+```
+
+It takes turns with test runs from other checkouts on the same Mac, runs at most two at once, and fails a run that ended early or ran no tests.
+Leave the full suites to CI; `--help` lists the options and exit codes.
+
 For a compile check only, generate and build the TV target without signing from `iosApp/`:
 
 ```sh

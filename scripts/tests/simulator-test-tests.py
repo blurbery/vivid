@@ -1,0 +1,395 @@
+#!/usr/bin/env python3
+"""Run scripts/dev/simulator-test.py against fake Apple tools, with no simulator or Xcode."""
+from concurrent.futures import ThreadPoolExecutor
+from importlib.util import module_from_spec, spec_from_file_location
+import json
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPT = ROOT / "scripts/dev/simulator-test.py"
+SPEC = spec_from_file_location("simulator_test", SCRIPT)
+runner = module_from_spec(SPEC)
+SPEC.loader.exec_module(runner)
+
+PHONE, DUO, PAD, TV = "PHONE-ID", "DUO-ID", "PAD-ID", "TV-ID"
+DEVICES = {
+    "com.apple.CoreSimulator.SimRuntime.iOS-27-2":
+        [("iPhone 18 Pro", PHONE), ("iPhone Duo", DUO), ("iPad Pro 13-inch (M5)", PAD), ("Something else", "OTHER-ID")],
+    "com.apple.CoreSimulator.SimRuntime.tvOS-27-2": [("Apple TV 4K (4th generation)", TV)],
+}
+CHOSEN = "VividTests/SleepTimerTests"
+
+# One program stands in for every tool, going by the name it was run as. The
+# fake ps is the real one with the real xcodebuild processes swapped for the
+# fake ones, so tests running on this Mac don't count.
+FAKE = r'''
+import json, os, signal, subprocess, sys, time
+from pathlib import Path
+folder, name, args = Path(os.environ["FAKE_FOLDER"]), Path(sys.argv[0]).name, sys.argv[1:]
+
+def log(*words):
+    with open(folder / "calls", "a") as calls:
+        calls.write(" ".join(words) + "\n")
+
+if name == "xcrun" and args[0] == "simctl":
+    log(*args)
+    if args[1] == "list":
+        devices = json.loads((folder / "devices").read_text())
+        print(json.dumps({"devices": {runtime: [
+            dict(name=n, udid=u, state=(folder / u).read_text() if (folder / u).exists() else "Shutdown")
+            for n, u in found] for runtime, found in devices.items()}}))
+    elif args[1] in ("boot", "shutdown"):
+        (folder / args[2]).write_text("Booted" if args[1] == "boot" else "Shutdown")
+elif name == "xcrun":
+    print((Path(args[args.index("--path") + 1]) / args[3]).read_text())
+elif name == "xcodebuild":
+    udid = args[args.index("-destination") + 1].split("id=")[1]
+    me = folder / "running" / str(os.getpid())
+    me.write_text("/fake/xcodebuild " + " ".join(args))
+    log("start", udid, *args)
+    def end(*_):
+        log("end", udid)
+        me.unlink()
+        sys.exit(int(os.environ.get("FAKE_CODE", "0")))
+    signal.signal(signal.SIGINT, end)
+    while not (folder / ("finish-" + udid)).exists():
+        if not me.exists():
+            sys.exit(1)  # the test is over
+        time.sleep(0.02)
+    bundle = Path(args[args.index("-resultBundlePath") + 1])
+    bundle.mkdir()
+    for part in ("summary", "tests"):
+        if (folder / part).exists():
+            (bundle / part).write_text((folder / part).read_text())
+    end()
+elif name == "ps":
+    fakes = {}
+    for entry in (folder / "running").iterdir():
+        try:
+            os.kill(int(entry.name), 0)
+            fakes[entry.name] = entry.read_text()
+        except (OSError, ValueError):
+            pass
+    if "pid=,etime=,comm=" in args:
+        real = subprocess.run(["/bin/ps", *args], capture_output=True, text=True, check=True).stdout
+        print("\n".join(line for line in real.splitlines() if not line.endswith("xcodebuild")))
+        print("\n".join(f"{pid} 01:00 /fake/xcodebuild" for pid in fakes))
+    elif "pid=,args=" in args:
+        print("\n".join(f"{pid} {fakes[pid]}" for pid in args[-1].split(",") if pid in fakes))
+    else:
+        os.execv("/bin/ps", ["ps", *args])
+elif name == "vm_stat":
+    print("Mach Virtual Memory Statistics: (page size of 1 bytes)\nAnonymous pages: 40.\nPages purgeable: 5.\n"
+          "Pages wired down: 10.\nPages occupied by compressor: 5.")
+elif name == "sysctl":
+    print(100)
+'''
+
+
+def summary(total=1, passed=None, failed=0, skipped=0, result="Passed", failures=()):
+    return dict(totalTestCount=total, passedTests=total - failed - skipped if passed is None else passed, failedTests=failed,
+                skippedTests=skipped, expectedFailures=0, result=result, testFailures=[{"failureText": text} for text in failures])
+
+
+def listing(*names):
+    return {"testNodes": [{"nodeType": "Test Plan", "name": "Vivid", "children": [
+        {"nodeType": "Unit test bundle", "name": "VividTests", "children": [
+            {"nodeType": "Test Case", "nodeIdentifier": name, "result": "Passed"} for name in names]}]}]}
+
+
+class SimulatorTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        (self.folder / "bin").mkdir()
+        (self.folder / "running").mkdir()
+        (self.folder / "calls").touch()
+        (self.folder / "devices").write_text(json.dumps(DEVICES))
+        self.results(summary(), listing("SleepTimerTests/testA()"))
+        for name in ("xcrun", "xcodebuild", "ps", "vm_stat", "sysctl"):
+            tool = self.folder / "bin" / name
+            tool.write_text(f"#!{sys.executable}\n{FAKE}")
+            tool.chmod(0o755)
+        self.env = dict(os.environ, PATH=f"{self.folder / 'bin'}:{os.environ['PATH']}", FAKE_FOLDER=str(self.folder),
+                        VIVID_SIMULATOR_LOCK_DIR=str(self.folder / "locks"), VIVID_SIMULATOR_POLL_SECONDS="0.05",
+                        TMPDIR=str(self.folder))
+
+    def results(self, *parts):
+        for name, part in zip(("summary", "tests"), parts):
+            (self.folder / name).write_text(json.dumps(part))
+
+    def start(self, *arguments, filters=("--only-testing", CHOSEN), extra=(), **env):
+        process = subprocess.Popen([sys.executable, SCRIPT, *arguments, *filters, "--", "-project", "Fake.xcodeproj", *extra],
+                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=dict(self.env, **env))
+        self.addCleanup(process.stdout.close)
+        self.addCleanup(process.wait)
+        self.addCleanup(process.kill)
+        return process
+
+    def calls(self, first=""):
+        return [line for line in (self.folder / "calls").read_text().splitlines() if line.startswith(first)]
+
+    def until(self, check, what):
+        deadline = time.monotonic() + 20
+        while not check():
+            self.assertLess(time.monotonic(), deadline, f"never saw {what}: {self.calls()}")
+            time.sleep(0.02)
+
+    def started(self, count):
+        self.until(lambda: len(self.calls("start")) >= count, f"{count} runs")
+
+    def finish(self, *udids):
+        for udid in udids:
+            (self.folder / f"finish-{udid}").touch()
+
+    def says(self, process, text):
+        """Read what a waiting run prints until it says this."""
+        seen = ""
+        while text not in seen:
+            line = process.stdout.readline()
+            self.assertTrue(line, f"ended without saying {text!r}: {seen}")
+            seen += line
+        return seen
+
+    def ends(self, process, code):
+        output = process.communicate(timeout=30)[0]
+        self.assertEqual(process.returncode, code, output)
+        return output
+
+    def leave_lock(self, udid, **record):
+        (self.folder / "locks").mkdir(exist_ok=True)
+        (self.folder / "locks" / f"{udid}.lock").write_text(json.dumps(record))
+
+    # Taking turns
+
+    def test_two_callers_take_turns_on_one_simulator(self):
+        first = self.start("--simulator", "iPhone Duo")
+        self.started(1)
+        second = self.start("--simulator", "iPhone Duo")
+        self.says(second, f"iPhone Duo: pid {first.pid} in {ROOT}, for ")
+        self.assertEqual(len(self.calls("start")), 1)
+        self.finish(DUO)
+        self.assertIn("PASSED", self.ends(first, 0))
+        self.assertIn("PASSED", self.ends(second, 0))
+        self.assertEqual([line.split()[0] for line in self.calls() if line.split()[0] in ("start", "end")],
+                         ["start", "end", "start", "end"])
+
+    def test_any_ios_simulator_uses_a_free_one(self):
+        first = self.start("--platform", "ios")
+        self.started(1)
+        second = self.start("--platform", "ios")
+        self.started(2)
+        self.finish(PHONE, DUO)
+        self.assertIn("using iPhone 18 Pro\n", self.ends(first, 0))
+        self.assertIn("using iPhone Duo\n", self.ends(second, 0))
+
+    def test_only_two_runs_at_once(self):
+        first, second = self.start("--simulator", "iPhone Duo"), self.start("--platform", "tvos")
+        self.started(2)
+        third = self.start("--simulator", "iPad Pro 13-inch (M5)")
+        self.says(third, "2 test runs are going, and the limit is 2")
+        self.assertEqual(len(self.calls("start")), 2)
+        self.finish(DUO, PAD)
+        self.ends(first, 0)
+        self.ends(third, 0)
+        self.assertIsNone(second.poll())
+        self.finish(TV)
+        self.ends(second, 0)
+
+    def test_callers_starting_together_keep_to_the_limit(self):
+        udids = {"iPhone 18 Pro": PHONE, "iPhone Duo": DUO, "iPad Pro 13-inch (M5)": PAD,
+                 "Apple TV 4K (4th generation)": TV}
+        callers = [self.start("--simulator", name) for name in udids]
+        self.started(2)
+        time.sleep(0.5)
+        self.assertEqual(len(self.calls("start")), 2)
+        self.finish(*udids.values())
+        for caller in callers:
+            self.ends(caller, 0)
+
+    def test_the_time_limit(self):
+        first = self.start("--simulator", "iPhone Duo")
+        self.started(1)
+        second = self.start("--simulator", "iPhone Duo", "--wait", "0.3")
+        output = self.ends(second, runner.WAIT_LIMIT)
+        self.assertIn(f"pid {first.pid}", output)
+        self.assertIn("nothing was run", output)
+        self.assertEqual(len(self.calls("start")), 1)
+        self.finish(DUO)
+        self.ends(first, 0)
+
+    # Locks left behind
+
+    def test_racing_waiters_take_a_stale_lock_once(self):
+        gone = subprocess.Popen(["true"])
+        gone.wait()
+        self.leave_lock(DUO, pid=gone.pid, process_start="Thu Jan 1 00:00:00 1970", worktree="/elsewhere", started=1)
+        racers = [self.start("--simulator", "iPhone Duo") for _ in range(4)]
+        self.started(1)
+        time.sleep(0.5)
+        self.assertEqual(len(self.calls("start")), 1)
+        self.finish(DUO)
+        with ThreadPoolExecutor() as pool:
+            output = "".join(pool.map(lambda racer: self.ends(racer, 0), racers))
+        self.assertEqual(output.count(f"left by pid {gone.pid}, which has ended"), 1)
+        turns = [line.split()[0] for line in self.calls() if line.split()[0] in ("start", "end")]
+        self.assertEqual(turns, ["start", "end"] * 4)
+
+    def test_a_reused_pid_does_not_hold_the_lock(self):
+        self.leave_lock(DUO, pid=os.getpid(), process_start="Thu Jan 1 00:00:00 1970", worktree="/elsewhere", started=1)
+        self.finish(DUO)
+        self.assertIn(f"left by pid {os.getpid()}, which is now another process",
+                      self.ends(self.start("--simulator", "iPhone Duo"), 0))
+
+    def test_the_lock_records_its_owner_and_is_emptied(self):
+        first = self.start("--simulator", "iPhone Duo")
+        self.started(1)
+        lock = self.folder / "locks" / f"{DUO}.lock"
+        record = json.loads(lock.read_text())
+        self.assertEqual((record["pid"], record["worktree"]), (first.pid, str(ROOT)))
+        self.assertEqual(record["process_start"], runner.process_start(first.pid))
+        self.assertLess(abs(time.time() - record["started"]), 30)
+        self.finish(DUO)
+        self.ends(first, 0)
+        self.assertEqual(lock.read_text(), "")
+
+    def test_stopping_a_run_frees_the_simulator(self):
+        for signum in (signal.SIGTERM, signal.SIGINT):
+            with self.subTest(signum):
+                before = len(self.calls("start"))
+                first = self.start("--simulator", "iPhone Duo")
+                self.started(before + 1)
+                first.send_signal(signum)
+                self.assertIn("stopped by " + signum.name, self.ends(first, 128 + signum))
+                self.assertEqual(list((self.folder / "running").iterdir()), [])
+                self.assertEqual((self.folder / DUO).read_text(), "Shutdown")
+                self.assertEqual((self.folder / "locks" / f"{DUO}.lock").read_text(), "")
+        self.finish(DUO)
+        self.ends(self.start("--simulator", "iPhone Duo", "--wait", "0"), 0)
+
+    def test_an_orphaned_xcodebuild_still_holds_the_simulator(self):
+        first = self.start("--simulator", "iPhone Duo")
+        self.started(1)
+        first.kill()
+        first.wait()
+        second = self.start("--simulator", "iPhone Duo")
+        self.says(second, "started outside this script")
+        self.finish(DUO)
+        self.assertIn("which has ended", self.ends(second, 0))
+
+    # Runs started some other way
+
+    def outside(self, arguments):
+        process = subprocess.Popen(["sleep", "60"])
+        self.addCleanup(process.wait)
+        self.addCleanup(process.kill)
+        (self.folder / "running" / str(process.pid)).write_text("/fake/xcodebuild " + arguments)
+        return process
+
+    def test_notices_a_run_started_outside(self):
+        for arguments in (f"test -destination platform=iOS Simulator,id={DUO} -scheme Vivid",
+                          "-scheme Vivid -destination platform=iOS Simulator,name=iPhone Duo test CODE_SIGN_IDENTITY=-"):
+            with self.subTest(arguments):
+                process = self.outside(arguments)
+                output = self.ends(self.start("--simulator", "iPhone Duo", "--wait", "0"), runner.WAIT_LIMIT)
+                self.assertIn(f"iPhone Duo: xcodebuild pid {process.pid}, started outside this script", output)
+                process.kill()
+                process.wait()
+        self.assertEqual(self.calls("start"), [])
+
+    def test_ignores_builds_and_other_devices(self):
+        self.outside(f"build -destination platform=iOS Simulator,id={DUO}")
+        self.outside("test -destination platform=macOS")
+        self.outside("test -destination platform=iOS,id=A-PHONE")
+        self.finish(DUO)
+        self.ends(self.start("--simulator", "iPhone Duo", "--wait", "0"), 0)
+
+    def test_matches_the_real_process_and_not_a_shell_that_mentions_it(self):
+        # A link named xcodebuild is what ps reports, as for the real one.
+        link = self.folder / "xcodebuild"
+        link.symlink_to("/bin/bash")
+        arguments = f"test -destination platform=iOS Simulator,id={DUO}"
+        real = subprocess.Popen([link, "-c", "sleep 60; :", *arguments.split()], start_new_session=True)
+        shell = subprocess.Popen(["/bin/bash", "-c", f"sleep 60; : {link} {arguments}"], start_new_session=True)
+        for process in (real, shell):
+            self.addCleanup(process.wait)
+            self.addCleanup(os.killpg, process.pid, signal.SIGKILL)
+        devices = {DUO: dict(udid=DUO, name="iPhone Duo")}
+        ours = []
+        def found():
+            ours[:] = [text for on, text in runner.test_processes(devices) if on == {DUO}]
+            return ours
+        self.until(found, "the real process")
+        self.assertEqual(len(ours), 1)
+        self.assertIn(f"pid {real.pid},", ours[0])
+
+    # What it refuses, and what it does to a simulator
+
+    def test_needs_a_filter(self):
+        for filters in ((), ("--only-testing", "VividTests"), ("-only-testing:VividTests",)):
+            with self.subTest(filters):
+                self.assertIn("CI runs the full suites", self.ends(self.start("--platform", "ios", filters=filters), 2))
+        self.assertEqual(self.calls(), [])
+        self.finish(PHONE)
+        self.ends(self.start("--platform", "ios", "--full", filters=()), 0)
+
+    def test_refuses_arguments_that_undo_its_choices(self):
+        for extra in (["-parallel-testing-enabled", "YES"], ["-destination", "x"], ["CODE_SIGNING_ALLOWED=NO"]):
+            with self.subTest(extra):
+                self.ends(self.start("--platform", "ios", extra=extra), 2)
+        self.assertEqual(self.calls(), [])
+
+    def test_refuses_when_memory_is_short(self):
+        output = self.ends(self.start("--platform", "ios", "--memory-limit", "50"), runner.MEMORY)
+        self.assertIn("50% of memory is in use", output)
+        self.assertEqual(self.calls("start") + self.calls("simctl boot"), [])
+
+    def test_shuts_down_only_what_it_booted(self):
+        self.finish(PHONE, DUO)
+        (self.folder / DUO).write_text("Booted")
+        self.ends(self.start("--platform", "ios"), 0)
+        self.assertIn("restart it before opening Vivid", self.ends(self.start("--simulator", "iPhone Duo"), 0))
+        self.assertEqual([line for line in self.calls("simctl") if "list" not in line],
+                         [f"simctl boot {PHONE}", f"simctl shutdown {PHONE}"])
+        for call in self.calls("start"):
+            self.assertIn(f"-only-testing:{CHOSEN} -parallel-testing-enabled NO", call)
+
+    # Reading the result
+
+    def test_only_a_complete_passing_run_passes(self):
+        killed = "Test crashed with signal kill."
+        for name, code, parts, expected in (
+                ("nothing ran", 0, [summary(0)], runner.NO_TESTS),
+                ("everything skipped", 0, [summary(2, skipped=2, result="Skipped")], runner.NO_TESTS),
+                ("the filter matched nothing", 0, [summary(), listing("OtherTests/testA()")], runner.NO_TESTS),
+                ("a longer class name", 0, [summary(), listing("SleepTimerTestsMore/testA()")], runner.NO_TESTS),
+                ("the host was killed", 65, [summary(9, failed=1, result="Failed", failures=[killed])], runner.ENDED_EARLY),
+                ("killed, though xcodebuild says fine", 0, [summary(9, failures=[killed])], runner.ENDED_EARLY),
+                ("some tests never finished", 0, [summary(9, passed=4)], runner.ENDED_EARLY),
+                ("no result", 0, ["unreadable"], runner.ENDED_EARLY),
+                ("a failure", 65, [summary(9, failed=1, result="Failed", failures=["XCTAssert"])], 65),
+                ("a failure, though xcodebuild says fine", 0, [summary(9, failed=1, result="Failed")], 1),
+                ("a failed build", 65, [summary(0, result="unknown")], 65),
+                ("xcodebuild unhappy after passing", 70, [summary()], 70)):
+            with self.subTest(name), patch.object(runner, "result", lambda _, what, parts=parts: (
+                    None if parts == ["unreadable"] else dict(zip(("summary", "tests"), parts)).get(what))):
+                self.assertEqual(runner.judge(code, None, [CHOSEN])[0], expected)
+
+    def test_a_failure_keeps_its_result_bundle(self):
+        self.results(summary(2, failed=1, result="Failed"))
+        self.finish(DUO)
+        output = self.ends(self.start("--simulator", "iPhone Duo", FAKE_CODE="65"), 65)
+        self.assertTrue(Path(output.split("result bundle: ")[1].splitlines()[0]).is_dir())
+
+
+if __name__ == "__main__":
+    unittest.main()
