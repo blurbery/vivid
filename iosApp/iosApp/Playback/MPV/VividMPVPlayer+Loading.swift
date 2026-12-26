@@ -42,6 +42,7 @@ extension VividMPVPlayer {
         // continues the latest-playback session; a different source starts
         // a new one and replaces the previous session.
         let continuesSession = source?.url == url && PlaybackSessionRecorder.shared.isRecording
+        let replacesPlayer = core != nil
         stop(resetDisplayCriteria: false, endsSessionRecording: false)
         if continuesSession {
             PlaybackSessionRecorder.shared.reloaded()
@@ -50,6 +51,7 @@ extension VividMPVPlayer {
             PlaybackSessionRecorder.shared.begin(matchContentEnabled: options.matchContentEnabled,
                                                  audioOnly: options.audioOnly)
         }
+        if replacesPlayer { recordPreviousPlayerClose() }
         let token = generation
         state = .loading
         playbackPhase = .loading
@@ -147,6 +149,17 @@ extension VividMPVPlayer {
             }
         }
         try await waitUntilReady(token: token, externalSubtitles: options.externalSubtitles)
+    }
+
+    /// Notes in the latest-playback record when the player this load
+    /// replaced finished closing. Recording only.
+    private func recordPreviousPlayerClose() {
+        let id = PlaybackSessionRecorder.shared.sessionID
+        Self.audioTeardown.notify(queue: .main) {
+            MainActor.assumeIsolated {
+                PlaybackSessionRecorder.shared.audioStartEvent("previous_player_closed", sessionID: id)
+            }
+        }
     }
 
     /// The load's core with every option it starts with.

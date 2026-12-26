@@ -25,7 +25,10 @@ extension VividMPVPlayer {
             updatePhase()
         case "seeking":
             isSeeking = value as? Bool ?? false
-            if isSeeking { PlaybackSessionRecorder.shared.seeked() }
+            if isSeeking {
+                endAirPlayStartHold()
+                PlaybackSessionRecorder.shared.seeked()
+            }
             updatePhase()
         case "pause":
             wantsPlay = !(value as? Bool ?? true)
@@ -224,7 +227,11 @@ extension VividMPVPlayer {
     private func recordLogMessage(_ data: [String: Any]?) {
         guard let fields = LucidLogDiagnostics.fields(from: data) else { return }
         if fields.hasPrefix("fault=") {
-            PlaybackSessionRecorder.shared.audioFault(String(fields.dropFirst("fault=".count)))
+            let fault = String(fields.dropFirst("fault=".count))
+            PlaybackSessionRecorder.shared.audioFault(fault)
+            if fault == LucidLogDiagnostics.recoverySeek { holdAirPlayStart() }
+        } else if let state = LucidLogDiagnostics.passthroughPlayerState(from: fields) {
+            PlaybackSessionRecorder.shared.audioStartEvent(state)
         }
         trace?.event("mpv_audio_diagnostic", fields: fields)
         let snapshotEvents = ["raw_s=", "event=audio_transport ", "event=pcm_transport ", "event=audio_edge "]
@@ -232,6 +239,32 @@ extension VividMPVPlayer {
             recordPipelineSnapshot()
         }
     }
+
+    /// Lucid has just run the seek that starts AirPlay's clock. It would give
+    /// up on compressed audio a second later, but the speakers can take
+    /// nearly two. While its hold is on it doesn't give up, and it still
+    /// notices the clock starting, so a start that works is no different.
+    private func holdAirPlayStart() {
+        guard let core, core.airPlayPCM else { return }
+        airPlayStartHold?.cancel()
+        core.setProperty(Self.startHoldOption, value: "yes")
+        airPlayStartHold = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Self.airPlayStartHoldSeconds))
+            guard !Task.isCancelled else { return }
+            self?.endAirPlayStartHold()
+        }
+    }
+
+    /// Hands start-up back to Lucid. A seek does this too: the audio starts
+    /// again after one, and a clock that sticks there needs Lucid's rescue.
+    func endAirPlayStartHold() {
+        guard let hold = airPlayStartHold else { return }
+        hold.cancel()
+        airPlayStartHold = nil
+        core?.setProperty(Self.startHoldOption, value: "no")
+    }
+
+    private static let startHoldOption = "ao-avfoundation-compressed-hold"
 
     private func handleEndFile(_ data: [String: Any]?) {
         if let code = data?["error"] as? Int {

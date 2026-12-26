@@ -43,6 +43,8 @@ extension VividMPVPlayer {
         audioTraceTask = nil
         #endif
         cancelEndConfirmation()
+        airPlayStartHold?.cancel()
+        airPlayStartHold = nil
         rateTask?.cancel()
         rateTask = nil
         softwarePiPSource = nil

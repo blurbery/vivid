@@ -18,6 +18,23 @@ enum LucidLogDiagnostics {
         return fields(prefix: prefix, message: text.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
+    /// The fault for the seek Lucid makes when passthrough hasn't started,
+    /// which every AirPlay start needs.
+    static let recoverySeek = "playback_not_engaged"
+
+    /// The passthrough `AVPlayer`'s state for the latest-playback report,
+    /// such as `player_waiting:evaluating_buffering_rate`, or nil when the
+    /// fields are another line's.
+    static func passthroughPlayerState(from fields: String) -> String? {
+        let prefix = "event=\(playerStateEvent) state="
+        guard fields.hasPrefix(prefix) else { return nil }
+        let values = fields.dropFirst(prefix.count).split(separator: " ")
+        guard let state = values.first else { return nil }
+        let reason = values.first { $0.hasPrefix("reason=") }?.dropFirst("reason=".count) ?? "none"
+        return reason == "none" ? "player_\(state)" : "player_\(state):\(reason)"
+    }
+
+    private static let playerStateEvent = "audio_player_state"
     private static let audioOutput = "ao/avfoundation"
 
     private static func fields(prefix: String, message: String) -> String? {
@@ -119,6 +136,11 @@ enum LucidLogDiagnostics {
             event: "audio_system_flush_time",
             pattern: #"\Anotification flush time (-?[0-9]+\.[0-9]+|nan), current ([01])\z"#,
             names: ["flush_s", "current"]),
+        // The passthrough player's own state (engine 3.4.15).
+        NumericLine(
+            event: playerStateEvent,
+            pattern: #"\Atime control: (paused|waiting|playing) reason=(none|minimize_stalls|evaluating_buffering_rate|no_item_to_play|interstitial|coordinated_playback|other) pos=(-?[0-9]+\.[0-9]+)\z"#,
+            names: ["state", "reason", "clock_s"]),
         // The heartbeat is recorded without an event name.
         NumericLine(
             event: nil,
@@ -138,7 +160,7 @@ enum LucidLogDiagnostics {
         ("skipping burst with invalid payload length", "invalid_payload"),
         ("no IEC 61937 sync found", "missing_iec_sync"),
         ("loader requested offset", "loader_offset"),
-        ("playback did not engage", "playback_not_engaged"),
+        ("playback did not engage", recoverySeek),
         ("native compressed playback did not start", "compressed_start_failed"),
         ("player rejected the compressed stream", "apple_rejected_stream"),
         ("falling back to PCM", "pcm_fallback"),

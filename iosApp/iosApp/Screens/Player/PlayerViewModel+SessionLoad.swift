@@ -233,6 +233,11 @@ extension PlayerViewModel {
         let isNewItem = lastLoadRequest?.contentId != request.contentId
             || (pendingQueueEntry != nil && request.startFromBeginning && request.cinemaIntro == nil)
         reloadsEpisode = !isNewItem && currentItemIsEpisode
+        // Read while the outgoing title is still the active load.
+        let followsAnotherTitle = isNewItem && lastLoadRequest != nil && hasActiveVividSession
+        PlaybackSessionRecorder.shared.setFollowedPrevious(
+            followsAnotherTitle ? (startOrigin.isAutomatic ? "automatic" : "viewer") : nil
+        )
         if isNewItem {
             hasStartedPlayback = false
             completedPlaybackContentId = nil

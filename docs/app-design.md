@@ -1449,8 +1449,12 @@ The full record adds the longest stall, recent stalls and their context, interru
   A replacement can therefore have rebuild steps without a reset count.
   A record with neither resets nor recovery steps omits all three fields.
 
-The playback record doesn't include the passthrough `AVPlayer`'s `timeControlStatus` or reason for waiting.
-The pinned engine writes the status only to its verbose log.
+- Audio start: `setup.followedPrevious` says whether the title followed another in the same player, as `automatic` (Next Up's count, a queue) or `viewer` (Play Now), and is left out for a player's first title and for a reload.
+  `audioStart` keeps the first 24 steps of the audio output, in tenths of a second since the session opened, such as `previous_player_closed at 0.3 s` and `player_playing at 1.4 s`.
+  The steps are the replaced player closing, the passthrough `AVPlayer`'s own state (`player_paused`, `player_playing`, or `player_waiting` with its reason), `playback_not_engaged` and `compressed_start_failed` (see [slow AirPlay starts](cores/player-engine.md#slow-airplay-starts)).
+  `playback_not_engaged` alone is part of every working AirPlay start.
+
+`audioStart` can fill up in a long session, so later changes of the passthrough `AVPlayer`'s state aren't in the record.
 To confirm a parked clock, compare successive positions even when the player reports playing.
 Startup is split into the time to the first frame and the time until the playhead first moves; until then a shown first frame is held and isn't played time.
 Each audio route is recorded with its reported output latency, Apple's reported rendering mode and the channels the output port negotiated, as counts and tokens only, never port or device names.

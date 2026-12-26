@@ -307,6 +307,8 @@ targets:
       # Reopening an Emby, Jellyfin or URL stream after a dropped connection,
       # and Lucid's reader timeout and reconnect options.
       - path: Tests/DirectStreamReopenTests.swift
+      # The extra time a slow AirPlay start gets.
+      - path: Tests/AirPlayStartHoldTests.swift
       - path: Tests/ManagedStreamReaderTests.swift
       - path: Tests/StreamRecoveryOptionsTests.swift
       # Where Retry resumes, and what a failed load or recovery shows.

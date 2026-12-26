@@ -99,6 +99,8 @@ final class PlaybackSessionRecorder {
         setup.serverType = MediaServerProvider.active.rawValue
         setup.playMethod = nextPlayMethod
         setup.audioOnly = audioOnly
+        setup.followedPrevious = nextFollowedPrevious
+        nextFollowedPrevious = nil
         report = PlaybackSessionReport(
             startedAt: started, updatedAt: started, app: .current, setup: setup,
             media: .init(), totals: .init(), timeline: [], notMeasured: []
@@ -167,12 +169,19 @@ final class PlaybackSessionRecorder {
         nextPlayMethod = AppHealthContextSnapshot.playMethodToken(method)
     }
 
+    /// What the title about to load follows, for the record its load begins.
+    /// Used once, so a later stream of the same title doesn't take it too.
+    private var nextFollowedPrevious: String?
+
+    func setFollowedPrevious(_ start: String?) { nextFollowedPrevious = start }
+
     func setPlaying(_ playing: Bool) { accumulator?.setPlaying(playing, at: now) }
     func setBuffering(_ buffering: Bool) { accumulator?.setBuffering(buffering, at: now) }
     func seeked() { accumulator?.seeked(at: now) }
     func setSeeking(_ seeking: Bool) { accumulator?.setSeeking(seeking, at: now) }
     func reloaded() {
         accumulator?.reloaded(at: now)
+        nextFollowedPrevious = nil
         if accumulator != nil, let nextPlayMethod { report?.setup.playMethod = nextPlayMethod }
     }
     var isRecording: Bool { accumulator != nil }
@@ -190,6 +199,12 @@ final class PlaybackSessionRecorder {
     }
     func avSync(ms: Double?) { accumulator?.avSync(ms: ms, at: now) }
     func audioFault(_ token: String) { accumulator?.audioFault(token, at: now) }
+    func audioStartEvent(_ step: String) { accumulator?.audioStartEvent(step, at: now) }
+    /// The same for news that can arrive after the next video's record has begun.
+    func audioStartEvent(_ step: String, sessionID: Int) {
+        guard sessionID == self.sessionID else { return }
+        audioStartEvent(step)
+    }
     func controlsChanged(visible: Bool, cause: String) {
         accumulator?.controlsChanged(visible: visible, cause: cause, at: now)
     }

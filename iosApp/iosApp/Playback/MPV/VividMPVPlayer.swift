@@ -131,6 +131,23 @@ final class VividMPVPlayer: NSObject, ObservableObject {
     /// Stands in for a title that has opened, with no media.
     func debugMarkSessionReady() { isSessionReady = true }
 
+    /// Whether the open load is treated as playing over AirPlay.
+    func debugSetAirPlay(_ airPlay: Bool) { core?.airPlayPCM = airPlay }
+
+    /// Stands in for a line from Lucid's audio output.
+    func debugReceiveAudioLine(_ text: String) {
+        event("log-message", data: ["prefix": "ao/avfoundation", "level": "warn", "text": text + "\n"], token: generation)
+    }
+
+    /// Whether Lucid itself has its start-up hold on, nil with no core.
+    func debugEngineHoldsStart() async throws -> Bool? {
+        guard let core else { return nil }
+        let value: String? = try await withCheckedThrowingContinuation { continuation in
+            core.getPropertyAsync("ao-avfoundation-compressed-hold") { continuation.resume(with: $0) }
+        }
+        return value.map { $0 == "yes" }
+    }
+
     /// Runs what the core calls as its scene enters the background. False
     /// with no core, or one with nothing to call.
     func debugEnterBackground() -> Bool {
@@ -253,6 +270,13 @@ final class VividMPVPlayer: NSObject, ObservableObject {
     var subtitleStyleOptions: [String: String] = [:]
     /// The brightness this load's core has. A new core starts at 100.
     var engineSubtitleBrightness = "100"
+
+    /// Gives a slow AirPlay start more time, until it ends or a seek needs
+    /// the engine's own timing back.
+    var airPlayStartHold: Task<Void, Never>?
+    /// How long that lasts. With the engine's own second after it, audio has
+    /// about four seconds to start once the recovery seek has run.
+    static let airPlayStartHoldSeconds: Double = 3
 
     // MARK: The shared audio session
 

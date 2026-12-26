@@ -94,6 +94,25 @@ final class PlaybackSessionAccumulatorTests: XCTestCase {
         XCTAssertEqual(session.totals.avSyncOver100msSeconds, 2, accuracy: 0.001)
     }
 
+    /// The audio output's first steps are kept, in order and as tokens only.
+    func testAudioStartKeepsTheFirstStepsAsTokens() throws {
+        var session = PlaybackSessionAccumulator(startedAt: 100)
+        XCTAssertNil(session.totals.audioStart)
+        session.audioStartEvent("previous_player_closed", at: 100.26)
+        session.audioStartEvent("player_waiting:evaluating_buffering_rate", at: 101)
+        session.audioFault("decode_error", at: 101.5)
+        session.audioFault("compressed_start_failed", at: 102.44)
+        session.audioStartEvent("https://server.example.com/x", at: 103)
+        let steps = try XCTUnwrap(session.totals.audioStart)
+        XCTAssertEqual(steps.prefix(3), ["previous_player_closed at 0.3 s",
+                                         "player_waiting:evaluating_buffering_rate at 1.0 s",
+                                         "compressed_start_failed at 2.4 s"])
+        XCTAssertFalse(steps.contains { $0.contains("example") })
+        for second in 0..<100 { session.audioStartEvent("player_playing", at: 110 + Double(second)) }
+        XCTAssertEqual(session.totals.audioStart?.count, PlaybackSessionAccumulator.maxAudioStartEvents)
+        XCTAssertEqual(session.totals.audioStart?.first, steps.first)
+    }
+
     func testTimelineKeepsOnlyMinutesWithProblems() {
         var session = playing()
         session.counter(.dropped, value: 0, at: 6)
