@@ -473,7 +473,7 @@ When a request can't reach the server (for Emby and Jellyfin, a request to the a
 At launch and on returning from the background it also checks the other saved servers with more than one address, so their profile pictures and searches across profiles use an address that answers.
 Each address gets five seconds in all, however many requests checking it takes, and a Silo address that can't be reached at all isn't asked twice.
 Checks of the server in use run one at a time, and one asked for while another runs follows straight after it.
-Moving pauses requests briefly and cancels any still in flight, as switching servers does, but keeps every cache, because it's the same server.
+Moving pauses requests briefly and cancels Silo requests still in flight, as switching servers does, but keeps every cache, because it's the same server.
 Emby and Jellyfin requests use their own connections, which that doesn't reach, so one already waiting on the old address waits out its own timeout.
 Home and the library list its saved filter rows need are the exceptions: on a server with more than one address, those reads are stopped when requests move and asked once more at the new address, for the same sign-in and profile only.
 If requests move again before Home is answered, it tries again on its usual schedule.
