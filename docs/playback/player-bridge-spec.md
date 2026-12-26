@@ -288,7 +288,7 @@ mpv's end-file reason raw values: `MPV_END_FILE_REASON_EOF` 0, `STOP` 2, `QUIT` 
 
 | Context | What runs there |
 | --- | --- |
-| Caller thread (main in the app; tests also call the two dispatch methods from a background queue) | Every public method; context creation and all pre-initialisation options; observer registration; async request submission; `dispose` including its UIKit teardown and the tvOS clear. |
+| Caller thread (main in the app; tests also call the two dispatch methods from a background queue) | Every public method; context creation and all pre-initialisation options; observer registration; async request submission; `dispose` including its UIKit teardown and the tvOS clear, which go to main when a core is let go off main (section 6.17.4). |
 | mpv's wakeup thread (any mpv-internal thread) | The wakeup callback only. It must do nothing except schedule a drain (section 6.5). |
 | Event queue: one serial `DispatchQueue` per core, label `mpv`, quality of service `.userInitiated`, created with the core | Draining mpv events and handling them; every synchronous `mpv_get_property` read; the `on_preloaded` work, the deinterlace mode and the call to `preloadedAudioTrackID(tracks:)` included; source-transition holds and the restart snapshot; the final `mpv_terminate_destroy` and the dispose completion. |
 | Main queue | Every delegate callback; every request completion except the inline cases in section 6.13; the platform display write; EDR changes; all view and layer changes; notification handlers. |
@@ -836,7 +836,8 @@ It must work on a bare instance that never had a context.
 
 #### 6.17.2 `dispose(preserveDisplayCriteria:completion:)`
 
-Required order, with reasons:
+Required order on main, where the adapter disposes, with reasons.
+Section 6.17.4 covers a core let go off main.
 
 1. Call `beginDisposal()`.
    If it returns false, return at once without calling this call's completion.
