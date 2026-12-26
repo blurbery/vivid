@@ -66,8 +66,8 @@ closed-source covered derivatives. Apple system frameworks retain Apple's
 terms.
 
 Lucid media engine (iOS and tvOS)
-  Package: https://github.com/blurbery/lucid-engine/tree/cd833272d68dc9874c26e2ca6f23114b191e0d5e
-  Lucid Engine 0.5.1 (tag v0.5.1), product LucidEngine. Its README and
+  Package: https://github.com/blurbery/lucid-engine/tree/1d67495bda98025dc345ef11c45f68b2ccc633aa
+  Lucid Engine 0.5.2 (tag v0.5.2), product LucidEngine. Its README and
   NOTICE list every library with its version, upstream commit and
   licence, and its LICENSES folder holds their texts. Package.swift
   records every binary URL and SHA-256 checksum.
@@ -83,7 +83,7 @@ Lucid media engine (iOS and tvOS)
   Source: the pipeline, the pinned upstream sources (engine/pins.ini, by
   URL, commit and SHA-256) and every patch are in engine/ at the commit
   this release was built from:
-  https://github.com/blurbery/vivid/tree/d1a708aa6a369bebd456a56cc04333aec17da7db/engine
+  https://github.com/blurbery/vivid/tree/554402301db2c1086da6646b457e85abbf95fe89/engine
   mpv is built with -Dgpl=false and -Dcplugins=disabled (no C plugin
   loader) and FFmpeg without --enable-gpl or
   --enable-version3, so both are LGPL-2.1-or-later as built. FFmpeg uses
@@ -106,7 +106,7 @@ Lucid media engine (iOS and tvOS)
   (www.freetype.org). All rights reserved.
 
 Silo direct-connection engine (iOS and tvOS)
-  VDC 1.0.0, the SiloDirect product of the same Lucid Engine 0.5.1
+  VDC 1.0.0, the SiloDirect product of the same Lucid Engine 0.5.2
   release: a separate dynamic framework that Vivid embeds without linking
   and loads only when a Silo server offers direct connections. It is
   Vivid's own wrapper, under Vivid's licence, around the shunpike module
@@ -115,7 +115,7 @@ Silo direct-connection engine (iOS and tvOS)
   MIT, Apache 2.0, ISC or BSD 2-Clause); the Silo direct-connection engine
   notice lists each with its version and holds its licence files.
   Source: the wrapper, go.mod and go.sum are in engine/silodirect at
-  https://github.com/blurbery/vivid/tree/d1a708aa6a369bebd456a56cc04333aec17da7db/engine/silodirect
+  https://github.com/blurbery/vivid/tree/554402301db2c1086da6646b457e85abbf95fe89/engine/silodirect
 
 ThumbHash decoder
   Revision: a652ce6ed691242f459f468f0a8756cda3b90a82
