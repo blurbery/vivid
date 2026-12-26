@@ -1465,7 +1465,9 @@ On AirPlay, Lucid's audio clock comes from Apple's audio output: AVPlayer for co
 On HomePod with compressed audio, device traces show AVPlayer's clock stays parked until the speakers play, about the route's 2.0 s reported latency, and blurbery confirmed audio in sync on that route, so A/V sync there is measured against what is heard.
 Before the anchor-start fix that parked clock ran video 2.4 s ahead of the sound while A/V sync read near zero; the stall and startup counts now show that case.
 On the PCM path over AirPlay, A/V sync is measured against Apple's synchroniser clock rather than what is heard.
-Up to Lucid Engine 0.5.1 it could read near zero while the sound was [early after a start or a seek](cores/player-engine.md#audio-support); 0.5.2 corrects the sound, but the reading still can't show what the speakers play.
+Up to Lucid Engine 0.5.1 it could read near zero while the sound was [early after a start or a seek](cores/player-engine.md#audio-support).
+0.5.2 corrects that for the bounded PCM output Apple TV uses over AirPlay, measured on an Apple TV 4K (3rd generation) with a HomePod stereo pair; PCM from iPhone and iPad is unchanged.
+The reading still can't show what the speakers play.
 Apple's rendering mode is a read-only result, and Vivid has seen it report not applicable while Atmos content was playing on HomePod, so it isn't proof either way.
 AirPlay receivers don't report which formats they decode.
 A value the player didn't report is listed under Not measured instead of showing zero; on AirPlay the receiver's formats are always unknown.
