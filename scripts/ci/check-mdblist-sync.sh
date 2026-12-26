@@ -505,8 +505,7 @@ enum CacheKey { static let watchlist = "watchlist" }
 SWIFT
 # swiftc's own module cache saves rebuilding the SDK modules on every run. A
 # sandbox may not let it write there, so fall back to a throwaway one.
-module_cache="$(getconf DARWIN_USER_CACHE_DIR)clang/ModuleCache"
-if ! { mkdir -p "$module_cache" && probe="$(mktemp "$module_cache/vivid-check.XXXXXX")" && rm -f "$probe"; } 2>/dev/null; then
+if ! { cache_dir="$(getconf DARWIN_USER_CACHE_DIR)" && module_cache="${cache_dir}clang/ModuleCache" && mkdir -p "$module_cache" && probe="$(mktemp "$module_cache/vivid-check.XXXXXX")" && rm -f "$probe"; } 2>/dev/null; then
   export CLANG_MODULE_CACHE_PATH="$test_dir/module-cache"
 fi
 swiftc -parse-as-library "$test_dir/Store.swift" "$test_dir/Page.swift" "$test_dir/Models.swift" "$test_dir/Wakeup.swift" "$test_dir/Checks.swift" -o "$test_dir/checks"
