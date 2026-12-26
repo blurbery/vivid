@@ -367,7 +367,7 @@ It only falls back for a stall if the player stops reporting playback and every 
 The block on passthrough applies only to that mpv instance, format and reload.
 Patch `0018` logs the player's time-control state and reason for waiting (see [the audio output](lucid-engine-architecture.md#audio-samples)).
 An interruption or a lost route latches the stall watch off until mpv unpauses the output.
-The adapter does not set the new `ao-avfoundation-compressed-hold` option or read the time-control line.
+The adapter sets `ao-avfoundation-compressed-hold` only for [slow AirPlay starts](#slow-airplay-starts), and reads the time-control line only for the latest-playback record.
 
 The hold belongs to the app, not to one player: `VividPlaybackHold` reads the audio session's interruptions and route changes once, and pauses every `VividPlaybackController` with a committed load that the viewer wanted playing.
 

@@ -501,12 +501,12 @@ Which lines the app consumes (engine 2.8, 2.9):
 1. For any prefix, a message beginning `Too many packets in the demuxer packet queues:` is a fault.
 2. For `ao/avfoundation`, the exact line `resuming compressed feed after audio EOF` is an event.
 3. For `demux`, `demuxer`, `cplayer`, `ad`, `ffmpeg` and anything beginning `ffmpeg/` or `demux/`, a message containing `Too many packets`, `queue overflow`, `EOF`, `End of file`, `timed out`, `Connection reset`, `Error decoding` or `Invalid data` is a fault.
-4. For `ao/avfoundation`, the remaining exact lines, seven anchored patterns (the PCM transport, trace edge, compressed clock engaged and resumed, flush time, heartbeat and item status lines) and then eleven fault substrings, in the order engine 2.9 gives.
+4. For `ao/avfoundation`, the remaining exact lines, eight anchored patterns (the passthrough player's time control, the PCM transport, trace edge, compressed clock engaged and resumed, flush time, heartbeat and item status lines) and then eleven fault substrings, in the order engine 2.9 gives.
 5. Every other prefix, including `vo/avfoundation` and `vd`, is ignored.
 
 The wording, number formats and level of every consumed line are part of the interface: moving a line to another level changes which builds receive it, and so both fault recording and log volume.
 `lucid.py check` requires all 28 audio output formats in `Libmpv` (25 up to release `0.3.0`, the two stall lines of mpv `0017` and the time-control line of mpv `0018`), and that no message added by the decoder patches contains a fault substring.
-The time-control line is a warning that the adapter does not match yet: it fits none of the seven patterns and holds no fault substring, so it is ignored until the app reads it (engine 2.9, 3.4.15).
+The time-control line is a warning with its own pattern, which the adapter reads for the latest-playback record only (engine 2.9, 3.4.15).
 
 Events the bridge delivers (bridge 4.6):
 

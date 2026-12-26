@@ -100,6 +100,7 @@ final class PlaybackSessionRecorder {
         setup.playMethod = nextPlayMethod
         setup.audioOnly = audioOnly
         setup.followedPrevious = nextFollowedPrevious
+        nextFollowedPrevious = nil
         report = PlaybackSessionReport(
             startedAt: started, updatedAt: started, app: .current, setup: setup,
             media: .init(), totals: .init(), timeline: [], notMeasured: []
@@ -169,6 +170,7 @@ final class PlaybackSessionRecorder {
     }
 
     /// What the title about to load follows, for the record its load begins.
+    /// Used once, so a later stream of the same title doesn't take it too.
     private var nextFollowedPrevious: String?
 
     func setFollowedPrevious(_ start: String?) { nextFollowedPrevious = start }
@@ -179,6 +181,7 @@ final class PlaybackSessionRecorder {
     func setSeeking(_ seeking: Bool) { accumulator?.setSeeking(seeking, at: now) }
     func reloaded() {
         accumulator?.reloaded(at: now)
+        nextFollowedPrevious = nil
         if accumulator != nil, let nextPlayMethod { report?.setup.playMethod = nextPlayMethod }
     }
     var isRecording: Bool { accumulator != nil }
