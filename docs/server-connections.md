@@ -1832,8 +1832,8 @@ The OpenSubtitles embedded-track probe does the same retry when its proxy stream
 Once a retried plan's first frame plays, Vivid stops asking that server for proxy origins until the app restarts, so later plays start on the API origin, as before, rather than waiting for the proxy to fail again; if the server then refuses a start because its routing allows only proxy egress, Vivid asks for proxy origins again straight away.
 Download registries and monitors consume every cursor page before reconciliation; file status reports retain the downloaded revision.
 Native v2 progress bootstrap stages a complete account/profile replacement before publishing it, preserving pending offline events and downloaded files.
-The pages read so far are saved every five seconds and when the read is cut short, so the next read carries on from there.
-If Vivid closes before that save, the next read repeats the request ID and Silo answers with the same snapshot.
+The pages read so far are saved as they arrive, at most about every five seconds, and when the read is cut short, the profile is left or Vivid goes to the background, so the next read carries on from there.
+If Vivid closes first, the pages since the last save are asked for again: Silo answers a repeated request ID or cursor from the same snapshot until it expires.
 It reads the profile's whole history, so it's skipped, and the saved copy dropped, while the profile has no downloads and no offline viewing waiting to be sent; the first download reads it again.
 The older progress flow remains available for v1 servers.
 

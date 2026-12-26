@@ -15,15 +15,30 @@ final class SiloHistoryPullTests: XCTestCase {
 
     /// Saves to the device's files that are counted and can fail.
     private final class Saves: Sendable {
-        private let state = Mutex((count: 0, isFull: false))
+        private struct State {
+            var count = 0
+            var isFull = false
+            var during: (text: String, run: @Sendable () -> Void)?
+        }
+
+        private let state = Mutex(State())
         var count: Int { state.withLock { $0.count } }
         func setFull(_ full: Bool) { state.withLock { $0.isFull = full } }
 
+        /// Runs once, while the next file without `text` is being written.
+        func duringNextWrite(without text: String, _ run: @escaping @Sendable () -> Void) {
+            state.withLock { $0.during = (text, run) }
+        }
+
         func write(_ data: Data, to url: URL) throws {
-            let isFull = state.withLock { state -> Bool in
+            let text = String(decoding: data, as: UTF8.self)
+            let (isFull, run) = state.withLock { state -> (Bool, (@Sendable () -> Void)?) in
                 state.count += 1
-                return state.isFull
+                guard let during = state.during, !text.contains(during.text) else { return (state.isFull, nil) }
+                state.during = nil
+                return (state.isFull, during.run)
             }
+            run?()
             if isFull { throw CocoaError(.fileWriteOutOfSpace) }
             try data.write(to: url, options: .atomic)
         }
@@ -43,6 +58,8 @@ final class SiloHistoryPullTests: XCTestCase {
     private var auth: CapturedOrdinaryRequestAuth!
     private var a: DownloadScope { DownloadScope(serverId: server, profileId: "a") }
     private var b: DownloadScope { DownloadScope(serverId: server, profileId: "b") }
+    /// The same profile ID on another server.
+    private var c: DownloadScope { DownloadScope(serverId: "other-" + server, profileId: "a") }
     /// Longer than any test, so only a pull that ends saves its pages.
     private let never = Duration.seconds(3_600)
 
@@ -53,10 +70,6 @@ final class SiloHistoryPullTests: XCTestCase {
         let suite = try XCTUnwrap(UserDefaults(suiteName: name))
         let tokens = TokenStore(keychain: SharedKeychain(service: name, accessGroup: nil),
                                 defaults: SharedDefaults(suite: suite, standard: suite))
-        await tokens.switchActiveServer(serverId: server)
-        await tokens.setServerUrl("http://silo-history-test.invalid")
-        await tokens.setProfileId("a")
-        await tokens.saveTokens(accessToken: "fake", refreshToken: "dummy")
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [SiloHistoryStub.self]
         let session = URLSession(configuration: configuration)
@@ -67,14 +80,24 @@ final class SiloHistoryPullTests: XCTestCase {
         }
         self.tokens = tokens
         http = HTTPClient(apiDiscovery: SiloAPIDiscovery(), session: session, tokenStore: tokens)
+        try await signIn(to: a)
+    }
+
+    private func signIn(to scope: DownloadScope) async throws {
+        await tokens.switchActiveServer(serverId: scope.serverId)
+        await tokens.setServerUrl("http://silo-history-test.invalid")
+        await tokens.setProfileId(scope.profileId)
+        await tokens.saveTokens(accessToken: "fake", refreshToken: "dummy")
         let captured = await tokens.captureOrdinaryRequestAuth()
         auth = try XCTUnwrap(captured)
-        viewer = a
+        viewer = scope
     }
 
     override func tearDown() async throws {
         SiloHistoryStub.reset()
-        try? FileManager.default.removeItem(at: Disk.scopeDirectory(a).deletingLastPathComponent())
+        for scope in [a, c] {
+            try? FileManager.default.removeItem(at: Disk.scopeDirectory(scope).deletingLastPathComponent())
+        }
         try await super.tearDown()
     }
 
@@ -340,27 +363,96 @@ final class SiloHistoryPullTests: XCTestCase {
         }
     }
 
-    /// The other profile opens mid-pull, or everyone signs out. The history
-    /// reaches neither the other profile nor half of its own file.
-    func testLeavingTheProfileEndsThePull() async throws {
-        for signsOut in [false, true] {
+    /// The profile is left while the pull waits for page four, and the pages
+    /// before it are only in memory. They go to its own file and nowhere else,
+    /// and the next pull asks for page four.
+    func testLeavingTheProfileKeepsItsPages() async throws {
+        for way in Leaving.allCases {
+            for interval in [never, .zero] {
+                SiloHistoryStub.reset(rows: 31)
+                try await signIn(to: a)
+                let others = try [b, c].map { try Data(contentsOf: writeOther($0)) }
+                let manager = try await open(a)
+                SiloHistoryStub.beforePage { page in
+                    if page == 4 { await self.leave(way, manager) }
+                    return .serve
+                }
+                do {
+                    try await pull(manager, saveInterval: interval)
+                    XCTFail("The profile was left: \(way)")
+                } catch {}
+                await finishSaves(of: manager)
+
+                XCTAssertEqual(try [b, c].map { try Data(contentsOf: Disk.storeFile($0)) }, others, "\(way)")
+                XCTAssertEqual(manager.file.localProgress.keys.sorted(), way.leaves, "\(way)")
+                let left = try onDisk(a)
+                XCTAssertEqual(Array(left.records.keys), ["film"], "\(way)")
+                XCTAssertEqual(left.localProgress.keys.sorted(), ["film", "gone-from-server"], "\(way)")
+                XCTAssertEqual(left.progressBootstrap?.items.count, 9, "\(way)")
+
+                // Back again, in a later launch.
+                try await signIn(to: a)
+                SiloHistoryStub.forgetPages()
+                SiloHistoryStub.beforePage { _ in .serve }
+                let back = await relaunched()
+                try await pull(back, saveInterval: never)
+                try await assertWhole(back)
+                XCTAssertEqual(SiloHistoryStub.pages, Array(4...11), "\(way)")
+                XCTAssertEqual(SiloHistoryStub.snapshots, 1, "\(way)")
+            }
+        }
+    }
+
+    /// The profile is left while the finished history is being written. It
+    /// isn't replaced by the old one again.
+    func testLeavingDuringTheLastSaveKeepsTheNewHistory() async throws {
+        for way in [Leaving.profile, .server, .signOut, .signInOnly] {
             SiloHistoryStub.reset(rows: 31)
-            viewer = a
-            await tokens.setProfileId("a")
-            var other = DownloadStoreFile.empty
-            other.records["other"] = record("other")
-            other.localProgress = ["other": place(300)]
-            try JSONEncoder().encode(other).write(to: Disk.storeFile(b))
+            try await signIn(to: a)
+            let others = try [b, c].map { try Data(contentsOf: writeOther($0)) }
             let manager = try await open(a)
             let leaving = Box<Task<Void, Never>?>(nil)
+            let hasLeft = Box(false)
+            // Leaving waits for this write, so it's only started during it.
+            let start: @MainActor @Sendable () -> Void = {
+                leaving.value = Task {
+                    await self.leave(way, manager)
+                    hasLeft.value = true
+                }
+            }
+            let isLeaving: @MainActor @Sendable () -> Bool = { hasLeft.value || manager.currentScope != self.a }
+            saves.duringNextWrite(without: "progressBootstrap") {
+                DispatchQueue.main.sync { MainActor.assumeIsolated { start() } }
+                for _ in 0..<2_000 where !DispatchQueue.main.sync(execute: { MainActor.assumeIsolated { isLeaving() } }) {
+                    usleep(1_000)
+                }
+            }
+            do {
+                try await pull(manager, saveInterval: never)
+                XCTFail("The profile was left: \(way)")
+            } catch {}
+            let task = try XCTUnwrap(leaving.value, "The history was written")
+            await task.value
+            await finishSaves(of: manager)
+            let left = try onDisk(a)
+            XCTAssertNil(left.progressBootstrap, "\(way)")
+            XCTAssertEqual(Set(left.localProgress.keys), Set(SiloHistoryStub.rows.map(\.id)), "\(way)")
+            XCTAssertEqual(try [b, c].map { try Data(contentsOf: Disk.storeFile($0)) }, others, "\(way)")
+        }
+    }
+
+    /// Nothing more can be saved from page four on, and the profile is left.
+    /// Its file stays as it was, and its next pull finishes the snapshot.
+    func testLeavingAFullDeviceKeepsTheOldHistory() async throws {
+        for way in [Leaving.profile, .signOut] {
+            SiloHistoryStub.reset(rows: 31)
+            try await signIn(to: a)
+            _ = try writeOther(b)
+            let manager = try await open(a)
             SiloHistoryStub.beforePage { page in
                 if page == 4 {
-                    if signsOut {
-                        leaving.value = Task { await manager.clearForSignOut(scope: self.a) }
-                    } else {
-                        self.viewer = self.b
-                        leaving.value = Task { _ = await manager.activateScopeIfNeeded() }
-                    }
+                    self.saves.setFull(true)
+                    await self.leave(way, manager)
                 }
                 return .serve
             }
@@ -368,24 +460,90 @@ final class SiloHistoryPullTests: XCTestCase {
                 try await pull(manager, saveInterval: never)
                 XCTFail("The profile was left")
             } catch {}
-            await leaving.value?.value
             await finishSaves(of: manager)
-
-            XCTAssertEqual(manager.file.localProgress.keys.sorted(), signsOut ? [] : ["other"])
-            XCTAssertNil(manager.file.progressBootstrap)
-            XCTAssertEqual(try onDisk(b).localProgress.keys.sorted(), ["other"])
-            XCTAssertNil(try onDisk(b).progressBootstrap)
+            saves.setFull(false)
             XCTAssertEqual(try onDisk(a).localProgress.keys.sorted(), ["film", "gone-from-server"])
             XCTAssertNotNil(try onDisk(a).progressBootstrap)
+            XCTAssertEqual(try onDisk(b).localProgress.keys.sorted(), ["other"])
 
-            // Back again: the same snapshot finishes.
-            viewer = a
+            try await signIn(to: a)
             SiloHistoryStub.beforePage { _ in .serve }
             let back = await relaunched()
             try await pull(back, saveInterval: never)
             try await assertWhole(back)
             XCTAssertEqual(SiloHistoryStub.snapshots, 1)
         }
+    }
+
+    /// Vivid goes to the background, where iOS may close it without a word.
+    func testGoingToTheBackgroundSavesThePages() async throws {
+        SiloHistoryStub.reset(rows: 31)
+        let manager = try await open(a)
+        let closed = Box<Data?>(nil)
+        SiloHistoryStub.beforePage { page in
+            if page == 4 {
+                manager.handOffQueuedTransfers()
+                await self.finishSaves(of: manager)
+                closed.value = try? Data(contentsOf: Disk.storeFile(self.a))
+            }
+            return .serve
+        }
+        try await pull(manager, saveInterval: never)
+        try await assertWhole(manager)
+
+        try XCTUnwrap(closed.value).write(to: Disk.storeFile(a))
+        SiloHistoryStub.forgetPages()
+        SiloHistoryStub.beforePage { _ in .serve }
+        let later = await relaunched()
+        try await pull(later, saveInterval: never)
+        try await assertWhole(later)
+        XCTAssertEqual(SiloHistoryStub.pages, Array(4...11))
+    }
+
+    private enum Leaving: CaseIterable {
+        /// `signInOnly` is the moment in a switch when the sign-in has moved
+        /// on and the downloads haven't yet.
+        case profile, server, signOut, signInOnly, thereAndBack
+
+        /// The titles the downloads have in memory afterwards.
+        var leaves: [String] {
+            switch self {
+            case .profile, .server: ["other"]
+            case .signOut: []
+            case .signInOnly, .thereAndBack: ["film", "gone-from-server"]
+            }
+        }
+    }
+
+    private func leave(_ way: Leaving, _ manager: DownloadManager) async {
+        switch way {
+        case .profile, .thereAndBack:
+            viewer = b
+            await tokens.setProfileId("b")
+            await manager.activateScopeIfNeeded()
+            guard way == .thereAndBack else { return }
+            viewer = a
+            await tokens.setProfileId("a")
+            await manager.activateScopeIfNeeded()
+        case .server:
+            viewer = c
+            await tokens.switchActiveServer(serverId: c.serverId)
+            await manager.activateScopeIfNeeded()
+        case .signOut:
+            await manager.clearForSignOut(scope: a)
+            await tokens.clearTokens()
+        case .signInOnly:
+            await tokens.setProfileId("b")
+        }
+    }
+
+    /// Another profile's file, with a download and a history of its own.
+    private func writeOther(_ scope: DownloadScope) throws -> URL {
+        var other = DownloadStoreFile.empty
+        other.records["other"] = record("other")
+        other.localProgress = ["other": place(300)]
+        try JSONEncoder().encode(other).write(to: Disk.storeFile(scope))
+        return Disk.storeFile(scope)
     }
 }
 
@@ -409,7 +567,7 @@ private final class SiloHistoryStub: URLProtocol {
         var rows: [Row] = []
         var snapshots: [String: String] = [:]
         var pages: [Int] = []
-        var hook: (@MainActor @Sendable (Int) -> Answer)?
+        var hook: (@MainActor @Sendable (Int) async -> Answer)?
     }
 
     private static let server = Mutex(Server())
@@ -422,7 +580,7 @@ private final class SiloHistoryStub: URLProtocol {
     static func forgetPages() { server.withLock { $0.pages = [] } }
 
     /// Runs on the main actor before a page is answered, while the pull waits.
-    static func beforePage(_ hook: @escaping @MainActor @Sendable (Int) -> Answer) {
+    static func beforePage(_ hook: @escaping @MainActor @Sendable (Int) async -> Answer) {
         server.withLock { $0.hook = hook }
     }
 
@@ -477,12 +635,21 @@ private final class SiloHistoryStub: URLProtocol {
             server.pages.append(number)
             return (server.rows, server.hook)
         }
-        // The pull is waiting for this answer, so the main actor is free.
-        let answer = hook.map { hook in DispatchQueue.main.sync { MainActor.assumeIsolated { hook(number) } } } ?? .serve
+        // This thread only loads, so it can wait while the main actor works.
+        let answer = Mutex(Answer.serve)
+        if let hook {
+            let done = DispatchSemaphore(value: 0)
+            Task { @MainActor in
+                let given = await hook(number)
+                answer.withLock { $0 = given }
+                done.signal()
+            }
+            done.wait()
+        }
         let start = (number - 1) * Self.pageSize
         let end = min(start + Self.pageSize, rows.count)
         var served = Array(rows[start..<end])
-        switch answer {
+        switch answer.withLock({ $0 }) {
         case .serve: break
         case .status(let status):
             reply(status, [:])
