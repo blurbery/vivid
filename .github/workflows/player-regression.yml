@@ -229,9 +229,11 @@ jobs:
           fi
           if ! ruby -ryaml -e '
               doc = YAML.safe_load(File.read(ARGV[0]), aliases: true)
-              exit(doc.keys == ["targets"] && doc["targets"].keys == ["VividTVTests"])
+              tests = %w[type platform sources dependencies configFiles settings]
+              exit(doc.keys == ["targets"] && doc["targets"].keys == ["VividTVTests"] &&
+                   (doc["targets"]["VividTVTests"].keys - tests).empty?)
           ' iosApp/project-tv-tests.yml; then
-            echo "::error file=iosApp/project-tv-tests.yml::This file may hold only the VividTVTests target. Put anything else in project.yml, whose changes start the device builds."
+            echo "::error file=iosApp/project-tv-tests.yml::This file may hold only the VividTVTests target and its usual keys. Put anything else in project.yml, whose changes start the device builds."
             exit 1
           fi
           device_builds=false

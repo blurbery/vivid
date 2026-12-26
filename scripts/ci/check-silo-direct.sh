@@ -178,6 +178,11 @@ for spec in iosApp/project-ios.yml iosApp/project.yml; do
         fail "$spec: $problem"
     fi
 done
+# XcodeGen drops what a spec included when a key ends in :REPLACE, which the
+# checks above do not follow.
+if replaced=$(grep -lE ':REPLACE["'"'"']?[[:space:]]*:' iosApp/project*.yml); then
+    fail "$replaced uses a :REPLACE key"
+fi
 if linked=$(grep -lE '(framework|sdk):[[:space:]]*VDC' iosApp/project*.yml); then
     fail "$linked links VDC.framework directly"
 fi
