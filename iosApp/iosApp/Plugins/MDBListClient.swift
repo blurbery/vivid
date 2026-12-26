@@ -382,8 +382,8 @@ struct MDBListWatchlistIndex {
     }
 
     /// Goes through the items sharing an ID with this one, each once and in
-    /// the order they were added, until `body` returns false. Keeping that
-    /// order means it never looks at more of them than a plain search would.
+    /// the order they were added, until `body` returns false, so a title with
+    /// many copies stops at the first.
     private func visitSharing(_ item: MDBListWatchlistItem, _ body: (MDBListWatchlistItem) -> Bool) {
         let first = item.tmdb.flatMap { tmdb[ID(type: item.type, value: $0)] } ?? []
         let second = item.imdb.flatMap { imdb[ID(type: item.type, value: $0)] } ?? []
