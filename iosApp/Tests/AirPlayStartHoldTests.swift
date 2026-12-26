@@ -17,42 +17,42 @@ final class AirPlayStartHoldTests: XCTestCase {
     private let recoveryLine = "playback did not engage; seeking to the stream start"
 
     func testTheRecoverySeekHoldsLucidsFallbackAndTheNextSeekLetsGo() async throws {
-        let (engine, core) = try await openEngine(airPlay: true)
-        try await expectHold("no", core, "nothing is held before the recovery seek")
+        let engine = try await openEngine()
+        try await expectHold(false, engine, "nothing is held before the recovery seek")
 
-        send(recoveryLine, to: engine)
-        try await expectHold("yes", core, "the start gets more time")
+        engine.debugReceiveAudioLine(recoveryLine)
+        try await expectHold(true, engine, "the start gets more time")
         XCTAssertNotNil(engine.airPlayStartHold)
 
-        core.setProperty("time-pos", value: "10")
-        try await expectHold("no", core, "a seek needs Lucid's own timing")
+        await engine.seek(to: 10)
+        try await expectHold(false, engine, "a seek needs Lucid's own timing")
         XCTAssertNil(engine.airPlayStartHold)
     }
 
     func testTheHoldEndsByItself() async throws {
-        let (engine, core) = try await openEngine(airPlay: true)
-        send(recoveryLine, to: engine)
-        try await expectHold("yes", core, "held")
+        let engine = try await openEngine()
+        engine.debugReceiveAudioLine(recoveryLine)
+        try await expectHold(true, engine, "held")
         let hold = try XCTUnwrap(engine.airPlayStartHold)
         await hold.value
-        try await expectHold("no", core, "Lucid may give up again")
+        try await expectHold(false, engine, "Lucid may give up again")
         XCTAssertNil(engine.airPlayStartHold)
     }
 
     func testNothingElseHolds() async throws {
-        let (engine, core) = try await openEngine(airPlay: true)
-        send("native compressed playback did not start; falling back to PCM", to: engine)
-        send("time control: playing reason=none pos=0.000", to: engine)
+        let engine = try await openEngine()
+        engine.debugReceiveAudioLine("native compressed playback did not start; falling back to PCM")
+        engine.debugReceiveAudioLine("time control: playing reason=none pos=0.000")
         XCTAssertNil(engine.airPlayStartHold)
-        core.airPlayPCM = false
-        send(recoveryLine, to: engine)
+        engine.debugSetAirPlay(false)
+        engine.debugReceiveAudioLine(recoveryLine)
         XCTAssertNil(engine.airPlayStartHold, "HDMI and the built-in speakers keep Lucid's timing")
-        try await expectHold("no", core, "never held")
+        try await expectHold(false, engine, "never held")
     }
 
     func testStoppingLetsGoOfTheHold() async throws {
-        let (engine, _) = try await openEngine(airPlay: true)
-        send(recoveryLine, to: engine)
+        let engine = try await openEngine()
+        engine.debugReceiveAudioLine(recoveryLine)
         XCTAssertNotNil(engine.airPlayStartHold)
         engine.stop()
         XCTAssertNil(engine.airPlayStartHold)
@@ -74,7 +74,7 @@ final class AirPlayStartHoldTests: XCTestCase {
 
     // MARK: Helpers
 
-    private func openEngine(airPlay: Bool) async throws -> (VividMPVPlayer, VividMPVCore) {
+    private func openEngine() async throws -> VividMPVPlayer {
         let engine = try VividMPVPlayer()
         let window = TeardownBox(PlaybackHoldFixture.window(for: engine))
         let file = try PlaybackHoldFixture.audioFile(seconds: 30)
@@ -87,28 +87,18 @@ final class AirPlayStartHoldTests: XCTestCase {
         }
         engine.volume = 0
         try await engine.load(url: file, options: LoadOptions(audioOnly: true))
-        let core = try XCTUnwrap(engine.core)
-        core.airPlayPCM = airPlay
+        engine.debugSetAirPlay(true)
         // Opening a file ends with its own seeking news; let that pass.
         for _ in 0..<250 where !engine.hasFirstFrameReadyForDisplay { try await Task.sleep(for: .milliseconds(20)) }
         try await Task.sleep(for: .milliseconds(200))
-        return (engine, core)
+        return engine
     }
 
-    private func send(_ line: String, to engine: VividMPVPlayer) {
-        engine.event("log-message", data: ["prefix": "ao/avfoundation", "level": "warn", "text": line + "\n"],
-                     token: engine.generation)
-    }
-
-    private func expectHold(_ expected: String, _ core: VividMPVCore, _ message: String) async throws {
-        var last: String?
+    private func expectHold(_ expected: Bool, _ engine: VividMPVPlayer, _ message: String) async throws {
         for _ in 0..<100 {
-            last = try await withCheckedThrowingContinuation { continuation in
-                core.getPropertyAsync("ao-avfoundation-compressed-hold") { continuation.resume(with: $0) }
-            }
-            if last == expected { return }
+            if try await engine.debugEngineHoldsStart() == expected { return }
             try await Task.sleep(for: .milliseconds(20))
         }
-        XCTFail("\(message): \(last ?? "nil")")
+        XCTFail(message)
     }
 }
