@@ -24,7 +24,7 @@ struct DownloadsView: View {
     private var settings: DownloadSettings { .shared }
 
     var body: some View {
-        // Grouped once here: a running transfer updates this page every second.
+        // Grouped once for each redraw, which every running transfer causes.
         let rows = shelfRows
         content(rows)
             .background(VividAppBackdrop())
