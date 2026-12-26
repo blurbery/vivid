@@ -130,6 +130,7 @@ def prepare(numbers, verify=None):
     git("branch", "--no-track", branch, head)
     print(f"Local branch {branch} at {head} on main {base}\n{message}")
     print("Review the diff, write a descriptive PR title and collect the release bullets before publishing.")
+    print("If this round already has an open combined PR, push this commit to that PR's branch; don't open another.")
 
 
 if __name__ == "__main__":
