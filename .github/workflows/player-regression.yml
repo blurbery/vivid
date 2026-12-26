@@ -359,15 +359,51 @@ jobs:
           # The optimised entry compiles the same Debug test build with the
           # Release optimiser, so bugs that only appear in TestFlight and App
           # Store builds fail here. Debug keeps the test-only hooks available.
+          # Settings given here beat every target's own, so Xcode is left to
+          # expand them for each target: the app, its extension and the
+          # packages have no variable of their own and get the Release values
+          # after default=, and only the VividTests bundle, which never ships,
+          # keeps Debug's. Nothing in the project specs has to agree with this.
           optimisation=()
           if [ "$BUILD" = optimised ]; then
-            optimisation=(SWIFT_OPTIMIZATION_LEVEL=-O SWIFT_COMPILATION_MODE=wholemodule)
+            optimisation=(
+              'SWIFT_OPTIMIZATION_LEVEL=$(VIVID_OPTIMIZATION_$(TARGET_NAME):default=-O)'
+              'SWIFT_COMPILATION_MODE=$(VIVID_COMPILATION_$(TARGET_NAME):default=wholemodule)'
+              VIVID_OPTIMIZATION_VividTests=-Onone
+              VIVID_COMPILATION_VividTests=singlefile
+            )
           fi
           # Simulator-only ad-hoc signing supplies the application identifier
           # required by Keychain. No certificate or release secret is used.
           xcodebuild build-for-testing -project iosApp/Vivid.xcodeproj -scheme Vivid \
             -destination "$VIVID_TEST_DESTINATION" -derivedDataPath /tmp/vivid-derived \
             CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- "${optimisation[@]}" | tee /tmp/player-build.log
+      - name: Check that the optimised build optimised the app
+        if: matrix.build == 'optimised'
+        run: |
+          # Reads the compiler commands from the build log, so a setting that
+          # stops working can't quietly make this another Debug run. Every
+          # module but the test bundle must be compiled with -O as a whole
+          # module, and the app must be among them.
+          awk '
+            / builtin-SwiftDriver -- / {
+              module = ""
+              for (i = 1; i < NF; i++) if ($i == "-module-name") module = $(i + 1)
+              optimised = / -O / && / -whole-module-optimization / && !/ -Onone /
+              print module ": " (optimised ? "-O, whole module" : "not optimised")
+              if (module == "Vivid") app = 1
+              if (module == "VividTests") {
+                if (optimised) print "::warning::VividTests was optimised too, which only makes this job slower"
+              } else if (!optimised) {
+                print "::error::" module " was not compiled with -O as a whole module"
+                failed = 1
+              }
+            }
+            END {
+              if (!app) print "::error::The build log has no compiler command for the Vivid app"
+              exit failed || !app
+            }
+          ' /tmp/player-build.log
       - name: Check that the app doesn't link the Silo direct-connection engine
         if: ${{ !inputs.baseline_ref }}
         run: |
