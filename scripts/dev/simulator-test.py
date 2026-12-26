@@ -193,7 +193,7 @@ def destinations(arguments, devices):
                     if (fields.get("name", "") + " ").startswith(device["name"] + " ")), key=len, default=None)
         if udid in devices:
             found.add(udid)
-        elif (platform := fields.get("platform", "iOS Simulator" if name else "")) in ("iOS Simulator", "tvOS Simulator"):
+        elif (platform := fields.get("platform", "iOS Simulator" if name else "")).startswith(("iOS Simulator", "tvOS Simulator")):
             simulator = True
             system = platform.split()[0].lower()
             found.update(key for key, device in devices.items()
@@ -571,7 +571,9 @@ def main():
     signals = Signals()
     signals.install()
     try:
-        return run(options, signals)
+        code = run(options, signals)
+        # One that came during the clean-up was held until it was done.
+        return 128 + signals.pending if signals.pending else code
     except Refused as error:
         say(str(error))
         return error.code

@@ -295,6 +295,7 @@ class SimulatorTests(unittest.TestCase):
 
     def test_notices_a_run_started_outside(self):
         for arguments in (f"test -destination platform=iOS Simulator,id={DUO} -scheme Vivid",
+                          "-scheme Vivid -destination name=iPhone Duo,platform=iOS Simulator test",
                           f"test -destination platform=iOS Simulator,id={DUO.lower()} -scheme Vivid",
                           "-scheme Vivid -destination platform=iOS Simulator,name=iPhone Duo test CODE_SIGN_IDENTITY=-"):
             with self.subTest(arguments):
@@ -372,6 +373,16 @@ class SimulatorTests(unittest.TestCase):
                               stdout=writer, stderr=subprocess.DEVNULL, env=self.env)
         os.close(writer)
         self.assertEqual(done.returncode, runner.NO_SIMULATOR)
+
+    def test_a_stop_signal_during_the_clean_up_is_reported(self):
+        signals = runner.Signals()
+        def finished(*_):
+            signals.holding = True
+            signals.receive(signal.SIGTERM, None)
+            return 0
+        with patch.object(runner, "parse"), patch.object(runner, "Signals", lambda: signals), \
+                patch.object(signals, "install"), patch.object(runner, "run", finished):
+            self.assertEqual(runner.main(), 128 + signal.SIGTERM)
 
     # What it refuses, and what it does to a simulator
 
