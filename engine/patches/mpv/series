@@ -24,3 +24,4 @@ e1e2e34a24e385930abe130b212365780a9a82032c7b8d6a25ac6a8fa192f217  0026-vo_avfoun
 e82fdb83c2ba41a8c7aa7a8473ce82281c6754804355772e5ea220918fc3f64c  0050-command-refresh-queued-pcm-on-audio-only-speed-changes.patch
 5b90bef3d249afd1380030e3c2720085fa14cd340a494af6d6a7a13950dd626e  0051-ao_avfoundation-restart-only-a-playing-output.patch
 5915ff6a234f86106b1b0b68b58d49ffceed97b967d8520fdd9a645d83f8666c  0052-ad_spdif-carry-on-after-a-packet-that-cannot-be-muxed.patch
+2d931ff0c62ce0a811dc1c046e89b7c5b6d8083c264dbd2f099604b87b393de1  0053-ao_avfoundation-start-the-pcm-clock-with-the-first-buffer.patch
