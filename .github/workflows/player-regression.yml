@@ -380,18 +380,22 @@ jobs:
             CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- "${optimisation[@]}" | tee /tmp/player-build.log
       - name: Check that the optimised build optimised the app
         if: matrix.build == 'optimised'
+        env:
+          # A baseline can be older than the packages, so it needs only the app.
+          MODULES: ${{ inputs.baseline_ref && 'Vivid' || 'Vivid VividDownloadsActivity LucidEngine SiloDirectShim' }}
         run: |
           # Reads the compiler commands from the build log, so a setting that
           # stops working can't quietly make this another Debug run. Every
           # module but the test bundle must be compiled with -O as a whole
-          # module, and the app must be among them.
-          awk '
+          # module, and the finished build must have compiled each of these.
+          awk -v modules="$MODULES" '
+            /^\*\* TEST BUILD SUCCEEDED \*\*/ { finished = 1 }
             / builtin-SwiftDriver -- / {
               module = ""
               for (i = 1; i < NF; i++) if ($i == "-module-name") module = $(i + 1)
               optimised = / -O / && / -whole-module-optimization / && !/ -Onone /
               print module ": " (optimised ? "-O, whole module" : "not optimised")
-              if (module == "Vivid") app = 1
+              compiled[module] = 1
               if (module == "VividTests") {
                 if (optimised) print "::warning::VividTests was optimised too, which only makes this job slower"
               } else if (!optimised) {
@@ -400,8 +404,13 @@ jobs:
               }
             }
             END {
-              if (!app) print "::error::The build log has no compiler command for the Vivid app"
-              exit failed || !app
+              if (!finished) { print "::error::The build log does not say the build finished"; failed = 1 }
+              count = split(modules, wanted, " ")
+              for (i = 1; i <= count; i++) if (!(wanted[i] in compiled)) {
+                print "::error::The build log has no compiler command for " wanted[i]
+                failed = 1
+              }
+              exit failed
             }
           ' /tmp/player-build.log
       - name: Check that the app doesn't link the Silo direct-connection engine
