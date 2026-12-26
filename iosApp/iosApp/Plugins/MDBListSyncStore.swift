@@ -499,7 +499,7 @@ final class MDBListSyncStore {
         // must never be mistaken for an intentional watchlist removal.
         let remoteIndex = MDBListWatchlistIndex(remote)
         let activeMappings = watchlistEntries.filter { _, entry in
-            entry.local || entry.remote || !remoteIndex.matching(entry.item).isEmpty
+            entry.local || entry.remote || remoteIndex.hasMatch(for: entry.item)
         }
         let lookupIDs = localIDs.union(activeMappings.keys).sorted()
         let lookupCount = lookupIDs.count + remote.count
@@ -513,7 +513,7 @@ final class MDBListSyncStore {
         var resolvedIndex = MDBListWatchlistIndex(resolved.values)
         for (index, item) in remote.enumerated() {
             syncProgress = MDBListSyncProgress(step: 2, label: String(localized: "Checking watchlist matches"), completed: lookupIDs.count + index, total: lookupCount)
-            guard resolvedIndex.matching(item).isEmpty else { continue }
+            guard !resolvedIndex.hasMatch(for: item) else { continue }
             guard !item.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
             let token = try WatchlistCheck.fingerprint(item).base64EncodedString()
             if !force, let expiry = state.unmatchedUntil?[token], expiry > now {
@@ -533,6 +533,7 @@ final class MDBListSyncStore {
                 if let found = try await detail(candidate.contentId), found.matches(item) { matches[candidate.contentId] = found }
             }
             if matches.isEmpty { unmatched[token] = now.addingTimeInterval(WatchlistCheck.recheckInterval) }
+            // A title already identified keeps the IDs it was given first.
             if matches.count == 1, let (id, found) = matches.first, resolved[id] == nil {
                 resolved[id] = found
                 resolvedIndex.insert(found)
@@ -554,7 +555,7 @@ final class MDBListSyncStore {
             let (id, item) = entry
             syncProgress = MDBListSyncProgress(step: 2, label: String(localized: "Syncing watchlist changes"), completed: index, total: resolved.count)
             // Ambiguous server copies and conflicting remote IDs remain untouched.
-            guard resolvedIndex.matching(item).count == 1 else { continue }
+            guard resolvedIndex.hasOnlyOneMatch(for: item) else { continue }
             let overlaps = remoteIndex.sharingID(with: item)
             guard overlaps.allSatisfy({ $0.matches(item) }) else { continue }
             let remotePresent = !overlaps.isEmpty
@@ -623,7 +624,7 @@ final class MDBListSyncStore {
         var unconfirmed = false
         for (id, item, desired) in plans {
             guard confirmedLocal.contains(id) == desired,
-                  confirmedIndex.matching(item).isEmpty != desired else { unconfirmed = true; continue }
+                  confirmedIndex.hasMatch(for: item) == desired else { unconfirmed = true; continue }
             watchlistEntries[id] = WatchlistEntry(item: item, local: desired, remote: desired)
         }
         // The searches finished whatever became of the writes, so their

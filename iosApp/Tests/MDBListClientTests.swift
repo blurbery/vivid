@@ -320,14 +320,17 @@ final class MDBListClientTests: XCTestCase {
         let imdbOnly = try item("movie", "bad", "tt1"), conflict = try item("movie", "1", "tt2")
         let show = try item("show", "1", "tt1")
         var index = MDBListWatchlistIndex([both, tmdbOnly, imdbOnly, conflict, show])
-        // A title sharing both IDs is listed once, and a copy counts again.
+        // A title sharing both IDs is listed once and is one match, not two.
         XCTAssertEqual(index.sharingID(with: both), [both, tmdbOnly, imdbOnly, conflict])
-        XCTAssertEqual(index.matching(both), [both, tmdbOnly, imdbOnly])
-        XCTAssertEqual(index.matching(show), [show])
-        index.insert(both)
-        XCTAssertEqual(index.matching(both), [both, tmdbOnly, imdbOnly, both])
-        XCTAssertTrue(index.sharingID(with: try item("movie", "2", "tt3")).isEmpty)
-        XCTAssertTrue(MDBListWatchlistIndex([]).matching(both).isEmpty)
+        XCTAssertTrue(index.hasOnlyOneMatch(for: show))
+        XCTAssertTrue(MDBListWatchlistIndex([both]).hasOnlyOneMatch(for: both))
+        XCTAssertFalse(index.hasOnlyOneMatch(for: both))
+        // A copy counts again, and a conflicting title isn't a match.
+        index.insert(show)
+        XCTAssertFalse(index.hasOnlyOneMatch(for: show))
+        XCTAssertFalse(MDBListWatchlistIndex([conflict]).hasMatch(for: both))
+        XCTAssertFalse(index.hasMatch(for: try item("movie", "2", "tt3")))
+        XCTAssertFalse(MDBListWatchlistIndex([]).hasMatch(for: both))
         // An older saved baseline may hold no IDs at all: it matches nothing, itself included.
         let bare = try JSONDecoder().decode(MDBListWatchlistItem.self, from: Data(#"{"type":"movie","title":"T"}"#.utf8))
         XCTAssertFalse(bare.matches(bare))
@@ -346,7 +349,9 @@ final class MDBListClientTests: XCTestCase {
         let all = MDBListWatchlistIndex(items)
         for item in items {
             XCTAssertEqual(all.sharingID(with: item), items.filter { !$0.keys.isDisjoint(with: item.keys) })
-            XCTAssertEqual(all.matching(item), items.filter { $0.matches(item) })
+            XCTAssertEqual(all.hasMatch(for: item), items.contains { $0.matches(item) })
+            XCTAssertEqual(all.hasOnlyOneMatch(for: item), items.filter { $0.matches(item) }.count == 1)
+            XCTAssertEqual(MDBListWatchlistIndex([item]).hasOnlyOneMatch(for: item), item.matches(item))
         }
     }
 

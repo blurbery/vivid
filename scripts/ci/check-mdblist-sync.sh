@@ -114,6 +114,9 @@ struct Listing: Codable { var items: [Row] = []; var hasMore: Bool? = false; var
     var isHoldingItem = false
     /// Movies with IDs of their own, by content ID.
     var movies: [String: (tmdb: String?, imdb: String?)] = [:]
+    /// Titles a search finds, by the name searched for, with a TMDb ID their
+    /// watchlist row doesn't have.
+    var renumbered: [String: (id: String, tmdb: String)] = [:]
     /// Titles an Emby or Jellyfin listing leaves the IDs out of.
     var listedWithoutIDs = Set<String>()
     struct Response { let data: Data }
@@ -147,6 +150,10 @@ struct Listing: Codable { var items: [Row] = []; var hasMore: Bool? = false; var
         }
         if path == "/api/v1/watchlist" { return try page(watchlist.sorted()) }
         if path == "/api/v1/catalog", let results = crowds[query["q"] ?? ""] { return try page((1...results).map { "c-\($0)" }) }
+        if path == "/api/v1/catalog", let found = renumbered[query["q"] ?? ""] {
+            var row = row(found.id); row.tmdbId = found.tmdb
+            return Response(data: try JSONEncoder().encode(Listing(items: [row])))
+        }
         if path == "/api/v1/catalog" {
             let id = (query["q"] ?? "").replacingOccurrences(of: "Title ", with: "w-")
             return Response(data: try JSONEncoder().encode(Listing(items: [row(id)])))
@@ -380,6 +387,24 @@ enum CacheKey { static let watchlist = "watchlist" }
         let mixed = try JSONDecoder().decode([String: MDBListSyncStore.WatchlistEntry].self, from: UserDefaults.standard.data(forKey: watchlistKey)!)
         precondition(Set(mixed.keys) == ["partial", "new", "w-5"], "Only settled titles are remembered: \(mixed.keys.sorted())")
         HTTPClient.shared.movies = [:]
+        // A search can answer with other IDs for a title already on the
+        // watchlist. The title keeps the ones its row gave, so the one on
+        // MDBList still has no match and its second copy is searched for too.
+        MediaServerProvider.current = .emby
+        UserDefaults.standard.set(try JSONEncoder().encode(MDBListSyncStore.Checkpoint(userID: 1)), forKey: checkpointKey)
+        UserDefaults.standard.removeObject(forKey: watchlistKey)
+        HTTPClient.shared.watchlist = ["w-1"]
+        HTTPClient.shared.renumbered = ["Film": ("w-1", "7005")]
+        MDBListClient.remote = [film("7005", nil), film("7005", nil)]
+        HTTPClient.shared.paths = []
+        await pass()
+        precondition(HTTPClient.shared.paths.filter { $0 == "/api/v1/catalog" }.count == 2, "Both copies are searched for")
+        precondition(HTTPClient.shared.watchlist == ["w-1"] && MDBListClient.remote == [film("7005", nil), film("7005", nil)] + titles([1]),
+                     "The title goes to MDBList with its first ID")
+        let first = try JSONDecoder().decode([String: MDBListSyncStore.WatchlistEntry].self, from: UserDefaults.standard.data(forKey: watchlistKey)!)
+        precondition(first.mapValues(\.item) == ["w-1": titles([1])[0]], "and is remembered with it")
+        HTTPClient.shared.renumbered = [:]
+        MediaServerProvider.current = .silo
         // A download finished offline goes with the time it finished, not the
         // time the server heard of it.
         let offline = MDBListSyncStore()
