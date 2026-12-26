@@ -65,7 +65,7 @@ struct EpisodeShuffleQueue {
     static func canQueueDetail(type: String, airDate: String?, hasFiles: Bool?, now: Date = Date()) -> Bool {
         if type == "movie" { return true }
         guard type == "episode", hasFiles != false else { return false }
-        guard let date = airDate.flatMap({ airDateParser.date(from: String($0.prefix(10))) }) else { return true }
+        guard let date = airDate.flatMap(day(of:)) else { return true }
         return date <= now
     }
 
@@ -74,7 +74,7 @@ struct EpisodeShuffleQueue {
     /// information plays once it has aired. Emby and Jellyfin list missing
     /// episodes with no files, and those are left out.
     static func isPlayable(_ episode: EpisodeListItem, now: Date) -> Bool {
-        let airDate = episode.airDate.flatMap { airDateParser.date(from: String($0.prefix(10))) }
+        let airDate = episode.airDate.flatMap(day(of:))
         if let airDate, airDate > now { return false }
         if let files = episode.files { return !files.isEmpty }
         return airDate != nil
@@ -85,9 +85,30 @@ struct EpisodeShuffleQueue {
     /// file list isn't known to be missing.
     static func isMissing(_ episode: EpisodeListItem, now: Date) -> Bool {
         guard episode.files?.isEmpty == true,
-              let airDate = episode.airDate.flatMap({ airDateParser.date(from: String($0.prefix(10))) }) else { return false }
+              let airDate = episode.airDate.flatMap(day(of:)) else { return false }
         return airDate <= now
     }
+
+    /// Midnight UTC of the day an air date starts with, or nil when it can't
+    /// be read. The Apple TV series page asks for every episode's twice on
+    /// each focus move and the parser is slow, so results are kept by the
+    /// day's text, unreadable ones included.
+    static func day(of airDate: String) -> Date? {
+        let text = String(airDate.prefix(10))
+        let key = text as NSString
+        if let kept = airDays.object(forKey: key) { return kept.value }
+        let day = airDateParser.date(from: text)
+        airDays.setObject(AirDay(day), forKey: key)
+        return day
+    }
+
+    private final class AirDay {
+        let value: Date?
+        init(_ value: Date?) { self.value = value }
+    }
+
+    // NSCache is thread-safe but isn't marked Sendable.
+    nonisolated(unsafe) private static let airDays = NSCache<NSString, AirDay>()
 
     /// Unchecked because ISO8601DateFormatter isn't marked Sendable. It's
     /// set up once here and afterwards only parses, as it always has.

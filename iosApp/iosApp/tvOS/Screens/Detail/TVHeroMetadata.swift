@@ -274,21 +274,13 @@ enum TVHeroMetadata {
 
     // MARK: Episode counts
 
-    /// Unchecked because ISO8601DateFormatter isn't marked Sendable. It's
-    /// set up once here and afterwards only parses, as it always has.
-    nonisolated(unsafe) private static let airDateParser: ISO8601DateFormatter = {
-        let parser = ISO8601DateFormatter()
-        parser.formatOptions = [.withFullDate]
-        return parser
-    }()
-
     /// Episodes that have aired by now. Without a readable air date an
     /// episode counts only when it has a file.
     static func releasedEpisodeCount(_ episodes: [EpisodeListItem], now: Date = Date()) -> Int {
         var released = Set<String>()
         for episode in episodes {
             let aired: Bool
-            if let raw = episode.airDate, let date = airDateParser.date(from: String(raw.prefix(10))) {
+            if let raw = episode.airDate, let date = EpisodeShuffleQueue.day(of: raw) {
                 aired = date <= now
             } else {
                 aired = !(episode.files ?? []).isEmpty

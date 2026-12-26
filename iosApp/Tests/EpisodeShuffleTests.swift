@@ -68,6 +68,68 @@ final class EpisodeShuffleTests: XCTestCase {
         XCTAssertEqual(EpisodeShuffleQueue.defaultEpisode([missing, future, unknown], now: now)?.contentId, "unknown")
     }
 
+    /// The day a server writes counts from midnight UTC, whatever time follows
+    /// it.
+    func testAirDatesCountFromMidnightUTC() {
+        let days: [(text: String, midnight: TimeInterval)] = [
+            ("2024-05-01", 1_714_521_600),
+            ("2024-05-01T23:30:00Z", 1_714_521_600),
+            ("2024-05-01T00:00:00.0000000Z", 1_714_521_600),
+            ("2024-05-01T23:30:00+10:00", 1_714_521_600),
+            ("2024-02-29", 1_709_164_800),
+            ("2000-02-29", 951_782_400),
+            ("1969-12-31", -86_400),
+        ]
+        // Twice, as a second look at the same text must answer the same.
+        for (text, midnight) in days + days {
+            let before = Date(timeIntervalSince1970: midnight - 1)
+            let after = Date(timeIntervalSince1970: midnight)
+            let listed = episode("e", season: 1, number: 1, airDate: text, files: nil)
+            let withFile = episode("e", season: 1, number: 1, airDate: text, files: [file])
+            let missing = episode("e", season: 1, number: 1, airDate: text, files: [])
+            let special = episode("special", season: 0, number: 1, airDate: text, files: [])
+            for (now, hasAired) in [(before, false), (after, true)] {
+                XCTAssertEqual(EpisodeShuffleQueue.playable([listed], now: now).count, hasAired ? 1 : 0, text)
+                XCTAssertEqual(EpisodeShuffleQueue.playable([withFile], now: now).count, hasAired ? 1 : 0, text)
+                XCTAssertEqual(EpisodeShuffleQueue.canPlay(listed, now: now), hasAired, text)
+                XCTAssertTrue(EpisodeShuffleQueue.canPlay(withFile, now: now), text)
+                XCTAssertEqual(EpisodeShuffleQueue.canQueue(withFile, now: now), hasAired, text)
+                XCTAssertEqual(EpisodeShuffleQueue.isMissing(missing, now: now), hasAired, text)
+                XCTAssertEqual(EpisodeShuffleQueue.canQueueDetail(type: "episode", airDate: text, hasFiles: true, now: now), hasAired, text)
+                #if os(tvOS)
+                XCTAssertEqual(TVHeroMetadata.releasedEpisodeCount([listed, special], now: now), hasAired ? 2 : 0, text)
+                #endif
+            }
+        }
+
+        // Days that don't exist and text that isn't a day read as the system's
+        // own parser reads them, a leap day in the wrong year included.
+        let parser = ISO8601DateFormatter()
+        parser.formatOptions = [.withFullDate]
+        let odd = ["", " ", "TBA", "2024", "20240501", "2024-1-5", "2024-13-01", "2024-04-31", "2023-02-29",
+                   "1900-02-29", "0000-00-00", " 2024-05-01", "2024-05-01 later", "2024/05/01", "٢٠٢٤-٠٥-٠١"]
+        for text in odd + odd {
+            let day = parser.date(from: String(text.prefix(10)))
+            let listed = episode("listed", season: 1, number: 1, airDate: text, files: nil)
+            let withFile = episode("file", season: 1, number: 2, airDate: text, files: [file])
+            let missing = episode("missing", season: 1, number: 3, airDate: text, files: [])
+            for now in [day?.addingTimeInterval(-1), day, self.now].compactMap({ $0 }) {
+                let hasAired = day.map { $0 <= now }
+                let playable = EpisodeShuffleQueue.playable([listed, withFile, missing], now: now).map(\.contentId)
+                XCTAssertEqual(playable, hasAired == nil ? ["file"] : hasAired == true ? ["listed", "file"] : [], text)
+                XCTAssertEqual(EpisodeShuffleQueue.canQueue(listed, now: now), hasAired ?? text.isEmpty, text)
+                XCTAssertFalse(EpisodeShuffleQueue.canPlay(missing, now: now), text)
+                XCTAssertEqual(EpisodeShuffleQueue.isMissing(missing, now: now), hasAired ?? false, text)
+                XCTAssertEqual(EpisodeShuffleQueue.canQueueDetail(type: "episode", airDate: text, hasFiles: true, now: now),
+                               hasAired ?? true, text)
+                #if os(tvOS)
+                let released = TVHeroMetadata.releasedEpisodeCount([listed, withFile, missing], now: now)
+                XCTAssertEqual(released, hasAired == nil ? 1 : hasAired == true ? 3 : 0, text)
+                #endif
+            }
+        }
+    }
+
     #if os(iOS)
     @MainActor
     func testPlayCanWaitForEpisodesButDisablesWhenNoneAreAvailable() {
