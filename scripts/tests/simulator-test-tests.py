@@ -22,7 +22,9 @@ SPEC.loader.exec_module(runner)
 PHONE, DUO, PAD, TV = "PHONE-ID", "DUO-ID", "PAD-ID", "TV-ID"
 DEVICES = {
     "com.apple.CoreSimulator.SimRuntime.iOS-27-2":
-        [("iPhone 18 Pro", PHONE), ("iPhone Duo", DUO), ("iPad Pro 13-inch (M5)", PAD), ("Something else", "OTHER-ID")],
+        [("iPhone 18 Pro", PHONE), ("iPad Pro 13-inch (M5)", PAD), ("Something else", "OTHER-ID")],
+    # iPhone Duo has a runtime of its own.
+    "com.apple.CoreSimulator.SimRuntime.iOS-27-2-iPhone19-4": [("iPhone Duo", DUO)],
     "com.apple.CoreSimulator.SimRuntime.tvOS-27-2": [("Apple TV 4K (4th generation)", TV)],
 }
 CHOSEN = "VividTests/SleepTimerTests"
