@@ -68,13 +68,22 @@ final class PlayOnReceiverTests: XCTestCase {
             XCTAssertEqual(service.responses.count, answers, other)
         }
         // Replies that never wait can be the other one reporting.
-        let busy = Service([.list([offer]), .list([offer])], waits: false)
+        let busy = Service(Array(repeating: .list([offer]), count: 8), waits: false, changes: true)
         await run(busy, screen())
         XCTAssertEqual(busy.responses, [])
         // A start the other one accepted isn't this one's.
         let start = Service([.list([command("2", "start", operation: "launch")])])
         await run(start, screen(start: { _, _ in XCTFail("It wasn't accepted here"); return nil }))
         XCTAssertEqual(start.responses, [])
+    }
+
+    /// Picked just after Vivid opened here: no reply waits while the offer is
+    /// open, and it's still answered in time.
+    func testAnOfferRightAfterOpeningIsAnswered() async {
+        let offer = command("1", "offer", operation: "launch")
+        let service = Service(Array(repeating: .list([offer]), count: 12), waits: false)
+        await run(service, screen())
+        XCTAssertEqual(Set(service.responses.map(\.result)), [.ready])
     }
 
     /// A refusal can pass, such as while the server restarts.
@@ -154,7 +163,7 @@ final class PlayOnReceiverTests: XCTestCase {
     // MARK: Fixture
 
     private let pace = PlayOnReceiver.Pace(
-        gap: .milliseconds(20), waited: .milliseconds(40), retry: .milliseconds(20), refused: .milliseconds(20),
+        gap: .milliseconds(20), waited: .milliseconds(40), quiet: .milliseconds(60), retry: .milliseconds(20), refused: .milliseconds(20),
         standDown: .milliseconds(20))
 
     private func run(_ service: Service, _ screen: PlayOnReceiver.Screen) async {
@@ -186,15 +195,19 @@ final class PlayOnReceiverTests: XCTestCase {
         private let listedAs: String
         private var failures: [Error?]
         private let waits: Bool
+        /// Another Apple TV with this sign-in reports between replies.
+        private let changes: Bool
+        private var serverRevision: Int64 = 1
         private(set) var responses: [SiloRemote.Response] = []
         private(set) var reported: [SiloRemote.Playing?] = []
         var syncs: Int { reported.count }
 
-        init(_ answers: [Answer], isAvailable: Bool = true, listedAs: String = "Den", failures: [Error?] = [], waits: Bool = true) {
+        init(_ answers: [Answer], isAvailable: Bool = true, listedAs: String = "Den", failures: [Error?] = [], waits: Bool = true, changes: Bool = false) {
             self.answers = answers
             self.listedAs = listedAs
             self.failures = failures
             self.waits = waits
+            self.changes = changes
             available = isAvailable
         }
 
@@ -203,16 +216,17 @@ final class PlayOnReceiverTests: XCTestCase {
         func isAvailable() async throws -> Bool { available }
 
         func sync(playing: SiloRemote.Playing?, revision: Int64?) async throws -> SiloRemote.Snapshot? {
-            let answer: Answer? = lock.withLock {
+            let answer = lock.withLock { () -> Answer? in
                 guard !answers.isEmpty else { return nil }
                 reported.append(playing)
+                if changes { serverRevision += 1 }
                 return answers.removeFirst()
             }
             // As Silo does until something changes.
             if waits { try await Task.sleep(for: .milliseconds(60)) }
             switch answer {
             case .list(let commands):
-                return .init(selfId: "tv", revision: 1, serverMs: 0, devices: [.init(id: "tv", name: listedAs, platform: "tvos")], commands: commands, operations: [])
+                return .init(selfId: "tv", revision: lock.withLock { serverRevision }, serverMs: 0, devices: [.init(id: "tv", name: listedAs, platform: "tvos")], commands: commands, operations: [])
             case .status(let status):
                 throw HTTPError.http(statusCode: status, body: nil)
             case nil:

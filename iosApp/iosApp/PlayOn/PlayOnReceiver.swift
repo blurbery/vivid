@@ -33,8 +33,9 @@ final class PlayOnReceiver {
     private var open: Set<String> = []
     /// The starts this Apple TV said it was ready for.
     private var accepted: Set<String> = []
-    /// True once a reply that waited shows this Apple TV under its own name,
-    /// so no other one uses its sign-in.
+    /// True once no other Apple TV is seen to use this one's sign-in: a reply
+    /// that waited shows it under its own name, or nothing in Silo's list has
+    /// changed for longer than another would take to report.
     private var isAlone = false
 
     init(service: any SiloRemoteService) {
@@ -50,6 +51,7 @@ final class PlayOnReceiver {
         var pause = pace.retry
         var isAvailable = false
         var revision: Int64?
+        var unchangedSince = ContinuousClock.now
         var refusedSession: String?
         await withTaskGroup(of: Void.self) { work in
             while !Task.isCancelled {
@@ -71,6 +73,7 @@ final class PlayOnReceiver {
                         continue
                     }
                     pause = pace.retry
+                    if revision != snapshot.revision { unchangedSince = .now }
                     revision = snapshot.revision
                     let waited = asked.duration(to: .now) >= pace.waited
                     // iCloud can give two Apple TVs one sign-in, which Silo
@@ -84,7 +87,9 @@ final class PlayOnReceiver {
                             try await Task.sleep(for: pace.standDown)
                             continue
                         }
-                    } else if waited {
+                    } else if waited || unchangedSince.duration(to: .now) >= pace.quiet {
+                        // With a command open no reply waits, so an offer that
+                        // comes just after Vivid opened settles it this way.
                         isAlone = true
                     }
                     open = Set(snapshot.commands.map(\.id))
@@ -120,13 +125,16 @@ final class PlayOnReceiver {
         var gap: Duration
         /// How long a reply takes when it did.
         var waited: Duration
+        /// Longer than the longest gap between another Apple TV's reports
+        /// while a command is open, and shorter than an offer lasts.
+        var quiet: Duration
         /// After a failure, doubling up to `refused`.
         var retry: Duration
         var refused: Duration
         /// How long the other Apple TV with this sign-in has it to itself.
         var standDown: Duration
 
-        static let live = Pace(gap: .seconds(2), waited: .seconds(1), retry: .seconds(5),
+        static let live = Pace(gap: .seconds(2), waited: .seconds(1), quiet: .seconds(4), retry: .seconds(5),
                                refused: .seconds(300), standDown: .seconds(120))
     }
 

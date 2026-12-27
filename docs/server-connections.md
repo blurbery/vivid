@@ -379,7 +379,7 @@ The iPhone or iPad asks only when a shared link opens a title, and while the pan
 Silo tells devices apart by their sign-in, and the iCloud vault gives a person's devices the same one, so the iPhone or iPad opens a sign-in of its own for the panel (`SiloRemoteController`), approved by the profile in use, and signs it out as the panel closes.
 Its access token stays in that device's Keychain, outside the iCloud vault, until Silo has ended it, so one left by a crash or a lost connection is signed out on a later launch.
 A Silo profile with a PIN isn't offered the panel: Silo ties the PIN's proof to the sign-in it was typed in.
-Silo sends a command to every Apple TV that shares one sign-in, so an Apple TV answers only once it has seen that no other uses its own, and plays only a start it accepted itself.
+Silo sends a command to every Apple TV that shares one sign-in, so an Apple TV answers only once it has seen that no other uses its own, which can take a few seconds just after Vivid opens there, and plays only a start it accepted itself.
 Of two that do, the one whose name comes first is listed; the other checks again every two minutes, and signing in on it separately lists both.
 Silo passes on the title, the exact file and the position, and the Apple TV starts it with the playback attempt Silo set aside (`SiloReservedStart`), so that start plays that file or none, from the episode, cut and place the page's own Play would.
 An Apple TV that's playing something refuses, so a video is never interrupted.
