@@ -1007,6 +1007,10 @@ class PlayerViewModel {
     /// and Jellyfin can't reset a saved resume point to a Play from
     /// Beginning start of zero.
     @ObservationIgnored var hasStartedPlayback = false
+    /// This player has shown a picture, whatever title it was. Unlike
+    /// `hasStartedPlayback` it never goes back, so a failure between two
+    /// titles isn't taken for one on opening.
+    var hasShownPicture = false
     /// The paused position the server, or a download's queue, has already
     /// taken. Cleared by a play, a seek or a new item. See
     /// `isLeftPaused(at:)`.

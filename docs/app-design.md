@@ -637,6 +637,7 @@ The left brightness and right system-volume capsules appear with the controls; v
 With VoiceOver on, the controls don't hide by themselves, the picture is an element that shows them, and the escape gesture closes the player; see the [playback guide](playback/README.md#iphone-and-ipad-controls).
 A hardware keyboard has shortcuts for play or pause, skipping, volume, mute, subtitles, the picture mode and closing, with no visible change to the player; see the [playback guide](playback/README.md#iphone-and-ipad-controls).
 Player unlock uses physical orientation when available, except on the iPhone Duo, where iOS turns the screen unless its Portrait Orientation Lock is on; see [iPhone Duo](#iphone-duo).
+When the iPhone player opens locked to landscape, a video that fails before the screen has turned leaves it upright, so its message doesn't flip on its side; if Retry works, the screen turns at the first picture.
 On iPhone, closing landscape playback restores portrait browsing without rotating the outgoing player. iPad retains its portrait and landscape browsing policy, including Search and Settings.
 On the iPhone Duo, closing the player only re-checks the supported orientations, so the inner screen keeps the video's orientation, the player has no Rotate button, and half folded it uses its own control deck without Lock; see [iPhone Duo](#iphone-duo).
 

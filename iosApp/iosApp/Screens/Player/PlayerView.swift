@@ -128,6 +128,12 @@ struct PlayerView: View {
         .onGeometryChange(for: CGSize.self) { $0.size } action: { _ in
             orientation.refreshInterfaceOrientation()
         }
+        .onChange(of: hasFailure) { _, failed in
+            if failed, !player.hasShownPicture { orientation.playbackFailedBeforePicture() }
+        }
+        .onChange(of: player.hasShownPicture) { _, shown in
+            if shown { orientation.firstPictureArrived() }
+        }
         .onDuoTabletopChange { tabletop in
             duoTabletop = tabletop
             orientation.setDuoTabletop(tabletop != nil)
