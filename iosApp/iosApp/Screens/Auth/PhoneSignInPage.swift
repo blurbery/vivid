@@ -56,7 +56,7 @@ struct LoginView: View {
             let provider = adding?.provider ?? .active
             // Asked at the address in use; the heading shows the main one.
             let requestURL = adding?.url ?? ServerRegistry.shared.activeServerRoute
-            let found = await SignInForm.offer(for: provider, serverURL: requestURL)
+            let found = await SignInForm.offer(for: provider, serverURL: requestURL, includesNetworkSignIn: true)
             // Someone already signing in with a password keeps the form.
             if found.passwordSignIn, focusedField != nil || form.isInUse { prefersPassword = true }
             offer = found

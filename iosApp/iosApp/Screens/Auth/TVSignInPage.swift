@@ -61,7 +61,8 @@ struct TVLoginView: View {
             form.leaveNetworkSignIn()
         }
         .task {
-            let found = await SignInForm.offer(for: .active, serverURL: ServerRegistry.shared.activeServerRoute)
+            let found = await SignInForm.offer(for: .active, serverURL: ServerRegistry.shared.activeServerRoute,
+                                                   includesNetworkSignIn: true)
             // Someone already signing in with a password keeps the form.
             if found.passwordSignIn, form.isInUse { prefersPassword = true }
             offer = found

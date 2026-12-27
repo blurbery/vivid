@@ -74,13 +74,40 @@ final class SiloNetworkSignInTests: XCTestCase {
         XCTAssertTrue(SignInForm.Offer(codeService: .siloDeviceSignIn, passwordLogin: true, networkSignIn: network).passwordSignIn)
         XCTAssertFalse(SignInForm.Offer(codeService: .siloDeviceSignIn, passwordLogin: false, networkSignIn: network).passwordSignIn)
         XCTAssertTrue(SignInForm.Offer(codeService: nil, passwordLogin: false, networkSignIn: network).passwordSignIn)
+        XCTAssertEqual(SignInForm.Offer(codeService: nil, networkSignIn: network).networkSignIn, network)
+    }
+
+    /// The profile editors only ask about the password form. A server without
+    /// Device Sign-In answers them at once, however slow its provider list.
+    @MainActor
+    func testOnlyTheSignInPagesWaitForTheProviderListWithoutDeviceSignIn() async throws {
+        let list = try providers(network(), passwordLogin: false)
+        let slow: @Sendable (String) async -> SiloAuthProviderDiscovery? = { _ in
+            try? await Task.sleep(for: .seconds(4))
+            return Task.isCancelled ? nil : list
+        }
+        let clock = ContinuousClock(), started = clock.now
+        let editor = await SignInForm.offer(for: .silo, serverURL: "https://silo.example.test",
+                                            hasCode: { _, _ in false }, providers: slow)
+        XCTAssertLessThan(clock.now - started, .seconds(2))
+        XCTAssertEqual(editor, SignInForm.Offer())
+
+        let page = await SignInForm.offer(for: .silo, serverURL: "https://silo.example.test", includesNetworkSignIn: true,
+                                          hasCode: { _, _ in false }, providers: { _ in list })
+        XCTAssertEqual(page.networkSignIn?.provider, "Tailscale")
+        XCTAssertNil(page.codeService)
+        XCTAssertTrue(page.passwordSignIn)
+        let withCode = await SignInForm.offer(for: .silo, serverURL: "https://silo.example.test",
+                                              hasCode: { _, _ in true }, providers: { _ in list })
+        XCTAssertFalse(withCode.passwordSignIn)
+        XCTAssertNil(withCode.networkSignIn)
     }
 
     // MARK: The reply
 
-    private func login() throws -> LoginResponse {
+    private func login(access: String = "acc", refresh: String = "ref") throws -> LoginResponse {
         try decode(LoginResponse.self, #"""
-            {"access_token":"acc","refresh_token":"ref","expires_in":3600,"account_created_at":"2025-03-14T09:26:53.589793Z",
+            {"access_token":"\#(access)","refresh_token":"\#(refresh)","expires_in":3600,"account_created_at":"2025-03-14T09:26:53.589793Z",
              "user":{"id":"1","username":"sam","email":"sam@example.test","role":"user","permissions":["marker_edit"],
                      "download_allowed":true,"password_change_required":false}}
             """#, path: try signIn().path)
@@ -165,6 +192,21 @@ final class SiloNetworkSignInTests: XCTestCase {
         XCTAssertNotNil(run.form.message)
         XCTAssertEqual(run.saved, [])
         XCTAssertEqual(run.signedOut, [])
+    }
+
+    /// Saving would replace a working login with one that can't be renewed.
+    @MainActor
+    func testAnIncompleteSessionIsNeverSaved() async throws {
+        for (access, refresh, signedOut) in [("acc", "", ["acc"]), ("", "ref", [])] {
+            let run = Run()
+            run.start(try signIn())
+            await run.answer(.success(try login(access: access, refresh: refresh)))
+            await run.settle { !run.form.isBusy && run.signedOut == signedOut }
+            XCTAssertEqual(run.saved, [])
+            XCTAssertEqual(run.signedOut, signedOut)
+            XCTAssertNotNil(run.form.message)
+            XCTAssertFalse(run.form.isBusy)
+        }
     }
 
     @MainActor

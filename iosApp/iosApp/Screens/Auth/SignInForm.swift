@@ -187,6 +187,15 @@ final class SignInForm {
                 await signOut(login)
                 return
             }
+            // Saving replaces the server's stored login, so a session that
+            // couldn't be renewed later is refused first, as Device Sign-In does.
+            guard !login.accessToken.isEmpty, !login.refreshToken.isEmpty else {
+                networkAttempt = nil
+                message = SiloDeviceSignInError.invalidReply.localizedDescription
+                isBusy = false
+                if !login.accessToken.isEmpty { await signOut(login) }
+                return
+            }
             // The page disappears while Home is prepared, which no longer
             // stops anything from here.
             networkAttempt = nil
@@ -321,13 +330,21 @@ final class SignInForm {
     }
 
     /// The offer for `provider` at `serverURL`. Both checks run together, and
-    /// a failed check leaves the password form in place.
-    static func offer(for provider: MediaServerProvider, serverURL: String) async -> Offer {
+    /// a failed check leaves the password form in place. The sign-in pages
+    /// pass `includesNetworkSignIn`; without it, a server with no code
+    /// sign-in is answered at once, not after a slow provider list.
+    /// `hasCode` and `providers` ask the server unless a test replaces them.
+    static func offer(
+        for provider: MediaServerProvider, serverURL: String, includesNetworkSignIn: Bool = false,
+        hasCode: @Sendable (CodeSignIn.Service, String) async -> Bool = { await CodeSignIn.isAvailable($0, serverURL: $1) },
+        providers: @escaping @Sendable (String) async -> SiloAuthProviderDiscovery? = { await SiloDeviceSignIn.providers(serverURL: $0) }
+    ) async -> Offer {
         guard let service = CodeSignIn.Service(provider) else { return Offer() }
-        async let providers = service == .siloDeviceSignIn ? SiloDeviceSignIn.providers(serverURL: serverURL) : nil
-        let hasCode = await CodeSignIn.isAvailable(service, serverURL: serverURL)
-        let discovery = await providers
+        async let listed = service == .siloDeviceSignIn ? providers(serverURL) : nil
+        let hasCode = await hasCode(service, serverURL)
+        guard hasCode || includesNetworkSignIn else { return Offer() }
+        let discovery = await listed
         return Offer(codeService: hasCode ? service : nil, passwordLogin: discovery?.passwordLogin,
-                     networkSignIn: discovery?.networkSignIn)
+                     networkSignIn: includesNetworkSignIn ? discovery?.networkSignIn : nil)
     }
 }

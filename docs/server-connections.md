@@ -289,8 +289,8 @@ Phone-assisted setup and its Bonjour discovery stay removed; a code approved som
 A Jellyfin server with Quick Connect turned on also offers [Quick Connect](cores/jellyfin.md#quick-connect) there and in Add Profile, Sign In and Update Login, on mobile and Apple TV.
 An Emby server offers [Emby Connect](cores/emby.md#emby-connect) in the same places.
 A Silo server with device sign-in set up offers [Device Sign-In](cores/silo.md#device-sign-in) in the same places, for accounts that sign in with OIDC or a passkey and have no password: Apple TV shows a QR code and a code, and iPhone and iPad open the server's approval page in the system browser sheet.
-When the server has turned password sign-in off, Vivid hides the password fields there and offers only Device Sign-In.
-A Silo server reached through its Tailscale address, with Silo's Tailscale plugin set up for sign-in, leads with a one-tap [network sign-in](cores/silo.md#network-sign-in) on the first-run sign-in page, and on iPhone and iPad when adding a server; the password form and Device Sign-In stay one step away.
+When the server has turned password sign-in off, Vivid hides the password fields there and offers Device Sign-In, beside network sign-in when the server has it.
+A Silo server reached through its Tailscale address, with Silo's Tailscale plugin set up for sign-in, leads with a one-tap [network sign-in](cores/silo.md#network-sign-in) on the first-run sign-in page, and on iPhone and iPad when adding a server; the password form and Device Sign-In stay one step away when the server offers them.
 
 ### Returning to an open video
 
