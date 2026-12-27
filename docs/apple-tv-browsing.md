@@ -53,7 +53,8 @@ Keep looking continues a search that paused after a batch, and Start Over repeat
   It resumes once Back has landed on Home, or after two seconds if no page opened, and the card then gets its full six seconds.
   Each card's saved logo and backdrop record the slide they were drawn for, so a card whose slide has changed since never flies an older slide's artwork, and the flight back is dropped if Search or another page replaces the one that opened, or Vivid resets to Home, the profile picker or sign-in.
   Its layout height is 960 points, 60 points in from every edge of the screen, with no page dots under the cards.
-  The picture is a wide band at the top of that space, 1,800 by 720 points (2.5:1), and the logo, details line and overview sit under it on the blurred artwork.
+  The picture is a wide band at the top of that space, 1,800 by 720 points (2.5:1) in the Original layout, with the logo over its bottom edge and the details line and overview under it on the blurred artwork.
+  [Centre Stage](#spotlight-layout) makes the picture 800 points tall and puts the whole logo on it.
   Behind the card, the current slide's artwork fills the whole first screen, blurred and darkened by 28%.
   The picture draws the same artwork at the same full-screen size and position and shows the part behind it, so the two are one picture.
   The picture's edges fall into a soft shadow, the same on all four sides, and the space around it darkens from nothing at the picture towards the screen's edges in one smooth falloff, to about a fifth black at the top and sides and nearer two fifths at the bottom, so the picture reads as the far wall of a recess rather than a card lifted off the screen.
@@ -96,7 +97,8 @@ Keep looking continues a search that paused after a batch, and Start Over repeat
   It replaced an On and Off Spotlight Gradient row, and anyone who had that off starts on Off.
   Off shows the black canvas and looks up no backdrop colour, though the focus outline's tint is still prepared for each slide; Adaptive is described below.
   A Home without a spotlight has no backdrop.
-  With [Spotlight Layout](#spotlight-layout) on Original, the default, the logo, the metadata line and the overview sit on the left under the picture, all starting 100 points from the screen's left edge, the same as the detail pages' logo (their heading sits beside the poster), so the logo flies straight up when a title opens.
+  The positions and sizes in the rest of this item are for Original, the default; [Spotlight layout](#spotlight-layout) lists what Centre Stage changes.
+  The logo, the metadata line and the overview sit on the left under the picture, all starting 100 points from the screen's left edge, the same as the detail pages' logo (their heading sits beside the poster), so the logo flies straight up when a title opens.
   The picture carries no darkening for them.
   The logo hangs over the picture's bottom edge and casts a soft shadow on the picture only, down and to the right by up to 38 points and never more than about a third of the logo's height, which puts it in front of the picture.
   The logo also keeps a faint close shadow of its own for definition, which its flying copy carries too.
@@ -140,7 +142,7 @@ Keep looking continues a search that paused after a batch, and Start Over repeat
   A new colour fades in over the one on screen across 0.9 seconds (at once with Reduce Motion), and one that arrives mid-fade starts from the blend that's showing, so quick moves never snap.
   Only opacity animates.
   The colour is kept while the player is open and starts again from the black canvas for a new profile or sign-in.
-- Each card's space is 960 points tall (its picture is the top 720) and 120 points narrower than the available viewport, with 60-point gaps that match the side margins, so no neighbouring card shows at rest.
+- Each card's space is 960 points tall (its picture is the top 720, or 800 in Centre Stage) and 120 points narrower than the available viewport, with 60-point gaps that match the side margins, so no neighbouring card shows at rest.
   Server backdrops fill the card without stretching (for an episode, its series background when one is known, the same as Home's Continue Watching and Next Up cards; a card keeps the artwork it was built with, unless Hide on Home Too covers or uncovers its still), using the existing face/head, person and saliency detection to guide cropping.
   Wide framing can still trim the image, especially with multiple subjects; detection cannot guarantee perfect composition.
   There is no spotlight TMDB lookup or blurred neighbouring-image overlay.
