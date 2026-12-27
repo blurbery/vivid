@@ -28,13 +28,13 @@ Only `GET /3/<path>` for the paths the app uses, each with only the query the ap
 
 | Path | Query | Used for |
 | --- | --- | --- |
-| `movie/{id}`, `tv/{id}` | `language` (optional) | Ratings, collection membership, a series' seasons, and the Calendar's next air date when TVmaze has none |
-| `tv/{id}/external_ids` | none | A series' TVDB or IMDb ID, when the server only has its TMDb ID, for its TVmaze air times |
+| `movie/{id}`, `tv/{id}` | `language` (optional) | Ratings, collection membership, a series' seasons, the Calendar's next air date when TVmaze has none, and the names and year of a title opened from a shared link or shown on its page on the website |
+| `tv/{id}/external_ids` | none | A series' TVDB or IMDb ID, when the server only has its TMDb ID, for its TVmaze air times, and the IDs of a series opened from a shared link |
 | `movie/{id}/videos`, `tv/{id}/videos`, `tv/{id}/season/{n}/videos` | none | Trailers |
 | `collection/{id}` | `language` (optional) | Collection rows |
 | `company/{id}`, `network/{id}` | none | Studios & Networks logos |
-| `movie/{id}/images`, `tv/{id}/images` | `include_image_language` (optional: up to three of a two-letter language or `null`, comma-separated) | The title logo on the page of a title that isn't in the library |
-| `find/tt…` | `external_source=imdb_id` | TMDb IDs for Emby and Jellyfin titles that only have an IMDb ID |
+| `movie/{id}/images`, `tv/{id}/images` | `include_image_language` (optional: up to three of a two-letter language or `null`, comma-separated) | The title logo on the page of a title that isn't in the library, and the artwork on the website's page for a shared title |
+| `find/tt…` | `external_source=imdb_id` | TMDb IDs for Emby and Jellyfin titles that only have an IMDb ID, and for a shared link that has one |
 | `discover/movie`, `discover/tv` | `sort_by=popularity.desc`, `include_adult=false`, `page` (1 to 10), the studio, network, streaming provider, region and date filters Studios & Networks sends, the `primary_release_date` and `first_air_date` windows the Calendar sends, the Trending filter's `with_genres` (up to 20 genre IDs separated by `\|`) and `with_origin_country` (one upper-case country code), and an optional `language` | Studios & Networks lists, and the Calendar's Trending movies and series: the ones coming in the next 60 days and the popular ones from the past year. With no filter that's two pages of each, so up to eight requests a refresh, and up to eight more in English when a translated page is missing an overview. A [Trending filter](#the-trending-filter) reads more |
 | `trending/movie/week`, `trending/tv/week` | `block` (1 to 20) | This week's worldwide trending titles, which lead Studios & Networks' Popular rows. The relay answers a block itself: it reads 25 of TMDb's pages (500 titles), keeps only each title's ID, title, date, genres, original language and countries of origin, and caches the block for six hours, because TMDb updates the list daily. A block with a failed page isn't cached, and an empty page ends the list. The whole list is 20 blocks of each, so a device reads it in 40 requests instead of 1,000 |
 

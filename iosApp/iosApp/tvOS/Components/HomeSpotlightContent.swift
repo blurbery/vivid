@@ -16,21 +16,23 @@ struct TVMarqueeContent: Equatable {
     /// background once known, the same as Home's Continue Watching and Next
     /// Up cards. `rowId` and `rowTitle` are accepted for callers' sake and
     /// not used.
-    init(item: SectionItem, backdropUrl: String?, rowId: String? = nil, rowTitle: String) {
+    init(item: SectionItem, backdropUrl: String?, rowId: String? = nil, rowTitle: String,
+         hidesEpisodeTitle: Bool = false) {
         let isEpisode = item.type.lowercased() == "episode"
         var parts: [String] = []
         if isEpisode {
             if let code = Self.episodeCode(season: item.seasonNumber, episode: item.episodeNumber) {
                 parts.append(code)
             }
-            parts.append(item.title)
+            if !hidesEpisodeTitle { parts.append(item.title) }
             if let runtime = Self.runtimeLabel(runtime: item.runtime, durationSeconds: item.durationSeconds) {
                 parts.append(runtime)
             }
         }
         metaParts = parts
 
-        title = isEpisode ? (item.seriesTitle ?? item.title) : item.title
+        title = !isEpisode ? item.title : item.seriesTitle
+            ?? (hidesEpisodeTitle ? Self.episodeCode(season: item.seasonNumber, episode: item.episodeNumber) ?? "" : item.title)
         contentRatingBadge = item.contentRating.flatMap { $0.isEmpty ? nil : $0.uppercased() }
         self.backdropUrl = backdropUrl.flatMap { $0.isEmpty ? nil : $0 }
         fallbackArtworkUrl = item.posterUrl.flatMap { $0.isEmpty ? nil : $0 }
@@ -108,6 +110,15 @@ final class TVSpotlightArtworkModel {
         guard isSuspended else { return }
         isSuspended = false
         if content != nil { showArtwork() }
+    }
+
+    /// Takes new content after Hide on Home Too covers or uncovers the slide.
+    /// Returns whether the picture is a different one.
+    func replace(_ content: TVMarqueeContent) -> Bool {
+        guard let previous = self.content, previous != content else { return false }
+        self.content = content
+        if !isSuspended { showArtwork() }
+        return (previous.backdropUrl ?? previous.fallbackArtworkUrl) != (content.backdropUrl ?? content.fallbackArtworkUrl)
     }
 
     private func showArtwork() {

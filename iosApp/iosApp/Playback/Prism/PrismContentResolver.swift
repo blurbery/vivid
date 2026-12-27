@@ -187,8 +187,8 @@ struct PrismContentResolver: Sendable {
     }
 
     /// The movie or series, by provider ID in priority order and then by
-    /// name and year.
-    private func findTitle(
+    /// name and year. A shared link looks its title up with this too.
+    func findTitle(
         _ title: PrismTitle, kind: PrismCandidate.Kind
     ) async throws -> (PrismCandidate, PrismMatchMethod)? {
         let ids: [(PrismProviderID, PrismMatchMethod)] = [

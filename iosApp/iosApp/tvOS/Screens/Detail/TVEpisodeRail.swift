@@ -67,14 +67,17 @@ struct TVEpisodeRail: View {
 
     /// The episodes as shown, with Hide Episode Spoilers applied.
     private var shownEpisodes: [EpisodeListItem] {
-        guard PlayerSettings.shared.hideFutureEpisodeSpoilers, let first = episodes.first else { return episodes }
-        let position = EpisodeSpoilerPolicy.currentPosition(
+        let settings = PlayerSettings.shared
+        let scope = settings.episodeSpoilerScope
+        guard scope != .off, let first = episodes.first else { return episodes }
+        let position = EpisodeSpoilerPolicy.position(
+            for: scope,
             seasons: spoilerSeasons,
             pages: [first.seasonNumber: episodes.filter { !$0.isUpcoming }],
             upcoming: [first.seasonNumber: episodes.filter(\.isUpcoming)]
         )
         return EpisodeSpoilerPolicy.cover(
-            episodes, after: position, hidingTitles: PlayerSettings.shared.hidesEpisodeTitles,
+            episodes, after: position, hiding: settings.episodeSpoilerContent, hidingTitles: settings.hidesEpisodeTitles,
             revealed: reveals?.episodeIds ?? []
         )
     }
@@ -268,7 +271,7 @@ private struct TVEpisodeRailCard: View {
     }
 
     private var still: some View {
-        let hidesSpoilers = episode.hidesSpoilers && !episode.isUpcoming
+        let hidesSpoilers = episode.blursStill
         return ZStack(alignment: .bottom) {
             Color.vividSurfaceElevated
             if let url = episode.stillUrl, !url.isEmpty {

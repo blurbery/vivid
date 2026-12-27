@@ -10,6 +10,8 @@ targets:
     platform: tvOS
     sources:
       - path: Tests/ImageDataCoalescingTests.swift
+      # A phone starting a title on this Apple TV through Silo.
+      - path: Tests/PlayOnReceiverTests.swift
       # The frozen Settings contract: Apple TV's keys, defaults and screens.
       - path: Tests/SettingsContractManifestTests.swift
       # A person's titles past the first page on Silo, on Apple TV too.
@@ -119,6 +121,9 @@ targets:
       - path: Tests/LaterSeasonSpoilerTests.swift
       # Hide Episode Titles Too: which titles go, and what stands in for them.
       - path: Tests/HiddenEpisodeTitleTests.swift
+      # All Unwatched, What to Hide and Hide on Home Too, whose Spotlight and
+      # row artwork are Apple TV's own.
+      - path: Tests/EpisodeSpoilerOptionsTests.swift
       # A hidden episode's scrambled description, the same letters as ever.
       - path: Tests/SpoilerTextScrambleTests.swift
       # Loads and a Prism group during a hold. The cases for the iPhone and

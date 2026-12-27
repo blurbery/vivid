@@ -29,6 +29,12 @@ struct ContentView: View {
             .onContinueUserActivity(LibrarySpotlightIndexer.openActivityType) { activity in
                 LibrarySpotlightIndexer.shared.open(activity)
             }
+            // A shared title's web link. SwiftUI can deliver one here, through
+            // `onOpenURL` or both; `handleDeepLink` takes the first.
+            .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
+                guard let url = activity.webpageURL else { return }
+                NotificationCenter.default.post(name: .vividDeepLink, object: nil, userInfo: ["url": url])
+            }
             #endif
             .task(id: model.startupAttempt) {
                 await model.runStartupCheckIfNeeded()
@@ -79,6 +85,12 @@ struct ContentView: View {
                 LaunchTimeline.recordTermination(scenePhase.timelineToken)
             }
             #if os(tvOS)
+            // A phone can start a title here while Vivid is in front. Kept
+            // on the root, which no player or page covers.
+            .task(id: playOnListener) {
+                guard playOnListener != nil else { return }
+                await PlayOnReceiver.shared.run(screen: PlayOnReceiver.shared.screen(router: router))
+            }
             .onChange(of: router.authState, initial: true) {
                 model.noteProviderSetupIfComplete()
             }
@@ -143,6 +155,16 @@ struct ContentView: View {
             }
             #endif
     }
+
+    #if os(tvOS)
+    /// Who listens for a phone: the server and profile in use while Vivid is
+    /// in front, else nil.
+    private var playOnListener: String? {
+        guard scenePhase == .active, router.authState == .authenticated, !TVSavedAccountStore.shared.linksWait,
+              let server = ServerRegistry.shared.activeServerId, let profile = queueProfileID else { return nil }
+        return server + "|" + profile
+    }
+    #endif
 
     private func pluginSyncKey(_ contextKey: String) -> String {
         "\(contextKey)|\(scenePhase.timelineToken)|\(router.authState.diagnosticsState)"

@@ -114,7 +114,8 @@ Keep looking continues a search that paused after a batch, and Start Over repeat
   A slide with no logo shows its title instead, in up to two lines within the same 900 points.
   When the whole overview won't fit, the slide shows as many complete sentences as do, so a long overview ends at a full stop rather than mid-sentence.
   Only a first sentence too long for three lines on its own still ends in an ellipsis.
-  An item without an overview shows none.
+  An item without an overview shows none, and neither does an unwatched episode while [Hide on Home Too](playback/README.md) covers descriptions.
+  While it covers images, that setting also swaps an episode's own still for the poster as soon as it is turned on, or shows no artwork when the poster is a still too, and it takes the title out of the episode's line when titles are hidden.
   Selecting a slide zooms its detail page out of that card, and Back zooms it back in; each carousel position is its own zoom source, so loop copies of a slide stay distinct.
   Over the zoom, the picture opens out to the full screen as its corners square off and its edge shadow clears, the logo flies from the card to the page's logo corner, and the page's text, poster and buttons fade in once the backdrop is in place; Back runs the same in reverse.
   These are copies drawn above the app (`TVSpotlightLogoFlight`): the move takes about half a second and the backdrop copy then fades out over a quarter of a second, so they're on screen for about 0.8 seconds.
@@ -140,7 +141,7 @@ Keep looking continues a search that paused after a batch, and Start Over repeat
   Only opacity animates.
   The colour is kept while the player is open and starts again from the black canvas for a new profile or sign-in.
 - Each card's space is 960 points tall (its picture is the top 720) and 120 points narrower than the available viewport, with 60-point gaps that match the side margins, so no neighbouring card shows at rest.
-  Server backdrops fill the card without stretching (for an episode, its series background when one is known, the same as Home's Continue Watching and Next Up cards; a card keeps the artwork it was built with), using the existing face/head, person and saliency detection to guide cropping.
+  Server backdrops fill the card without stretching (for an episode, its series background when one is known, the same as Home's Continue Watching and Next Up cards; a card keeps the artwork it was built with, unless Hide on Home Too covers or uncovers its still), using the existing face/head, person and saliency detection to guide cropping.
   Wide framing can still trim the image, especially with multiple subjects; detection cannot guarantee perfect composition.
   There is no spotlight TMDB lookup or blurred neighbouring-image overlay.
   Configured TMDb access supports trailers and Emby IMDb-to-TMDb identity resolution; the spotlight makes no TMDb requests.
@@ -618,8 +619,9 @@ On Silo, builds with the direct engine have a separate Connection group for [Dir
 Audio holds Audio Language, Volume Boost, Boost Level, Enhanced Dialogue and, when the linked engine has a compressor, Night Mode (see [Volume Boost and Enhanced Dialogue](cores/player-engine.md#volume-boost-and-enhanced-dialogue)).
 Theme Music has Play Theme Music and a Volume menu from 5% to 100% in 5% steps, with a default of 30%.
 Boost Level and Volume dim and skip focus when their switches are off.
-Episodes includes the Show Next Up menu and [Hide Episode Spoilers](playback/README.md).
-Hide Episode Titles Too sits under it, and dims and skips focus while it is off.
+Episodes includes the Show Next Up menu and the [Hide Episode Spoilers](playback/README.md) menu.
+What to Hide and Hide Episode Titles Too sit under it, and dim and skip focus while it is off.
+Hide on Home Too comes last, and dims and skips focus unless the menu is on All Unwatched.
 Skip Times holds Intro & Credit Skipper, which applies to every profile on this Apple TV.
 Subtitles includes Show Subtitles and opens Appearance on a separate page with a live sample.
 Playback and Subtitles read local preferences without loading server-managed player settings.
@@ -775,7 +777,7 @@ It turns over to the next poster when the season changes (a plain swap under Red
 It doesn't turn when the next season shows the same picture, such as two seasons that both fall back to the series poster.
 The header's height is fixed at 270 points, so the selector and the episode row never move with the synopsis length, and the next shelf's heading starts below the screen's bottom edge.
 A season with no synopsis of its own shows the series synopsis in its place.
-With Hide Episode Spoilers on, numbered seasons after the one the viewer is up to show the series synopsis instead of their own, including ones already watched during a rewatch.
+With Hide Episode Spoilers on, unless What to Hide is Images Only, numbered seasons after the one the viewer is up to show the series synopsis instead of their own, including ones already watched during a rewatch.
 A viewer who has watched every available episode is up to the last season they started or, on Silo, the season of the next [upcoming episode](cores/silo.md#upcoming-episodes-in-a-season) when that is later.
 Seasons after it are held back too, including one with no episodes yet and one whose progress Vivid doesn't know until its episodes load.
 Specials are never held back and always show their own synopsis when they have one.

@@ -159,8 +159,7 @@ struct HomeFeedCards {
                 showsMetadata: caption.showsMetadata,
                 showsProgress: isResumeRow,
                 opensResumeContext: isResumeRow || nativeNextRow,
-                episodeAccessibilityLabel: EpisodeCardCaption.accessibilityLabel(for: item),
-                onRemove: removal,
+                                onRemove: removal,
                 onSetWatched: watched
             )
         }
@@ -217,6 +216,8 @@ struct HomeStillCard: View {
     private var progress: Double? { HomeFeedMeta.progress(of: item) }
     private var resumeCaption: String? { HomeFeedMeta.resumeCaption(for: item) }
     private var isDirectlyPlayable: Bool { VividMediaType.isDirectlyPlayable(item.type) }
+    /// What the caption and VoiceOver read, without a hidden episode title.
+    private var captioned: SectionItem { HomeEpisodeSpoilers.captioned(item, played: isPlayed) }
 
     private var showsRuntimeStatus: Bool {
         MediaRuntimeStatusOverlay.applies(toType: item.type, inContinueWatching: isResumeCard)
@@ -231,10 +232,10 @@ struct HomeStillCard: View {
         // "S3 E7 · Episode title". An episode with neither a number nor a
         // title of its own falls back with the movies, which keep the year.
         if showsRuntimeStatus, EpisodeCardCaption.isEpisode(item),
-           let line = EpisodeCardCaption.statusCardLine(for: item) {
+           let line = EpisodeCardCaption.statusCardLine(for: captioned) {
             return line
         }
-        return HomeFeedMeta.secondLine(for: item)
+        return HomeFeedMeta.secondLine(for: captioned)
     }
 
     private var artwork: (url: String, thumbhash: String?) {
@@ -248,8 +249,9 @@ struct HomeStillCard: View {
     }
 
     private var accessibilityText: String {
-        var parts = [HomeFeedMeta.title(for: item)]
-        if let episode = EpisodeCardCaption.accessibilityLabel(for: item) {
+        let shown = captioned
+        var parts = [HomeFeedMeta.title(for: shown)]
+        if let episode = EpisodeCardCaption.accessibilityLabel(for: shown) {
             parts.append(episode)
         } else if let year = item.year {
             parts.append(String(year))
@@ -314,16 +316,19 @@ struct HomeStillCard: View {
 
     private var artworkView: some View {
         let art = artwork
+        let covered = HomeEpisodeSpoilers.coversArtwork(art.url, of: item, played: isPlayed)
         let shape = RoundedRectangle(cornerRadius: HomeFeedMetrics.stillRadius, style: .continuous)
         return ZStack(alignment: .bottom) {
             AsyncImageView(
                 url: art.url,
                 thumbhash: art.thumbhash,
-                targetSize: CGSize(width: width, height: height),
-                contentMode: .fill
+                targetSize: covered ? EpisodeSpoilerPolicy.coveredStillDecodeSize : CGSize(width: width, height: height),
+                contentMode: .fill,
+                softening: covered ? EpisodeSpoilerPolicy.coveredStillSoftening : nil
             )
             .frame(width: width, height: height)
             .clipped()
+            .spoilerCovered(covered, showsSymbol: !isDirectlyPlayable)
 
             LinearGradient(colors: [.clear, .black.opacity(0.55)], startPoint: .center, endPoint: .bottom)
                 .frame(height: height * 0.6)
@@ -389,7 +394,7 @@ struct HomeStillCard: View {
 
     private var caption: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(verbatim: HomeFeedMeta.title(for: item))
+            Text(verbatim: HomeFeedMeta.title(for: captioned))
                 .vividFont(size: 13, weight: .semibold)
                 .foregroundStyle(Color.vividTextStrong)
                 .vividLineLimit(1, reservesGrownSpace: true)
@@ -428,7 +433,6 @@ private struct HomePosterCard: View {
     let showsMetadata: Bool
     let showsProgress: Bool
     let opensResumeContext: Bool
-    let episodeAccessibilityLabel: String?
     let onRemove: (() -> Void)?
     let onSetWatched: ((Bool) async -> Bool)?
 
@@ -438,9 +442,10 @@ private struct HomePosterCard: View {
     private var isPlayed: Bool { playedOverride ?? (item.userState?.played == true) }
 
     private var accessibilityText: String {
-        var parts = [HomeFeedMeta.title(for: item)]
-        if let episodeAccessibilityLabel {
-            parts.append(episodeAccessibilityLabel)
+        let shown = HomeEpisodeSpoilers.captioned(item, played: isPlayed)
+        var parts = [HomeFeedMeta.title(for: shown)]
+        if let episode = EpisodeCardCaption.accessibilityLabel(for: shown) {
+            parts.append(episode)
         } else if let year = item.year {
             parts.append(String(year))
         }
@@ -472,14 +477,18 @@ private struct HomePosterCard: View {
 
     private var artwork: some View {
         let shape = RoundedRectangle(cornerRadius: HomeFeedMetrics.posterRadius, style: .continuous)
+        // Emby gives an episode's still as its poster.
+        let covered = HomeEpisodeSpoilers.coversArtwork(item.posterUrl ?? "", of: item, played: isPlayed)
         return AsyncImageView(
             url: item.posterUrl ?? "",
             thumbhash: item.posterThumbhash,
-            targetSize: CGSize(width: width, height: height),
-            contentMode: .fill
+            targetSize: covered ? EpisodeSpoilerPolicy.coveredStillDecodeSize : CGSize(width: width, height: height),
+            contentMode: .fill,
+            softening: covered ? EpisodeSpoilerPolicy.coveredStillSoftening : nil
         )
         .frame(width: width, height: height)
         .clipped()
+        .spoilerCovered(covered)
         .clipShape(shape)
         .overlay(shape.stroke(Color.white.opacity(0.08), lineWidth: 0.5))
         .overlay(alignment: .topTrailing) {
@@ -500,9 +509,10 @@ private struct HomePosterCard: View {
 
     private var caption: some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(verbatim: HomeFeedMeta.title(for: item))
+            let shown = HomeEpisodeSpoilers.captioned(item, played: isPlayed)
+            Text(verbatim: HomeFeedMeta.title(for: shown))
                 .homePosterTitleStyle()
-            if showsMetadata, let line = HomeFeedMeta.secondLine(for: item) {
+            if showsMetadata, let line = HomeFeedMeta.secondLine(for: shown) {
                 Text(verbatim: line)
                     .homePosterSecondLineStyle()
             }

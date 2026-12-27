@@ -11,5 +11,7 @@
     {"pattern": "vividapp.co", "custom_domain": true},
     {"pattern": "www.vividapp.co", "custom_domain": true}
   ],
+  // Names and artwork for the page of a title shared from Vivid.
+  "services": [{"binding": "TMDB", "service": "vivid-tmdb"}],
   "observability": {"enabled": false}
 }

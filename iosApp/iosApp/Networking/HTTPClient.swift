@@ -289,9 +289,9 @@ actor HTTPClient {
     /// Ends a session other than the active one, best effort. False when it
     /// may not have arrived: an account switch had the gate closed, so the
     /// request was never sent or was cancelled on its way (asking again once
-    /// the gate opens can work), or the server wasn't reached at `serverURL`:
-    /// no reply, or a proxy reporting it down (502, 503, 504, 520 to 524 or
-    /// 530). Any other reply counts as delivered.
+    /// the gate opens can work), the device is offline, the server wasn't
+    /// reached at `serverURL`, or it answered 429 or a 5xx, there or to the
+    /// check for its API. Any other reply counts as delivered.
     @discardableResult
     func logoutSession(serverURL: String, accessToken: String) async -> Bool {
         guard let revision = try? captureRequestDispatchRevision() else { return false }
@@ -301,12 +301,10 @@ actor HTTPClient {
         request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
         do {
             let (_, response) = try await perform(request: request, dispatchRevision: revision, reportReachability: false)
-            let status = HTTPError.http(statusCode: response.statusCode, body: nil)
-            return LoginPreparationFailure.classify(status, enteredPIN: false) != .unreachable
-        } catch HTTPError.requestIdentityChanged {
-            return false
+            return response.statusCode != 429 && response.statusCode < 500
         } catch {
-            return LoginPreparationFailure.classify(error, enteredPIN: false) != .unreachable
+            // Also when the check for Silo's API failed, so it never went out.
+            return false
         }
     }
 
@@ -380,9 +378,12 @@ actor HTTPClient {
         _ path: String,
         body: (any Encodable)? = nil,
         query: [String: String] = [:],
-        expectedAccount: RefreshAccountIdentity? = nil
+        expectedAccount: RefreshAccountIdentity? = nil,
+        expectedAuth: CapturedOrdinaryRequestAuth? = nil
     ) async throws {
-        _ = try await performWithAuthRetry(method: "POST", path: path, timeout: .standard, expectedAccount: expectedAccount) { serverUrl in
+        _ = try await performWithAuthRetry(
+            method: "POST", path: path, timeout: .standard, expectedAccount: expectedAccount, expectedAuth: expectedAuth
+        ) { serverUrl in
             try self.buildRequest(serverUrl: serverUrl, method: "POST", path: path, query: query, body: body)
         }
     }

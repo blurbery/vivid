@@ -38,6 +38,9 @@ extension PlayerView {
             closePlayer()
             return
         }
+        #if os(tvOS)
+        PlayOnReceiver.shared.player = model
+        #endif
         model.applyArtworkURLHints(posterURL: posterURLHint, backdropURL: backdropURLHint)
         // Appearing asks for nothing by itself: the load plays through a
         // hold only on the stamp of the viewer's own action, if there was one.
@@ -84,6 +87,7 @@ extension PlayerView {
         player.playerPresentationDidDisappear()
         orientation.deactivatePlayer()
         #else
+        if PlayOnReceiver.shared.player === player { PlayOnReceiver.shared.player = nil }
         player.cleanup()
         #endif
         #if os(tvOS)

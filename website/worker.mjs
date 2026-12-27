@@ -30,6 +30,78 @@ function sourcePage(asset, params) {
   return {type: asset.type, etag: `"${asset.etag.slice(1, 17)}-${commit ?? 'none'}"`, body: encoder.encode(html)};
 }
 
+// Tells iOS that Vivid opens the links its Share button sends, and nothing
+// else on this site. Apple fetches it through its own cache, so a change can
+// take a day to reach devices.
+const appSiteAssociation = JSON.stringify({
+  applinks: {details: [{appIDs: ['A365T88Z9Q.com.blurbery.vivid'], components: [{'/': '/title/*'}]}]},
+});
+
+// /title/movie/tmdb-603 is a title shared from Vivid, by its public TMDb or
+// IMDb ID. Messages and other apps draw their card from this page, so it
+// carries the title's name and artwork, read through Vivid's TMDb relay. Only
+// a well-formed ID is looked up, and everything TMDb sends is checked or
+// escaped. Without an answer, or for an adult title, the page names nothing.
+const titlePattern = /^\/title\/((movie|series)\/(?:tmdb-([1-9][0-9]{0,9})|imdb-(tt[0-9]{7,10})))$/;
+const plainTitle = Object.freeze({name: 'Shared from Vivid', image: null});
+const artwork = 'https://image.tmdb.org/t/p/w1280';
+const artworkPath = /^\/[A-Za-z0-9]+\.jpg$/;
+const escapeHTML = text => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+// The wide picture with the title's own artwork on it, if TMDb has one, or
+// the plain one.
+function titleArtwork(images, fallback) {
+  const wide = (Array.isArray(images?.backdrops) ? images.backdrops : [])
+    .filter(image => image.iso_639_1 === 'en' && image.width >= 1280 && artworkPath.test(image.file_path ?? ''))
+    .sort((a, b) => b.vote_average - a.vote_average || b.vote_count - a.vote_count);
+  const path = wide[0]?.file_path ?? fallback;
+  return artworkPath.test(path ?? '') ? artwork + path : null;
+}
+
+async function sharedTitle([, , kind, tmdb, imdb], request, env) {
+  const read = async path => {
+    // The relay counts requests by visitor address and keeps none of it.
+    const response = await env.TMDB.fetch(`https://tmdb.vividapp.co/3/${path}`, {
+      headers: {'CF-Connecting-IP': request.headers.get('CF-Connecting-IP') ?? 'unknown'},
+      signal: AbortSignal.timeout(3000),
+    });
+    if (response.status !== 200) throw new Error(`relay ${response.status}`);
+    return response.json();
+  };
+  try {
+    const media = kind === 'movie' ? 'movie' : 'tv';
+    const id = tmdb ?? (await read(`find/${imdb}?external_source=imdb_id`))[`${media}_results`]?.[0]?.id;
+    if (!Number.isSafeInteger(Number(id)) || Number(id) <= 0) return plainTitle;
+    const [detail, images] = await Promise.all([
+      read(`${media}/${id}`),
+      read(`${media}/${id}/images?include_image_language=en`).catch(() => null),
+    ]);
+    const name = detail.title ?? detail.name;
+    if (detail.adult !== false || typeof name !== 'string' || !name.trim()) return plainTitle;
+    const year = /^[0-9]{4}/.exec(detail.release_date ?? detail.first_air_date ?? '')?.[0];
+    return {name: (year ? `${name.trim()} (${year})` : name.trim()).slice(0, 200), image: titleArtwork(images, detail.backdrop_path)};
+  } catch {
+    return plainTitle;
+  }
+}
+
+async function titlePage(asset, match, request, env) {
+  const {name, image} = await sharedTitle(match, request, env);
+  const values = {name: escapeHTML(name), image: image ?? 'https://vividapp.co/apple-touch-icon.png', title: match[1]};
+  const html = decoder.decode(asset.body)
+    .replace(image ? /<!--\/?art-->/g : /[ \t]*<!--art-->[\s\S]*?<!--\/art-->\n?/g, '')
+    // In one pass, through a function, so a name holding "{{title}}" or "$&"
+    // is only text.
+    .replace(/\{\{(name|image|title)\}\}/g, (_, key) => values[key]);
+  return new Response(request.method === 'HEAD' ? null : encoder.encode(html), {headers: {
+    ...security,
+    'Content-Security-Policy': security['Content-Security-Policy'].replace("img-src 'self'", "img-src 'self' https://image.tmdb.org"),
+    'Content-Type': asset.type,
+    // A page TMDb didn't answer for is asked again soon.
+    'Cache-Control': name === plainTitle.name ? 'no-store' : 'public, max-age=3600',
+  }});
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -73,6 +145,11 @@ export default {
       else response.headers.set('Cache-Control', 'no-store');
       return response;
     }
+    if (url.pathname === '/.well-known/apple-app-site-association') {
+      headers.set('Content-Type', 'application/json');
+      headers.set('Cache-Control', 'public, max-age=3600');
+      return new Response(request.method === 'HEAD' ? null : appSiteAssociation, {headers});
+    }
     if (url.pathname === '/index.html') {
       headers.set('Location', '/');
       return new Response(null, {status:308, headers});
@@ -82,7 +159,10 @@ export default {
       headers.set('Location', page + url.search);
       return new Response(null, {status:308, headers});
     }
-    const path = url.pathname === '/' ? '/index.html' : pages.includes(url.pathname) ? `${url.pathname}.html` : url.pathname;
+    const title = titlePattern.exec(url.pathname);
+    if (title) return titlePage(assets['/title.html'], title, request, env);
+    // The shared title page means nothing without a title.
+    const path = url.pathname === '/title.html' ? '' : url.pathname === '/' ? '/index.html' : pages.includes(url.pathname) ? `${url.pathname}.html` : url.pathname;
     const stored = Object.hasOwn(assets, path) ? assets[path] : undefined;
     const asset = stored && path === '/source.html' ? sourcePage(stored, url.searchParams) : stored;
     if (!asset) {

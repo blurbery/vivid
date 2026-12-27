@@ -445,18 +445,24 @@ final class AuthService {
     // MARK: Device sign-in
 
     /// A second Silo session for this device, approved by the active one.
-    /// Signing in without a session goes through ``SiloDeviceSignIn``.
-    nonisolated func approvedSiloSession() async throws -> (accessToken: String, refreshToken: String) {
+    /// Signing in without a session goes through ``SiloDeviceSignIn``. With
+    /// `auth` it fails once another account or profile is in use, so the
+    /// session always belongs to that one's server.
+    nonisolated func approvedSiloSession(
+        as auth: CapturedOrdinaryRequestAuth? = nil
+    ) async throws -> (accessToken: String, refreshToken: String) {
         let client = HTTPClient.shared
         let device = AppleDeviceIdentity.current
         let start: DeviceLoginStartResponse = try await client.post(
             "/api/v1/auth/device/start",
-            body: DeviceLoginStartRequest(deviceName: device.name, devicePlatform: device.platform)
+            body: DeviceLoginStartRequest(deviceName: device.name, devicePlatform: device.platform),
+            expectedAuth: auth
         )
-        try await client.postVoid("/api/v1/auth/device/approve", body: DeviceLoginDecisionRequest(code: start.userCode))
+        try await client.postVoid(
+            "/api/v1/auth/device/approve", body: DeviceLoginDecisionRequest(code: start.userCode), expectedAuth: auth)
         for _ in 1...5 {
             let poll: DeviceLoginPollResponse = try await client.post(
-                "/api/v1/auth/device/poll", body: DeviceLoginPollRequest(deviceCode: start.deviceCode)
+                "/api/v1/auth/device/poll", body: DeviceLoginPollRequest(deviceCode: start.deviceCode), expectedAuth: auth
             )
             switch DeviceLoginStatus(raw: poll.status) {
             case .approved:

@@ -9,6 +9,8 @@ struct AsyncImageView: View {
     var placeholderStyle: ImagePlaceholderStyle = .surface
     var onImageLoaded: (() -> Void)? = nil
     var cacheScope: String? = nil
+    /// Decodes at this size instead, still drawn at `targetSize`.
+    var decodeSize: CGSize? = nil
     var softening: Float? = nil
     var keepsLastCopy = false
 
@@ -21,6 +23,7 @@ struct AsyncImageView: View {
             placeholderStyle: placeholderStyle,
             onImageLoaded: onImageLoaded,
             cacheScope: cacheScope,
+            decodeSize: decodeSize,
             softening: softening,
             keepsLastCopy: keepsLastCopy
         )

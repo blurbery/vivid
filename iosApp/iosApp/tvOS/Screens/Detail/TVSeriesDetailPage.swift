@@ -333,12 +333,14 @@ struct TVSeriesDetailPage: View {
     private var shelfPages: [Int: [EpisodeListItem]] {
         let upcoming = viewModel.shownUpcoming
         var pages = UpcomingEpisodes.joined(loadedPages, with: upcoming)
-        if PlayerSettings.shared.hideFutureEpisodeSpoilers {
-            let position = EpisodeSpoilerPolicy.currentPosition(
-                seasons: viewModel.seasons, pages: loadedPages, upcoming: upcoming
+        let settings = PlayerSettings.shared
+        let scope = settings.episodeSpoilerScope
+        if scope != .off {
+            let position = EpisodeSpoilerPolicy.position(
+                for: scope, seasons: viewModel.seasons, pages: loadedPages, upcoming: upcoming
             )
             pages = EpisodeSpoilerPolicy.cover(
-                pages, after: position, hidingTitles: PlayerSettings.shared.hidesEpisodeTitles,
+                pages, after: position, hiding: settings.episodeSpoilerContent, hidingTitles: settings.hidesEpisodeTitles,
                 revealed: reveals?.episodeIds ?? []
             )
         }
@@ -347,10 +349,11 @@ struct TVSeriesDetailPage: View {
 
     private var loadedPages: [Int: [EpisodeListItem]] { viewModel.loadedEpisodePages }
 
-    /// With spoilers hidden, the seasons the viewer hasn't reached, which
+    /// With descriptions hidden, the seasons the viewer hasn't reached, which
     /// show the series synopsis instead of their own.
     private var futureSeasonIDs: Set<String> {
-        guard PlayerSettings.shared.hideFutureEpisodeSpoilers else { return [] }
+        let settings = PlayerSettings.shared
+        guard settings.hideFutureEpisodeSpoilers, settings.episodeSpoilerContent.hidesDescriptions else { return [] }
         return EpisodeSpoilerPolicy.futureSeasonIDs(
             seasons: viewModel.seasons, pages: loadedPages, upcoming: viewModel.shownUpcoming
         )

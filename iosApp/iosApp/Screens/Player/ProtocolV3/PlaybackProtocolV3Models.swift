@@ -306,6 +306,9 @@ struct PlaybackV3StartRequest: Codable, Equatable {
     /// `direct` when the start asks for Silo's direct path, otherwise nil,
     /// which leaves the key out (see `PlaybackProtocolV3.MediaTransport`).
     var mediaTransport: String? = nil
+    /// False only for a title another device started here, which plays that
+    /// file or none. Nil leaves the key out.
+    var allowAlternateVersions: Bool? = nil
 }
 
 struct PlaybackV3TrackIdentity: Codable, Equatable {

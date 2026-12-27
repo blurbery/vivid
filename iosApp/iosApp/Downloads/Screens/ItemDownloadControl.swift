@@ -6,6 +6,8 @@ import SwiftUI
 /// same glass. It shows the download's state live, and every download starts
 /// from the options sheet. A circle, except while a transfer has a
 /// percentage to show, when it widens into a capsule where there's room.
+/// With downloads off for the account it takes no room at all, unless the
+/// title was downloaded before.
 struct DownloadActionButton: View {
     private let contentId: String
     private let isEpisode: Bool
@@ -98,7 +100,7 @@ struct DownloadActionButton: View {
     }
 
     /// True while the button is a capsule: a transfer that's running or
-    /// paused, anywhere but the Duo's side strip.
+    /// paused, anywhere but beside Share or in the Duo's side strip.
     private var showsPercentage: Bool {
         guard chrome?.widens != false, !isRegistering, let record else { return false }
         return record.localStatus == .downloading || record.localStatus == .paused
@@ -113,14 +115,10 @@ struct DownloadActionButton: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Registering download")
         } else if isOffForAccount {
-            Button {
-                showsUnavailable = true
-            } label: {
-                MobileChromeControlFace { DownloadScreens.CrossedOutGlyph(size: Self.glyphSize) }
-            }
-            .plainOrDuoPressButtonStyle()
-            .accessibilityLabel("Download unavailable")
-            .accessibilityHint("Downloads aren't enabled for this account")
+            // Not removed: the alert that says why may be opening from here.
+            Color.clear
+                .frame(width: 0, height: 0)
+                .accessibilityHidden(true)
         } else if let record {
             recordControl(record)
         } else {
@@ -222,7 +220,7 @@ struct DownloadActionButton: View {
     /// A transfer's ring, with its percentage beside it in the capsule. A
     /// paused one is dimmer, with a pause mark in its ring. The text keeps
     /// the width of three digits, so the capsule holds still as it counts.
-    /// In the Duo's side strip the ring stands alone in the circle.
+    /// Beside Share and in the Duo's side strip the ring stands alone.
     private func progress(fraction: Double, paused: Bool) -> some View {
         let showsPercentage = showsPercentage
         let ring: CGFloat = showsPercentage ? 18 : 22

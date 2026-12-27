@@ -189,6 +189,7 @@ private struct TVHomeArtworkWarmupKey: Equatable {
     let sections: [ResolvedSection]
     let presentation: CardPresentationPreference
     let scenePhase: ScenePhase
+    let coversStills: Bool
 }
 
 /// Observe the focus owner here, without invalidating the enclosing scroll view.
@@ -205,7 +206,9 @@ struct TVHomeArtworkWarmupWorker: View {
     var body: some View {
         Color.clear.allowsHitTesting(false)
             .task(id: TVHomeArtworkWarmupKey(rowID: focus.rowID, sections: sections,
-                presentation: presentation, scenePhase: scenePhase)) {
+                presentation: presentation, scenePhase: scenePhase,
+                coversStills: PlayerSettings.shared.hidesSpoilersOnHome
+                    && PlayerSettings.shared.episodeSpoilerContent.hidesImages)) {
                 // Cached Home starts warming immediately. Repeated row changes
                 // defer request construction and reprioritisation until a pause.
                 if focus.rowID != nil {
@@ -259,6 +262,15 @@ struct TVHomeArtworkWarmupWorker: View {
                     : wide ? (item.backdropUrl.flatMap { $0.isEmpty ? nil : $0 } ?? item.posterUrl) : item.posterUrl
                 guard let value, let url = URL(string: value),
                       ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return nil }
+                if HomeEpisodeSpoilers.coversArtwork(value, of: item) {
+                    // The small softened copy its card shows, not the sharp still.
+                    let covered = EpisodeSpoilerPolicy.coveredStillDecodeSize
+                    return PosterImageCache.displayRequest(
+                        url: url, pixelSize: CGSize(width: covered.width * PosterImageCache.displayScale,
+                                                    height: covered.height * PosterImageCache.displayScale),
+                        priority: .low, softening: EpisodeSpoilerPolicy.coveredStillSoftening
+                    )
+                }
                 return PosterImageCache.displayRequest(url: url, pixelSize: size, priority: .low)
             }
             if index == current {

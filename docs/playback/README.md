@@ -611,20 +611,31 @@ Vivid reads the playback preferences again as soon as the server or profile chan
 If you delete the saved profile and add it again, Vivid reloads its settings even if nobody else signed in between.
 While it is on, a movie, series, season or episode page plays the title's theme song from the server (Silo, Emby or Jellyfin) quietly in the background, as described in [Detail pages and validation](../app-design.md#detail-pages-and-validation).
 The Intro & Credit Skipper toggle controls the public TheIntroDB and IntroDB lookups, with separate automatic intro/credit skip switches that stay available while it is off.
-Hide Episode Spoilers, off by default, blurs the preview and scrambles the description of episodes after the viewer’s current position, keeping the episode title readable, in the series, season and episode page lists on iPhone, iPad and Apple TV, for Silo, Emby and Jellyfin alike.
-The position is the episode in progress, otherwise the first unwatched episode of the season the viewer is up to; watched, in-progress and current episodes stay readable, Specials are never covered, and opening a covered episode shows its page as normal.
+Hide Episode Spoilers is a menu, off by default, that blurs the preview and scrambles the description of episodes the viewer hasn't watched, keeping the episode title readable, in the series, season and episode page lists on iPhone, iPad and Apple TV, for Silo, Emby and Jellyfin alike.
+Later Episodes covers the episodes after the viewer’s current position, and is what the switch in earlier versions did, so anyone who had it on keeps it.
+All Unwatched covers every episode not marked watched: the one the viewer is up to, part-watched ones, upcoming ones and Specials too.
+What to Hide, under it, chooses Images and Descriptions (the default), Images Only or Descriptions Only.
+With Later Episodes, the position is the episode in progress, otherwise the first unwatched episode of the season the viewer is up to; watched, in-progress and current episodes stay readable, Specials are never covered, and opening a covered episode shows its page as normal.
 A viewer who has watched every available episode is up to the season's next [upcoming episode](../cores/silo.md#upcoming-episodes-in-a-season) on Silo, so only the upcoming ones after it are covered.
-Hide Episode Titles Too, under it and off by default, shows a covered episode as its number, "Episode 5", instead of its title.
+Hide Episode Titles Too, below those and off by default, shows a covered episode as its number, "Episode 5", instead of its title.
 It dims while Hide Episode Spoilers is off, keeps its own value, and has no effect until that is on again.
 It covers the same page lists, the episode named under Media Information on the iPhone and iPad series page, Choose Episodes when downloading, the Calendar and, on iPhone and iPad, [New Episode Alerts](../app-design.md#navigation-and-saved-lists), and VoiceOver reads only the number too.
 The Calendar doesn't know how far the viewer is, so it hides the name of every upcoming episode.
-Home, Top Shelf, the widgets, the Downloads list and an episode's own page keep the title.
+Top Shelf, the widgets, the Downloads list and an episode's own page keep the title, and so does Home unless Hide on Home Too is on.
+Hide on Home Too, off by default, covers unwatched episodes on Home's rows, their See All pages and the Spotlight.
+It needs All Unwatched and dims without it, because Home's rows don't say how far through a series the viewer is.
+A card is blurred only when it shows the episode's own still: Continue Watching and Next Up normally show the series background, which stays sharp.
+Newer Silo servers say whether an image is a still (`poster_is_episode_still` and `backdrop_is_episode_still`); on an older one Vivid takes an episode's backdrop as its still, and on Emby and Jellyfin the image link names the item it belongs to.
+While What to Hide covers images, a Spotlight slide that would show a still shows the poster instead, or no artwork when the poster is a still too.
+While it covers descriptions, the Apple TV Spotlight leaves the episode's description out.
+With Hide Episode Titles Too on as well, those cards and Apple TV's Spotlight line show only the season and episode numbers, and the iPhone and iPad Spotlight names the series.
+Marking an episode watched or unwatched on its card uncovers or covers it straight away.
 While titles are hidden, a covered episode's menu has Reveal, which shows its title, preview and description until the page is closed.
 An upcoming episode has no menu, so it has no Reveal.
 A hidden episode added to the queue, from its card or from Play or More on its series or season page, is listed there by season and number only.
-Both switches are saved on the device for the server and profile and don't sync through iCloud, and Reset Playback Settings turns them off.
+These choices are saved on the device for the server and profile and don't sync through iCloud, and Reset Playback Settings puts them back to their defaults.
 The softened preview is the still decoded at 64 by 36 points (multiplied by the screen scale) and blurred once in the image pipeline, then cached like any other decoded image, so no blur filter runs per frame and the full-size decode is skipped; if the blur cannot be produced the card shows its placeholder rather than the sharp still.
-Home rows, search, the player and Top Shelf are unchanged.
+Search, the player, Top Shelf and the widgets are unchanged by any of these settings, and so is Home unless Hide on Home Too is on.
 
 ### Why the server converts
 

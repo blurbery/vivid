@@ -96,6 +96,9 @@ struct MainTabView: View {
             .onChange(of: router.requestsMyRequests, initial: true) {
                 openRequestedMyRequests()
             }
+            .onChange(of: router.requestedPage, initial: true) {
+                openRequestedPage()
+            }
             .onChange(of: showsDownloadsTab) {
                 keepSelectionVisible()
             }
@@ -473,6 +476,13 @@ struct MainTabView: View {
         router.requestsMyRequests = false
         uncoverTabs()
         router.navigate(to: .myRequests)
+    }
+
+    private func openRequestedPage() {
+        guard let page = router.requestedPage else { return }
+        router.requestedPage = nil
+        uncoverTabs()
+        router.navigate(to: page)
     }
 
     private func keepSelectionVisible() {

@@ -31,6 +31,9 @@ struct CachedAsyncImage: View {
     var placeholderStyle: ImagePlaceholderStyle
     var onImageLoaded: (() -> Void)?
     var cacheScope: String?
+    /// Decodes at this size instead of `targetSize`, for a small softened
+    /// copy in a Home row, where `targetSize` is also the drawn size.
+    var decodeSize: CGSize?
     var softening: Float?
     var isArtworkResident: Bool
     /// For profile pictures only (``VividImageRequest/keepsLastCopy``).
@@ -59,6 +62,7 @@ struct CachedAsyncImage: View {
         placeholderStyle: ImagePlaceholderStyle = .surface,
         onImageLoaded: (() -> Void)? = nil,
         cacheScope: String? = nil,
+        decodeSize: CGSize? = nil,
         softening: Float? = nil,
         isArtworkResident: Bool = true,
         keepsLastCopy: Bool = false
@@ -71,6 +75,7 @@ struct CachedAsyncImage: View {
         self.placeholderStyle = placeholderStyle
         self.onImageLoaded = onImageLoaded
         self.cacheScope = cacheScope
+        self.decodeSize = decodeSize
         self.softening = softening
         self.isArtworkResident = isArtworkResident
         self.keepsLastCopy = keepsLastCopy
@@ -125,7 +130,7 @@ struct CachedAsyncImage: View {
     }
 
     private func artwork(_ source: Source, drawSize: CGSize) -> some View {
-        let decodeSize = targetSize ?? drawSize
+        let decodeSize = decodeSize ?? targetSize ?? drawSize
         let pixelSize = CGSize(width: decodeSize.width * displayScale, height: decodeSize.height * displayScale)
         let _ = aspectRevision
         let display = source.url.map {

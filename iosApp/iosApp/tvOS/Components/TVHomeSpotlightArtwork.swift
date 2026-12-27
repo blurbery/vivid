@@ -213,6 +213,16 @@ struct TVHomeSpotlightArtwork: View {
         TVSpotlightLogoFlight.shadowOffset(logoHeight: logo.size.height * logoScale(logo))
     }
 
+    /// The artwork this slide should show while Hide on Home Too covers its
+    /// episode, or nil while it doesn't. The card may have been built with
+    /// the still before its series background was known, so it follows this
+    /// rather than whether today's artwork is a still.
+    private var coveredArtwork: String? {
+        guard HomeEpisodeSpoilers.coversImages(of: slide.item) else { return nil }
+        let content = slide.content
+        return content.backdropUrl ?? content.fallbackArtworkUrl ?? ""
+    }
+
     private var edgeCrossingWidth: CGFloat {
         if let logo, logo.size.width > 0, logo.size.height > 0 {
             return logo.size.width * logoScale(logo)
@@ -247,6 +257,10 @@ struct TVHomeSpotlightArtwork: View {
                                                          sourceID: zoomSourceID, slideID: slide.id, image: image,
                                                          crop: crop.offsetBy(dx: -inset.x, dy: -inset.y))
                                                  })
+                            // The image view keeps its last picture until the
+                            // next one loads, which a covered still can't.
+                            // Any other card keeps one URL for life.
+                            .id(url)
                             .offset(x: -inset.x, y: -inset.y)
                     }
                     // The picture's edges fall into shadow, as the far wall
@@ -368,7 +382,7 @@ struct TVHomeSpotlightArtwork: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .modifier(TVSpotlightForeground(depth: -0.07))
                     if let overview = slide.item.overview?.trimmingCharacters(in: .whitespacesAndNewlines),
-                       !overview.isEmpty {
+                       !overview.isEmpty, !HomeEpisodeSpoilers.hidesOverview(of: slide.item) {
                         TVSpotlightOverview(text: overview)
                             .frame(width: TVSpotlightOverview.width, alignment: .leading)
                             .shadow(color: .black.opacity(0.4), radius: 10, x: 0, y: 2)
@@ -399,6 +413,13 @@ struct TVHomeSpotlightArtwork: View {
             }
         }
         .allowsHitTesting(false)
+        .onChange(of: coveredArtwork) {
+            if model.replace(slide.content) {
+                TVSpotlightLogoFlight.shared.forgetBackdrop(sourceID: zoomSourceID)
+            }
+            // With nothing left to show, no picture will load to say so.
+            if model.backdropURL == nil { artworkReady = true }
+        }
         .onAppear {
             model.resume()
             model.seed(slide.content)

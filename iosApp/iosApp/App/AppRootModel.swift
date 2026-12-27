@@ -44,6 +44,12 @@ final class AppRootModel {
         return DownloadManager.shared.downloadsEnabled
     }
     @ObservationIgnored var resolveAvailability: @MainActor (URL) async -> AvailabilityTarget? = { await AvailabilityNotifications.shared.resolve($0) }
+    /// A shared title being looked up on the active server.
+    @ObservationIgnored var sharedTitleTap: Task<Void, Never>?
+    /// The last shared title iOS delivered, and when.
+    @ObservationIgnored var lastSharedTitle: (url: URL, at: ContinuousClock.Instant)?
+    @ObservationIgnored var resolveSharedTitle: @MainActor (SharedTitleLink) async -> SharedTitleAnswer = { await SharedTitleResolver.live.resolve($0) }
+    @ObservationIgnored var showSharedTitleProblem: @MainActor (SharedTitleProblem, @escaping @MainActor () -> Void) -> Void = SharedTitleProblem.show
     @ObservationIgnored var openPlayer = OpenPlayer.shared
     @ObservationIgnored var downloadedCopies = DownloadedCopies.live
     #endif
