@@ -43,6 +43,19 @@ final class WhereToWatchTests: XCTestCase {
         XCTAssertEqual(service.launches, [title])
     }
 
+    /// The TV may be starting even when Silo's answer never arrived.
+    func testALostAnswerIsAskedForAgain() async {
+        for lost in [0...0, 1...1] {
+            let service = Service(devices: [device("tv", "Den", "tvos")], states: [("pending", nil), ("completed", nil)], lost: lost)
+            let model = WhereToWatchModel(service: service)
+            _ = await model.load()
+            let started = await model.start(on: model.screens[0]) { self.title }
+            XCTAssertTrue(started)
+            XCTAssertNil(model.problem)
+            XCTAssertEqual(service.launches, [title], "sent once")
+        }
+    }
+
     func testAFailureSaysSoAndCanBeTriedAgain() async {
         for reason in ["failed", "timeout", "stream_limit_reached", "version_unsupported"] {
             let model = WhereToWatchModel(service: Service(devices: [device("tv", "Den", "tvos")], states: [("failed", reason)]))
@@ -102,9 +115,14 @@ final class WhereToWatchTests: XCTestCase {
         private let available: Bool
         private var states: [(status: String, reason: String?)]
         private var operation: String?
+        /// Which answers after the launch are lost, counting its own as 0.
+        private let lost: ClosedRange<Int>?
+        private var answered = 0
         private(set) var launches: [SiloRemote.Launch] = []
 
-        init(devices: [SiloRemote.Device], isAvailable: Bool = true, states: [(status: String, reason: String?)] = []) {
+        init(devices: [SiloRemote.Device], isAvailable: Bool = true, states: [(status: String, reason: String?)] = [],
+             lost: ClosedRange<Int>? = nil) {
+            self.lost = lost
             self.devices = devices
             available = isAvailable
             self.states = states
@@ -112,11 +130,18 @@ final class WhereToWatchTests: XCTestCase {
 
         func isAvailable() async throws -> Bool { available }
 
-        func sync(playing: SiloRemote.Playing?, revision: Int64?) async throws -> SiloRemote.Snapshot? { snapshot() }
+        func sync(playing: SiloRemote.Playing?, revision: Int64?) async throws -> SiloRemote.Snapshot? { try answer() }
 
         func launch(_ title: SiloRemote.Launch, on deviceID: String, id: UUID) async throws -> SiloRemote.Snapshot? {
             launches.append(title)
             operation = id.uuidString.lowercased()
+            return try answer()
+        }
+
+        private func answer() throws -> SiloRemote.Snapshot {
+            guard operation != nil else { return snapshot() }
+            defer { answered += 1 }
+            if lost?.contains(answered) == true { throw HTTPError.network(underlying: URLError(.networkConnectionLost)) }
             return snapshot()
         }
 

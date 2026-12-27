@@ -145,6 +145,28 @@ final class SiloV2TransportTests: XCTestCase {
         XCTAssertFalse(delivered)
     }
 
+    /// The Where to Watch panel forgets its sign-in once this says it ended.
+    func testASignOutCountsOnlyOnceTheServerHasTakenIt() async {
+        let http = await makeClient()
+        func delivered(_ reply: @escaping @Sendable () throws -> Int) async -> Bool {
+            SiloV2TransportStub.configure { request in
+                if request.url?.path.hasSuffix("system/info") == true { return (404, [:], "{}") }
+                return (try reply(), [:], "{}")
+            }
+            return await http.logoutSession(serverURL: "http://silo-v2-test.invalid", accessToken: "fake")
+        }
+        for status in [429, 500, 503] {
+            let ended = await delivered { status }
+            XCTAssertFalse(ended, "\(status)")
+        }
+        let offline = await delivered { throw URLError(.notConnectedToInternet) }
+        XCTAssertFalse(offline)
+        for status in [200, 401] {
+            let ended = await delivered { status }
+            XCTAssertTrue(ended, "\(status)")
+        }
+    }
+
     private func makeClient() async -> HTTPClient {
         let name = "SiloV2TransportTests." + UUID().uuidString
         let suite = UserDefaults(suiteName: name)!

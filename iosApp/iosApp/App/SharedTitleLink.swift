@@ -107,6 +107,16 @@ enum SharedTitleProblem: Equatable, Sendable {
     case notInLibrary(String?)
     case failed
 
+    /// The alert waiting for a closing page.
+    @MainActor private static var waiting: Task<Void, Never>?
+
+    /// A newer link has taken over from the one this alert is about.
+    @MainActor
+    static func cancelWaiting() {
+        waiting?.cancel()
+        waiting = nil
+    }
+
     /// Shown over whatever is on top, since a title's page or Search would
     /// hide an alert on the root view.
     @MainActor
@@ -132,9 +142,10 @@ enum SharedTitleProblem: Equatable, Sendable {
             })
         }
         alert.addAction(UIAlertAction(title: String(localized: "OK"), style: .cancel))
-        Task { @MainActor in
+        cancelWaiting()
+        waiting = Task { @MainActor in
             // UIKit won't present over a page that's still closing.
-            for _ in 0..<20 {
+            for _ in 0..<20 where !Task.isCancelled {
                 if let presenter = PrismCenter.topViewController(), presenter.presentedViewController == nil {
                     presenter.present(alert, animated: true)
                     return
@@ -170,6 +181,11 @@ struct SharedTitleResolver: Sendable {
         canRequest: {
             // On a cold launch the link opens before Silo has been asked.
             if MediaRequestsSource.isPending { await RequestsFeatureStore.shared.refresh() }
+            // An expired sign-in is asked again a few seconds later. `resolve`
+            // cancels this once its limit is up, and offers Try Again.
+            while MediaRequestsSource.isPending, !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(250))
+            }
             return MediaRequestsSource.isAvailable
         }
     )

@@ -200,7 +200,7 @@ actor SiloRemoteController {
             throw CancellationError()
         }
         guard auth.profileToken == nil else { throw CancellationError() }
-        let approved = try await AuthService.shared.approvedSiloSession()
+        let approved = try await AuthService.shared.approvedSiloSession(as: auth)
         SiloRemoteLeftovers.add(serverURL: auth.account.serverURL, accessToken: approved.accessToken)
         let own = CapturedOrdinaryRequestAuth(
             account: auth.account, credentialOwner: auth.credentialOwner, accessToken: approved.accessToken,
@@ -254,8 +254,9 @@ enum SiloRemoteLeftovers {
         inUse.withLock { used in read().filter { !used.contains($0.accessToken) } }
     }
 
-    /// Ends each of those. A server that can't be reached, or an account switch
-    /// under way, is tried again, and after that on the next launch.
+    /// Ends each of those. A server that can't be reached or can't answer, or
+    /// an account switch under way, is tried again, and after that on the next
+    /// launch.
     static func signOut(
         pause: Duration = .seconds(3),
         end: @Sendable (Session) async -> Bool = {

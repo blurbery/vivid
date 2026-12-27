@@ -209,7 +209,7 @@ extension PlayOnReceiver {
             stop: { [weak self] session in
                 guard let player = self?.player, player.activePlaybackSessionId == session else { return false }
                 player.remoteDismissToken = UUID()
-                await player.waitForCleanupCompletion()
+                await Self.finish(player)
                 return true
             },
             control: { [weak self] command in
@@ -249,8 +249,17 @@ extension PlayOnReceiver {
         // Silo gives the stream back only once this player has let go of it,
         // also when someone here pressed Back.
         if router.presentedPlayer?.id == presentation { router.presentedPlayer = nil }
-        await own?.waitForCleanupCompletion()
+        if let own { await Self.finish(own) }
         return nil
+    }
+
+    /// Waits until the closing player has written its position and let go of
+    /// its stream. One whose screen is slow to go is cleaned up here, which
+    /// does nothing to one that already has been.
+    private static func finish(_ player: PlayerViewModel) async {
+        await player.waitForCleanupCompletion()
+        player.cleanup()
+        await player.waitForCleanupCompletion()
     }
 }
 
@@ -281,7 +290,7 @@ extension PlayerViewModel {
         case "play":
             return vividPlaybackController.play(origin: .automatic)
         case "seek":
-            guard !isLoading, let position = command.position, position.isFinite else { return false }
+            guard !isLoading, !hasReachedEndOfFile, let position = command.position, position.isFinite else { return false }
             seekTo(seconds: position, revealingControls: false)
             return true
         default:

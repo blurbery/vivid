@@ -83,6 +83,7 @@ extension AppRootModel {
             self.downloadsTap = nil
             if pendingDeepLink?.host == "downloads" { pendingDeepLink = nil }
         }
+        SharedTitleProblem.cancelWaiting()
         // Nor does one still looking up a shared title.
         if let sharedTitleTap {
             sharedTitleTap.cancel()

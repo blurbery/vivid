@@ -93,12 +93,19 @@ final class WhereToWatchModel {
             return false
         }
         let id = UUID()
-        do {
-            var snapshot = try await service.launch(title, on: screen.id, id: id)
-            // Silo gives the TV 90 seconds to show the first picture.
-            let deadline = ContinuousClock.now.advanced(by: .seconds(105))
-            while let current = snapshot, ContinuousClock.now < deadline {
-                let state = current.operations.first { $0.id == id.uuidString.lowercased() }
+        // Silo gives the TV 90 seconds to show the first picture.
+        let deadline = ContinuousClock.now.advanced(by: .seconds(105))
+        var isSent = false
+        var lost = 0
+        while !Task.isCancelled, ContinuousClock.now < deadline {
+            do {
+                let answer = isSent
+                    ? try await service.sync(playing: nil, revision: nil)
+                    : try await service.launch(title, on: screen.id, id: id)
+                guard let answer else { break }
+                isSent = true
+                lost = 0
+                let state = answer.operations.first { $0.id == id.uuidString.lowercased() }
                 switch state?.status {
                 case "completed":
                     return true
@@ -108,12 +115,17 @@ final class WhereToWatchModel {
                     problem = Self.message(reason: state?.reason, screen: screen.name) ?? failed
                     return false
                 }
-                try await Task.sleep(for: .seconds(1))
-                snapshot = try await service.sync(playing: nil, revision: nil)
+            } catch HTTPError.network where lost < 5 {
+                // An answer lost on its way says nothing about the TV, which
+                // may well be starting, so Silo is asked how it went.
+                isSent = true
+                lost += 1
+            } catch {
+                break
             }
-        } catch {
-            if Task.isCancelled { return false }
+            try? await Task.sleep(for: .seconds(1))
         }
+        if Task.isCancelled { return false }
         problem = failed
         return false
     }
