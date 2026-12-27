@@ -62,10 +62,12 @@ extension PlayerViewModel {
                 // The series' identity, never an episode-level TMDB ID.
                 let series = try await MetadataRequestPool.shared.itemDetail(contentId: seriesID)
                 try Task.checkCancellation()
-                guard VividSkipSource.isEnabled else { return }
+                // Read now, as the length can arrive while the series loads.
+                guard let fileDuration = self.flatMap({ isCurrent($0) ? $0.duration : nil }) else { return }
                 let imdb = series.imdbId ?? ""
                 let identity = VividIntroDBClient.Episode(imdbID: imdb, season: season, episode: episode,
-                                                          tmdbID: series.tmdbId.flatMap(Int.init))
+                                                          tmdbID: series.tmdbId.flatMap(Int.init),
+                                                          durationSeconds: fileDuration)
                 guard identity.theIntroDBIdentifier != nil else {
                     Self.logger.info("[CMP-MARKERS] public lookup skipped: the series has no TMDB or IMDb ID")
                     return
@@ -146,9 +148,33 @@ extension PlayerViewModel {
     }
 
     private func publishMarkerRanges(from segments: VividIntroDBClient.Segments?) {
-        recapRange = segments?.recap?.range(duration: duration)
-        applyMarkerRanges(intro: segments?.intro?.range(duration: duration),
-                          credits: segments.flatMap(plausibleCredits(from:)))
+        let recap = segments?.recap?.range(duration: duration)
+        let intro = segments?.intro?.range(duration: duration)
+        carrySkipState(across: [(recapRange, recap), (introRange, intro)])
+        recapRange = recap
+        applyMarkerRanges(intro: intro, credits: segments.flatMap(plausibleCredits(from:)))
+    }
+
+    /// Keeps what has happened to an intro or recap when a lookup gives it
+    /// slightly different times. Overlapping ranges are the same marker, so a
+    /// running countdown carries on, a cancelled one stays cancelled, and one
+    /// already skipped isn't skipped again unless the new times add more than
+    /// a countdown's worth. Ranges that don't overlap are different markers,
+    /// and the new one starts afresh.
+    ///
+    /// The keys don't say which kind they're for, so every move is worked out
+    /// from the old ranges before any key changes.
+    private func carrySkipState(across corrections: [(old: TimeRange?, new: TimeRange?)]) {
+        var moves: [String: (key: String, added: Double)] = [:]
+        for case let (old?, new?) in corrections where new.start < old.end && old.start < new.end {
+            guard let oldKey = currentIntroSkipKey(for: old), let newKey = currentIntroSkipKey(for: new),
+                  moves[oldKey] == nil else { continue }
+            moves[oldKey] = (newKey, new.end - old.end)
+        }
+        if let move = pendingAutoSkipIntroKey.flatMap({ moves[$0] }) { pendingAutoSkipIntroKey = move.key }
+        if let move = autoSkipIntroCancelledKey.flatMap({ moves[$0] }) { autoSkipIntroCancelledKey = move.key }
+        if let move = autoSkippedIntroKey.flatMap({ moves[$0] }),
+           move.added <= Double(Self.introAutoSkipCountdownDefaultSeconds) { autoSkippedIntroKey = move.key }
     }
 
     /// The chosen credits, or the selected file's own when a looked-up
@@ -247,7 +273,8 @@ extension PlayerViewModel {
     }
 
     /// Shows 5, 4, 3, 2, 1 a second apart, then skips if the playhead is
-    /// still in the range and nothing cancelled it.
+    /// still in the range and nothing cancelled it. A lookup can correct the
+    /// range during the count, so the skip goes to the end it has by then.
     private func beginIntroAutoSkipCountdown(key: String, range: TimeRange) {
         pendingAutoSkipIntroKey = key
         autoSkipIntroCountdownTask?.cancel()
@@ -262,7 +289,7 @@ extension PlayerViewModel {
         autoSkipIntroCountdownTask = Task { @MainActor [weak self] in
             var remaining = Self.introAutoSkipCountdownDefaultSeconds
             while remaining > 0 {
-                guard let self, !Task.isCancelled, self.pendingAutoSkipIntroKey == key else { return }
+                guard let self, !Task.isCancelled, self.pendingAutoSkipIntroKey != nil else { return }
                 // A hold, a pause or a scrub that began during the count
                 // ends it without a skip. The next time report in the range
                 // starts it again once playback carries on.
@@ -277,14 +304,18 @@ extension PlayerViewModel {
                 remaining -= 1
             }
 
+            // Whatever cancelled this count has already cleared it, and another
+            // may be running by now.
+            guard !Task.isCancelled else { return }
             guard let self,
-                  !Task.isCancelled,
                   !self.suppressHandoffProgress, self.settings.autoSkipIntro,
                   !self.isLoading,
                   !self.hasReachedEndOfFile,
                   !self.playbackHoldDefersAutomaticSkips,
                   !self.viewerDefersAutomaticSkips,
                   VividPlaybackHold.shared.generation == holdGeneration,
+                  let range = self.activeIntroSkipRange,
+                  let key = self.currentIntroSkipKey(for: range),
                   self.pendingAutoSkipIntroKey == key,
                   self.autoSkipIntroCancelledKey != key,
                   self.autoSkippedIntroKey != key,

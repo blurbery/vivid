@@ -41,6 +41,7 @@ When an episode with another one after it has a credits marker that runs to the 
 Returning to the episode from the preview during the credits keeps Next Up away until the episode ends or the viewer seeks back before the credits; Menu on the Apple TV remote brings it back (and closes the player from there), and on iPhone and iPad the Skip Credits button does.
 Automatic credit skipping doesn't act on these credits.
 A movie or last episode with a queued successor also opens Next Up when these credits begin.
+Credits shorter than the Show Next Up setting still open it only when they begin, never over the scene before them.
 Without a queued successor, movies and last episodes keep Skip Credits and automatic skipping, as do credits that stop earlier.
 An episode with no marker has no Skip Credits and shows Next Up before the end according to the Show Next Up setting.
 For streaming playback in episode order, Next Up checks the rest of the current season before requesting later seasons.
@@ -842,9 +843,9 @@ No automatic skip happens while the viewer has paused, is scrubbing, is choosing
 The intro and recap countdown stops then, leaving the manual Skip button, and starts again from five once playback carries on inside the marker; a pause or scrub shorter than a second may leave it counting.
 On iOS, prompts stay hidden while playback is loading or buffering.
 
-TheIntroDB requests prefer the series TMDb ID and fall back to IMDb; IntroDB requests use the series IMDb ID and episode numbering.
+TheIntroDB requests prefer the series TMDb ID and fall back to IMDb, and send the length of the file being played so the times match its cut; IntroDB requests use the series IMDb ID and episode numbering.
 Neither receives media-server credentials or API keys.
-Each provider has a bounded one-hour cache.
+Each provider has a bounded one-hour cache, kept per episode and file length.
 Errors preserve markers already available, and requests are cancelled or ignored when the item, file or session changes.
 Movies can use selected-file markers, but public lookups are episode-only.
 A download plays with the intro, credits and recap markers saved in its manifest when it was downloaded, with the same prompts and automatic skips, and makes no public lookup even when the device is online.

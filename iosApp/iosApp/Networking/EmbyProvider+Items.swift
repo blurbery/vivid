@@ -330,6 +330,15 @@ struct EmbyAdapter {
         }
     }
 
+    /// Whether the item's chapter markers belong to `source`, by the same
+    /// rule as ``versionSources(_:duration:)``, for a source that may not be
+    /// one of the item's own, such as a file Emby converted for a download.
+    static func usesItemMarkers(_ raw: [String: Any], for source: [String: Any]) -> Bool {
+        guard let sources = raw["MediaSources"] as? [[String: Any]], sources.count > 1 else { return true }
+        let duration = seconds(raw["RunTimeTicks"]), runtime = seconds(source["RunTimeTicks"])
+        return duration > 0 && runtime > 0 && abs(runtime - duration) <= sameCutToleranceSeconds
+    }
+
     /// The longest intro taken from an `IntroStart` with no `IntroEnd`.
     static let maximumUnendedIntroSeconds: Double = 180
 

@@ -954,12 +954,32 @@ actor VividIntroDBClient {
         let episode: Int
         /// Nil unless positive.
         let tmdbID: Int?
+        /// The playing file's length, or nil when it isn't known. Another cut
+        /// of the episode has its own times, so it's part of the cache key.
+        let durationMs: Int?
 
-        init(imdbID: String, season: Int, episode: Int, tmdbID: Int? = nil) {
+        init(imdbID: String, season: Int, episode: Int, tmdbID: Int? = nil, durationSeconds: Double? = nil) {
             self.imdbID = imdbID
             self.season = season
             self.episode = episode
             self.tmdbID = tmdbID.flatMap { $0 > 0 ? $0 : nil }
+            self.durationMs = durationSeconds.flatMap { seconds in
+                let milliseconds = (seconds * 1000).rounded()
+                return milliseconds > 0 ? Int(exactly: milliseconds) : nil
+            }
+        }
+
+        /// Whether looked-up credits can be this file's: they fit in it and
+        /// start in its second half. Unless they're known to be timed on this
+        /// release, they also have to stop within ``releaseToleranceMs`` of
+        /// its end, as earlier ones were most likely timed on a shorter cut.
+        /// Nothing is ruled out while the length isn't known.
+        func canHaveCredits(_ credits: Segment, sameRelease: Bool = false) -> Bool {
+            guard let durationMs else { return true }
+            let duration = Double(durationMs) / 1000
+            guard let range = credits.range(duration: duration),
+                  CreditsPlausibility.isPlausible(range, duration: duration) else { return false }
+            return sameRelease || range.end >= duration - VividIntroDBClient.releaseToleranceMs / 1000
         }
 
         /// TheIntroDB's lookup ID: the TMDB ID, otherwise a valid IMDb ID.
@@ -1046,10 +1066,14 @@ actor VividIntroDBClient {
         let intro: [Timestamp]?
         let credits: [Timestamp]?
         let recap: [Timestamp]?
+        /// The length of the cut these times are for, when it's known.
+        var group_duration_ms: Double? = nil
 
         struct Timestamp: Decodable, Sendable {
             let start_ms: Double?
             let end_ms: Double?
+            /// How many people's times this one is made from.
+            var submission_count: Double? = nil
 
             /// A null start means zero, except for credits, which need one.
             /// Only credits may have a null end.
@@ -1066,19 +1090,42 @@ actor VividIntroDBClient {
             }
         }
 
-        /// The earliest valid segment of each kind. Vivid shows one prompt
-        /// per kind and never joins ranges across the scenes between them.
+        /// One valid segment of each kind: Vivid shows one prompt per kind
+        /// and never joins ranges across the scenes between them. The
+        /// earliest intro and recap win. For credits it's the one most people
+        /// submitted, then the earliest, out of those that can be this
+        /// file's, because one stray entry often sits before the real ones.
+        /// Without the file's length nothing says which can, so it's just the
+        /// earliest.
         func segments(for episode: Episode) -> Segments {
-            func first(_ timestamps: [Timestamp]?, credits: Bool) -> Segment? {
+            func first(_ timestamps: [Timestamp]?, credits: Bool = false) -> Segment? {
                 timestamps?.compactMap { $0.segment(credits: credits) }
                     .sorted { $0.start_ms < $1.start_ms }.first
             }
+            /// None from a cut of another length, which is what TheIntroDB
+            /// answers with when it has no times for this one.
+            func bestCredits() -> Segment? {
+                guard let durationMs = episode.durationMs else { return first(credits, credits: true) }
+                // No length, or 0, is a cut of unknown length.
+                let cut = group_duration_ms.flatMap { $0 > 0 ? $0 : nil }
+                if let cut, abs(cut - Double(durationMs)) > VividIntroDBClient.releaseToleranceMs { return nil }
+                let usable = (credits ?? []).compactMap { timestamp in
+                    timestamp.segment(credits: true).map { (segment: $0, submissions: timestamp.submission_count ?? 0) }
+                }.filter { episode.canHaveCredits($0.segment, sameRelease: cut != nil) }
+                return usable.min {
+                    $0.submissions == $1.submissions ? $0.segment.start_ms < $1.segment.start_ms
+                        : $0.submissions > $1.submissions
+                }?.segment
+            }
             return Segments(imdb_id: episode.imdbID, season: episode.season, episode: episode.episode,
-                            intro: first(intro, credits: false), outro: first(credits, credits: true),
-                            recap: first(recap, credits: false), tmdb_id: episode.tmdbID)
+                            intro: first(intro), outro: bestCredits(),
+                            recap: first(recap), tmdb_id: episode.tmdbID)
         }
     }
 
+    /// How far a cut's length may be from the file's and still be the same
+    /// release. TheIntroDB matches lengths within the same five minutes.
+    static let releaseToleranceMs: Double = 300_000
     private static let cacheLifetime: TimeInterval = 3600
     private static let cacheLimit = 200
     private static let maximumResponseBytes = 100_000
@@ -1098,14 +1145,20 @@ actor VividIntroDBClient {
 
     /// TheIntroDB markers for an episode. TMDB and IMDb IDs are resolved
     /// with that provider's episode numbering, so no TVDB episode-order
-    /// mapping is sent.
+    /// mapping is sent. The file's length picks the times for its own cut
+    /// rather than the cut with the most submissions, and `details` adds the
+    /// submission counts and the length of the cut answered.
     func theIntroDBSegments(for episode: Episode) async throws -> Segments? {
         guard let identifier = episode.theIntroDBIdentifier,
               episode.season > 0, episode.episode > 0 else { return nil }
         if let cached = Self.fresh(theIntroDBCache[episode]) { return cached }
-        let query = [identifier,
+        var query = [identifier,
                      URLQueryItem(name: "season", value: String(episode.season)),
-                     URLQueryItem(name: "episode", value: String(episode.episode))]
+                     URLQueryItem(name: "episode", value: String(episode.episode)),
+                     URLQueryItem(name: "details", value: "true")]
+        if let durationMs = episode.durationMs {
+            query.append(URLQueryItem(name: "duration_ms", value: String(durationMs)))
+        }
         guard let data = try await fetch("https://api.theintrodb.org/v4/media", query: query) else { return nil }
         let response = try JSONDecoder().decode(TheIntroDBResponse.self, from: data)
         // With no tmdb_id to compare, the series rests on TheIntroDB resolving
@@ -1119,7 +1172,8 @@ actor VividIntroDBClient {
         return result
     }
 
-    /// IntroDB markers for an episode, which needs a valid IMDb ID.
+    /// IntroDB markers for an episode, which needs a valid IMDb ID. IntroDB
+    /// takes no length, so credits that can't be this file's are left out here.
     func introDBSegments(for episode: Episode) async throws -> Segments? {
         guard Self.isIMDbID(episode.imdbID), episode.season > 0, episode.episode > 0 else { return nil }
         if let cached = Self.fresh(cache[episode]) { return cached }
@@ -1127,9 +1181,13 @@ actor VividIntroDBClient {
                      URLQueryItem(name: "season", value: String(episode.season)),
                      URLQueryItem(name: "episode", value: String(episode.episode))]
         guard let data = try await fetch("https://api.introdb.app/segments", query: query) else { return nil }
-        let result = try JSONDecoder().decode(Segments.self, from: data)
-        guard result.imdb_id == episode.imdbID, result.season == episode.season,
-              result.episode == episode.episode else { return nil }
+        let answer = try JSONDecoder().decode(Segments.self, from: data)
+        guard answer.imdb_id == episode.imdbID, answer.season == episode.season,
+              answer.episode == episode.episode else { return nil }
+        let result = Segments(imdb_id: answer.imdb_id, season: answer.season, episode: answer.episode,
+                              intro: answer.intro,
+                              outro: answer.outro.flatMap { episode.canHaveCredits($0) ? $0 : nil },
+                              recap: answer.recap, tmdb_id: answer.tmdb_id)
         Self.insert(result, for: episode, into: &cache)
         return result
     }

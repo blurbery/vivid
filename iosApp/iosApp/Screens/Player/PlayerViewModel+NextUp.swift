@@ -437,6 +437,11 @@ extension PlayerViewModel {
             updateNextUpCountdownForActivePlayback(at: movieTime)
             return
         }
+        let inPromptWindow = canShowNextUpScreen && PlayerNextUpCompletionPolicy.isInPromptWindow(
+            currentTime: movieTime,
+            duration: duration,
+            promptSeconds: settings.nextUpPromptSeconds
+        )
         if let credits = creditsNextUpRange {
             if movieTime >= credits.start {
                 // Watching the credits full screen keeps Next Up away until
@@ -451,13 +456,11 @@ extension PlayerViewModel {
             } else {
                 // A seek back before the credits lets them open Next Up again.
                 nextUpCreditsDismissed = false
+                // They open it however short they are, so inside the prompt
+                // window it stays away until they begin.
+                if inPromptWindow { return }
             }
         }
-        let inPromptWindow = canShowNextUpScreen && PlayerNextUpCompletionPolicy.isInPromptWindow(
-            currentTime: movieTime,
-            duration: duration,
-            promptSeconds: settings.nextUpPromptSeconds
-        )
         guard inPromptWindow else {
             // Leaving the window (a seek back) lets Keep Watching's prompt
             // come back naturally.

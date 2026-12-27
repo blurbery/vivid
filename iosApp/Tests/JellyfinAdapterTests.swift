@@ -1408,6 +1408,39 @@ final class JellyfinAdapterTests: XCTestCase {
         XCTAssertNil(version.recap, "An empty segment is ignored")
     }
 
+    /// A download asks for its own file's segments as its transfer starts.
+    func testADownloadsManifestGetsItsFilesSkipMarkers() async throws {
+        let ticks = 10_000_000
+        var paths: [String] = []
+        let answering = adapter { request in
+            paths.append(request.url?.path ?? "")
+            return (200, ["Items": [["Type": "Intro", "StartTicks": 60 * ticks, "EndTicks": 150 * ticks],
+                                    ["Type": "Outro", "StartTicks": 3_300 * ticks, "EndTicks": 3_600 * ticks],
+                                    ["Type": "Recap", "StartTicks": 0, "EndTicks": 45 * ticks]]])
+        }
+        let markers = await JellyfinDownloads.skipMarkers(sourceID: source, adapter: answering)
+        XCTAssertEqual(paths, ["/jellyfin/MediaSegments/\(source)"])
+        XCTAssertEqual(markers, ["intro": ["start": 60, "end": 150], "credits": ["start": 3_300, "end": 3_600],
+                                 "recap": ["start": 0, "end": 45]])
+
+        // Saved beside the rest, they reach the offline file.
+        let raw: [String: Any] = ["Id": "episode-1", "Name": "Pilot", "Type": "Episode", "RunTimeTicks": 3_600 * ticks]
+        let fields = try JellyfinDownloads.manifest(
+            id: "download", raw: raw, source: ["Id": source, "RunTimeTicks": 3_600 * ticks], adapter: answering)
+        let saved = try JSONDecoder().decode(OfflineManifest.self, from: JSONSerialization.data(
+            withJSONObject: fields.merging(markers) { _, marker in marker }))
+        XCTAssertEqual(saved.title, "Pilot")
+        XCTAssertEqual(saved.intro, TimeRange(start: 60, end: 150))
+        XCTAssertEqual(saved.credits, TimeRange(start: 3_300, end: 3_600))
+        XCTAssertEqual(saved.recap, TimeRange(start: 0, end: 45))
+
+        // An older server, or a refusal, leaves the download as it was.
+        for status in [401, 404, 500] {
+            let refused = await JellyfinDownloads.skipMarkers(sourceID: source, adapter: adapter { _ in (status, [:]) })
+            XCTAssertTrue(refused.isEmpty, "\(status)")
+        }
+    }
+
     func testMissingMediaSegmentsNeverFailPlayback() async {
         let adapter = adapter { _ in (404, [:]) }
         let raw: [String: Any] = ["Id": item, "MediaSources": [["Id": source]]]
