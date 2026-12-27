@@ -843,7 +843,7 @@ No automatic skip happens while the viewer has paused, is scrubbing, is choosing
 The intro and recap countdown stops then, leaving the manual Skip button, and starts again from five once playback carries on inside the marker; a pause or scrub shorter than a second may leave it counting.
 On iOS, prompts stay hidden while playback is loading or buffering.
 
-TheIntroDB requests prefer the series TMDb ID and fall back to IMDb, and send the length of the file being played so the times match its cut; IntroDB requests use the series IMDb ID and episode numbering.
+TheIntroDB requests prefer the series TMDb ID and fall back to IMDb, and send the length of the file being played, when it is known, to help match the times to its cut; IntroDB requests use the series IMDb ID and episode numbering.
 Neither receives media-server credentials or API keys.
 Each provider has a bounded one-hour cache, kept per episode and file length.
 Errors preserve markers already available, and requests are cancelled or ignored when the item, file or session changes.

@@ -116,6 +116,12 @@ final class SkipMarkerTimingTests: XCTestCase {
         let model = try player(at: 70)
         model.updateIntroDBSegments(intro(60, 150))
         let first = try XCTUnwrap(model.autoSkipIntroCountdownTask)
+        // The count shows 1 and starts its last second without a break, so
+        // it's asleep in that second when this sees it.
+        for _ in 0..<200 where model.introAutoSkipCountdownSeconds != 1 {
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTAssertEqual(model.introAutoSkipCountdownSeconds, 1)
         model.cancelPendingIntroAutoSkip()
         model.autoSkipIntroIfNeeded(at: 70)
         XCTAssertNotNil(model.pendingAutoSkipIntroKey)
