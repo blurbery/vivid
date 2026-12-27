@@ -950,7 +950,7 @@ final class StudiosNetworksStore {
         let write = CacheWrite(scope)
         let building = try await Self.openBuilding(buildingURL)
         if reportsProgress { titlesRead = [:] }
-        let report: @MainActor (String, Int) -> Void = { [weak self] type, count in
+        let report: @MainActor @Sendable (String, Int) -> Void = { [weak self] type, count in
             guard reportsProgress, let self, self.loadedScope == scope else { return }
             self.titlesRead[type] = count
             let titles = self.titlesRead.values.reduce(0, +).formatted()

@@ -11,7 +11,7 @@ extension Notification.Name {
 @Observable @MainActor
 final class HomeSectionPreferences {
     static let shared = HomeSectionPreferences()
-    static let maximumVisibleRows = 12
+    nonisolated static let maximumVisibleRows = 12
 
     private(set) var orderedSectionIds: [String] = []
     private(set) var hiddenSectionIds: Set<String> = []

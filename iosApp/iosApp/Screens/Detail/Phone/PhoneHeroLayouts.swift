@@ -440,10 +440,10 @@ private struct MobileTabletHeading: View {
     private static func heading(first: String, rest: [String], size: CGFloat) -> AttributedString {
         var text = AttributedString(first)
         text.swiftUI.font = .system(size: size, weight: .semibold)
-        text.foregroundColor = Color.vividTextPrimary
+        text.swiftUI.foregroundColor = Color.vividTextPrimary
         if !rest.isEmpty {
             var tail = AttributedString(" · " + rest.joined(separator: " · "))
-            tail.foregroundColor = Color.vividTextTertiary
+            tail.swiftUI.foregroundColor = Color.vividTextTertiary
             text += tail
         }
         return text

@@ -11,14 +11,14 @@ final class PlayOnReceiver {
     /// What the receiver needs from the app. Tests supply their own.
     struct Screen {
         var name = PlayOnDevice.name
-        var isFree: @MainActor () -> Bool
-        var playing: @MainActor () -> SiloRemote.Playing?
+        var isFree: @MainActor @Sendable () -> Bool
+        var playing: @MainActor @Sendable () -> SiloRemote.Playing?
         /// Starts the title and returns its session once it shows, or nil
         /// once its player has let go of the stream.
-        var start: @MainActor (_ command: SiloRemote.Command, _ limit: Duration) async -> SiloRemote.Playing?
+        var start: @MainActor @Sendable (_ command: SiloRemote.Command, _ limit: Duration) async -> SiloRemote.Playing?
         /// Closes the player and waits until Silo has its last position.
-        var stop: @MainActor (_ sessionID: String) async -> Bool
-        var control: @MainActor (_ command: SiloRemote.Command) -> Bool
+        var stop: @MainActor @Sendable (_ sessionID: String) async -> Bool
+        var control: @MainActor @Sendable (_ command: SiloRemote.Command) -> Bool
     }
 
     private let service: any SiloRemoteService
@@ -95,7 +95,7 @@ final class PlayOnReceiver {
                     open = Set(snapshot.commands.map(\.id))
                     answers = answers.filter { open.contains($0.key) }
                     for command in snapshot.commands where underway.insert(command.id).inserted {
-                        work.addTask { @MainActor in
+                        work.addTask { @MainActor @Sendable in
                             await self.carryOut(command, serverMs: snapshot.serverMs, screen: screen)
                             self.underway.remove(command.id)
                         }

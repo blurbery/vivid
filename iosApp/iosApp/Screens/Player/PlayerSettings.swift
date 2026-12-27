@@ -98,9 +98,8 @@ final class PlayerSettings {
         case refreshed
     }
 
-    /// Unchecked because `PlayerSettings` isn't isolated: the screens use it
-    /// on main, and some playback code reads it from wherever it runs, as it
-    /// always has. Isolating the type is a separate change.
+    /// Unchecked because `PlayerSettings` isn't isolated: use it on main only.
+    /// Playback code that runs elsewhere reads `SavedStartSettings` instead.
     nonisolated(unsafe) static let shared = PlayerSettings()
 
     private let defaults: UserDefaults

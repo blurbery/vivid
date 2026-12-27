@@ -77,10 +77,12 @@ struct ServerHLSTranscode: Equatable, Sendable {
 
     /// The single profile Vivid sent before: MPEG-TS HLS with H.264 and
     /// stereo AAC, which both servers serve.
-    static let legacyProfile: [String: Any] = [
-        "Type": "Video", "Container": "ts", "Protocol": "hls", "VideoCodec": "h264", "AudioCodec": "aac",
-        "Context": "Streaming", "MaxAudioChannels": "2", "MinSegments": 2, "SegmentLength": 6,
-    ]
+    static var legacyProfile: [String: Any] {
+        [
+            "Type": "Video", "Container": "ts", "Protocol": "hls", "VideoCodec": "h264", "AudioCodec": "aac",
+            "Context": "Streaming", "MaxAudioChannels": "2", "MinSegments": 2, "SegmentLength": 6,
+        ]
+    }
 
     /// The audio codecs a transcode may carry. Both servers stream-copy a
     /// source in this list when its channels fit, and encode anything else

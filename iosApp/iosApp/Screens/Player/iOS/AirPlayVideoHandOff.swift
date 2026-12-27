@@ -644,7 +644,7 @@ final class AirPlayVideoHandOff {
         _ item: AVPlayerItem,
         notification: Notification.Name,
         token: UInt64,
-        _ handler: @escaping @MainActor () -> Void
+        _ handler: @escaping @MainActor @Sendable () -> Void
     ) {
         itemNotifications.append(NotificationCenter.default.addObserver(
             forName: notification,
