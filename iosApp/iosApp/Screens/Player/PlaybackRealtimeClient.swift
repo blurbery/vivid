@@ -7,8 +7,8 @@ import OSLog
 /// passes events on. Reconnects with backoff until the binding changes, too
 /// many attempts in a row fail, or Silo says it ended the session for good.
 actor PlaybackRealtimeClient {
-    typealias CommandHandler = @MainActor (PlaybackRealtimeCommandEnvelope) async throws -> Void
-    typealias EventHandler = @MainActor (PlaybackRealtimeEventEnvelope) async -> Void
+    typealias CommandHandler = @MainActor @Sendable (PlaybackRealtimeCommandEnvelope) async throws -> Void
+    typealias EventHandler = @MainActor @Sendable (PlaybackRealtimeEventEnvelope) async -> Void
 
     private static let logger = Logger(
         subsystem: Bundle.main.bundleIdentifier ?? "com.vivid.app",

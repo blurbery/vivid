@@ -129,11 +129,8 @@ extension PlaybackSessionBridge {
 
         // An explicit choice made in the player (going back to Auto, say)
         // beats the saved setting.
-        // `nonisolated(unsafe)`: `PlayerSettings` isn't `Sendable`, and this
-        // actor reads it off the main actor, as it always has. Isolating
-        // `PlayerSettings` is a separate change (issue #66).
-        nonisolated(unsafe) let settings = PlayerSettings.shared
-        let savedQuality = request.mobileDataQuality ?? settings.savedQuality
+        let settings = await SavedStartSettings.current()
+        let savedQuality = request.mobileDataQuality ?? settings.quality
         let rememberedQuality = prefersLastUsedVersion
             ? normalizedQualityPreference(detail.userData?.lastResolution)
             : nil
@@ -159,6 +156,9 @@ extension PlaybackSessionBridge {
             preferredQuality: quality
         )
         if attempt != nil { noteResolvedVersion(detail: detail, fileId: version.fileId) }
+        // The start may have been given up while the settings were read. Its
+        // version is noted first, for a downloaded copy to take over.
+        try Task.checkCancellation()
         // A file can disappear between the suggestion and the watch request.
         // Never substitute a different cut for a time-limited choice.
         if let limit = request.movieLimit, !limit.allows(contentId: detail.contentId, version: version) {

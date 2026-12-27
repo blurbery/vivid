@@ -945,10 +945,13 @@ final class TVSavedAccountStore {
     ///     Connect, used the same way.
     ///   - siloDeviceSignIn: a Silo session for `serverURL` approved through
     ///     its device sign-in, used the same way.
+    ///   - failureMessage: shown instead of the usual text when the sign-in
+    ///     can't be finished.
     func authenticate(id: String?, serverURL: String, username: String, password: String, router: AppRouter,
                       provider requestedProvider: MediaServerProvider? = nil, quickConnect: JellyfinLogin? = nil,
                       embyConnect: EmbyLogin? = nil, siloDeviceSignIn: LoginResponse? = nil,
-                      verified: VerifiedServerLogin? = nil, serverName: String? = nil) async -> Bool {
+                      verified: VerifiedServerLogin? = nil, serverName: String? = nil,
+                      failureMessage: String? = nil) async -> Bool {
         guard !busy else { return false }
         guard id != nil || canAddAccount else {
             error = String(localized: "You can save up to eight profiles. Delete a saved profile to add another.")
@@ -1083,7 +1086,9 @@ final class TVSavedAccountStore {
                     remove(sessionKey(unfinished.id))
                 }
             }
-            if quickConnect != nil {
+            if let failureMessage {
+                self.error = failureMessage
+            } else if quickConnect != nil {
                 self.error = String(localized: "Couldn’t finish signing in with Quick Connect. Please try again.")
             } else if embyConnect != nil {
                 self.error = String(localized: "Couldn’t finish signing in with Emby Connect. Please try again.")

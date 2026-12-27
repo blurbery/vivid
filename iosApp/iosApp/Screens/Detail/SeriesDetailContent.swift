@@ -19,6 +19,11 @@ struct MobileSeriesPage: View {
         let pressedAt: ViewerStartStamp
     }
 
+    private struct FavoriteKey: Equatable {
+        let episodeId: String?
+        let isConfirmed: Bool
+    }
+
     private struct ScoreKey: Equatable {
         let contentId: String
         let context: String
@@ -32,6 +37,8 @@ struct MobileSeriesPage: View {
     @State private var tmdbScore: TMDbRatingResult?
     @State private var similarTitles = MobileSimilarTitles()
     @State private var offersMoreSeasons = false
+    @State private var listScroller = MobileDetailListScroller()
+    @AppStorage(TVDetailExtrasStyle.storageKey) private var extrasStyle = TVDetailExtrasStyle.defaultValue
     @Environment(AppRouter.self) private var router
     @Environment(EpisodeReveals.self) private var reveals: EpisodeReveals?
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -56,10 +63,15 @@ struct MobileSeriesPage: View {
                     } underOverview: {
                         underOverview
                     }
-                    belowFold
+                    switch extrasStyle {
+                    case .shelves: belowFold
+                    case .list: listPage
+                    }
                 }
                 .padding(.bottom, 40)
+                .coordinateSpace(.named(MobileDetailListSpace.content))
             }
+            .detailListScroll(extrasStyle == .list ? listScroller : nil)
             .ignoresSafeArea(edges: .top)
             .coordinateSpace(.named("phone-detail-scroll"))
             .detailScrollDismissal()
@@ -413,6 +425,53 @@ struct MobileSeriesPage: View {
             mediaInformation
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .loadsSimilarTitles(similarTitles, contentId: contentId, detail: detail)
+    }
+
+    /// How long the edition on Play runs, as the opening screen shows it.
+    private var playRuntime: Int? {
+        PlaybackEditions.runtimeMinutes(
+            version: session.effectiveNextUpVersion, versions: session.nextUpDetail?.versions ?? [],
+            fallback: nextUpEpisode?.runtime
+        )
+    }
+
+    /// The same sections as tabs, with the episodes in a list.
+    private var listPage: some View {
+        MobileDetailList(
+            detail: detail,
+            contentId: contentId,
+            scroller: listScroller,
+            scrollState: scrollState,
+            similarTitles: similarTitles,
+            version: session.effectiveNextUpVersion,
+            isLoadingVersion: session.isLoadingNextUp,
+            runtime: nil,
+            tmdbScore: tmdbScore?.value(for: contentId),
+            navigation: navigation
+        ) {
+            MobileDetailListEpisodes(
+                seasons: model.seasons,
+                selectedSeason: model.selectedSeason,
+                episodes: model.listedEpisodes(reveals: reveals),
+                // The season list's own wait counts too, or a page still
+                // opening would say it has no episodes.
+                isLoading: session.waitingForEpisodes,
+                currentEpisodeId: nextUpEpisode?.contentId,
+                resumePosition: session.resumePosition(nextUpEpisode),
+                runtime: nextUpEpisode == nil ? nil : playRuntime,
+                favorites: model.episodeFavoriteStates,
+                onSelectSeason: chooseSeason,
+                onSelectEpisode: chooseEpisode,
+                onPlay: { episode, fromBeginning in play(episode, fromBeginning: fromBeginning) },
+                onSetFavorite: { model.queueEpisodeFavorite(contentId: $0, isFavorite: $1) },
+                onRetry: model.couldNotLoadEpisodes ? { Task { await model.retryEpisodes() } } : nil
+            )
+            .task(id: FavoriteKey(episodeId: nextUpEpisode?.contentId, isConfirmed: model.isEpisodePageConfirmed),
+                  priority: .utility) {
+                if let id = nextUpEpisode?.contentId { await model.loadEpisodeFavorite(contentId: id) }
+            }
+        }
         .loadsSimilarTitles(similarTitles, contentId: contentId, detail: detail)
     }
 

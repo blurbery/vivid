@@ -8,6 +8,7 @@ final class SettingsSearchTermsTests: XCTestCase {
     /// Only rows every server and device shows.
     func testObviousWordsFindTheirSettings() {
         let expected: [(query: String, page: SettingsDestination, title: String)] = [
+            ("shelves", .general, String(localized: "Episodes & Extras")),
             ("customize tabs", .general, String(localized: "Customise Tab Bar")),
             ("notifications", .general, String(localized: "New Episode Alerts")),
             ("notifications", .general, String(localized: "Request Alerts")),

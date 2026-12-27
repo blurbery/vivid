@@ -535,6 +535,12 @@ actor EmbyDownloads {
         for key in ["container", "codecVideo", "codecAudio", "resolution", "hdr", "editionRaw", "editionKey", "fileSize", "audioTracks", "chapters"] {
             manifest[key] = version[key]
         }
+        // The chapter markers belong to the item's main file, so another cut
+        // gets none, as when it's streamed.
+        if EmbyAdapter.usesItemMarkers(raw, for: source) {
+            manifest["intro"] = version["intro"]
+            manifest["credits"] = version["credits"]
+        }
         manifest["durationSeconds"] = version["duration"]
         manifest["selectedAudioTrackIndex"] = version["effectiveAudioTrackIndex"]
         var artwork: [String: Any] = [:]

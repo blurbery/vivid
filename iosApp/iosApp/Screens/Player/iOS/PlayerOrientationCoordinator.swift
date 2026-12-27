@@ -68,7 +68,12 @@ enum PlayerScreenOrientation: Equatable {
 /// except on the iPhone Duo, which neither saves the lock nor opens from it.
 struct PlayerRotationState {
     private(set) var isPlayerActive = false
-    private(set) var lockedOrientation: UIInterfaceOrientationMask?
+    private(set) var lockedOrientation: UIInterfaceOrientationMask? {
+        didSet { isUprightForFailure = false }
+    }
+    /// Portrait only because the video failed before its first picture. Any
+    /// other change to the lock, the viewer's own included, ends it.
+    private(set) var isUprightForFailure = false
 
     var isLocked: Bool { lockedOrientation != nil }
 
@@ -109,6 +114,20 @@ struct PlayerRotationState {
     mutating func manuallyRotate(to orientation: UIInterfaceOrientationMask) {
         if !isPlayerActive || !isLocked { return }
         lockedOrientation = orientation
+    }
+
+    /// Moves a landscape lock to portrait for a video that failed before its
+    /// first picture. False when there was no landscape lock to move.
+    mutating func stayUprightForFailure() -> Bool {
+        guard isPlayerActive, let lock = lockedOrientation, lock.isSubset(of: .landscape) else { return false }
+        lockedOrientation = .portrait
+        isUprightForFailure = true
+        return true
+    }
+
+    /// Puts the landscape lock back once a later try has a picture.
+    mutating func pictureArrived(landscapeSide: UIInterfaceOrientationMask) {
+        if isUprightForFailure { lockedOrientation = landscapeSide }
     }
 }
 
@@ -228,6 +247,8 @@ final class PlayerOrientationCoordinator {
 
     private let motionManager = CMMotionManager()
     @ObservationIgnored private var motionSettling = MotionSettling()
+    /// A retry got its first picture in the background and still has to turn.
+    @ObservationIgnored private var turnsOnReturn = false
     @ObservationIgnored private var appStateObservers: [NSObjectProtocol] = []
 
     var isPlayerActive: Bool { rotationState.isPlayerActive }
@@ -304,7 +325,10 @@ final class PlayerOrientationCoordinator {
                 object: nil,
                 queue: .main
             ) { [weak self] _ in
-                MainActor.assumeIsolated { self?.beginMotionTracking() }
+                MainActor.assumeIsolated {
+                    self?.beginMotionTracking()
+                    self?.turnAfterReturning()
+                }
             }
         )
         if PhoneDuo.isDuo { answerOrientationLockPreference() }
@@ -341,6 +365,7 @@ final class PlayerOrientationCoordinator {
             mode: PlayerSettings.shared.playerOrientationMode,
             isDuo: PhoneDuo.isDuo
         )
+        turnsOnReturn = false
         let savedLock = opensLocked ? landscapeSideToUse() : nil
         rotationState.activate(lockedOrientation: savedLock)
         guard requestsGeometryToFollowDevice else {
@@ -414,6 +439,40 @@ final class PlayerOrientationCoordinator {
         guard PhoneDuo.isDuo, isTabletop != isDuoTabletop else { return }
         isDuoTabletop = isTabletop
         invalidateAllScenes()
+    }
+
+    /// The video failed before its first picture. iOS holds the landscape turn
+    /// asked for in `activatePlayer` until the player has finished opening, so
+    /// one that fails at once would show its message upright and then flip it
+    /// on its side. This takes the turn back. A screen that has already turned
+    /// stays as it is. The iPhone Duo and iPad never turn for the player.
+    func playbackFailedBeforePicture() {
+        guard UIDevice.current.userInterfaceIdiom == .phone,
+              requestsGeometryToFollowDevice,
+              interfaceOrientation?.isPortrait == true,
+              rotationState.stayUprightForFailure() else { return }
+        UIView.performWithoutAnimation { applyPolicy(preferring: .portrait) }
+    }
+
+    /// The player's first picture. Turns to landscape if an earlier failure
+    /// kept the screen upright; otherwise the turn was made on opening.
+    func firstPictureArrived() {
+        guard rotationState.isUprightForFailure else { return }
+        // No scene can turn while the app is in the background, so a retry
+        // that works there turns when the viewer comes back.
+        guard !liveScenes.isEmpty else {
+            turnsOnReturn = true
+            return
+        }
+        let side = landscapeSideToUse()
+        rotationState.pictureArrived(landscapeSide: side)
+        applyPolicy(preferring: side)
+    }
+
+    private func turnAfterReturning() {
+        guard turnsOnReturn else { return }
+        turnsOnReturn = false
+        firstPictureArrived()
     }
 
     func refreshInterfaceOrientation() {

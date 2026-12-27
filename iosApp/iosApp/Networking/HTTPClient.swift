@@ -258,7 +258,7 @@ actor HTTPClient {
     /// arrived is kept even when an account switch closed the gate
     /// meanwhile: it belongs to no account, and a device sign-in's approving
     /// poll hands its tokens over only once.
-    func postUnauthenticated<T: Decodable>(serverURL: String, path: String, body: (any Encodable)?) async throws -> T {
+    func postUnauthenticated<T: Decodable>(serverURL: String, path: String, body: (any Encodable & Sendable)?) async throws -> T {
         let revision = try captureRequestDispatchRevision()
         var request = try buildRequest(serverUrl: ServerRegistry.normalize(url: serverURL), method: "POST",
                                        path: path, query: [:], body: body)
@@ -366,7 +366,7 @@ actor HTTPClient {
 
     func post<T: Decodable>(
         _ path: String,
-        body: (any Encodable)? = nil,
+        body: (any Encodable & Sendable)? = nil,
         query: [String: String] = [:],
         timeout: HTTPTimeout = .standard,
         expectedAuth: CapturedOrdinaryRequestAuth? = nil
@@ -376,7 +376,7 @@ actor HTTPClient {
 
     func postVoid(
         _ path: String,
-        body: (any Encodable)? = nil,
+        body: (any Encodable & Sendable)? = nil,
         query: [String: String] = [:],
         expectedAccount: RefreshAccountIdentity? = nil,
         expectedAuth: CapturedOrdinaryRequestAuth? = nil
@@ -388,7 +388,7 @@ actor HTTPClient {
         }
     }
 
-    func putVoid(_ path: String, body: (any Encodable)? = nil, query: [String: String] = [:],
+    func putVoid(_ path: String, body: (any Encodable & Sendable)? = nil, query: [String: String] = [:],
                  expectedAuth: CapturedOrdinaryRequestAuth? = nil) async throws {
         _ = try await sendRaw(method: "PUT", path: path, query: query, body: body, expectedAuth: expectedAuth)
     }
@@ -397,13 +397,13 @@ actor HTTPClient {
         _ = try await sendRaw(method: "DELETE", path: path, query: query, body: Optional<String>.none, expectedAuth: expectedAuth)
     }
 
-    func delete(_ path: String, body: any Encodable) async throws {
+    func delete(_ path: String, body: any Encodable & Sendable) async throws {
         _ = try await sendRaw(method: "DELETE", path: path, query: [:], body: body)
     }
 
     func patch<T: Decodable>(
         _ path: String,
-        body: (any Encodable)? = nil,
+        body: (any Encodable & Sendable)? = nil,
         query: [String: String] = [:],
         expectedAuth: CapturedOrdinaryRequestAuth? = nil
     ) async throws -> T {
@@ -412,7 +412,7 @@ actor HTTPClient {
 
     func patchVoid(
         _ path: String,
-        body: (any Encodable)? = nil,
+        body: (any Encodable & Sendable)? = nil,
         query: [String: String] = [:],
         expectedAuth: CapturedOrdinaryRequestAuth? = nil
     ) async throws {
@@ -491,7 +491,7 @@ actor HTTPClient {
         method: String,
         path: String,
         query: [String: String],
-        body: (any Encodable)?,
+        body: (any Encodable & Sendable)?,
         timeout: HTTPTimeout = .standard,
         expectedAuth: CapturedOrdinaryRequestAuth? = nil,
         sendsProfile: Bool = true
@@ -542,7 +542,7 @@ actor HTTPClient {
         method: String,
         path: String,
         query: [String: String],
-        body: (any Encodable)?,
+        body: (any Encodable & Sendable)?,
         quietStatuses: Set<Int> = [],
         timeout: HTTPTimeout = .standard,
         expectedAuth: CapturedOrdinaryRequestAuth? = nil,
@@ -563,7 +563,7 @@ actor HTTPClient {
         serverURL: String,
         method: String,
         path: String,
-        body: (any Encodable)?,
+        body: (any Encodable & Sendable)?,
         accessToken: String? = nil,
         quietStatuses: Set<Int> = []
     ) async throws -> Data {
@@ -590,7 +590,7 @@ actor HTTPClient {
         expectedAccount: RefreshAccountIdentity? = nil,
         expectedAuth: CapturedOrdinaryRequestAuth? = nil,
         sendsProfile: Bool = true,
-        makeRequest: (String) throws -> URLRequest
+        makeRequest: @Sendable (String) throws -> URLRequest
     ) async throws -> (Data, HTTPURLResponse) {
         let reply = try await performAuthorised(
             method: method, path: path, additionalHeaders: additionalHeaders, quietStatuses: quietStatuses,
@@ -620,7 +620,7 @@ actor HTTPClient {
         expectedAuth: CapturedOrdinaryRequestAuth? = nil,
         sendsProfile: Bool = true,
         expecting: Any.Type?,
-        makeRequest: (String) throws -> URLRequest
+        makeRequest: @Sendable (String) throws -> URLRequest
     ) async throws -> AuthorisedReply {
         let dispatchRevision = try captureRequestDispatchRevision()
         if let requestCaptureBarrier { await requestCaptureBarrier() }

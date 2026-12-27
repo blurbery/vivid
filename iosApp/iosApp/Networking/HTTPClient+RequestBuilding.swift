@@ -4,7 +4,9 @@ import OSLog
 extension HTTPClient {
     // MARK: - Building and signing
 
-    func buildRequest(
+    /// `nonisolated` because it only reads `encoder`, so the closures that
+    /// build a request can be `@Sendable`.
+    nonisolated func buildRequest(
         serverUrl: String,
         method: String,
         path: String,

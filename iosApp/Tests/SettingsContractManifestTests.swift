@@ -305,13 +305,13 @@ final class SettingsContractManifestTests: XCTestCase {
         XCTAssertEqual(TVDetailPageStyle.allCases.map(\.rawValue), ["centreStage", "original"])
         XCTAssertEqual(TVDetailPageStyle.defaultValue, .centreStage)
     }
+    #endif
 
     func testEpisodesAndExtrasKeepsItsKeyValuesAndDefault() {
         XCTAssertEqual(TVDetailExtrasStyle.storageKey, "vivid.tv.detailExtrasStyle")
         XCTAssertEqual(TVDetailExtrasStyle.allCases.map(\.rawValue), ["shelves", "list"])
         XCTAssertEqual(TVDetailExtrasStyle.defaultValue, .shelves)
     }
-    #endif
 
     // MARK: - Saved enum values
 
@@ -772,9 +772,9 @@ enum FrozenSettings {
         .init("G9", "Detail Pages", .appleTV, scope: "D", default: "centreStage",
               keys: [("vivid.tv.detailPageStyle", "tvOS/Screens/Detail/TVDetailPageStyle.swift")],
               touch: [], appleTV: ["ChoiceRow(title: \"Detail Pages\""], home: .settings),
-        .init("G10", "Episodes & Extras", .appleTV, scope: "D", default: "shelves",
+        .init("G10", "Episodes & Extras", .both, scope: "D", default: "shelves",
               keys: [("vivid.tv.detailExtrasStyle", "tvOS/Screens/Detail/TVDetailExtrasStyle.swift")],
-              touch: [], appleTV: ["ChoiceRow(title: \"Episodes & Extras\""], home: .settings),
+              touch: ["Picker(\"Episodes & Extras\""], appleTV: ["ChoiceRow(title: \"Episodes & Extras\""], home: .settings),
         .init("G11", "Spotlight Layout", .appleTV, scope: "D", default: "original",
               keys: [("vivid.tv.spotlightStyle", "tvOS/Components/TVSpotlightStyle.swift")],
               touch: [], appleTV: ["ChoiceRow(title: \"Spotlight Layout\""], home: .settings),

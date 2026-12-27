@@ -31,6 +31,7 @@ rules = (player / 'PlaybackSessionBridge+Rules.swift').read_text()
 methods += '\n' + '\n'.join(method(marker, rules) for marker in [
     '    static func trackIndexesApply(', '    static func startingAudioOrdinal('])
 completions = method('    final class ProgressCompletions {')
+saved_settings = method('struct SavedStartSettings:', (player / 'MobileDataQuality.swift').read_text())
 
 # Keep the production request/route types and decision policy alongside both
 # start overloads. The harness bypasses only the preparation cache, so lifecycle
@@ -102,11 +103,14 @@ struct InitialProtocolV3SubtitlePreferences: Equatable {
     let trackSignature: SubtitleTrackSignature? = nil
 }
 struct SubtitleIntent { let ffmpegStreamIndex: Int? = nil; let combinedIndex: Int? = nil }
-final class PlayerSettings {
+// Settings changes these on the main thread, so a start must read them there.
+final class PlayerSettings: @unchecked Sendable {
     static let shared = PlayerSettings()
-    let savedQuality = SavedQuality()
-    let audioLanguage = ""
+    var savedQuality: SavedQuality { Self.checkThread(); return SavedQuality() }
+    var audioLanguage: String { Self.checkThread(); return "" }
+    static func checkThread() { precondition(Thread.isMainThread, "A start read the playback settings off the main thread") }
 }
+PRODUCTION_SAVED_SETTINGS
 struct SavedQuality: Equatable, Sendable {
     var id = "auto"
     var fallbackMode: PlaybackFallbackMode?
@@ -402,6 +406,7 @@ actor Bridge {
 swift = (((player / 'DeviceHandoffRecord.swift').read_text() + '\n' + policy + swift)
          .replace('PRODUCTION_START_TYPES', start_types)
          .replace('PRODUCTION_COMPLETIONS', completions)
+         .replace('PRODUCTION_SAVED_SETTINGS', saved_settings)
          .replace('PRODUCTION_STATE', state)
          .replace('PRODUCTION_METHODS', methods))
 (root / 'scratch').mkdir(exist_ok=True)

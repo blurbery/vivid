@@ -15,9 +15,47 @@ struct DeviceLoginCapability: Codable, Equatable {
 /// reports `password_login`, which is false when no listed provider takes a
 /// username and password: local password sign-in is off and only an OAuth
 /// provider such as OIDC signs in (LDAP still takes passwords). Apps then
-/// hide the password form. Older servers don't report it.
+/// hide the password form. Older servers don't report it. To a request that
+/// came through its private network, a server may also list a network
+/// provider such as Tailscale.
 struct SiloAuthProviderDiscovery: Decodable, Equatable {
     var passwordLogin: Bool? = nil
+    /// The provider that already knows who owns this device, when one does.
+    var networkSignIn: SiloNetworkSignIn? = nil
+
+    private enum CodingKeys: String, CodingKey {
+        case passwordLogin, items
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        passwordLogin = try container.decodeIfPresent(Bool.self, forKey: .passwordLogin)
+        // An entry Vivid can't read is skipped, so it never costs the
+        // password answer above.
+        let entries = (try? container.decodeIfPresent([Entry].self, forKey: .items)) ?? []
+        networkSignIn = entries.lazy.compactMap { $0.provider.flatMap(SiloNetworkSignIn.init) }.first
+    }
+
+    private struct Entry: Decodable {
+        let provider: SiloAuthProvider?
+
+        init(from decoder: Decoder) throws {
+            provider = try? SiloAuthProvider(from: decoder)
+        }
+    }
+}
+
+/// One entry of Silo's provider list, with the fields a network sign-in uses.
+struct SiloAuthProvider: Decodable {
+    struct NetworkIdentity: Decodable {
+        let displayName: String?
+        let username: String?
+    }
+
+    let displayName: String
+    let mode: String
+    let networkIdentity: NetworkIdentity?
+    let networkSignInPath: String?
 }
 
 /// Body that starts a device sign-in. `binding` ties the request to a secret
