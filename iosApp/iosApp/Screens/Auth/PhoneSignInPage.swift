@@ -10,6 +10,9 @@ struct LoginView: View {
     @State private var form = SignInForm()
     @State private var codeSignIn = CodeSignIn()
     @State private var offer = SignInForm.Offer()
+    /// The password form was chosen, or already in use, when the server also
+    /// offers a network sign-in.
+    @State private var prefersPassword = false
     @State private var approvalBrowser = DeviceApprovalBrowser()
     @FocusState private var focusedField: Field?
 
@@ -42,6 +45,7 @@ struct LoginView: View {
         .onAppear { form.hasLeftPage = false }
         .onDisappear {
             codeSignIn.cancel()
+            form.leaveNetworkSignIn()
             approvalBrowser.close()
             form.hasLeftPage = true
         }
@@ -52,9 +56,16 @@ struct LoginView: View {
             let provider = adding?.provider ?? .active
             // Asked at the address in use; the heading shows the main one.
             let requestURL = adding?.url ?? ServerRegistry.shared.activeServerRoute
-            offer = await SignInForm.offer(for: provider, serverURL: requestURL)
+            let found = await SignInForm.offer(for: provider, serverURL: requestURL)
+            // Someone already signing in with a password keeps the form.
+            if found.passwordSignIn, focusedField != nil || form.isInUse { prefersPassword = true }
+            offer = found
         }
     }
+
+    /// The network sign-in that heads the page, unless the password form is
+    /// shown instead.
+    private var networkSignIn: SiloNetworkSignIn? { prefersPassword ? nil : offer.networkSignIn }
 
     private var heading: some View {
         VStack(spacing: 12) {
@@ -84,7 +95,18 @@ struct LoginView: View {
 
     @ViewBuilder
     private var passwordForm: some View {
-        if offer.passwordSignIn {
+        if let networkSignIn {
+            if let message = form.message {
+                AuroraErrorLabel(message)
+            }
+            Button {
+                form.signIn(with: networkSignIn, adding: adding, router: router)
+            } label: {
+                SiloNetworkSignInLabel(signIn: networkSignIn, isBusy: form.isBusy)
+            }
+            .buttonStyle(AuroraPrimaryButtonStyle(isLoading: form.isBusy))
+            .disabled(form.isBusy)
+        } else if offer.passwordSignIn {
             passwordFields
         } else if let service = offer.codeService {
             // The server takes no passwords, so Device Sign-In is the way in.
@@ -149,12 +171,25 @@ struct LoginView: View {
     }
 
     /// The other ways in, as round actions under the main button. A server
-    /// that takes no passwords already has its code sign-in as that button.
+    /// that takes no passwords already has its code sign-in as that button,
+    /// unless a network sign-in is there instead.
     @ViewBuilder
     private var secondaryActions: some View {
-        let codeService = offer.passwordSignIn ? offer.codeService : nil
-        if codeService != nil || adding == nil {
+        let codeService = offer.passwordSignIn || networkSignIn != nil ? offer.codeService : nil
+        let switchesForm = offer.networkSignIn != nil && offer.passwordSignIn
+        if codeService != nil || switchesForm || adding == nil {
             HStack(alignment: .top, spacing: 24) {
+                if switchesForm, let network = offer.networkSignIn {
+                    if prefersPassword {
+                        FirstRunRoundAction(title: Text(verbatim: network.provider), systemImage: "network") {
+                            showPasswordForm(false)
+                        }
+                    } else {
+                        FirstRunRoundAction(title: Text("Password"), systemImage: "key") {
+                            showPasswordForm(true)
+                        }
+                    }
+                }
                 if let codeService {
                     FirstRunRoundAction(title: Text(verbatim: codeService.title), systemImage: "qrcode") {
                         startCodeSignIn(codeService)
@@ -228,7 +263,7 @@ struct LoginView: View {
             codeSignIn.cancel()
         } label: {
             // With no password form to go back to, this only cancels.
-            offer.passwordSignIn ? Text("Use a password instead") : Text("Cancel")
+            offer.passwordSignIn && networkSignIn == nil ? Text("Use a password instead") : Text("Cancel")
         }
         .buttonStyle(AuroraGhostButtonStyle())
         .frame(maxWidth: .infinity)
@@ -241,6 +276,12 @@ struct LoginView: View {
         } else {
             form.signIn(router: router)
         }
+    }
+
+    private func showPasswordForm(_ shows: Bool) {
+        form.message = nil
+        focusedField = nil
+        withAnimation(.easeInOut(duration: 0.2)) { prefersPassword = shows }
     }
 
     private func startCodeSignIn(_ service: CodeSignIn.Service) {

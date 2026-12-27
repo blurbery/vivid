@@ -3,18 +3,22 @@ import SwiftUI
 
 /// First-run sign-in on Apple TV: a password, or a code approved on another
 /// device (Quick Connect, Emby Connect or Silo's device sign-in, which also
-/// shows a QR code of its approval page).
+/// shows a QR code of its approval page). A Silo server reached through a
+/// network that knows this Apple TV's owner offers that first.
 struct TVLoginView: View {
     var router: AppRouter
 
     @State private var form = SignInForm()
     @State private var codeSignIn = CodeSignIn()
     @State private var offer = SignInForm.Offer()
+    /// The password form was chosen, or already in use, when the server also
+    /// offers a network sign-in.
+    @State private var prefersPassword = false
     @State private var showsPassword = false
     @FocusState private var focusedTarget: Target?
 
     private enum Target: Hashable {
-        case username, password, reveal, signIn, offer, usePassword, newCode, otherServer
+        case username, password, reveal, signIn, offer, usePassword, newCode, otherServer, network, passwordForm
     }
 
     init(router: AppRouter) {
@@ -52,17 +56,28 @@ struct TVLoginView: View {
         }
         .ignoresSafeArea()
         .onAppear { focusedTarget = .username }
-        .onDisappear { codeSignIn.cancel() }
+        .onDisappear {
+            codeSignIn.cancel()
+            form.leaveNetworkSignIn()
+        }
         .task {
-            offer = await SignInForm.offer(for: .active, serverURL: ServerRegistry.shared.activeServerRoute)
+            let found = await SignInForm.offer(for: .active, serverURL: ServerRegistry.shared.activeServerRoute)
+            // Someone already signing in with a password keeps the form.
+            if found.passwordSignIn, form.isInUse { prefersPassword = true }
+            offer = found
             let removed: [Target?] = [nil, .username, .password, .reveal, .signIn]
-            if !offer.passwordSignIn, !codeSignIn.isActive, !form.isBusy, removed.contains(focusedTarget) {
+            if !offer.passwordSignIn || networkSignIn != nil, !codeSignIn.isActive, !form.isBusy,
+               removed.contains(focusedTarget) {
                 // The field focus was on is gone. Checked again when focus
                 // moves, in case it went to Use another server meanwhile.
-                moveFocus(to: .offer, onlyFrom: removed)
+                moveFocus(to: networkSignIn != nil ? .network : .offer, onlyFrom: removed)
             }
         }
     }
+
+    /// The network sign-in the card shows, unless the password form is shown
+    /// instead.
+    private var networkSignIn: SiloNetworkSignIn? { prefersPassword ? nil : offer.networkSignIn }
 
     private var card: some View {
         VStack(alignment: .leading, spacing: 24) {
@@ -71,6 +86,8 @@ struct TVLoginView: View {
             ProviderLogo(provider: .active, height: 56)
             if codeSignIn.isActive {
                 codeFields
+            } else if let networkSignIn {
+                networkFields(networkSignIn)
             } else if offer.passwordSignIn {
                 passwordFields
             } else if let service = offer.codeService {
@@ -150,6 +167,34 @@ struct TVLoginView: View {
         .buttonStyle(AuroraPrimaryButtonStyle(isLoading: form.isBusy))
         .padding(.top, 4)
         .focused($focusedTarget, equals: .signIn)
+    }
+
+    /// For a server reached through a network that knows this device's owner.
+    @ViewBuilder
+    private func networkFields(_ network: SiloNetworkSignIn) -> some View {
+        Text("Sign in")
+            .font(.firstRunTitle)
+            .foregroundStyle(Color.auroraInk)
+        if let message = form.message {
+            TVFormMessage(text: message)
+                .transition(.opacity)
+        }
+        Button {
+            form.signIn(with: network, adding: nil, router: router)
+        } label: {
+            SiloNetworkSignInLabel(signIn: network, isBusy: form.isBusy)
+        }
+        .buttonStyle(AuroraPrimaryButtonStyle(isLoading: form.isBusy))
+        .padding(.top, 4)
+        .focused($focusedTarget, equals: .network)
+        if offer.passwordSignIn {
+            Button("Use a password instead") {
+                showPasswordForm(true)
+            }
+            .buttonStyle(AuroraGhostButtonStyle())
+            .disabled(form.isBusy)
+            .focused($focusedTarget, equals: .passwordForm)
+        }
     }
 
     /// For a server that takes no passwords: Device Sign-In is the way in.
@@ -251,11 +296,22 @@ struct TVLoginView: View {
                     moveFocus(to: .offer)
                 } label: {
                     // With no password form to go back to, this only cancels.
-                    offer.passwordSignIn ? Text("Use a password instead") : Text("Cancel")
+                    offer.passwordSignIn && networkSignIn == nil ? Text("Use a password instead") : Text("Cancel")
                 }
                 .buttonStyle(AuroraGhostButtonStyle())
                 .focused($focusedTarget, equals: .usePassword)
-            } else if offer.passwordSignIn, let service = offer.codeService {
+            } else if prefersPassword, let network = offer.networkSignIn {
+                // Back to the network sign-in, which has Device Sign-In
+                // beside it: the row has room for one of the two.
+                Button {
+                    showPasswordForm(false)
+                } label: {
+                    Text("Use \(network.provider)")
+                }
+                .buttonStyle(AuroraGhostButtonStyle())
+                .disabled(form.isBusy)
+                .focused($focusedTarget, equals: .offer)
+            } else if offer.passwordSignIn || networkSignIn != nil, let service = offer.codeService {
                 Button {
                     startCodeSignIn(service)
                     moveFocus(to: .usePassword)
@@ -276,6 +332,12 @@ struct TVLoginView: View {
     }
 
     private static let passwordPlaceholder: String = "••••••"
+
+    private func showPasswordForm(_ shows: Bool) {
+        form.message = nil
+        prefersPassword = shows
+        moveFocus(to: shows ? .username : .network)
+    }
 
     private func startCodeSignIn(_ service: CodeSignIn.Service) {
         form.startCodeSignIn(service, with: codeSignIn, adding: nil, router: router)
