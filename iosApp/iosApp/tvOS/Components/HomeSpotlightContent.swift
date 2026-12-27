@@ -113,10 +113,12 @@ final class TVSpotlightArtworkModel {
     }
 
     /// Takes new content after Hide on Home Too covers or uncovers the slide.
-    func replace(_ content: TVMarqueeContent) {
-        guard self.content != nil, self.content != content else { return }
+    /// Returns whether the picture is a different one.
+    func replace(_ content: TVMarqueeContent) -> Bool {
+        guard let previous = self.content, previous != content else { return false }
         self.content = content
         if !isSuspended { showArtwork() }
+        return (previous.backdropUrl ?? previous.fallbackArtworkUrl) != (content.backdropUrl ?? content.fallbackArtworkUrl)
     }
 
     private func showArtwork() {

@@ -14,12 +14,17 @@ enum HomeEpisodeSpoilers {
         settings.hidesSpoilersOnHome && EpisodeCardCaption.isEpisode(item) && !(played ?? item.userState?.played ?? false)
     }
 
+    /// Whether this episode's own still is covered wherever Home would show it.
+    static func coversImages(of item: SectionItem, played: Bool? = nil, settings: PlayerSettings = .shared) -> Bool {
+        covers(item, played: played, settings: settings) && settings.episodeSpoilerContent.hidesImages
+    }
+
     /// Whether a card showing `url` for `item` blurs it.
     @MainActor
     static func coversArtwork(
         _ url: String, of item: SectionItem, played: Bool? = nil, settings: PlayerSettings = .shared
     ) -> Bool {
-        covers(item, played: played, settings: settings) && settings.episodeSpoilerContent.hidesImages
+        coversImages(of: item, played: played, settings: settings)
             && isEpisodeStill(url, of: item, provider: MediaServerProvider.active)
     }
 
@@ -59,13 +64,6 @@ enum HomeEpisodeSpoilers {
         shown.title = item.seriesTitle
             ?? item.episodeNumber.map { String(localized: "Episode \(String($0))") } ?? ""
         return shown
-    }
-
-    /// Whether a Spotlight slide would show the episode's own still. Checks
-    /// the setting first, so a slide doesn't watch the series lookups for it.
-    @MainActor
-    static func coversSpotlightStill(of item: SectionItem) -> Bool {
-        covers(item) && coversArtwork(HomeSeriesBackdrops.shared.art(for: item).url, of: item)
     }
 
     /// A Spotlight slide's artwork: Home's usual choice, or the poster in

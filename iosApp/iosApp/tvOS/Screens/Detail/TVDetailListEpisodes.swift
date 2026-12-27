@@ -477,7 +477,8 @@ struct TVDetailListEpisodes: View {
                 }
             }
             .padding(.top, 18)
-            summary(episode.overview, isCovered: episode.hidesOverview && !episode.isUpcoming)
+            summary(episode.overview, isCovered: episode.hidesOverview && !episode.isUpcoming,
+                    isScrambled: episode.hidesOverview)
         }
     }
 
@@ -526,7 +527,7 @@ struct TVDetailListEpisodes: View {
     }
 
     @ViewBuilder
-    private func summary(_ text: String?, isCovered: Bool = false) -> some View {
+    private func summary(_ text: String?, isCovered: Bool = false, isScrambled: Bool = false) -> some View {
         if let text = text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
             Text(verbatim: text)
                 .font(.system(size: 27))
@@ -534,7 +535,8 @@ struct TVDetailListEpisodes: View {
                 .lineLimit(6)
                 // Already scrambled; the blur says so at a glance.
                 .blur(radius: isCovered ? 9 : 0)
-                .accessibilityHidden(isCovered)
+                // An upcoming episode's isn't blurred, but is still no use read out.
+                .accessibilityHidden(isScrambled)
                 .padding(.top, 10)
         }
     }

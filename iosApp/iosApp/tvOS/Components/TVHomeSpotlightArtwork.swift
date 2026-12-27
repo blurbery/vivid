@@ -213,6 +213,16 @@ struct TVHomeSpotlightArtwork: View {
         TVSpotlightLogoFlight.shadowOffset(logoHeight: logo.size.height * logoScale(logo))
     }
 
+    /// The artwork this slide should show while Hide on Home Too covers its
+    /// episode, or nil while it doesn't. The card may have been built with
+    /// the still before its series background was known, so it follows this
+    /// rather than whether today's artwork is a still.
+    private var coveredArtwork: String? {
+        guard HomeEpisodeSpoilers.coversImages(of: slide.item) else { return nil }
+        let content = slide.content
+        return content.backdropUrl ?? content.fallbackArtworkUrl ?? ""
+    }
+
     private var edgeCrossingWidth: CGFloat {
         if let logo, logo.size.width > 0, logo.size.height > 0 {
             return logo.size.width * logoScale(logo)
@@ -403,9 +413,10 @@ struct TVHomeSpotlightArtwork: View {
             }
         }
         .allowsHitTesting(false)
-        .onChange(of: HomeEpisodeSpoilers.coversSpotlightStill(of: slide.item)) {
-            TVSpotlightLogoFlight.shared.forgetBackdrop(sourceID: zoomSourceID)
-            model.replace(slide.content)
+        .onChange(of: coveredArtwork) {
+            if model.replace(slide.content) {
+                TVSpotlightLogoFlight.shared.forgetBackdrop(sourceID: zoomSourceID)
+            }
         }
         .onAppear {
             model.resume()
