@@ -72,8 +72,10 @@ enum TVSettingsPanePictureKind: Equatable {
             return .film(.nextUp(seconds: seconds, label: label, autoPlays: player.autoPlayNextEpisode))
         case "Auto-Skip Intros & Recaps", "Auto-Skip Credits", "Intro & Credit Skipper":
             return .film(.skip(intro: player.autoSkipIntro, credits: player.autoSkipCredits, looksUp: player.introDBEnabled))
-        case "Hide Episode Spoilers", "Hide Episode Titles Too":
-            return .film(.spoilers(hidden: player.hideFutureEpisodeSpoilers, titles: player.hidesEpisodeTitles))
+        case let key where key.hasPrefix("Hide Episode Spoilers")
+            || ["What to Hide", "Hide Episode Titles Too", "Hide on Home Too"].contains(key):
+            return .film(.spoilers(scope: player.episodeSpoilerScope, hiding: player.episodeSpoilerContent,
+                                   titles: player.hidesEpisodeTitles))
         default:
             break
         }

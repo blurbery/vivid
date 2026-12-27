@@ -103,8 +103,10 @@ extension PlaybackSessionBridge {
         )
         let directGateway = mayAsk && !regularOnlyFileIds.contains(version.fileId)
             ? await readyDirectGateway(profileId: profileId) : nil
-        let playbackAttemptId = "apple:\(UUID().uuidString.lowercased())"
         let fileId = version.fileId
+        // A title a phone started here plays exactly what Silo set aside.
+        let reservedAttemptId = try SiloReservedStart.shared.take(contentID: detail.contentId, fileID: fileId)
+        let playbackAttemptId = reservedAttemptId ?? "apple:\(UUID().uuidString.lowercased())"
         let audio = audioIndex.flatMap { $0 < 0 ? nil : $0 }
         let request = PlaybackV3StartRequest(
             protocolVersion: PlaybackProtocolV3.version,
@@ -115,7 +117,7 @@ extension PlaybackSessionBridge {
             qualityPreference: serverQualityPreference(quality),
             subtitleFidelityPreference: "preserve",
             progressPersistence: nil,
-            startPosition: startPosition,
+            startPosition: reservedAttemptId == nil ? startPosition : startPosition ?? 0,
             audioTrackId: audio.map { Self.trackIdentifier(fileId: fileId, kind: "audio", index: $0) },
             audioTrackIndex: audio,
             subtitleTrackId: subtitleCombinedIndex.flatMap {
@@ -127,7 +129,8 @@ extension PlaybackSessionBridge {
             bandwidthCapKbps: bandwidthCapKbps,
             clientCapabilities: snapshot.capabilities,
             clientPlaybackContext: snapshot.context,
-            mediaTransport: Self.requestedMediaTransport(direct: directGateway != nil)
+            mediaTransport: Self.requestedMediaTransport(direct: directGateway != nil),
+            allowAlternateVersions: reservedAttemptId == nil ? nil : false
         )
 
         logger.info("Starting protocol V3 attempt=\(playbackAttemptId, privacy: .public) fileId=\(fileId, privacy: .public)")
@@ -156,7 +159,8 @@ extension PlaybackSessionBridge {
         let allocated: String
         switch response.validatedForApple() {
         case .terminal(let terminal):
-            if skipsProxyOrigins, terminal.reason == Self.routingPolicyUnsatisfiedReason {
+            // A reserved attempt can't be asked for twice, so it fails here.
+            if skipsProxyOrigins, reservedAttemptId == nil, terminal.reason == Self.routingPolicyUnsatisfiedReason {
                 // The server routes this media only through a proxy, so ask
                 // for proxy origins after all. Cleared first, so this happens
                 // once.

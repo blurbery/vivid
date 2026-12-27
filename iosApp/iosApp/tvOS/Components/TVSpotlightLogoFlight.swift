@@ -134,6 +134,12 @@ final class TVSpotlightLogoFlight {
         touch(sourceID)
     }
 
+    /// Drops a card's picture once it may no longer be shown, so a flight
+    /// can't bring it back before the replacement loads.
+    func forgetBackdrop(sourceID: String) {
+        backdrops[sourceID]?.image = nil
+    }
+
     func registerCard(sourceID: String, frame: CGRect) {
         guard frame.width > 0, frame.height > 0 else { return }
         backdrops[sourceID, default: Backdrop()].card = frame

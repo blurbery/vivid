@@ -24,7 +24,7 @@ extension View {
     /// explanations, which change with the choice, need distinct keys.
     func tvSettingsControl(_ title: LocalizedStringResource, detail: LocalizedStringResource?) -> some View {
         transformPreference(TVSettingsRowInfoKey.self) { info in
-            let changesDetail = ["Colour", "Theme Mode", "Detail Pages", "Episodes & Extras"].contains(title.key)
+            let changesDetail = ["Colour", "Theme Mode", "Detail Pages", "Episodes & Extras", "Hide Episode Spoilers"].contains(title.key)
             let key = changesDetail ? title.key + (detail?.key ?? "") : title.key
             info = TVSettingsRowInfo(key: key,
                                      title: Text(title), detail: detail.map { Text($0) })

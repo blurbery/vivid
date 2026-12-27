@@ -66,8 +66,7 @@ struct MobileEpisodeStill: View {
     var symbolSize: CGFloat = 22
 
     var body: some View {
-        // An upcoming episode shows the series' background, not its own still.
-        let covered = episode.hidesSpoilers && !episode.isUpcoming
+        let covered = episode.blursStill
         AsyncImageView(
             url: episode.stillUrl ?? "",
             thumbhash: episode.stillThumbhash,

@@ -131,9 +131,13 @@ struct EpisodeThumbCard: View {
 
     private var caption: CardCaptionStyle { TVHomeCardPreferences.shared.presentation.caption }
 
-    private var title: String { item.seriesTitle ?? item.title }
+    /// What the caption and VoiceOver read, without a hidden episode title.
+    private var captioned: SectionItem { HomeEpisodeSpoilers.captioned(item, played: isWatched) }
+
+    private var title: String { item.seriesTitle ?? captioned.title }
 
     private var secondLine: String? {
+        let item = captioned
         // An episode card with the status row reads "S3 E7 · Episode title".
         if usesRuntimeStatus, let line = EpisodeCardCaption.statusCardLine(for: item) { return line }
         let isResumeCard = onRemoveFromContinueWatching != nil
@@ -167,7 +171,7 @@ struct EpisodeThumbCard: View {
 
     private var accessibilityText: String {
         var parts = [title]
-        if let spoken = EpisodeCardCaption.accessibilityLabel(for: item) {
+        if let spoken = EpisodeCardCaption.accessibilityLabel(for: captioned) {
             parts.append(spoken)
         } else if let secondLine {
             parts.append(secondLine)
@@ -265,10 +269,17 @@ struct EpisodeThumbCard: View {
 
     private func artwork(_ size: CGSize) -> some View {
         let source = art
+        let covered = HomeEpisodeSpoilers.coversArtwork(source.url, of: item, played: isWatched)
         return ZStack(alignment: .bottomLeading) {
-            AsyncImageView(url: source.url, thumbhash: source.thumbhash, targetSize: size, contentMode: .fill)
-                .frame(width: size.width, height: size.height)
-                .clipped()
+            AsyncImageView(
+                url: source.url, thumbhash: source.thumbhash,
+                targetSize: size, contentMode: .fill,
+                decodeSize: covered ? EpisodeSpoilerPolicy.coveredStillDecodeSize : nil,
+                softening: covered ? EpisodeSpoilerPolicy.coveredStillSoftening : nil
+            )
+            .frame(width: size.width, height: size.height)
+            .clipped()
+            .spoilerCovered(covered, symbolSize: 40)
             if usesRuntimeStatus {
                 MediaRuntimeStatusOverlay(
                     isPlayed: isWatched,

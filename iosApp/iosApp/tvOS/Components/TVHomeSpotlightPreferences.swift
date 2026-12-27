@@ -259,8 +259,11 @@ struct TVHomeSpotlightSlide: Identifiable, Codable, Equatable {
     /// The slide's text and artwork, with an episode's series background
     /// once it's known.
     @MainActor var content: TVMarqueeContent {
-        TVMarqueeContent(item: item, backdropUrl: HomeSeriesBackdrops.shared.art(for: item).url,
-                         rowId: rowID, rowTitle: rowTitle)
+        var shown = item
+        // The poster is the fallback, so a covered still can't be it either.
+        if let poster = item.posterUrl, HomeEpisodeSpoilers.coversArtwork(poster, of: item) { shown.posterUrl = nil }
+        return TVMarqueeContent(item: shown, backdropUrl: HomeEpisodeSpoilers.spotlightArt(for: item).url,
+                                rowId: rowID, rowTitle: rowTitle, hidesEpisodeTitle: HomeEpisodeSpoilers.hidesTitle(of: item))
     }
     #endif
 }

@@ -899,7 +899,7 @@ private struct TVSeriesShelfCard: View {
     }
 
     private var still: some View {
-        let hidesSpoilers = episode.hidesSpoilers && !episode.isUpcoming
+        let hidesSpoilers = episode.blursStill
         let progress = resumeProgress
         return CachedAsyncImage(
             url: episode.stillUrl ?? "",

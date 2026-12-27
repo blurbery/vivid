@@ -4,7 +4,8 @@ import SwiftUI
 /// The download and monitoring button in the top chrome of series, season
 /// and episode pages, opposite the close or back control and on the same
 /// glass. It opens the series sheet, which can hand over to the monitoring
-/// sheet or the single-episode options.
+/// sheet or the single-episode options. With downloads off for the account
+/// it takes no room at all, unless one is still running.
 struct SeriesDownloadMenuButton: View {
     let detail: ItemDetail
     let seasons: [Season]
@@ -17,7 +18,6 @@ struct SeriesDownloadMenuButton: View {
     @State private var activeSheet: SheetKind?
     @State private var monitoringPending = false
     @State private var episodeOptionsPending = false
-    @State private var showsUnavailable = false
     @State private var errorMessage: String?
     @State private var resolvedPosterPath: String?
     @State private var resolvedPosterThumbhash: String?
@@ -51,24 +51,19 @@ struct SeriesDownloadMenuButton: View {
     private static let glyphSize: CGFloat = 17
 
     var body: some View {
-        Button {
-            if isUnavailable {
-                showsUnavailable = true
-            } else {
-                activeSheet = .series
-            }
-        } label: {
-            if isUnavailable {
-                crossedOutLabel
-            } else {
-                standardLabel
+        // The stack stays when the button goes, and with it an open sheet.
+        ZStack {
+            if !isUnavailable {
+                Button {
+                    activeSheet = .series
+                } label: {
+                    standardLabel
+                }
+                .plainOrDuoPressButtonStyle()
+                .accessibilityLabel("Download or monitor series")
+                .accessibilityValue(isMonitored ? Text("Monitored") : Text("Not monitored"))
             }
         }
-        .plainOrDuoPressButtonStyle()
-        .accessibilityLabel(isUnavailable ? Text("Download unavailable") : Text("Download or monitor series"))
-        .accessibilityHint(isUnavailable ? Text("Downloads aren't enabled for this account") : Text(verbatim: ""))
-        .accessibilityValue(isMonitored ? Text("Monitored") : Text("Not monitored"))
-        .modifier(DownloadScreens.UnavailableAlert(isPresented: $showsUnavailable))
         .alert("Download Failed", isPresented: errorShown) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -165,12 +160,6 @@ struct SeriesDownloadMenuButton: View {
                     DownloadScreens.ActivityArc(diameter: 27, lineWidth: 2)
                 }
             }
-        }
-    }
-
-    private var crossedOutLabel: some View {
-        MobileChromeControlFace {
-            DownloadScreens.CrossedOutGlyph(size: Self.glyphSize)
         }
     }
 

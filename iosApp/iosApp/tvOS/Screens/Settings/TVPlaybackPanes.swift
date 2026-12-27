@@ -185,15 +185,29 @@ extension TVSettingsView {
                     model.autoSkipCredits = enabled
                     Task { model.setAutoSkipCredits(enabled) }
                 }
-                TVSettingsToggleRow(title: "Hide Episode Spoilers", isOn: player.hideFutureEpisodeSpoilers,
-                                    detail: "Blur the preview and scramble the description of episodes you haven’t reached yet.") {
-                    player.hideFutureEpisodeSpoilers.toggle()
+                ChoiceRow(title: "Hide Episode Spoilers", detail: player.episodeSpoilerScope.explanation,
+                          value: player.episodeSpoilerScope.label,
+                          options: EpisodeSpoilerScope.allCases.map { MenuOption(id: String($0.rawValue), label: $0.label) },
+                          selection: String(player.episodeSpoilerScope.rawValue)) { id in
+                    player.episodeSpoilerScope = Int(id).flatMap(EpisodeSpoilerScope.init(rawValue:)) ?? .off
                 }
+                ChoiceRow(title: "What to Hide", detail: "Choose what is hidden on a covered episode.",
+                          value: player.episodeSpoilerContent.label,
+                          options: EpisodeSpoilerContent.allCases.map { MenuOption(id: $0.rawValue, label: $0.label) },
+                          selection: player.episodeSpoilerContent.rawValue) { id in
+                    player.episodeSpoilerContent = EpisodeSpoilerContent(rawValue: id) ?? .imagesAndDescriptions
+                }
+                .tvSettingsEnabled(player.hideFutureEpisodeSpoilers)
                 TVSettingsToggleRow(title: "Hide Episode Titles Too", isOn: player.hideFutureEpisodeTitles,
                                     detail: "Show only the episode number in episode lists and Calendar.") {
                     player.hideFutureEpisodeTitles.toggle()
                 }
                 .tvSettingsEnabled(player.hideFutureEpisodeSpoilers)
+                TVSettingsToggleRow(title: "Hide on Home Too", isOn: player.hideEpisodeSpoilersOnHome,
+                                    detail: "With All Unwatched, also covers episodes on Home. Series artwork stays as it is.") {
+                    player.hideEpisodeSpoilersOnHome.toggle()
+                }
+                .tvSettingsEnabled(player.episodeSpoilerScope == .allUnwatched)
             }
         }
     }

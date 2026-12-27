@@ -219,11 +219,45 @@ final class PlayerSettings {
         didSet { store(autoPlayNextEpisode, Keys.autoPlayNextEpisode) }
     }
 
-    /// Blur the still and scramble the title and overview of episodes after
-    /// the viewer's current position. See `EpisodeSpoilerPolicy`.
+    /// Whether Hide Episode Spoilers is on at all. On its own it covers the
+    /// episodes after the viewer's current position. Read
+    /// `episodeSpoilerScope` to decide what to cover.
     var hideFutureEpisodeSpoilers: Bool = false {
         didSet { store(hideFutureEpisodeSpoilers, Keys.hideFutureEpisodeSpoilers) }
     }
+
+    /// Widens Hide Episode Spoilers to every unwatched episode. A key of its
+    /// own, so the switch earlier versions saved keeps its meaning.
+    var hideAllUnwatchedEpisodes: Bool = false {
+        didSet { store(hideAllUnwatchedEpisodes, Keys.hideAllUnwatchedEpisodes) }
+    }
+
+    /// The Hide Episode Spoilers menu, over the two switches it is saved as.
+    var episodeSpoilerScope: EpisodeSpoilerScope {
+        get {
+            guard hideFutureEpisodeSpoilers else { return .off }
+            return hideAllUnwatchedEpisodes ? .allUnwatched : .later
+        }
+        set {
+            hideAllUnwatchedEpisodes = newValue == .allUnwatched
+            hideFutureEpisodeSpoilers = newValue != .off
+        }
+    }
+
+    /// What to Hide: the image, the description or both.
+    var episodeSpoilerContent: EpisodeSpoilerContent = .imagesAndDescriptions {
+        didSet { store(episodeSpoilerContent.rawValue, Keys.episodeSpoilerContent) }
+    }
+
+    /// Hide on Home Too. Home doesn't know how far through a series the
+    /// viewer is, so it only counts with All Unwatched: read
+    /// `hidesSpoilersOnHome` to decide what to show.
+    var hideEpisodeSpoilersOnHome: Bool = false {
+        didSet { store(hideEpisodeSpoilersOnHome, Keys.hideEpisodeSpoilersOnHome) }
+    }
+
+    /// Whether Home covers unwatched episodes.
+    var hidesSpoilersOnHome: Bool { hideEpisodeSpoilersOnHome && episodeSpoilerScope == .allUnwatched }
 
     /// Hide Episode Titles Too. Only counts while Hide Episode Spoilers is
     /// on, so read `hidesEpisodeTitles` to decide what to show.
@@ -427,6 +461,9 @@ final class PlayerSettings {
             Keys.autoPlayNextEpisode: true,
             Keys.hideFutureEpisodeSpoilers: false,
             Keys.hideFutureEpisodeTitles: false,
+            Keys.hideAllUnwatchedEpisodes: false,
+            Keys.episodeSpoilerContent: EpisodeSpoilerContent.imagesAndDescriptions.rawValue,
+            Keys.hideEpisodeSpoilersOnHome: false,
             Keys.nextUpPromptSeconds: 30,
             Keys.cinemaIntrosEnabled: false,
         ])
@@ -642,6 +679,10 @@ final class PlayerSettings {
         autoPlayNextEpisode = savedBool(Keys.autoPlayNextEpisode, legacyKey: Keys.legacyAutoPlayNextEpisode, default: true)
         hideFutureEpisodeSpoilers = savedBool(Keys.hideFutureEpisodeSpoilers, default: false)
         hideFutureEpisodeTitles = savedBool(Keys.hideFutureEpisodeTitles, default: false)
+        hideAllUnwatchedEpisodes = savedBool(Keys.hideAllUnwatchedEpisodes, default: false)
+        episodeSpoilerContent = EpisodeSpoilerContent(rawValue: savedString(Keys.episodeSpoilerContent) ?? "")
+            ?? .imagesAndDescriptions
+        hideEpisodeSpoilersOnHome = savedBool(Keys.hideEpisodeSpoilersOnHome, default: false)
         nextUpPromptSeconds = Self.clampNextUpPromptSeconds(savedInt(Keys.nextUpPromptSeconds, default: 30))
         cinemaIntrosEnabled = savedBool(Keys.cinemaIntrosEnabled, default: false)
         backgroundPlaybackEnabled = savedBool(Keys.backgroundPlaybackEnabled, default: true)
@@ -684,6 +725,9 @@ final class PlayerSettings {
         defaults.set(true, forKey: key(Keys.autoPlayNextEpisode))
         defaults.set(false, forKey: key(Keys.hideFutureEpisodeSpoilers))
         defaults.set(false, forKey: key(Keys.hideFutureEpisodeTitles))
+        defaults.set(false, forKey: key(Keys.hideAllUnwatchedEpisodes))
+        defaults.set(EpisodeSpoilerContent.imagesAndDescriptions.rawValue, forKey: key(Keys.episodeSpoilerContent))
+        defaults.set(false, forKey: key(Keys.hideEpisodeSpoilersOnHome))
         defaults.set(30, forKey: key(Keys.nextUpPromptSeconds))
         defaults.set(false, forKey: key(Keys.cinemaIntrosEnabled))
         defaults.set(1.0, forKey: key(Keys.playbackSpeed))
@@ -819,6 +863,9 @@ final class PlayerSettings {
         static let legacyMigrationOwner = "player.legacyMigrationOwner"
         static let hideFutureEpisodeSpoilers = "player.hideFutureEpisodeSpoilers"
         static let hideFutureEpisodeTitles = "player.hideFutureEpisodeTitles"
+        static let hideAllUnwatchedEpisodes = "player.hideAllUnwatchedEpisodes"
+        static let episodeSpoilerContent = "player.episodeSpoilerContent"
+        static let hideEpisodeSpoilersOnHome = "player.hideEpisodeSpoilersOnHome"
         static let nextUpPromptSeconds = "player.nextUpPromptSeconds"
         static let cinemaIntrosEnabled = "player.cinemaIntrosEnabled"
     }

@@ -46,6 +46,13 @@ extension AppRootModel {
         Task { await TVSavedAccountStore.shared.captureCurrent() }
         #if os(iOS)
         Task { await DownloadManager.shared.onAppActive() }
+        // A Where to Watch sign-in a crash left behind. Usually none, and
+        // never in the way of the first page.
+        Task(priority: .background) {
+            try? await Task.sleep(for: .seconds(15))
+            guard !SiloRemoteLeftovers.all().isEmpty else { return }
+            await SiloRemoteLeftovers.signOut()
+        }
         #endif
 
         let queuedLink = pendingDeepLink

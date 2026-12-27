@@ -353,7 +353,8 @@ struct TVHomeMediaCard: View {
                 contentId: item.contentId,
                 onSetWatched: watched,
                 cardWidthOverride: posterWidth,
-                episodeAccessibilityLabel: EpisodeCardCaption.accessibilityLabel(for: item)
+                episodeAccessibilityLabel: EpisodeCardCaption.accessibilityLabel(for: item),
+                homeEpisode: EpisodeCardCaption.isEpisode(item) ? item : nil
             )
         }
     }

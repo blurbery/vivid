@@ -33,7 +33,8 @@ extension SettingsView {
             case .skip:
                 return .skip(intro: model.autoSkipIntro, credits: model.autoSkipCredits, looksUp: player.introDBEnabled)
             case .spoilers:
-                return .spoilers(hidden: player.hideFutureEpisodeSpoilers, titles: player.hidesEpisodeTitles)
+                return .spoilers(scope: player.episodeSpoilerScope, hiding: player.episodeSpoilerContent,
+                                 titles: player.hidesEpisodeTitles)
             }
         }
 
@@ -113,7 +114,9 @@ extension SettingsView {
             .onChange(of: model.autoSkipIntro) { filmMode = .skip }
             .onChange(of: model.autoSkipCredits) { filmMode = .skip }
             .onChange(of: player.introDBEnabled) { filmMode = .skip }
-            .onChange(of: player.hideFutureEpisodeSpoilers) { filmMode = .spoilers }
+            .onChange(of: player.episodeSpoilerScope) { filmMode = .spoilers }
+            .onChange(of: player.episodeSpoilerContent) { filmMode = .spoilers }
+            .onChange(of: player.hideEpisodeSpoilersOnHome) { filmMode = .spoilers }
             .onChange(of: player.hideFutureEpisodeTitles) { filmMode = .spoilers }
         }
 
@@ -233,6 +236,46 @@ extension SettingsView {
             .accessibilityValue(Text("\(Int(value)) percent"))
         }
 
+        @ViewBuilder private var spoilerRows: some View {
+            let spoilerScope = player.episodeSpoilerScope
+            let isOn = spoilerScope != .off
+            PlaybackSettingsMenu(
+                title: "Hide Episode Spoilers", detail: Text(spoilerScope.explanation), value: spoilerScope.label,
+                selection: Binding(get: { player.episodeSpoilerScope.rawValue },
+                                   set: { player.episodeSpoilerScope = EpisodeSpoilerScope(rawValue: $0) ?? .off })
+            ) {
+                ForEach(EpisodeSpoilerScope.allCases, id: \.rawValue) { choice in
+                    Text(verbatim: choice.label).tag(choice.rawValue)
+                }
+            }
+            .simultaneousGesture(TapGesture().onEnded { filmMode = .spoilers })
+            PlaybackSettingsMenu(
+                title: "What to Hide", value: player.episodeSpoilerContent.label,
+                selection: Binding(
+                    get: { EpisodeSpoilerContent.allCases.firstIndex(of: player.episodeSpoilerContent) ?? 0 },
+                    set: { player.episodeSpoilerContent = EpisodeSpoilerContent.allCases[$0] }
+                )
+            ) {
+                ForEach(Array(EpisodeSpoilerContent.allCases.enumerated()), id: \.offset) { index, choice in
+                    Text(verbatim: choice.label).tag(index)
+                }
+            }
+            .disabled(!isOn)
+            .opacity(isOn ? 1 : 0.45)
+            Toggle(isOn: $player.hideFutureEpisodeTitles) {
+                described("Hide Episode Titles Too", "Show only the episode number in episode lists, Calendar and new episode alerts.")
+            }
+            .homeSettingsRow(divided: true)
+            .disabled(!isOn)
+            .opacity(isOn ? 1 : 0.45)
+            Toggle(isOn: $player.hideEpisodeSpoilersOnHome) {
+                described("Hide on Home Too", "With All Unwatched, also covers episodes on Home. Series artwork stays as it is.")
+            }
+            .homeSettingsRow(divided: true)
+            .disabled(spoilerScope != .allUnwatched)
+            .opacity(spoilerScope == .allUnwatched ? 1 : 0.45)
+        }
+
         private func episodesSection(scope: String?) -> some View {
             HomeSettingsGroup(heading: PhoneSettingsSectionHeader("Episodes"), footer: scope) {
                 Toggle("Auto-Play Next Episode", isOn: live(\.autoPlayNextEpisode, model.setAutoPlayNextEpisode))
@@ -256,16 +299,7 @@ extension SettingsView {
                     described("Auto-Skip Credits", "Automatically skip credits when timestamps are available.")
                 }
                 .homeSettingsRow(divided: true)
-                Toggle(isOn: $player.hideFutureEpisodeSpoilers) {
-                    described("Hide Episode Spoilers", "Blur the preview and scramble the description of episodes you haven’t reached yet.")
-                }
-                .homeSettingsRow(divided: true)
-                Toggle(isOn: $player.hideFutureEpisodeTitles) {
-                    described("Hide Episode Titles Too", "Show only the episode number in episode lists, Calendar and new episode alerts.")
-                }
-                .homeSettingsRow(divided: true)
-                .disabled(!player.hideFutureEpisodeSpoilers)
-                .opacity(player.hideFutureEpisodeSpoilers ? 1 : 0.45)
+                spoilerRows
             }
         }
 
@@ -495,6 +529,8 @@ private struct PlaybackOption: View {
 /// Native menu with a tick on the current choice. The full row opens it.
 struct PlaybackSettingsMenu<Options: View>: View {
     let title: LocalizedStringKey
+    /// A line under the title saying what the current choice does.
+    var detail: Text? = nil
     let value: String
     let selection: Binding<Int>
     var divided = true
@@ -507,8 +543,15 @@ struct PlaybackSettingsMenu<Options: View>: View {
                 .pickerStyle(.inline)
         } label: {
             HStack(spacing: 12) {
-                Text(title)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                    if let detail {
+                        detail.font(.caption).foregroundStyle(SettingsStagePalette.secondary)
+                            .multilineTextAlignment(.leading)
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 Text(verbatim: value)
                     .foregroundStyle(SettingsStagePalette.secondary)
                     .lineLimit(1)
@@ -524,6 +567,7 @@ struct PlaybackSettingsMenu<Options: View>: View {
         .menuIndicator(.hidden)
         .accessibilityLabel(Text(title))
         .accessibilityValue(Text(verbatim: value))
+        .accessibilityHint(detail ?? Text(verbatim: ""))
     }
 }
 #endif

@@ -175,24 +175,7 @@ extension DownloadScreens {
         }
     }
 
-    /// The download arrow struck through, for accounts that can't download.
-    struct CrossedOutGlyph: View {
-        let size: CGFloat
-
-        var body: some View {
-            ZStack {
-                Image(systemName: "arrow.down.to.line")
-                    .font(.system(size: size, weight: .regular))
-                    .foregroundStyle(Color.white.opacity(0.35))
-                Image(systemName: "xmark")
-                    .font(.system(size: size * 1.05, weight: .light))
-                    .foregroundStyle(Color.white.opacity(0.85))
-            }
-            .accessibilityHidden(true)
-        }
-    }
-
-    /// Explains why the download controls are crossed out.
+    /// Explains why a tap on Download did nothing.
     struct UnavailableAlert: ViewModifier {
         @Binding var isPresented: Bool
 

@@ -49,7 +49,8 @@ extension EpisodeListItem {
             stillThumbhash: stillThumbhash,
             userData: userData,
             files: files,
-            hidesSpoilers: hidesSpoilers,
+            hidesStill: hidesStill,
+            hidesOverview: hidesOverview,
             hidesTitle: hidesTitle,
             hidesOwnTitle: hidesOwnTitle,
             hasEveryFile: true

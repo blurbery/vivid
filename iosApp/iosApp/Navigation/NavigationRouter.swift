@@ -159,6 +159,12 @@ final class AppRouter {
     /// A request alert asked for My Requests. The shell closes Search or
     /// Settings and pushes it.
     var requestsMyRequests = false
+    /// A page a link asked for. The shell closes what covers the tabs and
+    /// pushes it.
+    var requestedPage: Route?
+    /// The title a shared link opened, whose page offers the Apple TVs it
+    /// can play on.
+    @ObservationIgnored var whereToWatchOffer: String?
     #endif
 
     var requestedSearch: SearchRequest?
