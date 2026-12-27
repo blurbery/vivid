@@ -87,12 +87,12 @@ async function sharedTitle([, , kind, tmdb, imdb], request, env) {
 
 async function titlePage(asset, match, request, env) {
   const {name, image} = await sharedTitle(match, request, env);
+  const values = {name: escapeHTML(name), image: image ?? 'https://vividapp.co/apple-touch-icon.png', title: match[1]};
   const html = decoder.decode(asset.body)
     .replace(image ? /<!--\/?art-->/g : /[ \t]*<!--art-->[\s\S]*?<!--\/art-->\n?/g, '')
-    // As functions, so a name holding "$&" is only text.
-    .replaceAll('{{name}}', () => escapeHTML(name))
-    .replaceAll('{{image}}', () => image ?? 'https://vividapp.co/apple-touch-icon.png')
-    .replaceAll('{{title}}', () => match[1]);
+    // In one pass, through a function, so a name holding "{{title}}" or "$&"
+    // is only text.
+    .replace(/\{\{(name|image|title)\}\}/g, (_, key) => values[key]);
   return new Response(request.method === 'HEAD' ? null : encoder.encode(html), {headers: {
     ...security,
     'Content-Security-Policy': security['Content-Security-Policy'].replace("img-src 'self'", "img-src 'self' https://image.tmdb.org"),

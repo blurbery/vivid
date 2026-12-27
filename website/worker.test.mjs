@@ -67,7 +67,9 @@ test('without an answer, or for an adult title, the page names nothing', async (
 test('what TMDb sends is only text', async () => {
   const nasty = {...dune, title: '"><script>alert(1)</script>$&{{title}}', backdrop_path: '/x.jpg"><script>'};
   const html = await (await get('/title/movie/tmdb-5', relay({'movie/5': nasty}))).text();
-  assert.doesNotMatch(html, /<script>/);
+  // The page has no script of its own, in any case or shape.
+  assert.ok(!html.toLowerCase().includes('<script'));
+  assert.ok(html.includes('&lt;script&gt;alert(1)&lt;/script&gt;$&amp;{{title}}'));
   assert.doesNotMatch(html, /image\.tmdb\.org/);
 });
 
