@@ -191,6 +191,7 @@ struct TVSettingsPanePicture: View {
 /// The small television: the notch, the Spotlight and the first Home row.
 struct TVSettingsTelevision: View {
     let model: SettingsMiniatureModel
+    @AppStorage(TVSpotlightStyle.storageKey) private var spotlightStyle = TVSpotlightStyle.defaultValue
 
     var body: some View {
         let slide = model.slide
@@ -239,25 +240,28 @@ struct TVSettingsTelevision: View {
     }
 
     private func spotlight(_ item: SectionItem) -> some View {
-        ZStack(alignment: .bottomLeading) {
+        // Where the Spotlight Layout setting puts the title.
+        let isCentred = spotlightStyle == .centreStage
+        return ZStack(alignment: isCentred ? .bottom : .bottomLeading) {
             artwork(item.backdropUrl ?? item.seriesBackdropUrl ?? item.posterUrl,
                     thumbhash: item.backdropThumbhash ?? item.posterThumbhash, size: CGSize(width: 528, height: 232))
             LinearGradient(stops: [.init(color: .black.opacity(0.6), location: 0), .init(color: .clear, location: 0.55)],
-                           startPoint: .bottomLeading, endPoint: .topTrailing)
-            VStack(alignment: .leading, spacing: 6) {
+                           startPoint: isCentred ? .bottom : .bottomLeading, endPoint: isCentred ? .top : .topTrailing)
+            VStack(alignment: isCentred ? .center : .leading, spacing: 6) {
                 Text(verbatim: item.seriesTitle ?? item.title)
                     .font(.system(size: 22, weight: .heavy))
                     .tracking(3.08)
                     .textCase(.uppercase)
                     .lineLimit(2)
                     .shadow(color: .black.opacity(0.35), radius: 3, y: 1)
-                    .frame(maxWidth: 320, alignment: .leading)
+                    .multilineTextAlignment(isCentred ? .center : .leading)
+                    .frame(maxWidth: 320, alignment: isCentred ? .center : .leading)
                 HStack(spacing: 3) {
                     if let year = item.year { pill(String(year)) }
                     if let genre = item.genres?.first { pill(genre) }
                 }
             }
-            .padding(.leading, 22)
+            .padding(.leading, isCentred ? 0 : 22)
             .padding(.bottom, 12)
         }
         .frame(width: 528, height: 232)

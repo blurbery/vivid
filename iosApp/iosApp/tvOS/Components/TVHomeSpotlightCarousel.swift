@@ -25,9 +25,6 @@ struct TVHomeSpotlightCarousel: View {
     /// which leaves a small gap under the tab bar.
     static let cardHeight: CGFloat = 1080 - sideMargin * 2
     nonisolated static let topInset: CGFloat = sideMargin
-    /// The picture is a wide band at the top of the card's space (2.5:1),
-    /// and the logo, details and overview sit under it on the backdrop.
-    static let pictureHeight: CGFloat = 720
     /// How far the full-screen artwork overhangs the picture's top-left.
     static let artworkInset = CGPoint(x: sideMargin, y: topInset)
     /// The whole screen. Each card draws its artwork at this size and shows
@@ -127,6 +124,8 @@ struct TVHomeSpotlightCarousel: View {
         return Double(1 - min(1, max(0, (travelled - start) / (pullTravel * goneShare - start))))
     }
 
+    /// How far down each card's picture goes.
+    @AppStorage(TVSpotlightStyle.storageKey) private var style = TVSpotlightStyle.defaultValue
     @State private var visualPosition = 0
     @State private var scrollPosition = ScrollPosition(id: 0, anchor: .center)
     @State private var scrollGeometry = TVSpotlightScrollGeometry()
@@ -295,7 +294,7 @@ struct TVHomeSpotlightCarousel: View {
                                         Color.clear
                                         if slides.count > 1, !voiceOverEnabled, !ambience.recessed, ambience.ready, abs(position - visualPosition) <= 1 {
                                             cycleProgressPill(at: position)
-                                                .padding(.top, Self.pictureHeight + 20)
+                                                .padding(.top, style.pictureHeight + 20)
                                                 .padding(.trailing, 26)
                                                 .modifier(TVSpotlightHeldPicture())
                                         }

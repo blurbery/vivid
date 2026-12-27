@@ -293,12 +293,13 @@ struct TVHomeSpotlightBlurBackdrop: View {
 /// is fitted to a picture at rest.
 struct TVHomeSpotlightTunnel: View {
     let ambience: TVHomeSpotlightAmbience
+    @AppStorage(TVSpotlightStyle.storageKey) private var style = TVSpotlightStyle.defaultValue
 
     var body: some View {
         let screen = TVHomeSpotlightCarousel.screen
-        // In a view of its own with nothing passed in, so it is drawn once
-        // and not again each time the fades below change.
-        TVHomeSpotlightTunnelShading()
+        // In a view of its own with only the picture's height passed in, so
+        // it is drawn once and not again each time the fades below change.
+        TVHomeSpotlightTunnelShading(pictureHeight: style.pictureHeight)
         .frame(width: screen.width, height: screen.height)
         // Held in place and gone early in the scroll to the rows, read from
         // this view's own layout as the backdrop does.
@@ -324,6 +325,8 @@ struct TVHomeSpotlightTunnel: View {
 
 /// The shading itself: see `TVHomeSpotlightTunnel`.
 private struct TVHomeSpotlightTunnelShading: View {
+    let pictureHeight: CGFloat
+
     /// How dark each side gets at the screen's edge: top, right, floor,
     /// left. All the same, so the sides meet without a visible join.
     private static let depths: [Double] = [0.5, 0.5, 0.5, 0.5]
@@ -337,7 +340,7 @@ private struct TVHomeSpotlightTunnelShading: View {
             let outer = CGRect(origin: .zero, size: size).insetBy(dx: -90, dy: -90)
             let inset = TVHomeSpotlightCarousel.artworkInset
             let inner = CGRect(x: inset.x, y: inset.y, width: size.width - inset.x * 2,
-                               height: TVHomeSpotlightCarousel.pictureHeight)
+                               height: pictureHeight)
             func corners(_ rect: CGRect) -> [CGPoint] {
                 [CGPoint(x: rect.minX, y: rect.minY), CGPoint(x: rect.maxX, y: rect.minY),
                  CGPoint(x: rect.maxX, y: rect.maxY), CGPoint(x: rect.minX, y: rect.maxY)]
@@ -383,6 +386,7 @@ struct TVHomeSpotlightFocusPull: View {
     let ambience: TVHomeSpotlightAmbience
     let slides: [TVHomeSpotlightSlide]
     let initialPosition: Int
+    @AppStorage(TVSpotlightStyle.storageKey) private var style = TVSpotlightStyle.defaultValue
 
     /// One piece: `content` at a quarter of the screen with the card's
     /// shape cut out of it, blurred live on that small image.
@@ -398,7 +402,7 @@ struct TVHomeSpotlightFocusPull: View {
                 RoundedRectangle(cornerRadius: 22 / shrink)
                     .padding(.horizontal, inset.x / shrink)
                     .padding(.top, inset.y / shrink)
-                    .padding(.bottom, (screen.height - inset.y - TVHomeSpotlightCarousel.pictureHeight) / shrink)
+                    .padding(.bottom, (screen.height - inset.y - style.pictureHeight) / shrink)
             }
             .drawingGroup()
             // Blur, opacity and holding it in place, all in this one effect
