@@ -626,7 +626,8 @@ Hide on Home Too, off by default, covers unwatched episodes on Home's rows, thei
 It needs All Unwatched and dims without it, because Home's rows don't say how far through a series the viewer is.
 A card is blurred only when it shows the episode's own still: Continue Watching and Next Up normally show the series background, which stays sharp.
 Newer Silo servers say whether an image is a still (`poster_is_episode_still` and `backdrop_is_episode_still`); on an older one Vivid takes an episode's backdrop as its still, and on Emby and Jellyfin the image link names the item it belongs to.
-A Spotlight slide that would show a still shows the poster instead, and the Apple TV Spotlight leaves the episode's description out.
+While What to Hide covers images, a Spotlight slide that would show a still shows the poster instead, or no artwork when the poster is a still too.
+While it covers descriptions, the Apple TV Spotlight leaves the episode's description out.
 With Hide Episode Titles Too on as well, those cards and Apple TV's Spotlight line show only the season and episode numbers, and the iPhone and iPad Spotlight names the series.
 Marking an episode watched or unwatched on its card uncovers or covers it straight away.
 While titles are hidden, a covered episode's menu has Reveal, which shows its title, preview and description until the page is closed.

@@ -115,7 +115,7 @@ Keep looking continues a search that paused after a batch, and Start Over repeat
   When the whole overview won't fit, the slide shows as many complete sentences as do, so a long overview ends at a full stop rather than mid-sentence.
   Only a first sentence too long for three lines on its own still ends in an ellipsis.
   An item without an overview shows none, and neither does an unwatched episode while [Hide on Home Too](playback/README.md) covers descriptions.
-  That setting also swaps an episode's own still for the poster as soon as it is turned on, and takes the title out of the episode's line when titles are hidden.
+  While it covers images, that setting also swaps an episode's own still for the poster as soon as it is turned on, or shows no artwork when the poster is a still too, and it takes the title out of the episode's line when titles are hidden.
   Selecting a slide zooms its detail page out of that card, and Back zooms it back in; each carousel position is its own zoom source, so loop copies of a slide stay distinct.
   Over the zoom, the picture opens out to the full screen as its corners square off and its edge shadow clears, the logo flies from the card to the page's logo corner, and the page's text, poster and buttons fade in once the backdrop is in place; Back runs the same in reverse.
   These are copies drawn above the app (`TVSpotlightLogoFlight`): the move takes about half a second and the backdrop copy then fades out over a quarter of a second, so they're on screen for about 0.8 seconds.

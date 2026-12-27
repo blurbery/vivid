@@ -417,6 +417,8 @@ struct TVHomeSpotlightArtwork: View {
             if model.replace(slide.content) {
                 TVSpotlightLogoFlight.shared.forgetBackdrop(sourceID: zoomSourceID)
             }
+            // With nothing left to show, no picture will load to say so.
+            if model.backdropURL == nil { artworkReady = true }
         }
         .onAppear {
             model.resume()
