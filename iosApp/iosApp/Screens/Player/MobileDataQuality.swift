@@ -17,6 +17,20 @@ extension SavedQuality {
     }
 }
 
+/// What a start takes from Settings > Playback. The playback bridge runs off
+/// the main actor, where Settings changes these, so it reads them in one go
+/// there rather than while they're being changed.
+struct SavedStartSettings: Equatable, Sendable {
+    let quality: SavedQuality
+    let audioLanguage: String
+
+    @MainActor
+    static func current() -> SavedStartSettings {
+        let settings = PlayerSettings.shared
+        return SavedStartSettings(quality: settings.savedQuality, audioLanguage: settings.audioLanguage)
+    }
+}
+
 /// Where a title's quality came from. Decided once, as the title starts, and
 /// kept with its load, so a retry, seek, renewal or replan never moves it to
 /// another quality because the network changed.

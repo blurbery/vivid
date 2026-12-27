@@ -104,8 +104,7 @@ extension PlaybackSessionBridge {
         do {
             return try await start(plan)
         } catch let answer as OtherEditionSelected {
-            // `nonisolated(unsafe)`: as in `resolveStart`.
-            nonisolated(unsafe) let settings = PlayerSettings.shared
+            let settings = await SavedStartSettings.current()
             var last: Error?
             for next in startsKeepingEdition(after: plan, answeredWith: answer.version, for: request,
                                              settingsLanguage: settings.audioLanguage) {

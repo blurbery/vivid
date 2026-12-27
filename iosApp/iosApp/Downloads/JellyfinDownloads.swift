@@ -59,7 +59,10 @@ actor JellyfinDownloads {
         guard path.count >= 4, var entry = store[path[3]] else { throw HTTPError.http(statusCode: 404, body: nil) }
         let id = path[3]
         if path.count == 5, path[4] == "manifest", method == "GET" {
-            return entry["manifest"] ?? [:]
+            let markers = await Self.skipMarkers(sourceID: entry["sourceID"] as? String,
+                                                 adapter: JellyfinAdapter(connection: connection))
+            let manifest = entry["manifest"] as? [String: Any] ?? [:]
+            return manifest.merging(markers) { _, marker in marker }
         }
         if method == "DELETE", path.count == 4 {
             try await connection.validate()
@@ -316,6 +319,18 @@ actor JellyfinDownloads {
             subtitle["isDefault"] = stream["IsDefault"]
             return subtitle
         }
+    }
+
+    /// A file's skip markers for its manifest, asked for as the transfer
+    /// starts rather than for a whole series at once as it registers.
+    /// Markers are optional: without an answer the download goes ahead as it
+    /// is, as playback does (see `addingMediaSegments(to:)`).
+    nonisolated static func skipMarkers(sourceID: String?, adapter: JellyfinAdapter) async -> [String: [String: Double]] {
+        guard let sourceID else { return [:] }
+        let answer = await adapter.addingMediaSegments(to: ["MediaSources": [["Id": sourceID]]])
+        let source = (answer["MediaSources"] as? [[String: Any]])?.first
+        return JellyfinAdapter.markers(segments: source?[JellyfinAdapter.mediaSegmentsKey])
+            .compactMapValues { $0 as? [String: Double] }
     }
 
     /// The offline manifest for an item and one of its sources.

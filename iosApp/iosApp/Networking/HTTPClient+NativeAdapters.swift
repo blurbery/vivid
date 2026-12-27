@@ -17,7 +17,7 @@ extension HTTPClient {
         capturedAuth: CapturedOrdinaryRequestAuth?,
         additionalHeaders: [String: String],
         expecting: Any.Type? = nil,
-        makeRequest: (String) throws -> URLRequest
+        makeRequest: @Sendable (String) throws -> URLRequest
     ) async throws -> AuthorisedReply {
         let explicitProfile = additionalHeaders.first { $0.key.lowercased() == "x-profile-id" }?.value
         let route: (_ query: [String: String], _ body: Any?) async throws -> MediaServerAnswer

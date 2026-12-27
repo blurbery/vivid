@@ -212,6 +212,7 @@ targets:
       - path: Tests/PrismContentResolverTests.swift
       - path: Tests/PrismPlayerIntegrationTests.swift
       - path: Tests/OfflineSkipMarkerTests.swift
+      - path: Tests/SkipMarkerTimingTests.swift
       - path: Tests/MobilePlayerControlParityTests.swift
       # The finish time beside the time left, shared by both players.
       - path: Tests/PlayerFinishTimeTests.swift
@@ -396,6 +397,8 @@ targets:
       - path: Tests/RecentSearchesTests.swift
       # Silo's device sign-in, which Apple TV shows as a QR code.
       - path: Tests/SiloDeviceSignInTests.swift
+      # Silo's one-tap sign-in over a private network such as Tailscale.
+      - path: Tests/SiloNetworkSignInTests.swift
       - path: Tests/SiloRequestsCodingTests.swift
       - path: Tests/RequestDetailFailureTests.swift
       - path: Tests/MoreSeasonsLookupTests.swift

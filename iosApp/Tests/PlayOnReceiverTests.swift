@@ -173,10 +173,10 @@ final class PlayOnReceiverTests: XCTestCase {
     private func screen(
         name: String = "Den",
         isFree: Bool = true,
-        playing: @escaping @MainActor () -> SiloRemote.Playing? = { nil },
-        start: @escaping @MainActor (SiloRemote.Command, Duration) async -> SiloRemote.Playing? = { _, _ in nil },
-        stop: @escaping @MainActor (String) async -> Bool = { _ in false },
-        control: @escaping @MainActor (SiloRemote.Command) -> Bool = { _ in false }
+        playing: @escaping @MainActor @Sendable () -> SiloRemote.Playing? = { nil },
+        start: @escaping @MainActor @Sendable (SiloRemote.Command, Duration) async -> SiloRemote.Playing? = { _, _ in nil },
+        stop: @escaping @MainActor @Sendable (String) async -> Bool = { _ in false },
+        control: @escaping @MainActor @Sendable (SiloRemote.Command) -> Bool = { _ in false }
     ) -> PlayOnReceiver.Screen {
         .init(name: name, isFree: { isFree }, playing: playing, start: start, stop: stop, control: control)
     }

@@ -353,7 +353,7 @@ extension StudiosNetworksStore {
     nonisolated static func readLibrary(
         _ media: StudioLibraryDatabase.Media,
         into library: StudioLibraryDatabase,
-        report: @MainActor (String, Int) -> Void
+        report: @MainActor @Sendable (String, Int) -> Void
     ) async throws {
         let offset = library.progress(media)?.offset ?? 0
         if library.progress(media)?.isDone == true {
@@ -394,7 +394,7 @@ extension StudiosNetworksStore {
     private nonisolated static func readLibraryPages(
         _ media: StudioLibraryDatabase.Media,
         from start: Int,
-        report: @MainActor (String, Int) -> Void,
+        report: @MainActor @Sendable (String, Int) -> Void,
         save: (StudioNetworkIndexPage, _ endingAt: Int, _ more: Bool) throws -> Void
     ) async throws {
         let type = media.rawValue

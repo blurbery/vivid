@@ -172,9 +172,7 @@ class ItemDetailViewModel {
     /// Each season's episodes still to air, kept out of the lists above. The
     /// episode cards join `shownUpcoming` on with `UpcomingEpisodes.joined`.
     var upcomingBySeason: [Int: [EpisodeListItem]] = [:]
-    #if os(tvOS)
     var episodeFavoriteStates: [String: Bool] = [:]
-    #endif
     var isLoadingEpisodes = false
     /// The server has answered for the season on screen. False while only a
     /// kept or cached page shows, and after a read that failed, so an episode
@@ -267,8 +265,13 @@ class ItemDetailViewModel {
     /// response cache or can be behind, so choosing its season asks again.
     @ObservationIgnored var currentSeasonPages: Set<Int> = []
     #endif
-    #if os(tvOS)
     @ObservationIgnored var episodeFavoriteEdits: [String: Int] = [:]
+    #if os(iOS)
+    /// When each episode's favourite was last read or saved here. Only a
+    /// season list or an answer asked for later can replace it.
+    @ObservationIgnored var episodeFavoriteCheckedAt: [String: ContinuousClock.Instant] = [:]
+    #endif
+    #if os(tvOS)
     @ObservationIgnored var favoriteRefreshTurn = 0
     @ObservationIgnored var favoriteRefresh: Task<Void, Never>?
     #endif

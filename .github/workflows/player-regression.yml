@@ -27,6 +27,7 @@ on:
       - 'scripts/ci/check-trakt-sync.sh'
       - 'scripts/ci/check-engine-package-pin.py'
       - 'scripts/ci/check-no-previous-player-code.py'
+      - 'scripts/ci/check-swift6-warnings.py'
       - '.github/workflows/player-regression.yml'
   workflow_dispatch:
     inputs:
@@ -134,7 +135,8 @@ jobs:
               scripts/ci/check-mdblist-sync.sh|scripts/ci/check-simkl-sync.sh|\
               scripts/ci/check-trakt-sync.sh|\
               scripts/ci/check-engine-package-pin.py|\
-              scripts/ci/check-no-previous-player-code.py|.github/workflows/player-regression.yml)
+              scripts/ci/check-no-previous-player-code.py|\
+              scripts/ci/check-swift6-warnings.py|.github/workflows/player-regression.yml)
                 echo "App change: $file"
                 app=true
                 break ;;
@@ -499,6 +501,10 @@ jobs:
           wait "$recorder_pid"
           trap - EXIT
           test -s /tmp/preview-transition.mp4
+      # Last, so a new warning doesn't hide the test results.
+      - name: Check that the app has no warnings Swift 6 would refuse
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.baseline_ref }}
+        run: python3 scripts/ci/check-swift6-warnings.py /tmp/player-build.log
       - name: Upload validation evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -676,6 +682,7 @@ jobs:
           echo "::error::Swift packages could not be resolved after 3 attempts"
           exit 1
       - name: Build Apple TV player and tests
+        id: build
         run: |
           set -o pipefail
           # Simulator-only ad-hoc signing, as in the iOS job. No certificate or
@@ -711,6 +718,10 @@ jobs:
             -test-timeouts-enabled YES -maximum-test-execution-time-allowance 60 \
             -resultBundlePath /tmp/player-validation.xcresult \
             CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- | tee /tmp/player-validation.log
+      # Last, so a new warning doesn't hide the test results.
+      - name: Check that the app has no warnings Swift 6 would refuse
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.baseline_ref }}
+        run: python3 scripts/ci/check-swift6-warnings.py /tmp/player-build.log
       - name: Upload validation evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

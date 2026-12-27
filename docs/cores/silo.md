@@ -102,15 +102,15 @@ Those editors still ask the server whether it takes passwords when they open, an
 None of them needs the password field filled in.
 
 A server can turn local password sign-in off so that everyone signs in through an OIDC provider.
-Silo's v2 provider list (`GET /api/v2/auth/providers`) then reports `password_login` as false, and Vivid hides the username and password fields wherever Device Sign-In is offered, so Device Sign-In is the only choice.
-On the first-run sign-in form and the sign-in page of a server being added, the page says the server doesn't use passwords and Use Device Sign-In becomes the main button; its code screen offers Cancel instead of Use a password instead.
+Silo's v2 provider list (`GET /api/v2/auth/providers`) then reports `password_login` as false, and Vivid hides the username and password fields wherever Device Sign-In is offered, so Device Sign-In is the only choice unless the server also offers [network sign-in](#network-sign-in).
+On the first-run sign-in form and the sign-in page of a server being added, with no network sign-in on offer, the page says the server doesn't use passwords and Use Device Sign-In becomes the main button; its code screen offers Cancel instead of Use a password instead.
 In Add Profile, Sign In and Update Login on iPhone, iPad and Apple TV, the username and password fields and their sign-in button are left out, and a typed address is checked once typing pauses.
 While only the path or scheme of the address is edited the last answer stays, so the fields don't flash back; another host or port shows them until it answers.
 On Apple TV, focus moves to Device Sign-In only when it was on a field that went away.
 Vivid asks both questions together and hides the fields only when the capability document also reports `available`.
 A server with an LDAP provider still reports `password_login` as true, because LDAP takes a username and password.
 An older server that doesn't report `password_login`, a failed check, and a server without device sign-in all keep the password form.
-Silo reports this for the whole server, so break-glass admins, who keep their password, also get only Device Sign-In in Vivid.
+Silo reports this for the whole server, so break-glass admins, who keep their password, also can't use it in Vivid.
 
 Vivid starts a request with this device's name and platform and shows the eight-digit code Silo returns.
 On Apple TV it also shows a QR code of the server's approval page (`verification_uri_complete`), and names the plain address (`verification_uri`) for typing the code in on another device.
@@ -156,6 +156,37 @@ Not yet checked: the QR code in the Apple TV profile editor, Add Server on iPhon
 The server refuses to turn password login off without an OIDC or LDAP provider configured, so the test account kept its password.
 The request, reply, waiting and code-screen logic is covered by unit tests.
 Hiding the password form is covered by unit tests of the provider list reply and the offer, and hasn't been checked against a server with password sign-in turned off.
+
+### Network sign-in
+
+A Silo server with a network access plugin, such as Tailscale, already knows who owns a device that reaches it through that network, so its owner can sign in with one tap and no password, code or browser.
+Silo's v2 provider list then has an entry with the mode `network`, the owner's name and a `network_sign_in_path`.
+Silo lists it only to a request that came through the plugin's own address, so nothing changes on a LAN or public address, on a server without the plugin, or on Emby and Jellyfin.
+Vivid makes no extra request to find out: it reads the list it already fetches for `password_login`.
+It skips an entry it can't read, and only posts to a path shaped like `/api/v2/auth/network/<number>/sign-in` under the address being signed in to.
+It follows redirects from there as a password sign-in does.
+
+The first-run sign-in page on iPhone, iPad and Apple TV, and the sign-in page of a server being added on iPhone and iPad, then lead with Continue as the owner's name, via the network's name, or Continue with the network's name when Silo gives no owner.
+The password form, and Device Sign-In when the server has it, stay one tap away: round Password and Device Sign-In buttons on iPhone and iPad, and Use a password instead and Use Device Sign-In on Apple TV.
+On Apple TV the password form offers the way back to the network sign-in in place of Device Sign-In, because its row has room for one of them.
+Someone who has already typed something when the list arrives keeps the password form, and so does someone on iPhone or iPad who has tapped into a field.
+A server that takes no passwords shows no password choice.
+Add Profile, Sign In and Update Login don't offer it.
+
+Vivid sends the sign-in once, with an empty JSON object, and saves the session as it saves a Device Sign-In one.
+A reply without both of its tokens is refused before anything saved is touched.
+Vivid asks the server to sign out a session that arrives after the page was left, or that it can't save.
+That is best effort, as it is for [Device Sign-In](#device-sign-in): if the server can't be reached, or the reply is lost because the connection dropped or an account switch cancelled it, the session stays valid until it reaches the server's session lifetime.
+If a saved server moves to another of its addresses while the page is open, the button may no longer work there; Silo refuses it and the other ways to sign in stay.
+A refusal stays on the page with the other ways to sign in still there.
+
+> [!NOTE]
+> Silo decides which account the owner gets.
+> Someone whose existing account isn't linked to the network may get a new, empty account while the server's account creation is on, so link it in Silo's web app first.
+> Silo also ends these sessions when the person is removed from the network.
+
+The provider list, path, reply, refusal and form logic is covered by unit tests.
+It hasn't been checked against a real Silo server with the Tailscale plugin.
 
 Silo Protocol V3 is a Silo contract.
 On Apple TV 4K, iPhone and iPad the playback capabilities declare every codec Lucid Engine plays (`declared` video evidence), and Lucid chooses hardware or software decoding when the file loads.
@@ -299,7 +330,8 @@ A bitmap track picked while the stored file plays is therefore dropped when play
 This path was checked in the iPad simulator against a live Silo server on an HLS transcode; a resumed remux, a failed or busy fetch, the AirPlay hand-off, physical devices and Apple TV hardware haven't been checked.
 Server appearance settings and skip markers do not supply the player’s subtitle or chapter inventory.
 Phone-assisted Apple TV setup and its Bonjour discovery are removed.
-Every platform opens the username/password form, which offers [Device Sign-In](#device-sign-in) when the server has it, or only Device Sign-In when the server takes no passwords.
+Every platform opens the username/password form, which offers [Device Sign-In](#device-sign-in) when the server has it, or Device Sign-In alone when the server takes no passwords.
+A server reached through a network that knows the device's owner leads with [network sign-in](#network-sign-in) instead.
 Manual account login and the TV remote-playback receiver remain distinct active paths.
 
 On iPhone and iPad, AirPlay to a video receiver is offered only on native v2 Silo servers, and starts a separate v2 playback attempt for the receiver (see [AirPlay video](../playback/architecture.md#airplay-video)).
@@ -574,6 +606,7 @@ See [Localisation](../localisation.md).
 
 - [AuthService](../../iosApp/iosApp/Screens/Auth/AuthService.swift): Silo authentication and viewing-profile flows.
 - [SiloDeviceSignIn](../../iosApp/iosApp/Screens/Auth/SiloDeviceSignIn.swift), [CodeSignIn](../../iosApp/iosApp/Screens/Auth/CodeSignIn.swift) and [DeviceApprovalBrowser](../../iosApp/iosApp/Screens/Auth/DeviceApprovalBrowser.swift): Device Sign-In, its code screen state and the browser sheet on iPhone and iPad.
+- [SiloNetworkSignIn](../../iosApp/iosApp/Screens/Auth/SiloNetworkSignIn.swift): one-tap sign-in over a private network such as Tailscale.
 - [SiloProfileChoiceView](../../iosApp/iosApp/tvOS/Profiles/SiloProfileChoiceView.swift) and [SiloHouseholdSearch](../../iosApp/iosApp/tvOS/Profiles/SiloHouseholdSearch.swift): choosing a household member's viewing profile and Search for Accounts.
 - [ServerRegistry](../../iosApp/iosApp/Networking/ServerRegistry.swift): registered server identity and selection.
 - [HTTPClient](../../iosApp/iosApp/Networking/HTTPClient.swift) and [VividAPI](../../iosApp/iosApp/Networking/VividAPI.swift): current authenticated requests and typed API operations.

@@ -81,7 +81,7 @@ actor VividAPI {
         throw APIError.unsupportedPath(path)
     }
 
-    func putVoid(_ path: String, body: (any Encodable)? = nil) async throws {
+    func putVoid(_ path: String, body: (any Encodable & Sendable)? = nil) async throws {
         let route = APIPath(path)
         if let id = route.capture("api/v1/favorites/*") {
             try await toggleFavorite(contentId: id, isFavorite: true)

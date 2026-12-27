@@ -592,19 +592,28 @@ The Intro & Credit Skipper toggle controls the public TheIntroDB and IntroDB loo
 The server's own valid markers for the selected file are published first, whether the toggle is on or off, so a prompt can appear while a lookup runs; item-level markers from another edition are not used.
 Silo supplies the selected file's intro, credits and recap, Jellyfin its media segments (intro, credits and recap) and Emby its chapter markers (intro and credits); see the [Silo](../cores/silo.md), [Jellyfin](../cores/jellyfin.md#playback-and-limits) and [Emby](../cores/emby.md#playback-and-settings) cores.
 While the toggle is on, every streamed episode with season and episode numbers and a series TMDb or IMDb ID gets a public TheIntroDB `/v4/media` lookup, whose markers take priority over the server's and are published immediately.
+The lookup sends the playing file's length when it's known (`duration_ms`), so TheIntroDB answers with the times for that cut rather than the cut with the most submissions, and `details=true`, which adds the submission counts and the length of the cut answered.
 If TheIntroDB lacks an intro, credits or recap, an independent IntroDB lookup fills only those kinds, preserving TheIntroDB's ranges.
 The server's markers then fill only the kinds neither service supplied.
 While the toggle is off, no public lookup is made and only the server's markers are used.
 Errors leave the markers already published intact, and cancellation, settings and session/content/file guards apply after each request.
 Neither lookup blocks playback.
+A lookup can correct an intro or recap that is already showing.
+When the new range overlaps the old one they are the same marker: a running countdown carries on and skips to the corrected end, a cancelled countdown stays cancelled, and one already skipped is skipped automatically again only if the correction adds more than five seconds.
+A range that doesn't overlap replaces the old one and starts afresh, so a wrong server marker never holds on.
 A skipped lookup (an episode with no series, season or episode number, or a series with no TMDB or IMDb ID) writes a `[CMP-MARKERS]` log line with the reason.
 A failed series lookup, and a TheIntroDB or IntroDB request that fails in transport or decoding, each write a `[CMP-MARKERS]` log line with the error's type, never its text.
 A service that answers with anything other than 200 (a 404, a rate limit or a server error) counts as having no markers and writes no log line.
-Each provider has a bounded one-hour in-memory cache and uses an ephemeral session without media-server credentials or API keys.
+Each provider has a bounded one-hour in-memory cache, kept per episode and file length, and uses an ephemeral session without media-server credentials or API keys.
 
 The TheIntroDB adapter converts milliseconds and nullable boundaries to the current prompt model: a null intro start means zero, and a null credits end resolves when finite media duration arrives.
 Invalid ranges are rejected.
-For multiple segments of one kind, only the earliest structurally valid range is used; ranges are never joined across scenes.
+For multiple segments of one kind, only one range is used, and ranges are never joined across scenes: the earliest structurally valid intro or recap, and the credits most people submitted, then the earliest.
+When the file's length is known as the lookup starts, looked-up credits from either service count only if they fit in the file and start in its second half.
+Unless TheIntroDB says they were timed on a cut within five minutes of the file's length, they must also end within five minutes of its end.
+TheIntroDB's credits are also left out when the cut it answered with is more than five minutes longer or shorter than the file.
+Without the length, the earliest valid credits are used, as for an intro.
+Credits left out this way count as missing, so IntroDB and then the server's markers fill them.
 Recaps use the same toggle, countdown and skip control on iOS and tvOS, labelled Skip Recap within the recap range.
 The Apple TV countdown badge reads Skip Recap during a recap and Intro during an intro.
 Intro and recap markers remain separate on the timeline.

@@ -165,7 +165,7 @@ final class SongIdentificationModel {
         // next step would read sound the viewer isn't hearing.
         let startedAt = ContinuousClock.now
         let mayReadMore: @Sendable () async -> Bool = { [weak self] in
-            await MainActor.run {
+            await MainActor.run { [weak self] in
                 guard let self, self.attempt == current, case let .ready(now) = self.availability(),
                       now.sourceURL == request.sourceURL, now.streamIndex == request.streamIndex
                 else { return false }

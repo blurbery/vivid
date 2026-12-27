@@ -603,6 +603,37 @@ final class DetailDismissalNavigationTests: XCTestCase {
         XCTAssertFalse(state.isLocked)
     }
 
+    /// A video that fails as the player opens keeps the screen upright, and
+    /// one that then plays turns to landscape as it would have on opening.
+    func testAFailureBeforeThePictureHoldsPortraitUntilThereIsOne() {
+        var state = PlayerRotationState()
+        state.activate(lockedOrientation: .landscapeRight)
+        state.pictureArrived(landscapeSide: .landscapeLeft)
+        XCTAssertEqual(state.lockedOrientation, .landscapeRight, "a normal start is left alone")
+
+        XCTAssertTrue(state.stayUprightForFailure())
+        XCTAssertEqual(state.lockedOrientation, .portrait)
+        XCTAssertNil(state.persistedOrientationMode, "the viewer's saved choice isn't changed")
+        state.pictureArrived(landscapeSide: .landscapeLeft)
+        XCTAssertEqual(state.lockedOrientation, .landscapeLeft)
+        XCTAssertFalse(state.isUprightForFailure)
+
+        // The viewer turning the message by hand is their choice from then on.
+        XCTAssertTrue(state.stayUprightForFailure())
+        state.manuallyRotate(to: .landscapeRight)
+        state.pictureArrived(landscapeSide: .landscapeLeft)
+        XCTAssertEqual(state.lockedOrientation, .landscapeRight)
+
+        // Nothing to take back when the player follows the phone, is already
+        // held upright or has closed.
+        state.toggleLock(at: .portrait)
+        XCTAssertFalse(state.stayUprightForFailure())
+        state.toggleLock(at: .portrait)
+        XCTAssertFalse(state.stayUprightForFailure())
+        state.deactivate()
+        XCTAssertFalse(state.stayUprightForFailure())
+    }
+
     func testUnlockOrientationUsesGravityForBothLandscapeSidesAndPortrait() {
         for (x, y, expected) in [(0.95, -0.05, UIInterfaceOrientationMask.landscapeLeft),
                                  (-0.95, -0.05, .landscapeRight), (0.05, -0.95, .portrait)] {

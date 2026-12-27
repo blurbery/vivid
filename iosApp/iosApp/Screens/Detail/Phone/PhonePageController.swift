@@ -22,6 +22,7 @@ struct MobileDetailPage: View {
     /// back.
     @State private var isShowing = false
     @State private var returnRefresh: Task<Void, Never>?
+    @AppStorage(TVDetailExtrasStyle.storageKey) private var extrasStyle = TVDetailExtrasStyle.defaultValue
     @Environment(AppRouter.self) private var router
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
@@ -52,6 +53,7 @@ struct MobileDetailPage: View {
             .overlay(alignment: .top) {
                 topChrome
             }
+            .measuresDetailList(isEnabled: showsList, joinsTitleBar: isScrollGlassEnabled && !PhoneDuo.isDuo)
             .modifier(WhereToWatchPresenter(contentID: contentId, session: session))
             .task(id: contentId) {
                 await session.load(contentId: contentId, resumeContext: resumeContext, scrollState: scrollState)
@@ -190,6 +192,7 @@ struct MobileDetailPage: View {
         return PhoneDetailTopChrome(
             title: session.model.detail?.title ?? "",
             isScrollGlassEnabled: isScrollGlassEnabled,
+            pageDrawsGlass: showsList,
             scrollState: scrollState,
             leadingSystemName: control?.systemName,
             leadingAccessibilityLabel: control?.label,
@@ -228,6 +231,13 @@ struct MobileDetailPage: View {
               PhoneDuo.usesPhoneDetailLayout(horizontalSizeClass),
               let type = session.model.detail?.type else { return false }
         return VividMediaType.isMovieLibrary(type) || VividMediaType.isSeries(type)
+    }
+
+    /// Movie and series pages follow Episodes & Extras. Season and episode
+    /// pages keep their own layout.
+    private var showsList: Bool {
+        guard extrasStyle == .list, let type = session.model.detail?.type else { return false }
+        return type == "movie" || type == "series"
     }
 
     // MARK: Subtitles

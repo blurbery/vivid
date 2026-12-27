@@ -108,6 +108,7 @@ extension SettingsView {
         @State private var cards = TVHomeCardPreferences.shared
         @State private var episodeAlerts = EpisodeAirNotifications.shared
         @State private var librarySpotlight = LibrarySpotlightPreferences.shared
+        @AppStorage(TVDetailExtrasStyle.storageKey) private var extrasStyle = TVDetailExtrasStyle.defaultValue
         @Environment(\.openURL) private var openURL
         @Environment(\.scenePhase) private var scenePhase
 
@@ -173,6 +174,19 @@ extension SettingsView {
                         Text("Use Profile Default").foregroundStyle(.white).homeSettingsRow(divided: true)
                     }
                     .buttonStyle(SettingsPanelRowStyle())
+                }
+                HomeSettingsGroup(heading: PhoneSettingsSectionHeader("Detail Pages"),
+                                  footer: HomeSettingsCopy.footer(String(localized: extrasStyle.detail),
+                                                                  HomeSettingsCopy.everyone)) {
+                    LabeledContent("Episodes & Extras") {
+                        Picker("Episodes & Extras", selection: $extrasStyle) {
+                            ForEach(TVDetailExtrasStyle.allCases) { Text(verbatim: $0.title).tag($0) }
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.menu)
+                        .tint(SettingsStagePalette.secondary)
+                    }
+                    .homeSettingsRow()
                 }
                 HomeSettingsGroup(heading: PhoneSettingsSectionHeader("Tab Bar"), footer: HomeSettingsCopy.synced) {
                     HomeSettingsLink(title: Text("Customise Tab Bar")) { TabBarEditor() }

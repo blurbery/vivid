@@ -14,6 +14,12 @@ final class SignInForm {
     /// check that finishes then is dropped.
     var hasLeftPage = false
     #endif
+    /// The network sign-in the page is waiting on. Nil once its session is
+    /// being saved, and once the page is left.
+    private var networkAttempt: UUID?
+
+    /// Something has been typed, or a sign-in is running.
+    var isInUse: Bool { isBusy || !username.isEmpty || !password.isEmpty }
 
     private func credentialsProblem(for provider: MediaServerProvider) -> String? {
         if username.trimmingCharacters(in: .whitespaces).isEmpty {
@@ -93,23 +99,120 @@ final class SignInForm {
                 return nil
             }
         case .siloDeviceSignIn:
-            // Continues as a Silo password sign-in does: the saved profile is
-            // made once the viewing profile is chosen.
             flow.startSiloDeviceSignIn(serverURL: serverURL) { login in
-                do {
-                    try await AuthService.shared.installSiloDeviceSession(login, approvedAt: serverURL, defersSiloSignInRecord: true)
-                } catch {
-                    // Every failure here comes before the tokens are saved.
-                    return .failed(message: error.localizedDescription, sessionKept: false)
-                }
-                self.password = ""
-                #if os(iOS) || os(tvOS)
-                TVSavedAccountStore.shared.beginProfileChoice()
-                #endif
-                await self.prepareHome(router: router)
-                return .signedIn
+                await self.finishSiloSignIn(login, serverURL: serverURL, router: router)
             }
         }
+    }
+
+    /// Saves a first-run Silo session that came without a password. Continues
+    /// as a Silo password sign-in does: the saved profile is made once the
+    /// viewing profile is chosen.
+    private func finishSiloSignIn(_ login: LoginResponse, serverURL: String, router: AppRouter) async -> SiloDeviceSignIn.Completion {
+        do {
+            try await AuthService.shared.installSiloDeviceSession(login, approvedAt: serverURL, defersSiloSignInRecord: true)
+        } catch {
+            // Every failure here comes before the tokens are saved.
+            return .failed(message: error.localizedDescription, sessionKept: false)
+        }
+        password = ""
+        #if os(iOS) || os(tvOS)
+        TVSavedAccountStore.shared.beginProfileChoice()
+        #endif
+        await prepareHome(router: router)
+        return .signedIn
+    }
+
+    // MARK: Network sign-in
+
+    /// Signs in as the owner of this device on the server's network. First
+    /// run uses the active server; Add Server uses the server that was found.
+    func signIn(with network: SiloNetworkSignIn, adding server: ServerProbe?, router: AppRouter) {
+        #if os(iOS)
+        if let server {
+            let store = TVSavedAccountStore.shared
+            guard store.canAddAccount else {
+                message = String(localized: "You can save up to eight profiles. Delete a saved profile to add another.")
+                return
+            }
+            startNetworkSignIn(network, serverURL: server.url) { login in
+                let fallback = String(localized: "Couldn’t finish signing in with \(network.provider). Please try again.")
+                let added = await store.authenticate(
+                    id: nil, serverURL: server.url, username: login.user.username, password: "", router: router,
+                    provider: .silo, siloDeviceSignIn: login, serverName: server.fetchedName, failureMessage: fallback
+                )
+                return added ? .signedIn : .failed(message: store.error ?? fallback, sessionKept: store.keeps(login))
+            }
+            return
+        }
+        #endif
+        let serverURL = ServerRegistry.shared.activeServerRoute
+        startNetworkSignIn(network, serverURL: serverURL) { login in
+            await self.finishSiloSignIn(login, serverURL: serverURL, router: router)
+        }
+    }
+
+    /// Asks for the session, then has `complete` save it. A session that
+    /// arrives after the page was left, or that couldn't be kept, is signed
+    /// out, so it doesn't stay live on the server. `request` and `signOut`
+    /// are the server's unless a test replaces them.
+    func startNetworkSignIn(_ network: SiloNetworkSignIn, serverURL: String,
+                            request: (@MainActor () async throws -> LoginResponse)? = nil,
+                            signOut: (@MainActor (LoginResponse) async -> Void)? = nil,
+                            complete: @escaping @MainActor (LoginResponse) async -> SiloDeviceSignIn.Completion) {
+        guard !isBusy else { return }
+        let request = request ?? { try await network.signIn(serverURL: serverURL) }
+        let signOut = signOut ?? { login in
+            await SiloDeviceSignIn.signOutAbandoned {
+                await HTTPClient.shared.logoutSession(serverURL: serverURL, accessToken: login.accessToken)
+            }
+        }
+        let attempt = UUID()
+        networkAttempt = attempt
+        isBusy = true
+        message = nil
+        // Never cancelled: a reply nobody waits for still has to be signed out.
+        Task {
+            let login: LoginResponse
+            do {
+                login = try await request()
+            } catch {
+                guard networkAttempt == attempt else { return }
+                networkAttempt = nil
+                message = network.message(for: error)
+                isBusy = false
+                return
+            }
+            guard networkAttempt == attempt else {
+                await signOut(login)
+                return
+            }
+            // Saving replaces the server's stored login, so a session that
+            // couldn't be renewed later is refused first, as Device Sign-In does.
+            guard !login.accessToken.isEmpty, !login.refreshToken.isEmpty else {
+                networkAttempt = nil
+                message = SiloDeviceSignInError.invalidReply.localizedDescription
+                isBusy = false
+                if !login.accessToken.isEmpty { await signOut(login) }
+                return
+            }
+            // The page disappears while Home is prepared, which no longer
+            // stops anything from here.
+            networkAttempt = nil
+            if case .failed(let text, let sessionKept) = await complete(login) {
+                if !sessionKept { await signOut(login) }
+                message = text
+            }
+            isBusy = false
+        }
+    }
+
+    /// The page was left: a network sign-in still waiting for its reply is
+    /// given up. One that is already being saved carries on.
+    func leaveNetworkSignIn() {
+        guard networkAttempt != nil else { return }
+        networkAttempt = nil
+        isBusy = false
     }
 
     /// Hands a first-run sign-in over to profile entry and Home preparation.
@@ -214,21 +317,34 @@ final class SignInForm {
     struct Offer: Equatable {
         var codeService: CodeSignIn.Service?
         var passwordSignIn = true
+        /// Set only while this device reaches a Silo server through a
+        /// network that knows its owner.
+        var networkSignIn: SiloNetworkSignIn?
 
         /// `passwordLogin` is the server's answer, or nil when it gave none.
-        init(codeService: CodeSignIn.Service? = nil, passwordLogin: Bool? = nil) {
+        init(codeService: CodeSignIn.Service? = nil, passwordLogin: Bool? = nil, networkSignIn: SiloNetworkSignIn? = nil) {
             self.codeService = codeService
+            self.networkSignIn = networkSignIn
             passwordSignIn = !(codeService == .siloDeviceSignIn && passwordLogin == false)
         }
     }
 
     /// The offer for `provider` at `serverURL`. Both checks run together, and
-    /// a failed check leaves the password form in place.
-    static func offer(for provider: MediaServerProvider, serverURL: String) async -> Offer {
+    /// a failed check leaves the password form in place. The sign-in pages
+    /// pass `includesNetworkSignIn`; without it, a server with no code
+    /// sign-in is answered at once, not after a slow provider list.
+    /// `hasCode` and `providers` ask the server unless a test replaces them.
+    static func offer(
+        for provider: MediaServerProvider, serverURL: String, includesNetworkSignIn: Bool = false,
+        hasCode: @Sendable (CodeSignIn.Service, String) async -> Bool = { await CodeSignIn.isAvailable($0, serverURL: $1) },
+        providers: @escaping @Sendable (String) async -> SiloAuthProviderDiscovery? = { await SiloDeviceSignIn.providers(serverURL: $0) }
+    ) async -> Offer {
         guard let service = CodeSignIn.Service(provider) else { return Offer() }
-        async let passwordLogin: Bool? = service == .siloDeviceSignIn
-            ? SiloDeviceSignIn.passwordLogin(serverURL: serverURL) : nil
-        guard await CodeSignIn.isAvailable(service, serverURL: serverURL) else { return Offer() }
-        return Offer(codeService: service, passwordLogin: await passwordLogin)
+        async let listed = service == .siloDeviceSignIn ? providers(serverURL) : nil
+        let hasCode = await hasCode(service, serverURL)
+        guard hasCode || includesNetworkSignIn else { return Offer() }
+        let discovery = await listed
+        return Offer(codeService: hasCode ? service : nil, passwordLogin: discovery?.passwordLogin,
+                     networkSignIn: includesNetworkSignIn ? discovery?.networkSignIn : nil)
     }
 }

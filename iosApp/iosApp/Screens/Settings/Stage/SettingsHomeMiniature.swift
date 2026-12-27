@@ -686,7 +686,9 @@ struct SettingsPageStage: ViewModifier {
             } action: { _, offset in
                 scroll = offset
             }
-            .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { safeTop = $0 }
+            .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: {
+                safeTop = SettingsStageInset.settled(safeTop, reading: $0)
+            }
             // The colour runs to every edge, under a sidebar too. The
             // miniature stays centred over the list.
             .overlay(alignment: .top) {
@@ -855,6 +857,20 @@ enum SettingsFilmContent: Equatable {
     }
 }
 
+/// The top safe area a stage takes off its page's padding.
+enum SettingsStageInset {
+    /// Keeps the last reading unless the new one is different enough to see.
+    ///
+    /// The padding is part of the layout the reading comes from, so rounding
+    /// alone can bring it back a hair different: 78.33333333333333, then
+    /// 78.33333333333327, then the first again. Each one written back laid
+    /// the page out once more and never settled, which froze Vivid as
+    /// Settings slid away for a tapped link.
+    static func settled(_ last: CGFloat, reading: CGFloat) -> CGFloat {
+        abs(reading - last) < 0.01 ? last : reading
+    }
+}
+
 #if os(iOS)
 /// The film frame pinned at the top of Playback and Subtitles: a still from
 /// this profile's own library, full width like the top of a detail page.
@@ -883,7 +899,9 @@ struct SettingsFilmStage: ViewModifier {
             } action: { _, offset in
                 scroll = offset
             }
-            .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { safeTop = $0 }
+            .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: {
+                safeTop = SettingsStageInset.settled(safeTop, reading: $0)
+            }
             .overlay(alignment: .top) {
                 Color.black
                     .frame(height: height)

@@ -284,12 +284,13 @@ Silo, Emby and Jellyfin can be added on mobile and Apple TV.
 Jellyfin uses its own [native core](cores/jellyfin.md).
 Setup and sign-in use the black canvas and the shared Vivid footer.
 See [appearance and startup](app-design.md#settings-and-startup) for the shared presentation.
-Apple TV opens the same username/password form for all three providers, except a Silo server with password sign-in turned off, which shows only Device Sign-In (see below).
+Apple TV opens the same username/password form for all three providers, except a Silo server with password sign-in turned off, which shows only Device Sign-In, and one that offers network sign-in (see below).
 Phone-assisted setup and its Bonjour discovery stay removed; a code approved somewhere else is a second way to sign in from that form.
 A Jellyfin server with Quick Connect turned on also offers [Quick Connect](cores/jellyfin.md#quick-connect) there and in Add Profile, Sign In and Update Login, on mobile and Apple TV.
 An Emby server offers [Emby Connect](cores/emby.md#emby-connect) in the same places.
 A Silo server with device sign-in set up offers [Device Sign-In](cores/silo.md#device-sign-in) in the same places, for accounts that sign in with OIDC or a passkey and have no password: Apple TV shows a QR code and a code, and iPhone and iPad open the server's approval page in the system browser sheet.
-When the server has turned password sign-in off, Vivid hides the password fields there and offers only Device Sign-In.
+When the server has turned password sign-in off, Vivid hides the password fields there and offers Device Sign-In, beside network sign-in when the server has it.
+A Silo server reached through its Tailscale address, with Silo's Tailscale plugin set up for sign-in, leads with a one-tap [network sign-in](cores/silo.md#network-sign-in) on the first-run sign-in page, and on iPhone and iPad when adding a server; the password form and Device Sign-In stay one step away when the server offers them.
 
 ### Returning to an open video
 

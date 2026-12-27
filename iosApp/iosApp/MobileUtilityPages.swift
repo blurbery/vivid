@@ -228,7 +228,7 @@ private struct MobilePageSlideTransition: Transition {
 private struct MobilePageRemovalTimer: ViewModifier, Animatable {
     var progress: CGFloat
 
-    var animatableData: CGFloat {
+    nonisolated var animatableData: CGFloat {
         get { progress }
         set { progress = newValue }
     }
