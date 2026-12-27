@@ -53,7 +53,7 @@ struct MobileDetailListEpisodes: View {
     @State private var openId: String?
     @State private var columnHeight: CGFloat = 0
     /// Each row's top and height in the page, and the open part's height.
-    /// Kept out of the view's state: only a tap reads them.
+    /// Kept out of the view's state: only a tap or a key reads them.
     @State private var frames = RowFrames()
     @Environment(MobileDetailListScroller.self) private var scroller
     @Environment(\.mobileDetailListMetrics) private var metrics
@@ -64,6 +64,8 @@ struct MobileDetailListEpisodes: View {
     private final class RowFrames {
         var rows: [String: CGRect] = [:]
         var openHeight: CGFloat = 0
+        /// The episode on Play now, for work that outlives one update.
+        var currentId: String?
     }
 
     private var current: EpisodeListItem? {
@@ -84,6 +86,7 @@ struct MobileDetailListEpisodes: View {
             }
         }
         .onChange(of: currentEpisodeId, initial: true) { _, id in
+            frames.currentId = id
             // Also after playback, when there is a new episode to be at.
             if let id { openId = id }
         }
@@ -342,7 +345,7 @@ struct MobileDetailListEpisodes: View {
         // A row that wasn't built yet was only placed by estimate.
         Task {
             try? await Task.sleep(for: .milliseconds(400))
-            if currentEpisodeId == episode.contentId { bringIntoView(episode) }
+            if frames.currentId == episode.contentId { bringIntoView(episode) }
         }
     }
 

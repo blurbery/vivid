@@ -78620,6 +78620,48 @@
         }
       }
     },
+    "episode list shelves detail pages layout" : {
+      "comment" : "Settings search terms for Episodes & Extras, which shows a detail page’s episodes in rows or a list. Words people would type, not a sentence. Keep the English aliases too.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "episode list shelves detail pages layout Folgenliste Reihen Liste Detailseiten Darstellung"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "episode list shelves detail pages layout lista de episodios filas páginas de detalles diseño"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "episode list shelves detail pages layout liste des épisodes rangées pages de détails présentation"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "episode list shelves detail pages layout エピソード一覧 リスト 横並び 詳細ページ レイアウト"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "episode list shelves detail pages layout afleveringenlijst lijst rijen detailpagina’s indeling weergave"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "episode list shelves detail pages layout 分集列表 列表 横排 详情页 布局"
+          }
+        }
+      }
+    },
     "spoiler episode names blur" : {
       "comment" : "Settings search terms for hiding what happens in episodes you haven't reached. Words people would type, not a sentence. Keep the English aliases too.",
       "extractionState" : "manual",

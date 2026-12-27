@@ -718,6 +718,29 @@ extension ItemDetailViewModel {
     }
 
     #if os(iOS)
+    /// Saves a change from the list page's More menu, after any earlier one to
+    /// the same episode. It belongs to the profile that tapped: a switch
+    /// before its turn drops it, and the request carries that sign-in only.
+    @discardableResult
+    func queueEpisodeFavorite(
+        contentId: String, isFavorite: Bool,
+        currentScope: @escaping @MainActor () -> String? = { VividCacheScope.current },
+        save: @escaping @MainActor (String, Bool, CapturedOrdinaryRequestAuth?) async throws -> Void = {
+            try await VividAPI.shared.toggleFavorite(contentId: $0, isFavorite: $1, expectedAuth: $2)
+        }
+    ) -> Task<Bool, Never> {
+        let scope = currentScope()
+        return Task {
+            await PersonalListSync.inOrder(contentId: contentId, list: .favorites) {
+                let auth = await TokenStore.shared.captureOrdinaryRequestAuth()
+                guard scope == currentScope() else { return false }
+                return await self.setEpisodeFavorite(contentId: contentId, isFavorite: isFavorite) {
+                    try await save($0, $1, auth)
+                }
+            }
+        }
+    }
+
     /// Whether one episode is a favourite, for the chosen episode's More menu
     /// in the list page. A list's own flag counts only once the server has
     /// just sent that list, as a kept one can hold a favourite changed since.

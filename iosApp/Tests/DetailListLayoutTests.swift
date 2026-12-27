@@ -103,6 +103,28 @@ final class DetailListLayoutTests: XCTestCase {
         XCTAssertEqual(model.episodeFavoriteStates["list-favourite"], true, "a newer read replaces the edit")
     }
 
+    /// A second change waits for the first. If the profile is switched
+    /// meanwhile, it must not be saved to the new one's favourites.
+    func testAQueuedFavouriteIsDroppedWhenTheProfileChanges() async {
+        let model = ItemDetailViewModel()
+        var profile = "first", saves: [Bool] = []
+        let (gate, release) = AsyncStream.makeStream(of: Void.self)
+        let add = model.queueEpisodeFavorite(contentId: "queued", isFavorite: true, currentScope: { profile }) { _, value, _ in
+            saves.append(value)
+            for await _ in gate { break }
+        }
+        while saves.isEmpty { await Task.yield() }
+        let remove = model.queueEpisodeFavorite(contentId: "queued", isFavorite: false, currentScope: { profile }) { _, value, _ in
+            saves.append(value)
+        }
+        profile = "second"
+        release.yield()
+        _ = await add.value
+        let removed = await remove.value
+        XCTAssertFalse(removed)
+        XCTAssertEqual(saves, [true])
+    }
+
     /// Jellyfin can list the version Continue Watching opened in place of the
     /// one its favourites hold, with a flag of its own.
     func testAJellyfinResumeVersionAsksForItsFavourite() async throws {

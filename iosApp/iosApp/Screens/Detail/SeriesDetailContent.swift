@@ -464,15 +464,7 @@ struct MobileSeriesPage: View {
                 onSelectSeason: chooseSeason,
                 onSelectEpisode: chooseEpisode,
                 onPlay: { episode, fromBeginning in play(episode, fromBeginning: fromBeginning) },
-                onSetFavorite: { id, isFavorite in
-                    let model = model
-                    Task {
-                        // Quick taps save in the order they were made.
-                        _ = await PersonalListSync.inOrder(contentId: id, list: .favorites) {
-                            await model.setEpisodeFavorite(contentId: id, isFavorite: isFavorite)
-                        }
-                    }
-                },
+                onSetFavorite: { model.queueEpisodeFavorite(contentId: $0, isFavorite: $1) },
                 onRetry: model.couldNotLoadEpisodes ? { Task { await model.retryEpisodes() } } : nil
             )
             .task(id: FavoriteKey(episodeId: nextUpEpisode?.contentId, isConfirmed: model.isEpisodePageConfirmed),
